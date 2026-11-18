@@ -33,10 +33,49 @@ import { JobHandlers } from '../src/worker/handlers.service.js';
 
 const EXISTING_EMAIL='adopted@migration.local';
 const inviteEndpoint='/api/v1/admin/migration-invitations';
+const sharedLoginBins=['001100000004','001100000005'] as const;
+const acceptedBins=['001100000001','001100000002','001100000003',...sharedLoginBins] as const;
+
+interface ProfileFootprint {
+  bin:string;
+  id:string;
+  organization_id:string;
+  status:string;
+  source:string;
+  migrated:boolean;
+  content_sha256:string;
+}
 // Real accepted synthetic batch from native 41 semantics; no fabricated apply/seal/acceptance rows.
 for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TEST_DATABASE_URL)(`NOT25 actual0–37 + immutable41 + own42 PostgreSQL/HTTP provider=${provider}`,()=>{
   let pool:pg.Pool,appPool:pg.Pool,boss:PgBoss,service:MigrationInvitesService,http:HttpStand,batch:string;
   let actors:Record<Role,AuthUser>;let runId:string,adoptionRunId:string;
+  let acceptedProfiles:ProfileFootprint[];
+
+  async function acceptedProfileFootprint():Promise<ProfileFootprint[]> {
+    return (await pool.query<ProfileFootprint>(`
+      select o.bin,p.id,p.organization_id,p.status,p.source,p.migrated,
+        encode(sha256(convert_to(to_jsonb(p)::text,'UTF8')),'hex') as content_sha256
+      from manufacturer_profile p join organizations o on o.id=p.organization_id
+      where p.migration_flags->>'sourceBatchId'=($1::uuid)::text or exists (
+        select 1 from import_target t where t.batch_id=$1::uuid and t.target_kind='manufacturer_profile'
+          and t.organization_id=p.organization_id
+      )
+      order by o.bin,p.id
+    `,[batch])).rows;
+  }
+
+  async function expectPreservedAcceptedProfiles() {
+    expect(await acceptedProfileFootprint()).toEqual(acceptedProfiles);
+    const {rows}=await pool.query(`
+      select t.scope_key as bin,
+        exists (select 1 from migration_invitation_run r where r.batch_id=t.batch_id and r.profile_id=t.target_id) as has_request,
+        exists (select 1 from user_accounts a where a.organization_id=t.organization_id) as has_account
+      from import_target t
+      where t.batch_id=$1 and t.target_kind='manufacturer_profile' and t.scope_key=any($2::text[])
+      order by t.scope_key
+    `,[batch,sharedLoginBins]);
+    expect(rows).toEqual(sharedLoginBins.map(bin=>({bin,has_request:false,has_account:false})));
+  }
   let existing:{id:string;subject:string};let local:Awaited<ReturnType<typeof startMigrationIdp>>|undefined;let transport:ReturnType<typeof nodemailer.createTransport>|undefined;const appRole='migration_invites_'+randomUUID().replaceAll('-','');
   const password=vi.fn(async(_subject:string):Promise<void>=>undefined),deleted=vi.fn(async(_subject:string):Promise<void>=>undefined),created=vi.fn(async(_input:{email:string;locale:string;provisioningKey?:string}):Promise<string>=>randomUUID());
   const prepare=vi.fn(async(_subject:string,_email:string,_locale:string):Promise<void>=>undefined);
@@ -55,8 +94,8 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
       inline('C2','Migrated synthetic company')+inline('D2','001100000001')+inline('O2','Synthetic product one'),
       inline('C3','Missing login synthetic company')+inline('D3','001100000002')+inline('O3','Synthetic product two'),
       inline('C4','Existing login synthetic company')+inline('D4','001100000003')+inline('O4','Synthetic product three'),
-      inline('C5','Shared login fixture A')+inline('D5','001100000004')+inline('O5','Synthetic product four'),
-      inline('C6','Shared login fixture B')+inline('D6','001100000005')+inline('O6','Synthetic product five'),
+      inline('C5','Shared login fixture A')+inline('D5',sharedLoginBins[0])+inline('O5','Synthetic product four'),
+      inline('C6','Shared login fixture B')+inline('D6',sharedLoginBins[1])+inline('O6','Synthetic product five'),
     ]);
     batch=(await initial.stage(actors.expert,'manufacturer','invitation-fixture.xlsx',workbook)).batchId;
     const source=(await pool.query('select id,excel_row_number from import_row where batch_id=$1 order by excel_row_number',[batch])).rows;
@@ -64,10 +103,14 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
       login=n===2?'company@migration.local':n===4?EXISTING_EMAIL:n===5?'Shared@migration.local':n===6?'shared@migration.local':null;
       const plan=rowPlanSchema.parse({outcome:'flagged',reason:'Explicit synthetic SME resolution with original BIN checksum warning',evidenceCells:['C'+n,'D'+n],
       columnDecisions:Array.from({length:38},(_,i)=>{const column=i<26?String.fromCharCode(65+i):'A'+String.fromCharCode(65+i-26);return{column,disposition:column==='A'?'metadata':['C','D','O'].includes(column)?'mapped':'empty',reason:'Synthetic complete column reconciliation'};}),
-      manufacturer:{company:{bin:'00110000000'+(n-1),legalName:n===2?'Migrated synthetic company':n===3?'Missing login synthetic company':n===4?'Existing login synthetic company':'Shared login fixture '+n,companyEmail:login,loginEmail:login,loginEmailDecision:login?'Approved explicit company mailbox by SME and IMBC':null,contacts:n===2?[{emails:['company@migration.local']},{emails:['contact@migration.local']}]:[]},identityDecision:'Preserved original BIN with checksum warning',products:[{scopeKey:'synthetic-product-'+n,nameEn:'Synthetic product row '+n}]}});
+      manufacturer:{company:{bin:acceptedBins[n-2],legalName:n===2?'Migrated synthetic company':n===3?'Missing login synthetic company':n===4?'Existing login synthetic company':'Shared login fixture '+n,companyEmail:login,loginEmail:login,loginEmailDecision:login?'Approved explicit company mailbox by SME and IMBC':null,contacts:n===2?[{emails:['company@migration.local']},{emails:['contact@migration.local']}]:[]},identityDecision:'Preserved original BIN with checksum warning',products:[{scopeKey:'synthetic-product-'+n,nameEn:'Synthetic product row '+n}]}});
       await initial.resolve(actors.expert,batch,r.id,{supersedesId:null,plan});}
     const seal=await initial.seal(actors.expert,batch),acceptance=await initial.accept(actors.director,batch,{reviewedRowIds:source.map(r=>r.id),fieldsCompared:38*source.length,mismatchedFields:0,conclusion:'All synthetic rows compared independently'});
     await initial.apply(actors.expert,batch,{sourceSha256:(await pool.query('select source_sha256 from import_batch where id=$1',[batch])).rows[0].source_sha256,sealId:seal.sealId,acceptanceId:acceptance.acceptanceId,manifestSha256:seal.manifestSha256});
+    acceptedProfiles=await acceptedProfileFootprint();
+    expect(acceptedProfiles.map(({bin,status,source,migrated})=>({bin,status,source,migrated}))).toEqual(
+      acceptedBins.map(bin=>({bin,status:'draft',source:'migration',migrated:true})),
+    );
     const existingSubject=local?await local.keycloak.createUser({email:EXISTING_EMAIL,firstName:'Existing',locale:'en'}):randomUUID();
     const existingRow=(await pool.query(`insert into user_accounts(organization_id,email,role,state,locale,idp_subject)
       select id,$1,'manufacturer','invited','ru',$2 from organizations where bin='001100000003' returning id`,[EXISTING_EMAIL,existingSubject])).rows[0];
@@ -208,10 +251,10 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
     await expect(client.query("update user_accounts set role='expert' where id=$1",[actors.administrator.id])).rejects.toMatchObject({code:'55P03'});await client.query('rollback');client.release();
     release();await work;
     const a=(await pool.query("select * from user_accounts where email='company@migration.local'")).rows[0];expect(a).toMatchObject({role:'manufacturer',state:'invited',platform_terms_accepted_at:null,personal_data_accepted_at:null});
-    expect((await pool.query('select count(*)::int n from manufacturer_profile where migrated')).rows[0].n).toBe(3);
     expect((await pool.query("select count(*)::int n from user_accounts where email='contact@migration.local'")).rows[0].n).toBe(0);
     expect((await pool.query('select count(*)::int n from account_nda_acceptance')).rows[0].n).toBe(0);
     await service.provision({runId});expect(created).toHaveBeenCalledTimes(1);
+    await expectPreservedAcceptedProfiles();
   });
   it('delivers company Keycloak NOT01 and contact NOT01 once; acknowledged logical replay is silent',async()=>{
     const recipients=(await pool.query('select id,kind from migration_invitation_recipient where run_id=$1 order by kind',[runId])).rows;
@@ -241,7 +284,7 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
       {recipient_email:'company@migration.local',language:'kk',account:true},
       {recipient_email:'contact@migration.local',language:'ru',account:false},
     ]);
-    expect((await pool.query("select status from manufacturer_profile where migrated order by id")).rows).toEqual([{status:'draft'},{status:'draft'},{status:'draft'}]);
+    await expectPreservedAcceptedProfiles();
   });
   it('adopts the exact existing invited account and prepares only its once-claimed password email',async()=>{
     if(local) {
