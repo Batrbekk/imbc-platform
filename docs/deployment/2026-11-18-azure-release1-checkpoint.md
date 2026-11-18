@@ -84,7 +84,7 @@ mv -- "$SECURE_DIR/rustfs.tar.part" "$SECURE_DIR/rustfs.tar"
 
 ## 4. Испытание восстановления и решение
 
-1. Восстановить **этот** комплект в новый независимый PostgreSQL 18 cluster / RustFS volume и приватную сеть без публичных портов и egress. Проверить новые IDs и явное отсутствие ссылок на живые тома или K3s. Зафиксировать имя начальной роли источника (`pg_roles.oid = 10`) при захвате и создать **новый кластер с тем же именем начальной роли**. Имя совпадает, system ID нового кластера должен отличаться. PostgreSQL 18 сохраняет `GRANTED BY` для членства в ролях; новый кластер с другим начальным администратором может отказать в воспроизведении прав, выданных от исходного grantor.
+1. Восстановить **этот** комплект в новый независимый PostgreSQL 18 cluster / RustFS volume и приватную сеть без публичных портов и egress. Проверить новые IDs и явное отсутствие ссылок на живые тома или K3s. Создать отдельный пустой том и запустить исходный PostgreSQL 18 image digest в самостоятельном контейнере с `POSTGRES_DB=postgres`, без Compose init mount и любых скриптов подготовки платформы. Зафиксировать имя начальной роли источника (`pg_roles.oid = 10`) при захвате и использовать **то же имя начальной роли** для `POSTGRES_USER` новой цели. До restore проверить OID 10, отсутствие обеих баз `imbc`/`keycloak` и всех прочих ролей из globals. Если условия нарушены, заменить только изолированную цель. Имя совпадает, system ID нового кластера должен отличаться. PostgreSQL 18 сохраняет `GRANTED BY` для членства в ролях; новый кластер с другим начальным администратором может отказать в воспроизведении прав, выданных от исходного grantor.
 
    Оставить `globals.sql` неизменным. [Вспомогательный скрипт](../../infrastructure/azure/derive-checkpoint-globals.py) для стандартного простого имени исключает только одну `CREATE ROLE` для уже созданной начальной роли; он сверяет наличие соответствующего `ALTER ROLE … WITH SUPERUSER` и сохраняет все остальные байты, включая `GRANTED BY` и опции членства. При отказе скрипта остановить восстановление для проверки дампа. Записать хеши исходного `globals.sql` и отдельного `globals.restore.sql` в закрытый журнал.
 
@@ -93,7 +93,40 @@ mv -- "$SECURE_DIR/rustfs.tar.part" "$SECURE_DIR/rustfs.tar"
      "$SECURE_DIR/globals.sql" "$SECURE_DIR/globals.restore.sql"
    ```
 
-   После создания файла применить `globals.restore.sql` от исходной начальной роли в **проверенном новом** кластере с `psql -X --set=ON_ERROR_STOP=1`. Установить требуемые пароли из запечатанного комплекта, затем восстановить обе базы `pg_restore --exit-on-error --create --dbname=postgres`. Не применять `--no-owner`, `--no-acl` или `--clean` на живой цели. Сверить владельцев, ACL и grantor/опции членства, 11 хешей/`created_at` 0000–0010 и бизнес-данные. `pg_restore --list` недостаточно.
+   Выполнять применение globals, восстановление паролей из запечатанного комплекта и `pg_restore` только через один закреплённый локальный путь. Начальная роль новой цели получает исходный пароль из запечатанной конфигурации при запуске; файл повторной установки задаёт пароли остальных ролей. `$SOURCE_PG_ID` и `$SOURCE_PG_SYSTEM_ID` уже получены от живого источника; `$RESTORE_PG_ID` и `$RESTORE_PG_SYSTEM_ID` сверены для пустой цели. Пример из отдельной Bash-сессии с `set -Eeuo pipefail`, без трассировки:
+
+   ```bash
+   restore_pg() {
+     [[ "$#" == 1 ]] || return 1
+     local phase=$1
+     [[ "$phase" == sql || "$phase" == dump ]] || return 1
+     [[ "$RESTORE_PG_ID" =~ ^[[:xdigit:]]{64}$ && "$SOURCE_PG_ID" =~ ^[[:xdigit:]]{64}$ && "$RESTORE_PG_ID" != "$SOURCE_PG_ID" ]] || return 1
+     [[ "$RESTORE_PG_SYSTEM_ID" =~ ^[0-9]+$ && "$SOURCE_PG_SYSTEM_ID" =~ ^[0-9]+$ && "$RESTORE_PG_SYSTEM_ID" != "$SOURCE_PG_SYSTEM_ID" ]] || return 1
+     docker --host unix:///run/docker.sock exec -i "$RESTORE_PG_ID" sh -ceu '
+       expected=$1; bootstrap=$2; phase=$3
+       unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS PGPASSFILE
+       [ "$POSTGRES_USER" = "$bootstrap" ] && [ "$POSTGRES_DB" = postgres ] || exit 1
+       export PGPASSWORD="$POSTGRES_PASSWORD"
+       actual=$(psql -X -qAt --set=ON_ERROR_STOP=1 --host /var/run/postgresql --port 5432 \
+         --username "$bootstrap" --no-password --dbname=postgres \
+         --command="SELECT system_identifier::text FROM pg_control_system()" </dev/null)
+       [ "$actual" = "$expected" ] || exit 1
+       case "$phase" in
+         sql) exec psql -X --set=ON_ERROR_STOP=1 --host /var/run/postgresql --port 5432 \
+           --username "$bootstrap" --no-password --dbname=postgres ;;
+         dump) exec pg_restore --exit-on-error --create --host /var/run/postgresql --port 5432 \
+           --username "$bootstrap" --no-password --dbname=postgres ;;
+         *) exit 1 ;;
+       esac
+     ' sh "$RESTORE_PG_SYSTEM_ID" "$SOURCE_BOOTSTRAP" "$phase"
+   }
+   restore_pg sql <"$SECURE_DIR/globals.restore.sql"
+   # Здесь применить утверждённый закрытый файл установки паролей через тот же restore_pg sql.
+   restore_pg dump <"$SECURE_DIR/app.dump"
+   restore_pg dump <"$SECURE_DIR/keycloak.dump"
+   ```
+
+   Не применять `--no-owner`, `--no-acl` или `--clean` на живой цели. Сверить владельцев, ACL и grantor/опции членства, 11 хешей/`created_at` 0000–0010 и бизнес-данные. `pg_restore --list` недостаточно.
 2. В пустой независимый RustFS volume восстановить проверенный tar, сохранив numeric owner/ACL/xattrs; запустить **прежний** RustFS image digest без привязки к старому volume. Сравнить файловый/объектный census, bucket policy и метаданные версий. Сверить реестр старых файлов с длиной и SHA-256 фактических байтов для private/legacy/export; предпочтительно по всем объектам со статусом доступного. Если объём требует выборки — сохранить отбор, покрытие и диагностику несверенных объектов; неизвестные/пропавшие обслуживаемые файлы — стоп. Хранить детальные ключи и сверку внутри закрытого отчёта. Независимо сверить роли/ACL приложения, бизнес-счётчики, архивацию PgBoss, IdP realm/клиент/redirects и выбранные агрегаты пользователей, anonymous S3 denial и проверку закрытого локального маршрута. Не пускать внешнюю почту (только `.local` в Mailpit), не включать callbacks, seed, migrator, realm sync или внешних провайдеров на восстановленной копии. При поднятии старого IdP дать ему восстановленную БД и не подменять её fresh import.
 3. Записать `restore_pass`, SHA комплекта, результат и длительность (реальное время восстановления), ожидаемый RPO `T0`, тест старой сборки на восстановленной паре PostgreSQL/Keycloak/RustFS. Без воспроизведённого восстановления фактического комплекта, доступного оператора K3s, подтверждённой недоступности сторонних writers, совпадения полной цепочки и проверки допустимых потерь — **не начинать DDL**. Синтетическая репетиция 0010→0043 показала путь миграций, но не проверила эти реальные данные и IdP.
 4. Только после допуска — штатные `prepare` / `reconcile` / `final` 0032–0033, затем принятый Compose R1 0040/0043 и реальный postflight до открытия трафика. На 0010 обычный guard указывает `controlled_file_cutover_required`; host-only квитанция не заменяет штатный допуск. До открытия подтвердить exact journal, работоспособность API/worker/Keycloak, приватность файлов, IMBC login и права, маршруты Caddy. Восстановление K3s/его здоровья и автоматик — отдельно его владельцем, после обязательных проверок закрытого окна Compose.
@@ -104,4 +137,4 @@ mv -- "$SECURE_DIR/rustfs.tar.part" "$SECURE_DIR/rustfs.tar"
 
 См. [порядок развёртывания Azure dev](azure-dev.md), [результаты локальной приёмки первого релиза](../handoff/2026-11-18-release1-regression.md) и `docs/deployment/2026-11-18-azure-compose-quiescence.md` в точном кандидате `6d60e6c` (guard и штатный SQL). Локальные результаты: [проверка двух контуров](/private/tmp/imbc-r1-azure-dev-cutover-plan-20261118-01/README.ru.md) и [репетиция 0010→0043](/private/tmp/imbc-r1-azure0010-rehearsal-20261118-01/proof/README.md).
 
-Отдельная [репетиция восстановления двух PostgreSQL 18 баз и RustFS](/private/tmp/imbc-r1-checkpoint-restore-rehearsal-20261118-01/native-04/RESULT.json) прошла на вымышленных данных: другой system ID, сохранены исходные grantor и ACL; все три private/legacy/export объекта прочитаны через настоящий RustFS и сверены с реестром в базе, а анонимный доступ отклонён. Целиком восстановлены 74 записи тома, включая сохранённые POSIX ACL и xattr; [проверка подготовки SQL](/private/tmp/imbc-r1-checkpoint-restore-rehearsal-20261118-01/RUNBOOK-HELPER-PROOF.json) воспроизвела применённый файл побайтно. Эта репетиция не запускалась на Azure: checkpoint с реальными данными, фактическое восстановление и окно обновления остаются впереди.
+[Результат репетиции двух PostgreSQL 18 баз и RustFS](2026-11-18-azure-release1-recovery-rehearsal.md) сохранён с контрольными суммами. Она прошла на вымышленных данных; checkpoint с реальными данными, фактическое восстановление и окно обновления на Azure остаются впереди.
