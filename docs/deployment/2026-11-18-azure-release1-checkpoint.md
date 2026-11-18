@@ -471,6 +471,90 @@ sudo bash "$REVIEWED_AUDIT_DEPLOY" verified-audit "$REVIEWED_SOURCE_SHA" "$ARCHI
 точный оставшийся каталог прерванного процесса. `approved:false` означает,
 что отчёт не разрешает ни удаление, ни выкат.
 
+#### Проверка покрытия отката в окне `T0`
+
+Использовать отдельный
+[ops-пакет `ea429e8`](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-source-rollback-ea429e8/provenance.json)
+с тремя закреплёнными файлами. На VM он пока не установлен. Это пакет
+сверки и подготовки отката; бинарный архив самого релиза не меняется.
+
+В согласованном окне оператор держит тот же **эксклюзивный** `flock` от уже
+открытого fd 9 и вызывает из этой же root-сессии отдельно проверенный
+ops-пакет для отката с `--inherited-lock` (без промежуточного `sudo`, который
+может закрыть fd). Старый пакет `cccf499` этого режима не поддерживает:
+
+```bash
+# fd 9 уже держит эксклюзивный flock на /run/imbc-deploy.lock.
+bash "$REVIEWED_ROLLBACK_AUDIT_DEPLOY" verified-audit "$REVIEWED_SOURCE_SHA" "$ARCHIVE_SHA256" \
+  "$SERVING_SHA" "$TREE_SHA256" --inherited-lock
+```
+
+Linux должен подтвердить эксклюзивный `FLOCK` именно на наследованном
+дескрипторе; файл с тем же именем, но отдельный открытый дескриптор, не
+подходит. Команда не меняет блокировку и не передаёт её rsync. Оператор
+не закрывает и не разблокирует fd во время сверки и захвата; запреты прямой
+записи и других контуров по-прежнему обязательны. Только этот режим на VM
+выдаёт закрытый отчёт v2 с физическим устройством и inode
+`/home/imbc/imbc-platform`, закреплёнными до и после rsync.
+
+После повторной сверки, пока действуют все барьеры, сформировать закрытую
+опись выбранных путей. Значения `$PRIVATE_REPORT` и `$PRIVATE_REPORT_SHA`
+взять из свежей квитанции той же сверки, `$ROLLBACK_PROVER` — из того же
+ops-пакета. Файлы с именами не копировать в логи или публичные артефакты.
+
+```bash
+python3 -I "$ROLLBACK_PROVER" capture --source-mode live \
+  --report "$PRIVATE_REPORT" --report-sha256 "$PRIVATE_REPORT_SHA" \
+  --source-root /home/imbc/imbc-platform --checkpoint-id "$CHECKPOINT_ID" \
+  --manifest "$SECURE_DIR/recovery-source-proof.json"
+```
+
+Сформировать закрытый `recovery-source.tar` GNU tar с `--format=posix
+--numeric-owner` из корня старого дерева, с путями относительно этого
+корня. Список исключений записать в квитанции: `.env*`, relay и фактические
+внешние binds сохранить по своим ролям, при этом ни один путь свежего
+отчёта нельзя исключить из доказательства. Архивы и опись держать вне
+дерева приложения в закрытом каталоге на зашифрованном диске. Получить
+`$MANIFEST_SHA` из квитанции `capture`, а `$SOURCE_TAR_SHA` и
+`$SOURCE_TAR_BYTES` — из закрытой описи частей для этого же архива.
+Проверить точные байты до запечатывания и повторно у получателя после
+проверки комплекта:
+
+```bash
+python3 -I "$ROLLBACK_PROVER" verify-archive --expected-source-mode live \
+  --manifest "$SECURE_DIR/recovery-source-proof.json" --manifest-sha256 "$MANIFEST_SHA" \
+  --archive "$SECURE_DIR/recovery-source.tar" --archive-sha256 "$SOURCE_TAR_SHA" \
+  --archive-bytes "$SOURCE_TAR_BYTES" --checkpoint-id "$CHECKPOINT_ID"
+```
+
+Восстановить тот же архив только в новый каталог физически независимого
+окружения без bind mount из действующего приложения. Сохранить числовых
+владельцев и режимы. Затем сверить фактическое восстановление:
+
+```bash
+python3 -I "$ROLLBACK_PROVER" verify-restored --expected-source-mode live \
+  --manifest "$SECURE_DIR/recovery-source-proof.json" --manifest-sha256 "$MANIFEST_SHA" \
+  --restore-root "$ISOLATED_RESTORE_ROOT" --checkpoint-id "$CHECKPOINT_ID"
+```
+
+Сохранить закрытые отчёт и опись внутри `recovery-config.tar`, их SHA-256,
+SHA-256 и размер `recovery-source.tar` и агрегатные квитанции записать в
+`checkpoint-evidence.json` под одним ID. Если встретятся hard links,
+специальные типы или абсолютные и восходящие symlink targets, стандартная
+процедура откажет: оформить отдельно проверенное восстановление до выката.
+Проверка трёх квитанций по исходникам дополняет проверку БД, RustFS и
+физической изоляции. Во всех трёх `approved:false` и
+`quiescence_verified:false`: они не разрешают выкладку.
+
+[Локальная репетиция на Ubuntu 24.04](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-source-rollback-ea429e8/ubuntu-rehearsal.json)
+прошла с реальными GNU rsync и GNU tar, точным исходным архивом релиза и
+смоделированным старым деревом. Она сверила 323 пути (в том числе 88
+синтетических путей вне Git) в архиве и в восстановленном дереве; изменила
+один файл и получила отказ. Независимый процесс не смог получить lock до
+того, как оператор его освободил. На Azure эту процедуру ещё не выполняли.
+
+#### Что уже наблюдали
+
 [Репетиция на Ubuntu 24.04](/private/tmp/imbc-audit-ubuntu24.8hLRmDye/results-dialect-pin.log)
 с чистым Git tree `335ef02` и точным архивом первого релиза классифицировала
 216 совпавших отслеживаемых файлов и 19 каталогов.
