@@ -194,6 +194,9 @@
     "release2_technical_requirements": [
       "test/technical-requirements-admin.integration.test.ts"
     ],
+    "release2_agar_requests": [
+      "test/agar-requests.integration.test.ts"
+    ],
     "release2_technical_requirements_read": [
       "test/technical-requirements-manufacturer.integration.test.ts",
       "test/technical-requirements-viewer.http.test.ts"
