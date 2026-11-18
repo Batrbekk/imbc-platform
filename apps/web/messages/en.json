@@ -126,6 +126,7 @@
     "loadingPage": "Opening page…",
     "pageUnavailable": "The page could not be opened.",
     "pageAlt": "{kind}, page {page}",
+    "accountChanged": "Your session changed. Check your session before continuing.",
     "sessionChanged": "Your access has changed. Refresh the page or sign in again.",
     "agreementTitle": "Read the current NDA",
     "agreementDescription": "Accept the current agreement to open these documents and the detailed demand forecast.",

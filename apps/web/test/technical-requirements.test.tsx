@@ -253,6 +253,99 @@ describe("published technical requirements for IMBC staff", () => {
     expect(fetch.mock.calls.filter(([path, options]) => path === staffPage && options?.method === "POST")).toHaveLength(1);
   });
 
+  it("closes a staff viewer on an image conflict and loads the new same-role account only after Me succeeds", async () => {
+    const first = staff("director");
+    const replacement = staff("director", 11);
+    let replaced = false;
+    let finishMe!: (response: Response) => void;
+    const pendingMe = new Promise<Response>((resolve) => { finishMe = resolve; });
+    let rechecks = 0;
+    const catalogAccounts: Array<string | null> = [];
+    const imageAccounts: string[] = [];
+    stubApi({
+      "GET /api/auth/me": () => {
+        if (!replaced) return Response.json(first);
+        rechecks += 1;
+        return pendingMe;
+      },
+      [`GET ${staffApi}`]: url => {
+        const expected = url.searchParams.get("expectedAccountId");
+        catalogAccounts.push(expected);
+        return Response.json({
+          groups: expected === replacement.user.id ? [{ ...groups[0]!, label: "Replacement account group" }] : groups,
+          nextCursor: null,
+        });
+      },
+      [`POST ${staffPage}`]: (_url, init) => {
+        imageAccounts.push((JSON.parse(String(init?.body)) as typeof scope).expectedAccountId);
+        return replaced ? Response.json({ code: "technical_requirements_account_changed" }, { status: 409 }) : raster();
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Open STR for Synthetic valve" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("img", { name: "STR, page 1" });
+
+    replaced = true;
+    await user.click(within(dialog).getByRole("button", { name: en.technicalRequirements.next }));
+    await waitFor(() => expect(rechecks).toBe(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("img", { name: "STR, page 1" })).toBeNull();
+    expect(screen.queryByText("Synthetic commodity group")).toBeNull();
+    expect(catalogAccounts).toEqual([first.user.id]);
+
+    await act(async () => finishMe(Response.json(replacement)));
+    await screen.findByText("Replacement account group");
+    expect(catalogAccounts).toEqual([first.user.id, replacement.user.id]);
+    expect(imageAccounts).toEqual([first.user.id, first.user.id]);
+    expect(rechecks).toBe(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("fences cached metadata on a list conflict and uses the visible Retry for another Me check", async () => {
+    const first = staff("director");
+    const replacement = staff("director", 11);
+    let current = first;
+    let rejected = false;
+    let meReads = 0;
+    const catalogAccounts: Array<string | null> = [];
+    stubApi({
+      "GET /api/auth/me": () => { meReads += 1; return Response.json(current); },
+      [`GET ${staffApi}`]: (url) => {
+        const expected = url.searchParams.get("expectedAccountId");
+        catalogAccounts.push(expected);
+        if (expected === replacement.user.id) {
+          return Response.json({ groups: [{ ...groups[0]!, label: "Verified replacement group" }], nextCursor: null });
+        }
+        return rejected ? Response.json({ code: "technical_requirements_account_changed" }, { status: 409 }) :
+          Response.json({ groups, nextCursor: `listed.${"x".repeat(43)}` });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText("Synthetic commodity group");
+    const beforeConflict = meReads;
+    rejected = true;
+    await user.click(screen.getByRole("button", { name: en.technicalRequirements.loadMore }));
+    await screen.findByText(en.technicalRequirements.accountChanged);
+    expect(screen.queryByText("Synthetic commodity group")).toBeNull();
+    expect(meReads).toBe(beforeConflict + 1);
+
+    // A successful Me result for the same account permits one fresh list attempt.
+    // A second refusal must return to the alert without an automatic Me loop.
+    await user.click(screen.getByRole("button", { name: en.technicalRequirements.retry }));
+    await waitFor(() => expect(catalogAccounts).toEqual([first.user.id, first.user.id, first.user.id]));
+    await screen.findByText(en.technicalRequirements.accountChanged);
+    expect(screen.queryByText("Synthetic commodity group")).toBeNull();
+    expect(meReads).toBe(beforeConflict + 2);
+
+    current = replacement;
+    await user.click(screen.getByRole("button", { name: en.technicalRequirements.retry }));
+    await screen.findByText("Verified replacement group");
+    expect(catalogAccounts.at(-1)).toBe(replacement.user.id);
+    expect(meReads).toBe(beforeConflict + 3);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("closes a staff viewer when the durable grant is removed", async () => {
     let allowed = true;
     const actor = staff("director");

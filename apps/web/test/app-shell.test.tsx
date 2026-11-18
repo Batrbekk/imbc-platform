@@ -260,8 +260,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
     const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.technicalRequirements.title, en.nav.account]);
+    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/technical-requirements", "/account"]);
     expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts"]);
 
     // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
@@ -316,8 +316,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.reviews.title });
     const menu = screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.audit.lpsTitle, en.nav.operatorRequests, en.nav.account]);
-    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]);
+    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.audit.lpsTitle, en.nav.operatorRequests, en.technicalRequirements.title, en.nav.account]);
+    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/technical-requirements", "/account"]);
     expect(menu[0]!.hasAttribute("data-active")).toBe(true);
     expect(menu[1]!.hasAttribute("data-active")).toBe(false);
 
@@ -437,15 +437,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(screen.queryByRole("heading", { name: ru.dashboard.title })).toBeNull();
   });
 
-  it("меню по матрице прав; у оператора, наблюдателя и директора дашборд — первый пункт (GEN-10, OPR-31)", async () => {
+  it("меню по матрице прав; стартовая страница каждой роли — первый пункт (GEN-10, OPR-31)", async () => {
     // Ожидаемые пункты; сверяются и с PolicyMatrix, чтобы тест не разошёлся с ней.
     const expected: [Me["user"]["role"], string[]][] = [
       ["operator", ["/dashboard", "/catalog", "/catalog/subscriptions", "/lps/operator", "/operator/requests", "/account"]],
       ["observer", ["/dashboard", "/catalog", "/account"]],
-      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/imbc/forecast", "/account"]],
-      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
-      ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
+      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/imbc/forecast", "/technical-requirements", "/account"]],
+      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/technical-requirements", "/account"]],
+      ["manufacturer", ["/profile", "/manufacturer/forecast", "/manufacturer/requests", "/technical-requirements", "/account"]],
+      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/technical-requirements", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     for (const [role, hrefs] of expected) {
@@ -456,7 +456,6 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role, "catalog.search") && "/catalog",
         role === "operator" && can(role, "subscriptions.manage", "d_operator") && "/catalog/subscriptions",
         can(role, "profile.edit") && "/profile",
-        role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/technical-requirements",
         role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
         can(role, "accounts.manage") && "/admin/accounts",
         can(role, "review.assign") && "/admin/reviews",
@@ -473,6 +472,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast",
         role === "director" && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
         can(role,"operator_request.read","b_manufacturer") && "/manufacturer/requests",
+        (role === "manufacturer" || role === "expert" || role === "administrator" || role === "director") &&
+          can(role, "forecast.read", "f_forecast") && "/technical-requirements",
         "/account",
       ].filter(Boolean);
       expect(fromPolicy, role).toEqual(hrefs);
@@ -484,7 +485,12 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         .getAllByRole("link")
         .filter((link) => link.dataset.sidebar === "menu-button")
         .map((link) => link.getAttribute("href"));
+      expect(menu[0], role).toBe(HOME[role]);
       expect(menu, role).toEqual(hrefs);
+      const requirementsLink = screen.queryByRole("link", { name: kk.technicalRequirements.title });
+      expect(requirementsLink?.getAttribute("href") ?? null, role).toBe(
+        hrefs.includes("/technical-requirements") ? "/technical-requirements" : null,
+      );
       cleanup();
     }
   });

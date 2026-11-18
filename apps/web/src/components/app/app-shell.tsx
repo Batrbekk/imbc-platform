@@ -121,9 +121,6 @@ export function AppShell() {
     { href: "/catalog/subscriptions", label: t("exportSubscriptions.title"), icon: FileSpreadsheetIcon,
       show: role === "operator" && me.data.user.organizationType === "operator" && !!can(role, "subscriptions.manage", "d_operator") },
     { href: "/profile", label: t("nav.profile"), icon: BuildingIcon, show: !!can(role, "profile.edit") },
-    { href: "/technical-requirements", label: t("technicalRequirements.title"), icon: BookOpenIcon,
-      show: !!can(role, "forecast.read", "f_forecast") &&
-        (role === "manufacturer" || (me.data.user.organizationType === "imbc" && isTechnicalRequirementsStaffRole(role))) },
     { href: role === "operator" ? "/lps/operator" : "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role !== "administrator" && !!can(role, "lps.read") },
     {
       href: "/admin/accounts",
@@ -145,6 +142,9 @@ export function AppShell() {
     { href: "/manufacturer/forecast", label: t("manufacturerForecast.title"), icon: TrendingUpIcon, show: role === "manufacturer" && me.data.user.organizationType === "manufacturer" && !!can(role, "forecast.read", "f_forecast") },
     { href: "/imbc/forecast", label: t("manufacturerForecast.title"), icon: TrendingUpIcon, show: role === "director" && me.data.user.organizationType === "imbc" && !!can(role, "forecast.read", "f_forecast") },
     {href:"/manufacturer/requests",label:t("nav.manufacturerRequests"),icon:ClipboardListIcon,show:!!can(role,"operator_request.read","b_manufacturer")},
+    { href: "/technical-requirements", label: t("technicalRequirements.title"), icon: BookOpenIcon,
+      show: !!can(role, "forecast.read", "f_forecast") &&
+        (role === "manufacturer" || (me.data.user.organizationType === "imbc" && isTechnicalRequirementsStaffRole(role))) },
     { href: "/account", label: t("nav.account"), icon: UserRoundIcon, show: true },
   ].filter((i) => i.show);
 
