@@ -732,9 +732,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     it('keeps staff evidence and decision writes outside operator, observer and manufacturer views and honors live LPS policy', async () => {
       const body = sourceDecision('expert', 'Synthetic proposed decision');
       for (const role of ['operator', 'observer', 'manufacturer'] as const) {
-        expect((await http.get(evidencePath(), role)).status).toBe(403);
-        expect((await http.get(resolutionsPath(), role)).status).toBe(403);
+        for (const path of [evidencePath(), resolutionsPath()]) {
+          const denied = await http.get(path, role);
+          expect(denied.status).toBe(403);
+          expect(await denied.json()).toMatchObject({ code: 'forbidden' });
+        }
         expect((await http.send('POST', resolutionsPath(), role, body)).status).toBe(403);
+      }
+      // The operator passes the shared lps.read action check, then the staff-only service rejects both reads.
+      const operator = actors.operator;
+      const query = new URLSearchParams({ userId: operator.id, action: 'lps.read', outcome: 'denied' });
+      const templates = [
+        '/api/v1/lps/entries/:id/source-evidence',
+        '/api/v1/lps/entries/:id/source-evidence/:rowId/resolutions',
+      ];
+      for (const [path, role] of [['/api/v1/lps/audit', 'expert'], ['/api/v1/audit', 'administrator']] as const) {
+        const page = await response(await http.get(`${path}?${query}`, role));
+        expect(page.total).toBe(2);
+        expect(page.items.map((item: { objectId: string }) => item.objectId).sort()).toEqual(templates);
+        for (const item of page.items) {
+          expect(item).toMatchObject({
+            userId: operator.id, organizationId: operator.organizationId,
+            action: 'lps.read', objectType: 'route', outcome: 'denied', diff: null,
+          });
+        }
       }
       const projection = await response(await http.get(`/api/v1/lps/operator/entries/${lps.entryId}`, 'operator'));
       expect(Object.keys(projection).sort()).toEqual(
