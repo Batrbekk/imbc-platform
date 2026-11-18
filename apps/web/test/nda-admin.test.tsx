@@ -225,3 +225,45 @@ it("keeps a cached agreement hidden until the current scope successfully rereads
   await screen.findByText(reread);
   expect(screen.queryByText(retained)).toBeNull();
 });
+
+it("cancels a first detail request made before refusal and requires a fresh post-refusal detail read", async () => {
+  const director = {
+    ...session,
+    user: { ...session.user, id: id(70), role: "director" },
+    homePath: "/dashboard",
+  } satisfies Me;
+  const directorPath = "/api/v1/imbc/nda/versions";
+  let refuseHead = false;
+  const requests: { signal?: AbortSignal | null; respond: (reply: Response) => void }[] = [];
+  stubApi({
+    "GET /api/auth/me": { body: director },
+    [`GET ${directorPath}`]: () =>
+      refuseHead ? Response.json({ code: "forbidden" }, { status: 403 }) : Response.json(page(8)),
+    [`GET ${directorPath}/8`]: (_url, init) =>
+      new Promise((respond) => {
+        requests.push({ signal: init?.signal, respond });
+      }),
+  });
+  const { user, queryClient } = renderRoute("/imbc/nda", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: namedVersion(8) }));
+  await waitFor(() => expect(requests).toHaveLength(1));
+  refuseHead = true;
+  await act(async () =>
+    queryClient.refetchQueries({
+      predicate: ({ queryKey }) => queryKey[0] === "nda-versions" && queryKey.at(-1) === "head",
+    }),
+  );
+  await screen.findByText(t.sessionChanged);
+  refuseHead = false;
+  await user.click(screen.getByRole("button", { name: t.refresh }));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests[0]?.signal?.aborted).toBe(true);
+  await act(async () => requests[0]?.respond(Response.json({ ...version(8), body: "Synthetic old pending body" })));
+  expect(screen.queryByText("Synthetic old pending body")).toBeNull();
+  expect(screen.getByText(t.sessionChanged)).toBeTruthy();
+  await act(async () =>
+    requests[1]?.respond(Response.json({ ...version(8), body: "Synthetic fresh authorized body" })),
+  );
+  await screen.findByText("Synthetic fresh authorized body");
+  expect(screen.queryByText("Synthetic old pending body")).toBeNull();
+});

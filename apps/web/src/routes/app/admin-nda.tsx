@@ -8,7 +8,7 @@ import {
   type NdaAdminScope,
   type PublishNdaVersionInput,
 } from "@imbc/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
@@ -102,6 +102,7 @@ function Workspace({
 }) {
   const t = useTranslations("ndaAdmin");
   const format = useFormat();
+  const queryClient = useQueryClient();
   const endpoint = canPublish ? "/v1/admin/nda/versions" : "/v1/imbc/nda/versions";
   const editorId = useId();
   const [draft, setDraft] = useState("");
@@ -208,6 +209,8 @@ function Workspace({
     setRecovering(true);
     try {
       if (!(await verify())) return;
+      // A first fetch with no cached data may otherwise be shared with refetch().
+      await queryClient.cancelQueries({ queryKey: key });
       const reads = [
         head.refetch(),
         ...(before !== undefined ? [history.refetch()] : []),
