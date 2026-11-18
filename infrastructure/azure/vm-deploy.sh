@@ -11,7 +11,7 @@
 #       только показать, что синхронизация конвейера для <sha> удалит и изменит; без Compose,
 #       журнала и изменений каталога приложения (deploy.sh preview <sha>)
 #   vm-deploy.sh verified-preview <sha> <sha256>
-#   vm-deploy.sh verified-audit <sha> <sha256> <serving-sha> <tree-sha256>
+#   vm-deploy.sh verified-audit <sha> <sha256> <serving-sha> <tree-sha256> [--inherited-lock]
 #   vm-deploy.sh verified <sha> <sha256> <хост>
 #       сверенный архив /var/lib/imbc-release-gates/<sha>.tar.gz без GitHub;
 #       preview не обращается к Compose, verified сохраняет штатный gate файлового перехода.
@@ -57,6 +57,7 @@ SERVING_REVISION=''
 SERVING_TREE_DIGEST=''
 AUDIT_HELPER=''
 AUDIT_SCRIPT=''
+AUDIT_INHERITED_LOCK=false
 VERIFIED_ENV_DIGEST=''
 REPOSITORY=''
 HOST=''
@@ -148,7 +149,9 @@ parse_args() {
         [[ $# -eq 3 ]] || die 'Ожидаются аргументы: verified-preview <sha> <sha256>'
       elif [[ "$MODE" == verified-audit ]]; then
         RESULT_PREFIX='IMBC_AUDIT_RESULT'
-        [[ $# -eq 5 ]] || die 'Ожидаются аргументы: verified-audit <sha> <sha256> <serving-sha> <tree-sha256>'
+        [[ $# -eq 5 || ( $# -eq 6 && "$6" == --inherited-lock ) ]] \
+          || die 'Ожидаются аргументы: verified-audit <sha> <sha256> <serving-sha> <tree-sha256> [--inherited-lock]'
+        if [[ $# -eq 6 ]]; then AUDIT_INHERITED_LOCK=true; fi
         valid_sha "$4" && [[ "$5" =~ ^[0-9a-f]{64}$ ]] || die 'Некорректная привязка к прежнему Git tree'
         [[ "$2" != "$4" ]] || die 'Нужны разные ревизии текущей версии и кандидата'
         SERVING_REVISION="$4"; SERVING_TREE_DIGEST="$5"
@@ -275,12 +278,16 @@ preflight() {
 
 is_preview() { [[ "$MODE" == preview || "$MODE" == verified-preview || "$MODE" == verified-audit ]]; }
 
-prepare_deletion_audit() {
-  local rsync_version
-  rsync_version="$(as_app env LC_ALL=C rsync --version 2>/dev/null)" || die 'Не подтверждена версия rsync'
-  [[ "${rsync_version%%$'\n'*}" == 'rsync  version '* ]] || die 'Для сверки нужен GNU rsync'
-  # Inspect the same lock as the deploy, without creating, writing or chmod'ing it.
-  AUDIT_HELPER="$(python3 -I - "$AUDIT_SCRIPT" "$LOCK_FILE" <<'PY'
+audit_rsync() {
+  local -a command=(env LC_ALL=C rsync "$@")
+  if is_root; then command=(runuser -u "$APP_USER" -- "${command[@]}"); fi
+  # Close all non-stdio descriptors before crossing into the application user,
+  # including any aliases of the operator's lock open file description.
+  python3 -I -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], close_fds=True))' "${command[@]}"
+}
+
+verified_audit_paths() {
+  python3 -I - "$AUDIT_SCRIPT" "$LOCK_FILE" "$AUDIT_INHERITED_LOCK" <<'PY'
 import os, re, stat, sys
 from pathlib import Path
 
@@ -306,13 +313,37 @@ try:
     lock_meta = lock.lstat()
     if lock_meta.st_uid != uid or stat.S_IMODE(lock_meta.st_mode) != 0o600:
         raise ValueError
+    if sys.argv[3] == 'true':
+        # fdinfo reports locks for this open file description, including after fork/exec.
+        # An unlocked FD or a lock owned by a separate open FD must never pass.
+        if not os.path.samestat(lock_meta, os.fstat(9)):
+            raise ValueError
+        entries = [line.split() for line in Path('/proc/self/fdinfo/9').read_text('ascii').splitlines()
+                   if line.startswith('lock:')]
+        if len(entries) != 1 or len(entries[0]) != 9:
+            raise ValueError
+        entry = entries[0]
+        major, minor, inode = entry[6].split(':')
+        if (entry[2:5] != ['FLOCK', 'ADVISORY', 'WRITE'] or entry[7:] != ['0', 'EOF']
+                or (int(major, 16), int(minor, 16), int(inode)) !=
+                   (os.major(lock_meta.st_dev), os.minor(lock_meta.st_dev), lock_meta.st_ino)):
+            raise ValueError
     print(helper)
 except (OSError, ValueError):
     raise SystemExit('Не подтверждены защищённые пути скрипта и блокировки')
 PY
-)" || die 'Сверка удалений не начата'
-  exec 9<"$LOCK_FILE"
-  flock -s -n 9 || die 'На VM уже выполняется другое развёртывание'
+}
+
+prepare_deletion_audit() {
+  local rsync_version
+  rsync_version="$(audit_rsync --version 2>/dev/null)" || die 'Не подтверждена версия rsync'
+  [[ "${rsync_version%%$'\n'*}" == 'rsync  version '* ]] || die 'Для сверки нужен GNU rsync'
+  AUDIT_HELPER="$(verified_audit_paths)" || die 'Сверка удалений не начата'
+  if [[ "$AUDIT_INHERITED_LOCK" == false ]]; then
+    # Normal preview never creates, writes or changes the mode of the deployment lock.
+    exec 9<"$LOCK_FILE"
+    flock -s -n 9 || die 'На VM уже выполняется другое развёртывание'
+  fi
   python3 -I "$AUDIT_HELPER" marker "$APP_DIR" "$SERVING_REVISION" 2>/dev/null \
     || die 'Не подтверждена работающая ревизия'
 }
@@ -628,20 +659,29 @@ deployed_marker() {
 
 # Предпросмотр: те же параметры и правила, что у sync_tree в конвейере, плюс -n (ничего не пишет).
 preview_sync() {
-  local output line raw deletions=0 changes=0
-  local -a dry_run=(-n -i --delete)
+  local output line raw root_id deletions=0 changes=0
+  local -a dry_run=(-n -i --delete) audit_command
   [[ "$PROTECTED_STAGE" == true ]] || as_app chmod 0755 "$STAGE/src"
   if [[ "$MODE" == verified-audit ]]; then
     raw="$STAGE/deletion-preview.itemized"
+    audit_command=(python3 -I "$AUDIT_HELPER" compare "$RELEASE_GATES/$SERVING_REVISION.tree-paths"
+      "$SERVING_TREE_DIGEST" "$APP_DIR" "$RELEASE_GATES" "$SERVING_REVISION" "$REVISION" gnu)
+    if [[ "$AUDIT_INHERITED_LOCK" == true && -z "$TEST_ROOT" ]]; then
+      root_id="$(python3 -I "$AUDIT_HELPER" serving-root-identity "$APP_DIR" "$SERVING_REVISION" 2>/dev/null)" \
+        || die 'Не удалось закрепить физический каталог рабочей версии'
+      audit_command+=("$root_id")
+    fi
     # Do not write paths to stdout, or classify a truncated/failed rsync run.
     (umask 077; set -o noclobber; ulimit -f 8192
-     as_app env LC_ALL=C rsync "${dry_run[@]}" --8-bit-output '--out-format=%i %n' \
+     audit_rsync "${dry_run[@]}" --8-bit-output '--out-format=%i %n' \
        "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" >"$raw" 2>/dev/null) \
        || die 'Предпросмотр защищённого дерева не завершён'
+    if [[ "$AUDIT_INHERITED_LOCK" == true ]]; then
+      [[ "$(verified_audit_paths)" == "$AUDIT_HELPER" ]] || die 'Потеряна эксклюзивная блокировка выкладки'
+    fi
     exec 8<"$raw"
     rm -- "$raw" || die 'Не удалён временный файл предпросмотра'
-    python3 -I "$AUDIT_HELPER" compare "$RELEASE_GATES/$SERVING_REVISION.tree-paths" \
-      "$SERVING_TREE_DIGEST" "$APP_DIR" "$RELEASE_GATES" "$SERVING_REVISION" "$REVISION" gnu <&8 2>/dev/null \
+    "${audit_command[@]}" <&8 2>/dev/null \
       || die 'Сверка списка удалений не завершена'
     exec 8<&-
     return 0

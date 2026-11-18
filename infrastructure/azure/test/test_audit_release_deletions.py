@@ -75,6 +75,13 @@ class AuditTests(unittest.TestCase):
         return self.cli("compare", str(base), expected, str(app or self.app), str(self.audit), self.old,
                         CANDIDATE, dialect, data=data)
 
+    def test_fixture_tree_cannot_emit_serving_binding(self):
+        self.refuse(self.cli("serving-root-identity", str(self.app), self.old))
+        identity = self.app.stat()
+        self.refuse(self.cli("compare", str(self.baseline), hashlib.sha256(self.tree).hexdigest(),
+                             str(self.app), str(self.audit), self.old, CANDIDATE, "gnu",
+                             f"{identity.st_dev}:{identity.st_ino}", data=b"*deleting   victim\n"))
+
     def refuse(self, result):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stdout, b"")
@@ -96,6 +103,8 @@ class AuditTests(unittest.TestCase):
         data = output.read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), receipt["report_sha256"])
         private = json.loads(data)
+        self.assertEqual(private["version"], 1)
+        self.assertTrue(all(key not in private for key in ("serving_root", "serving_root_device", "serving_root_inode")))
         self.assertEqual(private["old_sha"], self.old)
         self.assertEqual(private["candidate_sha"], CANDIDATE)
         self.assertEqual(private["counts"], receipt["counts"])

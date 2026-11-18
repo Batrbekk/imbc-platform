@@ -102,16 +102,22 @@ exit 9''')
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "accept guard")
         self.stage_fixture()
 
-    def invoke(self, mode, digest=None, baseline=None):
+    def invoke(self, mode, digest=None, baseline=None, use_held_lock=False, inherited_fd=None):
         args = ["bash", str(DEPLOY), mode, self.revision, digest or self.digest]
         if mode == "verified":
             args.append("dev.example.test")
         if baseline is not None:
             args.extend(baseline)
+        if use_held_lock:
+            args.append("--inherited-lock")
+        if inherited_fd is not None:
+            args = ["bash", "-c", 'exec 9<&"$1"; shift; exec "$@"',
+                    "fixture-fd9", str(inherited_fd), *args]
         result = subprocess.run(args, env=dict(os.environ, IMBC_DEPLOY_ROOT=str(self.root), COMPOSE_PROFILES="file-cutover",
                                               BUILDX_BUILDER="fixture-remote", BUILDKIT_HOST="fixture-remote",
                                               PGBOSS_SCHEMA="fixture_shell_namespace"),
-                                capture_output=True, text=True, timeout=15)
+                                capture_output=True, text=True, timeout=15,
+                                pass_fds=(inherited_fd,) if inherited_fd is not None else ())
         self.assertEqual(list(self.stage.iterdir()), [], result.stdout + result.stderr)
         return result
 
@@ -199,6 +205,43 @@ exit 9''')
         self.assertIn("IMBC_AUDIT_RESULT=failed step=preview", result.stdout)
         self.assertNotIn("previous directory", result.stdout + result.stderr)
         self.assertEqual(list(self.gates.glob("deletion-audit-*")), [])
+
+    @unittest.skipUnless(GNU_RSYNC and shutil.which("flock") and sys.platform.startswith("linux"),
+                         "requires GNU rsync and Linux fdinfo flock")
+    def test_locked_operator_can_audit_without_releasing_or_forwarding_its_lock(self):
+        lock, old, digest = self.audit_fixture()
+        # Even a caller's second descriptor for the same lock cannot reach rsync.
+        (self.root / "bin/rsync").unlink()
+        self.stub("rsync", 'for inherited in /proc/$$/fd/*; do\n'
+                 '  [[ ! "$inherited" -ef "$IMBC_DEPLOY_ROOT/run/imbc-deploy.lock" ]] || exit 23\n'
+                 f'done\nexec {shutil.which("rsync")} "$@"')
+        other = self.root / "run/unrelated.lock"
+        other.touch(mode=0o600)
+        with lock.open("rb") as owned, lock.open("rb") as independent, other.open("rb") as unrelated:
+            for mode, candidate in (("missing", None), ("open only", owned.fileno()),
+                                    ("different lock file", unrelated.fileno())):
+                with self.subTest(mode=mode):
+                    result = self.invoke("verified-audit", baseline=(old, digest), use_held_lock=True,
+                                         inherited_fd=candidate)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("IMBC_AUDIT_RESULT=failed step=audit-lock", result.stdout)
+            fcntl.flock(owned, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            result = self.invoke("verified-audit", baseline=(old, digest), use_held_lock=True,
+                                 inherited_fd=owned.fileno())
+            self.assertNotEqual(result.returncode, 0)
+            fcntl.flock(owned, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.invoke("verified-audit", baseline=(old, digest), use_held_lock=True,
+                                 inherited_fd=independent.fileno())
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(list(self.gates.glob("deletion-audit-*")), [])
+            result = self.invoke("verified-audit", baseline=(old, digest), use_held_lock=True,
+                                 inherited_fd=owned.fileno())
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(f"IMBC_AUDIT_RESULT=ok revision={self.revision}", result.stdout)
+            self.assertEqual(len(list(self.gates.glob("deletion-audit-*"))), 1)
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(independent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertFalse((self.root / "docker").exists())
 
     def test_unapproved_bytes_and_nonprivate_archive_refused(self):
         result = self.run_mode(digest="0" * 64)

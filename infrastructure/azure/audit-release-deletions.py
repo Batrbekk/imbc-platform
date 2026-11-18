@@ -16,6 +16,8 @@ from contextlib import contextmanager
 MARKERS = (b".deployed-source-commit", b".deployed-revision")
 SHA1 = re.compile(rb"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+SERVING_ROOT = "/home/imbc/imbc-platform"
+ROOT_ID = re.compile(r"[0-9]{1,20}:[1-9][0-9]{0,19}")
 MAX_BASELINE = 32 * 1024 * 1024
 MAX_PREVIEW = 4 * 1024 * 1024
 MAX_RECORDS = 100_000
@@ -313,18 +315,38 @@ def revision(raw):
     return value
 
 
-def compare(baseline_file, baseline_sha, app_dir, audit_root, old_sha, candidate_sha, dialect):
+def serving_root_facts(app, path):
+    require(os.geteuid() == 0 and path == SERVING_ROOT)
+    info = os.fstat(app)
+    pair = f"{info.st_dev}:{info.st_ino}"
+    require(ROOT_ID.fullmatch(pair))
+    return pair, {
+        "serving_root": path,
+        "serving_root_device": info.st_dev,
+        "serving_root_inode": info.st_ino,
+    }
+
+
+def compare(baseline_file, baseline_sha, app_dir, audit_root, old_sha, candidate_sha, dialect, root_id=None):
     old = revision(old_sha)
     revision(candidate_sha)
     with argument_directory(app_dir) as app, argument_directory(audit_root) as audit:
+        binding = {}
+        if root_id is not None:
+            current, binding = serving_root_facts(app, app_dir)
+            require(current == root_id)
         markers = read_markers(app, old)
         baseline = read_baseline(baseline_file, baseline_sha)
         paths = read_preview(sys.stdin.buffer, app, app_dir, dialect)
         counts, rows = classify(app, baseline, paths)
         require(read_markers(app, old) == markers)
+        if root_id is not None:
+            with argument_directory(app_dir) as current_app:
+                require(serving_root_facts(current_app, app_dir)[0] == root_id
+                        and read_markers(current_app, old) == markers)
         receipt = {"status": "classified_preview_only", "approved": False, "counts": counts}
         name, checksum = publish(audit, {
-            **receipt, "version": 1, "old_sha": old_sha, "candidate_sha": candidate_sha,
+            **receipt, **binding, "version": 2 if binding else 1, "old_sha": old_sha, "candidate_sha": candidate_sha,
             "baseline_sha256": baseline_sha, "deletions": rows,
         })
         print(json.dumps({**receipt, "report": name, "report_sha256": checksum}, separators=(",", ":")))
@@ -333,11 +355,13 @@ def compare(baseline_file, baseline_sha, app_dir, audit_root, old_sha, candidate
 def main(args):
     os.umask(0o077)
     try:
-        if len(args) == 3 and args[0] == "marker":
+        if len(args) == 3 and args[0] in ("marker", "serving-root-identity"):
             old = revision(args[2])
             with argument_directory(args[1]) as app:
                 read_markers(app, old)
-        elif len(args) == 8 and args[0] == "compare":
+                if args[0] == "serving-root-identity":
+                    print(serving_root_facts(app, args[1])[0])
+        elif len(args) in (8, 9) and args[0] == "compare":
             compare(*args[1:])
         else:
             raise Refused
