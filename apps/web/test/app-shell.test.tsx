@@ -31,14 +31,17 @@ const HOME: Record<Me["user"]["role"], string> = {
   observer: "/dashboard",
 };
 
+const ACCOUNT_ID = "00000000-0000-4000-8000-000000000001";
+const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000002";
+
 function me(role: Me["user"]["role"], gates: Me["gates"] = { mfa: true, responsibility: true }): Me {
   return {
     user: {
-      id: "00000000-0000-4000-8000-000000000001",
+      id: ACCOUNT_ID,
       email: `${role}@${role}.local`,
       fullName: null,
       role,
-      organizationId: "00000000-0000-4000-8000-000000000002",
+      organizationId: ORGANIZATION_ID,
       organizationType: role === "manufacturer" ? "manufacturer" : role === "operator" ? "operator" : "imbc",
       locale: "kk",
     },
@@ -80,6 +83,7 @@ function withCompanyPage(): RouteObject[] {
 const OWN_PROFILE = "/api/v1/profiles/own";
 const OWN_SECTIONS = "/api/v1/profiles/own/sections";
 const ADMIN_ACCOUNTS = "/api/v1/admin/accounts";
+const SME_AGAR_INBOX = `/api/v1/imbc/agar-requests?expectedAccountId=${ACCOUNT_ID}&expectedOrganizationId=${ORGANIZATION_ID}`;
 /** Все запросы к /api/v1 — без исключений. */
 const apiCalls = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/"));
@@ -87,14 +91,14 @@ const apiCalls = (api: ReturnType<typeof stubApi>) =>
 /** Запросы стартовой страницы роли: после перехода с закрытой страницы других запросов к /api/v1 нет. */
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: [OWN_PROFILE, OWN_SECTIONS, "/api/v1/profiles/own/submission"],
-  expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts"],
+  expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts", SME_AGAR_INBOX],
   administrator: [ADMIN_ACCOUNTS],
   director: ["/api/v1/dashboard"],
   operator: ["/api/v1/dashboard"],
   observer: ["/api/v1/dashboard"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
-  await waitFor(() => expect(apiCalls(api), entry).toEqual(START_REQUESTS[role]));
+  await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role]].sort()));
 }
 const DASHBOARD: Dashboard = {
   total: 0,
@@ -129,6 +133,13 @@ function stubWorkspace(user: Me) {
     [`GET ${OWN_SECTIONS}`]: { body: overview({ profileId: OWN_PROFILE_BODY.profileId, profileStatus: "draft", completenessPct: 0 }) },
     "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
     "GET /api/v1/reviews/queue/experts": { body: [] },
+    [`GET ${SME_AGAR_INBOX}`]: {
+      body: {
+        reviewer: { expectedAccountId: ACCOUNT_ID, expectedOrganizationId: ORGANIZATION_ID },
+        items: [],
+        nextAfter: null,
+      },
+    },
     [`GET ${ADMIN_ACCOUNTS}`]: { body: { organizations: [] } },
   });
 }
@@ -249,15 +260,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
     const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/lps", "/admin/audit", "/references", "/account"]);
-    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([true, false, false, false, false, false, false]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
+    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
+    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([true, false, false, false, false, false, false, false]);
 
     // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
     await user.click(screen.getByRole("link", { name: en.nav.account }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
     expect(await screen.findByRole("heading", { name: en.account.title })).toBeTruthy();
-    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([false, false, false, false, false, false, true]);
+    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([false, false, false, false, false, false, false, true]);
   });
 
   it("пункт «Справочники» — у администратора и директора (reference.read), у остальных ролей его нет; страница закрыта им шлюзом (ADM-08, GEN-08)", async () => {
@@ -429,12 +440,12 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
   it("меню по матрице прав; у оператора, наблюдателя и директора дашборд — первый пункт (GEN-10, OPR-31)", async () => {
     // Ожидаемые пункты; сверяются и с PolicyMatrix, чтобы тест не разошёлся с ней.
     const expected: [Me["user"]["role"], string[]][] = [
-      ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/account"]],
+      ["operator", ["/dashboard", "/catalog", "/catalog/subscriptions", "/lps/operator", "/operator/requests", "/account"]],
       ["observer", ["/dashboard", "/catalog", "/account"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit", "/references", "/imbc/requests", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
-      ["manufacturer", ["/profile", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/lps", "/admin/audit", "/references", "/account"]],
+      ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
+      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     for (const [role, hrefs] of expected) {
@@ -443,11 +454,14 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role, "review.take") && "/reviews",
         role === "expert" && can(role, "imbc_records.read") && "/imbc/site-survey-requests",
         can(role, "catalog.search") && "/catalog",
+        role === "operator" && can(role, "subscriptions.manage", "d_operator") && "/catalog/subscriptions",
         can(role, "profile.edit") && "/profile",
+        role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/technical-requirements",
         role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
         can(role, "accounts.manage") && "/admin/accounts",
         can(role, "review.assign") && "/admin/reviews",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
+        role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/technical-requirements",
         role === "administrator" && can(role, "lps.read") && "/lps",
         can(role, "audit.read", "e_administration") && "/admin/audit",
         role === "expert" && can(role, "lps.read", "g_lps") && "/lps/audit",
