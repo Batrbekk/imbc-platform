@@ -80,6 +80,10 @@ describe('worker: письма событий', () => {
       initialize: vi.fn(async () => ({ checked: 0, visible: 0, obsolete: 0 })),
       reconcilePending: vi.fn(async () => ({ checked: 0, visible: 0, obsolete: 0 })),
     };
+    const subscriptions = {
+      runDue: vi.fn(async () => ({ published: 1, failed: 0 })),
+      deliverNotices: vi.fn(async () => ({ sent: 1, failed: 0 })),
+    };
     const worker = new WorkerModule(
       boss as never,
       jobs as never,
@@ -89,6 +93,7 @@ describe('worker: письма событий', () => {
       {} as never,
       { runJob } as never,
       cleanup as never,
+      subscriptions as never,
       {
         daily: async () => ({ state: 'disabled', accepted: 0, rejected: 0 }),
         refreshPending: async () => ({ processed: 0, deferred: 0, ambiguous: 0, failed: 0 }),
@@ -101,6 +106,9 @@ describe('worker: письма событий', () => {
     );
     await worker.onApplicationBootstrap();
     expect(publication.initialize).toHaveBeenCalledOnce();
+    await handlers.get(QUEUES.runSubscriptions)!([{ data: {} }]);
+    expect(subscriptions.runDue).toHaveBeenCalledOnce();
+    expect(subscriptions.deliverNotices).toHaveBeenCalledOnce();
 
     const job = { rule: 'NOT-04', eventKey: 'submitted:1', params: {} };
     expect(await handlers.get(QUEUES.notify)!([{ data: job }])).toEqual(refusal);

@@ -1,0 +1,335 @@
+// OPR-15–17, DATA-09–13, NOT-09/35 on actual PostgreSQL and loopback Mailpit.
+import 'reflect-metadata';
+import { catalogFilterSchema } from '@imbc/contracts';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import ExcelJS from 'exceljs';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import nodemailer from 'nodemailer';
+import pg from 'pg';
+import { describe, expect, it } from 'vitest';
+import { AuditService } from '../src/common/audit.service.js';
+import type { Env } from '../src/config/env.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
+import { applyMigrations } from '../src/database/migrator.js';
+import * as schema from '../src/database/schema/index.js';
+import { MailService } from '../src/mail/mail.service.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.service.js';
+import { CatalogExportWorkLimit } from '../src/modules/catalog/catalog-export-facts.js';
+import { catalogSnapshot } from '../src/modules/catalog/catalog-reader.js';
+import { CatalogService } from '../src/modules/catalog/catalog.service.js';
+import { ExportSubscriptionDownloadsController } from '../src/modules/catalog/export-subscription-download.controller.js';
+import { ExportSubscriptionDownloadService } from '../src/modules/catalog/export-subscription-download.service.js';
+import { ExportSubscriptionExecutionService, subscriptionDownloadPath } from '../src/modules/catalog/export-subscription-execution.service.js';
+import { ExportSubscriptionsService } from '../src/modules/catalog/export-subscriptions.service.js';
+import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
+import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
+import { ObjectStorageError, type ObjectStorage } from '../src/modules/files/object-storage.js';
+import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
+import { openTestPool, resetDatabase } from './support/database.js';
+import { startHttp, type HttpStand } from './support/http.js';
+import { writeNativeArtifact } from './support/native-artifacts.js';
+import { assertNativeMailpit } from './support/native-cohort.js';
+import { seedSubmissionProfile } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+
+const migrations = fileURLToPath(new URL('../drizzle', import.meta.url));
+const freshPrefix = '0053_technical_requirements_manufacturer';
+const newMigration = '0054_export_subscription_execution';
+const expected = (account: AuthUser) => ({ expectedAccountId: account.id, expectedOrganizationId: account.organizationId });
+
+class LocalGeneratedStorage implements ObjectStorage {
+  readonly data = new Map<string, Buffer>();
+  gets = 0;
+  puts = 0;
+  failPut = false;
+  failRemove = false;
+  async put(_bucket: string, id: string, body: Buffer): Promise<void> {
+    this.puts++;
+    this.data.set(id, Buffer.from(body));
+    if (this.failPut) throw new ObjectStorageError('put', 'TimeoutError');
+  }
+  async get(_bucket: string, id: string): Promise<Readable> {
+    this.gets++;
+    const bytes = this.data.get(id);
+    if (!bytes) throw new ObjectStorageError('get', 'NoSuchKey');
+    return Readable.from([bytes]);
+  }
+  async copy(): Promise<void> { throw new Error('No copies in this fixture'); }
+  async remove(_bucket: string, id: string): Promise<void> {
+    if (this.failRemove) throw new ObjectStorageError('remove', 'TimeoutError');
+    this.data.delete(id);
+  }
+}
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution and mail', () => {
+  it('generates an exact catalog file once, delivers only to the current owner, and erases expired bytes', async () => {
+    const owner = openTestPool();
+    const role = 'subscription_delivery_' + randomUUID().replaceAll('-', '');
+    const roleSql = pg.escapeIdentifier(role);
+    let runtime: pg.Pool | undefined;
+    let http: HttpStand | undefined;
+    let created = false;
+    let transport: ReturnType<typeof nodemailer.createTransport> | undefined;
+    let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>> | undefined;
+    try {
+      await resetDatabase(owner);
+      const apply = (untilTag: string) => applyMigrations(owner, migrations, undefined, { untilTag });
+      await apply('0032_file_cutover_prepare');
+      const drain = absentLegacyFixtureProcesses(owner);
+      await retireLegacyFileQueues(owner, 'pgboss_auth_test', drain);
+      await reconcileLegacyFileStorage(owner, new MissingLegacyFixtureStorage(), {
+        filesBucket: 'subscription-execution-fixture-files', legacyBucket: 'subscription-execution-fixture-legacy', drain,
+      });
+      await apply(freshPrefix);
+      const history = () => owner.query<{ hash: string }>('select hash from drizzle.__drizzle_migrations order by id');
+      const prefix = (await history()).rows;
+      await apply(newMigration);
+      expect((await history()).rows).toEqual([...prefix, {
+        hash: createHash('sha256').update(await readFile(`${migrations}/${newMigration}.sql`)).digest('hex'),
+      }]);
+      workflow = await createVerifiedFixtureWorkflow(owner);
+      const product = await seedSubmissionProfile(owner);
+      await workflow.verify(product);
+      await workflow.green(product);
+      const operatorOrg = (await owner.query<{ id: string }>(
+        "insert into organizations(type,name) values('operator','Synthetic execution operator') returning id",
+      )).rows[0]!.id;
+      async function account(label: string): Promise<AuthUser> {
+        const email = `${label}@subscription-execution.local`;
+        const row = await owner.query<{ id: string }>(
+          "insert into user_accounts(organization_id,role,state,email,locale) values($1,'operator','active',$2,'en') returning id",
+          [operatorOrg, email],
+        );
+        return { id: row.rows[0]!.id, organizationId: operatorOrg, organizationType: 'operator', role: 'operator', email, locale: 'en', fullName: null };
+      }
+      const subscriber = await account('subscriber');
+      const colleague = await account('colleague');
+      const password = randomUUID();
+      await owner.query(`create role ${roleSql} login password ${pg.escapeLiteral(password)}`);
+      created = true;
+      await applyAppRoleGrants(owner, role);
+      const url = new URL(process.env.TEST_DATABASE_URL!);
+      url.username = role;
+      url.password = password;
+      runtime = new pg.Pool({ connectionString: url.href, max: 6 });
+      const db = drizzle(runtime, { schema, casing: 'snake_case' });
+      const storage = new LocalGeneratedStorage();
+      const audit = new AuditService(db);
+      const smtp = assertNativeMailpit(process.env.SURVEY_NOTICE_TEST_SMTP_URL, 'smtp');
+      const preview = assertNativeMailpit(process.env.SURVEY_NOTICE_TEST_MAILPIT_URL, 'http');
+      const env = { MAIL_FROM: 'imbc@subscription-execution.local', PUBLIC_URL: 'http://imbc-subscription.local',
+        S3_BUCKET_FILES: 'subscription-execution-fixture-files', SMTP_URL: smtp } as Env;
+      transport = nodemailer.createTransport(smtp);
+      const mail = new MailService(transport, env, db);
+      const catalog = new CatalogDeliveryService(db, audit, new CatalogService(db, {} as never, audit), storage, env);
+      const worker = new ExportSubscriptionExecutionService(db, audit, catalog, storage, env, mail);
+      const manage = new ExportSubscriptionsService(db, audit);
+      const download = new ExportSubscriptionDownloadService(db, storage, env, audit);
+      http = await startHttp({ controllers: [ExportSubscriptionDownloadsController],
+        providers: [{ provide: ExportSubscriptionDownloadService, useValue: download }],
+        actors: { operator: subscriber }, actorsBySession: { 'operator-colleague': colleague } });
+      const due = async (format: 'csv' | 'xlsx', name: string, actor = subscriber) => {
+        const item = await manage.create(actor, {
+          ...expected(actor), operationId: randomUUID(), name, format, period: 'daily', filters: {},
+        }, null);
+        await owner.query(`with t as (select clock_timestamp()-interval '10 seconds' as slot)
+          update export_subscriptions set next_due_at=t.slot,created_at=t.slot-interval '24 hours' from t where id=$1`, [item.id]);
+        return item;
+      };
+      const prepareWithLimit = (rows: number, factBytes: number) => catalogSnapshot(db, audit, subscriber,
+        'catalog.export', 'subscription_fixture', tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({}), 'visible', { rows, factBytes }));
+      await expect(prepareWithLimit(0, 1024 * 1024)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
+      await expect(prepareWithLimit(1, 1)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
+      expect((await prepareWithLimit(1, 1024 * 1024)).rows).toHaveLength(1);
+      const csv = await due('csv', 'Scheduled CSV');
+      const result = await Promise.all([worker.runDue(), worker.runDue()]);
+      const publicationCount = result.reduce((count, run) => count + run.published, 0);
+      if (publicationCount !== 1) {
+        const attempts = (await owner.query(`select phase, a.policy_sha=export_subscription_policy_sha(a.generation_owner_id,
+          a.generation_organization_id) as policy_current,
+          a.requires_focal,a.requires_tier3 from export_subscription_attempt a where subscription_id=$1`, [csv.id])).rows;
+        const runs = (await owner.query('select result,error from subscription_run where export_subscription_id=$1', [csv.id])).rows;
+        expect(publicationCount, JSON.stringify({ result, attempts, runs, storagePuts: storage.puts })).toBe(1);
+      }
+      expect(storage.puts).toBe(1);
+      const csvHistory = (await manage.runs(subscriber, csv.id, expected(subscriber), null)).items[0]!;
+      expect(csvHistory).toMatchObject({ outcome: 'success', rowCount: 1, file: { id: expect.any(String) } });
+      const fileId = csvHistory.file!.id;
+      const fileRoute = (file: string) => `/api/v1/catalog/subscriptions/files/${file}/content`;
+      expect((await http.get(fileRoute(fileId))).status).toBe(401);
+      const priorGets = storage.gets;
+      const other = await fetch(http.base + fileRoute(fileId), { headers: { cookie: 'imbc-session=operator-colleague' } });
+      expect(other.status).toBe(404);
+      expect(storage.gets).toBe(priorGets);
+      const response = await http.get(fileRoute(fileId), 'operator');
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      const bytes = Buffer.from(await response.arrayBuffer());
+      expect(bytes.subarray(0, 3).toString('hex')).toBe('efbbbf');
+      const csvText = bytes.toString('utf8');
+      expect(csvText).toContain('"bin";"company_name_en"');
+      expect(csvText.trim().split('\r\n')).toHaveLength(2);
+      expect(csvText).not.toContain('due_diligence_result');
+      expect(csvText).not.toContain('operator_notes');
+
+      const currentAddress = 'updated@subscription-execution.local';
+      await owner.query('update user_accounts set email=$2 where id=$1', [subscriber.id, currentAddress]);
+      const notices = await Promise.all([worker.deliverNotices(), worker.deliverNotices()]);
+      expect(notices.reduce((count, result) => count + result.sent, 0)).toBe(1);
+      const messages = async () => (await (await fetch(preview + '/api/v1/messages')).json()) as {
+        messages: Array<{ ID: string; To: Array<{ Address: string }> }>;
+      };
+      const firstMail = (await messages()).messages;
+      expect(firstMail).toHaveLength(1);
+      expect(firstMail[0]!.To.map(address => address.Address)).toEqual([currentAddress]);
+      const message = await (await fetch(preview + '/api/v1/message/' + firstMail[0]!.ID)).json() as {
+        Text: string; Attachments?: unknown[];
+      };
+      expect(message.Text).toContain(env.PUBLIC_URL + subscriptionDownloadPath(fileId));
+      expect(message.Text).not.toContain('/api/');
+      expect(message.Attachments ?? []).toEqual([]);
+
+      await owner.query("update policy_rule set effect='deny' where role='operator' and action='focal_point.read' and data_class='b_manufacturer'");
+      expect((await http.get(fileRoute(fileId), 'operator')).status).toBe(404);
+      expect((await manage.runs(subscriber, csv.id, expected(subscriber), null)).items[0]).toMatchObject({ outcome: 'success', file: null });
+      await owner.query("update policy_rule set effect='allow' where role='operator' and action='focal_point.read' and data_class='b_manufacturer'");
+
+      const xlsx = await due('xlsx', 'Scheduled XLSX');
+      expect(await worker.runDue()).toMatchObject({ published: 1 });
+      const xlsxRun = (await manage.runs(subscriber, xlsx.id, expected(subscriber), null)).items[0]!;
+      const xlsxResponse = await http.get(fileRoute(xlsxRun.file!.id), 'operator');
+      expect(xlsxResponse.status).toBe(200);
+      const wb = new ExcelJS.Workbook();
+      const sheetBytes = Buffer.from(await xlsxResponse.arrayBuffer());
+      await wb.xlsx.load(sheetBytes as unknown as Parameters<typeof wb.xlsx.load>[0]);
+      expect(wb.getWorksheet('Manufacturers')?.actualRowCount).toBe(2);
+      expect(wb.getWorksheet('Metadata')?.getCell('B1').value).toBe('2');
+      expect(wb.getWorksheet('Metadata')?.getCell('B3').value).toBe(1);
+      expect(await worker.deliverNotices()).toEqual({ sent: 1, failed: 0 });
+
+      const failing = await due('csv', 'Failed storage');
+      storage.failPut = true;
+      expect(await worker.runDue()).toMatchObject({ published: 0 });
+      storage.failPut = false;
+      const failed = (await manage.runs(subscriber, failing.id, expected(subscriber), null)).items;
+      expect(failed).toEqual([expect.objectContaining({ outcome: 'failure', error: 'storage_unavailable', file: null })]);
+      expect(await worker.deliverNotices()).toEqual({ sent: 0, failed: 0 });
+      expect((await messages()).messages).toHaveLength(2);
+
+      const bindings = async () => (await owner.query<{ file_version_id: string | null }>(
+        'select file_version_id from export_files where id=$1', [fileId],
+      )).rows[0]!.file_version_id;
+      const originalVersion = await bindings();
+      await owner.query(`with t as (select clock_timestamp()-interval '1 second' as cutoff)
+        update export_files set created_at=t.cutoff-interval '2160 hours',expires_at=t.cutoff from t where id=$1`, [fileId]);
+      await owner.query(`update export_subscription_attempt set created_at=created_at-interval '1 day',
+        lease_until=lease_until-interval '1 day' where subscription_id=$1 and phase='abandoned'`, [failing.id]);
+      expect((await http.get(fileRoute(fileId), 'operator')).status).toBe(404);
+      storage.failRemove = true;
+      expect(await worker.purgeExpiredAndAbandoned()).toEqual({ purged: 0, failed: 2 });
+      expect(await bindings()).toBe(originalVersion);
+      expect(storage.data.size).toBe(3);
+      storage.failRemove = false;
+      expect(await worker.purgeExpiredAndAbandoned(1)).toEqual({ purged: 0, failed: 0 });
+      await owner.query(`with t as (select clock_timestamp()-interval '1 second' as cutoff)
+        update export_files set created_at=t.cutoff-interval '2160 hours',expires_at=t.cutoff from t where id=$1`, [xlsxRun.file!.id]);
+      // One-item batches: the old persistent failures cannot occupy the newer eligible expiry's slot.
+      expect(await worker.purgeExpiredAndAbandoned(1)).toEqual({ purged: 1, failed: 0 });
+      expect(await bindings()).toBe(originalVersion);
+      await owner.query(`update export_files set purge_retry_at=clock_timestamp()-interval '1 second' where id=$1`, [fileId]);
+      await owner.query(`update export_subscription_attempt set purge_retry_at=clock_timestamp()-interval '1 second'
+        where subscription_id=$1 and phase='abandoned'`, [failing.id]);
+      expect(await worker.purgeExpiredAndAbandoned()).toEqual({ purged: 2, failed: 0 });
+      expect(await worker.purgeExpiredAndAbandoned()).toEqual({ purged: 0, failed: 0 });
+      expect(await bindings()).toBeNull();
+      expect((await owner.query('select 1 from file_version where id=$1', [originalVersion])).rowCount).toBe(0);
+      expect(storage.data.size).toBe(0);
+      expect((await owner.query('select 1 from subscription_run where export_file_id=$1', [fileId])).rowCount).toBe(1);
+
+      const scope = [subscriber.id, subscriber.organizationId] as const;
+      const stageVerified = async (subscriptionId: string) => {
+        const claim = (await runtime!.query<{ claim: { attemptId: string; authoritySha: string } }>(
+          'select export_subscription_claim($1,$2,$3) claim', [...scope,subscriptionId],
+        )).rows[0]!.claim;
+        const ctx = await runtime!.connect();
+        try {
+          await ctx.query('begin');
+          expect((await ctx.query('select export_subscription_upload_gate($1,$2,$3) ok',
+            [...scope,claim.attemptId])).rows[0]?.ok).toBe(true);
+          await storage.put(env.S3_BUCKET_FILES, claim.attemptId, bytes);
+          const checksum = createHash('sha256').update(bytes).digest('hex');
+          expect((await ctx.query(`select export_subscription_upload_record($1,$2,$3,$4,
+            $5,1,clock_timestamp(),$6,true,true) ok`, [...scope,claim.attemptId,bytes.length,checksum,claim.authoritySha])).rows[0]?.ok).toBe(true);
+          await ctx.query('commit'); // Simulate process exit after the private upload commits and before publication.
+          return claim.attemptId;
+        } catch (error) {
+          await ctx.query('rollback');
+          throw error;
+        } finally { ctx.release(); }
+      };
+      const short = await due('csv','Still within upload lease');
+      const old = await due('csv','Interrupted upload after its lease');
+      const shortKey = await stageVerified(short.id);
+      const oldKey = await stageVerified(old.id);
+      await owner.query("update policy_rule set effect='deny' where role='operator' and action='catalog.export'");
+      await expect(runtime.query('select export_subscription_publish($1,$2,$3)', [...scope,shortKey]))
+        .rejects.toMatchObject({ code: '42501' });
+      await owner.query(`update export_subscription_attempt set created_at=created_at-interval '21 minutes',
+        lease_until=lease_until-interval '21 minutes' where id=$1`, [oldKey]);
+      expect(await worker.runDue()).toEqual({ published: 0, failed: 0 });
+      expect(await worker.purgeExpiredAndAbandoned()).toEqual({ purged: 1, failed: 0 });
+      expect(storage.data.has(oldKey)).toBe(false);
+      expect(storage.data.has(shortKey)).toBe(true);
+      await owner.query("update policy_rule set effect='allow' where role='operator' and action='catalog.export'");
+      // Even an identical grant restored within the lease advances the authority epoch and rejects the old bytes.
+      expect((await runtime.query('select export_subscription_publish($1,$2,$3) id', [...scope,shortKey])).rows[0]?.id).toBeNull();
+      const putsBeforeRestart = storage.puts;
+      expect(await worker.runDue()).toEqual({ published: 2, failed: 0 });
+      expect(storage.puts - putsBeforeRestart).toBe(2);
+      const reRendered = await owner.query<{ key: string }>(`select v.storage_key as key from export_files f
+        join file_version v on v.id=f.file_version_id where f.subscription_id=any($1::uuid[])`, [[short.id,old.id]]);
+      expect(reRendered.rows).toHaveLength(2);
+      expect(reRendered.rows.map(row => row.key)).not.toContain(shortKey);
+      expect(reRendered.rows.map(row => row.key)).not.toContain(oldKey);
+
+      const oldUnavailable = [short.id,old.id];
+      for (let i = 0; i < 18; i++) oldUnavailable.push((await due('csv', `Old unavailable file ${i}`)).id);
+      expect((await worker.runDue()).published + (await worker.runDue()).published + (await worker.runDue()).published).toBe(18);
+      expect((await owner.query(`update file_version v set storage_verified_at=null from export_files f
+        where f.file_version_id=v.id and f.subscription_id=any($1::uuid[])`, [oldUnavailable])).rowCount).toBe(20);
+      const invalidRecipient = await due('csv','Legacy invalid recipient',colleague);
+      const newest = await due('csv','New eligible export');
+      expect(await worker.runDue()).toEqual({ published: 2, failed: 0 });
+      await owner.query("update user_accounts set email='missing-at-example.local' where id=$1", [colleague.id]);
+      const nextMail = await worker.deliverNotices();
+      expect(nextMail).toEqual({ sent: 1, failed: 0 });
+      expect((await messages()).messages).toHaveLength(3);
+      expect((await owner.query(`select n.status,n.next_attempt_at>clock_timestamp() as deferred from export_subscription_notice n
+        join export_files f on f.id=n.file_id where f.subscription_id=$1`, [invalidRecipient.id])).rows[0])
+        .toMatchObject({ status: 'pending', deferred: true });
+      expect((await owner.query(`select n.status from export_subscription_notice n
+        join export_files f on f.id=n.file_id where f.subscription_id=$1`, [newest.id])).rows[0]?.status).toBe('sent');
+
+      writeNativeArtifact('subscription-execution.json', JSON.stringify({
+        previousJournalCount: prefix.length, exclusiveSuccessSlot: true, standardExports: ['csv', 'xlsx'],
+        allowedRows: 1, signedInOwnerOnly: true, colleagueTouchedStorage: false, capabilityRevocationHidden: true,
+        loopbackMailpitMessages: 3, attachments: 0, currentOwnerRecipientOnly: true, failureMail: 0,
+        successfulPurges: 4, failedPurgeRetainedReceiptAndBytes: true, runAuditRetained: true,
+        oldProofRejectedAfterSameGrantRestored: true, expiredProofCleanedWhileRevoked: true, freshExportCountAfterRegrant: 2,
+        olderUnavailableNotices: 20, newestEligibleDelivered: true, invalidRecipientDeferred: true, purgeCooldownAllowsNewer: true,
+        sqlTransferRowLimit: true, sqlTransferByteLimit: true,
+      }, null, 2) + '\n');
+    } finally {
+      await http?.close();
+      transport?.close();
+      await workflow?.close();
+      await runtime?.end();
+      if (created) await owner.query(`drop owned by ${roleSql}; drop role ${roleSql}`);
+      await owner.end();
+    }
+  }, 120_000);
+});

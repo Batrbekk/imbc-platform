@@ -199,7 +199,7 @@ export async function prepareNativePlan() {
       phases[name] = {
         nonce: randomBytes(32).toString("hex"),
         port: await choosePort(),
-        ...(name === "local_smtp" || name === "migration_invites"
+        ...(name === "local_smtp" || name === "migration_invites" || name === "release2_subscription_execution"
           ? { smtpPort: await choosePort(), httpPort: await choosePort() }
           : {}),
       };
@@ -685,6 +685,7 @@ export async function runNative(options = {}) {
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
           local_smtp: "smtp",
+          release2_subscription_execution: "smtp",
           captured_process: "process",
           eondiris: "eondiris",
         }[name];
@@ -710,7 +711,7 @@ export async function runNative(options = {}) {
             ? "EONDIRIS_TEST_DATABASE_URL"
             : "TEST_DATABASE_URL"]: connectionString,
         };
-        if (name === "local_smtp" || name === "migration_invites") {
+        if (name === "local_smtp" || name === "migration_invites" || name === "release2_subscription_execution") {
           const mi = JSON.parse(
             exec(["image", "inspect", "axllent/mailpit:latest"]),
           )[0].Id;

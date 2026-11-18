@@ -379,6 +379,13 @@
       "when": 1794987193644,
       "tag": "0053_technical_requirements_manufacturer",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1794987593430,
+      "tag": "0054_export_subscription_execution",
+      "breakpoints": true
     }
   ]
 }

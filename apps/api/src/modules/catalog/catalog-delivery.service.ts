@@ -8,7 +8,7 @@ import { ProblemException } from '../../common/problem.js';
 import { catalogSnapshot } from './catalog-reader.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CatalogService } from './catalog.service.js';
-import { readCatalogExportRows } from './catalog-export-facts.js';
+import { readCatalogExportRows, type CatalogExportWorkBudget } from './catalog-export-facts.js';
 import { certificateToday } from '../profiles/certificates.handler.js';
 import { catalogCsv,catalogXlsx } from './catalog-export.js';
 import { catalogCompanyPdf } from './catalog-pdf.js';
@@ -22,7 +22,7 @@ export class CatalogDeliveryService{
    const company=await this.catalog.publicCompany(tx,profileId,actor.role,actor);
    return {body:await catalogCompanyPdf(company,actor.locale==='en'||actor.locale==='kk'?actor.locale:'ru'),filename:`company-${company.bin}.pdf`,mediaType:'application/pdf'};
  });}
- async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible'){
+ async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',budget?:CatalogExportWorkBudget){
    const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
    const conditions=this.catalog.buildConditions(filters,scope==='all'?'internal':'public');
@@ -31,7 +31,7 @@ export class CatalogDeliveryService{
    const snapshot=(await tx.execute<{now:Date}>(sql`select current_timestamp as now`)).rows[0]!.now;
    const result=await readCatalogExportRows(tx,scope,where,certificateToday(new Date(snapshot)),{
      focal:!!policy.can(actor.role,'focal_point.read','b_manufacturer'),tier3:!!policy.can(actor.role,'tier.read_products','a_register'),
-   });
+   },budget);
    return {...result,snapshotTime:new Date(snapshot).toISOString(),selectionBasis:scope==='all'?'internal_matched_profiles_verified_products':'visible_verified_products'};
  }
  async preview(actor:AuthUser,filters:CatalogFilter){return catalogSnapshot(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports/preview',async(tx,auth)=>{

@@ -100,7 +100,7 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
   },
   { queue: QUEUES.fileCleanupSweep, cron: '0 3 * * *', note: 'unused manufacturer uploads older than 30 days' },
   { queue: QUEUES.certificateExpiry, cron: '* * * * *', note: 'certificate expiry and generation-fenced reminders (REV-10, NOT-30)' },
-  { queue: QUEUES.purgeExportFiles, cron: '0 1 * * *', note: 'удаление файлов выгрузок старше 90 дней (OPR-23)' },
+  { queue: QUEUES.purgeExportFiles, cron: '*/10 * * * *', note: 'expired subscription file and interrupted upload cleanup (OPR-17)' },
   {
     queue: QUEUES.accountInactivity,
     cron: '0 2 * * *',
@@ -117,7 +117,7 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
     cron: '* * * * *',
     note: 'атомарный outbox source-COW и повтор после завершения активного рассмотрения (MAN-25)',
   },
-  { queue: QUEUES.runSubscriptions, cron: '0 6 * * *', note: 'подписки на выгрузки (OPR-20)' },
+  { queue: QUEUES.runSubscriptions, cron: '* * * * *', note: 'subscription due runs and durable NOT-09 recovery (OPR-15–17, NOT-35)' },
   {
     queue: QUEUES.diligenceRefresh,
     cron: '* * * * *',

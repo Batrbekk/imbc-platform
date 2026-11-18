@@ -13,4 +13,17 @@ export async function applyExportSubscriptionGrants(client: pg.PoolClient, role:
     export_subscription_change(uuid,uuid,uuid,text,uuid,uuid), export_subscription_list(uuid,uuid,uuid,integer,boolean,uuid,uuid),
     export_subscription_runs(uuid,uuid,uuid,uuid,integer,uuid,uuid), export_subscription_delivery(uuid,uuid,uuid),
     export_subscription_record_failure(uuid,uuid,uuid,timestamptz,text) TO ${quoted}`);
+  if (!(await client.query("select to_regclass('export_subscription_attempt') is not null as present")).rows[0]?.present) return;
+  await client.query(`REVOKE ALL ON export_subscription_attempt, export_subscription_notice, export_subscription_policy_epoch FROM ${quoted}`);
+  // Terminal failures in 0054 go through an owned attempt; retain the 0052 routine internally for atomic history insertion.
+  await client.query(`REVOKE EXECUTE ON FUNCTION export_subscription_record_failure(uuid,uuid,uuid,timestamptz,text) FROM ${quoted}`);
+  await client.query(`GRANT EXECUTE ON FUNCTION export_subscription_policy_sha(uuid,uuid), export_subscription_due(integer),
+    export_subscription_claim(uuid,uuid,uuid), export_subscription_upload_gate(uuid,uuid,uuid),
+    export_subscription_upload_record(uuid,uuid,uuid,bigint,text,integer,timestamptz,text,boolean,boolean),
+    export_subscription_publish(uuid,uuid,uuid), export_subscription_fail_attempt(uuid,uuid,uuid,text),
+    export_subscription_notice_candidates(integer), export_subscription_notice_open(uuid), export_subscription_notice_finish(uuid), export_subscription_notice_defer(uuid),
+    export_subscription_expired_candidates(integer), export_subscription_expired_remove_claim(uuid),
+    export_subscription_abandoned_candidates(integer), export_subscription_abandoned_remove_claim(uuid),
+    export_subscription_purge_defer(uuid,boolean) TO ${quoted}`);
+
 }

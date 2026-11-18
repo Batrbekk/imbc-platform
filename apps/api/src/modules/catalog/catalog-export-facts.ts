@@ -4,7 +4,12 @@ import type { Database } from '../../database/database.module.js';
 import type { CatalogExportRow } from './catalog-export.js';
 import { catalogInternalCte } from './catalog-internal-query.js';
 
+export type CatalogExportWorkBudget = { rows: number; factBytes: number };
+export class CatalogExportWorkLimit extends Error {
+  constructor() { super('Scheduled export exceeds the catalog work budget'); }
+}
 type Facts = {
+  overBudget?: boolean;
   profileId: string;
   bin: string;
   companyNameEn: string | null;
@@ -52,6 +57,7 @@ export async function readCatalogExportRows(
   where: SQL,
   today: string,
   permissions: { focal: boolean; tier3: boolean },
+  budget?: CatalogExportWorkBudget,
 ): Promise<{ rows: CatalogExportRow[]; eligibleIds: string[] }> {
   const result = await tx.execute<Facts>(sql`
     ${scope === 'all' ? sql`${catalogInternalCte()},` : sql`WITH`}
@@ -73,11 +79,15 @@ export async function readCatalogExportRows(
         AND r.organization_id=s.organization_id AND r.state='verified'
       GROUP BY p.id,p.organization_id,p.verified_at,p.has_pending_changes,p.bin
       HAVING count(*)=7 AND count(DISTINCT s.kind)=7
-    ), lines AS MATERIALIZED (
+    ), ${budget ? sql`candidate_lines` : sql`lines`} AS MATERIALIZED (
       SELECT p.id AS profile_id, l.* FROM verified p
       JOIN product_line l ON l.section_revision_id=p.products AND l.organization_id=p.organization_id
       JOIN product_line_identity i ON i.id=l.identity_id AND i.profile_id=p.id AND i.organization_id=p.organization_id
-    ), classifications AS (
+      ${budget ? sql`LIMIT ${budget.rows + 1}::integer` : sql``}
+    ),
+    ${budget ? sql`line_budget AS MATERIALIZED (SELECT count(*)>${budget.rows}::integer AS exceeded FROM candidate_lines),
+      lines AS MATERIALIZED (SELECT * FROM candidate_lines WHERE NOT (SELECT exceeded FROM line_budget)),` : sql``}
+    classifications AS (
       SELECT l.id, string_agg(k.code,' | ' ORDER BY k.position_in_list,k.id) AS codes
       FROM lines l JOIN LATERAL (
         SELECT DISTINCT ON (k.code) k.code,k.position_in_list,k.id
@@ -154,7 +164,8 @@ export async function readCatalogExportRows(
       ) survey ON true
       WHERE EXISTS (SELECT 1 FROM lines l WHERE l.profile_id=p.id)
     )
-    SELECT c.id AS "profileId",c.bin,c."companyNameEn",c."legalName",region.label AS region,site.city,c."legalAddress",
+    ${budget ? sql`, facts AS MATERIALIZED (` : sql``}
+    SELECT ${budget ? sql`l.position_in_list,l.identity_id,` : sql``} c.id AS "profileId",c.bin,c."companyNameEn",c."legalName",region.label AS region,site.city,c."legalAddress",
       site.address AS "productionAddress",c.website,c."companyEmail",c."companyPhone",c."focalName",c."focalPosition",
       c."focalEmail",c."focalPhone",c.oked,commodity_group.code AS "commodityGroup",commodity_type.label AS "commodityType",
       l.name_en AS "productNameEn",l.name_ru AS "productNameRu",l.tn_ved_code AS "tnVed",coalesce(k.codes,'') AS kpved,
@@ -170,9 +181,18 @@ export async function readCatalogExportRows(
     LEFT JOIN dictionary_labels unit ON unit.id=l.capacity_unit_id AND unit.dictionary='unit'
     LEFT JOIN classifications k ON k.id=l.id
     LEFT JOIN tier3 t ON t.id=c.id AND t.product_line_identity_id=l.identity_id
-    ORDER BY c.id,l.position_in_list,l.identity_id`);
+    ${budget ? sql`),
+      totals AS MATERIALIZED (
+        SELECT (SELECT exceeded FROM line_budget)
+          OR coalesce(sum(octet_length(row_to_json(f)::text)),0)>${budget.factBytes}::bigint AS exceeded FROM facts f
+      )
+      SELECT f.*, totals.exceeded AS "overBudget" FROM totals
+      LEFT JOIN facts f ON NOT totals.exceeded ORDER BY f."profileId",f.position_in_list,f.identity_id
+    ` : sql`ORDER BY c.id,l.position_in_list,l.identity_id`}`);
+  if (result.rows[0]?.overBudget) throw new CatalogExportWorkLimit();
   const eligibleIds = new Set<string>();
-  const rows = result.rows.map((r): CatalogExportRow => {
+  // Bounded mode uses the empty stats row to distinguish a complete empty export from overflow.
+  const rows = result.rows.filter(r => r.profileId !== null).map((r): CatalogExportRow => {
     eligibleIds.add(r.profileId);
     const quantity = productCapacitySchema.parse(r.capacityQuantity);
     const capacity = quantity === null ? r.capacityText : [quantity, r.capacityUnit].filter(Boolean).join(' ');

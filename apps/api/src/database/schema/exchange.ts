@@ -54,6 +54,9 @@ export const exportFiles = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     fileObjectId: uuid('file_object_id'),
     fileVersionId: uuid('file_version_id'),
+    requiresFocal: boolean('requires_focal').notNull().default(false),
+    requiresTier3: boolean('requires_tier3').notNull().default(false),
+    purgeRetryAt: timestamp('purge_retry_at', { withTimezone: true }),
   },
   (t) => [
     index('export_files_owner_idx').on(t.ownerId, t.createdAt),

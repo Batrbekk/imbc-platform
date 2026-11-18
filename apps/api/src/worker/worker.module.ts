@@ -43,6 +43,9 @@ import { createDatabaseNotificationRenderer } from '../notifications/database-re
 import { DEFAULT_RECIPIENT_RESOLVERS, RECIPIENT_RESOLVERS } from '../notifications/recipients.js';
 import { AccountInactivityJob } from './account-inactivity.job.js';
 import { ADATA_CLIENT_FACTORY, ADATA_TIMING, AdataPrefillJob, defaultAdataClientFactory } from './adata-prefill.job.js';
+import { CatalogService } from '../modules/catalog/catalog.service.js';
+import { CatalogDeliveryService } from '../modules/catalog/catalog-delivery.service.js';
+import { ExportSubscriptionExecutionService } from '../modules/catalog/export-subscription-execution.service.js';
 import { FileCleanupJob } from './file-cleanup.job.js';
 import { JobHandlers } from './handlers.service.js';
 
@@ -80,6 +83,9 @@ import { JobHandlers } from './handlers.service.js';
     AdataPrefillJob,
     AccountInactivityJob,
     FileCleanupJob,
+    CatalogService,
+    CatalogDeliveryService,
+    ExportSubscriptionExecutionService,
     // Письма событий (раздел 8.2): получатели по правилам-данным, тексты из языковых файлов.
     NotificationDispatcher,
     { provide: RECIPIENT_RESOLVERS, useValue: DEFAULT_RECIPIENT_RESOLVERS },
@@ -104,6 +110,7 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly inactivity: AccountInactivityJob,
     private readonly notifications: NotificationDispatcher,
     private readonly fileCleanup: FileCleanupJob,
+    private readonly subscriptionExports: ExportSubscriptionExecutionService,
     private readonly eOndiris: EOndirisWorker,
     private readonly mainSource: MainSourceWorker,
     private readonly diligence: DiligenceWorker,
@@ -146,14 +153,23 @@ export class WorkerModule implements OnApplicationBootstrap {
       },
       [QUEUES.certificateExpiry]: () => this.freshness.refreshCertificates(),
       [QUEUES.purgeSessions]: () => h.purgeSessions(),
-      [QUEUES.purgeExportFiles]: () => h.purgeExportFiles(),
+      [QUEUES.purgeExportFiles]: async () => {
+        const result = await this.subscriptionExports.purgeExpiredAndAbandoned();
+        await h.purgeExportFiles();
+        if (result.failed) throw new Error('Subscription export cleanup deferred');
+      },
       [QUEUES.refreshCatalog]: (d) => this.catalogProjection.refresh(d),
-      [QUEUES.buildExport]: () => h.todo(QUEUES.buildExport),
+      [QUEUES.buildExport]: () => this.subscriptionExports.runDue(),
       [QUEUES.updateStatus]: () => this.freshness.refresh(),
       [QUEUES.keycloakEvents]: () => h.keycloakEvents(),
       [QUEUES.activitySnapshotWeekly]: () => this.freshness.snapshot('week'),
       [QUEUES.activitySnapshotMonthly]: () => this.freshness.snapshot('month'),
-      [QUEUES.runSubscriptions]: () => h.todo(QUEUES.runSubscriptions),
+      [QUEUES.runSubscriptions]: async () => {
+        const runs = await this.subscriptionExports.runDue();
+        const notices = await this.subscriptionExports.deliverNotices();
+        if (runs.failed || notices.failed) throw new Error('Subscription export processing deferred');
+        return { runs, notices };
+      },
       [QUEUES.adataPrefill]: (d) => this.adataPrefill.run(d),
       [QUEUES.identitySync]: (d) => h.syncIdentity(d),
       [QUEUES.eOndirisDaily]: () => this.eOndiris.daily(),
