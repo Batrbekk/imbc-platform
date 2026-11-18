@@ -12,6 +12,12 @@ export interface RequirementsScope {
   expectedOrganizationId: string;
 }
 
+export type RequirementsReader = "manufacturer" | "staff";
+export const requirementsPath: Record<RequirementsReader, string> = {
+  manufacturer: "/v1/technical-requirements",
+  staff: "/v1/staff/technical-requirements",
+};
+
 const magic = [137, 80, 78, 71, 13, 10, 26, 10];
 
 /** Reads only bounded PNG data through the BFF. No PDF, object URL or persistent browser storage. */
@@ -22,8 +28,9 @@ export async function readRequirementsPage(
   page: number,
   zoom: TechnicalRequirementsZoom,
   signal: AbortSignal,
+  reader: RequirementsReader = "manufacturer",
 ) {
-  const response = await fetch(`/api/v1/technical-requirements/${product}/documents/${document}/page`, {
+  const response = await fetch(`/api${requirementsPath[reader]}/${product}/documents/${document}/page`, {
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",
@@ -42,11 +49,11 @@ export async function readRequirementsPage(
     pages < page || pages > TECHNICAL_REQUIREMENTS_MAX_PAGES || !Number.isInteger(size) || size < 45 ||
     size > TECHNICAL_REQUIREMENTS_MAX_IMAGE_BYTES) throw new Error("invalid_requirements_page");
   const bytes = new Uint8Array(size);
-  const reader = response.body.getReader();
+  const stream = response.body.getReader();
   try {
     let offset = 0;
     for (;;) {
-      const chunk = await reader.read();
+      const chunk = await stream.read();
       signal.throwIfAborted();
       if (chunk.done) break;
       if (offset + chunk.value.length > size) throw new Error("invalid_requirements_page");
@@ -55,8 +62,8 @@ export async function readRequirementsPage(
     }
     if (offset !== size || magic.some((value, i) => bytes[i] !== value)) throw new Error("invalid_requirements_page");
   } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    await stream.cancel().catch(() => undefined);
+    stream.releaseLock();
   }
   const src = await new Promise<string>((resolve, reject) => {
     const image = new FileReader();

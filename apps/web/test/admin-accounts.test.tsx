@@ -867,10 +867,12 @@ describe("кабинет администратора: действия (ADM-01,
     const { user } = renderRoute("/admin/accounts", { locale: "ru" });
     await screen.findByText("ТОО «Станок»");
 
-    // Запросы: при открытии уходят ровно два GET — сеанс (/me) и список организаций с ящиком IMBC в одном ответе;
+    // ADM-07 повторно проверяет /me при открытии чувствительной панели. Данные страницы по-прежнему
+    // приходят единственным запросом списка организаций с ящиком IMBC;
     // запросов профилей, каталога и компаний нет ни при открытии, ни при открытии диалога приглашения.
     const requests = () => api.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`);
-    expect(requests().sort()).toEqual(["GET /api/auth/me", `GET ${ACCOUNTS_PATH}`].sort());
+    expect([...new Set(requests())].sort()).toEqual(["GET /api/auth/me", `GET ${ACCOUNTS_PATH}`].sort());
+    expect(requests().filter(request => request !== "GET /api/auth/me")).toEqual([`GET ${ACCOUNTS_PATH}`]);
 
     const text = () => document.body.textContent ?? "";
     for (const forbidden of [
@@ -886,7 +888,7 @@ describe("кабинет администратора: действия (ADM-01,
     await user.click(screen.getByRole("button", { name: ru.adminAccounts.inviteUser }));
     const dialog = await screen.findByRole("dialog");
     expect(requests().filter((request) => /profile|catalog|compan/i.test(request))).toEqual([]);
-    expect(requests().filter((request) => request.startsWith("GET "))).toHaveLength(2);
+    expect(requests().filter(request => request !== "GET /api/auth/me")).toEqual([`GET ${ACCOUNTS_PATH}`]);
     expect(within(dialog).queryByText(ru.register.bin)).toBeNull();
     expect(
       within(dialog)

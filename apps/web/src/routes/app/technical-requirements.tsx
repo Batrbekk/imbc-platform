@@ -1,12 +1,12 @@
 import {
-  manufacturerTechnicalRequirementsPageSchema,
+  can, isTechnicalRequirementsStaffRole, manufacturerTechnicalRequirementsPageSchema,
   TECHNICAL_REQUIREMENTS_ZOOMS,
   type ManufacturerTechnicalRequirementsPage,
   type TechnicalRequirementsKind,
 } from "@imbc/contracts";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -18,13 +18,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { CurrentRequirementsAgreement } from "@/features/technical-requirements/current-agreement";
-import { readRequirementsPage, type RequirementsScope } from "@/features/technical-requirements/page-image";
+import {
+  readRequirementsPage, requirementsPath, type RequirementsReader, type RequirementsScope,
+} from "@/features/technical-requirements/page-image";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
-import { meKey, useMe } from "@/lib/session";
+import { meKey, useMe, type Me } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const path = "/v1/technical-requirements";
 const zooms = TECHNICAL_REQUIREMENTS_ZOOMS;
 const freshAccess = {
   staleTime: 0,
@@ -44,15 +45,52 @@ function combineGroups(pages: ManufacturerTechnicalRequirementsPage[]) {
   return [...groups.values()];
 }
 
+function isAccountChanged(error: unknown) {
+  return error instanceof ApiError && error.status === 409 && error.code === "technical_requirements_account_changed";
+}
+
 function isAuthorityLoss(error: unknown) {
-  return error instanceof ApiError && (error.status === 401 || error.status === 403 ||
-    ["technical_requirements_account_changed", "technical_requirements_document_unavailable"].includes(error.code));
+  return isAccountChanged(error) || (error instanceof ApiError &&
+    (error.status === 401 || error.status === 403 || error.code === "technical_requirements_document_unavailable"));
+}
+
+function accountKey(account: Me["user"]) {
+  return [account.role, account.organizationType, account.id, account.organizationId].join(":");
 }
 
 export function Component() {
   const t = useTranslations("technicalRequirements");
+  const client = useQueryClient();
   const user = useMe({ revalidateSensitiveView: true });
-  const checking = user.fetchStatus !== "idle";
+  const { refetch } = user;
+  const [rejectedScope, setRejectedScope] = useState<string>();
+  const checkedAutomatically = useRef(new Set<string>());
+  const checking = user.isPending || user.fetchStatus !== "idle";
+  const account = user.isSuccess && !checking ? user.data.user : undefined;
+  const currentKey = account && accountKey(account);
+  const blocked = !!currentKey && currentKey === rejectedScope;
+  const reader = account && can(account.role, "forecast.read", "f_forecast") ?
+    (account.role === "manufacturer" && account.organizationType === "manufacturer" ? "manufacturer" :
+      account.organizationType === "imbc" && isTechnicalRequirementsStaffRole(account.role) ? "staff" : undefined) : undefined;
+  const recoverAccount = useCallback(async (expected: string, manual = false) => {
+    const before = client.getQueryState<Me>(meKey);
+    // An old document response must never fence an already replaced account.
+    if (!before?.data || accountKey(before.data.user) !== expected) return;
+    setRejectedScope(expected);
+    if (!manual && checkedAutomatically.current.has(expected)) return;
+    checkedAutomatically.current.add(expected);
+    await refetch({ cancelRefetch: false });
+    if (!manual) return;
+    const after = client.getQueryState<Me>(meKey);
+    // If the user switched back, a completed fresh Me check permits one fresh list
+    // attempt for the same account. A canceled check cannot unlock rejected data.
+    if (after?.status === "success" && after.fetchStatus === "idle" && after.dataUpdateCount > before.dataUpdateCount) {
+      setRejectedScope((rejected) => rejected === expected ? undefined : rejected);
+    }
+  }, [client, refetch]);
+  const accountChanged = useCallback(() => {
+    if (currentKey) void recoverAccount(currentKey);
+  }, [currentKey, recoverAccount]);
   return <section className="mx-auto w-full max-w-5xl space-y-6 print:hidden">
     <PageTitle title={t("title")} />
     <header className="space-y-1.5">
@@ -60,19 +98,25 @@ export function Component() {
       <p className="max-w-2xl text-sm text-muted-foreground">{t("introduction")}</p>
     </header>
     {checking && <p className="flex items-center gap-2 text-sm" role="status"><Spinner />{t("loading")}</p>}
-    {!checking && !user.isError && user.data?.user.role === "manufacturer" &&
-      <Catalog key={`${user.data.user.id}:${user.data.user.organizationId}`} scope={{
-        expectedAccountId: user.data.user.id, expectedOrganizationId: user.data.user.organizationId,
-      }} />}
+    {blocked && <Alert variant="destructive">
+      <AlertTitle>{t("accountChanged")}</AlertTitle>
+      <AlertDescription><Button variant="link" onClick={() => void recoverAccount(currentKey, true)}>{t("retry")}</Button></AlertDescription>
+    </Alert>}
+    {account && reader && !blocked && <Catalog key={currentKey} reader={reader} scope={{
+      expectedAccountId: account.id, expectedOrganizationId: account.organizationId,
+    }} onAccountChanged={accountChanged} />}
+    {account && !reader && <Alert variant="destructive"><AlertTitle>{t("staffDenied")}</AlertTitle></Alert>}
   </section>;
 }
 
-function Catalog({ scope }: { scope: RequirementsScope }) {
+function Catalog({ scope, reader, onAccountChanged }: {
+  scope: RequirementsScope; reader: RequirementsReader; onAccountChanged(): void;
+}) {
   const t = useTranslations("technicalRequirements");
   const locale = useLocale();
   const client = useQueryClient();
   const { expectedAccountId, expectedOrganizationId } = scope;
-  const key = ["technical-requirements", "catalog", expectedAccountId, expectedOrganizationId, locale] as const;
+  const key = ["technical-requirements", "catalog", reader, expectedAccountId, expectedOrganizationId, locale] as const;
   const catalog = useInfiniteQuery({
     queryKey: key,
     initialPageParam: null as string | null,
@@ -80,32 +124,40 @@ function Catalog({ scope }: { scope: RequirementsScope }) {
     queryFn: async ({ pageParam, signal }): Promise<ManufacturerTechnicalRequirementsPage> => {
       const query = new URLSearchParams({ ...scope, locale });
       if (pageParam) query.set("cursor", pageParam);
-      return manufacturerTechnicalRequirementsPageSchema.parse(await api<unknown>(`${path}?${query}`, { signal, cache: "no-store" }));
+      return manufacturerTechnicalRequirementsPageSchema.parse(await api<unknown>(`${requirementsPath[reader]}?${query}`, { signal, cache: "no-store" }));
     },
     ...freshAccess,
     gcTime: 0,
     retry: false,
   });
   const reload = useCallback(async () => {
-    await client.resetQueries({ queryKey: ["technical-requirements", "catalog", expectedAccountId, expectedOrganizationId, locale], exact: true });
-  }, [client, expectedAccountId, expectedOrganizationId, locale]);
+    await client.resetQueries({ queryKey: ["technical-requirements", "catalog", reader, expectedAccountId, expectedOrganizationId, locale], exact: true });
+  }, [client, reader, expectedAccountId, expectedOrganizationId, locale]);
+  const accountMismatch = isAccountChanged(catalog.error);
+  useLayoutEffect(() => { if (accountMismatch) onAccountChanged(); }, [accountMismatch, onAccountChanged]);
   const authorityLost = useCallback((error: unknown) => {
+    if (isAccountChanged(error)) {
+      onAccountChanged();
+      return;
+    }
     if (error instanceof ApiError && error.status === 401) void client.invalidateQueries({ queryKey: meKey });
     void reload();
-  }, [client, reload]);
-  if (catalog.isPending || (catalog.fetchStatus !== "idle" && !catalog.isFetchingNextPage)) {
+  }, [client, onAccountChanged, reload]);
+  if (accountMismatch || catalog.isPending || (catalog.fetchStatus !== "idle" && !catalog.isFetchingNextPage)) {
     return <p className="flex items-center gap-2 text-sm" role="status"><Spinner />{t("loading")}</p>;
   }
   if (catalog.isError) {
     const error = catalog.error instanceof ApiError ? catalog.error : undefined;
-    if (error?.code === "nda_acceptance_required") return <CurrentRequirementsAgreement scope={scope} onAccepted={reload} />;
-    if (error?.code === "profile_verification_required") return <Alert>
+    if (reader === "manufacturer" && error?.code === "nda_acceptance_required") return <CurrentRequirementsAgreement scope={scope} onAccepted={reload} />;
+    if (reader === "manufacturer" && error?.code === "profile_verification_required") return <Alert>
       <AlertTitle>{t("verificationTitle")}</AlertTitle>
       <AlertDescription>
         <p>{t("verificationDescription")}</p>
         <Link className={cn(buttonVariants({ variant: "outline" }), "mt-2")} to="/profile">{t("openProfile")}</Link>
       </AlertDescription>
     </Alert>;
+    if (reader === "staff" && error?.status === 403)
+      return <Alert variant="destructive"><AlertTitle>{t("staffDenied")}</AlertTitle></Alert>;
     return <Alert variant="destructive">
       <AlertTitle>{error?.code === "technical_requirements_page_changed" ? t("catalogChanged") : t("catalogUnavailable")}</AlertTitle>
       <AlertDescription><Button variant="link" onClick={() => void reload()}>{t("retry")}</Button></AlertDescription>
@@ -122,7 +174,7 @@ function Catalog({ scope }: { scope: RequirementsScope }) {
           {group.products.map((product) => <li className="flex flex-wrap items-center justify-between gap-3 py-3" key={product.id}>
             <span className="font-medium [overflow-wrap:anywhere]">{product.label}</span>
             {product.files.length ? <div className="flex flex-wrap gap-2">
-              {product.files.map((document) => <DocumentViewer key={document.id} product={product} document={document} scope={scope} onAuthorityLoss={authorityLost} />)}
+              {product.files.map((document) => <DocumentViewer key={document.id} product={product} document={document} scope={scope} reader={reader} onAuthorityLoss={authorityLost} />)}
             </div> : <Badge variant="secondary">{t("noDocuments")}</Badge>}
           </li>)}
         </ul>
@@ -134,8 +186,8 @@ function Catalog({ scope }: { scope: RequirementsScope }) {
   </div>;
 }
 
-function DocumentViewer({ product, document, scope, onAuthorityLoss }: {
-  product: Product; document: Document; scope: RequirementsScope; onAuthorityLoss(error: unknown): void;
+function DocumentViewer({ product, document, scope, reader, onAuthorityLoss }: {
+  product: Product; document: Document; scope: RequirementsScope; reader: RequirementsReader; onAuthorityLoss(error: unknown): void;
 }) {
   const t = useTranslations("technicalRequirements");
   const [open, setOpen] = useState(false);
@@ -149,13 +201,13 @@ function DocumentViewer({ product, document, scope, onAuthorityLoss }: {
         <DialogDescription>{t("viewerDescription")}</DialogDescription>
       </DialogHeader>
       <DialogClose render={<Button variant="ghost" size="icon" className="absolute right-2 top-2" aria-label={t("close")} />}><XIcon /></DialogClose>
-      {open && <PageReader scope={scope} product={product.id} document={document.id} kind={document.kind} onAuthorityLoss={onAuthorityLoss} />}
+      {open && <PageReader scope={scope} reader={reader} product={product.id} document={document.id} kind={document.kind} onAuthorityLoss={onAuthorityLoss} />}
     </DialogContent>
   </Dialog>;
 }
 
-function PageReader({ scope, product, document, kind, onAuthorityLoss }: {
-  scope: RequirementsScope; product: string; document: string; kind: TechnicalRequirementsKind; onAuthorityLoss(error: unknown): void;
+function PageReader({ scope, reader, product, document, kind, onAuthorityLoss }: {
+  scope: RequirementsScope; reader: RequirementsReader; product: string; document: string; kind: TechnicalRequirementsKind; onAuthorityLoss(error: unknown): void;
 }) {
   const t = useTranslations("technicalRequirements");
   const format = useFormat();
@@ -163,14 +215,14 @@ function PageReader({ scope, product, document, kind, onAuthorityLoss }: {
   const [scale, setScale] = useState(0);
   const zoom = zooms[scale]!;
   const image = useQuery({
-    queryKey: ["technical-requirements", "image", scope.expectedAccountId, scope.expectedOrganizationId, product, document, page, zoom],
-    queryFn: ({ signal }) => readRequirementsPage(scope, product, document, page, zoom, signal),
+    queryKey: ["technical-requirements", "image", reader, scope.expectedAccountId, scope.expectedOrganizationId, product, document, page, zoom],
+    queryFn: ({ signal }) => readRequirementsPage(scope, product, document, page, zoom, signal, reader),
     ...freshAccess,
     gcTime: 0,
     retry: false,
   });
   const error = image.error;
-  useEffect(() => { if (isAuthorityLoss(error)) onAuthorityLoss(error); }, [error, onAuthorityLoss]);
+  useLayoutEffect(() => { if (isAuthorityLoss(error)) onAuthorityLoss(error); }, [error, onAuthorityLoss]);
   const view = image.fetchStatus === "idle" && !image.isError ? image.data : undefined;
   const pages = view?.pages;
   return <>

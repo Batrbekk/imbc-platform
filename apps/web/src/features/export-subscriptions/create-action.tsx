@@ -56,7 +56,7 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
     const current = () => {
       if (router && (router.state.navigation.state !== "idle" || router.state.location.key !== catalogLocation)) return false;
       if (!authority || cache.find({ queryKey: meKey, exact: true }) !== authority ||
-        authority.state.status !== "success" || authority.state.fetchStatus !== "idle" ||
+        authority.state.status !== "success" || authority.state.fetchStatus !== "idle" || authority.state.isInvalidated ||
         authority.state.data?.gates.initialNdaRequired) return false;
       const actor = ownerScope(authority.state.data);
       return actor?.expectedAccountId === scope.expectedAccountId && actor.expectedOrganizationId === scope.expectedOrganizationId;
