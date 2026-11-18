@@ -132,6 +132,7 @@ export function AppShell() {
     { href: "/admin/reviews", label: t("nav.reviewAssignments"), icon: ClipboardListIcon, show: !!can(role, "review.assign") },
     { href: "/admin/forecast", label: t("forecastAdmin.title"), icon: TrendingUpIcon, show: role === "administrator" && me.data.user.organizationType === "imbc" && !!can(role, "forecast.manage", "f_forecast") },
     { href: "/admin/nda", label: t("ndaAdmin.title"), icon: ClipboardListIcon, show: role === "administrator" && me.data.user.organizationType === "imbc" && !!can(role, "forecast.manage", "f_forecast") },
+    { href: "/imbc/nda", label: t("ndaAdmin.title"), icon: ClipboardListIcon, show: role === "director" && me.data.user.organizationType === "imbc" && !!can(role, "forecast.read", "f_forecast") },
     { href: "/admin/technical-requirements", label: t("technicalRequirementsAdmin.title"), icon: BookOpenIcon, show: role === "administrator" && me.data.user.organizationType === "imbc" && !!can(role, "forecast.manage", "f_forecast") },
     { href: "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role === "administrator" && !!can(role, "lps.read") },
     { href: "/admin/audit", label: t("audit.title"), icon: HistoryIcon, show: me.data.user.organizationType === "imbc" && !!can(role, "audit.read", "e_administration") },

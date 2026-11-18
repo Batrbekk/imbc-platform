@@ -105,7 +105,7 @@ import { ManufacturerOnboardingService } from './modules/registration/onboarding
 import { RegistrationController } from './modules/registration/registration.controller.js';
 import { CurrentNdaController } from './modules/registration/current-nda.controller.js';
 import { CurrentNdaService } from './modules/registration/current-nda.service.js';
-import { NdaPublicationController } from './modules/registration/nda-publication.controller.js';
+import { NdaDirectorController, NdaPublicationController } from './modules/registration/nda-publication.controller.js';
 import { NdaPublicationService } from './modules/registration/nda-publication.service.js';
 import { ManufacturerForecastController } from './modules/forecast/forecast-read.controller.js';
 import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
@@ -181,6 +181,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     RegistrationController,
     CurrentNdaController,
     NdaPublicationController,
+    NdaDirectorController,
     ManufacturerForecastController,
     ForecastIntakeController,
     CatalogController,
