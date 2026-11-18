@@ -8,6 +8,7 @@ import { useFormat } from "@/i18n/format";
 import { lpsApi } from "./api";
 import { useLpsAuthority } from "./authority";
 import { LpsError } from "./feedback";
+import { LpsSourceEvidenceDisclosure } from "./source-evidence";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div className="min-w-0 space-y-1"><dt className="text-sm font-medium text-muted-foreground">{label}</dt><dd className="whitespace-pre-wrap wrap-anywhere">{children}</dd></div>;
@@ -18,7 +19,7 @@ export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose
 }) {
   const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), authority = useLpsAuthority();
   // A fresh scoped read, separate from table values, so a deleted entry or lost permission never
-  // displays a cached record. Closing this read-only view has no dirty or mutation state.
+  // displays a cached record. Source evidence has its own mounted lifetime in the dialog.
   const result = useQuery({ queryKey: [...authority.key, "entry-detail", actorId, selected?.id, locale], enabled: authority.visible && Boolean(selected), staleTime: 0, gcTime: 0, retry: false,
     queryFn: ({ signal }) => authority.read(signal, () => lpsApi.entry(selected!.id, locale, signal)) });
   const row = result.data;
@@ -50,6 +51,7 @@ export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose
           {row.contacts.length ? row.contacts.map((contact, index) => <section key={contact.id} aria-label={t("contactNumber", { number: format.number(index + 1) })} className="min-w-0 space-y-2 rounded-lg border p-3"><h4 className="text-sm font-medium">{t("contactNumber", { number: format.number(index + 1) })}</h4><dl className="grid min-w-0 gap-3 sm:grid-cols-2"><Fact label={t("columns.contactNames")}>{contact.fullName ?? "—"}</Fact><Fact label={t("columns.contactTitles")}>{contact.roleTitle ?? "—"}</Fact>{(["emails", "phones"] as const).map((field) => <Fact key={field} label={t(`columns.${field}`)}>{contact[field].length ? <ul className="space-y-1">{contact[field].map((method) => <li key={method}>{method}</li>)}</ul> : "—"}</Fact>)}</dl></section>) : <dl className="grid min-w-0 gap-3 sm:grid-cols-2">{(["contactNames", "contactTitles", "emails", "phones"] as const).map((field) => <Fact key={field} label={t(`columns.${field}`)}>—</Fact>)}</dl>}
         </section>
         <dl className="grid min-w-0 gap-4 border-t pt-4 sm:grid-cols-2"><Fact label={t("entryCreatedAt")}>{format.dateTime(row.createdAt)}</Fact><Fact label={t("entryUpdatedAt")}>{format.dateTime(row.updatedAt)}</Fact><Fact label={t("companyCreatedAt")}>{format.dateTime(row.company.createdAt)}</Fact><Fact label={t("companyUpdatedAt")}>{format.dateTime(row.company.updatedAt)}</Fact></dl>
+        <LpsSourceEvidenceDisclosure key={row.id} entryId={row.id} />
       </div>}
       <Button type="button" variant="outline" onClick={onClose}>{t("close")}</Button>
     </DialogContent>

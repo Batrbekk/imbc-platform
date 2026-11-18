@@ -24,7 +24,7 @@ export interface LpsAuthority {
   error: unknown;
   key: readonly string[];
   read: <T>(signal: AbortSignal, load: () => Promise<T>) => Promise<T>;
-  write: <T>(load: () => Promise<T>) => Promise<T>;
+  write: <T>(load: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
   recover: (proof: (signal: AbortSignal) => Promise<void>) => Promise<void>;
 }
 
