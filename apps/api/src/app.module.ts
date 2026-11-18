@@ -48,6 +48,8 @@ import { CatalogDeliveryService } from './modules/catalog/catalog-delivery.servi
 import { CatalogPullService } from './modules/catalog/catalog-pull.service.js';
 import { InitialImportModule } from './modules/initial-import/initial-import.module.js';
 import { CatalogService } from './modules/catalog/catalog.service.js';
+import { ExportSubscriptionsController } from './modules/catalog/export-subscriptions.controller.js';
+import { ExportSubscriptionsService } from './modules/catalog/export-subscriptions.service.js';
 import { DictionariesController } from './modules/dictionaries/dictionaries.controller.js';
 import { DictionariesService } from './modules/dictionaries/dictionaries.service.js';
 import { FilesController } from './modules/files/files.controller.js';
@@ -175,6 +177,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ForecastIntakeController,
     CatalogController,
     CatalogDeliveryController,
+    ExportSubscriptionsController,
     CatalogPullAdminController,
     CatalogPullController,
     OwnImbcRequestsController,
@@ -297,6 +300,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     },
     CatalogService,
     CatalogDeliveryService,
+    ExportSubscriptionsService,
     CatalogPullService,
     OperatorRequestsService,
     ReviewsService,

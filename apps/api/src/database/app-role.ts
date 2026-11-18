@@ -1,5 +1,6 @@
 import { applyForecastIntakeGrants } from './forecast-intake-grants.js';
 import { applyTechnicalRequirementsGrants } from './technical-requirements-grants.js';
+import { applyExportSubscriptionGrants } from './export-subscription-grants.js';
 import { applyInitialImportGrants } from './initial-import-grants.js';
 import { applyCatalogGrants } from './catalog-grants.js';
 import { applyNdaPublicationGrants } from './nda-publication-grants.js';
@@ -128,6 +129,7 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     await applyOperatorCooperationGrants(client, role);
     await applyFreshnessGrants(client,role);
     await applyCatalogGrants(client, role);
+    await applyExportSubscriptionGrants(client, role);
     await applyNdaPublicationGrants(client, role);
     await applyInitialImportGrants(client, role);
     await applyOperatorRequestsGrants(client,role);

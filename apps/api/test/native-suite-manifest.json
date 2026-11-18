@@ -177,6 +177,9 @@
     "release2_forecast_read": [
       "test/forecast-read.integration.test.ts"
     ],
+    "release2_export_subscriptions": [
+      "test/export-subscriptions.integration.test.ts"
+    ],
     "release2_forecast_admin": [
       "test/forecast-administration.integration.test.ts"
     ],

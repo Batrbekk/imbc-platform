@@ -1,0 +1,64 @@
+import { z } from 'zod';
+import { catalogFilterFields, validateCatalogRanges } from './catalog.js';
+
+const format = z.enum(['csv', 'xlsx']);
+const period = z.enum(['daily', 'weekly', 'monthly']);
+const pauseReason = z.enum(['user', 'inactive_account']);
+const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
+const { page: _page, pageSize: _pageSize, ...savedFilterFields } = catalogFilterFields;
+
+const strictCatalogFilters = z.strictObject(catalogFilterFields).superRefine(validateCatalogRanges);
+export const savedExportFilterSchema = z.strictObject(savedFilterFields)
+  .superRefine((filter, context) => validateCatalogRanges({ ...filter, page: 1, pageSize: 25 }, context));
+
+export const createExportSubscriptionSchema = z.strictObject({
+  operationId: z.uuid(),
+  name,
+  filters: strictCatalogFilters,
+  format,
+  period,
+}).transform(({ filters: { page: _p, pageSize: _s, ...search }, ...data }, context) => {
+  const canonical: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(search)) {
+    if (Array.isArray(value)) {
+      if (value.length) canonical[field] = [...new Set<string | number>(value)].sort();
+    } else if (value !== undefined && (typeof value !== 'string' || value.trim())) {
+      canonical[field] = value;
+    }
+  }
+  if (Object.values(canonical).some(value => Array.isArray(value)
+    && (value.length > 100 || value.some(item => typeof item === 'string' && !/^[^\p{Cc}]+$/u.test(item))))
+    || (typeof canonical.q === 'string' && /\p{Cc}/u.test(canonical.q))) {
+    context.addIssue({ code: 'custom', path: ['filters'], message: 'Invalid saved catalog filters' });
+    return z.NEVER;
+  }
+  return { ...data, filters: savedExportFilterSchema.parse(canonical) };
+});
+
+export const exportSubscriptionStateSchema = z.strictObject({ state: z.enum(['active', 'paused']) });
+export const exportSubscriptionPageQuerySchema = z.strictObject({
+  after: z.uuid().optional(),
+  size: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+const timestamp = z.iso.datetime();
+export const exportSubscriptionSchema = z.strictObject({
+  id: z.uuid(), name, filters: savedExportFilterSchema, format, period,
+  state: z.enum(['active', 'paused']), pauseReason: pauseReason.nullable(),
+  createdAt: timestamp, nextRunAt: timestamp.nullable(),
+});
+export const exportSubscriptionPageSchema = z.strictObject({
+  items: z.array(exportSubscriptionSchema), next: z.uuid().nullable(),
+});
+export const exportSubscriptionRunSchema = z.strictObject({
+  id: z.uuid(), scheduledFor: timestamp, ranAt: timestamp,
+  outcome: z.enum(['success', 'failure']),
+  rowCount: z.number().int().nonnegative().nullable(),
+  file: z.strictObject({ id: z.uuid(), expiresAt: timestamp }).nullable(),
+  error: z.enum(['catalog_unavailable', 'render_failed', 'storage_unavailable']).nullable(),
+});
+export const exportSubscriptionRunsSchema = z.strictObject({
+  items: z.array(exportSubscriptionRunSchema), next: z.uuid().nullable(),
+});
+export type ExportSubscription = z.infer<typeof exportSubscriptionSchema>;
+export type ExportSubscriptionRun = z.infer<typeof exportSubscriptionRunSchema>;

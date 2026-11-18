@@ -1,10 +1,11 @@
-import { boolean, index, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id } from './_shared.js';
 import { userAccounts } from './access.js';
 import { commodityGroup, exportFormat, runResult, subscriptionPeriod } from './enums.js';
-import { fileObject } from './files.js';
+import { fileObject, fileVersion } from './files.js';
 
-/** Подписка пользователя-оператора на сохранённый поиск (OPR-21…24, R2). */
+/** OPR-15–18: operator-owned saved search, preserving the existing expand table. */
 export const exportSubscriptions = pgTable('export_subscriptions', {
   id: id(),
   ownerId: uuid('owner_id')
@@ -16,10 +17,22 @@ export const exportSubscriptions = pgTable('export_subscriptions', {
   period: subscriptionPeriod('period').notNull(),
   paused: boolean('paused').notNull().default(false),
   pausedReason: text('paused_reason'),
+  createKey: uuid('create_key'),
+  nextDueAt: timestamp('next_due_at', { withTimezone: true }),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: createdAt(),
-});
+}, table => [
+  uniqueIndex('export_subscriptions_owner_idempotency_uq').on(table.ownerId, table.createKey),
+  index('export_subscriptions_due_idx').on(table.nextDueAt, table.id)
+    .where(sql`${table.createKey} is not null and not ${table.paused} and ${table.deletedAt} is null`),
+  check('export_subscriptions_managed_state_ck', sql`${table.createKey} is null or
+    case when ${table.deletedAt} is not null or ${table.paused} then
+      ${table.paused} and coalesce(${table.pausedReason} in ('user', 'inactive_account'), false)
+      and ${table.nextDueAt} is null
+    else ${table.pausedReason} is null and ${table.nextDueAt} is not null end`),
+]);
 
-/** Запуск подписки или разовая выгрузка; файл хранится 90 дней (OPR-23). */
+/** Subscription output. The historical unbound receipts remain intact; one-off exports are streamed. */
 export const exportFiles = pgTable(
   'export_files',
   {
@@ -39,9 +52,56 @@ export const exportFiles = pgTable(
     error: text('error'),
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    fileObjectId: uuid('file_object_id'),
+    fileVersionId: uuid('file_version_id'),
   },
-  (t) => [index('export_files_owner_idx').on(t.ownerId, t.createdAt)],
+  (t) => [
+    index('export_files_owner_idx').on(t.ownerId, t.createdAt),
+    uniqueIndex('export_files_id_subscription_uq').on(t.id, t.subscriptionId),
+    uniqueIndex('export_files_bound_object_uq').on(t.fileObjectId),
+    foreignKey({
+      name: 'export_files_bound_version_fk',
+      columns: [t.fileVersionId, t.fileObjectId], foreignColumns: [fileVersion.id, fileVersion.fileObjectId],
+    }),
+    check('export_files_bound_receipt_ck', sql`(${t.fileObjectId} is null and ${t.fileVersionId} is null)
+      or (${t.fileObjectId} is not null and ${t.fileVersionId} is not null
+        and ${t.subscriptionId} is not null and ${t.result} = 'success'
+        and ${t.rowCount} is not null and ${t.rowCount} >= 0 and ${t.error} is null
+        and ${t.bucket} is null and ${t.objectKey} is null
+        and ${t.expiresAt} = ${t.createdAt} + interval '2160 hours')`),
+  ],
 );
+
+/**
+ * Append-only terminal run at a unique due instant. A failure retains a controlled
+ * machine reason and cannot have a file. Successful files bind to the same subscription.
+ */
+export const subscriptionRuns = pgTable('subscription_run', {
+  id: id(),
+  subscriptionId: uuid('export_subscription_id').notNull()
+    .references(() => exportSubscriptions.id, { onDelete: 'cascade' }),
+  scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull(),
+  ranAt: timestamp('ran_at', { withTimezone: true }).notNull().defaultNow(),
+  result: runResult('result').notNull(),
+  rowCount: integer('row_count'),
+  exportFileId: uuid('export_file_id'),
+  error: text('error'),
+}, (table) => [
+  uniqueIndex('subscription_run_slot_uq').on(table.subscriptionId, table.scheduledFor),
+  uniqueIndex('subscription_run_file_uq').on(table.exportFileId),
+  index('subscription_run_history_idx').on(table.subscriptionId, table.ranAt, table.id),
+  foreignKey({
+    name: 'subscription_run_file_subscription_fk',
+    columns: [table.exportFileId, table.subscriptionId],
+    foreignColumns: [exportFiles.id, exportFiles.subscriptionId],
+  }),
+  check('subscription_run_terminal_ck', sql`
+    case when ${table.result} = 'success' then ${table.rowCount} is not null
+      and ${table.rowCount} >= 0 and ${table.exportFileId} is not null and ${table.error} is null
+    else ${table.rowCount} is null and ${table.exportFileId} is null
+      and coalesce(${table.error} in ('catalog_unavailable', 'render_failed', 'storage_unavailable'), false) end`),
+  check('subscription_run_after_slot_ck', sql`${table.ranAt} >= ${table.scheduledFor}`),
+]);
 
 /** Версии прогноза; опубликованная заменяет предыдущую одним указателем (ADM-20…22). */
 export const forecastVersions = pgTable('forecast_versions', {

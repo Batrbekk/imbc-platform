@@ -4,6 +4,7 @@ export * from './dictionaries.js';
 export * from './bin.js';
 export * from './normalize.js';
 export * from './catalog.js';
+export * from './export-subscriptions.js';
 export * from './company.js';
 export * from './profile.js';
 export * from './prefill.js';
