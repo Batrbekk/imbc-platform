@@ -36,7 +36,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     vi.setConfig({ hookTimeout: 60000, testTimeout: 30000 });
     let pool: pg.Pool, appPool: pg.Pool, db: Database, appDb: Database, boss: PgBoss;
     let service: CurrentNdaService, onboarding: ManufacturerOnboardingService;
-    let currentId: string, expert: AuthUser;
+    let currentId: string, expert: AuthUser, publicationActorId: string;
     let pending: AuthUser,
       known: { actor: AuthUser; profile: string; legacy: string },
       unknown: typeof known,
@@ -138,6 +138,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         fullName: null,
         locale: 'en',
       };
+      const [publisher] = await db.insert(s.userAccounts).values({
+        organizationId: imbc.id, role: 'administrator', state: 'active', email: 'nda-publisher@nda.local',
+      }).returning({ id: s.userAccounts.id });
+      publicationActorId = publisher!.id;
       pending = await actor(undefined, true);
       known = await oldConsent('known');
       unknown = await oldConsent('unknown');
@@ -473,6 +477,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await db.select().from(s.ndaAcceptance).where(eq(s.ndaAcceptance.profileId, g.profile))).toHaveLength(0);
       expect(await profileRows(user)).toEqual(before);
     });
+    // R2 will never make an old legal version current again. These cases publish
+    // forward through the granted procedure and keep their original ticks intact.
+    const currentNumber = async () => {
+      const [version] = await appDb
+        .select({ number: s.ndaVersion.versionNumber }).from(s.ndaVersion).where(eq(s.ndaVersion.isCurrent, true));
+      expect(version).toBeDefined();
+      return version!.number;
+    };
+    const publishNext = async (client: pg.Pool | pg.PoolClient, previous: number, body: string) => {
+      const [row] = (await client.query<{ number: number; previous: number; created: boolean }>(
+        'select version_number as number, previous_version_number as previous, created from public.publish_nda_version($1,$2,$3,$4)',
+        [publicationActorId, randomUUID(), previous, body],
+      )).rows;
+      expect(row).toMatchObject({ number: previous + 1, previous, created: true });
+      return row!.number;
+    };
     it('public signup persists original tick before password; invitation retry and version changes preserve original history', async () => {
       const keycloak = { createUser: vi.fn(async () => randomUUID()), deleteUser: vi.fn(), sendPasswordEmail: vi.fn() };
       @Controller('v1/registrations')
@@ -533,63 +553,51 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         (await http.send('POST', '/api/v1/registrations', undefined, { ...body, email: 'different@nda.local' })).status,
       ).toBe(409);
       await http.close();
-      await db.update(s.ndaVersion).set({ isCurrent: false }).where(eq(s.ndaVersion.id, currentId));
-      const [version] = await db
-        .insert(s.ndaVersion)
-        .values({ versionNumber: 43, body: 'Synthetic new NDA test text', isCurrent: true })
-        .returning();
-      try {
-        await onboarding.onPasswordSet(user.id, 'password_set', new Date());
-        expect(await consentRows(user)).toEqual([first]);
-        await db.update(s.userAccounts).set({ state: 'active' }).where(eq(s.userAccounts.id, user.id));
-        expect((await service.read(user)).accepted).toBe(false);
-        await service.accept(user, { versionNumber: 43, accepted: true }, '198.51.100.9');
-        expect(await consentRows(user)).toHaveLength(2);
-        expect((await consentRows(user)).find((row) => row.ndaVersionId === currentId)).toEqual(first);
-        expect((await service.read(user)).profileLinked).toBe(true);
-      } finally {
-        await db.update(s.ndaVersion).set({ isCurrent: false }).where(eq(s.ndaVersion.id, version!.id));
-        await db.update(s.ndaVersion).set({ isCurrent: true }).where(eq(s.ndaVersion.id, currentId));
-      }
+      const versionNumber = await publishNext(appPool, 42, 'Synthetic new NDA test text');
+      await onboarding.onPasswordSet(user.id, 'password_set', new Date());
+      expect(await consentRows(user)).toEqual([first]);
+      await db.update(s.userAccounts).set({ state: 'active' }).where(eq(s.userAccounts.id, user.id));
+      expect((await service.read(user)).accepted).toBe(false);
+      await service.accept(user, { versionNumber, accepted: true }, '198.51.100.9');
+      expect(await consentRows(user)).toHaveLength(2);
+      expect((await consentRows(user)).find((row) => row.ndaVersionId === currentId)).toEqual(first);
+      expect((await service.read(user)).profileLinked).toBe(true);
     });
     it('preserves two accepted versions before password and links ALL of them atomically at profile creation', async () => {
       const user = await actor(undefined, true),
         originalSource = (await consentRows(user))[0]!;
-      await db.update(s.ndaVersion).set({ isCurrent: false }).where(eq(s.ndaVersion.id, currentId));
-      const [version] = await db
-        .insert(s.ndaVersion)
-        .values({ versionNumber: 44, body: 'Synthetic pre-profile version', isCurrent: true })
-        .returning();
-      try {
-        expect((await service.accept(user, { versionNumber: 44, accepted: true }, '198.51.100.44')).profileLinked).toBe(
-          false,
-        );
-        expect(await profileRows(user)).toHaveLength(0);
-        const both = await consentRows(user);
-        expect(both).toHaveLength(2);
-        await onboarding.onPasswordSet(user.id, 'password_set', new Date());
-        expect(await consentRows(user)).toEqual(both);
-        const links = await db
-          .select()
-          .from(s.ndaAcceptance)
-          .where(eq(s.ndaAcceptance.organizationId, user.organizationId));
-        expect(new Set(links.map((link) => link.accountNdaAcceptanceId))).toEqual(
-          new Set(both.map((source) => source.id)),
-        );
-        expect(links.find((link) => link.ndaVersionId === currentId)).toMatchObject({
-          acceptedAt: originalSource.acceptedAt,
-          ipAddress: originalSource.ipAddress,
+      const versionNumber = await publishNext(appPool, await currentNumber(), 'Synthetic pre-profile version');
+      const accepted = await service.accept(user, { versionNumber, accepted: true }, '198.51.100.44');
+      expect(accepted.profileLinked).toBe(false);
+      expect(await service.accept(user, { versionNumber, accepted: true }, '198.51.100.45')).toEqual(accepted);
+      expect(await profileRows(user)).toHaveLength(0);
+      const both = await consentRows(user);
+      expect(both).toHaveLength(2);
+      await onboarding.onPasswordSet(user.id, 'password_set', new Date());
+      expect(await consentRows(user)).toEqual(both);
+      const links = await db
+        .select()
+        .from(s.ndaAcceptance)
+        .where(eq(s.ndaAcceptance.organizationId, user.organizationId));
+      expect(new Set(links.map((link) => link.accountNdaAcceptanceId))).toEqual(
+        new Set(both.map((source) => source.id)),
+      );
+      for (const source of both) {
+        expect(links.find((link) => link.accountNdaAcceptanceId === source.id)).toMatchObject({
+          ndaVersionId: source.ndaVersionId, acceptedAt: source.acceptedAt, ipAddress: source.ipAddress,
         });
-      } finally {
-        await db.update(s.ndaVersion).set({ isCurrent: false }).where(eq(s.ndaVersion.id, version!.id));
-        await db.update(s.ndaVersion).set({ isCurrent: true }).where(eq(s.ndaVersion.id, currentId));
       }
+      expect(links.find((link) => link.ndaVersionId === currentId)).toMatchObject({
+        acceptedAt: originalSource.acceptedAt,
+        ipAddress: originalSource.ipAddress,
+      });
     });
-    const waitForLock = async () => {
+    const waitForLock = async (writerPid?: number) => {
       for (let attempt = 0; attempt < 200; attempt++) {
         const count = (
           await pool.query<{ n: number }>(
-            "select count(*)::int as n from pg_stat_activity where application_name='nda-consent-tests' and wait_event_type='Lock'",
+            "select count(*)::int as n from pg_stat_activity where application_name='nda-consent-tests' and wait_event_type='Lock' and ($1::int is null or $1 = any(pg_blocking_pids(pid)))",
+            [writerPid ?? null],
           )
         ).rows[0]!.n;
         if (count) return;
@@ -598,23 +606,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       throw new Error('Expected isolated NDA lock wait');
     };
     it('fresh current-version check after waiting rejects a superseded displayed version without recording a tick', async () => {
-      const user = await actor(),
-        writer = await pool.connect();
+      const user = await actor();
+      const displayed = await currentNumber();
+      const writer = await appPool.connect();
       let pendingResult: Promise<unknown> | undefined;
-      let newId: string | undefined;
       try {
         await writer.query('begin');
-        await writer.query('update nda_version set is_current=false where id=$1', [currentId]);
-        newId = (
-          await writer.query<{ id: string }>(
-            "insert into nda_version(version_number,body,is_current) values(45,'Synthetic wait test',true) returning id",
-          )
-        ).rows[0]!.id;
-        pendingResult = service.accept(user, { versionNumber: 42, accepted: true }, '203.0.113.7').then(
+        const { pid } = (await writer.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]!;
+        await publishNext(writer, displayed, 'Synthetic wait test');
+        pendingResult = service.accept(user, { versionNumber: displayed, accepted: true }, '203.0.113.7').then(
           (value) => value,
           (error: unknown) => error,
         );
-        await waitForLock();
+        await waitForLock(pid);
         await writer.query('commit');
         expect(await pendingResult).toMatchObject({ code: 'nda_version_changed' });
         expect(await consentRows(user)).toHaveLength(0);
@@ -622,8 +626,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await writer.query('rollback');
         writer.release();
         await pendingResult;
-        if (newId) await db.update(s.ndaVersion).set({ isCurrent: false }).where(eq(s.ndaVersion.id, newId));
-        await db.update(s.ndaVersion).set({ isCurrent: true }).where(eq(s.ndaVersion.id, currentId));
       }
     });
     it('DB parent serialization sees a committed bridge after waiting and denies duplicate direct use of its source', async () => {
