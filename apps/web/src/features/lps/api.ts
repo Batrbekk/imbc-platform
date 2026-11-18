@@ -3,7 +3,7 @@ import {
   lpsSourceResolutionPageSchema, lpsSourceResolutionSchema,
   type LpsCompanyWrite, type LpsEntryWrite, type LpsSourceResolutionWrite,
 } from "@imbc/contracts";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 const evidenceEndpoint = (entryId: string) => `/v1/lps/entries/${encodeURIComponent(entryId)}/source-evidence`;
 const resolutionsEndpoint = (entryId: string, rowId: string) => `${evidenceEndpoint(entryId)}/${encodeURIComponent(rowId)}/resolutions`;
@@ -23,6 +23,7 @@ export const lpsApi = {
   },
   addSourceDecision: async (entryId: string, rowId: string, decision: LpsSourceResolutionWrite, signal: AbortSignal) => {
     const recorded = lpsSourceResolutionSchema.parse(await api(resolutionsEndpoint(entryId, rowId), { method: "POST", json: decision, signal }));
+    if (recorded.recordedBy !== decision.expectedAccountId) throw new ApiError(403, "lps_evidence_session_changed", "Source decision author changed");
     if (recorded.supersedesId !== decision.supersedesId || recorded.decision !== decision.decision) throw new Error("Unexpected source decision receipt");
     return recorded;
   },

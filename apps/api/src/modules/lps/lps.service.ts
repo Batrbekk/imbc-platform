@@ -33,8 +33,15 @@ const childScope = () => new ProblemException(400, 'lps_child_scope', 'Доче�
 const companyInUse = () =>
   new ProblemException(409, 'lps_company_in_use', 'Компания используется в активных записях LPS');
 class LpsScopeDenied extends ProblemException {
-  constructor() { super(403, 'forbidden', 'Нет прав на полный реестр LPS'); }
+  constructor(code = 'forbidden', title = 'Нет прав на полный реестр LPS') {
+    super(403, code, title);
+  }
 }
+const decisionSessionChanged = {
+  kk: 'Ағымдағы сеанс шешім дайындалған аккаунтқа сәйкес келмейді.',
+  ru: 'Текущий сеанс не соответствует аккаунту, в котором подготовили решение.',
+  en: 'The current session does not match the account that prepared this decision.',
+} as const;
 const logger = new Logger('Lps');
 type Context = { actor: AuthUser; ip: string | null };
 @Injectable()
@@ -184,9 +191,20 @@ export class LpsService {
     const id = lpsUuidSchema.parse(rawId);
     const rowId = lpsUuidSchema.parse(rawRowId);
     const body = lpsSourceResolutionWriteSchema.parse(rawBody);
-    return this.run(context, 'lps.edit', '/v1/lps/entries/:id/source-evidence/:rowId/resolutions', (tx) =>
-      appendLpsResolution(tx, context, id, rowId, body),
-    );
+    return this.run(context, 'lps.edit', '/v1/lps/entries/:id/source-evidence/:rowId/resolutions', (tx) => {
+      // run() already verified the cookie actor against the locked account, organisation and live matrix.
+      // Check the editor's expected actor before either replay lookup or append.
+      const actor = context.actor;
+      if (
+        body.expectedAccountId !== actor.id ||
+        body.expectedOrganizationId !== actor.organizationId ||
+        body.expectedRole !== actor.role
+      ) {
+        const locale = actor.locale === 'en' || actor.locale === 'ru' ? actor.locale : 'kk';
+        throw new LpsScopeDenied('lps_evidence_session_changed', decisionSessionChanged[locale]);
+      }
+      return appendLpsResolution(tx, context, id, rowId, body);
+    });
   }
   listCompanies(context: Context, rawQuery: unknown) {
     const query = lpsCompanyQuerySchema.parse(rawQuery);

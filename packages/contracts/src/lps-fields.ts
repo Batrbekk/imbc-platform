@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { normalizeProfilePhone } from './profile-fields.js';
 
+// Full LPS business records and original import evidence are staff-only.
+export const LPS_STAFF_ROLES = ['expert', 'administrator', 'director'] as const;
+
 export const lpsUuidSchema = z.uuid().transform((id) => id.toLowerCase());
 const text = z
   .string()

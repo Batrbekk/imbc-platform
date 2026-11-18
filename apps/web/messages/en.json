@@ -1302,6 +1302,7 @@
       "validation": "Check the required company, product / service and status, launch period, numbers, location pairs and contact methods.",
       "forbidden": "You do not have access to the LPS register.",
       "session": "Sign in again to continue.",
+      "sessionChanged": "Your session changed. Reload the LPS register to continue.",
       "notFound": "This record is no longer available. Your form changes have been kept.",
       "busy": "Another action is using this record. Try again shortly.",
       "reference": "Select valid current reference values. Existing retired choices can be retained in their original fields.",

@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ApiError } from "@/lib/api";
 function lpsErrorKey(error: unknown) {
   if (!(error instanceof ApiError)) return "errors.unexpected";
-  const map: Record<string, string> = { validation: "validation", forbidden: "forbidden", unauthenticated: "session", mfa_required: "session", responsibility_required: "session", bad_origin: "session", not_found: "notFound", lps_evidence_missing: "notFound", busy: "busy", lps_reference: "reference", lps_child_scope: "childScope", lps_company_in_use: "companyInUse", lps_default_unavailable: "defaultUnavailable" };
+  const map: Record<string, string> = { validation: "validation", forbidden: "forbidden", unauthenticated: "session", mfa_required: "session", responsibility_required: "session", bad_origin: "session", lps_evidence_session_changed: "sessionChanged", not_found: "notFound", lps_evidence_missing: "notFound", busy: "busy", lps_reference: "reference", lps_child_scope: "childScope", lps_company_in_use: "companyInUse", lps_default_unavailable: "defaultUnavailable" };
   return `errors.${map[error.code] ?? (error.status === 409 ? "conflict" : "unexpected")}`;
 }
 export function LpsError({ error, retry }: { error: unknown; retry?: () => void }) {

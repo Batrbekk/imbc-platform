@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lpsUuidSchema } from './lps-fields.js';
+import { LPS_STAFF_ROLES, lpsUuidSchema } from './lps-fields.js';
 
 const uuid = lpsUuidSchema;
 const decision = z
@@ -34,6 +34,9 @@ export const lpsEvidenceQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 export const lpsSourceResolutionWriteSchema = z.strictObject({
+  expectedAccountId: uuid,
+  expectedOrganizationId: uuid,
+  expectedRole: z.enum(LPS_STAFF_ROLES),
   operationKey: uuid,
   supersedesId: uuid.nullable(),
   decision,
