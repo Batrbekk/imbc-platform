@@ -44,10 +44,10 @@ async function choose(user: User, name = "Invented operator") {
   expect(screen.queryByText("Invented observer")).toBeNull();
   await user.click(await screen.findByRole("option", { name }));
 }
-async function issue(user: User) {
+async function issue(user: User, organization = "Invented operator") {
   await user.click(await screen.findByRole("button", { name: "Issue key" }));
   const confirm = screen.getByRole("alertdialog");
-  expect(confirm.textContent).toContain("Invented operator");
+  expect(confirm.textContent).toContain(organization);
   await user.click(within(confirm).getByRole("button", { name: "Issue key" }));
 }
 
@@ -147,6 +147,89 @@ it("an automatic metadata denial cancels a held copy proof and its later valid r
   await act(async () => { finishCopy(json({ body: { ...bound, credentials: [row] } })); });
   expect(copied).not.toHaveBeenCalled();
   expect(screen.queryByText(key)).toBeNull();
+});
+
+it.each(["active", "revoked", "replaced"] as const)(
+  "a newer successful ordinary metadata response reporting %s fences a held final Copy /me", async state => {
+    let reads = 0, finalMeStarted = false, holdFinalMe = false;
+    let finishMetadata!: (response: Response) => void, finishMe!: (response: Response) => void;
+    const metadata = new Promise<Response>(resolve => { finishMetadata = resolve; });
+    const finalMe = new Promise<Response>(resolve => { finishMe = resolve; });
+    const view = open({
+      ["GET " + path]: () => {
+        reads++;
+        if (reads === 1) return json({ body: { ...bound, credentials: [] } });
+        if (reads === 2) return metadata;
+        holdFinalMe = true;
+        return json({ body: { ...bound, credentials: [row] } });
+      },
+      ["POST " + path]: issueReply,
+    }, () => {
+      if (holdFinalMe) { finalMeStarted = true; return finalMe; }
+      return json({ body: admin });
+    });
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await choose(view.user);
+    await issue(view.user);
+    await screen.findByText(key);
+    await waitFor(() => expect(reads).toBe(2));
+    await view.user.click(screen.getByRole("button", { name: "Copy key" }));
+    await waitFor(() => expect(finalMeStarted).toBe(true));
+    const currentRow = state === "active" ? row : state === "revoked" ? { ...row, revokedAt: issuedAt } : { ...row, id: uuid(22) };
+    await act(async () => { finishMetadata(json({ body: { ...bound, credentials: [currentRow] } })); });
+    if (state !== "active") expect(await screen.findByText(/access to this operator or key changed/i)).toBeTruthy();
+    expect(copied).not.toHaveBeenCalled();
+    await act(async () => { finishMe(json({ body: admin })); });
+    await waitFor(() => expect(copied).toHaveBeenCalledTimes(state === "active" ? 1 : 0));
+    expect(screen.queryByText(key)).toBeNull();
+  },
+);
+
+it.each(["revoked", "replaced"] as const)("ordinary metadata clears a visible disclosure when its key is %s", async state => {
+  let reads = 0, finish!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { finish = resolve; });
+  const view = open({ ["GET " + path]: () => ++reads === 1 ? json({ body: { ...bound, credentials: [] } }) : held,
+    ["POST " + path]: issueReply });
+  await choose(view.user);
+  await issue(view.user);
+  expect(await screen.findByText(key)).toBeTruthy();
+  const changed = state === "revoked" ? { ...row, revokedAt: issuedAt } : { ...row, id: uuid(22) };
+  await act(async () => { finish(json({ body: { ...bound, credentials: [changed] } })); });
+  expect(await screen.findByText(/access to this operator or key changed/i)).toBeTruthy();
+  expect(screen.queryByText(key)).toBeNull();
+});
+
+it.each(["operator", "generation"] as const)("a late ordinary response for the previous %s cannot clear a newer disclosure", async change => {
+  let aReads = 0, aIssues = 0, bIssued = false, finishOld!: (response: Response) => void;
+  const old = new Promise<Response>(resolve => { finishOld = resolve; });
+  const nextPrefix = "a".repeat(12), nextKey = nextPrefix + "." + "c".repeat(64);
+  const nextRow = { ...row, id: uuid(23), keyPrefix: nextPrefix };
+  const view = open({
+    ["GET " + path]: () => ++aReads === 2 ? old : json({ body: { ...bound, credentials: aIssues > 1 ? [nextRow] : aIssues ? [row] : [] } }),
+    ["POST " + path]: () => ++aIssues === 1 ? json(issueReply) : json({ status: 201,
+      body: { ...issueReply.body, id: nextRow.id, keyPrefix: nextPrefix, key: nextKey } }),
+    ["GET /api/v1/admin/pull-api/" + other]: () => json({ body: { ...bound, organizationId: other, credentials: bIssued ? [nextRow] : [] } }),
+    ["POST /api/v1/admin/pull-api/" + other]: () => {
+      bIssued = true;
+      return json({ status: 201, body: { ...issueReply.body, organizationId: other, id: nextRow.id, keyPrefix: nextPrefix, key: nextKey } });
+    },
+  });
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await choose(view.user);
+  await issue(view.user);
+  await screen.findByText(key);
+  await waitFor(() => expect(aReads).toBe(2));
+  await view.user.click(screen.getByRole("button", { name: "Close" }));
+  await choose(view.user, "Other invented operator");
+  if (change === "generation") await choose(view.user);
+  await issue(view.user, change === "operator" ? "Other invented operator" : "Invented operator");
+  expect(await screen.findByText(nextKey)).toBeTruthy();
+  await act(async () => { finishOld(json({ body: { ...bound, credentials: [{ ...row, revokedAt: issuedAt }] } })); });
+  expect(screen.queryByText(/access to this operator or key changed/i)).toBeNull();
+  expect(screen.queryByText(nextKey)).toBeTruthy();
+  await view.user.click(screen.getByRole("button", { name: "Copy key" }));
+  await waitFor(() => expect(copied).toHaveBeenCalledTimes(1));
+  expect(copied.mock.calls[0]?.[0] === nextKey).toBe(true);
 });
 
 it.each(["session", "operator", "generation"] as const)("a held copy proof cannot cross a changed %s", async change => {
@@ -320,11 +403,11 @@ it("discards a valid-looking secret for a different organization", async () => {
 
 it("clears disclosure on a same-account session change and ignores a late issue result", async () => {
   const second = { ...admin, adminSessionScope: "c".repeat(64) };
-  let me = admin, resolveLate!: (value: Response) => void, postpone = false;
+  let me = admin, resolveLate!: (value: Response) => void, postpone = false, issued = false;
   const late = new Promise<Response>(resolve => { resolveLate = resolve; });
   const view = open({
-    ["GET " + path]: { body: { ...bound, credentials: [] } },
-    ["POST " + path]: () => postpone ? late : json(issueReply),
+    ["GET " + path]: () => json({ body: { ...bound, credentials: issued ? [row] : [] } }),
+    ["POST " + path]: () => { issued = true; return postpone ? late : json(issueReply); },
   }, () => json({ body: me }));
   await choose(view.user);
   await issue(view.user);

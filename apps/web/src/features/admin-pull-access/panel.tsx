@@ -27,7 +27,8 @@ type Scope = { userId: string; organizationId: string; sessionScope: string };
 type Action = { kind: "issue" } | { kind: "revoke"; row: PullAdminCredential };
 type Operation = { target: string; action: Action; controller: AbortController; dispatched: boolean };
 type Metadata = { target: string; rows: PullAdminCredential[] };
-type Disclosure = { target: string; key: string } & Pick<PullAdminCredential, "id" | "keyPrefix" | "issuedAt" | "expiresAt">;
+type IssuedCredential = { target: string; generation: number } & Pick<PullAdminCredential, "id" | "keyPrefix" | "issuedAt" | "expiresAt">;
+type Disclosure = IssuedCredential & { key: string };
 
 function scopeOf(me: Me | undefined): Scope | null {
   if (me?.user.role !== "administrator" || me.user.organizationType !== "imbc" ||
@@ -39,6 +40,11 @@ const sameScope = (a: Scope | null, b: Scope) =>
   a?.userId === b.userId && a.organizationId === b.organizationId && a.sessionScope === b.sessionScope;
 const currentKey = (row: PullAdminCredential) =>
   row.revokedAt === null && (row.expiresAt === null || Date.parse(row.expiresAt) > Date.now());
+function exactActiveCredential(rows: readonly PullAdminCredential[], issued: IssuedCredential) {
+  const active = rows.filter(currentKey), credential = active[0];
+  return active.length === 1 && credential && credential.id === issued.id && credential.keyPrefix === issued.keyPrefix &&
+    credential.issuedAt === issued.issuedAt && credential.expiresAt === issued.expiresAt ? credential : null;
+}
 const scopedRefusal = (error: unknown): error is ApiError =>
   error instanceof ApiError && [401, 403, 404].includes(error.status);
 const path = (id: string) => `/v1/admin/pull-api/${encodeURIComponent(id)}`;
@@ -73,6 +79,9 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const previousOperation = useRef<Operation | null>(null);
   const read = useRef<AbortController | null>(null);
   const copyRequest = useRef<AbortController | null>(null);
+  // Metadata only: this fence survives hiding the secret for Copy's /me checks without retaining another plaintext copy.
+  const heldCredential = useRef<IssuedCredential | null>(null);
+  const credentialGeneration = useRef(0);
   const validationPending = useRef(false);
   const operator = operators.find(org => org.id === target);
   const orgId = operator?.id ?? null;
@@ -88,6 +97,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const forTarget = useCallback((id: string) => live() && committedTarget.current === id, [live]);
   const headers = useMemo(() => ({ [PULL_ADMIN_SESSION_HEADER]: sessionScope }), [sessionScope]);
   function clearSecret() {
+    heldCredential.current = null;
     copyRequest.current?.abort();
     copyRequest.current = null;
     setSecret(null);
@@ -96,6 +106,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const retire = useCallback((reason: "sessionChanged" | "accessChanged" = "sessionChanged") => {
     if (!lifetime.current.mounted || lifetime.current.retired) return;
     lifetime.current.retired = true;
+    heldCredential.current = null;
     previousOperation.current?.controller.abort();
     copyRequest.current?.abort();
     copyRequest.current = null;
@@ -110,6 +121,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     if (!lifetime.current.mounted || lifetime.current.retired) return;
     // Fence async continuations synchronously, before React can clear the disclosure from the DOM.
     validationPending.current = true;
+    heldCredential.current = null;
     const op = previousOperation.current;
     if (op?.dispatched && op.action.kind === "issue")
       setAmbiguous(old => new Set(old).add(op.target));
@@ -151,6 +163,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     document.addEventListener("visibilitychange", revalidate);
     return () => {
       work.mounted = false;
+      heldCredential.current = null;
       read.current?.abort();
       copyRequest.current?.abort();
       previousOperation.current?.controller.abort();
@@ -167,18 +180,28 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   useEffect(() => {
     if (!orgId || !live()) return;
     const controller = new AbortController();
+    const generation = credentialGeneration.current;
     read.current = controller;
+    const current = () => !controller.signal.aborted && read.current === controller &&
+      generation === credentialGeneration.current && forTarget(orgId);
     void (async () => {
       try {
         const result = pullAdminListSchema.safeParse(await api<unknown>(path(orgId), { headers, signal: controller.signal }));
-        if (controller.signal.aborted || !forTarget(orgId)) return;
+        if (!current()) return;
         if (!result.success || result.data.organizationId !== orgId || result.data.sessionScope !== sessionScope) {
+          retire("accessChanged");
+          return;
+        }
+        const issued = heldCredential.current;
+        if (issued && issued.target === orgId && issued.generation === generation &&
+          !exactActiveCredential(result.data.credentials, issued)) {
+          // A newer accepted list can invalidate an older successful Copy proof while its final /me is held.
           retire("accessChanged");
           return;
         }
         setMetadata({ target: orgId, rows: result.data.credentials });
       } catch (error) {
-        if (!controller.signal.aborted && forTarget(orgId)) {
+        if (current()) {
           if (scopedRefusal(error)) retire(error.status === 401 ? "sessionChanged" : "accessChanged");
           else setReadError(true);
         }
@@ -198,6 +221,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     operation?.controller.abort();
     read.current?.abort();
     previousOperation.current = null;
+    credentialGeneration.current++;
     committedTarget.current = id;
     setTarget(id);
     setMetadata(null);
@@ -243,6 +267,8 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     const { signal } = op.controller;
     const current = () => !signal.aborted && previousOperation.current === op && forTarget(op.target);
     previousOperation.current = op;
+    credentialGeneration.current++;
+    read.current?.abort();
     setConfirmation(null);
     setBusy(true);
     setNotice(null);
@@ -258,7 +284,9 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
           throw new Error("pull scope mismatch");
         if (!await checkSession(op.target, signal) || !current()) return;
         const { id, keyPrefix, issuedAt, expiresAt, key } = result.data;
-        setSecret({ target: op.target, id, keyPrefix, issuedAt, expiresAt, key });
+        const issued = { target: op.target, generation: credentialGeneration.current, id, keyPrefix, issuedAt, expiresAt };
+        heldCredential.current = issued;
+        setSecret({ ...issued, key });
         setAmbiguous(old => {
           const remaining = new Set(old);
           remaining.delete(op.target);
@@ -292,11 +320,13 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     }
   }
   async function copy(disclosure: Disclosure) {
-    if (!forTarget(disclosure.target) || copyRequest.current) return;
+    const issued = heldCredential.current;
+    if (!forTarget(disclosure.target) || copyRequest.current || !issued || issued.generation !== disclosure.generation) return;
     const controller = new AbortController();
     copyRequest.current = controller;
     const { signal } = controller;
-    const current = () => !signal.aborted && copyRequest.current === controller && forTarget(disclosure.target);
+    const current = () => !signal.aborted && copyRequest.current === controller && heldCredential.current === issued &&
+      credentialGeneration.current === issued.generation && forTarget(disclosure.target);
     try {
       if (!await checkSession(disclosure.target, signal) || !current()) return;
       // /me establishes identity, not pull_api.manage. Re-read current persisted policy and the
@@ -307,9 +337,8 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         retire("accessChanged");
         return;
       }
-      const active = proof.data.credentials.filter(currentKey), credential = active[0];
-      if (active.length !== 1 || !credential || credential.id !== disclosure.id || credential.keyPrefix !== disclosure.keyPrefix ||
-        credential.issuedAt !== disclosure.issuedAt || credential.expiresAt !== disclosure.expiresAt) {
+      const credential = exactActiveCredential(proof.data.credentials, issued);
+      if (!credential) {
         retire("accessChanged");
         return;
       }
@@ -323,6 +352,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
       else setCopyStatus("copyFailed");
     } finally {
       if (copyRequest.current === controller) copyRequest.current = null;
+      if (heldCredential.current === issued) heldCredential.current = null;
     }
   }
 
