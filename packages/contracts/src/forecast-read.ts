@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { LOCALES } from './enums.js';
 
+export const STAFF_FORECAST_READER_ROLES = ['director', 'expert', 'administrator'] as const;
+export function isStaffForecastReader(role: unknown): role is (typeof STAFF_FORECAST_READER_ROLES)[number] {
+  return STAFF_FORECAST_READER_ROLES.some(candidate => candidate === role);
+}
+
 const boundSize = z.number().int().min(1).max(100);
 const normalizedId = z.uuid().transform((id) => id.toLowerCase());
 const optionalId = normalizedId.optional();

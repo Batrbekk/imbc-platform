@@ -1,5 +1,6 @@
 import {
   LOCALES,
+  isStaffForecastReader,
   manufacturerForecastOptionsQuerySchema,
   manufacturerForecastOptionsSchema,
   manufacturerForecastPageSchema,
@@ -34,8 +35,21 @@ const readers = {
     lines: sql`public.forecast_director_read`,
     options: sql`public.forecast_director_options`,
   },
+  expert: {
+    path: '/api/v1/imbc/forecast',
+    lines: sql`public.forecast_expert_read`,
+    options: sql`public.forecast_expert_options`,
+  },
+  administrator: {
+    path: '/api/v1/imbc/forecast',
+    lines: sql`public.forecast_administrator_read`,
+    options: sql`public.forecast_administrator_options`,
+  },
 } as const;
-type Reader = keyof typeof readers;
+type Reader = 'manufacturer' | 'staff';
+const viewerFor = (reader: Reader, actor: AuthUser) =>
+  reader === 'manufacturer' ? readers.manufacturer
+    : isStaffForecastReader(actor.role) && actor.organizationType === 'imbc' ? readers[actor.role] : undefined;
 const accountLocale = z.enum(LOCALES).catch('kk');
 const cursorSchema = z.strictObject({
   version: z.literal(1),
@@ -181,17 +195,22 @@ export class ManufacturerForecastService {
   ): Promise<ManufacturerForecastPage> {
     const query = parseOrThrow(manufacturerForecastQuerySchema, input);
     const locale = query.locale ?? accountLocale.parse(actor.locale);
-    if (reader === 'director' && (!query.expectedAccountId || !query.expectedOrganizationId))
+    if (reader === 'staff' && (!query.expectedAccountId || !query.expectedOrganizationId))
       throw problem('forecast_identity_required', 400, locale);
+    const viewer = viewerFor(reader, actor);
+    if (!viewer) {
+      await this.recordDenial(actor, ip, readers.director.path);
+      throw problem('forbidden', 403, locale);
+    }
     const cursor = readCursor(query.cursor, locale);
     const result = await this.read(
       actor,
       ip,
       locale,
-      readers[reader].path,
+      viewer.path,
       authoritySchema,
       sql`
-          select ${readers[reader].lines}(
+          select ${viewer.lines}(
             ${actor.id}::uuid,${actor.organizationId}::uuid,${locale}::text,${query.q ?? null}::text,
             ${query.commodityId ?? null}::uuid,${query.subcommodityId ?? null}::uuid,${query.unitId ?? null}::uuid,
             ${query.groupId ?? null}::uuid,${query.typeId ?? null}::uuid,${query.tnVedPrefix ?? null}::text,
@@ -217,15 +236,20 @@ export class ManufacturerForecastService {
   ): Promise<ManufacturerForecastOptions> {
     const query = parseOrThrow(manufacturerForecastOptionsQuerySchema, input);
     const locale = query.locale ?? accountLocale.parse(actor.locale);
+    const viewer = viewerFor(reader, actor);
+    if (!viewer) {
+      await this.recordDenial(actor, ip, `${readers.director.path}/options`);
+      throw problem('forbidden', 403, locale);
+    }
     const cursor = readCursor(query.cursor, locale);
     const result = await this.read(
       actor,
       ip,
       locale,
-      `${readers[reader].path}/options`,
+      `${viewer.path}/options`,
       optionsAuthoritySchema,
       sql`
-      select ${readers[reader].options}(
+      select ${viewer.options}(
         ${actor.id}::uuid,${actor.organizationId}::uuid,
         ${query.expectedAccountId}::uuid,${query.expectedOrganizationId}::uuid,
         ${locale}::text,${query.editionId ?? null}::uuid,${query.dimension}::text,${query.q ?? null}::text,

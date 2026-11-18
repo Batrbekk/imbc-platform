@@ -65,6 +65,16 @@ export async function applyForecastIntakeGrants(
         await client.query(`grant execute on function public.forecast_director_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid),
           public.forecast_director_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text) to ${name}`);
       }
+      const publishedStaff = await client.query<{ enabled: boolean }>(
+        "select to_regprocedure('public.forecast_expert_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid)') is not null as enabled",
+      );
+      if (publishedStaff.rows[0]?.enabled) {
+        await client.query(`grant execute on function
+          public.forecast_expert_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid),
+          public.forecast_expert_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text),
+          public.forecast_administrator_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid),
+          public.forecast_administrator_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text) to ${name}`);
+      }
       const adminWorkspace = await client.query<{ enabled: boolean }>(
         "select to_regprocedure('public.forecast_admin_versions(uuid,uuid,uuid,integer)') is not null as enabled",
       );

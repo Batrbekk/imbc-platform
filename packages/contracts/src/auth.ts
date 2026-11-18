@@ -1,4 +1,5 @@
 import type { Role } from './enums.js';
+import { isStaffForecastReader } from './forecast-read.js';
 import { can, type Action } from './policy.js';
 
 const LOCAL_ORIGIN = 'https://imbc.invalid';
@@ -96,6 +97,8 @@ export function destinationFor(role: Role, saved: unknown): string {
   if (pathname === '/' || pathname === '/login' || pathname === '/register' || raw.startsWith('/auth/'))
     return home;
   if ((pathname === '/manufacturer/forecast' || pathname.startsWith('/manufacturer/forecast/')) && role !== 'manufacturer') return home;
+  if (pathname === '/imbc/forecast' || pathname.startsWith('/imbc/forecast/'))
+    return isStaffForecastReader(role) && can(role, 'forecast.read', 'f_forecast') ? target : home;
   if ((pathname === '/technical-requirements' || pathname.startsWith('/technical-requirements/')) &&
     (role !== 'manufacturer' || !can(role, 'forecast.read', 'f_forecast'))) return home;
   if ((pathname === '/admin/technical-requirements' || pathname.startsWith('/admin/technical-requirements/')) &&

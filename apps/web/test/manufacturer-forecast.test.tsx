@@ -77,13 +77,13 @@ describe("read-only director forecast", () => {
       "GET /api/auth/me": () => rechecking ? pending : Response.json(director),
       [`GET ${directorForecast}`]: { body: published },
     });
-    renderRoute(directorRoute, { locale: "en" });
+    const { router } = renderRoute(directorRoute, { locale: "en" });
     await screen.findByText(item.description);
     rechecking = true;
     await setFocused();
     await waitFor(() => expect(screen.queryByText(item.description)).toBeNull());
-    await act(async () => complete(Response.json({ ...director, user: { ...director.user, role: "expert" }, homePath: "/reviews" })));
-    await screen.findByText(label.directorForbidden);
+    await act(async () => complete(Response.json({ ...director, user: { ...director.user, role: "operator", organizationType: "operator", organizationId: uuid(64) } })));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
     expect(screen.queryByText(item.description)).toBeNull();
   });
 
@@ -94,14 +94,14 @@ describe("read-only director forecast", () => {
       [`GET ${directorForecast}`]: () => allowed ? Response.json(published) : Response.json({ code: "forbidden" }, { status: 403 }),
     });
     const { user } = renderRoute(directorRoute, { locale: "en" });
-    await screen.findByText(label.directorForbidden);
+    await screen.findByText(label.forbidden);
     const reads = () => api.mock.calls.filter(([url]) => String(url).startsWith(`${directorForecast}?`)).length;
     const meReads = () => api.mock.calls.filter(([url]) => String(url) === "/api/auth/me").length;
     expect(reads()).toBe(1);
     const checked = meReads();
     await setFocused();
     await waitFor(() => expect(meReads()).toBeGreaterThan(checked));
-    await screen.findByText(label.directorForbidden);
+    await screen.findByText(label.forbidden);
     expect(reads()).toBe(1);
     expect(screen.queryByRole("table")).toBeNull();
     allowed = true;
@@ -119,7 +119,7 @@ describe("read-only director forecast", () => {
     const { user } = renderRoute(directorRoute, { locale: "en" });
     await screen.findByText(item.description);
     await user.click(screen.getByRole("button", { name: label.commodity }));
-    await screen.findByText(label.directorForbidden);
+    await screen.findByText(label.forbidden);
     expect(screen.queryByText(item.description)).toBeNull();
     expect(api.mock.calls.filter(([url]) => String(url).startsWith(`${directorForecast}?`))).toHaveLength(1);
   });
@@ -136,10 +136,24 @@ describe("read-only director forecast", () => {
     await setFocused();
     await screen.findByText(en.auth.connectionError);
     expect(screen.queryByText(item.description)).toBeNull();
-    expect(screen.queryByText(label.directorForbidden)).toBeNull();
+    expect(screen.queryByText(label.forbidden)).toBeNull();
     unavailable = false;
     await user.click(screen.getByRole("button", { name: en.auth.retry }));
     await screen.findByText(item.description);
+  });
+
+  it.each(["expert", "administrator"] as const)("shows the published-only forecast for IMBC %s", async role => {
+    const user = { ...director.user, id: uuid(62), role, email: `${role}@forecast.local` };
+    const requests: URL[] = [];
+    const api = stubApi({
+      "GET /api/auth/me": { body: { ...director, user } },
+      [`GET ${directorForecast}`]: url => { requests.push(url); return Response.json(published); },
+    });
+    renderRoute(directorRoute, { locale: "en" });
+    await screen.findByRole("table", { name: label.title });
+    expect(seenScope(requests[0]!)).toEqual({ expectedAccountId: user.id, expectedOrganizationId: user.organizationId });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(api.mock.calls.some(([url, options]) => String(url).endsWith(nda) || options?.method === "POST")).toBe(false);
   });
 });
 

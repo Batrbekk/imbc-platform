@@ -57,6 +57,14 @@ describe('authentication navigation', () => {
  * локальный адрес, если роль вправе открыть страницу, иначе стартовая страница роли.
  */
 describe('страница после входа: destinationFor', () => {
+  it('открывает опубликованный прогноз по точному пути для трёх ролей IMBC', () => {
+    const target = '/imbc/%66orecast/?q=valves';
+    for (const role of ROLES) {
+      const staff = role === 'expert' || role === 'administrator' || role === 'director';
+      expect(destinationFor(role, target), role).toBe(staff ? target : roleHome(role));
+    }
+    expect(destinationFor('administrator', '/imbc/forecast-admin')).toBe(roleHome('administrator'));
+  });
   const guarded: [string, Action][] = [
     ['/catalog', 'catalog.search'],
     ['/dashboard', 'dashboard.read'],

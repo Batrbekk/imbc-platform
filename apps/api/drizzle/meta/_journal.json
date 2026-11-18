@@ -421,6 +421,13 @@
       "when": 1795000750000,
       "tag": "0059_technical_requirements_staff_read",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795001050000,
+      "tag": "0060_forecast_imbc_staff_read",
+      "breakpoints": true
     }
   ]
 }

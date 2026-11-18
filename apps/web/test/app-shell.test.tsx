@@ -260,8 +260,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
     const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.migrationInvitations.title, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.migrationInvitations.title, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.manufacturerForecast.title, en.nav.account]);
+    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/imbc/forecast", "/account"]);
     expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts"]);
 
     // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
@@ -316,8 +316,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.reviews.title });
     const menu = screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.audit.lpsTitle, en.nav.operatorRequests, en.nav.account]);
-    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]);
+    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.audit.lpsTitle, en.nav.operatorRequests, en.manufacturerForecast.title, en.nav.account]);
+    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/imbc/forecast", "/account"]);
     expect(menu[0]!.hasAttribute("data-active")).toBe(true);
     expect(menu[1]!.hasAttribute("data-active")).toBe(false);
 
@@ -443,9 +443,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["operator", ["/dashboard", "/catalog", "/catalog/subscriptions", "/lps/operator", "/operator/requests", "/account"]],
       ["observer", ["/dashboard", "/catalog", "/account"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/imbc/forecast", "/account"]],
-      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
+      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/imbc/forecast", "/account"]],
       ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
+      ["administrator", ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/imbc/forecast", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     for (const [role, hrefs] of expected) {
@@ -472,7 +472,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role,"imbc_request.read","d_operator") && "/operator/requests",
         can(role,"imbc_request.read","c_imbc") && "/imbc/requests",
         role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast",
-        role === "director" && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
+        (role === "director" || role === "expert" || role === "administrator") && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
         can(role,"operator_request.read","b_manufacturer") && "/manufacturer/requests",
         "/account",
       ].filter(Boolean);

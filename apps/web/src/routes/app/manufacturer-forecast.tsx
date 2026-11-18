@@ -1,5 +1,5 @@
 import {
-  can, currentNdaStateSchema, LOCALES, manufacturerForecastOptionsQuerySchema, manufacturerForecastOptionsSchema,
+  can, currentNdaStateSchema, isStaffForecastReader, LOCALES, manufacturerForecastOptionsQuerySchema, manufacturerForecastOptionsSchema,
   manufacturerForecastPageSchema, manufacturerForecastQuerySchema, type CurrentNdaState,
   type ManufacturerForecastOptions, type ManufacturerForecastPage,
 } from "@imbc/contracts";
@@ -20,9 +20,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { useMe, type Me } from "@/lib/session";
 
-const forecastPaths = { manufacturer: "/v1/forecast", director: "/v1/imbc/forecast" } as const;
+const forecastPaths = { manufacturer: "/v1/forecast", staff: "/v1/imbc/forecast" } as const;
 type ForecastReader = keyof typeof forecastPaths;
 type ForecastPath = (typeof forecastPaths)[ForecastReader];
 const ndaPath = "/v1/nda/current";
@@ -49,36 +49,38 @@ export function ManufacturerForecastPage() {
   return <ForecastPage reader="manufacturer" />;
 }
 
-export function DirectorForecastPage() {
-  return <ForecastPage reader="director" />;
+export function StaffForecastPage() {
+  return <ForecastPage reader="staff" />;
 }
 
 function ForecastPage({ reader }: { reader: ForecastReader }) {
   const t = useTranslations("manufacturerForecast");
-  const director = reader === "director";
-  const me = useMe({ revalidateSensitiveView: director });
+  const staff = reader === "staff";
+  const me = useMe({ revalidateSensitiveView: staff });
   const user = me.isError ? undefined : me.data?.user;
-  const checking = director && me.fetchStatus !== "idle";
+  const checking = staff && me.fetchStatus !== "idle";
+  const authorized = user && (staff ? isStaffForecastReader(user.role) && user.organizationType === "imbc"
+    : user.role === "manufacturer" && user.organizationType === "manufacturer")
+    && can(user.role, "forecast.read", "f_forecast");
 
   return (
     <section className="min-w-0 space-y-5 print:hidden">
       <PageTitle title={t("title")} />
       <header className="space-y-1">
         <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t(director ? "directorDescription" : "description")}</p>
+        <p className="text-sm text-muted-foreground">{t(staff ? "staffDescription" : "description")}</p>
       </header>
-      {user?.role === reader && user.organizationType === (director ? "imbc" : "manufacturer")
-          && can(user.role, "forecast.read", "f_forecast") ? (
-        <ForecastContent key={JSON.stringify([reader, user.id, user.organizationId])} reader={reader} checking={checking}
+      {authorized ? (
+        <ForecastContent key={JSON.stringify([reader, user.id, user.organizationId, user.role])} reader={reader} role={user.role} checking={checking}
           expected={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }} refreshIdentity={me.refetch} />
       ) : (me.isPending || checking) ? <p role="status">{t("loading")}</p>
-        : <Status message={t(director ? "directorForbidden" : "forbidden")} />}
+        : <Status message={t("forbidden")} />}
     </section>
   );
 }
 
-function ForecastContent({ reader, checking, expected, refreshIdentity }: {
-  reader: ForecastReader; checking: boolean; expected: Expectation; refreshIdentity: () => Promise<unknown>;
+function ForecastContent({ reader, role, checking, expected, refreshIdentity }: {
+  reader: ForecastReader; role: Me["user"]["role"]; checking: boolean; expected: Expectation; refreshIdentity: () => Promise<unknown>;
 }) {
   const t = useTranslations("manufacturerForecast");
   const forecastPath = forecastPaths[reader];
@@ -95,7 +97,7 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [invalid, setInvalid] = useState(false);
   const [changed, setChanged] = useState(false);
-  const [directorAccess, setDirectorAccess] = useState({ denied: false, attempt: 0 });
+  const [staffAccess, setStaffAccess] = useState({ denied: false, attempt: 0 });
   const page = cursors.length;
   const request = new URLSearchParams({ ...expected, locale, size: String(pageSize) });
   for (const name of Object.keys(filters) as (keyof TextFilters)[]) if (filters[name]) request.set(name, filters[name]);
@@ -108,8 +110,8 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
   const query = request.toString();
   const forecast = useQuery({
     ...privateRead,
-    enabled: !checking && !directorAccess.denied,
-    queryKey: ["published-forecast", forecastPath, expected.expectedAccountId, expected.expectedOrganizationId, query, directorAccess.attempt],
+    enabled: !checking && !staffAccess.denied,
+    queryKey: ["published-forecast", forecastPath, role, expected.expectedAccountId, expected.expectedOrganizationId, query, staffAccess.attempt],
     queryFn: async ({ signal }) => manufacturerForecastPageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
   });
   const failure = code(forecast.error);
@@ -121,10 +123,10 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
     || (choiceDraft !== null && choiceDraft.editionId !== editionId)
   );
   useEffect(() => {
-    if (!invalidScope || directorAccess.denied) return;
-    if (!manufacturer) setDirectorAccess(access => ({ ...access, denied: true }));
+    if (!invalidScope || staffAccess.denied) return;
+    if (!manufacturer) setStaffAccess(access => ({ ...access, denied: true }));
     void refreshIdentity();
-  }, [invalidScope, directorAccess.denied, manufacturer, refreshIdentity]);
+  }, [invalidScope, staffAccess.denied, manufacturer, refreshIdentity]);
   function resetClassification() {
     setActiveFacet(null);
     setClassification(null);
@@ -139,7 +141,7 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
     setChanged(code(error) === "forecast_page_changed" || code(error) === "forecast_filter_parent_invalid");
     if (authorityError(error)) {
       if (!manufacturer) {
-        setDirectorAccess(access => ({ ...access, denied: true }));
+        setStaffAccess(access => ({ ...access, denied: true }));
         void refreshIdentity();
         return;
       }
@@ -179,8 +181,8 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
   if (manufacturer && failure === "nda_acceptance_required") return (
     <ForecastNda expected={expected} onComplete={forecast.refetch} refreshIdentity={refreshIdentity} />
   );
-  if (invalidScope || directorAccess.denied) return <Status message={t(manufacturer ? "forbidden" : "directorForbidden")}
-    retry={manufacturer ? undefined : () => setDirectorAccess(access => ({ denied: false, attempt: access.attempt + 1 }))} />;
+  if (invalidScope || staffAccess.denied) return <Status message={t("forbidden")}
+    retry={manufacturer ? undefined : () => setStaffAccess(access => ({ denied: false, attempt: access.attempt + 1 }))} />;
   if (manufacturer && failure === "nda_unavailable") return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
   const lostPage = forecast.isError && page > 1 && (
     failure === "forecast_page_changed" || failure === "forecast_cursor_invalid" || forecast.error instanceof ApiError && forecast.error.status === 409
@@ -230,7 +232,7 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
           {facetBlocked && <p role="status" className="text-sm text-muted-foreground">{t("optionsUnavailable")}</p>}
           {activeFacet && (
             <ForecastFacet key={JSON.stringify([result.edition.id, locale, activeFacet])}
-              dimension={activeFacet} editionId={result.edition.id} locale={locale} expected={expected} forecastPath={forecastPath}
+              dimension={activeFacet} editionId={result.edition.id} locale={locale} expected={expected} forecastPath={forecastPath} role={role}
               choices={draftChoices} reject={rejectChoices}
               select={item => {
                 const next = { ...draftChoices, [activeFacet]: item ?? undefined };
@@ -271,9 +273,9 @@ function TextFilter({ name, label, value, onChange, maxLength, digits }: {
   );
 }
 
-function ForecastFacet({ dimension, editionId, locale, expected, forecastPath, choices, reject, select }: {
+function ForecastFacet({ dimension, editionId, locale, expected, forecastPath, role, choices, reject, select }: {
   dimension: Dimension; editionId: string; locale: typeof LOCALES[number]; expected: Expectation;
-  forecastPath: ForecastPath;
+  forecastPath: ForecastPath; role: Me["user"]["role"];
   choices: Choices; reject: (error: unknown) => void; select: (item: Choice | null) => void;
 }) {
   const t = useTranslations("manufacturerForecast");
@@ -291,7 +293,7 @@ function ForecastFacet({ dimension, editionId, locale, expected, forecastPath, c
   const options = useQuery({
     ...privateRead,
     enabled: valid,
-    queryKey: ["forecast-filter-options", forecastPath, expected.expectedAccountId, expected.expectedOrganizationId, query],
+    queryKey: ["forecast-filter-options", forecastPath, role, expected.expectedAccountId, expected.expectedOrganizationId, query],
     queryFn: async ({ signal }) => manufacturerForecastOptionsSchema.parse(await api<unknown>(`${forecastPath}/options?${query}`, { signal })),
   });
   const failure = code(options.error);

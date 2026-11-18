@@ -34,22 +34,22 @@ export class ManufacturerForecastController {
   }
 }
 
-@ApiTags('IMBC director demand forecast')
+@ApiTags('Published IMBC staff demand forecast')
 @Controller('v1/imbc/forecast')
-export class DirectorForecastController {
+export class StaffForecastController {
   constructor(private readonly forecast: ManufacturerForecastService) {}
 
   @Get()
   @CanInClass('forecast.read', 'f_forecast')
   @Header('Cache-Control', 'private, no-store')
   list(@Auth() auth: AuthContext, @Query() query: unknown, @Req() request: Request) {
-    return this.forecast.list(auth.user, query, auditIp(request), 'director');
+    return this.forecast.list(auth.user, query, auditIp(request), 'staff');
   }
 
   @Get('options')
   @CanInClass('forecast.read', 'f_forecast')
   @Header('Cache-Control', 'private, no-store')
   options(@Auth() auth: AuthContext, @Query() query: unknown, @Req() request: Request) {
-    return this.forecast.options(auth.user, query, auditIp(request), 'director');
+    return this.forecast.options(auth.user, query, auditIp(request), 'staff');
   }
 }
