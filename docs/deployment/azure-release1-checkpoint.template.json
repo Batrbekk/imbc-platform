@@ -1,0 +1,13 @@
+{
+  "decision": "NO_GO",
+  "checkpoint_id": null,
+  "fence_started_utc": null,
+  "restore_point_utc": null,
+  "vm_scope": {"resource_id_private_ref": null, "boot_id_private_ref": null, "docker_id_private_ref": null, "network_and_mount_private_ref": null},
+  "compose_scope": {"project": "imbc", "observed_previous_source_sha": null, "retained_images_private_ref": null, "staged_release_sha": null, "pg_system_id_private_ref": null, "app_db_oid_private_ref": null, "keycloak_db_oid_private_ref": null, "pgboss_schemas_private_ref": null, "rustfs_mount_buckets_private_ref": null},
+  "k3s_scope": {"owner": null, "independent_mounts_verified": false, "stopped_and_restart_controllers_fenced": false, "postflight_resumed_health_receipt": null},
+  "writer_fence": {"restore_operator": null, "deploy_lock_record": null, "edge_idp_callbacks_s3_pg_fenced": false, "old_container_ids_and_restart_policy_private_ref": null, "pg_client_count": null, "pg_prepared_count": null, "rustfs_stopped": false, "guard_receipts_private_refs": []},
+  "bundle": {"encrypted_destination_checked": false, "free_space_inode_check_private_ref": null, "app_keycloak_globals_rustfs_config_images_manifest_private_ref": null, "transport_verified_bytes_and_hashes": false},
+  "isolated_restore": {"fresh_target_ids_private_ref": null, "egress_denied": false, "journal_0010_exact": false, "object_and_acl_comparison_private_ref": null, "keycloak_and_old_app_checks_private_ref": null, "duration_seconds": null, "pass": false},
+  "authorization": {"compose_owner": null, "k3s_owner": null, "restore_owner": null, "window_expiry_utc": null, "post_checkpoint_write_policy_private_ref": null, "approved_by": null}
+}
