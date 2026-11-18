@@ -176,7 +176,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
       .rejects.toMatchObject({ code: 'nda_version_changed' });
     expect(await service.detail(admin, 43, null)).toMatchObject({ body: nextBody, isCurrent: true });
     expect(await service.detail(admin, 42, null)).toMatchObject({ body: originalBody, isCurrent: false });
-    const accepted = await nda.accept(manufacturer.actor, { versionNumber: 43, accepted: true }, ip);
+    const expected = { expectedAccountId: manufacturer.actor.id, expectedOrganizationId: manufacturer.org };
+    const differentAccountExpectation = { ...expected, expectedAccountId: draft.actor.id };
+    await expect(nda.read(manufacturer.actor, null, differentAccountExpectation))
+      .rejects.toMatchObject({ code: 'nda_account_changed' });
+    await expect(nda.accept(manufacturer.actor, { ...expected, expectedOrganizationId: draft.org, versionNumber: 43, accepted: true }, ip))
+      .rejects.toMatchObject({ code: 'nda_account_changed' });
+    expect(await nda.read(manufacturer.actor, null, expected)).toMatchObject({ accepted: false, nda: { version: 43 } });
+    const accepted = await nda.accept(manufacturer.actor, { ...expected, versionNumber: 43, accepted: true }, ip);
     expect(accepted).toMatchObject({ accepted: true, profileLinked: true, nda: { version: 43 } });
     expect(await nda.accept(manufacturer.actor, { versionNumber: 43, accepted: true }, '192.0.2.18')).toEqual(accepted);
     await expect(readVersion(manufacturer.actor)).resolves.toBe(43);

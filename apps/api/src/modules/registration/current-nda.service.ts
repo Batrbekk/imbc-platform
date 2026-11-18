@@ -5,6 +5,7 @@ import {
   initialNdaStateSchema,
   type InitialNdaDecision,
   type AcceptCurrentNdaInput,
+  type CurrentNdaExpectation,
   type CurrentNdaState,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -46,7 +47,8 @@ export class CurrentNdaService {
             .select({ org: userAccounts.organizationId, role: userAccounts.role, type: organizations.type })
             .from(userAccounts)
             .innerJoin(organizations, eq(organizations.id, userAccounts.organizationId))
-            .where(eq(userAccounts.id, actor.id));
+            .where(eq(userAccounts.id, actor.id))
+            .for('share', { of: organizations });
           if (
             !account ||
             account.role !== 'manufacturer' ||
@@ -78,6 +80,13 @@ export class CurrentNdaService {
       throw error;
     }
   }
+  private requireExpectedIdentity(actor: AuthUser, expected?: CurrentNdaExpectation) {
+    if (expected?.expectedAccountId !== undefined && (
+      expected.expectedAccountId.toLowerCase() !== actor.id ||
+      expected.expectedOrganizationId?.toLowerCase() !== actor.organizationId
+    ))
+      throw new ProblemException(409, 'nda_account_changed', 'Сеанс изменился. Обновите данные соглашения.');
+  }
   private async current(tx: Database) {
     await tx.select({ id: ndaVersion.id }).from(ndaVersion).where(eq(ndaVersion.isCurrent, true)).for('share');
     // Fresh read after any row-lock wait sees a newly published current version.
@@ -103,8 +112,11 @@ export class CurrentNdaService {
       'согласие с текущей NDA',
     );
   }
-  async read(actor: AuthUser, ip: string | null = null) {
-    return this.run(actor, ip, async (tx) => this.dto(tx, actor, await this.current(tx)));
+  async read(actor: AuthUser, ip: string | null = null, expected?: CurrentNdaExpectation) {
+    return this.run(actor, ip, async (tx) => {
+      this.requireExpectedIdentity(actor, expected);
+      return this.dto(tx, actor, await this.current(tx));
+    });
   }
   private initialState(actor: AuthUser, state: CurrentNdaState) {
     return parseResponse(initialNdaStateSchema, {
@@ -120,14 +132,18 @@ export class CurrentNdaService {
   }
   async accept(actor: AuthUser, input: AcceptCurrentNdaInput, ip: string | null): Promise<CurrentNdaState> {
     const normalized = acceptCurrentNdaInputSchema.parse(input);
-    return this.acceptConsent(actor, normalized.versionNumber, ip);
+    return this.acceptConsent(actor, normalized.versionNumber, ip, undefined, normalized);
   }
-  private async acceptConsent(actor: AuthUser, versionNumber: number, ip: string | null, decision?: InitialNdaDecision) {
+  private async acceptConsent(
+    actor: AuthUser, versionNumber: number, ip: string | null, decision?: InitialNdaDecision,
+    expected?: CurrentNdaExpectation,
+  ) {
     if (!ip || !isIP(ip) || ip.includes('%'))
       throw new ProblemException(400, 'nda_evidence_invalid', 'Адрес принятия согласия недоступен.');
     return this.run(actor, ip, async (tx) => {
-      if (decision && (decision.accountId !== actor.id || decision.organizationId !== actor.organizationId))
-        throw new ProblemException(409, 'nda_account_changed', 'Сеанс изменился. Обновите данные соглашения.');
+      this.requireExpectedIdentity(actor, decision
+        ? { expectedAccountId: decision.accountId, expectedOrganizationId: decision.organizationId }
+        : expected);
       const current = await this.current(tx);
       if (current.versionNumber !== versionNumber)
         throw new ProblemException(409, 'nda_version_changed', 'Прочитайте новую версию NDA.');

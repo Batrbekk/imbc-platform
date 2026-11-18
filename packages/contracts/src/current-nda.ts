@@ -1,11 +1,25 @@
 import { z } from 'zod';
 import { registrationTermsSchema } from './registration.js';
 
-/** A tick names the displayed current version, not client-selected consent evidence. */
+const expectationFields = {
+  expectedAccountId: z.uuid().optional(),
+  expectedOrganizationId: z.uuid().optional(),
+};
+const pairedExpectation = (value: CurrentNdaExpectation) =>
+  (value.expectedAccountId === undefined) === (value.expectedOrganizationId === undefined);
+
+export interface CurrentNdaExpectation {
+  expectedAccountId?: string | undefined;
+  expectedOrganizationId?: string | undefined;
+}
+export const currentNdaQuerySchema = z.strictObject(expectationFields).refine(pairedExpectation);
+
+/** A tick names the displayed current version and, when present, the account shown in the browser. */
 export const acceptCurrentNdaInputSchema = z.strictObject({
+  ...expectationFields,
   versionNumber: z.number().int().positive(),
   accepted: z.literal(true),
-});
+}).refine(pairedExpectation);
 export type AcceptCurrentNdaInput = z.infer<typeof acceptCurrentNdaInputSchema>;
 export const currentNdaStateSchema = registrationTermsSchema
   .extend({
