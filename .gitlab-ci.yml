@@ -1,5 +1,5 @@
-# Opt-in verification only. There is no deployment or registry publication job.
-stages: [check, test]
+# Opt-in verification and candidate artifacts. There is no deployment or registry publication job.
+stages: [check, test, artifact]
 
 workflow:
   rules:
@@ -71,3 +71,29 @@ api-native:
   artifacts:
     expire_in: 7 days
     paths: [infrastructure/gitlab/.results/native-receipt.json]
+
+# Opt-in candidate artifacts only; no deployment, registry output, or shared daemon.
+oci-build-candidate:
+  inherit: {default: false}
+  stage: artifact
+  tags: [imbc-protected-oci-build, $IMBC_OCI_ARCH_TAG]
+  timeout: 180m
+  allow_failure: false
+  resource_group: imbc-oci-build-exclusive
+  needs: [{job: static-and-web, artifacts: false}]
+  variables: {GIT_STRATEGY: clone}
+  rules:
+    - if: '$IMBC_ENABLE_OCI_BUILD == "true" && $CI_PROJECT_VISIBILITY == "private" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_TAG =~ /^imbc-r2-oci-linux-amd64-[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/'
+      when: manual
+      variables: {IMBC_OCI_ARCH_TAG: oci-linux-amd64}
+    - if: '$IMBC_ENABLE_OCI_BUILD == "true" && $CI_PROJECT_VISIBILITY == "private" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_TAG =~ /^imbc-r2-oci-linux-arm64-[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/'
+      when: manual
+      variables: {IMBC_OCI_ARCH_TAG: oci-linux-arm64}
+  manual_confirmation: 'Build private OCI candidate artifacts for the approved source and platform?'
+  script:
+    - python3 -I infrastructure/gitlab/ci/build-oci-candidate.py
+  artifacts:
+    access: maintainer
+    expire_in: 7 days
+    when: on_success
+    paths: [imbc-oci-candidate/]
