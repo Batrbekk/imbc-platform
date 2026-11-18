@@ -218,6 +218,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     expect(available).toEqual({ evidence: false, mapping: false, private_pin: false });
   });
 
+  it('requires live Class F read for SME setup without changing Class C history or the manufacturer evidence lane', async () => {
+    const t = await technical();
+    const ownC = `/api/v1/profiles/${b.fixture.profile}/agar-cdp`;
+    const chooser = () => fetchFor(mappingPath(a), hints(expert), 'expert');
+    const permitted = agarApplicabilityReadSchema.parse(await check(await chooser(), 200));
+    expect(permitted.candidates.map((item) => item.technicalProductId)).toContain(t);
+    await owner.query("update policy_rule set effect='deny' where role='expert' and action='forecast.read' and data_class='f_forecast'");
+    try {
+      const denied = await check(await chooser(), 403, 'agar_request_forbidden');
+      expect(JSON.stringify(denied)).not.toContain(label);
+      await check(await post(mappingPath(a), 'expert', {
+        ...hints(expert), technicalProductId: t, expectedProductLineId: a.exact, expectedApprovalId: null, decision: 'approve',
+      }), 403, 'agar_request_forbidden');
+      expect((await owner.query('select count(*)::int n from product_line_requirements_product where technical_requirements_product_id=$1', [t])).rows[0]?.n).toBe(0);
+      await check(await fetchFor(ownC, {}, 'expert'), 200);
+      await check(await fetchFor(inbox, hints(expert), 'expert'), 200);
+      expect(await eligibility(a)).toMatchObject({ status: 'no_current_match', eligibilityToken: null });
+    } finally {
+      await owner.query("update policy_rule set effect='allow' where role='expert' and action='forecast.read' and data_class='f_forecast'");
+    }
+  });
+
   it('needs explicit SME approval and an exact live STR; simultaneous submits record one fact and replay after replacement', async () => {
     const t = await technical();
     const page = agarApplicabilityReadSchema.parse(await check(await fetchFor(mappingPath(a), hints(expert), 'expert'), 200));

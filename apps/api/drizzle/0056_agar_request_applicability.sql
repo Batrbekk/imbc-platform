@@ -70,6 +70,14 @@ BEGIN
   OR EXISTS(SELECT 1 FROM policy_rule WHERE role::text=actual_role AND action=action_code AND data_class='c_imbc'
       AND (condition::text<>condition_code OR effect='deny'))
  THEN RAISE EXCEPTION 'AGAR access denied' USING ERRCODE='42501'; END IF;
+ -- Setup reads product names/groups and STR availability from Class F; even the approval
+ -- outcome can disclose that a Class F technical product exists. The same lock holds both grants.
+ IF p_lane='sme-edit' AND (
+   NOT EXISTS(SELECT 1 FROM policy_rule WHERE role='expert' AND action='forecast.read' AND data_class='f_forecast'
+     AND condition='none' AND effect='allow')
+   OR EXISTS(SELECT 1 FROM policy_rule WHERE role='expert' AND action='forecast.read' AND data_class='f_forecast'
+     AND (condition<>'none' OR effect='deny'))
+ ) THEN RAISE EXCEPTION 'AGAR applicability access denied' USING ERRCODE='42501'; END IF;
 END $$;
 --> statement-breakpoint
 CREATE FUNCTION agar_request_current_line(p_profile uuid,p_org uuid,p_stable uuid)
