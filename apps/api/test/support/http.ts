@@ -54,11 +54,17 @@ export async function startHttp(options: {
   accountIds?: Partial<Record<Role, string>>;
   /** Optional actual persisted accounts for services which revalidate full role/org/type scope. */
   actors?: Partial<Record<Role, AuthUser>>;
+  /** Same route with an alternate persisted account after a browser session changes. */
+  actorsBySession?: Readonly<Record<string, AuthUser>>;
 }): Promise<HttpStand> {
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const organizationId = options.organizationId ?? '00000000-0000-4000-8000-0000000000aa';
   // Идентификаторы — валидные UUID: их можно передать в столбцы uuid (аудит, записи по пользователю).
   const resolve = vi.fn(async (token: string | undefined): Promise<AuthContext | null> => {
+    if (token && options.actorsBySession && Object.hasOwn(options.actorsBySession, token)) {
+      return { sessionId: '00000000-0000-4000-8000-0000000000b1',
+        mfaPassed: true, responsibilityAccepted: true, user: options.actorsBySession[token]! };
+    }
     if (!token || !(ROLES as readonly string[]).includes(token)) return null;
     const role = token as Role;
     return {

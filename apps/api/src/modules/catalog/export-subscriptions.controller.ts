@@ -38,8 +38,8 @@ export class ExportSubscriptionsController {
   @CanInClass('subscriptions.manage', 'd_operator')
   @HttpCode(204)
   @Header('Cache-Control', 'private, no-store')
-  delete(@Auth() auth: AuthContext, @Param('id') id: string, @Req() request: Request) {
-    return this.subscriptions.delete(auth.user, parseOrThrow(z.uuid(), id), auditIp(request));
+  delete(@Auth() auth: AuthContext, @Param('id') id: string, @Query() input: unknown, @Req() request: Request) {
+    return this.subscriptions.delete(auth.user, parseOrThrow(z.uuid(), id), input, auditIp(request));
   }
 
   @Get(':id/runs')

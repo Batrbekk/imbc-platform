@@ -65,6 +65,18 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
+CREATE FUNCTION public.export_subscription_check_expected(p_actor uuid,p_org uuid,p_expected_actor uuid,p_expected_org uuid)
+RETURNS void LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+  IF p_expected_actor IS NULL OR p_expected_org IS NULL THEN
+    RAISE EXCEPTION 'Missing subscription account context' USING ERRCODE='22023';
+  END IF;
+  IF p_actor IS DISTINCT FROM p_expected_actor OR p_org IS DISTINCT FROM p_expected_org THEN
+    RAISE EXCEPTION 'Subscription account context changed' USING ERRCODE='PES03';
+  END IF;
+END
+$$;
+--> statement-breakpoint
 CREATE FUNCTION public.export_subscription_next_slot(p_anchor timestamptz,p_period subscription_period,p_after timestamptz)
 RETURNS timestamptz LANGUAGE plpgsql STABLE STRICT SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE a timestamp:=p_anchor AT TIME ZONE 'Asia/Almaty'; b timestamp:=p_after AT TIME ZONE 'Asia/Almaty';
@@ -88,17 +100,19 @@ $$;
 CREATE FUNCTION public.export_subscription_json(s public.export_subscriptions) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
   SELECT jsonb_build_object('id',s.id,'name',s.name,'filters',s.filters,'format',s.format,'period',s.period,
-    'state',CASE WHEN s.paused THEN 'paused' ELSE 'active' END,'pauseReason',s.paused_reason,
+    'state',CASE WHEN s.deleted_at IS NOT NULL THEN 'deleted' WHEN s.paused THEN 'paused' ELSE 'active' END,
+    'pauseReason',CASE WHEN s.deleted_at IS NULL THEN s.paused_reason END,
     'createdAt',to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
     'nextRunAt',to_char(s.next_due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
 $$;
 --> statement-breakpoint
 CREATE FUNCTION public.export_subscription_create(p_actor uuid,p_org uuid,p_key uuid,p_name text,p_filters jsonb,
-  p_format export_format,p_period subscription_period) RETURNS jsonb
+  p_format export_format,p_period subscription_period,p_expected_actor uuid,p_expected_org uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE s public.export_subscriptions; operation_time timestamptz; changed boolean;
 BEGIN
   PERFORM public.export_subscription_assert_operator(p_actor,p_org);
+  PERFORM public.export_subscription_check_expected(p_actor,p_org,p_expected_actor,p_expected_org);
   IF p_key IS NULL OR p_format IS NULL OR p_period IS NULL OR NOT coalesce(
     length(p_name) BETWEEN 1 AND 120 AND btrim(p_name)=p_name AND p_name !~ '[[:cntrl:]]',false)
     OR jsonb_typeof(p_filters) IS DISTINCT FROM 'object' OR octet_length(p_filters::text)>32768
@@ -123,11 +137,12 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE FUNCTION public.export_subscription_change(p_actor uuid,p_org uuid,p_id uuid,p_state text) RETURNS jsonb
+CREATE FUNCTION public.export_subscription_change(p_actor uuid,p_org uuid,p_id uuid,p_state text,p_expected_actor uuid,p_expected_org uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE s public.export_subscriptions; changed boolean:=false; operation_time timestamptz;
 BEGIN
   PERFORM public.export_subscription_assert_operator(p_actor,p_org);
+  PERFORM public.export_subscription_check_expected(p_actor,p_org,p_expected_actor,p_expected_org);
   IF p_state IS NULL OR p_state NOT IN ('active','paused','deleted') THEN
     RAISE EXCEPTION 'Invalid subscription state' USING ERRCODE='22023';
   END IF;
@@ -156,18 +171,25 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE FUNCTION public.export_subscription_list(p_actor uuid,p_org uuid,p_after uuid,p_size int) RETURNS jsonb
+CREATE FUNCTION public.export_subscription_list(p_actor uuid,p_org uuid,p_after uuid,p_size int,p_archive boolean,
+  p_expected_actor uuid,p_expected_org uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE page jsonb;
+DECLARE page jsonb; operation_time timestamptz;
 BEGIN
   PERFORM public.export_subscription_assert_operator(p_actor,p_org);
-  IF NOT coalesce(p_size BETWEEN 1 AND 100,false) THEN RAISE EXCEPTION 'Invalid subscription page' USING ERRCODE='22023'; END IF;
+  PERFORM public.export_subscription_check_expected(p_actor,p_org,p_expected_actor,p_expected_org);
+  operation_time=clock_timestamp();
+  IF p_archive IS NULL OR NOT coalesce(p_size BETWEEN 1 AND 100,false) THEN RAISE EXCEPTION 'Invalid subscription page' USING ERRCODE='22023'; END IF;
   IF p_after IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.export_subscriptions
     WHERE owner_id=p_actor AND create_key IS NOT NULL AND id=p_after)
   THEN RAISE EXCEPTION 'Subscription is not available' USING ERRCODE='PES02'; END IF;
   WITH items AS (
     SELECT id,public.export_subscription_json(s) AS item FROM public.export_subscriptions s
-    WHERE s.owner_id=p_actor AND s.create_key IS NOT NULL AND s.deleted_at IS NULL AND (p_after IS NULL OR s.id<p_after)
+    WHERE s.owner_id=p_actor AND s.create_key IS NOT NULL AND (p_after IS NULL OR s.id<p_after)
+      AND (NOT p_archive AND s.deleted_at IS NULL OR p_archive AND s.deleted_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.subscription_run r WHERE r.export_subscription_id=s.id
+          AND r.ran_at>operation_time-interval '2160 hours'
+      ))
     ORDER BY s.id DESC LIMIT p_size+1
   ), ordered AS (SELECT *,row_number() OVER(ORDER BY id DESC) AS n FROM items)
   SELECT jsonb_build_object('items',coalesce(jsonb_agg(item ORDER BY id DESC) FILTER(WHERE n<=p_size),'[]'::jsonb),
@@ -177,11 +199,13 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE FUNCTION public.export_subscription_runs(p_actor uuid,p_org uuid,p_id uuid,p_after uuid,p_size int) RETURNS jsonb
+CREATE FUNCTION public.export_subscription_runs(p_actor uuid,p_org uuid,p_id uuid,p_after uuid,p_size int,
+  p_expected_actor uuid,p_expected_org uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE page jsonb; after_time timestamptz; operation_time timestamptz;
 BEGIN
   PERFORM public.export_subscription_assert_operator(p_actor,p_org);
+  PERFORM public.export_subscription_check_expected(p_actor,p_org,p_expected_actor,p_expected_org);
   IF NOT coalesce(p_size BETWEEN 1 AND 100,false) THEN RAISE EXCEPTION 'Invalid subscription page' USING ERRCODE='22023'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.export_subscriptions WHERE id=p_id AND owner_id=p_actor AND create_key IS NOT NULL)
     THEN RAISE EXCEPTION 'Subscription is not available' USING ERRCODE='PES02'; END IF;
@@ -197,8 +221,17 @@ BEGIN
       'file',CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,
         'expiresAt',to_char(f.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) END) AS item
     FROM public.subscription_run r
-    LEFT JOIN public.export_files f ON f.id=r.export_file_id AND f.subscription_id=p_id AND f.owner_id=p_actor
-      AND f.row_count=r.row_count AND f.file_version_id IS NOT NULL AND f.expires_at>operation_time
+    LEFT JOIN LATERAL (
+      SELECT f.id,f.expires_at FROM public.export_files f
+      JOIN public.file_version v ON v.id=f.file_version_id AND v.file_object_id=f.file_object_id
+      JOIN public.file_object o ON o.id=v.file_object_id AND o.organization_id=p_org
+        AND o.purpose='export' AND o.data_class='d_operator' AND o.purge_requested_at IS NULL
+      WHERE r.result='success' AND f.id=r.export_file_id AND f.subscription_id=p_id AND f.owner_id=p_actor
+        AND f.row_count=r.row_count AND f.expires_at>operation_time
+        AND v.storage_verified_at IS NOT NULL AND v.checksum ~ '^[a-f0-9]{64}$'
+        AND v.detected_media_type=CASE f.format WHEN 'csv' THEN 'text/csv'
+          ELSE 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' END
+    ) f ON true
     WHERE r.export_subscription_id=p_id AND r.ran_at>operation_time-interval '2160 hours'
       AND (p_after IS NULL OR (r.ran_at,r.id)<(after_time,p_after))
     ORDER BY r.ran_at DESC,r.id DESC LIMIT p_size+1
@@ -277,12 +310,13 @@ FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state AND NEW.state='inactive'
 EXECUTE FUNCTION public.export_subscription_pause_on_inactive();
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.export_subscription_assert_operator(uuid,uuid),
+  public.export_subscription_check_expected(uuid,uuid,uuid,uuid),
   public.export_subscription_next_slot(timestamptz,subscription_period,timestamptz),
   public.export_subscription_json(public.export_subscriptions),
-  public.export_subscription_create(uuid,uuid,uuid,text,jsonb,export_format,subscription_period),
-  public.export_subscription_change(uuid,uuid,uuid,text),
-  public.export_subscription_list(uuid,uuid,uuid,integer),
-  public.export_subscription_runs(uuid,uuid,uuid,uuid,integer),
+  public.export_subscription_create(uuid,uuid,uuid,text,jsonb,export_format,subscription_period,uuid,uuid),
+  public.export_subscription_change(uuid,uuid,uuid,text,uuid,uuid),
+  public.export_subscription_list(uuid,uuid,uuid,integer,boolean,uuid,uuid),
+  public.export_subscription_runs(uuid,uuid,uuid,uuid,integer,uuid,uuid),
   public.export_subscription_delivery(uuid,uuid,uuid),
   public.export_subscription_record_failure(uuid,uuid,uuid,timestamptz,text),
   public.export_subscription_pause_on_inactive() FROM PUBLIC;
