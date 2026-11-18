@@ -60,6 +60,7 @@ export const siteSurveyRecord = pgTable(
     }),
     uniqueIndex('survey_record_id_profile_org_uq').on(t.id, t.profileId, t.organizationId),
     index('survey_record_effective_idx').on(t.profileId, t.result, t.expiresOn),
+    index('survey_record_report_pin_idx').on(t.fileObjectId, t.fileVersionId),
     check('survey_record_dates_ck', sql`${t.visitEndedOn} is null or ${t.visitEndedOn} >= ${t.visitStartedOn}`),
     check('survey_record_report_pair_ck', sql`(${t.fileObjectId} is null) = (${t.fileVersionId} is null)`),
     check(

@@ -1,5 +1,6 @@
-import { type Action } from '@imbc/contracts';
+import { type Action, type PolicyDataClass } from '@imbc/contracts';
 import {
+  applyDecorators,
   type CanActivate,
   createParamDecorator,
   type ExecutionContext,
@@ -20,6 +21,7 @@ const PUBLIC = 'imbc:public';
 const ALLOW_MFA_PENDING = 'imbc:allow-mfa-pending';
 const ALLOW_RESPONSIBILITY_PENDING = 'imbc:allow-responsibility-pending';
 const ACTION = 'imbc:action';
+const ACTION_CLASS = 'imbc:action-class';
 const SIGNED_BACKCHANNEL = 'imbc:signed-backchannel';
 
 /** Маршрут без сеанса (вход, регистрация, health). */
@@ -32,6 +34,8 @@ export const AllowMfaPending = () => SetMetadata(ALLOW_MFA_PENDING, true);
 export const AllowResponsibilityPending = () => SetMetadata(ALLOW_RESPONSIBILITY_PENDING, true);
 /** Действие из PolicyMatrix, которое проверяет PolicyGuard (GEN-10, ADR-03). */
 export const Can = (action: Action) => SetMetadata(ACTION, action);
+/** Typed class grants keep existing primary-action guards unchanged. */
+export const CanInClass = (action: Action, dataClass: PolicyDataClass) => applyDecorators(SetMetadata(ACTION,action),SetMetadata(ACTION_CLASS,dataClass));
 
 export const Auth = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthContext => {
   const req = ctx.switchToHttp().getRequest<Request>();
@@ -76,7 +80,7 @@ export class SessionGuard implements CanActivate {
 
     const action = meta<Action>(ACTION);
     if (action) {
-      const scope = this.policy.can(auth.user.role, action);
+      const scope = this.policy.can(auth.user.role, action, meta<PolicyDataClass>(ACTION_CLASS));
       if (!scope) {
         await this.audit.record({
           userId: auth.user.id,

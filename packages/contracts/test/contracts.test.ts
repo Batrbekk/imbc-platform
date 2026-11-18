@@ -645,6 +645,37 @@ describe('нормализация имён (OPR-07)', () => {
 });
 
 describe('фильтры каталога (OPR-02…05)', () => {
+  it.each(['surveyed', 'certAnyStatus', 'unifiedRegister'])('accepts explicit boolean values for %s', (key) => {
+    for (const input of [true, 'true', '1'])
+      expect(catalogFilterSchema.parse({ [key]: input })[key as 'surveyed']).toBe(true);
+    for (const input of [false, 'false', '0'])
+      expect(catalogFilterSchema.parse({ [key]: input })[key as 'surveyed']).toBe(false);
+  });
+  it.each(['surveyed', 'certAnyStatus', 'unifiedRegister'])(
+    'rejects malformed boolean filters instead of searching for false: %s',
+    (key) => {
+      for (const input of ['yes', 'unknown', '2', ['true'], { value: true }])
+        expect(catalogFilterSchema.safeParse({ [key]: input }).success).toBe(false);
+    },
+  );
+  it('rejects reversed headcount ranges while keeping equal and open bounds', () => {
+    expect(catalogFilterSchema.safeParse({ headcountMin: 20, headcountMax: 10 }).success).toBe(false);
+    expect(catalogFilterSchema.safeParse({ headcountMin: 20, headcountMax: 20 }).success).toBe(true);
+    expect(catalogFilterSchema.safeParse({ headcountMin: 20 }).success).toBe(true);
+  });
+  it('rejects reversed verification dates and preserves a complete same-day interval', () => {
+    expect(catalogFilterSchema.safeParse({ verifiedFrom: '2026-11-17', verifiedTo: '2026-11-16' }).success).toBe(false);
+    expect(catalogFilterSchema.safeParse({ verifiedFrom: '2026-11-17', verifiedTo: '2026-11-17' }).success).toBe(true);
+  });
+  it('round-trips all three freshness statuses for dashboard drilldown and rejects unknown status', () => {
+    const query = catalogFilterToSearchParams({ updateStatus: ['active', 'outdated', 'unresponsive'] });
+    expect(catalogFilterSchema.parse(Object.fromEntries(query)).updateStatus).toEqual([
+      'active',
+      'outdated',
+      'unresponsive',
+    ]);
+    expect(catalogFilterSchema.safeParse({ updateStatus: 'inactive' }).success).toBe(false);
+  });
   it('парсит списки из query string и обратно', () => {
     const parsed = catalogFilterSchema.parse({
       group: 'A,C',

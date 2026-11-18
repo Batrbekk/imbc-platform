@@ -76,9 +76,15 @@ describe('worker: письма событий', () => {
       runJob: vi.fn(async () => ({ sent: 1, duplicates: 0, skippedRecipients: 0, state: 'completed' })),
       refreshPending: vi.fn(async () => ({ checked: 1, queued: 1, deferred: 0, recovered: 0, obsolete: 0, failed: 0 })),
     };
+    const publication = {
+      initialize: vi.fn(async () => ({ checked: 0, visible: 0, obsolete: 0 })),
+      reconcilePending: vi.fn(async () => ({ checked: 0, visible: 0, obsolete: 0 })),
+    };
     const worker = new WorkerModule(
       boss as never,
       jobs as never,
+      {refresh:async()=>({checked:0,queued:0}),refreshCertificates:async()=>({checked:0,queued:0}),runJob:async()=>({state:"stale",sent:0}),snapshot:async()=>({})} as never,
+      { provision: async () => undefined, deliver: async () => undefined } as never,
       {} as never,
       {} as never,
       { runJob } as never,
@@ -91,9 +97,10 @@ describe('worker: письма событий', () => {
       { refreshPending: async () => ({ processed: 0, deferred: 0, failed: 0 }) } as never,
       { refresh: async () => false } as never,
       survey as never,
-      { reconcileAll: async () => ({ checked: 0, visible: 0, obsolete: 0 }) } as never,
+      publication as never,
     );
     await worker.onApplicationBootstrap();
+    expect(publication.initialize).toHaveBeenCalledOnce();
 
     const job = { rule: 'NOT-04', eventKey: 'submitted:1', params: {} };
     expect(await handlers.get(QUEUES.notify)!([{ data: job }])).toEqual(refusal);
@@ -116,6 +123,7 @@ describe('worker: письма событий', () => {
       failed: 0,
     });
     expect(survey.refreshPending).toHaveBeenCalledOnce();
+    expect(publication.reconcilePending).toHaveBeenCalledBefore(survey.refreshPending);
     expect(boss.schedule).toHaveBeenCalledWith(QUEUES.siteSurveyRefresh, '* * * * *', null, { tz: PLATFORM_TZ });
     expect(await handlers.get(QUEUES.notify)!([{ data: job }])).toEqual(sent);
     expect(await handlers.get(QUEUES.purgeSessions)!([{ data: null }])).toBeUndefined();

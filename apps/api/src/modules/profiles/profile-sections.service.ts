@@ -40,6 +40,7 @@ import {
 import { copyRevisionContent, revisionContent } from './revision-copy.js';
 import { PROFILE_SECTION_HANDLERS, type SectionContext, type SectionHandler } from './section-handler.js';
 import { profileLocked, sectionChanged, sectionUnavailable, sectionValidationError } from './section-errors.js';
+import { syncProfileCertificateSchedules } from '../freshness/freshness-hooks.js';
 import { readProfileFileHistory, retainProfileFiles } from './profile-file-history.js';
 
 interface OwnGraph {
@@ -190,6 +191,7 @@ export class ProfileSectionsService {
           updatedAt: savedAt,
         })
         .where(eq(manufacturerProfile.id, graph.profile.id));
+      if (kind==='certificates') await syncProfileCertificateSchedules(tx,{profileId:graph.profile.id,organizationId:graph.profile.organizationId},actor.id);
       const after = await revisionContent(tx, kind, saved.id, graph.profile.organizationId);
       await this.audit.record(
         {

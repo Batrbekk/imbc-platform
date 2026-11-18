@@ -185,6 +185,12 @@ export const routes: RouteObject[] = [
               (m) => m.ReferencesPage,
             ),
           },
+          {path:"operator/requests",handle:{title:"operatorRequests.titleImbc",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.OperatorImbcRequestsPage)},
+          {path:"operator/requests/manufacturer",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.OperatorManufacturerRequestsPage)},
+          {path:"imbc/requests/reconciliation",handle:{title:"operatorRequests.reconciliation"}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.RequestReconciliationPage)},
+          {path:"imbc/requests",handle:{title:"operatorRequests.titleImbc",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.StaffImbcRequestsPage)},
+          {path:"imbc/requests/operator",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.StaffManufacturerRequestsPage)},
+          {path:"manufacturer/requests",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.ManufacturerRequestsPage)},
           {
             path: "account",
             handle: { title: "account.title" } satisfies AppRouteHandle,

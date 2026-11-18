@@ -31,6 +31,16 @@ export type PolicyRuleDefinition = z.infer<typeof policyRuleDefinitionSchema>;
 const allow = (role: Role, condition: PolicyCondition, actions: readonly PolicyAction[]): PolicyRuleDefinition[] =>
   actions.map((action) => ({ role, action, dataClass: POLICY_ACTION_CLASS[action], condition, effect: 'allow' }));
 
+const manufacturerRequestRead = Object.freeze({
+  role: 'manufacturer', action: 'operator_request.read', dataClass: 'b_manufacturer',
+  condition: 'own_organisation', effect: 'allow',
+} satisfies PolicyRuleDefinition);
+const operatorRequestReads = [
+  { role: 'operator', action: 'imbc_request.read', dataClass: 'd_operator', condition: 'owner', effect: 'allow' },
+  { role: 'operator', action: 'operator_request.read', dataClass: 'd_operator', condition: 'owner', effect: 'allow' },
+] as const satisfies readonly PolicyRuleDefinition[];
+const requestsStageRules = new Set<PolicyRuleDefinition>([manufacturerRequestRead, ...operatorRequestReads]);
+
 /** GEN-10 / v1.4 section 4: one release dataset, including G. Absence of a row always denies. */
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
@@ -43,6 +53,7 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'tier.request',
       'focal_point.read',
     ]),
+    manufacturerRequestRead,
     ...allow('manufacturer', 'nda_accepted', ['forecast.read']),
     ...allow('expert', 'none', [
       'profile.read',
@@ -121,10 +132,14 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'operator_notes.write',
       'imbc_request.send',
     ]),
+    ...operatorRequestReads,
     ...allow('operator', 'none', ['lps.read', 'lps.dashboard']),
     ...allow('observer', 'visible_profile', ['catalog.search', 'dashboard.read', 'tier.read']),
   ].map((rule) => Object.freeze(rule)),
 );
+
+/** Actual migration prefixes before 0039 do not install the three new read grants. */
+export const PRE_REQUESTS_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter((rule) => !requestsStageRules.has(rule)));
 
 const scope: Record<PolicyCondition, PolicyScope> = {
   own_organisation: 'own',

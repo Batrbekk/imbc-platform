@@ -1,3 +1,4 @@
+import { setFreshnessFixtureState } from './support/freshness-fixture-state.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import {
@@ -423,10 +424,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await review.take(expert, first.assignmentId);
       await decideAll(g, first);
       await review.submitResult(expert, first.assignmentId);
-      await db
-        .update(s.manufacturerProfile)
-        .set({ quarterAnchorAt: '2025-02-01' })
-        .where(eq(s.manufacturerProfile.id, g.profile));
+      await setFreshnessFixtureState(pool,g.profile,{anchorOn:'2025-02-01'});
       const main = await editor.read(g.actor, 'main_information');
       const sites = (main.data as { editable: MainInformationWrite }).editable.sites;
       const secondSite = sites[1]!.identityId!;
@@ -721,20 +719,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((current.data as { editable: DocumentsWrite }).editable.documents).toHaveLength(2);
     });
     it('sets initial active/created local date and moves only newly accepted changes without resetting update status', async () => {
-      const g = await seedSubmissionProfile(pool);
-      await db
-        .update(s.manufacturerProfile)
-        .set({ createdAt: new Date('2025-01-31T23:30:00Z') })
-        .where(eq(s.manufacturerProfile.id, g.profile));
+      const g = await seedSubmissionProfile(pool,undefined,{createdAt:new Date('2025-01-31T23:30:00Z')});
       const first = await send(g);
       await review.take(expert, first.assignmentId);
       await decideAll(g, first);
       await review.submitResult(expert, first.assignmentId);
       expect((await state(g)).profile).toMatchObject({ updateStatus: 'active', quarterAnchorAt: '2025-02-01' });
-      await db
-        .update(s.manufacturerProfile)
-        .set({ updateStatus: 'unresponsive' })
-        .where(eq(s.manufacturerProfile.id, g.profile));
+      await setFreshnessFixtureState(pool,g.profile,{state:'unresponsive'});
       await edit<{ contacts: { email: string | null }[] }>(g, 'contacts', (data) => {
         data.contacts[0]!.email = 'quarter@review.local';
       });
@@ -763,10 +754,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     });
     it('keeps the quarter anchor through Unlock and moves it when a retained changed candidate publishes', async () => {
       const g = await verifiedFixture();
-      await db
-        .update(s.manufacturerProfile)
-        .set({ quarterAnchorAt: '2025-02-01' })
-        .where(eq(s.manufacturerProfile.id, g.profile));
+      await setFreshnessFixtureState(pool,g.profile,{anchorOn:'2025-02-01'});
       await edit<{ contacts: { email: string | null }[] }>(g, 'contacts', (data) => {
         data.contacts[0]!.email = 'retained-quarter@review.local';
       });

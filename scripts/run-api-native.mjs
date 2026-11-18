@@ -199,7 +199,7 @@ export async function prepareNativePlan() {
       phases[name] = {
         nonce: randomBytes(32).toString("hex"),
         port: await choosePort(),
-        ...(name === "local_smtp"
+        ...(name === "local_smtp" || name === "migration_invites"
           ? { smtpPort: await choosePort(), httpPort: await choosePort() }
           : {}),
       };
@@ -669,6 +669,9 @@ export async function runNative(options = {}) {
         }
         const mode = {
           current_native: "current",
+          initial_import: "current",
+          release1_join: "current",
+          migration_invites: "smtp",
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
           local_smtp: "smtp",
@@ -697,7 +700,7 @@ export async function runNative(options = {}) {
             ? "EONDIRIS_TEST_DATABASE_URL"
             : "TEST_DATABASE_URL"]: connectionString,
         };
-        if (name === "local_smtp") {
+        if (name === "local_smtp" || name === "migration_invites") {
           const mi = JSON.parse(
             exec(["image", "inspect", "axllent/mailpit:latest"]),
           )[0].Id;

@@ -10,7 +10,22 @@ import { PermanentNotificationError } from '../notifications/errors.js';
  * (LANG-02); язык письма выбирает отправитель по получателю (NOT-19). Письма, которые отправляет сам Keycloak
  * (установка и сброс пароля NOT-01), — в теме писем Keycloak.
  */
-export const MAIL_TEMPLATE_CODES = ['NOT-02', 'NOT-03', 'NOT-04', 'NOT-05', 'NOT-10', 'NOT-11'] as const;
+export const MAIL_TEMPLATE_CODES = [
+  'NOT-02',
+  'NOT-03',
+  'NOT-04',
+  'NOT-05',
+  'NOT-06',
+  'NOT-07',
+  'NOT-08',
+  'NOT-10',
+  'NOT-11',
+  'NOT-12',
+  'NOT-13',
+  'NOT-14',
+  'NOT-15',
+  'NOT-16',
+] as const;
 export type MailTemplateCode = (typeof MAIL_TEMPLATE_CODES)[number];
 
 export interface RenderedMail {
@@ -88,6 +103,14 @@ type Vars = {
   'NOT-05': { mode: string; status: string; sections: string; link: string };
   'NOT-10': { name: string; link: string };
   'NOT-11': { link: string };
+  'NOT-06':{certificates:string;link:string};
+  'NOT-12':{link:string};
+  'NOT-15':{link:string};
+  'NOT-16':{link:string};
+  'NOT-07':{identity:string;subject:string;message:string;link:string};
+  'NOT-08':{reply:string;link:string};
+  'NOT-13':{identity:string;name:string;section:string;message:string;link:string};
+  'NOT-14':{name:string;reply:string;link:string};
 };
 
 const resultSectionSchema = z.strictObject({
@@ -161,3 +184,5 @@ export function renderMail<C extends MailTemplateCode>(code: C, locale: string, 
   const params = Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, String(value)]));
   return renderNotification(code, toLocale(locale), params);
 }
+
+export function notificationSectionName(locale:Locale,kind:string|null):string{return kind&&SECTION_KINDS.includes(kind as SectionKind)?MESSAGES[locale].review.sections[kind as SectionKind]:'';}

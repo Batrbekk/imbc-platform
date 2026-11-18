@@ -188,6 +188,7 @@ const SME_EMAIL = 'expert@imbc.local';
 export async function seedDemo(pool: pg.Pool): Promise<ReferenceLoadResult[]> {
   const db = drizzle(pool, { schema, casing: 'snake_case' });
   await db.transaction(async (tx) => {
+    const fullCatalog = (await tx.execute<{present:boolean}>(sql`select to_regclass('public.catalog_projection_section') is not null as present`)).rows[0]!.present;
     const orgIds: Record<string, string> = {};
     for (const [key, name, type] of [
       ['imbc', 'IMBC', 'imbc'],
@@ -220,9 +221,14 @@ export async function seedDemo(pool: pg.Pool): Promise<ReferenceLoadResult[]> {
       const [org] = await tx
         .insert(organizations)
         .values({ type: 'manufacturer', name: c.ru, bin })
-        .onConflictDoUpdate({ target: organizations.bin, targetWhere: sql`bin is not null`, set: { name: c.ru } })
+        .onConflictDoUpdate({ target: organizations.bin, targetWhere: sql`bin is not null`, set: fullCatalog ? { name: sql`organizations.name` } : { name: c.ru } })
         .returning();
       if (i === 0) orgIds.manufacturer = org!.id;
+      if(fullCatalog){
+        // New catalogue truth is produced only by the actual producer/review writer. Replay keeps any real publication intact.
+        await tx.insert(manufacturerProfiles).values({organizationId:org!.id,status:'draft'}).onConflictDoNothing();
+        continue;
+      }
       const verifiedAt = new Date(Date.now() - (i + 1) * 9 * 86_400_000);
       const [profile] = await tx
         .insert(manufacturerProfiles)
@@ -322,8 +328,12 @@ export async function seedDemo(pool: pg.Pool): Promise<ReferenceLoadResult[]> {
       const [org] = await tx
         .insert(organizations)
         .values({ type: 'manufacturer', name: q.name, bin: demoBin(COMPANIES.length + i + 1) })
-        .onConflictDoUpdate({ target: organizations.bin, targetWhere: sql`bin is not null`, set: { name: q.name } })
+        .onConflictDoUpdate({ target: organizations.bin, targetWhere: sql`bin is not null`, set: fullCatalog ? { name: sql`organizations.name` } : { name: q.name } })
         .returning();
+      if(fullCatalog){
+        await tx.insert(manufacturerProfiles).values({organizationId:org!.id,status:'draft'}).onConflictDoNothing();
+        continue;
+      }
       const state = {
         status: q.status,
         hasPendingChanges: false,
@@ -347,8 +357,9 @@ async function main(): Promise<void> {
   const pool = new pg.Pool({ connectionString: url, max: 1, application_name: 'imbc-seed' });
   try {
     const references = await seedDemo(pool);
+    const counts=(await pool.query(`select count(*)::int as published from catalog_visible`)).rows[0];
     console.log(
-      `Демо-данные: ${PEOPLE.length} учётных записей, ${COMPANIES.length} компаний в каталоге, профилей вне каталога: ${QUEUE_COMPANIES.length}`,
+      `Демо-данные: ${PEOPLE.length} учётных записей, ${COMPANIES.length+QUEUE_COMPANIES.length} демонстрационных организаций, опубликованных профилей в каталоге: ${counts.published}`,
     );
     for (const r of references) console.log(`Справочники (временные): ${referenceLoadSummary(r)}`);
   } finally {

@@ -2,9 +2,12 @@ import { type SQL, sql } from 'drizzle-orm';
 import {
   boolean,
   bigint,
+  check,
   date,
+  foreignKey,
   index,
   inet,
+  integer,
   jsonb,
   pgTable,
   smallint,
@@ -111,8 +114,16 @@ export const catalogVisible = pgTable(
     /** Полный набор полей страницы компании (OPR-10, OPR-11, DATA-35). */
     card: jsonb('card').notNull(),
     refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
+    projectionVersion: integer('projection_version').notNull().default(1),
   },
   (t) => [
+    check('catalog_projection_version_ck', sql`${t.projectionVersion} in (1, 2)`),
+    uniqueIndex('catalog_profile_org_uq').on(t.profileId, t.organizationId),
+    foreignKey({
+      name: 'catalog_profile_org_fk',
+      columns: [t.profileId, t.organizationId],
+      foreignColumns: [manufacturerProfiles.id, manufacturerProfiles.organizationId],
+    }).onDelete('cascade'),
     index('catalog_name_trgm_idx').using('gin', sql`${t.nameNormalized} gin_trgm_ops`),
     index('catalog_groups_idx').using('gin', t.commodityGroups),
     index('catalog_types_idx').using('gin', t.commodityTypes),

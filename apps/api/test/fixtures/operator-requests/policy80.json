@@ -1,0 +1,583 @@
+{
+  "basisSourceManifestSha256": "075f6a28802a84ce4998fbd5236ab6adfe7994ceb0f2f7271c40b61f6266a3ab",
+  "sources": [
+    {
+      "path": "packages/contracts/src/policy-rules.ts",
+      "sha256": "22428668c3f922772712c7f00722ee6583108a188e4f37ae7432b9c7a6b8f433"
+    },
+    {
+      "path": "packages/contracts/src/policy-actions.ts",
+      "sha256": "5fc704210396e9ed3f4e6cb0e2b074b0764339706f86dbf00781eef67327c99b"
+    },
+    {
+      "path": "packages/contracts/src/enums.ts",
+      "sha256": "920160a0441cae8d89ca5e96e1c50b19eae8c271c40deb23b1a6ce01c7363053"
+    }
+  ],
+  "rows": [
+    {
+      "role": "manufacturer",
+      "data_class": "b_manufacturer",
+      "action": "profile.read",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "b_manufacturer",
+      "action": "profile.edit",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "b_manufacturer",
+      "action": "operator_request.reply",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "a_register",
+      "action": "tier.read",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "a_register",
+      "action": "tier.read_products",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "c_imbc",
+      "action": "tier.request",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "b_manufacturer",
+      "action": "focal_point.read",
+      "condition": "own_organisation",
+      "effect": "allow"
+    },
+    {
+      "role": "manufacturer",
+      "data_class": "f_forecast",
+      "action": "forecast.read",
+      "condition": "nda_accepted",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "b_manufacturer",
+      "action": "profile.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "b_manufacturer",
+      "action": "profile.verify",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "review.take",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "imbc_records.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "imbc_records.edit",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "external_checks.run",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "external_checks.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "works_with.validate",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "works_with.read_who",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "a_register",
+      "action": "catalog.search",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "a_register",
+      "action": "catalog.export",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "d_operator",
+      "action": "operator_notes.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "imbc_request.answer",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "imbc_request.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "operator_request.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "f_forecast",
+      "action": "forecast.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "a_register",
+      "action": "tier.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "a_register",
+      "action": "tier.read_products",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "c_imbc",
+      "action": "tier.edit",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "b_manufacturer",
+      "action": "focal_point.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "g_lps",
+      "action": "lps.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "g_lps",
+      "action": "lps.edit",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "expert",
+      "data_class": "g_lps",
+      "action": "lps.dashboard",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "review.assign",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "accounts.manage",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "reference.manage",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "reference.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "f_forecast",
+      "action": "forecast.manage",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "f_forecast",
+      "action": "forecast.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "migration.invite",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "pull_api.manage",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "g_lps",
+      "action": "lps.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "g_lps",
+      "action": "lps.edit",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "g_lps",
+      "action": "lps.dashboard",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "administrator",
+      "data_class": "e_administration",
+      "action": "audit.read",
+      "condition": "account_events",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "b_manufacturer",
+      "action": "profile.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "c_imbc",
+      "action": "imbc_records.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "c_imbc",
+      "action": "external_checks.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "c_imbc",
+      "action": "works_with.read_who",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "e_administration",
+      "action": "reference.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "f_forecast",
+      "action": "forecast.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "a_register",
+      "action": "catalog.search",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "a_register",
+      "action": "dashboard.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "a_register",
+      "action": "catalog.export",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "d_operator",
+      "action": "operator_notes.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "c_imbc",
+      "action": "imbc_request.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "c_imbc",
+      "action": "operator_request.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "e_administration",
+      "action": "audit.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "a_register",
+      "action": "tier.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "a_register",
+      "action": "tier.read_products",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "b_manufacturer",
+      "action": "focal_point.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "g_lps",
+      "action": "lps.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "g_lps",
+      "action": "lps.edit",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "director",
+      "data_class": "g_lps",
+      "action": "lps.dashboard",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "a_register",
+      "action": "catalog.search",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "a_register",
+      "action": "dashboard.read",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "a_register",
+      "action": "catalog.export",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "operator_request.send",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "a_register",
+      "action": "tier.read",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "a_register",
+      "action": "tier.read_products",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "b_manufacturer",
+      "action": "focal_point.read",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "subscriptions.manage",
+      "condition": "owner",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "pull_api.use",
+      "condition": "owner",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "operator_marks.write",
+      "condition": "owner",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "operator_notes.read",
+      "condition": "owner",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "operator_notes.write",
+      "condition": "owner",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "d_operator",
+      "action": "imbc_request.send",
+      "condition": "owner",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "g_lps",
+      "action": "lps.read",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "operator",
+      "data_class": "g_lps",
+      "action": "lps.dashboard",
+      "condition": "none",
+      "effect": "allow"
+    },
+    {
+      "role": "observer",
+      "data_class": "a_register",
+      "action": "catalog.search",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "observer",
+      "data_class": "a_register",
+      "action": "dashboard.read",
+      "condition": "visible_profile",
+      "effect": "allow"
+    },
+    {
+      "role": "observer",
+      "data_class": "a_register",
+      "action": "tier.read",
+      "condition": "visible_profile",
+      "effect": "allow"
+    }
+  ],
+  "derivation": {
+    "method": "TypeScript transpileModule ESNext/ES2022 over the three exact immutable source files; no parent compiled/runtime dependency",
+    "typescriptVersion": "5.9.3"
+  }
+}

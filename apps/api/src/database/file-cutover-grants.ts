@@ -13,4 +13,18 @@ export async function applyFileCutoverGrants(client: pg.PoolClient, role: string
   // guard refuses every actual id/metadata mutation; this narrow column grant permits SELECT FOR SHARE.
   await client.query(`GRANT UPDATE(id) ON file_version TO ${name}`);
   await client.query(`GRANT EXECUTE ON FUNCTION file_content_available(uuid) TO ${name}`);
+  const pending = await client.query<{ exists: boolean }>(
+    "select to_regclass('public.file_publication_refresh_pending') is not null as exists",
+  );
+  if (pending.rows[0]?.exists) {
+    await client.query(`REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON file_publication_refresh_pending FROM ${name}`);
+    await client.query(`GRANT EXECUTE ON FUNCTION file_publication_complete(uuid,uuid) TO ${name}`);
+  }
+  const continuity = await client.query<{ exists: boolean }>(
+    "select to_regclass('public.file_survey_availability') is not null as exists",
+  );
+  if (continuity.rows[0]?.exists) {
+    await client.query(`REVOKE ALL ON file_survey_availability FROM ${name}`);
+    await client.query(`GRANT EXECUTE ON FUNCTION file_publication_survey_covers_cutoff(uuid,uuid,date,timestamptz) TO ${name}`);
+  }
 }

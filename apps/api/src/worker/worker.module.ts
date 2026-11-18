@@ -1,3 +1,6 @@
+import {FreshnessWorker} from '../modules/freshness/freshness.worker.js';
+import { MigrationInvitesModule } from '../modules/migration-invites/migration-invites.module.js';
+import { MigrationInvitesService } from '../modules/migration-invites/migration-invites.service.js';
 import { Inject, Logger, Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { httpLoggerOptions } from '../common/logging.js';
@@ -53,6 +56,7 @@ import { JobHandlers } from './handlers.service.js';
       }),
     }),
     DatabaseModule,
+    MigrationInvitesModule,
     PolicyModule,
     InfraModule,
     AuditModule,
@@ -61,6 +65,7 @@ import { JobHandlers } from './handlers.service.js';
     DiligenceWorkerModule,
   ],
   providers: [
+    FreshnessWorker,
     JobHandlers,
     CatalogProjectionRefreshService,
     SiteSurveyNoticeWorker,
@@ -93,6 +98,8 @@ export class WorkerModule implements OnApplicationBootstrap {
   constructor(
     @Inject(QUEUE) private readonly boss: PgBoss,
     private readonly handlers: JobHandlers,
+    private readonly freshness: FreshnessWorker,
+    private readonly migrationInvites: MigrationInvitesService,
     private readonly adataPrefill: AdataPrefillJob,
     private readonly inactivity: AccountInactivityJob,
     private readonly notifications: NotificationDispatcher,
@@ -106,7 +113,7 @@ export class WorkerModule implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    await this.filePublication.reconcileAll();
+    await this.filePublication.initialize();
     const h = this.handlers;
     const routes: Record<QueueName, (data: never) => Promise<unknown>> = {
       [QUEUES.fileCleanup]: (d) => this.fileCleanup.run(d),
@@ -117,8 +124,18 @@ export class WorkerModule implements OnApplicationBootstrap {
       // строка журнала и завершение без повторов, причина — в output задания; сбой SMTP или базы — повтор
       // (NOTIFY_QUEUE_OPTIONS).
       [QUEUES.notify]: (d) =>
-        (d as { rule?: unknown } | null)?.rule === 'NOT-11' ? this.siteSurvey.runJob(d) : this.notifications.runJob(d),
-      [QUEUES.siteSurveyRefresh]: () => this.siteSurvey.refreshPending(),
+        (d as {rule?:unknown}|null)?.rule==='NOT-11' ? this.siteSurvey.runJob(d) : (['NOT-06','NOT-12','NOT-15','NOT-16'] as unknown[]).includes((d as {rule?:unknown}|null)?.rule) ? this.freshness.runJob(d) : this.notifications.runJob(d),
+      [QUEUES.siteSurveyRefresh]: async () => {
+        let result: Awaited<ReturnType<SiteSurveyNoticeWorker['refreshPending']>>;
+        try {
+          await this.filePublication.reconcilePending({ runtime: true });
+        } finally {
+          result = await this.siteSurvey.refreshPending();
+        }
+        return result;
+      },
+      [QUEUES.migrationProvision]: (d) => this.migrationInvites.provision(d),
+      [QUEUES.migrationDeliver]: (d) => this.migrationInvites.deliver(d),
       [QUEUES.sendPasswordEmail]: (d) => h.sendPasswordEmail(d),
       [QUEUES.cleanupIdentity]: (d) => h.cleanupIdentity(d),
       // Очередь письма сброса создаётся раньше задания неактивности, которое её наполняет (AUTH-07).
@@ -127,15 +144,15 @@ export class WorkerModule implements OnApplicationBootstrap {
       [QUEUES.accountInactivity]: async () => {
         await this.inactivity.run();
       },
-      [QUEUES.certificateExpiry]: () => h.certificateExpiry(),
+      [QUEUES.certificateExpiry]: () => this.freshness.refreshCertificates(),
       [QUEUES.purgeSessions]: () => h.purgeSessions(),
       [QUEUES.purgeExportFiles]: () => h.purgeExportFiles(),
       [QUEUES.refreshCatalog]: (d) => this.catalogProjection.refresh(d),
       [QUEUES.buildExport]: () => h.todo(QUEUES.buildExport),
-      [QUEUES.updateStatus]: () => h.todo(QUEUES.updateStatus),
+      [QUEUES.updateStatus]: () => this.freshness.refresh(),
       [QUEUES.keycloakEvents]: () => h.keycloakEvents(),
-      [QUEUES.activitySnapshotWeekly]: () => h.todo(QUEUES.activitySnapshotWeekly),
-      [QUEUES.activitySnapshotMonthly]: () => h.todo(QUEUES.activitySnapshotMonthly),
+      [QUEUES.activitySnapshotWeekly]: () => this.freshness.snapshot('week'),
+      [QUEUES.activitySnapshotMonthly]: () => this.freshness.snapshot('month'),
       [QUEUES.runSubscriptions]: () => h.todo(QUEUES.runSubscriptions),
       [QUEUES.adataPrefill]: (d) => this.adataPrefill.run(d),
       [QUEUES.identitySync]: (d) => h.syncIdentity(d),
@@ -157,6 +174,8 @@ export class WorkerModule implements OnApplicationBootstrap {
               : {
                   retryLimit:
                     queue === QUEUES.sendPasswordEmail ||
+                    queue === QUEUES.migrationProvision ||
+                    queue === QUEUES.migrationDeliver ||
                     queue === QUEUES.cleanupIdentity ||
                     queue === QUEUES.inactivityReset
                       ? 10

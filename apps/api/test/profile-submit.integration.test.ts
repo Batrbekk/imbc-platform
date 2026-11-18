@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { writeNativeArtifact } from './support/native-artifacts.js';
+import { sqlState } from '../src/database/lock-waits.js';
+import { transactionWasRolledBack } from '../src/database/transaction.js';
 import { randomUUID } from 'node:crypto';
 import {
   ownCertificatesSchema,
@@ -168,8 +171,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           'select id,operation_key from review_assignment where profile_id=$1 order by id',
           fixture.profile,
         ],
-        ['jobs', "select id from pgboss_auth_test.job where data->>'profileId'=$1 order by id", fixture.profile],
-        ['audit', 'select id from audit_entries where organization_id=$1 order by id', fixture.org],
+        ['jobs', "select id from pgboss_auth_test.job where data->>'profileId'=$1 and data->>'rule'='NOT-04' order by id", fixture.profile],
+        ['allJobs', "select id from pgboss_auth_test.job where data->>'profileId'=$1 order by id", fixture.profile],
+        ['audit', "select id from audit_entries where organization_id=$1 and action='profile.submit' order by id", fixture.org],
+        ['allAudit', 'select id from audit_entries where organization_id=$1 order by id', fixture.org],
       ] as const;
       return Object.fromEntries(
         await Promise.all(queries.map(async ([name, query, value]) => [name, (await pool.query(query, [value])).rows])),
@@ -582,6 +587,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await state()).toEqual(before);
     });
     it('an awaited revision lock rechecks committed editVersion before freezing', async () => {
+      const original=service.submit.bind(service);
+      vi.spyOn(service,'submit').mockImplementation(async(...args)=>{
+        try{return await original(...args);}catch(error){
+          writeNativeArtifact('root-stage7-revision-lock-error.json',JSON.stringify({sqlState:sqlState(error),confirmedRollback:transactionWasRolledBack(error),name:error instanceof Error?error.name:'unknown'})+'\n');
+          throw error;
+        }
+      });
       const client = await pool.connect();
       const body = await request();
       await client.query('BEGIN');
@@ -1039,7 +1051,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         .where(eq(s.reviewAssignment.id, result.body.assignmentId));
       expect(assignment!.expertId).toBe(expertId);
       expect(assignment!.reusedFromAssignmentId).toBe(initial.body.assignmentId);
-      expect((await state()).jobs).toHaveLength(3);
+      const notices=await state();
+      expect(notices.jobs).toHaveLength(2);
+      const unlockNotices=(await pool.query("select id from pgboss_auth_test.job where data->>'profileId'=$1 and data->>'rule'='NOT-10'",[fixture.profile])).rows;
+      expect(unlockNotices).toHaveLength(1);
+      expect([...notices.jobs,...unlockNotices]).toHaveLength(3);
     });
     it('a concurrent actual Save and Send either freezes the viewed draft or refuses the stale vector, without mixing writes', async () => {
       const body = await request();

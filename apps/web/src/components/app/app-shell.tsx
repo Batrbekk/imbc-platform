@@ -127,6 +127,9 @@ export function AppShell() {
     { href: "/admin/reviews", label: t("nav.reviewAssignments"), icon: ClipboardListIcon, show: !!can(role, "review.assign") },
     { href: "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role === "administrator" && !!can(role, "lps.read") },
     { href: "/references", label: t("nav.references"), icon: BookOpenIcon, show: !!can(role, "reference.read") },
+    {href:"/operator/requests",label:t("nav.operatorRequests"),icon:ClipboardListIcon,show:!!can(role,"imbc_request.read","d_operator")},
+    {href:"/imbc/requests",label:t("nav.operatorRequests"),icon:ClipboardListIcon,show:!!can(role,"imbc_request.read","c_imbc")},
+    {href:"/manufacturer/requests",label:t("nav.manufacturerRequests"),icon:ClipboardListIcon,show:!!can(role,"operator_request.read","b_manufacturer")},
     { href: "/account", label: t("nav.account"), icon: UserRoundIcon, show: true },
   ].filter((i) => i.show);
 

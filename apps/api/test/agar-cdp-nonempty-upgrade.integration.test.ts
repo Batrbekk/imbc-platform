@@ -14,7 +14,7 @@ import {AgarCdpService} from '../src/modules/agar-cdp/agar-cdp.service.js';
 import {openTestPool,resetDatabase} from './support/database.js';
 import {migrateAgarDraft} from './support/agar-database.js';
 import {seedSubmissionProfile} from './support/profile-submit.js';
-import {createVerifiedFixtureWorkflow} from './support/verified-fixture.js';
+import { createPreFreshnessFixtureWorkflow as createVerifiedFixtureWorkflow } from './support/pre-freshness-verified-fixture.js';
 
 /** Actual shared migrator + actual prior Submit/Review/DD/Survey writers. No source import/network/SMTP. */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('AGAR unnumbered nonempty expand/replay/previous-writer compatibility',()=>{

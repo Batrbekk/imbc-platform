@@ -15,6 +15,11 @@ export type SurveyMutationHook = (
 ) => Promise<void>;
 /** Root implements this with durable generation observation, exact catalog publication and NOT11 outbox. */
 export const SITE_SURVEY_PUBLICATION = Symbol("SITE_SURVEY_PUBLICATION");
+export class SurveyPublicationRollover extends Error {
+  constructor() {
+    super("Almaty survey cutoff changed during mutation");
+  }
+}
 export interface SurveyPublicationObservation {
   readonly profileId: string;
   readonly organizationId: string;
@@ -22,6 +27,7 @@ export interface SurveyPublicationObservation {
   readonly effectiveBefore: {
     readonly summary: SiteSurveySummary;
     readonly effectiveUntil: string | null;
+    readonly cutoffCovered?: boolean;
   };
   readonly persistedBefore: {
     readonly siteSurveyed: boolean;

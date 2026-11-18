@@ -1,4 +1,4 @@
-import { RELEASE_POLICY_RULES, policyRuleKey, policyRuleDefinitionSchema, validatePolicyRules } from '@imbc/contracts';
+import { PRE_REQUESTS_POLICY_RULES, RELEASE_POLICY_RULES, policyRuleKey, policyRuleDefinitionSchema, validatePolicyRules } from '@imbc/contracts';
 import type pg from 'pg';
 
 /**
@@ -7,11 +7,11 @@ import type pg from 'pg';
  * API/worker startup; the migrator completes this atomic data step before reporting success.
  */
 export async function applyReleasePolicyRules(client: pg.PoolClient): Promise<void> {
-  const existence = await client.query<{ exists: boolean }>(
-    "select to_regclass('public.policy_rule') is not null as exists",
+  const existence = await client.query<{ exists: boolean; requests: boolean }>(
+    "select to_regclass('public.policy_rule') is not null as exists, to_regclass('public.request_operation') is not null as requests",
   );
   if (!existence.rows[0]?.exists) return;
-  const release = validatePolicyRules(RELEASE_POLICY_RULES);
+  const release = validatePolicyRules(existence.rows[0].requests ? RELEASE_POLICY_RULES : PRE_REQUESTS_POLICY_RULES);
   await client.query('BEGIN');
   try {
     await client.query('LOCK TABLE policy_rule IN SHARE ROW EXCLUSIVE MODE');
@@ -26,9 +26,18 @@ export async function applyReleasePolicyRules(client: pg.PoolClient): Promise<vo
         return parsed.success && expected.get(policyRuleKey(parsed.data)) === parsed.data.effect;
       });
     if (!same) {
-      await client.query('DELETE FROM policy_rule');
+      // Retain stable IDs for existing release keys; only obsolete keys are removed.
+      await client.query(
+        `delete from policy_rule p where not exists (
+          select 1 from jsonb_to_recordset($1::jsonb) as r(role text, "dataClass" text, action text, condition text)
+          where p.role::text=r.role and p.data_class::text=r."dataClass" and p.action=r.action and p.condition=r.condition
+        )`,
+        [JSON.stringify(release)],
+      );
       for (const row of release)
-        await client.query('insert into policy_rule(role,data_class,action,condition,effect) values($1,$2,$3,$4,$5)', [
+        await client.query(`insert into policy_rule(role,data_class,action,condition,effect) values($1,$2,$3,$4,$5)
+          on conflict(role,data_class,action,condition) do update set effect=excluded.effect
+          where policy_rule.effect is distinct from excluded.effect`, [
           row.role,
           row.dataClass,
           row.action,

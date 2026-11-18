@@ -108,8 +108,8 @@ export class InfraModule implements OnModuleInit, OnApplicationShutdown {
     // Сбой уборки старт не останавливает: очереди без обработчиков безвредны, следующий старт повторит.
     if (this.env.PROCESS_ROLE === 'worker')
       await retireQueues(this.queue).catch((error: unknown) => logQueueError(this.logger, error));
-    // API can enqueue a registration before the worker process has finished starting.
-    for (const name of [QUEUES.sendPasswordEmail, QUEUES.cleanupIdentity]) {
+    // API can enqueue registration and migration invitations before the worker starts.
+    for (const name of [QUEUES.migrationProvision, QUEUES.migrationDeliver, QUEUES.sendPasswordEmail, QUEUES.cleanupIdentity]) {
       await this.queue.createQueue(name, { retryLimit: 10, retryDelay: 30, retryBackoff: true });
     }
     // Чтение Adata ставит и API (первый вход), и worker (событие пароля) — до старта обработчиков.

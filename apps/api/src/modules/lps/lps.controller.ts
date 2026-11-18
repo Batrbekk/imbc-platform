@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -54,6 +54,36 @@ export class LpsController {
   @Can('lps.read')
   entry(@Auth() auth: AuthContext, @Req() req: Request, @Param('id') id: string, @Query() query: unknown) {
     return this.lps.readEntry({ actor: auth.user, ip: auditIp(req) }, id, localeQuery.parse(query).locale);
+  }
+  @Get('entries/:id/source-evidence')
+  @Header('Cache-Control', 'no-store')
+  @Can('lps.read')
+  sourceEvidence(@Auth() auth: AuthContext, @Req() req: Request, @Param('id') id: string, @Query() query: unknown) {
+    return this.lps.sourceEvidence({ actor: auth.user, ip: auditIp(req) }, id, query);
+  }
+  @Get('entries/:id/source-evidence/:rowId/resolutions')
+  @Header('Cache-Control', 'no-store')
+  @Can('lps.read')
+  sourceResolutions(
+    @Auth() auth: AuthContext,
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Param('rowId') rowId: string,
+    @Query() query: unknown,
+  ) {
+    return this.lps.sourceResolutions({ actor: auth.user, ip: auditIp(req) }, id, rowId, query);
+  }
+  @Post('entries/:id/source-evidence/:rowId/resolutions')
+  @Header('Cache-Control', 'no-store')
+  @Can('lps.edit')
+  addSourceResolution(
+    @Auth() auth: AuthContext,
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Param('rowId') rowId: string,
+    @Body() body: unknown,
+  ) {
+    return this.lps.addSourceResolution({ actor: auth.user, ip: auditIp(req) }, id, rowId, body);
   }
   @Put('entries/:id')
   @Can('lps.edit')

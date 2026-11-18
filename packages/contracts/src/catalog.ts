@@ -16,41 +16,59 @@ export const csv = <T extends z.ZodType>(item: T) =>
 const boolish = z.preprocess((value) => {
   if (value === undefined || value === '') return undefined;
   if (typeof value === 'boolean') return value;
-  return value === 'true' || value === '1';
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  return value;
 }, z.boolean().optional());
 
-export const catalogFilterSchema = z.object({
-  // Обычные фильтры
-  q: z.string().trim().max(200).optional(),
-  region: csv(z.string().max(32)),
-  group: csv(z.enum(COMMODITY_GROUPS)),
-  type: csv(z.string().max(64)),
-  cert: csv(z.string().max(64)),
-  surveyed: boolish,
-  tier: csv(z.enum(PROFILE_TIERS)),
-  // Расширенные фильтры
-  tnved: z
-    .string()
-    .regex(/^\d{1,10}$/)
-    .optional(),
-  kpved: z
-    .string()
-    .regex(/^[\d.]{1,12}$/)
-    .optional(),
-  oked: csv(z.string().max(16)),
-  worksWith: csv(z.coerce.number().int().min(0).max(3)),
-  headcountMin: z.coerce.number().int().min(0).optional(),
-  headcountMax: z.coerce.number().int().min(0).optional(),
-  certValidUntil: z.iso.date().optional(),
-  certAnyStatus: boolish,
-  unifiedRegister: boolish,
-  verifiedFrom: z.iso.date().optional(),
-  verifiedTo: z.iso.date().optional(),
-  // Выдача
-  sort: z.enum(['name', 'verified_at', 'region']).default('name'),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(25),
-});
+export const catalogFilterSchema = z
+  .object({
+    // Обычные фильтры
+    q: z.string().trim().max(200).optional(),
+    region: csv(z.string().max(32)),
+    group: csv(z.enum(COMMODITY_GROUPS)),
+    type: csv(z.string().max(64)),
+    cert: csv(z.string().max(64)),
+    surveyed: boolish,
+    tier: csv(z.enum(PROFILE_TIERS)),
+    // Расширенные фильтры
+    tnved: z
+      .string()
+      .regex(/^\d{1,10}$/)
+      .optional(),
+    kpved: z
+      .string()
+      .regex(/^[\d.]{1,12}$/)
+      .optional(),
+    oked: csv(z.string().max(16)),
+    worksWith: csv(z.coerce.number().int().min(0).max(3)),
+    headcountMin: z.coerce.number().int().min(0).optional(),
+    headcountMax: z.coerce.number().int().min(0).optional(),
+    certValidUntil: z.iso.date().optional(),
+    certAnyStatus: boolish,
+    unifiedRegister: boolish,
+    verifiedFrom: z.iso.date().optional(),
+    verifiedTo: z.iso.date().optional(),
+    updateStatus: csv(z.enum(UPDATE_STATUSES)),
+    // Выдача
+    sort: z.enum(['name', 'verified_at', 'region']).default('name'),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  })
+  .superRefine((filter, context) => {
+    if (
+      filter.headcountMin !== undefined &&
+      filter.headcountMax !== undefined &&
+      filter.headcountMin > filter.headcountMax
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['headcountMax'],
+        message: 'Maximum headcount must not be below minimum',
+      });
+    if (filter.verifiedFrom && filter.verifiedTo && filter.verifiedFrom > filter.verifiedTo)
+      context.addIssue({ code: 'custom', path: ['verifiedTo'], message: 'End date must not precede start date' });
+  });
 
 export type CatalogFilter = z.infer<typeof catalogFilterSchema>;
 
@@ -61,6 +79,9 @@ export const catalogItemSchema = z.object({
   nameEn: z.string(),
   nameRu: z.string(),
   region: z.string(),
+  regions: z.array(z.string()).optional(),
+  profileStatus: z.string().optional(),
+  view: z.enum(['public','internal']).optional(),
   commodityGroups: z.array(z.enum(COMMODITY_GROUPS)),
   mainTnved: z.string().nullable(),
   certificateTypes: z.array(z.string()),
@@ -80,6 +101,17 @@ export const catalogPageSchema = z.object({
   pageSize: z.number().int(),
 });
 export type CatalogPage = z.infer<typeof catalogPageSchema>;
+export const internalCatalogItemSchema = catalogItemSchema.extend({view:z.literal('internal'),profileStatus:z.string(),regions:z.array(z.string()),
+  tier:z.enum(PROFILE_TIERS).nullable(),siteSurveyed:z.boolean().nullable(),nameEn:z.string().nullable(),updateStatus:z.enum(UPDATE_STATUSES).nullable(),verifiedAt:z.iso.datetime().nullable(),published:z.boolean()}).strict();
+export const internalCatalogPageSchema=z.strictObject({contractVersion:z.literal(2),view:z.literal('internal'),items:z.array(internalCatalogItemSchema),total:z.number().int().nonnegative(),
+  page:z.number().int().positive(),pageSize:z.number().int().positive()});
+export type InternalCatalogPage=z.infer<typeof internalCatalogPageSchema>;
+export const catalogPublicItemSchema=catalogItemSchema.extend({view:z.literal('public'),regions:z.array(z.string()),verifiedAt:z.iso.datetime()}).strict();
+export const catalogPublicPageSchema=z.strictObject({contractVersion:z.literal(2),view:z.literal('public'),items:z.array(catalogPublicItemSchema),total:z.number().int().nonnegative(),page:z.number().int().positive(),pageSize:z.number().int().positive()});
+/** Current responses are discriminated before parsing historical fixtures; old reads cannot infer internal capability. */
+export const catalogSearchReadSchema=z.discriminatedUnion('view',[catalogPublicPageSchema,internalCatalogPageSchema]);
+export const catalogLegacyFixtureSchema=catalogPageSchema.strict();
+
 
 const count = z.number().int().min(0);
 

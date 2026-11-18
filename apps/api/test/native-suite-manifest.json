@@ -9,7 +9,9 @@
       "test/main-source-profile.test.ts"
     ],
     "local_smtp": [
-      "test/site-survey-notice.integration.test.ts"
+      "test/site-survey-notice.integration.test.ts",
+      "test/freshness-smtp.integration.test.ts",
+      "test/operator-requests.integration.test.ts"
     ],
     "legacy31_no_reset": [
       "test/file-cutover-nonempty-upgrade.integration.test.ts"
@@ -95,7 +97,11 @@
       "test/site-survey-upload.integration.test.ts",
       "test/operator-visits.integration.test.ts",
       "test/operator-cooperation.integration.test.ts",
-      "test/astra-v9-worker-readiness.integration.test.ts"
+      "test/astra-v9-worker-readiness.integration.test.ts",
+      "test/freshness-appmodule.integration.test.ts",
+      "test/freshness-certificate-review.integration.test.ts",
+      "test/freshness-lifecycle.integration.test.ts",
+      "test/freshness-upgrade.integration.test.ts"
     ],
     "unit_only": [
       "test/accounts.http.test.ts",
@@ -153,7 +159,17 @@
       "test/start-page.test.ts",
       "test/upload-slots.test.ts",
       "test/upload.http.test.ts",
-      "test/native-cohort.test.ts"
+      "test/native-cohort.test.ts",
+      "test/freshness-calendar.test.ts",
+      "test/confirmed-deadlock-retry.test.ts"
+    ],
+    "release1_join": [
+      "test/release1-catalog-upgrade.integration.test.ts",
+      "test/initial-import.integration.test.ts",
+      "test/catalog-full.integration.test.ts"
+    ],
+    "migration_invites": [
+      "test/migration-invites.integration.test.ts"
     ]
   },
   "separateSeed31Process": "Immutable175-member archive, actual old source and original policy76; no-reset phase preserves all hashes and exactly approved policy4",

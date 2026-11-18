@@ -10,7 +10,9 @@ import { CertificatesHandler } from '../profiles/certificates.handler.js';
 import { DocumentsHandler } from '../profiles/documents.handler.js';
 import { validateProfileRevisionGraph, type ExactProfileRevisionMap } from '../profiles/profile-publication-graph.js';
 import { reconcileSiteSurveyPublication } from '../site-survey/survey-publication-state.js';
+import { loadSiteSurveyState } from '../site-survey/survey-state.js';
 import type { SurveyPublicationObservation } from '../site-survey/survey-operation.js';
+import { catalogV2Available, readCatalogVerifiedSections } from '../catalog/catalog-company-projector.js';
 import { clearCatalogTier3Products, rebuildCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
 
 type Scope = { profileId: string; organizationId: string };
@@ -23,10 +25,15 @@ const unique = (items: (string | null | undefined)[]) => [...new Set(items.filte
  * nor latest EO/Adata values can enter catalog search, page, exports or pull API.
  */
 export async function rebuildVerifiedCatalogProjection(
-  tx: Database, scope: Scope, surveyObservation?: SurveyPublicationObservation,
+  tx: Database,
+  scope: Scope,
+  surveyObservation?: SurveyPublicationObservation,
+  mode: 'publication' | 'projection_only' = 'publication',
 ): Promise<boolean> {
   // Survey generations are independent of DD visibility, including a hidden profile's deferred notice.
-  const survey = await reconcileSiteSurveyPublication(tx, scope, surveyObservation);
+  const survey = mode === 'projection_only'
+    ? await loadSiteSurveyState(tx, scope)
+    : await reconcileSiteSurveyPublication(tx, scope, surveyObservation);
   const profile = (
     await tx.execute<{
       status: string;
@@ -37,8 +44,9 @@ export async function rebuildVerifiedCatalogProjection(
       bin: string;
       checkedOn: string | null;
       enhancedDone: boolean;
+      profileRegisteredAt: string;
     }>(sql`
-    select p.status,d.result,to_char(p.verified_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "verifiedAt",
+    select p.registered_at as "profileRegisteredAt",p.status,d.result,to_char(p.verified_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "verifiedAt",
       coalesce(p.update_status,'active') as "updateStatus",p.has_pending_changes as "pendingChanges",o.bin,
       d.checked_on::text as "checkedOn",coalesce(d.enhanced='done',false) as "enhancedDone"
     from manufacturer_profile p join organizations o on o.id=p.organization_id
@@ -95,6 +103,8 @@ export async function rebuildVerifiedCatalogProjection(
   const focal = contacts.contacts.find((c) => c.isFocalPoint);
   const nameRu = main.legalInformation.legalName ?? main.legalInformation.alternativeName ?? profile.bin;
   const nameEn = main.legalInformation.alternativeName ?? nameRu;
+  const normalizedNames = [...new Set([nameRu, nameEn].map(normalizeCompanyName))].join(' ');
+  const mainTnved = products.lines.find((line) => line.tnVedCode?.trim())?.tnVedCode ?? null;
   const region = main.selectedRegions[0]?.code ?? '';
   const publicCertificates = certificates.certificates.filter((c) => c.status === 'verified' || c.status === 'expired');
   const typeFor = (id: string) =>
@@ -114,6 +124,32 @@ export async function rebuildVerifiedCatalogProjection(
     (g): g is (typeof COMMODITY_GROUPS)[number] => COMMODITY_GROUPS.includes(g as (typeof COMMODITY_GROUPS)[number]),
   );
   const headcount = personnel.totalHeadcount;
+  if (await catalogV2Available(tx)) {
+    const sections = await readCatalogVerifiedSections(tx, Object.fromEntries(SECTION_KINDS.map(kind=>[kind,context(kind)])) as Record<SectionKind, ReturnType<typeof context>>);
+    const regions = unique(sections.main_information.sites.map(site=>site.regionCode)).sort();
+    const held = sections.certificates.certificates.filter(c=>c.verified&&!c.notHeld);
+    const types = unique(held.map(c=>c.certificateType?.code??c.customTypeName));
+    const dates = Object.fromEntries(types.map(type=>{
+      const rows=held.filter(c=>(c.certificateType?.code??c.customTypeName)===type);
+      return [type,rows.some(c=>c.expiresOn===null)?null:rows.map(c=>c.expiresOn!).sort().at(-1)??null];
+    }));
+    const safeCard = {companyPhone:main.editable.companyPhone,companyEmail:main.editable.contactEmail,
+      focalPoint:focal&&focal.fullName&&focal.position&&focal.email&&focal.phone?{fullName:focal.fullName,position:focal.position,email:focal.email,phone:focal.phone}:null,
+      diligence:{checkedOn:profile.checkedOn,enhancedDone:profile.enhancedDone},siteSurveySummary:survey.summary,
+      profileRegisteredAt:new Date(profile.profileRegisteredAt).toISOString(),legalName:main.legalInformation.legalName,
+      suppliedNameEn:main.legalInformation.alternativeName,verifiedRevisionIds:revisions,verifiedSections:sections};
+    const header={bin:profile.bin,name_en:nameEn,name_ru:nameRu,name_normalized:normalizeCompanyName(`${nameRu} ${nameEn}`),region:regions[0]??'',
+      commodity_groups:commodityGroups,commodity_types:unique(products.selectedReferences.commodityTypes.map(t=>t.code)),
+      tnved_codes:unique(products.lines.map(p=>p.tnVedCode)),kpved_codes:unique(products.lines.flatMap(p=>p.kpved.map(k=>k.code))),
+      oked_codes:unique(main.legalInformation.oked.map(o=>o.code)),certificate_types:types,certificates_valid_until:dates,
+      main_tnved:products.lines.find(p=>p.tnVedCode?.trim())?.tnVedCode??null,headcount_total:headcount,
+      site_surveyed:survey.summary.siteSurveyed,unified_register:main.registry.registered===true,update_status:profile.updateStatus,
+      pending_changes:profile.pendingChanges,verified_at:profile.verifiedAt,card:safeCard};
+    await tx.execute(sql`select catalog_replace_projection(${scope.profileId},${scope.organizationId},${JSON.stringify(header)}::jsonb,
+      ${JSON.stringify(revisions)}::jsonb,${JSON.stringify(regions)}::jsonb)`);
+    await rebuildCatalogTier3Products(tx,scope,revisions);
+    return true;
+  }
   const card = {
     companyPhone: main.editable.companyPhone,
     companyEmail: main.editable.contactEmail,
@@ -145,11 +181,11 @@ export async function rebuildVerifiedCatalogProjection(
     insert into catalog_visible(profile_id,organization_id,bin,name_en,name_ru,name_normalized,region,
       commodity_groups,commodity_types,tnved_codes,kpved_codes,oked_codes,certificate_types,certificates_valid_until,
       main_tnved,headcount_total,site_surveyed,unified_register,works_with_count,update_status,pending_changes,verified_at,card,refreshed_at)
-    values (${scope.profileId},${scope.organizationId},${profile.bin},${nameEn},${nameRu},${normalizeCompanyName(nameRu)},${region},
+    values (${scope.profileId},${scope.organizationId},${profile.bin},${nameEn},${nameRu},${normalizedNames},${region},
       ${sql.param(commodityGroups)}::commodity_group[],${sql.param(unique(products.selectedReferences.commodityTypes.map((t) => t.code)))}::text[],
       ${sql.param(unique(products.lines.map((p) => p.tnVedCode)))}::text[],${sql.param(unique(products.lines.flatMap((p) => p.kpved.map((k) => k.code))))}::text[],
       ${sql.param(unique(main.legalInformation.oked.map((o) => o.code)))}::text[],${sql.param(certificateTypes)}::text[],${JSON.stringify(certificateDates)}::jsonb,
-      ${products.lines[0]?.tnVedCode ?? null},${headcount},${survey.summary.siteSurveyed},${main.registry.registered === true},${flags.worksWithCount},
+      ${mainTnved},${headcount},${survey.summary.siteSurveyed},${main.registry.registered === true},${flags.worksWithCount},
       ${profile.updateStatus}::update_status,${profile.pendingChanges},${profile.verifiedAt}::timestamptz,${JSON.stringify(card)}::jsonb,clock_timestamp())
     on conflict(profile_id) do update set organization_id=excluded.organization_id,bin=excluded.bin,name_en=excluded.name_en,
       name_ru=excluded.name_ru,name_normalized=excluded.name_normalized,region=excluded.region,commodity_groups=excluded.commodity_groups,

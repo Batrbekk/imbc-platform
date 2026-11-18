@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
-import type { SurveyPublicationObservation } from './survey-operation.js';
+import { SurveyPublicationRollover, type SurveyPublicationObservation } from './survey-operation.js';
 import { loadSiteSurveyState, type SiteSurveyScope } from './survey-state.js';
 
 async function persistedSurveyState(tx: Database, scope: SiteSurveyScope) {
@@ -13,9 +13,11 @@ async function persistedSurveyState(tx: Database, scope: SiteSurveyScope) {
 }
 
 /** Caller holds the profile lock. Observation cannot publish an intermediate pre-mutation event. */
-export async function observeSiteSurveyPublication(tx: Database, scope: SiteSurveyScope): Promise<SurveyPublicationObservation> {
+export async function observeSiteSurveyPublication(
+  tx: Database, scope: SiteSurveyScope, asOfInstant?: string,
+): Promise<SurveyPublicationObservation> {
   const persistedBefore = await persistedSurveyState(tx, scope);
-  const effectiveBefore = await loadSiteSurveyState(tx, scope);
+  const effectiveBefore = await loadSiteSurveyState(tx, scope, undefined, persistedBefore.effectiveUntil, asOfInstant);
   return { ...scope, asOfAlmatyDate: effectiveBefore.asOfAlmatyDate, persistedBefore, effectiveBefore };
 }
 
@@ -24,6 +26,7 @@ export async function reconcileSiteSurveyPublication(
   tx: Database,
   scope: SiteSurveyScope,
   observation?: SurveyPublicationObservation,
+  asOfInstant?: string,
 ) {
   if (observation && (observation.profileId !== scope.profileId || observation.organizationId !== scope.organizationId))
     throw new Error('Survey publication observation scope differs');
@@ -32,9 +35,19 @@ export async function reconcileSiteSurveyPublication(
     || previous.siteSurveyed !== observation.persistedBefore.siteSurveyed
     || previous.effectiveUntil !== observation.persistedBefore.effectiveUntil))
     throw new Error('Survey publication changed after its locked observation');
-  const effective = await loadSiteSurveyState(tx, scope, observation?.asOfAlmatyDate);
+  const effective = await loadSiteSurveyState(tx, scope, undefined,
+    previous.effectiveUntil, asOfInstant);
+  // Retry against the previous canonical record on the new day: an edit might have
+  // replaced the very record timestamp needed to prove that coverage crossed the cutoff.
+  if (observation && previous.siteSurveyed && previous.effectiveUntil !== null
+    && previous.effectiveUntil <= effective.asOfAlmatyDate && observation.asOfAlmatyDate !== effective.asOfAlmatyDate)
+    throw new SurveyPublicationRollover();
+  // When a survey is edited, look at coverage before the mutation. The new record's updated
+  // timestamp cannot prove it was already signed at the old cutoff.
+  const cutoffCovered = effective.cutoffCovered
+    || observation?.asOfAlmatyDate === effective.asOfAlmatyDate && observation.effectiveBefore.cutoffCovered === true;
   const expiredBefore = previous.siteSurveyed && previous.effectiveUntil !== null
-    && previous.effectiveUntil <= effective.asOfAlmatyDate;
+    && previous.effectiveUntil <= effective.asOfAlmatyDate && !cutoffCovered;
   const becameSurveyed = effective.summary.siteSurveyed && (!previous.siteSurveyed || expiredBefore
     || observation !== undefined && !observation.effectiveBefore.summary.siteSurveyed);
   const generation = previous.generation + (becameSurveyed ? 1n : 0n);
@@ -52,5 +65,5 @@ export async function reconcileSiteSurveyPublication(
       values(${scope.profileId},${scope.organizationId},${generation.toString()}::bigint,${effective.summary.currentSurveyId})
       on conflict(profile_id,generation) do nothing`);
   }
-  return { ...effective, generation, becameSurveyed };
+  return { ...effective, cutoffCovered, generation, becameSurveyed };
 }

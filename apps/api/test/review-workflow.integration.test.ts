@@ -1,3 +1,4 @@
+import { setFreshnessFixtureState } from './support/freshness-fixture-state.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import {
@@ -1134,10 +1135,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     const { g, sent } = await ready();
     await decideAll(sent.assignmentId);
     await workbench.submitResult(expert, sent.assignmentId);
-    await db
-      .update(s.manufacturerProfile)
-      .set({ quarterAnchorAt: '2025-01-01' })
-      .where(eq(s.manufacturerProfile.id, g.profile));
+    await setFreshnessFixtureState(pool,g.profile,{anchorOn:'2025-01-01'});
     await editPersonnel(g);
     const pending = await send(g);
     await workbench.open(expert, pending.assignmentId);

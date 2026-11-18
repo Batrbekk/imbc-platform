@@ -43,7 +43,7 @@ import {
   migrateOperatorVisits,
 } from "./support/operator-visits-database.js";
 import { seedSubmissionProfile } from "./support/profile-submit.js";
-import { createVerifiedFixtureWorkflow } from "./support/verified-fixture.js";
+import { createPreFreshnessFixtureWorkflow as createVerifiedFixtureWorkflow } from './support/pre-freshness-verified-fixture.js';
 import { startHttp, type HttpStand } from "./support/http.js";
 import { ORGANIZATION_TYPE } from "./support/organization-type.js";
 import {

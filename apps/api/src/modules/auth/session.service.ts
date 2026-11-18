@@ -412,7 +412,10 @@ export class SessionService {
     await this.db.transaction(async (tx) => {
       const inserted = await tx.insert(authSecurityEvents).values({ eventKey }).onConflictDoNothing().returning();
       if (!inserted.length) return;
-      const [account] = await tx.select().from(userAccounts).where(eq(userAccounts.idpSubject, subject)).for('update');
+      // Password changes touch neither the account key nor its identity foreign keys.
+      // Let an in-flight notification journal take KEY SHARE while this event queues reactivation.
+      const [account] = await tx.select().from(userAccounts).where(eq(userAccounts.idpSubject, subject))
+        .for('no key update');
       if (!account || (account.credentialsChangedAt && account.credentialsChangedAt >= at)) return;
       const authVersion = account.authVersion + 1;
       const authCutoff = new Date(Math.floor(at.getTime() / 1000) * 1000);

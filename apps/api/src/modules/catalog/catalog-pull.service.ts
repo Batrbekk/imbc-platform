@@ -1,0 +1,95 @@
+import {Inject,Injectable} from '@nestjs/common';
+import {createHash,randomBytes} from 'node:crypto';
+import {sql,and} from 'drizzle-orm';
+import type {DataClass,FilePurpose} from '@imbc/contracts';
+import {catalogManufacturerFileDecision} from '../files/file-access.js';
+import {catalogPublicSurveyReportDecision} from '../site-survey/site-survey-files.js';
+import {openCatalogObject} from './catalog-object-read.js';
+import {OBJECT_STORAGE,type ObjectStorage} from '../files/object-storage.js';
+import {ENV,type Env} from '../../config/env.js';
+import {DB,type Database} from '../../database/database.module.js';
+import {AuditService} from '../../common/audit.service.js';
+import {ProblemException} from '../../common/problem.js';
+import {policyForTransaction} from '../../common/policy.js';
+import {catalogSnapshot,catalogPolicySnapshot} from './catalog-reader.js';
+import {readCatalogCompanyBatch} from './catalog-company-batch.js';
+import type {PolicyEngine} from '../../common/policy.js';
+import {CatalogService,catalogOrder} from './catalog.service.js';
+import type {AuthUser} from '../auth/auth.types.js';
+import type {CatalogFilter} from '@imbc/contracts';
+@Injectable()
+export class CatalogPullService{
+ constructor(@Inject(DB)private readonly db:Database,private readonly audit:AuditService,private readonly catalog:CatalogService,@Inject(OBJECT_STORAGE)private readonly storage:ObjectStorage,@Inject(ENV)private readonly env:Env){}
+ async list(actor:AuthUser,organizationId:string){return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage','/v1/admin/pull-api/:organizationId',async tx=>{
+  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator'`)).rows[0];
+  if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
+  return (await tx.execute(sql`select id,key_prefix as "keyPrefix",issued_at as "issuedAt",expires_at as "expiresAt",revoked_at as "revokedAt",last_used_at as "lastUsedAt"
+    from api_access where organization_id=${organizationId} order by issued_at desc,id`)).rows;
+ });}
+ async issue(actor:AuthUser,organizationId:string,expiresAt:string|null){return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage','/v1/admin/pull-api/:organizationId',async tx=>{
+  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' for update`)).rows[0];
+  if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
+  if(expiresAt&&new Date(expiresAt)<=new Date())throw new ProblemException(400,'invalid_input','Срок должен быть в будущем');
+  await tx.execute(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id} where organization_id=${organizationId} and revoked_at is null`);
+  const prefix=randomBytes(6).toString('hex'),key=`${prefix}.${randomBytes(32).toString('hex')}`;
+  const receipt=(await tx.execute<{id:string;keyPrefix:string;issuedAt:string;expiresAt:string|null}>(sql`insert into api_access(organization_id,key_prefix,key_hash,issued_by,expires_at) values(${organizationId},${prefix},${createHash('sha256').update(key).digest('hex')},${actor.id},${expiresAt}::timestamptz)
+    returning id,key_prefix as "keyPrefix",issued_at as "issuedAt",expires_at as "expiresAt"`)).rows[0];
+  return {...receipt,key};
+ });}
+ async revoke(actor:AuthUser,organizationId:string,id:string){return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage','/v1/admin/pull-api/:organizationId/:id',async tx=>{
+  const row=(await tx.execute(sql`update api_access set revoked_at=coalesce(revoked_at,current_timestamp),revoked_by=coalesce(revoked_by,${actor.id})
+    where id=${id} and organization_id=${organizationId} returning id,revoked_at as "revokedAt"`)).rows[0];
+  if(!row)throw new ProblemException(404,'not_found','Ключ не найден');return row;
+ });}
+ private async read<T>(authorization:string|undefined,run:(tx:Database,organizationId:string,policy:PolicyEngine)=>Promise<T>):Promise<T>{
+  const key=authorization?.match(/^Bearer ([a-f0-9]{12}\.[a-f0-9]{64})$/)?.[1];
+  if(!key)throw new ProblemException(401,'unauthenticated','Требуется API ключ');
+  let organizationId:string|null=null;
+  try{return await catalogPolicySnapshot(this.db,async tx=>{
+    const credential=(await tx.execute<{id:string;organizationId:string}>(sql`
+      select k.id,k.organization_id as "organizationId" from api_access k join organizations o on o.id=k.organization_id and o.type='operator'
+      where k.key_prefix=${key.slice(0,12)} and k.key_hash=${createHash('sha256').update(key).digest('hex')} and k.revoked_at is null
+      and (k.expires_at is null or k.expires_at>current_timestamp) for share of k,o`)).rows[0];
+    if(!credential)throw new ProblemException(401,'unauthenticated','Недействительный API ключ');
+    organizationId=credential.organizationId;
+
+    const policy=await policyForTransaction(tx);
+    if(policy.can('operator','pull_api.use','d_operator')!=='own'||policy.can('operator','catalog.search','a_register')!=='visible')
+      throw new ProblemException(403,'forbidden','Нет прав на это действие');
+    const result=await run(tx,credential.organizationId,policy);
+    // This is an API organisation credential, never an impersonated web account or UI session.
+    return result;
+  });}catch(error){
+    if(organizationId&&error instanceof ProblemException&&[401,403].includes(error.getStatus()))await this.audit.record({userId:null,organizationId,
+      action:'pull_api.use',objectType:'route',objectId:'/v1/pull/catalog',outcome:'denied'}).catch(()=>undefined);
+    throw error;
+  }
+ }
+ company(authorization:string|undefined,id:string){return this.read(authorization,tx=>this.catalog.publicCompany(tx,id,'operator'));}
+ search(authorization:string|undefined,f:CatalogFilter){return this.read(authorization,async (tx,_organizationId,policy)=>{
+   const where=and(...this.catalog.buildConditions(f,'public'),sql`catalog_projection_current(catalog_visible.profile_id)`)!;
+   const total=(await tx.execute<{total:number}>(sql`select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
+   const ids=(await tx.execute<{id:string}>(sql`select profile_id as id from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort,'public'),sql`, `)}
+     limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
+   const items=await readCatalogCompanyBatch(tx,ids.map(row=>row.id),{
+     focal:!!policy.can('operator','focal_point.read','b_manufacturer'),tier3:!!policy.can('operator','tier.read_products','a_register'),
+   });
+   return {contractVersion:2,items,total,page:f.page,pageSize:f.pageSize};
+ });}
+ async file(authorization:string|undefined,fileId:string,version:number|null,head:boolean,signal?:AbortSignal){let retained:Awaited<ReturnType<typeof openCatalogObject>>|undefined;
+  try{return await this.read(authorization,async(tx,organizationId)=>{
+   const file=(await tx.execute<{id:string;organizationId:string|null;purpose:FilePurpose;dataClass:DataClass}>(sql`select id,organization_id as "organizationId",purpose,data_class as "dataClass" from file_object where id=${fileId} and purge_requested_at is null`)).rows[0];
+   if(!file)throw new ProblemException(404,'not_found','Файл не найден');
+   const decision=file.purpose==='site_survey_report'?await catalogPublicSurveyReportDecision(tx,file):await catalogManufacturerFileDecision(tx,file);
+   if(!decision.allowed||decision.versions==='latest')throw new ProblemException(404,'not_found','Файл не найден');
+   const row=(await tx.execute<{id:string;originalName:string;mediaType:string;byteSize:number;checksum:string;key:string;available:boolean}>(sql`select id,original_name as "originalName",detected_media_type as "mediaType",byte_size as "byteSize",checksum,storage_key as key,storage_verified_at is not null as available from file_version
+    where file_object_id=${fileId} and id=any(${sql.param(decision.versions)}::uuid[]) ${version===null?sql``:sql`and version_number=${version}`} order by version_number desc limit 1`)).rows[0];
+   if(!row)throw new ProblemException(404,'not_found','Файл не найден');
+   if(!row.available)throw new ProblemException(409,'file_content_unavailable','Содержимое файла недоступно.');
+   retained=await openCatalogObject(this.storage,this.env.S3_BUCKET_FILES,row.key,{byteSize:Number(row.byteSize),checksum:row.checksum},'pull:'+organizationId,signal);
+   if(head){retained.destroy();retained=undefined;}else await this.audit.record({userId:null,organizationId,action:'file.downloaded',objectType:'file_version',objectId:row.id},tx);
+   return {stream:retained,originalName:row.originalName,mediaType:row.mediaType,byteSize:Number(row.byteSize)};
+  });}catch(error){retained?.destroy();throw error;}
+ }
+
+}

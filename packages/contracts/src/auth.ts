@@ -93,6 +93,8 @@ export function destinationFor(role: Role, saved: unknown): string {
   const pathname = raw.replace(/\/+$/, '') || '/';
   if (pathname === '/' || pathname === '/login' || pathname === '/register' || raw.startsWith('/auth/'))
     return home;
+  const requestClassPages=[['/operator/requests/manufacturer','operator_request.read','d_operator'],['/operator/requests','imbc_request.read','d_operator'],['/manufacturer/requests','operator_request.read','b_manufacturer']]as const;
+  for(const [page,action,dataClass]of requestClassPages)if((pathname===page||pathname.startsWith(page+'/'))&&!can(role,action,dataClass))return home;
   for (const [page, action] of GUARDED_PAGES)
     if ((pathname === page || pathname.startsWith(`${page}/`)) && !can(role, action)) return home;
   return target;

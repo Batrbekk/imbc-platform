@@ -1,4 +1,9 @@
+import { applyInitialImportGrants } from './initial-import-grants.js';
+import { applyCatalogGrants } from './catalog-grants.js';
+import { applyOperatorRequestsGrants } from './operator-requests-grants.js';
+import { applyMigrationInvitesGrants } from './migration-invites-grants.js';
 import { applyOperatorCooperationGrants } from './operator-cooperation-grants.js';
+import {applyFreshnessGrants} from './freshness-grants.js';
 import { applyOperatorVisitsGrants } from './operator-visits-grants.js';
 import { applyOperatorNotesGrants } from './operator-notes-grants.js';
 import { applyAgarCdpGrants } from './agar-cdp-grants.js';
@@ -118,7 +123,12 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     await applyOperatorNotesGrants(client, role);
     await applyOperatorVisitsGrants(client, role);
     await applyOperatorCooperationGrants(client, role);
+    await applyFreshnessGrants(client,role);
+    await applyCatalogGrants(client, role);
+    await applyInitialImportGrants(client, role);
+    await applyOperatorRequestsGrants(client,role);
     await applyAgarCdpTier3Grants(client, role);
+    await applyMigrationInvitesGrants(client, role);
     await client.query('COMMIT');
   } catch (error) {
     // Соединение, на котором не прошёл и ROLLBACK, в пул не возвращается.

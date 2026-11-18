@@ -1,3 +1,4 @@
+import { catalogPolicySnapshot } from '../catalog/catalog-reader.js';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { DataClass, FilePurpose } from '@imbc/contracts';
@@ -13,7 +14,7 @@ import { fileObject, fileVersion } from '../../database/schema/index.js';
 import { type QueueDb, transactionWasRolledBack } from '../../database/transaction.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import type { AuthContext } from '../auth/auth.types.js';
-import { denyAll, FILE_READ_RULES } from './file-access.js';
+import { catalogManufacturerFileDecision,manufacturerFileRule,denyAll, FILE_READ_RULES } from './file-access.js';
 import { OBJECT_STORAGE, ObjectStorageError, type ObjectStorage, storageFailureSummary as failureSummary } from './object-storage.js';
 import { FileReadCapacity, PRIVATE_FILE_READ_BUDGET, StoredContentCorrupt, verifyStoredContent } from './file-content.js';
 import type { AcceptedUpload } from './upload.js';
@@ -186,29 +187,28 @@ export class FilesService {
   /** Rights precede bounded full-byte verification; the downloaded audit precedes the HTTP body. */
   async open(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null,
     signal?: AbortSignal): Promise<OpenedFile> {
-    const row = await this.authorize(auth, fileObjectId, version, ip);
-    const verified = await this.readVerified(row, auth.user.id, true, signal);
-    try {
-      await this.audit.record({
-        userId: auth.user.id, organizationId: auth.user.organizationId, action: 'file.downloaded',
-        objectType: 'file_version', objectId: row.id, diff: { versionNumber: row.versionNumber }, ip,
+    let retained:Awaited<ReturnType<FilesService['readVerified']>>|undefined;
+    try{
+      const result=await this.authorizedOperation(auth,fileObjectId,version,ip,async(tx,row)=>{
+        retained=await this.readVerified(row,auth.user.id,true,signal);
+        await this.audit.record({userId:auth.user.id,organizationId:auth.user.organizationId,action:'file.downloaded',
+          objectType:'file_version',objectId:row.id,diff:{versionNumber:row.versionNumber},ip},tx);
+        return {row,verified:retained};
       });
-      const stream = Readable.from([verified.bytes!]);
-      // The byte reservation lasts through audit and response consumption, including a slow HTTP client.
-      const deadline = setTimeout(() => stream.destroy(), 120_000); deadline.unref();
-      const release = () => { clearTimeout(deadline); verified.release(); };
-      stream.once('end', release); stream.once('close', release); stream.once('error', release);
-      return { stream, ...description(row) };
-    } catch (error) { verified.release(); throw error; }
+      const stream=Readable.from([result.verified.bytes!]);
+      const deadline=setTimeout(()=>stream.destroy(),120_000);deadline.unref();
+      const release=()=>{clearTimeout(deadline);result.verified.release();};
+      stream.once('end',release);stream.once('close',release);stream.once('error',release);
+      return {stream,...description(result.row)};
+    }catch(error){retained?.release();throw error;}
   }
 
-  /** HEAD checks the same complete private bytes without returning a body or a downloaded audit. */
-  async describe(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null,
-    signal?: AbortSignal): Promise<FileDescription> {
-    const row = await this.authorize(auth, fileObjectId, version, ip);
-    const verified = await this.readVerified(row, auth.user.id, false, signal);
-    verified.release();
-    return description(row);
+  /** HEAD authorizes and verifies complete bytes under the same current authority snapshot. */
+  async describe(auth:AuthContext,fileObjectId:string,version:number|null,ip:string|null,signal?:AbortSignal):Promise<FileDescription>{
+    return this.authorizedOperation(auth,fileObjectId,version,ip,async(_tx,row)=>{
+      const verified=await this.readVerified(row,auth.user.id,false,signal);
+      try{return description(row);}finally{verified.release();}
+    });
   }
 
   private async readVerified(row: { storageKey: string; byteSize: number; checksum: string }, actorId: string,
@@ -229,15 +229,16 @@ export class FilesService {
   }
 
   /** GEN-09: current actor, scoped owner and exact version share one consistent read snapshot. */
-  private async authorize(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null) {
+  private async authorizedOperation<T>(auth:AuthContext,fileObjectId:string,version:number|null,ip:string|null,
+    run:(tx:Database,row:Awaited<ReturnType<FilesService['authorizeInTransaction']>>)=>Promise<T>):Promise<T>{
     if (!isUuid(fileObjectId)) throw notFound();
     // GEN-09: owner state and selected version share one read snapshot. Otherwise a freeze/replacement between
     // the owner check and version query could turn a working-owner permission into a post-submission latest read.
     try {
-      return await this.db.transaction(
-        (tx) => this.authorizeInTransaction(tx as unknown as Database, auth, fileObjectId, version),
-        { isolationLevel: 'repeatable read', accessMode: 'read only' },
-      );
+      return await catalogPolicySnapshot(this.db,async tx=>{
+        await tx.execute(sql`set local lock_timeout='5s'`);
+        const row=await this.authorizeInTransaction(tx,auth,fileObjectId,version);return run(tx,row);
+      });
     } catch (error) {
       if (!(error instanceof FileReadDenied)) throw error;
       // The transaction has rolled back and returned its checkout before audit requests a connection.
@@ -264,7 +265,7 @@ export class FilesService {
     const actor = (await tx.execute<{ role: string; organizationId: string; organizationType: string }>(sql`
       select a.role,a.organization_id as "organizationId",o.type as "organizationType"
       from user_accounts a join organizations o on o.id=a.organization_id
-      where a.id=${auth.user.id} and a.state='active'`)).rows[0];
+      where a.id=${auth.user.id} and a.state='active' for share of a,o`)).rows[0];
     if (!actor || actor.role !== auth.user.role || actor.organizationId !== auth.user.organizationId
       || actor.organizationType !== auth.user.organizationType) throw new FileReadDenied(fileObjectId);
     const [file] = await tx
@@ -279,7 +280,9 @@ export class FilesService {
     if (!file) throw notFound();
 
     const rule = FILE_READ_RULES[file.purpose] ?? denyAll;
-    const decision = await rule({ tx, auth, file });
+    const currentCatalog=rule===manufacturerFileRule&&(await (await import('../../common/policy.js')).policyForTransaction(tx)).can(auth.user.role,'catalog.search','a_register')==='visible'&&
+      (await tx.execute<{present:boolean}>(sql`select to_regclass('catalog_projection_section') is not null as present`)).rows[0]?.present===true;
+    const decision = currentCatalog?await catalogManufacturerFileDecision(tx,file):await rule({ tx, auth, file });
     if (!decision.allowed) throw new FileReadDenied(file.id);
 
     const [row] = await tx

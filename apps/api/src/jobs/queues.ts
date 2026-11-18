@@ -9,6 +9,8 @@ export const QUEUES = {
   fileCleanup: 'file-cleanup',
   fileCleanupSweep: 'file-cleanup-sweep',
   notify: 'notify',
+  migrationProvision: 'migration-provision',
+  migrationDeliver: 'migration-deliver',
   sendPasswordEmail: 'send-password-email',
   cleanupIdentity: 'cleanup-identity',
   refreshCatalog: 'refresh-catalog',
@@ -97,7 +99,7 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
     note: 'Survey expiry/selection and durable NOT-11 recovery (IMBC-02/05, NOT-34)',
   },
   { queue: QUEUES.fileCleanupSweep, cron: '0 3 * * *', note: 'unused manufacturer uploads older than 30 days' },
-  { queue: QUEUES.certificateExpiry, cron: '30 0 * * *', note: 'истечение сертификатов (REV-20)' },
+  { queue: QUEUES.certificateExpiry, cron: '* * * * *', note: 'certificate expiry and generation-fenced reminders (REV-10, NOT-30)' },
   { queue: QUEUES.purgeExportFiles, cron: '0 1 * * *', note: 'удаление файлов выгрузок старше 90 дней (OPR-23)' },
   {
     queue: QUEUES.accountInactivity,
@@ -132,8 +134,8 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
     cron: '* * * * *',
     note: 'блокировки входа из Keycloak → письмо NOT-03 и аудит (AUTH-04)',
   },
-  { queue: QUEUES.activitySnapshotWeekly, cron: '0 3 * * 1', note: 'снимок активности за неделю (OPR-74)' },
-  { queue: QUEUES.activitySnapshotMonthly, cron: '0 3 1 * *', note: 'снимок активности за месяц (OPR-74)' },
+  { queue: QUEUES.activitySnapshotWeekly, cron: '0 3 * * 1', note: 'снимок активности за неделю (AUD-04)' },
+  { queue: QUEUES.activitySnapshotMonthly, cron: '0 3 1 * *', note: 'снимок активности за месяц (AUD-04)' },
 
 ];
 

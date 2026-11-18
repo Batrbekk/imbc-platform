@@ -1,7 +1,20 @@
 import { sql } from 'drizzle-orm';
 import { policyForTransaction } from '../../common/policy.js';
-import type { FileReadRule } from '../files/file-access.js';
+import type { FileReadRule,FileReadDecision } from '../files/file-access.js';
+import type {Database} from '../../database/database.module.js';
+import type {DataClass,FilePurpose} from '@imbc/contracts';
 import { readCurrentCompanySurvey } from './site-survey-company.js';
+
+/** Only the exact currently public survey report; no staff history or actor impersonation. */
+export async function catalogPublicSurveyReportDecision(tx:Database,file:{id:string;organizationId:string|null;purpose:FilePurpose;dataClass:DataClass}):Promise<FileReadDecision>{
+  if(file.organizationId===null||file.purpose!=='site_survey_report'||file.dataClass!=='c_imbc')return {allowed:false};
+  const profiles=(await tx.execute<{profileId:string}>(sql`select id as "profileId" from manufacturer_profile where organization_id=${file.organizationId}`)).rows;
+  if(profiles.length!==1)return {allowed:false};
+  const current40=(await tx.execute<{present:boolean}>(sql`select to_regclass('public.catalog_projection_section') is not null as present`)).rows[0]?.present===true;
+  if(current40&&!(await tx.execute<{valid:boolean}>(sql`select catalog_projection_current(${profiles[0]!.profileId}) as valid`)).rows[0]?.valid)return {allowed:false};
+  const current=await readCurrentCompanySurvey(tx,{profileId:profiles[0]!.profileId,organizationId:file.organizationId});
+  return current?.report.fileId===file.id&&current.report.versionId!==null?{allowed:true,versions:[current.report.versionId]}:{allowed:false};
+}
 
 /** GEN-09/13: staff sees exact current/history pins; operator/observer only today's company-page report. */
 export const siteSurveyReportReadRule: FileReadRule = async ({ tx, auth, file }) => {
@@ -25,10 +38,5 @@ export const siteSurveyReportReadRule: FileReadRule = async ({ tx, auth, file })
   }
   if (!['operator','observer'].includes(actor.role) || actor.type !== actor.role
     || policy.can(actor.role, 'catalog.search') !== 'visible') return { allowed: false };
-  const profiles = (await tx.execute<{ profileId: string }>(sql`
-    select id as "profileId" from manufacturer_profile where organization_id=${file.organizationId}`)).rows;
-  if (profiles.length !== 1) return { allowed: false };
-  const current = await readCurrentCompanySurvey(tx, { profileId: profiles[0]!.profileId, organizationId: file.organizationId });
-  return current?.report.fileId === file.id && current.report.versionId !== null
-    ? { allowed: true, versions: [current.report.versionId] } : { allowed: false };
+  return catalogPublicSurveyReportDecision(tx,file);
 };

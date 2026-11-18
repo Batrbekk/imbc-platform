@@ -10,6 +10,12 @@ import sys
 from urllib.parse import urlsplit, unquote
 
 
+CATALOG_INDEX = 40
+CATALOG_TAG = '0040_full_catalog'
+FILE_PENDING_INDEX = 43
+FILE_PENDING_TAG = '0043_file_publication_pending'
+
+
 class Refusal(Exception):
     pass
 
@@ -85,6 +91,10 @@ def installed_journal(source):
         last = stamp
     if entries[32]['tag'] != '0032_file_cutover_prepare' or entries[33]['tag'] != '0033_file_cutover_final':
         refuse('candidate_cutover_missing')
+    if len(entries) > CATALOG_INDEX and entries[CATALOG_INDEX]['tag'] != CATALOG_TAG:
+        refuse('candidate_catalog_boundary_unverified')
+    if len(entries) > FILE_PENDING_INDEX and entries[FILE_PENDING_INDEX]['tag'] != FILE_PENDING_TAG:
+        refuse('candidate_file_publication_boundary_unverified')
     return expected, entries
 
 
@@ -103,7 +113,7 @@ def docker_inventory():
         captured.append({
             'Id': row['Id'], 'Image': row.get('Image'),
             'Config': {key: config.get(key) for key in ['Image', 'Env', 'Cmd', 'WorkingDir', 'Entrypoint', 'Labels']},
-            'State': {key: state.get(key) for key in ['Running', 'Restarting', 'Status', 'StartedAt', 'Pid']},
+            'State': {key: state.get(key) for key in ['Running', 'Restarting', 'Status', 'StartedAt', 'FinishedAt', 'Pid']},
             'Mounts': row.get('Mounts', []),
             'NetworkSettings': {'Networks': row.get('NetworkSettings', {}).get('Networks', {})},
             'HostConfig': {key: row.get('HostConfig', {}).get(key) for key in ['RestartPolicy', 'NetworkMode', 'Mounts', 'Binds', 'Tmpfs']},
@@ -191,10 +201,14 @@ FACTS_SQL = r"""
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='8s';
+SET LOCAL search_path=pg_catalog;
 DO $guard$
 DECLARE journal jsonb:='[]'; cutover jsonb:=null; namespaces jsonb:='[]';
   tables_count bigint; legacy_count bigint:=0; ns text; tbl text; n bigint;
-  activity jsonb; old_columns bigint; registered_column boolean;
+  activity jsonb; old_columns bigint; registered_column boolean; catalog jsonb:=null;
+  catalog_role oid; visible oid; sections oid; facets oid; writer oid; acquire oid; release_fn oid;
+  pending_table oid; complete_fn oid; pending_ready boolean;
+  version_column boolean; objects_present boolean; grants_ready boolean; remaining boolean;
 BEGIN
   SELECT count(*) INTO tables_count FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE c.relkind IN ('r','p','m','f','S') AND left(n.nspname,3)<>'pg_' AND n.nspname<>'information_schema';
@@ -242,18 +256,89 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('user',usename,'application',application_name,'address',client_addr::text)),'[]'::jsonb)
     INTO activity FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()
     AND backend_type='client backend';
+  -- @CATALOG_FACTS@
   RAISE NOTICE 'IMBC_GUARD_FACTS=%',jsonb_build_object('database',current_database(),
     'dataDirectory',current_setting('data_directory'),'localSocket',inet_server_addr() IS NULL,
     'serverPort',current_setting('port')::integer,
     'systemIdentifier',(pg_control_system()).system_identifier::text,'userTables',tables_count,
     'journal',journal,'cutover',cutover,'queueNamespaces',namespaces,'legacyQueueRows',legacy_count,
-    'oldColumns',old_columns,'registeredColumn',registered_column,'activity',activity);
+    'oldColumns',old_columns,'registeredColumn',registered_column,'activity',activity,'catalog',catalog);
 END $guard$;
 ROLLBACK;
 """
 
 
-def database_facts(postgres):
+# The journal row alone does not prove the separate grants transaction or backfill completed.
+# Effective privileges include inherited/PUBLIC grants.
+CATALOG_FACTS_SQL = r"""
+  visible:=to_regclass('public.catalog_visible');
+  sections:=to_regclass('public.catalog_projection_section');
+  facets:=to_regclass('public.catalog_profile_facet');
+  writer:=to_regprocedure('public.catalog_replace_projection(uuid,uuid,jsonb,jsonb,jsonb)');
+  acquire:=to_regprocedure('public.catalog_acquire_policy_snapshot_lock()');
+  release_fn:=to_regprocedure('public.catalog_release_policy_snapshot_lock()');
+  pending_table:=to_regclass('public.file_publication_refresh_pending');
+  complete_fn:=to_regprocedure('public.file_publication_complete(uuid,uuid)');
+  catalog_role:=to_regrole('@CATALOG_ROLE@');
+  SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=visible AND attname='projection_version'
+    AND NOT attisdropped) INTO version_column;
+  objects_present:=version_column OR sections IS NOT NULL OR facets IS NOT NULL OR writer IS NOT NULL
+    OR acquire IS NOT NULL OR release_fn IS NOT NULL;
+  IF version_column AND sections IS NOT NULL AND facets IS NOT NULL
+    AND writer IS NOT NULL AND acquire IS NOT NULL AND release_fn IS NOT NULL THEN
+    IF (SELECT count(*) FROM pg_class WHERE oid IN (visible,sections,facets) AND relkind='r')<>3
+      OR EXISTS(SELECT 1 FROM pg_inherits WHERE inhparent IN (visible,sections,facets))
+      OR (SELECT count(*) FROM pg_proc WHERE oid IN (writer,acquire,release_fn) AND prosecdef)<>3
+    THEN RAISE EXCEPTION 'Invalid catalog contract'; END IF;
+    IF catalog_role IS NOT NULL THEN
+      grants_ready:= has_schema_privilege(catalog_role,'public','USAGE')
+        AND has_table_privilege(catalog_role,visible,'SELECT')
+        AND has_table_privilege(catalog_role,sections,'SELECT')
+        AND has_table_privilege(catalog_role,facets,'SELECT')
+        AND NOT has_table_privilege(catalog_role,visible,'INSERT,UPDATE,TRUNCATE')
+        AND NOT has_any_column_privilege(catalog_role,visible,'INSERT')
+        AND (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_attribute
+          WHERE attrelid=visible AND attnum>0 AND NOT attisdropped
+          AND has_column_privilege(catalog_role,visible,attnum,'UPDATE'))
+        =ARRAY['pending_changes','refreshed_at','site_surveyed','update_status','works_with_count']
+        AND NOT has_table_privilege(catalog_role,sections,'INSERT,UPDATE,DELETE,TRUNCATE')
+        AND NOT has_table_privilege(catalog_role,facets,'INSERT,UPDATE,DELETE,TRUNCATE')
+        AND NOT has_any_column_privilege(catalog_role,sections,'INSERT,UPDATE')
+        AND NOT has_any_column_privilege(catalog_role,facets,'INSERT,UPDATE')
+        AND has_function_privilege(catalog_role,writer,'EXECUTE')
+        AND has_function_privilege(catalog_role,acquire,'EXECUTE')
+        AND has_function_privilege(catalog_role,release_fn,'EXECUTE')
+        AND NOT EXISTS(SELECT 1 FROM pg_proc p
+          CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          WHERE p.oid IN (writer,acquire,release_fn) AND a.grantee=0 AND a.privilege_type='EXECUTE');
+    END IF;
+    EXECUTE 'SELECT EXISTS(SELECT 1 FROM ONLY public.catalog_visible WHERE projection_version IS DISTINCT FROM 2)' INTO remaining;
+  END IF;
+  IF pending_table IS NOT NULL AND complete_fn IS NOT NULL THEN
+    IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=pending_table AND relkind='r')
+      OR EXISTS(SELECT 1 FROM pg_inherits WHERE inhparent=pending_table)
+      OR NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=complete_fn AND prosecdef)
+    THEN RAISE EXCEPTION 'Invalid exact file publication contract'; END IF;
+    IF catalog_role IS NOT NULL THEN
+      pending_ready:= has_table_privilege(catalog_role,pending_table,'SELECT')
+        AND NOT has_table_privilege(catalog_role,pending_table,'INSERT,UPDATE,DELETE,TRUNCATE')
+        AND NOT has_any_column_privilege(catalog_role,pending_table,'INSERT,UPDATE')
+        AND has_function_privilege(catalog_role,complete_fn,'EXECUTE')
+        AND NOT EXISTS(SELECT 1 FROM pg_proc p
+          CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          WHERE p.oid=complete_fn AND a.grantee=0 AND a.privilege_type='EXECUTE');
+    END IF;
+  END IF;
+  catalog:=jsonb_build_object('objectsPresent',objects_present,'remaining',remaining,
+    'grantsReady',coalesce(grants_ready,false),
+    'filePendingObjects',CASE WHEN pending_table IS NOT NULL AND complete_fn IS NOT NULL THEN 'complete'
+      WHEN pending_table IS NOT NULL OR complete_fn IS NOT NULL THEN 'partial' ELSE 'absent' END,
+    'filePendingReady',coalesce(pending_ready,false),'prepared',
+    EXISTS(SELECT 1 FROM pg_prepared_xacts WHERE database=current_database()));
+"""
+
+
+def database_facts(postgres, catalog_role=None):
     # Credentials stay in existing postgres environment, not arguments or report text.
     settings = environment(postgres)
     if any(not isinstance(settings.get(key), str) or not re.fullmatch('[a-zA-Z_][a-zA-Z0-9_-]{0,62}', settings[key])
@@ -264,7 +349,12 @@ def database_facts(postgres):
     shell = '''unset PGHOST PGHOSTADDR PGPORT PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS PGPASSFILE
 export PGPASSWORD="$POSTGRES_PASSWORD"
 exec psql -X -qAt -v ON_ERROR_STOP=1 --no-password --host /var/run/postgresql --port 5432 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB"'''
-    result = command(['docker', 'exec', '-i', postgres['Id'], 'sh', '-c', shell], FACTS_SQL)
+    sql = FACTS_SQL
+    if catalog_role is not None:
+        if not re.fullmatch('[a-z_][a-z0-9_]{0,62}', catalog_role):
+            refuse('candidate_catalog_role_unverified')
+        sql = sql.replace('-- @CATALOG_FACTS@', CATALOG_FACTS_SQL.replace('@CATALOG_ROLE@', catalog_role))
+    result = command(['docker', 'exec', '-i', postgres['Id'], 'sh', '-c', shell], sql)
     lines = [line.split('IMBC_GUARD_FACTS=', 1)[1] for line in result.stderr.splitlines() if 'IMBC_GUARD_FACTS=' in line]
     if len(lines) != 1:
         refuse('database_observation_unavailable')
@@ -292,6 +382,54 @@ def assess_facts(facts, expected):
     if facts.get('legacyQueueRows') != 0:
         refuse('legacy_file_queue_requires_controlled_cutover')
     return 'finalized'
+
+
+def catalog_state(facts):
+    catalog = facts.get('catalog')
+    if not isinstance(catalog, dict) or any(type(catalog.get(key)) is not bool
+            for key in ('objectsPresent', 'grantsReady', 'prepared')):
+        refuse('invalid_catalog_observation')
+    applied = len(facts['journal']) > CATALOG_INDEX
+    if not applied:
+        if catalog['objectsPresent'] or catalog.get('remaining') is not None:
+            refuse('catalog_journal_objects_mismatch')
+        return 'pending'
+    if not catalog['objectsPresent'] or type(catalog.get('remaining')) is not bool:
+        refuse('catalog_journal_objects_mismatch')
+    if not catalog['grantsReady'] or catalog['remaining']:
+        return 'incomplete'
+    return 'ready'
+
+
+def file_pending_state(facts):
+    catalog = facts['catalog']
+    objects = catalog.get('filePendingObjects')
+    if type(catalog.get('filePendingReady')) is not bool:
+        refuse('invalid_file_publication_observation')
+    applied = len(facts['journal']) > FILE_PENDING_INDEX
+    if (applied and objects != 'complete') or (not applied and objects != 'absent'):
+        refuse('file_publication_journal_objects_mismatch')
+    if not applied:
+        return 'pending'
+    return 'ready' if catalog['filePendingReady'] else 'incomplete'
+
+
+def assert_writer_fenced(row):
+    # A stopped container with an automatic restart policy (or a paused container)
+    # is not fenced. Do not infer safety from queue size, labels alone or timestamps.
+    state = row.get('State', {})
+    restart = row.get('HostConfig', {}).get('RestartPolicy') or {}
+    if (state.get('Status') != 'exited' or state.get('Pid') != 0
+            or state.get('Running') is not False or state.get('Restarting') is not False
+            or restart.get('Name') != 'no'):
+        refuse('catalog_writer_drain_required')
+
+
+def assert_catalog_drained(writers, facts):
+    for row in writers:
+        assert_writer_fenced(row)
+    if facts['activity'] or facts['catalog']['prepared']:
+        refuse('catalog_database_drain_required')
 
 
 def canonical_data_path(value):
@@ -368,33 +506,53 @@ def verify_data_store(postgres, pg_model, volume_name, facts):
         refuse('database_data_store_mismatch')
 
 
-def runtime_probe(row, entries, expected):
+def runtime_probe(row, entries, expected, require_catalog=False, require_file_pending=False):
     role = labels(row).get('com.docker.compose.service')
     if row.get('Config', {}).get('Cmd') != ['node', 'dist/main.js' if role == 'api' else 'dist/worker.js']:
         refuse('runtime_command_unverified')
+    if require_catalog:
+        if row.get('Config', {}).get('WorkingDir') != '/app':
+            refuse('catalog_runtime_unverified')
+        for mount in row.get('Mounts', []):
+            location = canonical_data_path(mount.get('Destination'))
+            if location == '/app' or location.startswith('/app/'):
+                refuse('catalog_runtime_unverified')
     # Existing containers are not restarted. Probe only reads their immutable packaged release.
-    pins = [{'tag': item['tag'], 'hash': expected[i]['hash']} for i, item in enumerate(entries[:34])]
+    count = FILE_PENDING_INDEX+1 if require_file_pending else CATALOG_INDEX+1 if require_catalog else 34
+    pins = [{'tag': item['tag'], 'hash': expected[i]['hash']} for i, item in enumerate(entries[:count])]
     code = '''const fs=require('node:fs'),crypto=require('node:crypto');
-const pins=PINS;
+const pins=PINS,requireCatalog=REQUIRE_CATALOG,requireFilePending=REQUIRE_FILE_PENDING;
 try {
  for(const pin of pins)if(crypto.createHash('sha256').update(fs.readFileSync('drizzle/'+pin.tag+'.sql')).digest('hex')!==pin.hash)throw 0;
  for(const path of ['dist/jobs/file-scan.job.js','dist/jobs/file-scan-sweep.job.js','dist/jobs/scan-file.job.js'])if(fs.existsSync(path))throw 0;
  const publication=fs.readFileSync('dist/modules/site-survey/file-publication-reconciliation.service.js','utf8');
  const app=fs.readFileSync('dist/app.module.js','utf8'),worker=fs.readFileSync('dist/worker/worker.module.js','utf8');
  if(!publication.includes('file_cutover_state')||!publication.includes('onApplicationBootstrap')||!app.includes('FilePublicationReconciliationService')||!worker.includes('FilePublicationReconciliationService')||/FileScan(Job|Sweep)|fileScan/.test(worker))throw 0;
+ if(requireCatalog){
+   const projection=fs.readFileSync('dist/modules/due-diligence/catalog-projection.js','utf8');
+   if(!projection.includes('catalog_replace_projection')||!projection.includes('catalogV2Available'))throw 0;
+ }
+ if(requireFilePending&&(!publication.includes('file_publication_refresh_pending')||!publication.includes('reconcilePending')))throw 0;
  console.log(JSON.stringify({compatible:true}));
 }catch{process.stderr.write('runtime_unverified\\n');process.exitCode=1}
-'''.replace('PINS', json.dumps(pins))
+'''.replace('PINS', json.dumps(pins)).replace('REQUIRE_CATALOG', json.dumps(require_catalog)).replace(
+        'REQUIRE_FILE_PENDING', json.dumps(require_file_pending))
+    error_code = ('catalog_runtime_unverified' if require_catalog else
+                  'legacy_or_unverified_runtime_requires_controlled_cutover')
     try:
         result = command(['docker', 'exec', '-i', row['Id'], 'node', '-'], code)
     except Refusal:
-        refuse('legacy_or_unverified_runtime_requires_controlled_cutover')
+        refuse(error_code)
     if object_json(result.stdout) != {'compatible': True}:
-        refuse('legacy_or_unverified_runtime_requires_controlled_cutover')
+        refuse(error_code)
 
 
-def check(source, app):
+def check(source, app, require_catalog_ready=False):
     expected, entries = installed_journal(source)
+    has_catalog = len(entries) > CATALOG_INDEX
+    has_file_pending = len(entries) > FILE_PENDING_INDEX
+    if require_catalog_ready and not has_catalog:
+        refuse('candidate_catalog_boundary_unverified')
     # Preview never calls this helper. No stdout from Compose or inspect is forwarded.
     args = ['docker', 'compose', '--project-directory', str(app)]
     env = app / '.env'
@@ -427,6 +585,8 @@ def check(source, app):
     volume_rows = persisted_volumes()
     related = related_volumes(volume_rows, project, volume_key, volume_name)
     if len(databases) == 0:
+        if require_catalog_ready:
+            refuse('catalog_schema_not_ready')
         if related or own or model.get('volumes', {}).get(volume_key, {}).get('external'):
             refuse('persisted_database_requires_controlled_observation')
         if related_runtime(docker_inventory(), project) != related_runtime(inventory, project) or related_volumes(persisted_volumes(), project, volume_key, volume_name) != related:
@@ -444,7 +604,16 @@ def check(source, app):
         refuse('database_scope_unavailable')
     if pg_env.get('POSTGRES_DB') != pg_model.get('environment', {}).get('POSTGRES_DB') or pg_env.get('POSTGRES_USER') != pg_model.get('environment', {}).get('POSTGRES_USER'):
         refuse('database_scope_mismatch')
-    runtimes = [r for r in own if labels(r).get('com.docker.compose.service') in ('api', 'worker') and running(r)]
+    writers = [r for r in own if labels(r).get('com.docker.compose.service') in ('api', 'worker')]
+    runtimes = [r for r in writers if running(r)]
+    catalog_role = None
+    if has_catalog:
+        catalog_role = services.get('migrate', {}).get('environment', {}).get('DB_APP_ROLE')
+        if not isinstance(catalog_role, str) or not re.fullmatch('[a-z_][a-z0-9_]{0,62}', catalog_role):
+            refuse('candidate_catalog_role_unverified')
+        if any(database_scope(services.get(role, {}).get('environment', {}).get('DATABASE_URL', ''))[3]
+               != catalog_role for role in ('api', 'worker')):
+            refuse('candidate_catalog_role_unverified')
     db = pg_env['POSTGRES_DB']
     for row in inventory:
         if running(row) and same_database(row, postgres, db) and row not in runtimes:
@@ -461,11 +630,26 @@ def check(source, app):
         if not re.fullmatch('[a-z_][a-z0-9_]{0,62}', namespace) or namespace != target_namespace:
             refuse('runtime_queue_scope_mismatch')
         namespaces.add(namespace)
-    facts = database_facts(postgres)
+    facts = database_facts(postgres, catalog_role) if has_catalog else database_facts(postgres)
     if facts.get('database') != db:
         refuse('runtime_database_scope_mismatch')
     verify_data_store(postgres, pg_model, volume_name, facts)
     state = assess_facts(facts, expected)
+    catalog = catalog_state(facts) if has_catalog else None
+    file_pending = file_pending_state(facts) if has_file_pending else None
+    maintenance = catalog in ('pending', 'incomplete') or file_pending in ('pending', 'incomplete')
+    if require_catalog_ready and (maintenance or facts['journal'] != expected
+            or sorted(labels(r)['com.docker.compose.service'] for r in runtimes) != ['api', 'worker']):
+        refuse('catalog_schema_not_ready')
+    if has_catalog:
+        if facts['catalog']['prepared'] or any(running(r) and labels(r).get('com.docker.compose.service')
+                in ('migrate', 'file-cutover', 'file-publication-reconcile') for r in own):
+            refuse('catalog_database_drain_required')
+        for row in writers:
+            if not running(row):
+                assert_writer_fenced(row)
+    if maintenance:
+        assert_catalog_drained(writers, facts)
     if state == 'fresh' and (runtimes or facts.get('activity')):
         refuse('fresh_database_has_live_runtime')
     if state == 'finalized':
@@ -481,23 +665,43 @@ def check(source, app):
                 if not any(a.get('user') == user and a.get('application') == application and a.get('address') in ips for a in facts.get('activity', [])):
                     refuse('runtime_database_connection_unverified')
             known.update((user, ip) for ip in ips)
-            runtime_probe(row, entries, expected)
+            if has_catalog:
+                runtime_probe(row, entries, expected, require_catalog=True, require_file_pending=has_file_pending)
+            else:
+                runtime_probe(row, entries, expected)
         for activity in facts.get('activity', []):
             if (activity.get('user'), activity.get('address')) not in known:
                 refuse('unmapped_database_runtime_requires_controlled_cutover')
     if related_runtime(docker_inventory(), project, postgres, db) != related_runtime(inventory, project, postgres, db) or related_volumes(persisted_volumes(), project, volume_key, volume_name) != related:
         refuse('runtime_inventory_changed')
     verify_data_store(postgres, pg_model, volume_name, facts)
+    if maintenance:
+        # After the Docker/PGDATA check, reject late clients or a changed
+        # database binding before returning a maintenance transition verdict.
+        final_facts = database_facts(postgres, catalog_role)
+        if (final_facts.get('database') != db or final_facts.get('journal') != facts['journal']
+                or final_facts.get('systemIdentifier') != facts['systemIdentifier']
+                or final_facts.get('dataDirectory') != facts['dataDirectory']
+                or assess_facts(final_facts, expected) != state or catalog_state(final_facts) != catalog
+                or (has_file_pending and file_pending_state(final_facts) != file_pending)):
+            refuse('catalog_transition_observation_changed')
+        assert_catalog_drained(writers, final_facts)
+        if related_runtime(docker_inventory(), project, postgres, db) != related_runtime(inventory, project, postgres, db):
+            refuse('runtime_inventory_changed')
     assert_other_cohorts_absent()
     return state
 
 
 def main():
     try:
-        if len(sys.argv) != 3:
+        require_catalog_ready = len(sys.argv) == 4 and sys.argv[3] == '--catalog-ready'
+        if len(sys.argv) != 3 and not require_catalog_ready:
             refuse('arguments')
-        state = check(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve(strict=True))
+        state = check(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve(strict=True),
+                      require_catalog_ready=require_catalog_ready)
         print('IMBC_FILE_DEPLOY_GUARD=ok state='+state)
+        if require_catalog_ready:
+            print('IMBC_CATALOG_DEPLOY_GUARD=ok state=ready')
         return 0
     except Refusal as error:
         print('IMBC_FILE_DEPLOY_GUARD=refused code='+str(error), file=sys.stderr)

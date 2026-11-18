@@ -198,9 +198,12 @@ export function loadRequirementsHistory(root, parseSpecIds, scanReferences) {
     const spec = pinned(root, source.spec);
     const sourceJson = json(pinned(root, source.source));
     if (
-      sourceJson.repository !== source.repository ||
-      sourceJson.revision !== source.revision ||
-      sourceJson.sha256?.[posix.basename(source.spec.path)] !== source.spec.sha256
+      !((sourceJson.repository === source.repository &&
+      sourceJson.revision === source.revision &&
+      sourceJson.sha256?.[posix.basename(source.spec.path)] === source.spec.sha256) ||
+      (sourceJson.repository === `https://github.com/${source.repository}` &&
+      sourceJson.commit === source.revision && Array.isArray(sourceJson.files) &&
+      sourceJson.files.filter((r) => r.localPath === posix.basename(source.spec.path) && r.sha256 === sha(spec)).length === 1))
     )
       fail('specification source revision/SHA mismatch');
     if (

@@ -16,7 +16,8 @@ export class CatalogController {
   @Get('catalog/search')
   @Can('catalog.search')
   search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext) {
-    return this.catalog.search(parseOrThrow(catalogFilterSchema, query), auth.scope!);
+    const parsed=parseOrThrow(catalogFilterSchema,query),normalized=catalogFilterSchema.parse(Object.fromEntries(Object.entries(parsed).filter(([,value])=>value!==undefined)));
+    return this.catalog.search(normalized,auth.scope!,...(auth.user?[auth.user]:[]));
   }
 
   /**
@@ -31,7 +32,7 @@ export class CatalogController {
 
   @Get('dashboard')
   @Can('dashboard.read')
-  dashboard() {
-    return this.catalog.dashboard();
+  dashboard(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext) {
+    return this.catalog.dashboard(parseOrThrow(catalogFilterSchema,query),auth.user);
   }
 }

@@ -238,6 +238,57 @@ test('actual Git CLI separates exact historical refs, current report and unresol
   assert.doesNotMatch(run.stdout.split('Отчёт:')[1], /legacy-file-tests|legacy-scan-runtime|support\/old/);
 });
 
+function currentFormatHistoricalFixture() {
+  const f = fixture();
+  const source = f.registry.specs[0];
+  const provenance = {
+    repository: `https://github.com/${source.repository}`,
+    commit: source.revision,
+    files: [{ localPath: 'spec.md', sha256: source.spec.sha256 }],
+  };
+  f.put(source.source.path, provenance);
+  execFileSync('git', ['add', source.source.path], { cwd: f.root });
+  execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@imbc.local',
+    'commit', '--only', '-qm', 'pin current-format synthetic provenance', '--', source.source.path],
+    { cwd: f.root, stdio: ['ignore', 'pipe', 'ignore'] });
+  source.codeRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: f.root, encoding: 'utf8' }).trim();
+  source.source = f.pin(source.source.path);
+  f.save();
+  return { f, source, provenance };
+}
+
+test('current-format historical provenance requires exact original Git bytes and a unique local spec SHA', () => {
+  const { f } = currentFormatHistoricalFixture();
+  const history = f.load();
+  assert.equal(history.members.size, 3);
+  assert.equal([...history.members.values()].flat().length, 7);
+});
+
+for (const [label, mutate] of [
+  ['repository', (p) => { p.repository = 'https://github.com/foreign/spec'; }],
+  ['revision', (p) => { p.commit = 'b'.repeat(40); }],
+  ['spec SHA', (p) => { p.files[0].sha256 = 'c'.repeat(64); }],
+  ['duplicate matching local spec', (p) => { p.files.push({ ...p.files[0] }); }],
+]) {
+  test(`current-format historical provenance rejects ${label} even with a refreshed metadata pin`, () => {
+    const { f, source, provenance } = currentFormatHistoricalFixture();
+    mutate(provenance);
+    f.put(source.source.path, provenance);
+    source.source = f.pin(source.source.path);
+    f.save();
+    assert.throws(() => f.load(), /specification source revision\/SHA mismatch/);
+  });
+}
+
+test('matching current-format provenance cannot replace original Git evidence', () => {
+  const { f, source, provenance } = currentFormatHistoricalFixture();
+  provenance.context = 'uncommitted replacement';
+  f.put(source.source.path, provenance);
+  source.source = f.pin(source.source.path);
+  f.save();
+  assert.throws(() => f.load(), /specification original Git bytes mismatch/);
+});
+
 for (const [name, mutation] of [
   [
     'missing registered member even when untracked',
@@ -473,10 +524,17 @@ function scannerMutation(before, after, repin = true) {
     }
   };
 }
-test('full real Git registry accepts unchanged 119 members and 556 immutable references', () => {
+test('full real Git registry preserves original119/556 and adds exact355 pre38 Git members', () => {
   const h = load();
-  assert.equal(h.members.size, 119);
-  assert.equal([...h.members.values()].flat().length, 556);
+  const oldPaths = new Set(originalRegistry.artifacts
+    .filter((a) => !['source6d-pre38', 'source730-schema11'].includes(a.id))
+    .flatMap((a) => a.members.map((m) => m.path)));
+  const preserved = [...h.members].filter(([path]) => oldPaths.has(path));
+  assert.equal(preserved.length, 119);
+  assert.equal(preserved.flatMap(([, refs]) => refs).length, 556);
+  assert.equal(h.members.size, 474);
+  assert.equal(originalRegistry.artifacts.find((a) => a.id === 'source6d-pre38').members.length, 354);
+  assert.equal(originalRegistry.artifacts.find((a) => a.id === 'source730-schema11').members.length, 1);
 });
 test('unchanged SHA refuses a changed scanner business helper', () => {
   mutated(scannerMutation("return 'encrypted';", "return 'malware';", false), () =>
@@ -563,7 +621,7 @@ test('frozen metadata restores exactly after hostile controls', () => {
   assert.deepEqual(readFileSync(registryPath), rawRegistry);
   const a = scannerArtifact(originalRegistry);
   assert.equal(digest(readFileSync(a.members[0].path)), a.members[0].sha256);
-  assert.equal(load().members.size, 119);
+  assert.equal(load().members.size, 474);
 });
 
 for (const [name, change] of [

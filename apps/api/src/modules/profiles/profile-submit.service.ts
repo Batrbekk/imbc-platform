@@ -15,6 +15,7 @@ import type { PgBoss } from 'pg-boss';
 import { ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
+import { retryConfirmedDeadlock } from '../../database/confirmed-deadlock-retry.js';
 import {
   manufacturerProfile,
   organizations,
@@ -101,7 +102,7 @@ export class ProfileSubmitService {
         }),
       )
       .digest('hex');
-    return runOwnProfileAction(
+    return retryConfirmedDeadlock(() => runOwnProfileAction(
       this.pool,
       this.audit,
       actor,
@@ -491,7 +492,7 @@ export class ProfileSubmitService {
         );
         return this.result(tx, assignment);
       },
-    );
+    ));
   }
 
   private async retainedDecision(

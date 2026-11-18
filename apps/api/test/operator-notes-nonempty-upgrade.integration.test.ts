@@ -13,7 +13,7 @@ import {OperatorNotesService} from '../src/modules/operator-notes/operator-notes
 import {openTestPool,resetDatabase} from './support/database.js';
 import {migrateOperatorNotesDraft} from './support/operator-notes-database.js';
 import {seedSubmissionProfile} from './support/profile-submit.js';
-import {createVerifiedFixtureWorkflow} from './support/verified-fixture.js';
+import { createPreFreshnessFixtureWorkflow as createVerifiedFixtureWorkflow } from './support/pre-freshness-verified-fixture.js';
 
 /** Actual shared migrator + actual prior Submit/Review/DD/Survey writers. No source import/network/SMTP. */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('Operator notes unnumbered nonempty expand/replay/previous-writer compatibility',()=>{

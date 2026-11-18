@@ -267,6 +267,48 @@
       "when": 1794865679510,
       "tag": "0037_operator_cooperation",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1794964771332,
+      "tag": "0038_quarterly_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1794978417303,
+      "tag": "0039_operator_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1794978417304,
+      "tag": "0040_full_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1794978417305,
+      "tag": "0041_initial_import",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1794978863047,
+      "tag": "0042_migration_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1794979259000,
+      "tag": "0043_file_publication_pending",
+      "breakpoints": true
     }
   ]
 }

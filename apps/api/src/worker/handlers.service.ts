@@ -1,6 +1,7 @@
-import { DeleteObjectsCommand, type S3Client } from '@aws-sdk/client-s3';
+import {purgeLegacyCatalogExports} from '../modules/catalog/catalog-export-purge.js';
+import { DeleteObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { AuditService } from '../common/audit.service.js';
@@ -9,9 +10,7 @@ import { DB, type Database, PG_POOL } from '../database/database.module.js';
 import { boundLockWaits } from '../database/lock-waits.js';
 import { withQueueTransaction } from '../database/transaction.js';
 import {
-  certificates,
   organizations,
-  exportFiles,
   otpCodes,
   sessions,
   trustedDevices,
@@ -61,17 +60,6 @@ export class JobHandlers {
     @Inject(PG_POOL) private readonly pool: pg.Pool,
     @Inject(QUEUE) private readonly queue: PgBoss,
   ) {}
-
-  /** Истёкший сертификат помечается, но профиль не скрывается (REV-20). */
-  async certificateExpiry(): Promise<void> {
-    const expired = await this.db
-      .update(certificates)
-      .set({ status: 'expired' })
-      .where(and(eq(certificates.status, 'verified'), lt(certificates.expiresOn, sql`current_date`)))
-      .returning({ id: certificates.id });
-    this.logger.log(`сертификатов истекло: ${expired.length}`);
-    // TODO: уведомления за 30 дней и в день истечения (NOT-30, NOT-31), пересборка catalog_visible.
-  }
 
   async purgeSessions(): Promise<void> {
     const now = new Date();
@@ -176,21 +164,11 @@ export class JobHandlers {
 
   /** Файлы выгрузок хранятся 90 дней (OPR-23); запись о запуске остаётся. */
   async purgeExportFiles(): Promise<void> {
-    const stale = await this.db
-      .select({ id: exportFiles.id, bucket: exportFiles.bucket, key: exportFiles.objectKey })
-      .from(exportFiles)
-      .where(and(lt(exportFiles.expiresAt, new Date()), isNotNull(exportFiles.objectKey)))
-      .limit(1000);
-    if (!stale.length) return;
-    await this.s3.send(
-      new DeleteObjectsCommand({
-        Bucket: this.env.S3_BUCKET_EXPORTS,
-        Delete: { Objects: stale.map((f) => ({ Key: f.key! })), Quiet: true },
-      }),
-    );
-    for (const f of stale) {
-      await this.db.update(exportFiles).set({ objectKey: null, bucket: null }).where(eq(exportFiles.id, f.id));
-    }
+    const result=await purgeLegacyCatalogExports(this.db,this.env.S3_BUCKET_EXPORTS,this.env.S3_BUCKET_FILES,async(bucket,key)=>{
+      await this.s3.send(new DeleteObjectCommand({Bucket:bucket,Key:key}));
+    });
+    if(result.failed)throw new Error(`Export cleanup: ${result.failed} objects remain for retry`);
+
   }
 
   /**

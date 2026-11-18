@@ -44,3 +44,11 @@ export * from './operator-notes.js';
 export * from './operator-visits.js';
 
 export * from './operator-cooperation.js';
+
+export * from './profile-freshness.js';
+
+export * from './activity-audit.js';
+
+export * from './operator-requests.js';
+
+export * from './catalog-company.js';

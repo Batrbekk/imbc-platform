@@ -74,9 +74,9 @@ export const agarCdpOperation = pgTable('agar_cdp_operation', {
     foreignColumns: [fileObject.id, fileObject.organizationId] }),
   foreignKey({ name: 'agar_cdp_operation_after_version_fk', columns: [t.afterFileVersionId, t.afterFileObjectId],
     foreignColumns: [fileVersion.id, fileVersion.fileObjectId] }),
-  check('agar_cdp_operation_action_ck', sql`${t.action} in ('agar_cdp.created','agar_cdp.updated')`),
+  check('agar_cdp_operation_action_ck', sql`${t.action} in ('agar_cdp.created','agar_cdp.updated','agar_cdp.migrated')`),
   check('agar_cdp_operation_fingerprint_ck', sql`${t.requestFingerprint} ~ '^[0-9a-f]{64}$'`),
-  check('agar_cdp_operation_before_ck', sql`(${t.action}='agar_cdp.created')=(${t.beforeRecord} is null)
+  check('agar_cdp_operation_before_ck', sql`(${t.action} in ('agar_cdp.created','agar_cdp.migrated'))=(${t.beforeRecord} is null)
     and (${t.beforeRecord} is null)=(${t.beforeRecordHash} is null)`),
 ]);
 

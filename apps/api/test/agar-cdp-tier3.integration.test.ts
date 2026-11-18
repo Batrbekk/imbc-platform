@@ -1,3 +1,4 @@
+import { companyPageSchema } from '@imbc/contracts';
 import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -139,7 +140,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               await app.query('select product_line_identity_id as id from agar_cdp_expected_tier3($1)', [g.profile])
             ).rows.map((r) => r.id),
           ).toEqual(expected);
-          const operator = await catalog.company(g.profile, 'operator', actors.operator);
+          const operator = companyPageSchema.parse(await catalog.company(g.profile, 'operator', actors.operator));
           expect(operator.tier3Products?.map((p) => p.productLineIdentityId)).toEqual(expected);
           expect(operator.tier).toBe('tier_1');
           const observer = await catalog.company(g.profile, 'observer', actors.observer);
@@ -168,7 +169,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const body = (await res.json()) as Record<string, unknown>;
         if (r === 'operator')
           expect(body.tier3Products).toEqual([
-            (await catalog.company(g.profile, 'operator', actors.operator)).tier3Products![0],
+            companyPageSchema.parse(await catalog.company(g.profile, 'operator', actors.operator)).tier3Products![0],
           ]);
         else expect(body).not.toHaveProperty('tier3Products');
         expect(JSON.stringify(body)).not.toContain('Canonical product context only');
@@ -191,7 +192,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       });
       await w.green(g);
       expect(await membership()).toEqual([product]);
-      expect((await catalog.company(g.profile, 'operator', actors.operator)).tier).toBe('tier_1');
+      expect(companyPageSchema.parse(await catalog.company(g.profile, 'operator', actors.operator)).tier).toBe('tier_1');
       expect((await records.history(w.expert, g.profile, current.id, {})).items[0]!.after.kind).toBe('cdp');
     });
     it('native derived projection denies false insertion/update/truncate and deferred omission without changing current business data', async () => {

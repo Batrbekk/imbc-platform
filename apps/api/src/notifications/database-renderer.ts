@@ -1,3 +1,4 @@
+import {isRequestNotice,renderRequestNotice}from './request-notifications.js';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../database/database.module.js';
 import { renderNotification } from '../mail/templates.js';
@@ -9,7 +10,11 @@ import { appLink } from './links.js';
 
 /** Worker rendering loads business text from its immutable event; queued params remain IDs/codes only. */
 export function createDatabaseNotificationRenderer(db: Database, publicUrl: string): NotificationRenderer {
-  return async (rule, language, params, job) => {
+  return async (rule, language, params, job, recipient, tx) => {
+    if (isRequestNotice(rule)) {
+      if (!job || !recipient) throw new PermanentNotificationError('request notification: missing audience');
+      return renderRequestNotice(tx ?? db, job, language, recipient, publicUrl);
+    }
     if (!['NOT-04', 'NOT-05', 'NOT-10'].includes(rule)) return defaultNotificationRenderer(rule, language, params);
     if (!job || job.rule !== rule) throw new PermanentNotificationError(`notification ${rule}: missing event context`);
     if (rule === 'NOT-05') {

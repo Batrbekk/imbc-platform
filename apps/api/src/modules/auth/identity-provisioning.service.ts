@@ -69,6 +69,41 @@ export class IdentityProvisioningService {
     }
   }
 
+  /** Imported canonical org already exists. The caller must lock exact current authority before create(). */
+  async provisionMigrated<T>(bin: string, lockBeforeAuthority: (tx: Database) => Promise<void>,
+    run: (tx: Database, queueDb: QueueDb,
+    create: (input: { email: string; locale: Locale; provisioningKey: string }) => Promise<string>) => Promise<T>): Promise<T> {
+    let createdSubject: string | undefined;
+    try {
+      return await withQueueTransaction(this.pool, async (tx, queueDb) => {
+        await tx.execute(sql`set transaction isolation level read committed`);
+        await boundLockWaits(tx);
+        await tx.execute(sql`select pg_advisory_xact_lock(2146711107,hashtext(${bin}))`);
+        await lockBeforeAuthority(tx);
+        return run(tx, queueDb, async (input) => {
+          let subject: string;
+          try { subject = await this.keycloak.createUser(input); }
+          catch (error) {
+            // Stable durable invitation run token survives failed/unknown transactions and worker retries.
+            const recovered = await this.keycloak.findMigratedProvisioning(input.email,input.provisioningKey).catch(()=>null);
+            if (!recovered) {
+              if (error instanceof KeycloakRequestError && error.status===409)
+                throw new ProblemException(409,'email_exists','Этот email уже используется');
+              throw identityUnavailable();
+            }
+            subject = recovered;
+          }
+          createdSubject = subject;
+          await lockRegistrationIdentity(tx,subject);
+          return subject;
+        });
+      });
+    } catch (error) {
+      if (createdSubject) await this.compensateCreatedIdentity(createdSubject,bin);
+      throw error;
+    }
+  }
+
   async provision<T>(
     identity: { email: string; firstName: string | null; locale: Locale },
     writeRows: (tx: Database, subject: string) => Promise<T>,

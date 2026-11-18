@@ -240,6 +240,10 @@ export const apiAccess = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedBy: uuid('revoked_by').references(() => userAccounts.id),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
   },
-  (t) => [uniqueIndex('api_access_prefix_uq').on(t.keyPrefix)],
+  (t) => [
+    uniqueIndex('api_access_prefix_uq').on(t.keyPrefix),
+    uniqueIndex('api_access_active_org_uq').on(t.organizationId).where(sql`${t.revokedAt} is null`),
+  ],
 );

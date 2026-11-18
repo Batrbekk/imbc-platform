@@ -95,7 +95,7 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
           eq(productLine.organizationId, context.organizationId),
         ),
       )
-      .orderBy(asc(productLine.positionInList), asc(productLine.id));
+      .orderBy(asc(productLine.positionInList), asc(productLine.identityId));
     const ids = lines.map(({ line }) => line.id);
     const classifications = ids.length
       ? await tx

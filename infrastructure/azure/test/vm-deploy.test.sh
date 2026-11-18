@@ -63,6 +63,21 @@ ENV
   echo 'services: {}' > "$repo/compose.yaml"
   echo 'services: {}' > "$repo/compose.azure.yaml"
   printf 'print("realm stub ok")\n' > "$repo/infrastructure/azure/sync-realm.py"
+  cat > "$repo/infrastructure/azure/check-file-deploy-state.py" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+root = Path(os.environ['IMBC_DEPLOY_ROOT'])
+phase = 'catalog-ready' if '--catalog-ready' in sys.argv else 'guard'
+with (root / 'sequence').open('a') as log:
+    print(phase, file=log)
+failure = os.environ.get('FAKE_FAIL')
+calls = root / 'docker.calls'
+if failure == phase or failure == 'guard-after-build' and calls.exists() and ' build\n' in calls.read_text():
+    raise SystemExit(1)
+print('fixture guard accepts', phase)
+PY
   : > "$repo/infrastructure/azure/Caddyfile"
   : > "$repo/infrastructure/azure/vm-deploy.sh"
   printf '#!/bin/sh\necho tool\n' > "$repo/bin/tool.sh"
@@ -86,6 +101,7 @@ make_stubs() {
   cat > "$bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$IMBC_DEPLOY_ROOT/docker.calls"
+printf '%s\n' "$*" >> "$IMBC_DEPLOY_ROOT/sequence"
 if [[ -n "${FAKE_FAIL:-}" && " $* " == *" $FAKE_FAIL "* ]]; then echo "stub: $FAKE_FAIL failed" >&2; exit 1; fi
 [[ " $* " != *" exec "* ]] || cat >/dev/null
 [[ " $* " != *" --format "* ]] || echo 'api running healthy'
@@ -335,7 +351,7 @@ run_deploy preview "$SHA" Batrbekk/imbc-platform
 SNAPSHOT_AFTER="$(cd "$APP" && find . -printf '%p %m %s\n' | sort && find . -type f -exec sha256sum {} + | sort)"
 check 'preview: результат IMBC_PREVIEW_RESULT=ok' eval '[[ $RC -eq 0 ]] && result_is "IMBC_PREVIEW_RESULT=ok revision=$SHA"'
 check 'preview: перечислены удаляемые только серверные файлы' eval 'grep -Eq "^  \*deleting +stale.txt$" <<< "$OUT" && grep -Eq "^  \*deleting +old-dir/$" <<< "$OUT" && ! in_out "deleting   .deployed-source-commit"'
-check 'preview: счётчики удалений и изменений' eval 'in_out "будет удалено: 3; будет создано или изменено: 16"'
+check 'preview: счётчики удалений и изменений' eval 'in_out "будет удалено: 3; будет создано или изменено: 17"'
 check 'preview: перечислены новые и изменённые файлы' eval 'grep -Eq ">f\+{9,} new-file.txt" <<< "$OUT" && grep -Eq ">fc[^ ]* README.md" <<< "$OUT"'
 check 'preview: серверные .env и relay-секрет не упомянуты' eval '! in_out ".env.smtp-relay.yaml" && ! grep -Eq " \.env$" <<< "$OUT"'
 check 'preview: каталог приложения не изменился' eval '[[ "$SNAPSHOT_BEFORE" == "$SNAPSHOT_AFTER" ]]'
@@ -396,6 +412,32 @@ check 'local: каталог загрузки вне домашнего → fail
 make_stage
 run_deploy local "$ME" "$STAGE/../imbc-platform" "$HOST" "$SHA" '198.51.100.4/32' ''
 check 'local: путь с .. → failed step=source' eval '[[ $RC -ne 0 ]] && result_is "IMBC_DEPLOY_RESULT=failed step=source" && [[ -f "$APP/stale.txt" ]]'
+
+echo '# Барьер 0040: первичная проверка, проверка после сборки, проверка готовности'
+mkdir -p "$WORK/repo/apps/api/drizzle"
+: > "$WORK/repo/apps/api/drizzle/0040_full_catalog.sql"
+git -C "$WORK/repo" add -A
+git -C "$WORK/repo" -c user.name=selftest -c user.email=selftest@example.invalid commit -q -m catalog
+SHA="$(git -C "$WORK/repo" rev-parse HEAD)"
+git -C "$WORK/repo" archive --format=tar.gz --prefix="Batrbekk-imbc-platform-${SHA:0:7}/" HEAD > "$ARCHIVE"
+new_root
+run_deploy pipeline "$SHA" Batrbekk/imbc-platform "$HOST"
+read_sequence() {
+  sed -nE '/^guard$|^catalog-ready$| build$| up -d /p' "$R/sequence" | sed -E 's/^compose .* build$/build/;s/^compose .* up -d --no-build .*$/up/'
+}
+check 'правильный порядок: проверка → сборка → повторная проверка → up → готовность' eval '[[ $RC -eq 0 ]] && result_is "IMBC_DEPLOY_RESULT=ok revision=$SHA" && [[ "$(read_sequence)" == "$(printf "guard\nbuild\nguard\nup\ncatalog-ready")" ]]'
+
+new_root
+FAKE_FAIL=guard run_deploy pipeline "$SHA" Batrbekk/imbc-platform "$HOST"
+check 'неостановленный writer: нет синхронизации, сборки и Compose up' eval '[[ $RC -ne 0 ]] && result_is "IMBC_DEPLOY_RESULT=failed step=file-cutover-check" && [[ ! -e "$APP/.synced-revision" && "$(read_sequence)" == guard ]]'
+
+new_root
+FAKE_FAIL=guard-after-build run_deploy pipeline "$SHA" Batrbekk/imbc-platform "$HOST"
+check 'состояние изменилось после сборки: Compose up не вызван' eval '[[ $RC -ne 0 ]] && result_is "IMBC_DEPLOY_RESULT=failed step=compose-up" && [[ "$(read_sequence)" == "$(printf "guard\nbuild\nguard")" ]]'
+
+new_root
+FAKE_FAIL=catalog-ready run_deploy pipeline "$SHA" Batrbekk/imbc-platform "$HOST"
+check 'проверка готовности отклонена: старый маркер сохранён' eval '[[ $RC -ne 0 ]] && result_is "IMBC_DEPLOY_RESULT=failed step=catalog-ready" && no_ok_line && file_is "$APP/.deployed-source-commit" previous-local-upload'
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [[ "$FAILED" -eq 0 ]]

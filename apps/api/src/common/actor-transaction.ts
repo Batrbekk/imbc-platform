@@ -1,4 +1,4 @@
-import { type Action } from '@imbc/contracts';
+import { type Action, type PolicyDataClass } from '@imbc/contracts';
 import { Logger } from '@nestjs/common';
 import { asc, inArray } from 'drizzle-orm';
 import type pg from 'pg';
@@ -37,7 +37,7 @@ class ActorDenied extends ProblemException {
  * и перечитывает свою строку, повышения блокировки (и взаимной блокировки 40P01) нет. Внешние ключи
  * `sessions`, `otp_codes` берут KEY SHARE и с этим режимом не конфликтуют. Возвращает строку цели.
  */
-export async function lockActor(tx: Database, actorId: string, targetId?: string, action: Action = 'accounts.manage') {
+export async function lockActor(tx: Database, actorId: string, targetId?: string, action: Action = 'accounts.manage', dataClass?: PolicyDataClass) {
   const ids = targetId && targetId !== actorId ? [actorId, targetId] : [actorId];
   const rows = await tx
     .select({
@@ -53,7 +53,7 @@ export async function lockActor(tx: Database, actorId: string, targetId?: string
   const actor = rows.find((r) => r.id === actorId);
   if (!actor || actor.state !== 'active') throw new ActorDenied();
   const policy = await policyForTransaction(tx);
-  if (policy.can(actor.role, action) === null) throw new ActorDenied();
+  if (policy.can(actor.role, action, dataClass) === null) throw new ActorDenied();
   return targetId ? rows.find((r) => r.id === targetId) : undefined;
 }
 
@@ -101,7 +101,7 @@ export async function actorTransaction<T>(
   pool: pg.Pool,
   audit: AuditService,
   actor: AuthUser,
-  opts: { route: string; ip: string | null; action: Action },
+  opts: { route: string; ip: string | null; action: Action; dataClass?: PolicyDataClass },
   run: (tx: Database, queueDb: QueueDb) => Promise<T>,
 ): Promise<T> {
   return auditActorDenial(
@@ -113,7 +113,7 @@ export async function actorTransaction<T>(
       try {
         return await withQueueTransaction(pool, async (tx, queueDb) => {
           await boundLockWaits(tx);
-          await lockActor(tx, actor.id, undefined, opts.action);
+          await lockActor(tx, actor.id, undefined, opts.action,opts.dataClass);
           return run(tx, queueDb);
         });
       } catch (error) {

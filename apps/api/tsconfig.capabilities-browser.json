@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.json","compilerOptions":{"outDir":".capabilities-browser-dist","rootDir":".","noEmit":false,"declaration":false,"sourceMap":true},"include":["test/support/operator-requests-browser.ts"],"exclude":["node_modules","dist",".capabilities-browser-dist"]}

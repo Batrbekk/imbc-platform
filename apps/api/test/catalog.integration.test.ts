@@ -366,7 +366,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     expect(observer).toMatchObject({ companyPhone: '+7 700 000 00 01', companyEmail: 'info@alfa.demo.local' });
 
     for (const role of ['operator', 'expert', 'director'] as const)
-      expect((await catalog.company(idOf('Альфа'), role)).focalPoint, role).toEqual(FOCAL_POINT);
+      expect(companyPageSchema.parse(await catalog.company(idOf('Альфа'), role)).focalPoint, role).toEqual(FOCAL_POINT);
 
     const operator = companyPageSchema.parse(await catalog.company(idOf('Альфа'), 'operator'));
     expect(operator).toMatchObject({

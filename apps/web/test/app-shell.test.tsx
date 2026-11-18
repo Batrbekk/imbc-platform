@@ -305,8 +305,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.reviews.title });
     const menu = screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.nav.account]);
-    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/account"]);
+    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.nav.operatorRequests, en.nav.account]);
+    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/imbc/requests", "/account"]);
     expect(menu[0]!.hasAttribute("data-active")).toBe(true);
     expect(menu[1]!.hasAttribute("data-active")).toBe(false);
 
@@ -429,11 +429,11 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
   it("меню по матрице прав; у оператора, наблюдателя и директора дашборд — первый пункт (GEN-10, OPR-31)", async () => {
     // Ожидаемые пункты; сверяются и с PolicyMatrix, чтобы тест не разошёлся с ней.
     const expected: [Me["user"]["role"], string[]][] = [
-      ["operator", ["/dashboard", "/catalog", "/lps/operator", "/account"]],
+      ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/account"]],
       ["observer", ["/dashboard", "/catalog", "/account"]],
-      ["director", ["/dashboard", "/catalog", "/lps", "/references", "/account"]],
-      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/account"]],
-      ["manufacturer", ["/profile", "/account"]],
+      ["director", ["/dashboard", "/catalog", "/lps", "/references", "/imbc/requests", "/account"]],
+      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/imbc/requests", "/account"]],
+      ["manufacturer", ["/profile", "/manufacturer/requests", "/account"]],
       ["administrator", ["/admin/accounts", "/admin/reviews", "/lps", "/references", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
@@ -449,6 +449,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role, "review.assign") && "/admin/reviews",
         role === "administrator" && can(role, "lps.read") && "/lps",
         can(role, "reference.read") && "/references",
+        can(role,"imbc_request.read","d_operator") && "/operator/requests",
+        can(role,"imbc_request.read","c_imbc") && "/imbc/requests",
+        can(role,"operator_request.read","b_manufacturer") && "/manufacturer/requests",
         "/account",
       ].filter(Boolean);
       expect(fromPolicy, role).toEqual(hrefs);

@@ -4,14 +4,18 @@
  * совместима с предыдущей версией приложения. После миграций и выдачи прав загружаются списки
  * справочников из `reference-data/release`.
  */
+import 'reflect-metadata';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { applyAppRoleGrants } from './app-role.js';
+import { backfillCatalogProjection } from './catalog-backfill.js';
 import { applyMigrations } from './migrator.js';
 import { loadReferenceDirectory, REFERENCE_DATA_DIR, referenceLoadSummary } from './reference-data.js';
 import * as schema from './schema/index.js';
+import { reconcileMigratedFilePublications } from '../modules/site-survey/file-publication-reconciliation.service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = process.env.MIGRATIONS_DIR ?? resolve(here, '../../drizzle');
@@ -43,6 +47,18 @@ async function main(): Promise<void> {
     const db = drizzle(pool, { schema, casing: 'snake_case' });
     for (const r of await loadReferenceDirectory(db, join(REFERENCE_DATA_DIR, 'release'), 'release'))
       console.log(`Справочники: ${referenceLoadSummary(r)}`);
+
+    const exactPublicationInstalled = (await db.execute<{ installed: boolean }>(sql`
+      select to_regclass('public.file_publication_refresh_pending') is not null as installed`)).rows[0]?.installed;
+    if (!exactPublicationInstalled) return; // A bounded, partially staged migration must not publish v2 rows.
+    // Upgrade-time storage changes must publish catalogue, survey and NOT11 together before the
+    // remaining v1 catalogue rows can be backfilled without advancing business state.
+    const recovered = await reconcileMigratedFilePublications(db);
+    if (recovered.checked)
+      console.log(`Публикация файлов: обработано ${recovered.checked}, отменено устаревших уведомлений ${recovered.obsolete}`);
+    const catalog = await backfillCatalogProjection(pool);
+    if (catalog.migrated || catalog.noLongerVisible)
+      console.log(`Каталог: пересобрано ${catalog.migrated}, больше не соответствуют публикации ${catalog.noLongerVisible}`);
   } finally {
     await pool.end();
   }

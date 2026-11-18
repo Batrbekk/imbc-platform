@@ -11,8 +11,8 @@
 #       только показать, что синхронизация конвейера для <sha> удалит и изменит; без Compose,
 #       журнала и изменений каталога приложения (deploy.sh preview <sha>)
 #
-# Далее одинаково: блокировка flock, readonly проверка файлового cutover, проверка серверной .env,
-# синхронизация, Compose build/up
+# Далее одинаково: блокировка flock, readonly проверка файлового cutover и барьера 0040,
+# проверка серверной .env, синхронизация, Compose build/up
 # с compose.yaml + compose.azure.yaml, reload Caddy, sync-realm.py, готовность HTTPS/API,
 # проверка закрытых маршрутов. Полный журнал — /var/log/imbc-deploy/ (только root, последние 20).
 # Последняя строка вывода: IMBC_DEPLOY_RESULT=ok revision=<sha> | IMBC_DEPLOY_RESULT=failed step=<шаг>
@@ -461,11 +461,25 @@ compose() { (cd "$APP_DIR" && docker compose "${COMPOSE_FILES[@]}" "$@"); }
 # process stop, implicit owner/API privilege or marker can substitute for finalized native state.
 file_cutover_check() {
   reported python3 "$STAGE/src/infrastructure/azure/check-file-deploy-state.py" "$STAGE/src" "$APP_DIR" \
-    || die 'Обычная поставка остановлена: требуется согласованное состояние БД/очередей/runtime и контролируемый файловый cutover'
+    || die 'Поставка остановлена: проверьте код отказа, состояния файлового cutover и барьера каталога 0040'
 }
 
+has_catalog_boundary() { [[ -f "$STAGE/src/apps/api/drizzle/0040_full_catalog.sql" ]]; }
+catalog_ready_check() {
+  reported python3 "$STAGE/src/infrastructure/azure/check-file-deploy-state.py" "$STAGE/src" "$APP_DIR" --catalog-ready \
+    || die 'Готовность каталога 0040 не подтверждена; маркер выката не обновлён'
+}
 compose_config() { compose config --quiet; }
-compose_start() { compose up -d --build --remove-orphans --wait --wait-timeout 600; }
+compose_start() {
+  if has_catalog_boundary; then
+    # Длительная сборка не должна увеличивать срок жизни допуска к миграции.
+    compose build
+    file_cutover_check
+    compose up -d --no-build --remove-orphans --wait --wait-timeout 600
+  else
+    compose up -d --build --remove-orphans --wait --wait-timeout 600
+  fi
+}
 caddy_reload() { compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; }
 realm_sync() { (cd "$APP_DIR" && reported as_app python3 infrastructure/azure/sync-realm.py --theme imbc); }
 
@@ -547,6 +561,9 @@ step compose-up compose_start
 step caddy-reload caddy_reload
 step realm-sync realm_sync
 step readiness readiness
+if has_catalog_boundary; then
+  step catalog-ready catalog_ready_check
+fi
 step route-check route_check
 step status status
 step marker deployed_marker

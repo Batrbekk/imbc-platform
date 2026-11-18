@@ -1,6 +1,7 @@
 import type { Locale } from '@imbc/contracts';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Transporter } from 'nodemailer';
+import {sql} from 'drizzle-orm';
 import { ENV, type Env } from '../config/env.js';
 import { DB, type Database } from '../database/database.module.js';
 import { databaseErrorSummary } from '../database/pg-errors.js';
@@ -18,6 +19,9 @@ export interface NotificationEntry {
   language: Locale;
   related?: { type: string; id: string };
 }
+
+/** Internal final proof may replace stale rendered bytes and their journal language together. */
+export type NotificationDeliveryProof = boolean | { language: Locale; mail: RenderedMail };
 
 const journalRow = (entry: NotificationEntry, to: string) => ({
   ruleCode: entry.ruleCode,
@@ -65,24 +69,59 @@ export class MailService implements OnApplicationBootstrap {
     return outcome;
   }
 
-  /** Current recipient and business conditions are locked/rechecked inside this recipient's journal/SMTP transaction. */
+  /** Rechecks need a current snapshot after waiting for an authority writer, even if the session defaults differ. */
   async sendOnceGuarded(
     entry: NotificationEntry,
     mail: RenderedMail,
-    guard: (tx: Database) => Promise<boolean>,
+    guard: (tx: Database) => Promise<NotificationDeliveryProof>,
   ): Promise<'sent' | 'duplicate' | 'skipped'> {
     const to = entry.to.trim();
     return this.db.transaction(async (tx) => {
-      if (!(await guard(tx as unknown as Database))) return 'skipped';
+      const proof = await guard(tx as unknown as Database);
+      if (!proof) return 'skipped';
+      const currentEntry = typeof proof === 'boolean' ? entry : { ...entry, language: proof.language };
+      const currentMail = typeof proof === 'boolean' ? mail : proof.mail;
       const [claimed] = await tx
         .insert(notification)
-        .values(journalRow(entry, to))
+        .values(journalRow(currentEntry, to))
         .onConflictDoNothing({ target: notification.dedupKey })
         .returning({ id: notification.id });
       if (!claimed) return 'duplicate';
-      await this.deliver(entry, to, mail);
+      await this.deliver(currentEntry, to, currentMail);
+      return 'sent';
+    }, { isolationLevel: 'read committed' });
+  }
+
+  /** Stage7: content and language are resolved under the same current business/recipient locks as SMTP. */
+  async sendCurrent(
+    entry: Omit<NotificationEntry,'accountId'|'language'>,
+    build: (tx: Database) => Promise<{mail: RenderedMail; accountId:string|null; language:Locale}|null>,
+  ): Promise<'sent'|'duplicate'|'skipped'> {
+    return this.db.transaction(async raw => {
+      const current=await build(raw as unknown as Database);
+      if(!current) return 'skipped';
+      const actual={...entry,accountId:current.accountId,language:current.language},to=entry.to.trim();
+      const key=notificationDedupKey(actual.ruleCode,actual.eventKey,to);
+      await raw.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key},0))`);
+      if((await raw.execute(sql`select id from notification where dedup_key=${key}`)).rows.length) return 'duplicate';
+      await this.deliver(actual,to,current.mail);
+      // SQL evaluates the platform clock after SMTP; raw driver timestamps are strings, not Drizzle Date objects.
+      await raw.insert(notification).values({...journalRow(actual,to),sentAt:sql`quarterly_clock()`});
       return 'sent';
     });
+  }
+
+  /** Migration recipient receipt, current-language rendering and SMTP journal share the caller transaction. */
+  async sendOnceInTransaction(
+    tx: Database, entry: NotificationEntry, send: RenderedMail | (() => Promise<void>),
+  ): Promise<'sent' | 'duplicate'> {
+    const to = entry.to.trim();
+    const [claimed] = await tx.insert(notification).values(journalRow(entry, to))
+      .onConflictDoNothing({ target: notification.dedupKey }).returning({ id: notification.id });
+    if (!claimed) return 'duplicate';
+    if (typeof send === 'function') await send();
+    else await this.deliver(entry, to, send);
+    return 'sent';
   }
 
   /**

@@ -17,11 +17,42 @@
     },
     "NOT-04": {
       "subject": "A manufacturer profile is ready for review",
-      "lines": ["The profile of {name} has been submitted for review.", "Open the review queue: {link}"]
+      "lines": [
+        "The profile of {name} has been submitted for review.",
+        "Open the review queue: {link}"
+      ]
     },
     "NOT-05": {
       "subject": "IMBC Platform profile review result",
-      "lines": ["{result}", "{details}", "Open your profile: {link}"]
+      "lines": [
+        "{result}",
+        "{details}",
+        "Open your profile: {link}"
+      ]
+    },
+    "NOT-06": {
+      "subject": "Certificate expiry reminders",
+      "lines": [
+        "These certificates reach an expiry reminder today:",
+        "{certificates}",
+        "Review your certificates: {link}"
+      ]
+    },
+    "NOT-07": {
+      "subject": "Operator request to IMBC",
+      "lines": [
+        "{identity}",
+        "{subject}",
+        "{message}",
+        "Open the request: {link}"
+      ]
+    },
+    "NOT-08": {
+      "subject": "IMBC answered your request",
+      "lines": [
+        "{reply}",
+        "Open the request: {link}"
+      ]
     },
     "NOT-10": {
       "subject": "A manufacturer unlocked a profile under review",
@@ -32,7 +63,49 @@
     },
     "NOT-11": {
       "subject": "A manufacturer is now site surveyed",
-      "lines": ["A manufacturer on IMBC Platform is now site surveyed.", "Open the company page: {link}"]
+      "lines": [
+        "A manufacturer on IMBC Platform is now site surveyed.",
+        "Open the company page: {link}"
+      ]
+    },
+    "NOT-12": {
+      "subject": "Confirm your manufacturer profile",
+      "lines": [
+        "Please confirm that your profile is up to date within seven days. Without confirmation within seven days, your data becomes outdated. Your Verified profile remains visible.",
+        "Open your profile: {link}"
+      ]
+    },
+    "NOT-13": {
+      "subject": "An operator request for your company",
+      "lines": [
+        "{identity}",
+        "{name}",
+        "Requested section: {section}",
+        "{message}",
+        "Open the request: {link}"
+      ]
+    },
+    "NOT-14": {
+      "subject": "A manufacturer answered your request",
+      "lines": [
+        "{name}",
+        "{reply}",
+        "Open the request: {link}"
+      ]
+    },
+    "NOT-15": {
+      "subject": "Second quarterly profile confirmation",
+      "lines": [
+        "Please confirm your profile within seven days. Without confirmation it will become unresponsive and appear lower in search results. It will remain visible.",
+        "Open your profile: {link}"
+      ]
+    },
+    "NOT-16": {
+      "subject": "Your profile is unresponsive",
+      "lines": [
+        "Your profile is now unresponsive and appears lower in search results. Your Verified profile remains visible.",
+        "Confirm each profile section to restore its freshness: {link}"
+      ]
     }
   },
   "review": {

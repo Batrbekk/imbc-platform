@@ -13,6 +13,7 @@ import {
   lpsUuidSchema,
 } from './lps-fields.js';
 export * from './lps-fields.js';
+export * from './lps-evidence.js';
 export * from './lps-operator.js';
 
 // LPS-03 /073: full business CRUD is staff-only. Operator projection awaits IMBC design agreement.

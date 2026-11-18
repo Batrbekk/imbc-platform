@@ -9,6 +9,9 @@ import {
   normalizeCompanyName,
   type Role,
   type Scope,
+  type InternalCatalogPage, type CatalogInternalCompany, type CatalogPublicCompany,
+  catalogInternalCompanySchema, catalogPublicCompanySchema, catalogObserverCompanySchema, SECTION_KINDS, type SectionKind,
+  internalCatalogPageSchema,catalogPublicPageSchema,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, arrayOverlaps, asc, desc, eq, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
@@ -20,8 +23,14 @@ import { policyForTransaction } from '../../common/policy.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { catalogVisible } from '../../database/schema/index.js';
 import { VALKEY } from '../../infra/infra.module.js';
+import { siteSurveyedPredicate } from '../site-survey/survey-state.js';
+import { ContactsHandler } from '../profiles/contacts.handler.js';
 import { loadCurrentCompanySurvey } from '../site-survey/site-survey-company.js';
 import { readCurrentCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
+import { catalogSnapshot } from './catalog-reader.js';
+import { catalogInternalCte } from './catalog-internal-query.js';
+import { catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
+import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 const t = catalogVisible;
@@ -56,13 +65,17 @@ function cachedDashboard(raw: string | null): Dashboard | null {
  * затем ключи выбранной сортировки. Между active и outdated порядка нет. Последний ключ — первичный
  * ключ проекции profile_id: смысла не несёт, только делает страницы устойчивыми при равных ключах.
  */
-export function catalogOrder(sort: CatalogFilter['sort']): SQL[] {
+const publicSurvey = () => siteSurveyedPredicate(sql`${t.profileId}`,sql`${t.organizationId}`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`);
+const publicTier = () => sql`case when ${publicSurvey()} then 'tier_2'::profile_tier else 'tier_1'::profile_tier end`;
+const currentUpdate = () => sql`(select coalesce(p.update_status,'active') from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
+const currentPending = () => sql`(select p.has_pending_changes from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
+export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy'): SQL[] {
   const keys = {
     name: [asc(t.nameRu)],
     verified_at: [desc(t.verifiedAt)],
     region: [asc(t.region), asc(t.nameRu)],
   }[sort];
-  return [sql`(${t.updateStatus} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
+  return [sql`(${mode==='public'?currentUpdate():t.updateStatus} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
 }
 
 /**
@@ -82,7 +95,7 @@ export class CatalogService {
   ) {}
 
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
-  buildConditions(f: CatalogFilter): SQL[] {
+  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy'): SQL[] {
     const where: SQL[] = [];
     if (f.q) {
       const digits = f.q.replace(/\s+/g, '');
@@ -94,77 +107,70 @@ export class CatalogService {
         where.push(sql`(${t.nameNormalized} like ${`%${norm}%`} or ${norm} <% ${t.nameNormalized})`);
       }
     }
-    if (f.region?.length) where.push(inArray(t.region, f.region));
+    if (f.region?.length) where.push(mode==='legacy'?inArray(t.region,f.region):mode==='internal'?sql`catalog_visible.regions && ${sql.param(f.region)}::text[]`:
+      sql`exists(select 1 from catalog_profile_facet facet where facet.profile_id=${t.profileId} and facet.facet='region' and facet.code=any(${sql.param(f.region)}::text[]))`);
     if (f.group?.length) where.push(arrayOverlaps(t.commodityGroups, f.group));
     if (f.type?.length) where.push(arrayOverlaps(t.commodityTypes, f.type));
-    if (f.cert?.length) {
-      // По умолчанию — только действующие верифицированные сертификаты (OPR-04).
-      where.push(
-        f.certAnyStatus
-          ? arrayOverlaps(t.certificateTypes, f.cert)
-          : sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
-                where c.key in ${f.cert} and (c.value is null or c.value::date >= current_date))`,
-      );
+    if ((f.cert?.length||f.certValidUntil)&&mode!=='legacy') {
+      const type=f.cert?.length?sql`and c.type_code=any(${sql.param(f.cert)}::text[])`:sql``;
+      const expiry=f.certAnyStatus?sql``:sql`and (c.expires_on is null or c.expires_on >= (current_timestamp at time zone 'Asia/Almaty')::date)`;
+      const through=f.certValidUntil?sql`and (c.expires_on is null or c.expires_on>=${f.certValidUntil}::date)`:sql``;
+      const certificates=mode==='public'?sql`catalog_verified_certificate c`:sql`(select v->>'type' as type_code,(v->>'expiresOn')::date as expires_on,
+        (v->>'notHeld')::boolean as not_held,(v->>'verified')::boolean as verified from jsonb_array_elements(${t.card}->'certificateEvidence') v) c`;
+      where.push(sql`exists(select 1 from ${certificates} where ${mode==='public'?sql`c.profile_id=${t.profileId} and`:sql``} c.verified and not c.not_held ${type} ${expiry} ${through})`);
+    } else if (f.cert?.length) {
+      where.push(f.certAnyStatus?arrayOverlaps(t.certificateTypes,f.cert):sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
+        where c.key in ${f.cert} and (c.value is null or c.value::date >= (current_timestamp at time zone 'Asia/Almaty')::date))`);
     }
-    if (f.surveyed !== undefined) where.push(eq(t.siteSurveyed, f.surveyed));
-    if (f.tier?.length) where.push(inArray(t.tier, f.tier));
+    if (f.surveyed !== undefined) where.push(eq(sql`${mode==='public'?publicSurvey():t.siteSurveyed}`,f.surveyed));
+    if (f.tier?.length) where.push(inArray(sql`${mode==='public'?publicTier():t.tier}`,f.tier));
     if (f.tnved) where.push(sql`exists (select 1 from unnest(${t.tnvedCodes}) c where c like ${`${f.tnved}%`})`);
     if (f.kpved) where.push(sql`exists (select 1 from unnest(${t.kpvedCodes}) c where c like ${`${f.kpved}%`})`);
     if (f.oked?.length) where.push(arrayOverlaps(t.okedCodes, f.oked));
     if (f.worksWith?.length) where.push(inArray(sql<number>`works_with_major_count(${t.profileId})`, f.worksWith));
     if (f.headcountMin !== undefined) where.push(gte(t.headcountTotal, f.headcountMin));
     if (f.headcountMax !== undefined) where.push(lte(t.headcountTotal, f.headcountMax));
-    if (f.certValidUntil) {
+    if (f.certValidUntil && mode==='legacy') {
       where.push(
         sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
             where c.value is null or c.value::date >= ${f.certValidUntil}::date)`,
       );
     }
     if (f.unifiedRegister !== undefined) where.push(eq(t.unifiedRegister, f.unifiedRegister));
-    if (f.verifiedFrom) where.push(gte(t.verifiedAt, new Date(f.verifiedFrom)));
-    if (f.verifiedTo) where.push(lte(t.verifiedAt, new Date(`${f.verifiedTo}T23:59:59+05:00`)));
+    if (f.updateStatus?.length) where.push(inArray(sql`${mode==='public'?currentUpdate():t.updateStatus}`, f.updateStatus));
+    if (f.verifiedFrom)
+      where.push(sql`${t.verifiedAt} >= (${f.verifiedFrom}::date::timestamp at time zone 'Asia/Almaty')`);
+    if (f.verifiedTo)
+      where.push(sql`${t.verifiedAt} < ((${f.verifiedTo}::date + 1)::timestamp at time zone 'Asia/Almaty')`);
     return where;
   }
 
-  async search(f: CatalogFilter, scope: Scope): Promise<CatalogPage> {
-    // TODO(scope=all): эксперт и директор ищут по всем профилям, включая Draft и Returned
-    // (раздел 4). Для них нужна отдельная внутренняя проекция; пока — видимые профили.
-    void scope;
-    const conditions = this.buildConditions(f);
-
-    const rows = await this.db
-      .select({
-        profileId: t.profileId,
-        bin: t.bin,
-        nameEn: t.nameEn,
-        nameRu: t.nameRu,
-        region: t.region,
-        commodityGroups: t.commodityGroups,
-        mainTnved: t.mainTnved,
-        certificateTypes: t.certificateTypes,
-        siteSurveyed: t.siteSurveyed,
-        tier: t.tier,
-        verifiedAt: t.verifiedAt,
-        updateStatus: t.updateStatus,
-        pendingChanges: t.pendingChanges,
-        worksWithCount: sql<number>`works_with_major_count(${t.profileId})`,
-        total: sql<number>`count(*) over()`.mapWith(Number),
-      })
-      .from(t)
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(...catalogOrder(f.sort))
-      .limit(f.pageSize)
-      .offset((f.page - 1) * f.pageSize);
-
-    return {
-      items: rows.map(({ total: _total, verifiedAt, ...row }) => ({
-        ...row,
-        verifiedAt: verifiedAt?.toISOString() ?? null,
-      })),
-      total: rows[0]?.total ?? 0,
-      page: f.page,
-      pageSize: f.pageSize,
-    };
+  async search(f: CatalogFilter, scope: Scope, actor?: AuthUser): Promise<CatalogPage|InternalCatalogPage> {
+    return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
+      const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
+      if(actual==='all'&&v2){
+        if(!auth?.policy.can(actor!.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
+        const conditions=this.buildConditions(f,'internal'),where=conditions.length?and(...conditions)!:sql`true`,cte=catalogInternalCte();
+        const total=(await tx.execute<{total:number}>(sql`${cte} select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
+        const rows=(await tx.execute<Record<string,unknown>>(sql`${cte} select profile_id as "profileId",bin,name_en as "nameEn",name_ru as "nameRu",region,regions,
+          commodity_groups::text[] as "commodityGroups",main_tnved as "mainTnved",certificate_types as "certificateTypes",site_surveyed as "siteSurveyed",tier,
+          verified_at as "verifiedAt",update_status as "updateStatus",pending_changes as "pendingChanges",works_with_major_count(profile_id) as "worksWithCount",
+          profile_status as "profileStatus",published from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort),sql`, `)}
+          limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
+        return internalCatalogPageSchema.parse({contractVersion:2,view:'internal',items:rows.map(row=>({...row,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null})),total,page:f.page,pageSize:f.pageSize});
+      }
+      const conditions=this.buildConditions(f,v2?'public':'legacy');
+      if(v2)conditions.push(sql`catalog_projection_current(${t.profileId})`);
+      const where=conditions.length?and(...conditions):undefined;
+      const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
+      const rows=await tx.select({profileId:t.profileId,bin:t.bin,nameEn:t.nameEn,nameRu:t.nameRu,region:t.region,
+        ...(v2?{regions:sql<string[]>`array(select code from catalog_profile_facet f where f.profile_id=${t.profileId} and f.facet='region' order by code)`}:{}),
+        commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?sql<'tier_1'|'tier_2'>`${publicTier()}`:t.tier,
+        verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
+        .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
+      const page={...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...row,...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
+      return v2?catalogPublicPageSchema.parse(page):page;
+    });
   }
 
   /**
@@ -173,25 +179,67 @@ export class CatalogService {
    * Внутренней проекции для scope `all` пока нет (см. search). Ключ focalPoint есть в ответе только
    * у роли с focal_point.read: наблюдатель его не получает (GEN-13).
    */
-  async company(profileId: string, role: Role, actor?: AuthUser): Promise<CompanyPage> {
-    try {
-      return await this.db.transaction(
-        (raw) => this.companyFromSnapshot(raw as unknown as Database, profileId, role, actor),
-        { isolationLevel: 'repeatable read', accessMode: 'read only' },
-      );
-    } catch (error) {
-      if (actor && error instanceof ProblemException && error.getStatus() === 403) {
-        await this.audit.record({
-          userId: actor.id,
-          organizationId: actor.organizationId,
-          action: 'catalog.search',
-          objectType: 'route',
-          objectId: '/v1/catalog/companies/:profileId',
-          outcome: 'denied',
-        });
+  async company(profileId:string,role:Role,actor?:AuthUser):Promise<CompanyPage|CatalogInternalCompany>{
+    return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/companies/:profileId',async(tx,auth)=>{
+      if(await catalogV2Available(tx)){
+        if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
+        if(role!==actor.role)throw new ProblemException(403,'forbidden','Нет прав на это действие');
+        const company=auth?.scope==='all'?await this.internalCompany(tx,profileId,actor):await this.publicCompany(tx,profileId,actor.role,actor);
+        await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'company_page_opened',objectType:'manufacturer_profile',objectId:profileId},tx);
+        return company;
       }
-      throw error;
+      return this.companyFromSnapshot(tx,profileId,role,actor);
+    });
+  }
+  async publicCompany(tx:Database,profileId:string,role:Role,actor?:AuthUser):Promise<CatalogPublicCompany>{
+    const coherent=(await tx.execute<{valid:boolean}>(sql`select catalog_projection_current(${profileId}) as valid`)).rows[0]?.valid;
+    if(!coherent)throw new ProblemException(404,'not_found','Компания не найдена');
+    const base=await this.companyFromSnapshot(tx,profileId,role,actor);
+    const row=(await tx.execute<{card:Record<string,unknown>;regions:string[]}>(sql`select card,array(select code from catalog_profile_facet f
+      where f.profile_id=c.profile_id and f.facet='region' order by code) as regions from catalog_visible c where profile_id=${profileId}`)).rows[0]!;
+    const pointers=(await tx.execute<{kind:SectionKind;sectionId:string;revisionId:string;organizationId:string}>(sql`
+      select kind,profile_section_id as "sectionId",section_revision_id as "revisionId",organization_id as "organizationId" from catalog_projection_section where profile_id=${profileId}`)).rows;
+    const contexts={} as Record<SectionKind,{profileId:string;organizationId:string;sectionId:string;revisionId:string}>;
+    for(const p of pointers)contexts[p.kind]={profileId,organizationId:p.organizationId,sectionId:p.sectionId,revisionId:p.revisionId};
+    const sections=await readCatalogVerifiedSections(tx,contexts);
+    const page={...base,contractVersion:2 as const,view:'public' as const,legalName:sections.main_information.legalInformation.legalName,
+      suppliedNameEn:sections.main_information.legalInformation.alternativeName,profileRegisteredAt:row.card.profileRegisteredAt,regions:row.regions,verifiedSections:sections,companyPhone:sections.main_information.companyPhone,companyEmail:sections.main_information.contactEmail,
+      certificates:sections.certificates.certificates.filter(c=>c.verified&&!c.notHeld).map(c=>({type:c.certificateType?.code??c.customTypeName??'',validUntil:c.expiresOn}))};
+    const state=(await tx.execute<{updateStatus:'active'|'outdated'|'unresponsive';pendingChanges:boolean;profileRegisteredAt:string;checkedOn:string|null;enhancedDone:boolean}>(sql`
+      select coalesce(p.update_status,'active') as "updateStatus",p.has_pending_changes as "pendingChanges",p.registered_at as "profileRegisteredAt",d.checked_on::text as "checkedOn",d.enhanced='done' as "enhancedDone"
+      from manufacturer_profile p left join due_diligence_record d on d.profile_id=p.id and d.organization_id=p.organization_id where p.id=${profileId}`)).rows[0]!;
+    page.updateStatus=state.updateStatus;page.pendingChanges=state.pendingChanges;page.profileRegisteredAt=new Date(state.profileRegisteredAt).toISOString();
+    page.diligence={checkedOn:state.checkedOn,enhancedDone:state.enhancedDone};
+    const policy=await policyForTransaction(tx);
+    if(policy.can(role,'focal_point.read')){
+      const focal=(await new ContactsHandler().read(tx,contexts.contacts)).contacts.find(c=>c.isFocalPoint);
+      page.focalPoint=focal&&focal.fullName&&focal.position&&focal.email&&focal.phone?{fullName:focal.fullName,position:focal.position,email:focal.email,phone:focal.phone}:null;
     }
+    return (role==='observer'?catalogObserverCompanySchema:catalogPublicCompanySchema).parse(page);
+  }
+  private async internalCompany(tx:Database,profileId:string,actor:AuthUser):Promise<CatalogInternalCompany>{
+    const policy=await policyForTransaction(tx);
+    if(!policy.can(actor.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
+    const p=(await tx.execute<{organizationId:string;bin:string;profileStatus:string;profileRegisteredAt:Date;verifiedAt:Date|null}>(sql`
+      select p.organization_id as "organizationId",o.bin,p.status as "profileStatus",p.registered_at as "profileRegisteredAt",p.verified_at as "verifiedAt"
+      from manufacturer_profile p join organizations o on o.id=p.organization_id where p.id=${profileId}`)).rows[0];
+    if(!p)throw new ProblemException(404,'not_found','Компания не найдена');
+    const current=await profileCandidateRevisions(tx,{profileId,organizationId:p.organizationId});
+    const sources=(await tx.execute<{sectionId:string;working:string|null;pending:string|null;verified:string|null;state:string|null;revisionId:string}>(sql`
+      select s.id as "sectionId",s.working_revision_id as working,s.pending_revision_id as pending,s.verified_revision_id as verified,r.id as "revisionId",r.state
+      from profile_section s left join section_revision r on r.profile_section_id=s.id and r.organization_id=s.organization_id
+      where s.profile_id=${profileId} and s.organization_id=${p.organizationId}`)).rows;
+    const selectedSections=[];
+    for(const kind of SECTION_KINDS){
+      const c=current.find(c=>c.kind===kind),r=c?.revisionId?sources.find(r=>r.sectionId===c.sectionId&&r.revisionId===c.revisionId):null;
+      if(c?.revisionId&&!r)throw new ProblemException(404,'not_found','Компания не найдена');
+      const basis=!r?'missing':r.revisionId===r.working?'working':r.revisionId===r.pending?'pending':r.revisionId===c?.candidateRevisionId?'candidate':'verified';
+      selectedSections.push({kind,revisionId:r?.revisionId??null,basis,state:r?.state??null,
+        data:r?await readCatalogSection(tx,{profileId,organizationId:p.organizationId,sectionId:c!.sectionId,revisionId:r.revisionId},kind,false):null});
+    }
+    const visible=(await tx.execute<{visible:boolean}>(sql`select catalog_projection_current(${profileId}) as visible`)).rows[0]?.visible;
+    return catalogInternalCompanySchema.parse({contractVersion:2,view:'internal',profileId,...p,profileRegisteredAt:new Date(p.profileRegisteredAt).toISOString(),
+      verifiedAt:p.verifiedAt?new Date(p.verifiedAt).toISOString():null,selectedSections,published:visible?await this.publicCompany(tx,profileId,actor.role,actor):null});
   }
 
   private async companyFromSnapshot(
@@ -265,9 +313,25 @@ export class CatalogService {
       ...(contacts.diligence ? { diligence: contacts.diligence } : {}),
     };
     if (policy.can(role, 'focal_point.read')) page.focalPoint = contacts.focalPoint;
-    if (role === 'operator' && policy.can(role, 'tier.read_products', 'a_register') === 'visible')
+    if (policy.can(role, 'tier.read_products', 'a_register'))
       page.tier3Products = await readCurrentCatalogTier3Products(tx, { profileId, organizationId });
     return page;
+  }
+
+  private async dashboardV2(f:CatalogFilter,actor?:AuthUser):Promise<Dashboard>{
+    if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
+    return catalogSnapshot(this.db,this.audit,actor,'dashboard.read','/v1/dashboard',async(tx)=>{
+      const conditions=[...this.buildConditions(f,'public'),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
+      const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${where})
+        select count(*)::int as total,count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
+        jsonb_build_object('active',count(*) filter(where update_status='active'),'outdated',count(*) filter(where update_status='outdated'),'unresponsive',count(*) filter(where update_status='unresponsive')) as "updateStatus",
+        jsonb_build_object('tier_1',count(*) filter(where tier='tier_1'),'tier_2',count(*) filter(where tier='tier_2')) as tier,
+        (select coalesce(jsonb_agg(r order by r.region),'[]'::jsonb) from(select f.code as region,count(distinct m.profile_id)::int as count from matched m
+          join catalog_profile_facet f on f.profile_id=m.profile_id and f.facet='region' group by f.code) r) as "byRegion",
+        (select coalesce(jsonb_agg(g order by g.group),'[]'::jsonb) from(select c as "group",count(distinct m.profile_id)::int as count from matched m,unnest(m.commodity_groups) c group by c) g) as "byCommodityGroup"
+        from matched`)).rows[0]!;
+      return dashboardSchema.parse({...result,generatedAt:new Date().toISOString()});
+    });
   }
 
   /**
@@ -275,7 +339,14 @@ export class CatalogService {
    * unresponsive остаётся на карте и в счётчиках по статусу (OPR-33), счётчики по тиру — OPR-32.
    * Кеш Valkey на 60 секунд; запись не той формы или не JSON не отдаётся и перезаписывается.
    */
-  async dashboard(): Promise<Dashboard> {
+  async dashboard(f?:CatalogFilter,actor?:AuthUser): Promise<Dashboard> {
+    // The archived dashboard adapter has no database checkout or current actor. Its validated cache
+    // remains usable in isolation; every connected runtime checks the actual schema and authority.
+    if(!actor&&!('$client' in this.db)){
+      const detachedCached=cachedDashboard(await this.valkey.get(DASHBOARD_CACHE_KEY).catch(()=>null));
+      if(detachedCached)return detachedCached;
+    }
+    if(await catalogV2Available(this.db))return this.dashboardV2(f??{sort:'name',page:1,pageSize:25},actor);
     const cached = cachedDashboard(await this.valkey.get(DASHBOARD_CACHE_KEY).catch(() => null));
     if (cached) return cached;
 

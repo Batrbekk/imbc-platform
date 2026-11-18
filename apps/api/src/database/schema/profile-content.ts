@@ -452,6 +452,7 @@ export const revisionFileVersion = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.sectionRevisionId, t.fileObjectId] }),
+    index('revision_file_version_file_pin_idx').on(t.fileObjectId, t.fileVersionId),
     revisionFk('revision_file_version_revision_org_fk', t),
     tenantFk('revision_file_version_file_org_fk', t.fileObjectId, t.organizationId, fileObject),
     foreignKey({

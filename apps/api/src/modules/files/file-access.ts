@@ -33,7 +33,10 @@ export type FileReadRule = (ctx: {
 export async function manufacturerFileDecision(tx: Database, user: AuthContext['user'],
   file: { id: string; organizationId: string | null; purpose: FilePurpose; dataClass: DataClass }): Promise<FileReadDecision> {
   if (file.organizationId === null || file.dataClass !== 'b_manufacturer') return { allowed: false };
-  const scope = (await policyForTransaction(tx)).can(user.role, 'profile.read');
+  const policy=await policyForTransaction(tx);
+  const scope = policy.can(user.role, 'profile.read');
+
+
   // MAN-36 expressly grants every registered own upload, including unbound candidates and earlier versions.
   if (scope === 'own') return file.organizationId === user.organizationId
     ? { allowed: true, versions: 'latest' } : { allowed: false };
@@ -61,6 +64,27 @@ export async function manufacturerFileDecision(tx: Database, user: AuthContext['
           when 'documents' then array['document_file'] else array[]::text[] end)
     ) pin join file_version actual on actual.id=pin.id and actual.file_object_id=${file.id}`);
   return rows.length === 0 ? { allowed: false } : { allowed: true, versions: rows.map((row) => row.id) };
+}
+/** The same exact public owner/version graph is shared by UI sessions and separately authenticated pull credentials. */
+export async function catalogManufacturerFileDecision(tx:Database,file:{id:string;organizationId:string|null;purpose:FilePurpose;dataClass:DataClass}):Promise<FileReadDecision>{
+ if(file.organizationId===null||file.dataClass!=='b_manufacturer')return{allowed:false};
+    const owners=await manufacturerFileOwners(tx,{...file,organizationId:file.organizationId});
+    const allowed:string[]=[];
+    for(const owner of owners){
+      const row=(await tx.execute<{id:string}>(sql`select pin.file_version_id as id from catalog_projection_section m
+        join revision_file_version pin on pin.section_revision_id=m.section_revision_id and pin.organization_id=m.organization_id and pin.file_object_id=${file.id}
+        where m.section_revision_id=${owner.sectionRevisionId} and m.organization_id=${file.organizationId} and m.kind=${owner.kind}::section_kind
+          and catalog_projection_current(m.profile_id)
+          and (m.kind not in ('certificates','documents') or
+            (m.kind='certificates' and exists(select 1 from catalog_verified_certificate c where c.profile_id=m.profile_id
+              and c.certificate_id=${owner.ownerId} and c.verified and not c.not_held and c.file_version_id=pin.file_version_id)) or
+            (m.kind='documents' and exists(select 1 from document doc join review_decision item on item.id=profile_review_effective_decision(m.profile_id,m.organization_id,null,null,doc.id,null)
+              left join review_decision fd on fd.id=profile_review_effective_decision(m.profile_id,m.organization_id,null,null,null,pin.file_version_id)
+              where doc.id=${owner.ownerId} and doc.section_revision_id=m.section_revision_id and doc.organization_id=m.organization_id and item.outcome='verified'
+                and fd.outcome is distinct from 'rejected' and (fd.outcome='verified' or profile_review_effective_section_acceptance(profile_review_effective_decision(m.profile_id,m.organization_id,m.section_revision_id),m.section_revision_id,m.profile_id,m.organization_id)))))`)).rows[0];
+      if(row)allowed.push(row.id);
+    }
+    return allowed.length?{allowed:true,versions:[...new Set(allowed)]}:{allowed:false};
 }
 export const manufacturerFileRule: FileReadRule = ({ tx, auth, file }) => manufacturerFileDecision(tx, auth.user, file);
 

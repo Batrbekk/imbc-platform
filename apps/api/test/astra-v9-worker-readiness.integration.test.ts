@@ -72,9 +72,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Astra real WorkerModule coopera
   const exercise = async(name:string,refuses:boolean)=>{
     const app = await NestFactory.create<NestExpressApplication>(WorkerModule,{logger:false,abortOnError:false});
     const gate=app.get(CooperationSchemaService),publication=app.get(FilePublicationReconciliationService),boss=app.get<PgBoss>(QUEUE);
-    const events:string[]=[];const originalGate=gate.onModuleInit.bind(gate),originalReconcile=publication.reconcileAll.bind(publication);
+    const events:string[]=[];const originalGate=gate.onModuleInit.bind(gate),originalReconcile=publication.initialize.bind(publication);
     const gateSpy=vi.spyOn(gate,'onModuleInit').mockImplementation(async()=>{events.push('gate:start');await originalGate();events.push('gate:ready');});
-    const recSpy=vi.spyOn(publication,'reconcileAll').mockImplementation(async()=>{events.push('reconcile:start');const r=await originalReconcile();events.push('reconcile:ready');return r;});
+    const recSpy=vi.spyOn(publication,'initialize').mockImplementation(async()=>{events.push('reconcile:start');const r=await originalReconcile();events.push('reconcile:ready');return r;});
     const work=vi.spyOn(boss,'work').mockImplementation(async(name:any)=>{events.push('work:'+String(name));return 'captured-no-payload';});
     const schedule=vi.spyOn(boss,'schedule').mockImplementation(async(name:any)=>{events.push('schedule:'+String(name));});
     try{

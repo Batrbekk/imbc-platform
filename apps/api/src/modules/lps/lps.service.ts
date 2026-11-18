@@ -5,9 +5,11 @@ import {
   lpsCompanyWriteSchema,
   lpsDashboardSchema,
   lpsEntryWriteSchema,
+  lpsEvidenceQuerySchema,
   lpsFiltersSchema,
   lpsListSchema,
   lpsQuerySchema,
+  lpsSourceResolutionWriteSchema,
   lpsUuidSchema,
   type LpsCompanyWrite,
   type LpsEntryWrite,
@@ -22,6 +24,7 @@ import { ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { auditEntries } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { appendLpsResolution, listLpsEvidence, listLpsResolutions } from './lps-evidence.js';
 import { escapeLpsLike, lpsDashboardCounts, lpsPageIds } from './lps-query.js';
 import { compareLpsReferences, readLpsCompanies, readLpsEntries, readLpsReferences } from './lps-read.js';
 
@@ -161,6 +164,29 @@ export class LpsService {
   readEntry(context: Context, rawId: unknown, locale = 'kk') {
     const id = lpsUuidSchema.parse(rawId);
     return this.run(context, 'lps.read', '/v1/lps/entries/:id', (tx) => this.entry(tx, id, locale));
+  }
+  sourceEvidence(context: Context, rawId: unknown, rawQuery: unknown) {
+    const id = lpsUuidSchema.parse(rawId);
+    const query = lpsEvidenceQuerySchema.parse(rawQuery);
+    return this.run(context, 'lps.read', '/v1/lps/entries/:id/source-evidence', (tx) =>
+      listLpsEvidence(tx, this.audit, context, id, query),
+    );
+  }
+  sourceResolutions(context: Context, rawId: unknown, rawRowId: unknown, rawQuery: unknown) {
+    const id = lpsUuidSchema.parse(rawId);
+    const rowId = lpsUuidSchema.parse(rawRowId);
+    const query = lpsEvidenceQuerySchema.parse(rawQuery);
+    return this.run(context, 'lps.read', '/v1/lps/entries/:id/source-evidence/:rowId/resolutions', (tx) =>
+      listLpsResolutions(tx, this.audit, context, id, rowId, query),
+    );
+  }
+  addSourceResolution(context: Context, rawId: unknown, rawRowId: unknown, rawBody: unknown) {
+    const id = lpsUuidSchema.parse(rawId);
+    const rowId = lpsUuidSchema.parse(rawRowId);
+    const body = lpsSourceResolutionWriteSchema.parse(rawBody);
+    return this.run(context, 'lps.edit', '/v1/lps/entries/:id/source-evidence/:rowId/resolutions', (tx) =>
+      appendLpsResolution(tx, context, id, rowId, body),
+    );
   }
   listCompanies(context: Context, rawQuery: unknown) {
     const query = lpsCompanyQuerySchema.parse(rawQuery);

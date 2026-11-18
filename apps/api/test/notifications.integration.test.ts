@@ -328,11 +328,7 @@ describe.skipIf(!databaseUrl)('уведомления: правила-данны
     const { transport, dispatcher } = setup({ overrides: { manufacturer_account: async () => [asAccount(watcherA)] } });
     // NOT-06 (manufacturer_account+imbc_mailbox): аккаунт-наблюдатель и ящик, совпавший с логином наблюдателя.
     const key = eventKey('certificate');
-    expect(await dispatcher.dispatch({ rule: 'NOT-06', eventKey: key, params: {} })).toEqual({
-      ...summary,
-      skippedObservers: 2,
-      skipped: 'no_recipients',
-    });
+    await expect(dispatcher.dispatch({ rule: 'NOT-06', eventKey: key, params: {} })).rejects.toThrow('requires durable lifecycle dispatch');
     // NOT-08 (person) наблюдателю — тоже нет.
     const reply = eventKey('reply');
     expect(await dispatcher.dispatch({ rule: 'NOT-08', eventKey: reply, accountId: watcherA.id, params: {} })).toEqual({

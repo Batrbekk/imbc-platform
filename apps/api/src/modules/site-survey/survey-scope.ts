@@ -11,8 +11,9 @@ import type { AuditService } from "../../common/audit.service.js";
 import { policyForTransaction } from "../../common/policy.js";
 import { ProblemException } from "../../common/problem.js";
 import type { Database } from "../../database/database.module.js";
-import type { QueueDb } from "../../database/transaction.js";
+import { transactionWasRolledBack, type QueueDb } from "../../database/transaction.js";
 import type { AuthUser } from "../auth/auth.types.js";
+import { SurveyPublicationRollover } from "./survey-operation.js";
 
 export type SurveyScope = {
   profileId: string;
@@ -113,25 +114,32 @@ export async function runSurveyAction<T>(
     scope: SurveyScope | null,
   ) => Promise<T>,
 ): Promise<T> {
+  const run = () => actorTransaction(
+    pool,
+    audit,
+    actor,
+    { action: actionFor(options.mode), route: options.route, ip: options.ip },
+    async (tx, queueDb) => {
+      await assertSurveyActor(tx, actor, options.mode);
+      const scope = options.profileId
+        ? await lockSurveyProfile(
+            tx,
+            options.profileId,
+            actor,
+            options.mode === "own_requests",
+          )
+        : null;
+      return work(tx, queueDb, scope);
+    },
+  );
   try {
-    return await actorTransaction(
-      pool,
-      audit,
-      actor,
-      { action: actionFor(options.mode), route: options.route, ip: options.ip },
-      async (tx, queueDb) => {
-        await assertSurveyActor(tx, actor, options.mode);
-        const scope = options.profileId
-          ? await lockSurveyProfile(
-              tx,
-              options.profileId,
-              actor,
-              options.mode === "own_requests",
-            )
-          : null;
-        return work(tx, queueDb, scope);
-      },
-    );
+    try {
+      return await run();
+    } catch (error) {
+      if (options.mode !== "staff_edit" || !(error instanceof SurveyPublicationRollover) || !transactionWasRolledBack(error))
+        throw error;
+      return await run();
+    }
   } catch (error) {
     if (
       error instanceof SurveyScopeDenied ||

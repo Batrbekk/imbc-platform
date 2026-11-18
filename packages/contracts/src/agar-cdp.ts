@@ -172,14 +172,14 @@ export const agarCdpHistoryEntrySchema = z
   .strictObject({
     id: uuid,
     at: agarCdpTimestampSchema,
-    action: z.enum(["agar_cdp.created", "agar_cdp.updated"]),
+    action: z.enum(["agar_cdp.created", "agar_cdp.updated", "agar_cdp.migrated"]),
     actorId: uuid,
     actorName: z.string().nullable(),
     before: agarCdpRecordViewSchema.nullable(),
     after: agarCdpRecordViewSchema,
   })
   .superRefine((entry, ctx) => {
-    if ((entry.action === "agar_cdp.created") !== (entry.before === null))
+    if ((entry.action !== "agar_cdp.updated") !== (entry.before === null))
       ctx.addIssue({
         code: "custom",
         path: ["before"],

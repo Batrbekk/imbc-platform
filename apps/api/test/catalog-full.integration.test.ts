@@ -1,0 +1,445 @@
+import{purgeLegacyCatalogExports}from'../src/modules/catalog/catalog-export-purge.js';
+import 'reflect-metadata';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {randomUUID,createHash} from 'node:crypto';
+import {Readable} from 'node:stream';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
+import pg from 'pg';
+import {drizzle} from 'drizzle-orm/node-postgres';
+import {catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,ownMainInformationSchema} from '@imbc/contracts';
+import type {AuthUser} from '../src/modules/auth/auth.types.js';
+import type {Database} from '../src/database/database.module.js';
+import * as schema from '../src/database/schema/index.js';
+import {applyAppRoleGrants} from '../src/database/app-role.js';
+import {CatalogService} from '../src/modules/catalog/catalog.service.js';
+import {CatalogDeliveryService} from '../src/modules/catalog/catalog-delivery.service.js';
+import {CatalogPullService} from '../src/modules/catalog/catalog-pull.service.js';
+import {CatalogController} from '../src/modules/catalog/catalog.controller.js';
+import {CatalogDeliveryController,CatalogPullController,CatalogPullAdminController} from '../src/modules/catalog/catalog-delivery.controller.js';
+import {AuditService} from '../src/common/audit.service.js';
+import {rebuildVerifiedCatalogProjection} from '../src/modules/due-diligence/catalog-projection.js';
+import {literalSpreadsheetText,CATALOG_EXPORT_COLUMNS,catalogCsv,catalogXlsx} from '../src/modules/catalog/catalog-export.js';
+import {seedSubmissionProfile} from './support/profile-submit.js';
+import {createVerifiedFixtureWorkflow} from './support/verified-fixture.js';
+import {openTestPool,resetDatabase,migrateThrough} from './support/database.js';
+import {startHttp,type HttpStand} from './support/http.js';
+import {nativeContext} from './support/native-cohort.js';
+import {writeNativeArtifact,nativeArtifactPath} from './support/native-artifacts.js';
+import ExcelJS from 'exceljs';
+import {catalogPolicySnapshot,authorizeCatalogReader} from '../src/modules/catalog/catalog-reader.js';
+import {policyForTransaction} from '../src/common/policy.js';
+import {seedDemo} from '../src/database/seed.js';
+import {ProfileSectionsService} from '../src/modules/profiles/profile-sections.service.js';
+import {submissionHandlers} from './support/profile-submit.js';
+import {DiligenceService} from '../src/modules/due-diligence/diligence.service.js';
+import {FilesService} from '../src/modules/files/files.service.js';
+import {FilesController} from '../src/modules/files/files.controller.js';
+import {SiteSurveyService} from '../src/modules/site-survey/site-survey.service.js';
+import {SiteSurveyUploadService} from '../src/modules/site-survey/site-survey-upload.service.js';
+import {SiteSurveyPublicationService} from '../src/modules/site-survey/site-survey-publication.service.js';
+import {acceptUpload} from '../src/modules/files/upload.js';
+import type {AuthContext} from '../src/modules/auth/auth.types.js';
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined PostgreSQL migrations',()=>{
+ vi.setConfig({hookTimeout:90000,testTimeout:30000});
+ let pool:pg.Pool,app:pg.Pool,db:Database,w:Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>,g:Awaited<ReturnType<typeof seedSubmissionProfile>>,draft:Awaited<ReturnType<typeof seedSubmissionProfile>>,
+ catalog:CatalogService,files:FilesService,delivery:CatalogDeliveryService,pull:CatalogPullService,http:HttpStand;
+ const actors={} as Record<'operator'|'observer'|'director'|'expert'|'administrator',AuthUser>,storage=new Map<string,Buffer>();
+ let storageBarrier:(()=>Promise<void>)|undefined;
+ let wireQueries=0;
+ const batchBins:string[]=[];
+ async function seedBatch(){if(batchBins.length)return;for(let i=1;i<=16;i++){const graph=await seedSubmissionProfile(pool);const bin='98111811'+String(i).padStart(4,'0');await pool.query('update organizations set bin=$1 where id=$2',[bin,graph.org]);await w.verify(graph);await w.green(graph);batchBins.push(bin);}}
+ async function measureQueries<T>(run:()=>Promise<T>){wireQueries=0;const started=performance.now();const value=await run();return{value,queries:wireQueries,milliseconds:performance.now()-started};}
+ const role='catalog_full_'+randomUUID().replaceAll('-',''),password=randomUUID(),storageCalls={put:0,get:0,remove:0};
+ const readStream=async(stream:Readable)=>{const chunks:Buffer[]=[];for await(const chunk of stream)chunks.push(Buffer.from(chunk));return Buffer.concat(chunks);};
+ const filter=(q:Record<string,unknown>={})=>catalogFilterSchema.parse(q);
+ const ids=(p:{items:{profileId:string}[]})=>p.items.map(i=>i.profileId);
+ const sha=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ async function actor(kind:keyof typeof actors){
+  const type=kind==='operator'||kind==='observer'?kind:'imbc';
+  let org=(await pool.query('select id from organizations where type=$1 limit 1',[type])).rows[0]?.id;
+  if(!org)org=(await pool.query('insert into organizations(type,name)values($1,$2)returning id',[type,'Catalogue '+kind])).rows[0].id;
+  const a=(await pool.query("insert into user_accounts(organization_id,role,state,email)values($1,$2,'active',$3)returning id",[org,kind,`${randomUUID()}@catalog.local`])).rows[0];
+  actors[kind]={id:a.id,organizationId:org,organizationType:type,role:kind,email:`${kind}@catalog.local`,fullName:null,locale:'en'} as AuthUser;
+ }
+ async function rebuild(){await db.transaction(async raw=>{const tx=raw as unknown as Database;await tx.execute((await import('drizzle-orm')).sql`select id from manufacturer_profile where id=${g.profile} for no key update`);await rebuildVerifiedCatalogProjection(tx,{profileId:g.profile,organizationId:g.org});});}
+ beforeAll(async()=>{
+  pool=openTestPool();await resetDatabase(pool);await migrateThrough(pool,'0037_operator_cooperation');
+  g=await seedSubmissionProfile(pool);draft=await seedSubmissionProfile(pool);
+  const main=g.rows.main_information!.id,baseSite=(await pool.query('select * from production_site where id=$1',[g.rows.production_site!.id])).rows[0],line=g.rows.product_line!,cert=g.rows.certificate!;
+  const region2=(await pool.query("insert into dictionary_entry(dictionary_id,code)select id,'catalog_R2' from dictionary where code='region' returning id")).rows[0].id;
+  for(const code of ['catalog_R1dup','catalog_R2site']){const identity=(await pool.query('insert into production_site_identity(profile_id,organization_id)values($1,$2)returning id',[g.profile,g.org])).rows[0].id;
+    await pool.query('insert into production_site(main_information_id,organization_id,identity_id,address,city,region_id,position_in_list)values($1,$2,$3,$4,$5,$6,$7)',
+      [main,g.org,identity,code,'City2',code==='catalog_R2site'?region2:baseSite.region_id,code==='catalog_R2site'?2:1]);}
+  const typeA=(await pool.query("insert into dictionary_entry(dictionary_id,code)select id,'A-certificate' from dictionary where code='certificate_type' returning id")).rows[0].id;
+  const typeB=(await pool.query("insert into dictionary_entry(dictionary_id,code)select id,'B-certificate' from dictionary where code='certificate_type' returning id")).rows[0].id;
+  await pool.query("update certificate set certificate_type_id=$1,custom_type_name=null,expires_on='2026-01-02' where id=$2",[typeA,cert.id]);
+  for(const[type,number,expiry]of[[typeB,'B-2030','2030-01-01'],[typeA,'A-2029','2029-01-01']]as const){const identity=(await pool.query('insert into certificate_identity(profile_id,organization_id)values($1,$2)returning id',[g.profile,g.org])).rows[0].id;
+    await pool.query('insert into certificate(section_revision_id,organization_id,identity_id,"group",certificate_type_id,number,issuing_body,issued_on,expires_on,file_object_id,position_in_list)values($1,$2,$3,\'product\',$4,$5,\'Issuer\',\'2026-01-01\',$6,$7,$8)',[g.revisions.certificates,g.org,identity,type,number,expiry,cert.file_object_id,number.startsWith('B')?10:11]);}
+  const second=(await pool.query('insert into product_line_identity(profile_id,organization_id)values($1,$2)returning id',[g.profile,g.org])).rows[0].id;
+  await pool.query('insert into product_line(section_revision_id,organization_id,identity_id,source,name_en,name_ru,commodity_type_id,tn_ved_entry_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list) select section_revision_id,organization_id,$1,source,\'=formula\',\'Второе изделие\',commodity_type_id,tn_ved_entry_id,tn_ved_code,\'25\',capacity_unit_id,production_site_identity_id,position_in_list from product_line where id=$2',[second,line.id]);
+  const productRows=(await pool.query('select id,identity_id from product_line where section_revision_id=$1 order by identity_id',[g.revisions.products])).rows;
+  const selectedSecondSite=(await pool.query("select identity_id from production_site where main_information_id=$1 and address='catalog_R1dup'",[main])).rows[0].identity_id;
+  await pool.query('update product_line set production_site_identity_id=$1 where identity_id=$2',[selectedSecondSite,second]);
+  const certificateIdentities=(await pool.query("select identity_id from certificate where section_revision_id=$1 and number in ('B-2030','A-2029') order by identity_id",[g.revisions.certificates])).rows;
+  for(const product of productRows){
+    for(const[code,position]of[['catalog_kpved_001',1],['catalog_kpved_002',2],['catalog_kpved_003',3]]as const)
+      await pool.query('insert into product_line_kpved(product_line_id,organization_id,code,position_in_list)values($1,$2,$3,$4)',[product.id,g.org,code,position]);
+    for(const certificate of certificateIdentities)
+      await pool.query('insert into product_line_certificate(product_line_id,organization_id,certificate_identity_id)values($1,$2,$3)on conflict do nothing',[product.id,g.org,certificate.identity_id]);
+  }
+  const PDFDocument=(await import('pdfkit')).default;
+  const incomingBytes=await new Promise<Buffer>((resolve,reject)=>{const document=new PDFDocument();const chunks:Buffer[]=[];
+    document.on('data',b=>chunks.push(Buffer.from(b)));document.once('error',reject);document.once('end',()=>resolve(Buffer.concat(chunks)));document.text('Actual synthetic certificate bytes for exact-version verification');document.end();});
+  const incoming=(await pool.query('select id,storage_key from file_version where file_object_id=$1 and version_number=1',[cert.file_object_id])).rows[0];
+  storage.set(incoming.storage_key,incomingBytes);await pool.query('update file_version set checksum=$1,byte_size=$2 where id=$3',[createHash('sha256').update(incomingBytes).digest('hex'),incomingBytes.length,incoming.id]);
+  const sourceBefore=(await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows,
+    policyBefore=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows,
+    journalBefore=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
+  await migrateThrough(pool);
+  const journalAfter=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
+  const releaseJournal=JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json',import.meta.url),'utf8')).entries as {tag:string;when:number}[];
+  expect((await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows).toEqual(sourceBefore);
+  const policyAfter=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows;
+  const existingPolicies=new Set(policyBefore.map(({row})=>row.id));
+  expect(policyAfter.filter(({row})=>existingPolicies.has(row.id))).toEqual(policyBefore);
+  expect(policyAfter.length-policyBefore.length).toBe(3);
+  expect(journalAfter.slice(0,journalBefore.length)).toEqual(journalBefore);
+  expect(journalAfter.map(({hash,created_at})=>({hash,created_at}))).toEqual(releaseJournal.map(({tag,when})=>({
+    hash:createHash('sha256').update(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url))).digest('hex'),created_at:String(when),
+  })));
+  writeNativeArtifact('migration40-boundary.json',JSON.stringify({boundary:'actual joined PostgreSQL journal',sourceBefore:sha(sourceBefore),policyBefore:sha(policyBefore),journalBefore:sha(journalBefore),journalAfter:sha(journalAfter)}));
+  w=await createVerifiedFixtureWorkflow(pool);await w.verify(g);await w.green(g);
+  for(const kind of ['operator','observer','director','expert','administrator']as const)await actor(kind);
+  await pool.query(`create role ${pg.escapeIdentifier(role)} login password '${password}'`);await applyAppRoleGrants(pool,role);
+  const url=new URL(nativeContext().connectionString);url.username=role;url.password=password;app=new pg.Pool({connectionString:url.href,max:5});app.on('connect',client=>{const originalQuery=client.query.bind(client);client.query=((...args:unknown[])=>{wireQueries++;return (originalQuery as (...args:unknown[])=>unknown)(...args);}) as typeof client.query;});db=drizzle(app,{schema,casing:'snake_case'}) as Database;
+  const audit=new AuditService(db);catalog=new CatalogService(db,{} as never,audit);
+  const objectStorage={put:async(_bucket:string,key:string,body:Buffer)=>{storageCalls.put++;storage.set(key,body);},get:async(_bucket:string,key:string)=>{storageCalls.get++;if(storageBarrier)await storageBarrier();return Readable.from(storage.get(key)!);},remove:async(_bucket:string,key:string)=>{storageCalls.remove++;storage.delete(key);},copy:async()=>{}};
+  delivery=new CatalogDeliveryService(db,audit,catalog,objectStorage,{S3_BUCKET_FILES:'private-fixture'} as never);pull=new CatalogPullService(db,audit,catalog,objectStorage,{S3_BUCKET_FILES:'private-fixture'} as never);files=new FilesService(db,w.boss,objectStorage,{S3_BUCKET_FILES:'private-fixture'} as never,audit);
+  http=await startHttp({controllers:[FilesController,CatalogController,CatalogDeliveryController,CatalogPullController,CatalogPullAdminController],actors,providers:[{provide:FilesService,useValue:files},{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
+ });
+ afterAll(async()=>{await http?.close();await w?.close();await app?.end();await pool?.end();});
+ it('G01 all Main sites include the unused R2 and duplicate R1 does not multiply profiles',async()=>{
+  expect(ids(await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator))).toEqual([g.profile]);
+  const page=await catalog.search(filter(),'visible',actors.operator);expect(page.total).toBe(1);expect(page.items[0]!.regions).toEqual(['catalog_R2','submit_region']);
+  const dash=await catalog.dashboard(filter(),actors.operator);expect(dash.total).toBe(1);expect(dash.byRegion).toEqual([{region:'catalog_R2',count:1},{region:'submit_region',count:1}]);
+ });
+ it('C01 same certificate type/date must match one evidence row',async()=>{
+  expect(ids(await catalog.search(filter({cert:'A-certificate',certValidUntil:'2030-01-01',certAnyStatus:true}),'visible',actors.operator))).toEqual([]);
+  expect(ids(await catalog.search(filter({cert:'B-certificate',certValidUntil:'2030-01-01'}),'visible',actors.operator))).toEqual([g.profile]);
+ });
+ it('C02 preserves both A evidence rows and exact shared captured version',async()=>{
+  const c=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)),a=c.verifiedSections.certificates.certificates.filter(c=>c.certificateType?.code==='A-certificate');
+  expect(a).toHaveLength(2);expect(a.map(a=>a.expiresOn)).toEqual(['2026-01-02','2029-01-01']);expect(a.every(a=>a.file?.versionId&&a.verified)).toBe(true);
+ });
+ it('C03 absence declarations never count as held certificates',async()=>{expect(ids(await catalog.search(filter({cert:'ISO 9001',certAnyStatus:true}),'visible',actors.operator))).toEqual([]);});
+ it('P01 has exact seven maps and rejects a stale map atomically',async()=>{
+  expect((await pool.query('select count(*)::int n from catalog_projection_section where profile_id=$1',[g.profile])).rows[0].n).toBe(7);
+  const before=(await pool.query('select * from catalog_projection_section where profile_id=$1 order by kind',[g.profile])).rows;
+  const client=await pool.connect();try{await client.query('begin');await client.query('delete from catalog_projection_section where profile_id=$1 and kind=\'products\'',[g.profile]);await expect(client.query('commit')).rejects.toMatchObject({code:'23514'});await client.query('rollback');}finally{client.release();}
+  expect((await pool.query('select * from catalog_projection_section where profile_id=$1 order by kind',[g.profile])).rows).toEqual(before);
+ });
+ it('P02 a genuine facet SQL failure rolls back writer/header/maps together',async()=>{
+  const before=(await pool.query('select to_jsonb(c) as row from catalog_visible c where profile_id=$1',[g.profile])).rows;
+  await pool.query("create function catalog_test_fail()returns trigger language plpgsql as $$begin raise exception 'controlled facet write failure' using errcode='23514';end$$;create trigger catalog_test_fail before insert on catalog_profile_facet for each row execute function catalog_test_fail()");
+  try{await expect(rebuild()).rejects.toMatchObject({cause:{code:'23514'}});}finally{await pool.query('drop trigger catalog_test_fail on catalog_profile_facet;drop function catalog_test_fail()');}
+  expect((await pool.query('select to_jsonb(c) as row from catalog_visible c where profile_id=$1',[g.profile])).rows).toEqual(before);
+ });
+ it('A01 staff all includes an incomplete draft, public roles do not, director dashboard stays public',async()=>{
+  for(const actor of[actors.expert,actors.director]){const page=await catalog.search(filter(),'all',actor);expect(ids(page)).toContain(draft.profile);const c=catalogInternalCompanySchema.parse(await catalog.company(draft.profile,actor.role,actor));expect(c.published).toBeNull();expect(c.verifiedAt).toBeNull();expect(c.selectedSections.some(s=>s.basis==='working')).toBe(true);expect(c).not.toHaveProperty('tier');}
+  expect(ids(await catalog.search(filter(),'visible',actors.observer))).not.toContain(draft.profile);expect((await catalog.dashboard(filter(),actors.director)).total).toBe(1);
+ });
+ it('A02 stale blocked actor is denied before reads and storage IO',async()=>{
+  const before={...storageCalls};await pool.query("update user_accounts set state='blocked' where id=$1",[actors.operator.id]);
+  try{await expect(catalog.search(filter(),'visible',actors.operator)).rejects.toMatchObject({status:403});await expect(delivery.export(actors.operator,filter(),'csv')).rejects.toMatchObject({status:403});}finally{await pool.query("update user_accounts set state='active' where id=$1",[actors.operator.id]);}
+  expect(storageCalls).toEqual(before);
+ });
+ it('A04 observer deep schema/JSON omits focal and qualifiers but retains normal products and company phone',async()=>{
+  const c=catalogObserverCompanySchema.parse(await catalog.company(g.profile,'observer',actors.observer)),raw=JSON.stringify(c);
+  expect(raw).not.toContain('Focal person');expect(raw).not.toContain('focalPoint');expect(raw).not.toContain('tier3Products');expect(c.verifiedSections.products.lines).toHaveLength(2);expect(c.companyPhone).toBe('+7 777 111 2233');expect(Object.keys(c.verifiedSections)).toHaveLength(7);
+ });
+ it('Q02 page beyond last retains exact total and empty items',async()=>{const p=await catalog.search(filter({page:99}),'visible',actors.operator);expect(p.items).toEqual([]);expect(p.total).toBe(1);});
+ it('D01 every region drilldown keeps the same distinct population under other filters',async()=>{const f=filter({group:'A'}),d=await catalog.dashboard(f,actors.director);for(const b of d.byRegion){const p=await catalog.search(filter({...f,region:b.region}),'visible',actors.operator);expect(p.total).toBe(b.count);}expect(d.byRegion.reduce((n,b)=>n+b.count,0)).toBe(2);expect(d.total).toBe(1);});
+ it('E01 standard35 product cardinality and supplied English blank preserve source capacity',async()=>{
+  const receipt=await delivery.export(actors.operator,filter(),'csv'),csv=(await readStream(receipt.stream)).toString('utf8');await receipt.settled;
+  expect(receipt.rowCount).toBe(2);expect(CATALOG_EXPORT_COLUMNS).toHaveLength(35);expect(csv.charCodeAt(0)).toBe(0xfeff);expect(csv.split('\r\n')).toHaveLength(4);expect(csv).toContain('9007199254740993');expect(csv).toContain("'=formula");
+  const prepared=await delivery.preview(actors.director,filter());expect(prepared.rowCount).toBe(2);expect(prepared.selectionBasis).toBe('internal_matched_profiles_verified_products');
+  const facts=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,filter(),'visible'));
+  expect(facts.rows).toHaveLength(2);expect(facts.rows.map(r=>r[6]).sort()).toEqual(['Factory street','catalog_R1dup'].sort());
+  for(const row of facts.rows){for(const code of ['catalog_kpved_001','catalog_kpved_002','catalog_kpved_003'])expect(row[20]).toContain(code);expect(String(row[25])).toContain('2030-01-01');expect(String(row[25])).toContain('2029-01-01');expect(String(row[25])).not.toContain('2026-01-02');}
+ });
+ it('E02 real XLSX uses TEXT codes, date cells and metadata version2',async()=>{
+  const receipt=await delivery.export(actors.operator,filter(),'xlsx'),workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await readStream(receipt.stream) as never);await receipt.settled;
+  const sheet=workbook.getWorksheet('Manufacturers')!;expect(sheet.columnCount).toBe(35);expect(sheet.rowCount).toBe(3);expect(typeof sheet.getCell('A2').value).toBe('string');expect(sheet.getCell('AG2').value).toBeInstanceOf(Date);expect(workbook.getWorksheet('Metadata')!.getCell('B1').value).toBe('2');expect(receipt.contractVersion).toBe(2);
+ });
+ it.each(['=1','+1','-1','−1','@A','\n=1'])('E02 formula-leading %j becomes literal in both formats',async value=>{expect(literalSpreadsheetText(value)).toBe("'"+value);const csv=catalogCsv([[value]]).toString('utf8');expect(csv).toContain("'"+value);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await catalogXlsx([[value]],{snapshotTime:new Date().toISOString(),filters:{}}) as never);expect(workbook.getWorksheet('Manufacturers')!.getCell('A2').value).toBe("'"+value);});
+ it('E02 observer gets PDF bytes but export HTTP is denied',async()=>{
+  const response=await http.get('/api/v1/catalog/companies/'+g.profile+'/pdf','observer');expect(response.status).toBe(200);const bytes=Buffer.from(await response.arrayBuffer());expect(bytes.subarray(0,4).toString()).toBe('%PDF');
+  const denied=await http.send('POST','/api/v1/catalog/exports','observer',{format:'csv',filters:{}});expect(denied.status).toBe(403);
+  writeFileSync(nativeArtifactPath('observer-company.pdf'),bytes,{flag:'wx',mode:0o600});
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');const task=getDocument({data:new Uint8Array(bytes),useSystemFonts:false});const pdf=await task.promise;let text='';
+  try{for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n),content=await page.getTextContent();expect(content.items.length).toBeGreaterThan(20);text+=content.items.flatMap(i=>'str'in i?[i.str]:[]).join(' ');}}finally{await task.destroy();}
+  expect(pdf.numPages).toBe(3);expect(text).not.toContain('Focal person');expect(text).not.toContain('tier3Products');expect(text).not.toMatch(/\b[0-9a-f]{8,}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);expect(text).toContain('Второе изделие');writeNativeArtifact('observer-pdf-extracted.txt',text);
+ });
+ it('E03 separate authenticated org pull ignores UI cookie, returns wider7 and revoke removes access',async()=>{
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),key=String(credential.key),url=http.base+'/api/v1/pull/catalog';
+  const response=await fetch(url,{headers:{authorization:'Bearer '+key,cookie:'imbc-session=administrator'}});expect(response.status).toBe(200);const body=catalogPullPageSchema.parse(await response.json());expect(body.total).toBe(1);expect(Object.keys(body.items[0]!.verifiedSections)).toHaveLength(7);expect(JSON.stringify(body)).not.toContain('selectedSections');
+  await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));expect((await fetch(url,{headers:{authorization:'Bearer '+key}})).status).toBe(401);
+ });
+ it('N01 restricted runtime cannot inject raw map/card values',async()=>{await expect(app.query("update catalog_visible set card='{}' where profile_id=$1",[g.profile])).rejects.toMatchObject({code:'42501'});await expect(app.query('delete from catalog_projection_section where profile_id=$1',[g.profile])).rejects.toMatchObject({code:'42501'});});
+ const waitFor=async(predicate:()=>Promise<boolean>)=>{for(let i=0;i<150;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,10));}throw new Error('Causal barrier not reached');};
+ const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(r=>{resolve=r;});return {promise,resolve};};
+ it('A02 policy writer committed before waited reader snapshot is freshly denied',async()=>{
+  const writer=await pool.connect();let read:Promise<unknown>|undefined;
+  try{await writer.query('begin');await writer.query("update policy_rule set effect='deny' where role='operator' and action='catalog.search'");
+   read=catalog.search(filter(),'visible',actors.operator).then(()=>({allowed:true}),e=>({status:e.getStatus?.()}));
+   await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where usename=$1 and wait_event='advisory'",[role])).rowCount);
+   await writer.query('commit');expect(await read).toEqual({status:403});
+  }finally{await writer.query('rollback');writer.release();await pool.query("update policy_rule set effect='allow' where role='operator' and action='catalog.search'");await read;}
+ });
+ it('A02 a policy writer waits for an authorized snapshot and next request denies',async()=>{
+  const entered=deferred(),leave=deferred();const read=catalogPolicySnapshot(db,async tx=>{await authorizeCatalogReader(tx,actors.operator,'catalog.search');entered.resolve();await leave.promise;return (await policyForTransaction(tx)).can('operator','catalog.search');});
+  await entered.promise;const writer=await pool.connect(),writerPid=(await writer.query('select pg_backend_pid() as id')).rows[0].id;let change:Promise<pg.QueryResult>|undefined;
+  try{await writer.query('begin');change=writer.query("update policy_rule set effect='deny' where role='operator' and action='catalog.search'");
+   await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where pid=$1 and wait_event='advisory'",[writerPid])).rowCount);
+  }finally{leave.resolve();expect(await read).toBe('visible');await change;await writer.query('commit');writer.release();}
+  try{await expect(catalog.search(filter(),'visible',actors.operator)).rejects.toMatchObject({status:403});}finally{await pool.query("update policy_rule set effect='allow' where role='operator' and action='catalog.search'");}
+ });
+ it('A02 policy snapshot SQL/error unwinds session locks and returns reusable connection',async()=>{
+  await expect(catalogPolicySnapshot(db,async tx=>{await tx.execute((await import('drizzle-orm')).sql`select 1/0`);})).rejects.toMatchObject({cause:{code:'22012'}});
+  expect((await pool.query("select count(*)::int n from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.usename=$1 and l.locktype='advisory' and l.classid=19761118 and l.objid=40",[role])).rows[0].n).toBe(0);
+  expect((await catalog.search(filter(),'visible',actors.operator)).total).toBe(1);
+ });
+ it('N01 current40 demo creates only drafts, preserves genuine graph and replay stable identities',async()=>{
+  const before=(await pool.query('select to_jsonb(c) as row from catalog_visible c where profile_id=$1',[g.profile])).rows;
+  await seedDemo(pool);const first=(await pool.query("select p.id,o.bin,p.status,p.verified_at from manufacturer_profile p join organizations o on o.id=p.organization_id where o.bin like '2401%' order by o.bin")).rows;
+  expect(first.length).toBeGreaterThan(0);expect(first.every(p=>p.status==='draft'&&p.verified_at===null)).toBe(true);await seedDemo(pool);
+  expect((await pool.query("select p.id,o.bin,p.status,p.verified_at from manufacturer_profile p join organizations o on o.id=p.organization_id where o.bin like '2401%' order by o.bin")).rows).toEqual(first);
+  expect((await pool.query('select to_jsonb(c) as row from catalog_visible c where profile_id=$1',[g.profile])).rows).toEqual(before);
+  expect((await catalog.search(filter(),'visible',actors.operator)).total).toBe(1);
+ });
+ it('G02 working Main region/address remains private and staff current graph reads it',async()=>{
+  const core=new ProfileSectionsService(pool,new AuditService(w.db),submissionHandlers()),current=ownMainInformationSchema.parse(await core.read(g.actor,'main_information'));
+  const data={...current.data.editable,website:'https://pending-change.local',sites:current.data.editable.sites.map((s,i)=>i===0?{...s,address:'PENDING SECRET ADDRESS'}:s)};
+  await core.save(g.actor,'main_information',{editVersion:current.editVersion,data});
+  const operator=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)),internal=catalogInternalCompanySchema.parse(await catalog.company(g.profile,'expert',actors.expert));
+  expect(JSON.stringify(operator)).not.toContain('PENDING SECRET ADDRESS');expect(JSON.stringify(internal)).toContain('PENDING SECRET ADDRESS');
+  const receipt=await delivery.export(actors.operator,filter(),'csv');expect(receipt.rowCount).toBe(2);expect((await readStream(receipt.stream)).toString()).not.toContain('PENDING SECRET ADDRESS');await receipt.settled;
+ });
+
+ it('C04 generic public file HTTP opens only capturedv1 while latestv2 is refused before IO',async()=>{
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));
+  const file=company.verifiedSections.certificates.certificates.find(c=>!c.notHeld)!.file!;
+  const v=(await pool.query('select * from file_version where id=$1',[file.versionId])).rows[0];
+  await pool.query('insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at,uploaded_by)values($1,2,$2,$3,$4,$5,$6,$7,current_timestamp,$8)',[file.fileId,'pending-latest.pdf',v.byte_size,v.declared_media_type,v.detected_media_type,v.checksum,randomUUID(),g.actor.id]);
+  await files.describe({user:actors.operator,sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true},file.fileId,1,null);
+  const before=storageCalls.get,response=await http.get('/api/v1/files/'+file.fileId+'/content?version=1','operator');expect(response.status).toBe(200);const bytes=Buffer.from(await response.arrayBuffer());expect(bytes.length).toBe(Number(v.byte_size));expect(createHash('sha256').update(bytes).digest('hex')).toBe(v.checksum);expect(storageCalls.get).toBe(before+1);
+  const rejected=await http.get('/api/v1/files/'+file.fileId+'/content?version=2','operator');expect(rejected.status).toBe(404);expect(storageCalls.get).toBe(before+1);
+  const next=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(next.verifiedSections.certificates.certificates.find(c=>c.identityId===company.verifiedSections.certificates.certificates.find(c=>!c.notHeld)!.identityId)!.file!.versionId).toBe(file.versionId);
+ });
+ it('C05 storage availability fact loss preserves certificate evidence/dates but denies file IO, then recovers',async()=>{
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)),certificate=company.verifiedSections.certificates.certificates.find(c=>!c.notHeld)!,file=certificate.file!;
+  const old=(await pool.query('select storage_verified_at from file_version where id=$1',[file.versionId])).rows[0].storage_verified_at;
+  await pool.query('update file_version set storage_verified_at=null where id=$1',[file.versionId]);
+  try{const current=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)),c=current.verifiedSections.certificates.certificates.find(c=>c.identityId===certificate.identityId)!;
+    expect(c.verified).toBe(true);expect(c.expiresOn).toBe(certificate.expiresOn);expect(c.file!.versionId).toBe(file.versionId);expect(c.file!.contentAvailable).toBe(false);expect(c.file!.canDownload).toBe(false);
+    const before=storageCalls.get;expect((await http.get('/api/v1/files/'+file.fileId+'/content?version=1','observer')).status).toBe(409);expect(storageCalls.get).toBe(before);
+  }finally{await pool.query('update file_version set storage_verified_at=$1 where id=$2',[old,file.versionId]);}
+  expect((await http.get('/api/v1/files/'+file.fileId+'/content?version=1','observer')).status).toBe(200);
+ });
+ it('E02 one-off output has no stored receipt or private storage writes and keeps authority until stream consumption',async()=>{
+  const receipts=(await pool.query('select count(*)::int n from export_files')).rows[0].n,before={...storageCalls},out=await delivery.export(actors.operator,filter(),'csv');
+  expect(out.rowCount).toBe(2);expect(storageCalls).toEqual(before);expect((await pool.query('select count(*)::int n from export_files')).rows[0].n).toBe(receipts);
+  expect((await pool.query("select count(*)::int n from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.usename=$1 and l.locktype='advisory' and l.classid=19761118 and l.objid=40",[role])).rows[0].n).toBeGreaterThan(0);
+  expect((await readStream(out.stream)).subarray(0,3).toString('hex')).toBe('efbbbf');await out.settled;
+  expect((await pool.query("select count(*)::int n from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.usename=$1 and l.locktype='advisory' and l.classid=19761118 and l.objid=40",[role])).rows[0].n).toBe(0);
+ });
+
+ it('E03 credential-only pull GET and HEAD verify exact captured bytes; latest and revoked key never reach storage',async()=>{
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
+  const company=catalogPublicCompanySchema.parse(await pull.company(authorization,g.profile)),file=company.verifiedSections.certificates.certificates.find(c=>!c.notHeld)!.file!,before=storageCalls.get;
+  const url=http.base+'/api/v1/pull/catalog/files/'+file.fileId+'/content?version=1';
+  const get=await fetch(url,{headers:{authorization}});expect(get.status).toBe(200);const bytes=Buffer.from(await get.arrayBuffer());expect(bytes.subarray(0,4).toString()).toBe('%PDF');
+  const head=await fetch(url,{method:'HEAD',headers:{authorization}});expect(head.status).toBe(200);expect((await head.arrayBuffer()).byteLength).toBe(0);expect(Number(head.headers.get('content-length'))).toBe(bytes.length);
+  expect((await fetch(url.replace('version=1','version=2'),{headers:{authorization}})).status).toBe(404);expect(storageCalls.get).toBe(before+2);
+  await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));expect((await fetch(url,{headers:{authorization}})).status).toBe(401);expect(storageCalls.get).toBe(before+2);
+ });
+ it('A02 actor disable waits while byte verification is held; next read denies before IO',async()=>{
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)),file=company.verifiedSections.certificates.certificates.find(c=>!c.notHeld)!.file!,entered=deferred(),leave=deferred();
+  storageBarrier=async()=>{entered.resolve();await leave.promise;};
+  const auth={user:actors.operator,sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true},read=files.open(auth,file.fileId,1,null);await entered.promise;
+  const writer=await pool.connect(),pid=(await writer.query('select pg_backend_pid() pid')).rows[0].pid;let change:Promise<pg.QueryResult>|undefined;
+  try{await writer.query('begin');change=writer.query("update user_accounts set state='blocked' where id=$1",[actors.operator.id]);await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where pid=$1 and wait_event_type='Lock'",[pid])).rowCount);
+   leave.resolve();const opened=await read;opened.stream.destroy();await change;await writer.query('commit');storageBarrier=undefined;
+   const before=storageCalls.get;await expect(files.describe(auth,file.fileId,1,null)).rejects.toMatchObject({status:403});expect(storageCalls.get).toBe(before);
+  }finally{leave.resolve();storageBarrier=undefined;await writer.query('rollback');writer.release();await pool.query("update user_accounts set state='active' where id=$1",[actors.operator.id]);}
+ });
+ it('E03 held credential read keeps revoke serialized and following request freshly denies',async()=>{
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key),entered=deferred(),leave=deferred(),original=catalog.publicCompany.bind(catalog);
+  const held=vi.spyOn(catalog,'publicCompany').mockImplementation(async(...args)=>{entered.resolve();await leave.promise;return original(...args);});
+  const read=pull.company(authorization,g.profile);await entered.promise;let revoked=false;const revoke=pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id)).then(r=>{revoked=true;return r;});
+  try{await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where usename=$1 and query like '%update api_access%' and wait_event_type='Lock'",[role])).rowCount);expect(revoked).toBe(false);leave.resolve();catalogPublicCompanySchema.parse(await read);await revoke;}
+  finally{leave.resolve();held.mockRestore();}
+  await expect(pull.company(authorization,g.profile)).rejects.toMatchObject({status:401});
+ });
+ it('A02 aborted held private read releases reservation and authority locks only after getter settles',async()=>{
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)),file=company.verifiedSections.certificates.certificates.find(c=>!c.notHeld)!.file!,entered=deferred(),leave=deferred(),abort=new AbortController();
+  storageBarrier=async()=>{entered.resolve();await leave.promise;};const auth={user:actors.operator,sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true};
+  const read=files.open(auth,file.fileId,1,null,abort.signal).then(()=>({ok:true}),e=>({status:e.getStatus?.()}));await entered.promise;abort.abort();
+  expect((await pool.query("select count(*)::int n from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.usename=$1 and l.locktype='advisory' and l.classid=19761118 and l.objid=40",[role])).rows[0].n).toBeGreaterThan(0);
+  leave.resolve();expect(await read).toEqual({status:503});storageBarrier=undefined;
+  expect((await pool.query("select count(*)::int n from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.usename=$1 and l.locktype='advisory' and l.classid=19761118 and l.objid=40",[role])).rows[0].n).toBe(0);
+  const recovered=await files.open(auth,file.fileId,1,null);recovered.stream.destroy();
+ });
+ for(const mutation of ['INSERT','UPDATE','DELETE','TRUNCATE'])it('A02 all policy '+mutation+' writers wait for an owned authority snapshot and rollback cleanly',async()=>{
+  const entered=deferred(),leave=deferred(),read=catalogPolicySnapshot(db,async tx=>{const auth=await authorizeCatalogReader(tx,actors.operator,'catalog.search');entered.resolve();await leave.promise;return auth.scope;});await entered.promise;
+  const writer=await pool.connect(),pid=(await writer.query('select pg_backend_pid() pid')).rows[0].pid;let change:Promise<pg.QueryResult>|undefined;
+  const statements:Record<string,string>={INSERT:"insert into policy_rule(role,data_class,action,condition,effect)values('operator','a_register','catalog.focus.test','none','deny')",UPDATE:"update policy_rule set effect='deny' where role='operator' and action='catalog.search'",DELETE:"delete from policy_rule where role='operator' and action='catalog.search'",TRUNCATE:'truncate policy_rule'};
+  try{await writer.query('begin');change=writer.query(statements[mutation]!);await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where pid=$1 and wait_event_type='Lock'",[pid])).rowCount);leave.resolve();expect(await read).toBe('visible');await change;await writer.query('rollback');}
+  finally{leave.resolve();await writer.query('rollback');writer.release();}
+  expect((await catalog.search(filter(),'visible',actors.operator)).total).toBe(1);
+ });
+ it('A03 pending Class C diligence text changes no public company or observer PDF bytes',async()=>{
+  const before=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));
+  const diligence=new DiligenceService(pool,new AuditService(w.db)),current=await diligence.read({actor:w.expert},g.profile),oldComment=current.record!.comment;
+  await diligence.override({actor:w.expert},g.profile,{result:'green',comment:'CLASS C SENTINEL 19761118',reportFileId:null,expectedUpdatedAt:current.record!.updatedAt});
+  try{const after=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(after).toEqual(before);const pdf=await delivery.pdf(actors.observer,g.profile);const task=(await import('pdfjs-dist/legacy/build/pdf.mjs')).getDocument({data:new Uint8Array(pdf.body),disableFontFace:true});const document=await task.promise;let text='';try{for(let i=1;i<=document.numPages;i++){const page=await document.getPage(i);text+=(await page.getTextContent()).items.map(item=>'str' in item?item.str:'').join(' ');}}finally{await task.destroy();}expect(text).not.toContain('CLASS C SENTINEL');}
+  finally{const changed=await diligence.read({actor:w.expert},g.profile);await diligence.override({actor:w.expert},g.profile,{result:'green',comment:oldComment,reportFileId:null,expectedUpdatedAt:changed.record!.updatedAt});}
+ });
+ it('Q01 verified date upper bound is half-open in Almaty and preserves last microsecond',async()=>{
+  const original=(await pool.query('select verified_at from manufacturer_profile where id=$1',[g.profile])).rows[0].verified_at;
+  try{await pool.query("update manufacturer_profile set verified_at='2026-11-18 18:59:59.999999+00' where id=$1",[g.profile]);await pool.query("update catalog_visible set verified_at='2026-11-18 18:59:59.999999+00' where profile_id=$1",[g.profile]);expect((await catalog.search(filter({verifiedFrom:'2026-11-18',verifiedTo:'2026-11-18'}),'visible',actors.operator)).total).toBe(1);
+   await pool.query("update manufacturer_profile set verified_at='2026-11-18 19:00:00+00' where id=$1",[g.profile]);await pool.query("update catalog_visible set verified_at='2026-11-18 19:00:00+00' where profile_id=$1",[g.profile]);expect((await catalog.search(filter({verifiedTo:'2026-11-18'}),'visible',actors.operator)).total).toBe(0);expect((await catalog.search(filter({verifiedFrom:'2026-11-19'}),'visible',actors.operator)).total).toBe(1);
+  }finally{await pool.query('update manufacturer_profile set verified_at=$1 where id=$2',[original,g.profile]);await pool.query('update catalog_visible set verified_at=$1 where profile_id=$2',[original,g.profile]);}
+ });
+ it('P03 update status and pending flag come from current profile even without materialized scalar refresh',async()=>{
+  const previous=(await pool.query('select update_status,has_pending_changes from manufacturer_profile where id=$1',[g.profile])).rows[0];
+  const projection=(await pool.query('select update_status,pending_changes from catalog_visible where profile_id=$1',[g.profile])).rows[0];
+  const stale=previous.update_status==='unresponsive'?'active':'unresponsive';
+  await pool.query('update catalog_visible set update_status=$1,pending_changes=false where profile_id=$2',[stale,g.profile]);
+  await pool.query('update manufacturer_profile set has_pending_changes=true where id=$1',[g.profile]);
+  try{const page=await catalog.search(filter({updateStatus:previous.update_status}),'visible',actors.operator);expect(page.total).toBe(1);expect(page.items[0]).toMatchObject({updateStatus:previous.update_status,pendingChanges:true});const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(company.updateStatus).toBe(previous.update_status);expect(company.pendingChanges).toBe(true);const dash=await catalog.dashboard(filter({updateStatus:previous.update_status}),actors.director);expect(dash.updateStatus[previous.update_status as keyof typeof dash.updateStatus]).toBe(1);}
+  finally{await pool.query('update manufacturer_profile set has_pending_changes=$1 where id=$2',[previous.has_pending_changes,g.profile]);await pool.query('update catalog_visible set update_status=$1,pending_changes=$2 where profile_id=$3',[projection.update_status,projection.pending_changes,g.profile]);}
+ });
+ it('E01 disabled staff profile.read refuses internal export preview before private selection',async()=>{
+  await pool.query("update policy_rule set effect='deny' where role='director' and action='profile.read'");
+  try{await expect(delivery.preview(actors.director,filter())).rejects.toMatchObject({status:403});}
+  finally{await pool.query("update policy_rule set effect='allow' where role='director' and action='profile.read'");}
+ });
+ it('A02 current schema denies actorless search and dashboard even with public data present',async()=>{
+  await expect(catalog.search(filter(),'visible')).rejects.toMatchObject({status:401});
+  await expect(catalog.dashboard(filter())).rejects.toMatchObject({status:401});
+  await expect(catalog.company(g.profile,'operator')).rejects.toMatchObject({status:401});
+  await expect(catalog.company(g.profile,'operator',actors.observer)).rejects.toMatchObject({status:403});
+ });
+ it('E02 per-actor streaming capacity denies third request and recovers after cancellation',async()=>{
+  const first=await delivery.export(actors.operator,filter(),'csv'),second=await delivery.export(actors.operator,filter(),'csv');
+  try{await expect(delivery.export(actors.operator,filter(),'csv')).rejects.toMatchObject({status:503});}
+  finally{first.stream.destroy();second.stream.destroy();await Promise.all([expect(first.settled).rejects.toMatchObject({status:503}),expect(second.settled).rejects.toMatchObject({status:503})]);}
+  const recovered=await delivery.export(actors.operator,filter(),'csv');expect((await readStream(recovered.stream)).length).toBeGreaterThan(1);await recovered.settled;
+ });
+
+ it('E02 HTTP one-off streaming emits exact metadata without persisting an export',async()=>{
+  const before=(await pool.query('select count(*)::int n from export_files')).rows[0].n,io={...storageCalls},response=await http.send('POST','/api/v1/catalog/exports','operator',{format:'csv',filters:{}});
+  expect(response.status).toBe(201);expect(response.headers.get('x-export-contract-version')).toBe('2');expect(response.headers.get('x-export-row-count')).toBe('2');expect(response.headers.get('x-export-snapshot-time')).toMatch(/T/);
+  const bytes=Buffer.from(await response.arrayBuffer());expect(bytes.subarray(0,3).toString('hex')).toBe('efbbbf');expect(storageCalls).toEqual(io);expect((await pool.query('select count(*)::int n from export_files')).rows[0].n).toBe(before);
+ });
+ it('A02 one-off streaming keeps policy and actor locks through response consumption; next export freshly denies',async()=>{
+  const out=await delivery.export(actors.operator,filter(),'csv'),writer=await pool.connect(),pid=(await writer.query('select pg_backend_pid() pid')).rows[0].pid;let change:Promise<pg.QueryResult>|undefined;
+  try{await writer.query('begin');change=writer.query("update policy_rule set effect='deny' where role='operator' and action='catalog.export'");await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where pid=$1 and wait_event_type='Lock'",[pid])).rowCount);
+   expect((await readStream(out.stream)).length).toBeGreaterThan(0);await out.settled;await change;await writer.query('commit');await expect(delivery.export(actors.operator,filter(),'csv')).rejects.toMatchObject({status:403});
+  }finally{out.stream.destroy();await writer.query('rollback');writer.release();await pool.query("update policy_rule set effect='allow' where role='operator' and action='catalog.export'");}
+ });
+ it('A02 aborted one-off stream releases authority and budget without receipt or orphan bytes',async()=>{
+  const auditBefore=(await pool.query("select count(*)::int n from audit_entries where action='catalog.export' and user_id=$1",[actors.operator.id])).rows[0].n;
+  const abort=new AbortController(),out=await delivery.export(actors.operator,filter(),'csv',abort.signal);abort.abort();await expect(out.settled).rejects.toMatchObject({status:503});
+  expect((await pool.query("select count(*)::int n from audit_entries where action='catalog.export' and user_id=$1",[actors.operator.id])).rows[0].n).toBe(auditBefore);
+  expect((await pool.query("select count(*)::int n from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.usename=$1 and l.locktype='advisory' and l.classid=19761118 and l.objid=40",[role])).rows[0].n).toBe(0);
+  const recovered=await delivery.export(actors.operator,filter(),'csv');await readStream(recovered.stream);await recovered.settled;
+ });
+ it('E02 legacy expiry purge skips business/active/foreign keys, handles partial failure and retries idempotently',async()=>{
+  const exportBucket='dedicated-export-fixture',business=(await pool.query('select storage_key from file_version limit 1')).rows[0].storage_key,keys={ok:randomUUID(),fail:randomUUID(),foreign:randomUUID(),active:randomUUID()},receipts:string[]=[];
+  const add=async(key:string,bucket:string,expired=true)=>{const id=randomUUID();receipts.push(id);await pool.query("insert into export_files(id,owner_id,format,filters,result,row_count,bucket,object_key,sha256,expires_at)values($1,$2,'csv','{}','success',2,$3,$4,$5,current_timestamp+($6::int*interval '1 day'))",[id,actors.operator.id,bucket,key,'0'.repeat(64),expired?-1:1]);return id;};
+  const ok=await add(keys.ok,exportBucket),fail=await add(keys.fail,exportBucket),protectedId=await add(business,exportBucket),foreign=await add(keys.foreign,'private-fixture');await add(keys.active,exportBucket,false);await add(keys.active,exportBucket,true);
+  const removed:string[]=[];let failOnce=true;const remove=async(bucket:string,key:string)=>{expect(bucket).toBe(exportBucket);if(key===keys.fail&&failOnce){failOnce=false;throw new Error('controlled delete failure');}removed.push(key);};
+  try{expect(await purgeLegacyCatalogExports(db,exportBucket,'private-fixture',remove)).toEqual({purged:1,skipped:3,failed:1});expect(removed).toEqual([keys.ok]);expect((await pool.query('select object_key from export_files where id=$1',[ok])).rows[0].object_key).toBeNull();expect((await pool.query('select object_key from export_files where id=$1',[fail])).rows[0].object_key).toBe(keys.fail);
+   expect(await purgeLegacyCatalogExports(db,exportBucket,'private-fixture',remove)).toEqual({purged:1,skipped:3,failed:0});expect(removed).toEqual([keys.ok,keys.fail]);expect((await pool.query('select object_key from export_files where id=any($1::uuid[]) order by id',[[protectedId,foreign]])).rows.every(r=>r.object_key!==null)).toBe(true);
+   expect(await purgeLegacyCatalogExports(db,'private-fixture','private-fixture',remove)).toEqual({purged:0,skipped:0,failed:0});
+  }finally{await pool.query('delete from export_files where id=any($1::uuid[])',[receipts]);}
+ });
+
+ it('G01 G03 Q01 two real verified producers prove region distinctness, stable nonblank TN and combined query semantics',async()=>{
+  const q=await seedSubmissionProfile(pool),region2=(await pool.query("select id from dictionary_entry where code='catalog_R2'")).rows[0].id;
+  await pool.query('update production_site set region_id=$1 where id=$2',[region2,q.rows.production_site!.id]);
+  await pool.query("update main_information set legal_name='ТОО КазМунайГаз',name_en='KazMunayGas' where id=$1",[q.rows.main_information!.id]);
+  await pool.query("update organizations set bin='000123456789' where id=$1",[q.org]);
+  for(const[identityId,rowId,name,tn]of[['00000000-0000-4000-8000-000000000001','ffffffff-ffff-4fff-8fff-fffffffffff0','Blank first',null],['00000000-0000-4000-8000-000000000002','ffffffff-ffff-4fff-8fff-fffffffffff1','Stable second','0012300000']]as const){
+   await pool.query('insert into product_line_identity(id,profile_id,organization_id)values($1,$2,$3)',[identityId,q.profile,q.org]);
+   await pool.query('insert into product_line(id,section_revision_id,organization_id,identity_id,source,name_en,name_ru,commodity_type_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list)select $1,section_revision_id,organization_id,$2,\'e_ondiris\',$3,$3,commodity_type_id,$4,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list from product_line where id=$5',[rowId,identityId,name,tn,q.rows.product_line!.id]);
+  }
+  try{await w.verify(q);}catch(error){writeNativeArtifact('q-producer-failure-response.json',JSON.stringify(error instanceof Error&&'getResponse' in error?(error as {getResponse:()=>unknown}).getResponse():{name:error instanceof Error?error.name:'unknown'}));throw error;}await w.green(q);
+  const r2=await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator);expect(ids(r2).sort()).toEqual([g.profile,q.profile].sort());const r1=(await catalogPublicCompanySchema.parseAsync(await catalog.company(g.profile,'operator',actors.operator))).regions.find(r=>r!=='catalog_R2')!;
+  expect(ids(await catalog.search(filter({region:r1}),'visible',actors.operator))).toEqual([g.profile]);const dashboard=await catalog.dashboard(filter(),actors.director);expect(dashboard.total).toBe(2);expect(dashboard.byRegion.find(b=>b.region==='catalog_R2')!.count).toBe(2);expect(dashboard.byRegion.find(b=>b.region===r1)!.count).toBe(1);
+  const internalPage=catalogSearchReadSchema.parse(await catalog.search(filter({q:'000123'}),'all',actors.expert));expect(internalPage.view).toBe('internal');expect(internalPage.contractVersion).toBe(2);expect(internalPage.items).toHaveLength(1);
+  const all=await catalog.search(filter(),'visible',actors.operator);expect(all.items.find(i=>i.profileId===q.profile)!.mainTnved).toBe('0012300000');expect((await catalog.search(filter({tnved:'001234'}),'visible',actors.operator)).items.find(i=>i.profileId===q.profile)!.mainTnved).toBe('0012300000');
+  for(const search of ['ҚазМұнайГаз','КазМунайГаз','KazMunayGas','000123'])expect(ids(await catalog.search(filter({q:search}),'visible',actors.operator))).toEqual([q.profile]);
+  expect(ids(await catalog.search(filter({q:'000123',region:['bad-region','catalog_R2'],group:['E','A'],tnved:'001',kpved:'001',cert:'CERT-type-does-not-exist'}),'visible',actors.operator))).toEqual([]);
+  expect(ids(await catalog.search(filter({q:'000123',region:['bad-region','catalog_R2'],group:['E','A'],tnved:'001',headcountMin:0,headcountMax:0,updateStatus:['active','outdated']}),'visible',actors.operator))).toEqual([q.profile]);
+  const diligence=new DiligenceService(pool,new AuditService(w.db));for(const result of ['red','amber','green']as const){const current=await diligence.read({actor:w.expert},q.profile);await diligence.override({actor:w.expert},q.profile,{result,comment:'Private transition sentinel',reportFileId:null,expectedUpdatedAt:current.record!.updatedAt});const page=await catalog.search(filter({q:'000123'}),'visible',actors.operator);expect(page.total).toBe(result==='red'?0:1);const internal=catalogInternalCompanySchema.parse(await catalog.company(q.profile,'expert',actors.expert));expect(internal.published!==null).toBe(result!=='red');}
+ });
+ it('P03 P04 E03 actual Survey publication keeps older valid report, no duplicate NOT11, and credential only reads the current public exception',async()=>{
+  const audit=new AuditService(db),uploads=new SiteSurveyUploadService(app,files,audit),surveys=new SiteSurveyService(app,audit,new SiteSurveyPublicationService());
+  const bytes=readFileSync(new URL('./fixtures/files/sample.pdf',import.meta.url));
+  const upload=async(name:string)=>{const accepted=await acceptUpload({buffer:bytes,originalname:name,mimetype:'application/pdf'}as Express.Multer.File);return (await uploads.upload(w.expert,g.profile,accepted,null)).upload;};
+  const older=await upload('Older public survey.pdf'),newer=await upload('Newer public survey.pdf');
+  const create=async(visit:string,fileId:string)=>surveys.create(w.expert,g.profile,{visitStartedOn:visit,visitEndedOn:null,result:'yes',reportFileId:fileId,expiresOn:null,comment:'PRIVATE SURVEY COMMENTS MUST NOT LEAK'},randomUUID());
+  await create('2020-01-01',older.fileId);const latest=await create('2021-01-01',newer.fileId);
+  expect(catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)).siteSurvey!.report.fileId).toBe(newer.fileId);
+  const before=(await pool.query('select generation::text as generation from site_survey_publication_state where profile_id=$1',[g.profile])).rows[0].generation;
+  const outbox=(await pool.query('select count(*)::int n from site_survey_notice_outbox where profile_id=$1',[g.profile])).rows[0].n;
+  const today=(await pool.query("select (current_timestamp at time zone 'Asia/Almaty')::date::text as day")).rows[0].day;
+  await surveys.update(w.expert,g.profile,latest.id,{visitStartedOn:latest.visitStartedOn!,visitEndedOn:latest.visitEndedOn,result:latest.result,reportFileId:latest.reportFileId,expiresOn:today,comment:latest.comment,expectedUpdatedAt:latest.updatedAt});
+  await rebuild();await rebuild();
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(company.siteSurveyed).toBe(true);expect(company.siteSurvey!.report.fileId).toBe(older.fileId);expect(JSON.stringify(company)).not.toContain('PRIVATE SURVEY');
+  expect((await pool.query('select generation::text as generation from site_survey_publication_state where profile_id=$1',[g.profile])).rows[0].generation).toBe(before);
+  expect((await pool.query('select count(*)::int n from site_survey_notice_outbox where profile_id=$1',[g.profile])).rows[0].n).toBe(outbox);
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
+  try{const allowed=await fetch(http.base+'/api/v1/pull/catalog/files/'+older.fileId+'/content',{headers:{authorization}});expect(allowed.status).toBe(200);expect(Buffer.from(await allowed.arrayBuffer())).toEqual(bytes);
+   const calls=storageCalls.get,denied=await fetch(http.base+'/api/v1/pull/catalog/files/'+newer.fileId+'/content',{headers:{authorization}});expect(denied.status).toBe(404);expect(storageCalls.get).toBe(calls);
+   const publicGet=await http.get('/api/v1/files/'+older.fileId+'/content','observer');expect(publicGet.status).toBe(200);expect(Buffer.from(await publicGet.arrayBuffer())).toEqual(bytes);
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+ });
+
+ it('B01 one versus sixteen verified profiles use bounded export query batches',async()=>{
+  await seedBatch();
+  const single=await measureQueries(()=>delivery.preview(actors.operator,filter({q:batchBins[0]})));
+  const batch=await measureQueries(()=>delivery.preview(actors.operator,filter({q:'98111811'})));
+  expect(single.value.rowCount).toBe(1);expect(single.value.profileCount).toBe(1);
+  expect(batch.value.rowCount).toBe(16);expect(batch.value.profileCount).toBe(16);
+  writeNativeArtifact('export-query-growth.json',JSON.stringify({profiles:[1,16],queries:[single.queries,batch.queries],milliseconds:[single.milliseconds,batch.milliseconds],boundary:'actual restricted-role PG wire calls and canonical producer->SME->DD profiles; not hosted NFR load'}));
+  expect(batch.queries).toBeLessThanOrEqual(single.queries+8);
+ });
+ it('B02 one versus sixteen verified profiles use bounded pull query batches',async()=>{
+  await seedBatch();const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
+  try{
+   const single=await measureQueries(()=>pull.search(authorization,filter({q:batchBins[0]})));
+   const batch=await measureQueries(()=>pull.search(authorization,filter({q:'98111811'})));
+   expect(single.value.total).toBe(1);expect(single.value.items).toHaveLength(1);
+   expect(batch.value.total).toBe(16);expect(batch.value.items).toHaveLength(16);
+   expect(batch.value.items.map(p=>p.bin).sort()).toEqual([...batchBins].sort());
+   writeNativeArtifact('pull-query-growth.json',JSON.stringify({profiles:[1,16],queries:[single.queries,batch.queries],milliseconds:[single.milliseconds,batch.milliseconds],boundary:'actual restricted-role PG wire calls under one authority snapshot; not hosted NFR load'}));
+   expect(batch.queries).toBeLessThanOrEqual(single.queries+8);
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+ });
+ it('B03 pull page and single company have equal seven-section DTOs and exact current survey pins',async()=>{
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
+  try{
+   const bin=(await pool.query('select bin from organizations where id=$1',[g.org])).rows[0].bin;
+   const {items}=catalogPullPageSchema.parse(await pull.search(authorization,filter({q:bin})));
+   expect(items).toHaveLength(1);expect(items[0]).toEqual(await pull.company(authorization,g.profile));
+   expect(items[0]!.verifiedSections.products.lines).toHaveLength(2);
+   expect(items[0]!.siteSurvey?.report.originalName).toBe('Older public survey.pdf');
+   expect(JSON.stringify(items[0])).not.toContain('PRIVATE SURVEY');
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+ });
+});

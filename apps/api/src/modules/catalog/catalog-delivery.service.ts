@@ -1,0 +1,50 @@
+import {catalogAuthorityStream} from './catalog-authority-stream.js';
+import { Inject, Injectable } from '@nestjs/common';
+import type { CatalogFilter } from '@imbc/contracts';
+import { sql, and } from 'drizzle-orm';
+import { DB,type Database } from '../../database/database.module.js';
+import { AuditService } from '../../common/audit.service.js';
+import { ProblemException } from '../../common/problem.js';
+import { catalogSnapshot } from './catalog-reader.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { CatalogService } from './catalog.service.js';
+import { readCatalogExportRows } from './catalog-export-facts.js';
+import { certificateToday } from '../profiles/certificates.handler.js';
+import { catalogCsv,catalogXlsx } from './catalog-export.js';
+import { catalogCompanyPdf } from './catalog-pdf.js';
+import { OBJECT_STORAGE,type ObjectStorage } from '../files/object-storage.js';
+import { ENV,type Env } from '../../config/env.js';
+@Injectable()
+export class CatalogDeliveryService{
+ constructor(@Inject(DB)private readonly db:Database,private readonly audit:AuditService,private readonly catalog:CatalogService,
+   @Inject(OBJECT_STORAGE)private readonly storage:ObjectStorage,@Inject(ENV)private readonly env:Env){}
+ async pdf(actor:AuthUser,profileId:string){return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/companies/:profileId/pdf',async tx=>{
+   const company=await this.catalog.publicCompany(tx,profileId,actor.role,actor);
+   return {body:await catalogCompanyPdf(company,actor.locale==='en'||actor.locale==='kk'?actor.locale:'ru'),filename:`company-${company.bin}.pdf`,mediaType:'application/pdf'};
+ });}
+ async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible'){
+   const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
+   if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
+   const conditions=this.catalog.buildConditions(filters,scope==='all'?'internal':'public');
+   if(scope==='visible')conditions.push(sql`catalog_projection_current(catalog_visible.profile_id)`);
+   const where=conditions.length?and(...conditions)!:sql`true`;
+   const snapshot=(await tx.execute<{now:Date}>(sql`select current_timestamp as now`)).rows[0]!.now;
+   const result=await readCatalogExportRows(tx,scope,where,certificateToday(new Date(snapshot)),{
+     focal:!!policy.can(actor.role,'focal_point.read','b_manufacturer'),tier3:!!policy.can(actor.role,'tier.read_products','a_register'),
+   });
+   return {...result,snapshotTime:new Date(snapshot).toISOString(),selectionBasis:scope==='all'?'internal_matched_profiles_verified_products':'visible_verified_products'};
+ }
+ async preview(actor:AuthUser,filters:CatalogFilter){return catalogSnapshot(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports/preview',async(tx,auth)=>{
+   const prepared=await this.prepareExport(tx,actor,filters,auth!.scope==='all'?'all':'visible');
+   return {contractVersion:2,rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis};
+ });}
+ /** DBML1682: one-off output is streamed, not persisted. The authority snapshot remains owned until response consumption ends. */
+ export(actor:AuthUser,filters:CatalogFilter,format:'csv'|'xlsx',signal?:AbortSignal){return catalogAuthorityStream(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports',async(tx,auth)=>{
+   const prepared=await this.prepareExport(tx,actor,filters,auth.scope==='all'?'all':'visible');
+   await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'catalog.export',objectType:'catalog',diff:{format,filters,contractVersion:2,
+     rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis}},tx);
+   return {body:format==='csv'?catalogCsv(prepared.rows):await catalogXlsx(prepared.rows,{snapshotTime:prepared.snapshotTime,filters}),
+     filename:`manufacturers-${prepared.snapshotTime.slice(0,10)}.${format}`,mediaType:format==='csv'?'text/csv; charset=utf-8':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis,contractVersion:2 as const};
+ },signal);}
+}

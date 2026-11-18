@@ -29,9 +29,9 @@ export const submissionHandlers = () => [
 let fixtureBin = 0;
 
 /** Complete producer-entered graph, while legal source fields and optional equipment details remain unknown. */
-export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: string; org: string }) {
+export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: string; org: string }, options: { createdAt?: Date } = {}) {
   const db = drizzle(pool, { schema: s, casing: 'snake_case' });
-  const graph = await seedProfileGraph(pool, base);
+  const graph = await seedProfileGraph(pool, base, false, options);
   // Existing query fixtures keep their original BIN/identity; the default isolated fixture is unchanged.
   if (!base)
     await db

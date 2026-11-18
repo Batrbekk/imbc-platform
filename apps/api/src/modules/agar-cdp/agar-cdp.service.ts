@@ -246,7 +246,7 @@ export class AgarCdpService {
         await tx.execute<{
           id: string;
           at: string;
-          action: 'agar_cdp.created' | 'agar_cdp.updated';
+          action: 'agar_cdp.created' | 'agar_cdp.updated' | 'agar_cdp.migrated';
           actorId: string;
           actorName: string | null;
           before: unknown;

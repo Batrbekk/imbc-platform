@@ -15,6 +15,7 @@ export async function seedProfileGraph(
   pool: pg.Pool,
   base?: { profile: string; org: string },
   newRevisions = false,
+  options: { createdAt?: Date } = {},
 ): Promise<Graph> {
   const insert = async (table: string, values: Row): Promise<Row> => {
     const keys = Object.keys(values);
@@ -27,7 +28,7 @@ export async function seedProfileGraph(
   };
   const newProfile = async () => {
     const o = await insert('organizations', { type: 'manufacturer', name: `Graph test ${randomUUID()}` });
-    const p = await insert('manufacturer_profiles', { organization_id: o.id });
+    const p = await insert('manufacturer_profiles', { organization_id: o.id, ...(options.createdAt ? { created_at: options.createdAt } : {}) });
     return { profile: p.id as string, org: o.id as string };
   };
   const entry = async (code: string) => {

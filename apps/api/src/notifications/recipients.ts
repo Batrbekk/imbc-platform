@@ -1,3 +1,4 @@
+import {requestContactRecipients,requestPersonRecipients}from './request-notifications.js';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import type { Database } from '../database/database.module.js';
 import {
@@ -100,6 +101,7 @@ async function eventAssignment(db: Database, job: NotifyJob) {
 const contactRecipients =
   (focalPointOnly: boolean): RecipientResolver =>
   async (db, job) => {
+    if(job.rule==='NOT-13')return requestContactRecipients(db,job);
     // NOT-05 cannot use an edited focal point after a later unlock or Send.
     const historical = job.rule === 'NOT-05' || job.related?.type === 'review_assignment';
     const assignment = historical ? await eventAssignment(db, job) : null;
@@ -146,6 +148,7 @@ const imbcMailbox: RecipientResolver = async (db) => {
 export const DEFAULT_RECIPIENT_RESOLVERS: Record<RecipientPart, RecipientResolver> = {
   /** Аккаунт события: тот, кто вошёл, заблокирован, отправил запрос или подписан (NOT-02, NOT-03, NOT-08…). */
   person: async (db, job) => {
+    if(job.rule==='NOT-08'||job.rule==='NOT-14')return requestPersonRecipients(db,job);
     if (!job.accountId) throw new PermanentNotificationError(`notification ${job.rule}: person без accountId`);
     return (await db.select(accountColumns).from(userAccounts).where(eq(userAccounts.id, job.accountId))).map(
       accountRecipient,

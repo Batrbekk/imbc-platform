@@ -105,7 +105,7 @@ function CompanyView({ company }: { company: Company }) {
   const survey = useTranslations("siteSurvey");
   const records = useTranslations("imbcRecords");
   const operatorNotes = useTranslations("operatorNotes");
-  const operatorVisits = useTranslations("operatorVisits"), operatorCooperation = useTranslations("operatorCooperation");
+  const operatorVisits = useTranslations("operatorVisits"), operatorCooperation = useTranslations("operatorCooperation"), requests = useTranslations("operatorRequests");
   const notesOrigin = useLocation();
   const agar = useTranslations("agarCdp");
   const showDiligence = role !== undefined && ["expert", "director"].includes(role) && can(role, "imbc_records.read") !== null;
@@ -125,6 +125,8 @@ function CompanyView({ company }: { company: Company }) {
           {operatorNotes("title")}
         </Link>
       )}
+      {role === "operator" && can(role,"operator_request.send") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/operator/requests/manufacturer?profile=${company.profileId}`} state={{from:`/companies/${company.profileId}`}}>{requests("titleManufacturer")}</Link>}
+      {role === "operator" && can(role,"imbc_request.send") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/operator/requests?profile=${company.profileId}`} state={{from:`/companies/${company.profileId}`}}>{requests("titleImbc")}</Link>}
       {role === "operator" && can(role, "operator_marks.write") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/companies/${company.profileId}/operator-cooperation`} state={{from:`/companies/${company.profileId}`}}>{operatorCooperation("title")}</Link>}
       {showDiligence && can(role, "works_with.read_who") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/operator-cooperation`} state={{from:`/companies/${company.profileId}`}}>{operatorCooperation("title")}</Link>}
       {role === "operator" && can(role, "operator_marks.write") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/companies/${company.profileId}/operator-visits`} state={{from:`/companies/${company.profileId}`}}>{operatorVisits("title")}</Link>}

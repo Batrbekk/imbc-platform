@@ -69,6 +69,7 @@ const BODY_PARAMS: Record<string, readonly [string, string]> = {
 };
 const UNIT_KEYS = ['seconds', 'minutes', 'hours', 'days'].map((unit) => `linkExpirationFormatter.timePeriodUnit.${unit}`);
 const REQUIRED_KEYS = [
+  'migratedReviewBody',
   ...SUBJECT_KEYS,
   ...Object.keys(BODY_PARAMS),
   'requiredAction.UPDATE_PASSWORD',
@@ -255,13 +256,13 @@ describe('тема писем imbc: состав и подключение', () 
     expect([...properties.keys()].sort()).toEqual(['locales', 'parent']);
   });
 
-  it('шаблоны .ftl базовой темы не переопределяются: в теме только theme.properties и три файла сообщений', () => {
+  it('migration variant adds only executeActions overrides; reset and verification remain base templates', () => {
     const root = new URL(`../../../${THEME_DIR}/`, import.meta.url);
     const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
       .filter((path) => statSync(new URL(path, root)).isFile())
       .map((path) => path.split(sep).join('/'))
       .sort();
-    expect(files).toEqual(['messages/messages_en.properties', 'messages/messages_kk.properties', 'messages/messages_ru.properties', 'theme.properties']);
+    expect(files).toEqual(['html/executeActions.ftl', 'messages/messages_en.properties', 'messages/messages_kk.properties', 'messages/messages_ru.properties', 'text/executeActions.ftl', 'theme.properties']);
   });
 
   it('тема собирается в тот же JAR, что и тема входа: имя imbc задаёт один themeName', () => {

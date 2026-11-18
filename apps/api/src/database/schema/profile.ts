@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -15,6 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import {certificateExpirySchedule} from './freshness.js';
 import { createdAt, id, updatedAt } from './_shared.js';
 import { organizations, userAccounts } from './access.js';
 import { profileStatus, revisionOrigin, revisionState, sectionKind, updateStatus, valueSource } from './enums.js';
@@ -73,6 +75,7 @@ export const profileSection = pgTable(
   (t) => [
     uniqueIndex('profile_section_profile_kind_uq').on(t.profileId, t.kind),
     uniqueIndex('profile_section_id_org_uq').on(t.id, t.organizationId),
+    uniqueIndex('catalog_section_scope_uq').on(t.id, t.profileId, t.organizationId, t.kind),
     foreignKey({
       name: 'profile_section_profile_org_fk',
       columns: [t.profileId, t.organizationId],
@@ -151,18 +154,20 @@ export const productLineIdentity = pgTable(
   ],
 );
 
+function expiryScheduleColumns(): [AnyPgColumn,AnyPgColumn,AnyPgColumn] { return [certificateExpirySchedule.id,certificateExpirySchedule.certificateIdentityId,certificateExpirySchedule.organizationId]; }
+
 export const certificateIdentity = pgTable(
   'certificate_identity',
   {
     id: id(),
     profileId: uuid('profile_id').notNull(),
     organizationId: uuid('organization_id').notNull(),
-    /** The future notification schedule is independent of frozen certificate content. */
+    /** NOT30: immutable schedule generations stay independent of frozen certificate content. */
     currentExpiryScheduleId: uuid('current_expiry_schedule_id'),
   },
   (t) => [
     uniqueIndex('certificate_identity_id_org_uq').on(t.id, t.organizationId),
-    check('certificate_identity_schedule_reserved_ck', sql`${t.currentExpiryScheduleId} is null`),
+    foreignKey({name:'certificate_identity_current_schedule_fk',columns:[t.currentExpiryScheduleId,t.id,t.organizationId],foreignColumns:expiryScheduleColumns()}),
     foreignKey({
       name: 'certificate_identity_profile_org_fk',
       columns: [t.profileId, t.organizationId],

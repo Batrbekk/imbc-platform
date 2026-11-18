@@ -18,10 +18,16 @@ describe('GEN-10 release policy dataset / LPS-01–09', () => {
   it.each(RELEASE_POLICY_RULES.map((rule) => [policyRuleKey(rule), rule] as const))(
     'evaluates release row %s in its exact data class',
     (_key, rule) => {
-      expect(policyScopeFor(RELEASE_POLICY_RULES, rule.role, rule.action, rule.dataClass)).toBe(
-        compiled[rule.role][rule.action],
-      );
-      expect(rule.dataClass).toBe(POLICY_ACTION_CLASS[rule.action]);
+      if (rule.dataClass === POLICY_ACTION_CLASS[rule.action]) {
+        expect(policyScopeFor(RELEASE_POLICY_RULES, rule.role, rule.action, rule.dataClass)).toBe(compiled[rule.role][rule.action]);
+      } else {
+        // Secondary owner classes do not turn primary Class C into a staff permission.
+        expect(['imbc_request.read','operator_request.read']).toContain(rule.action);
+        expect(['operator','manufacturer']).toContain(rule.role);
+        expect(['d_operator','b_manufacturer']).toContain(rule.dataClass);
+        expect(policyScopeFor(RELEASE_POLICY_RULES,rule.role,rule.action,rule.dataClass)).toBe('own');
+        expect(compiled[rule.role][rule.action]).toBeUndefined();
+      }
     },
   );
   it('grants full LPS CRUD to all three IMBC staff, preserving operator read intent and other domains', () => {

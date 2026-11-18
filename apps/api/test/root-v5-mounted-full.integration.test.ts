@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { writeNativeArtifact } from './support/native-artifacts.js';
 import { nativeContext } from './support/native-cohort.js';
 import { fileURLToPath } from 'node:url';
@@ -389,10 +390,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
     app = undefined;
     await removeRole();
   });
-  it('actual SQL0037 migration and full AppModule startup establish current publication readiness', async () => {
+  it('complete journal replay and full AppModule startup establish current publication readiness', async () => {
     await resetDatabase(pool);
     await applyMigrations(pool, fileURLToPath(new URL('../drizzle', import.meta.url)));
-    expect((await pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(38);
+    const journal = JSON.parse(
+      readFileSync(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
+    ) as { entries: { tag: string; when: number }[] };
+    expect((await pool.query('select hash,created_at from drizzle.__drizzle_migrations order by id')).rows)
+      .toEqual(journal.entries.map(({ tag, when }) => ({
+        hash: createHash('sha256').update(readFileSync(new URL(`../drizzle/${tag}.sql`, import.meta.url))).digest('hex'),
+        created_at: String(when),
+      })));
     workflow = await createVerifiedFixtureWorkflow(pool);
     g = await seedSubmissionProfile(pool);
     await workflow.verify(g);

@@ -1,0 +1,48 @@
+import {auditPageSchema,activitySnapshotPageSchema,type AuditQuery,type SnapshotQuery} from '@imbc/contracts';
+import {Inject,Injectable} from '@nestjs/common';
+import {sql,type SQL} from 'drizzle-orm';
+import type pg from 'pg';
+import {actorTransaction} from '../../common/actor-transaction.js';
+import {AuditService} from '../../common/audit.service.js';
+import {policyForTransaction} from '../../common/policy.js';
+import {ProblemException} from '../../common/problem.js';
+import {PG_POOL,type Database} from '../../database/database.module.js';
+import type {AuthUser} from '../auth/auth.types.js';
+@Injectable()
+export class ActivityAuditService {
+ constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,private readonly audit:AuditService){}
+ private async scope(tx:Database,actor:AuthUser,lpsOnly:boolean) {
+  const a=(await tx.execute<{role:string;organizationId:string;type:string}>(sql`select a.role,a.organization_id as "organizationId",o.type from user_accounts a join organizations o on o.id=a.organization_id where a.id=${actor.id}::uuid for share of o`)).rows[0];
+  const policy=await policyForTransaction(tx);
+  if(!a||a.role!==actor.role||a.organizationId!==actor.organizationId||a.type!=='imbc'||(lpsOnly?!['expert','administrator','director'].includes(a.role):!['administrator','director'].includes(a.role))) throw new ProblemException(403,'forbidden','Нет доступа к журналу.');
+  if(!lpsOnly&&policy.can(actor.role,'audit.read','e_administration')===null) throw new ProblemException(403,'forbidden','Нет доступа к журналу.');
+  if(lpsOnly&&policy.can(actor.role,'lps.read','g_lps')===null) throw new ProblemException(403,'forbidden','Нет доступа к журналу.');
+  return a.role;
+ }
+ private async run<T>(actor:AuthUser,lpsOnly:boolean,ip:string|null,work:(tx:Database,role:string)=>Promise<T>) {
+  const action=lpsOnly?'lps.read':'audit.read';
+  try{return await actorTransaction(this.pool,this.audit,actor,{action,route:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',ip},async tx=>work(tx,await this.scope(tx,actor,lpsOnly)));}
+  catch(error){if(error instanceof ProblemException&&error.getStatus()===403) await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action,objectType:'route',objectId:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',outcome:'denied',ip});throw error;}
+ }
+ async list(actor:AuthUser,q:AuditQuery,lpsOnly=false,ip:string|null=null){
+  return this.run(actor,lpsOnly,ip,async(tx,role)=>{
+   const lps=sql`(a.action like 'lps.%' and (a.object_type in('lps_company','lps_entry','lps_contact','lps_location') or (a.object_type='route' and (a.object_id='/api/v1/lps' or a.object_id like '/api/v1/lps/%'))))`;
+   const where:SQL[]=[lpsOnly?lps:role==='administrator'?sql`(a.is_account_event or ${lps})`:sql`true`];
+   if(q.action)where.push(sql`a.action=${q.action}`);if(q.objectType)where.push(sql`a.object_type=${q.objectType}`);if(q.objectId)where.push(sql`a.object_id=${q.objectId}`);
+   if(q.userId)where.push(sql`a.user_id=${q.userId}::uuid`);if(q.organizationId)where.push(sql`a.organization_id=${q.organizationId}::uuid`);
+   if(q.outcome)where.push(sql`a.outcome=${q.outcome}`);if(q.from)where.push(sql`a.at>=${q.from}::timestamptz`);if(q.to)where.push(sql`a.at<=${q.to}::timestamptz`);
+   const {rows}=await tx.execute<{value:unknown}>(sql`with scoped as(select a.* from audit_entries a where ${sql.join(where,sql` and `)}),page as(select * from scoped order by at desc,id desc offset ${q.offset} limit ${q.limit})
+    select jsonb_build_object('total',(select count(*) from scoped),'items',coalesce((select jsonb_agg(jsonb_build_object('id',id,'at',at,'userId',user_id,'organizationId',organization_id,'action',action,'objectType',object_type,'objectId',object_id,'outcome',outcome,'diff',diff,'isAccountEvent',is_account_event,'ip',ip) order by at desc,id desc) from page),'[]'::jsonb)) value`);
+   return auditPageSchema.parse(rows[0]?.value);
+  });
+ }
+ async snapshots(actor:AuthUser,q:SnapshotQuery,ip:string|null=null){
+  return this.run(actor,false,ip,async(tx,role)=>{
+   if(role!=='director') throw new ProblemException(403,'forbidden','Нет доступа к снимкам реестра.');
+   const {rows}=await tx.execute<{value:unknown}>(sql`with scoped as(select * from activity_snapshot where ${q.period?sql`period=${q.period}::snapshot_period`:sql`true`}),page as(select * from scoped order by period_start desc,id offset ${q.offset} limit ${q.limit})
+    select jsonb_build_object('total',(select count(*) from scoped),'items',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'period',p.period,'periodStart',p.period_start,'periodEnd',p.period_end,'newRegistrations',p.new_registrations,'takenAt',p.taken_at,
+     'counts',coalesce((select jsonb_agg(jsonb_build_object('dimension',c.dimension,'dimensionKey',c.dimension_key,'manufacturerCount',c.manufacturer_count) order by c.dimension,c.dimension_key) from activity_snapshot_count c where c.activity_snapshot_id=p.id),'[]'::jsonb)) order by p.period_start desc,p.id) from page p),'[]'::jsonb)) value`);
+   return activitySnapshotPageSchema.parse(rows[0]?.value);
+  });
+ }
+}

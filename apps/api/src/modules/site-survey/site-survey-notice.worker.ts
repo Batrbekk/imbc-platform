@@ -40,6 +40,8 @@ type CurrentNotice = {
   generation: string;
   currentGeneration: string;
   siteSurveyed: boolean;
+  effectiveUntil: string | null;
+  exactPublication: boolean;
 };
 export type SurveyNoticeResult = {
   sent: number;
@@ -160,15 +162,12 @@ export class SiteSurveyNoticeWorker {
       await tx.execute(
         sql`update site_survey_publication_state set last_checked_at=clock_timestamp() where profile_id=${scope.profileId}`,
       );
-      const effective = await loadSiteSurveyState(tx, scope);
       const state = (
-        await tx.execute<{ generation: string }>(sql`select generation::text as generation
+        await tx.execute<{ generation: string; siteSurveyed: boolean }>(sql`select generation::text as generation,
+        site_surveyed as "siteSurveyed"
         from site_survey_publication_state where profile_id=${scope.profileId}`)
       ).rows[0]!;
-      const obsolete = await obsoleteSiteSurveyNotices(tx, scope, {
-        generation: state.generation,
-        siteSurveyed: effective.summary.siteSurveyed,
-      });
+      const obsolete = await obsoleteSiteSurveyNotices(tx, scope, state);
       const notices = (
         await tx.execute<{ id: string; generation: string; state: NoticeState; notificationJobId: string | null }>(sql`
         select id,generation::text as generation,state,notification_job_id as "notificationJobId" from site_survey_notice_outbox
@@ -231,7 +230,9 @@ export class SiteSurveyNoticeWorker {
   private async current(tx: Database, job: SurveyNoticeJob): Promise<CurrentNotice & { report: ProfileFile }> {
     const row = (
       await tx.execute<CurrentNotice>(sql`
-      select n.state,n.dispatch_id as "dispatchId",n.generation::text as generation,s.generation::text as "currentGeneration",s.site_surveyed as "siteSurveyed"
+      select n.state,n.dispatch_id as "dispatchId",n.generation::text as generation,s.generation::text as "currentGeneration",
+        s.site_surveyed as "siteSurveyed",s.effective_until::text as "effectiveUntil",
+        to_regclass('public.file_publication_refresh_pending') is not null as "exactPublication"
       from site_survey_notice_outbox n join site_survey_publication_state s on s.profile_id=n.profile_id and s.organization_id=n.organization_id
       where n.id=${job.related.id} and n.profile_id=${job.profileId} and n.organization_id=${job.organizationId}`)
     ).rows[0];
@@ -244,7 +245,15 @@ export class SiteSurveyNoticeWorker {
       throw new StaleNotice();
     if (row.currentGeneration !== job.params.generation || !row.siteSurveyed) throw new ObsoleteNotice();
     const effective = await loadSiteSurveyState(tx, job);
-    if (!effective.summary.siteSurveyed) throw new ObsoleteNotice();
+    // Only the locked publication reducer can decide if this generation survived its cutoff.
+    if (row.exactPublication && row.effectiveUntil !== null && row.effectiveUntil <= effective.asOfAlmatyDate)
+      throw new DeferredNotice('publication_refresh_pending');
+    if (!effective.summary.siteSurveyed) {
+      // No delivery while the exact report is gone. Only a committed publication transition
+      // obsoletes this generation; a loss and recovery between passes can leave it valid.
+      if (row.exactPublication) throw new DeferredNotice('publication_refresh_pending');
+      throw new ObsoleteNotice();
+    }
     const visible = await loadCurrentCompanySurvey(tx, job);
     if (!visible.visible || !visible.current) throw new DeferredNotice();
     return { ...row, report: visible.current.report };

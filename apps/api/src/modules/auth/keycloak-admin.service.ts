@@ -73,8 +73,20 @@ export class KeycloakAdminService {
     return response;
   }
 
+  /** An uncertain create ACK can be reconciled only with our stable run token; never adopt an email match. */
+  async findMigratedProvisioning(email: string, provisioningKey: string): Promise<string | null> {
+    const response = await this.call(`/users?username=${encodeURIComponent(email.toLowerCase())}&exact=true`);
+    if (!response.ok) throw new KeycloakRequestError(response.status, 'migration reconciliation');
+    const users = await response.json() as Array<{ id?: string; username?: string; email?: string; attributes?: Record<string,string[]> }>;
+    if (users.length === 0) return null;
+    if (users.length !== 1 || users[0]?.username !== email.toLowerCase() || users[0]?.email !== email.toLowerCase()
+      || users[0]?.attributes?.imbcMigrationProvisioning?.length !== 1
+      || users[0]?.attributes?.imbcMigrationProvisioning?.[0] !== provisioningKey || !users[0]?.id) return null;
+    return users[0].id;
+  }
+
   /** Создаёт пользователя и возвращает его id (sub). Пароль задаётся только по ссылке из письма. */
-  async createUser(input: { email: string; firstName?: string; locale: string }): Promise<string> {
+  async createUser(input: { email: string; firstName?: string; locale: string; provisioningKey?: string }): Promise<string> {
     const response = await this.call('/users', {
       method: 'POST',
       body: JSON.stringify({
@@ -84,7 +96,7 @@ export class KeycloakAdminService {
         enabled: true,
         emailVerified: false,
         requiredActions: ['VERIFY_EMAIL', 'UPDATE_PASSWORD'],
-        attributes: { locale: [input.locale] },
+        attributes: { locale: [input.locale], ...(input.provisioningKey ? { imbcMigrationProvisioning: [input.provisioningKey], imbcMigratedInvitation: ['true'] } : {}) },
       }),
     });
     if (!response.ok) throw new KeycloakRequestError(response.status, 'create user');
@@ -113,6 +125,34 @@ export class KeycloakAdminService {
       body: JSON.stringify(actions),
     });
     if (!response.ok) throw new Error(`Keycloak execute-actions-email: ${response.status}`);
+  }
+
+  /** Adopt the approved invitation copy for an existing initial account, preserving other IdP attributes. */
+  async prepareMigratedInvitation(userId: string, email: string, locale: string): Promise<void> {
+    const path = `/users/${encodeURIComponent(userId)}`;
+    const response = await this.call(path);
+    if (!response.ok) throw new KeycloakRequestError(response.status, 'migration invitation user');
+    const user = await response.json() as {
+      id?: string; email?: string; username?: string; enabled?: boolean;
+      firstName?: string; lastName?: string; attributes?: Record<string, string[]>;
+    };
+    if (user.id !== userId || user.enabled !== true || user.email !== email || user.username !== email)
+      throw new Error('Keycloak migration invitation: current principal does not match');
+    const attributes = user.attributes ?? {};
+    if (Array.isArray(attributes) || typeof attributes !== 'object'
+      || Object.values(attributes).some(value => !Array.isArray(value) || value.some(item => typeof item !== 'string')))
+      throw new Error('Keycloak migration invitation: invalid attributes');
+    if (attributes.imbcMigratedInvitation?.length === 1 && attributes.imbcMigratedInvitation[0] === 'true'
+      && attributes.locale?.length === 1 && attributes.locale[0] === locale) return;
+    const update = await this.call(path, {
+      method: 'PUT',
+      body: JSON.stringify({
+        // With an attributes map Keycloak also projects the built-in profile fields. Keep their current values.
+        username: user.username, email: user.email, firstName: user.firstName, lastName: user.lastName,
+        attributes: { ...attributes, locale: [locale], imbcMigratedInvitation: ['true'] },
+      }),
+    });
+    if (!update.ok) throw new KeycloakRequestError(update.status, 'prepare migration invitation');
   }
 
   /**

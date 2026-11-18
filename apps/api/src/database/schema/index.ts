@@ -28,3 +28,12 @@ export * from './operator-notes.js';
 export * from './operator-visits.js';
 
 export * from './operator-cooperation.js';
+
+export * from './freshness.js';
+
+
+export * from './operator-requests.js';
+
+export * from './initial-import.js';
+export * from './catalog-projection.js';
+export * from './migration-invites.js';

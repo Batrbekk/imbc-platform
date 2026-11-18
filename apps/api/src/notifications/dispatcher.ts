@@ -1,3 +1,4 @@
+import {isRequestNotice,requestRecipientLanguage}from './request-notifications.js';
 import { DEFAULT_LOCALE, type Locale } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
@@ -24,6 +25,8 @@ export type NotificationRenderer = (
   language: Locale,
   params: Record<string, string>,
   job?: NotifyJob,
+  recipient?: Recipient,
+  tx?: Database,
 ) => RenderedMail | Promise<RenderedMail>;
 
 /**
@@ -35,6 +38,8 @@ export function defaultNotificationRenderer(
   language: Locale,
   params: Record<string, string>,
 ): RenderedMail {
+  if ((['NOT-06','NOT-12','NOT-15','NOT-16'] as string[]).includes(rule)) throw new PermanentNotificationError('notification: requires durable lifecycle dispatch');
+  if(isRequestNotice(rule))throw new PermanentNotificationError('request notification: requires durable event and audience');
   if (rule === 'NOT-11') throw new PermanentNotificationError('notification NOT-11: requires durable Survey dispatch');
   if (!isMailTemplateCode(rule)) throw new PermanentNotificationError(`notification ${rule}: нет текста письма`);
   return renderNotification(rule, language, params);
@@ -137,6 +142,7 @@ export class NotificationDispatcher {
   }
 
   async dispatch(job: NotifyJob): Promise<DispatchResult> {
+    if ((['NOT-06','NOT-12','NOT-15','NOT-16'] as string[]).includes(job.rule)) throw new PermanentNotificationError('notification: requires durable lifecycle dispatch');
     const result: DispatchResult = { sent: 0, duplicates: 0, skippedObservers: 0, invalid: 0, skipped: null };
     const [rule] = await this.db
       .select({ recipientRule: notificationRule.recipientRule, enabled: notificationRule.enabled })
@@ -193,7 +199,7 @@ export class NotificationDispatcher {
         DEFAULT_LOCALE;
       let mail: RenderedMail;
       try {
-        mail = await this.render(job.rule, language, job.params, job);
+        mail = await this.render(job.rule, language, job.params, job, recipient);
       } catch (error) {
         // Текст не собрался: повтор не поможет, если отказ постоянный (нет шаблона или подстановки).
         if (error instanceof PermanentNotificationError) rejected = error;
@@ -204,19 +210,21 @@ export class NotificationDispatcher {
         continue;
       }
       try {
-        const outcome = await this.mail.sendOnce(
-          {
-            ruleCode: job.rule,
-            eventKey: job.eventKey,
-            to: recipient.email,
-            accountId: recipient.accountId,
-            language,
-            related: job.related,
-          },
-          mail,
-        );
+        const entry={ruleCode:job.rule,eventKey:job.eventKey,to:recipient.email,accountId:recipient.accountId,language,related:job.related};
+        const outcome = isRequestNotice(job.rule)
+          ? await this.mail.sendOnceGuarded(entry, mail, async tx => {
+              const currentLanguage = await requestRecipientLanguage(tx, job, recipient);
+              if (currentLanguage === null) return false;
+              if (currentLanguage === language) return true;
+              // Keep the authority guard and rerendering on the same connection, even with a one-client pool.
+              return {
+                language: currentLanguage,
+                mail: await this.render(job.rule, currentLanguage, job.params, job, recipient, tx),
+              };
+            })
+          : await this.mail.sendOnce(entry, mail);
         if (outcome === 'sent') result.sent += 1;
-        else result.duplicates += 1;
+        else if(outcome==='duplicate')result.duplicates += 1;
       } catch (error) {
         // Остальные адреса пробуются; этот уйдёт при повторе задания (строки журнала у него нет).
         failed += 1;

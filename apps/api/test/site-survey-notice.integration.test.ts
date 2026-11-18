@@ -529,6 +529,34 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     expect(await notices(g)).toEqual([]);
   });
 
+  it('defers a queued notice at an unresolved cutoff and sends only the replacement generation after late recovery', async () => {
+    const operator = await account('operator');
+    const g = await fixture();
+    const expired = await day();
+    const finite = await report(g);
+    await survey.create(workflow.expert, g.profile, body(finite.id, { expiresOn: expired }), randomUUID());
+    const perpetual = await report(g);
+    await survey.create(workflow.expert, g.profile, body(perpetual.id), randomUUID());
+    const first = await queue(g);
+    // The finite report is already expired in this fixture. Seed the derived state the
+    // queue would see from the evening before, then restore the perpetual report's exact pin.
+    await pool.query(`update site_survey_publication_state set effective_until=$2::date,next_refresh_on=$2::date
+      where profile_id=$1`, [g.profile, expired]);
+    await pool.query('update file_version set storage_verified_at=null where id=$1', [perpetual.versionId]);
+    await pool.query('update file_version set storage_verified_at=clock_timestamp() where id=$1', [perpetual.versionId]);
+    expect(await worker.runJob(first.data)).toMatchObject({ state: 'pending', sent: 0 });
+    expect(await notice(g, '1')).toMatchObject({ state: 'pending', last_outcome: 'publication_refresh_pending' });
+    expect(await messages()).toEqual([]);
+    expect(await journal(g)).toEqual([]);
+    const replacement = await queue(g);
+    expect(replacement.event.generation).toBe('2');
+    expect(await notice(g, '1')).toMatchObject({ state: 'obsolete' });
+    expect(await worker.runJob(first.data)).toMatchObject({ state: 'stale', sent: 0 });
+    expect(await worker.runJob(replacement.data)).toMatchObject({ state: 'completed', sent: 1 });
+    expect(recipientsOf(await messages())).toEqual([operator.email]);
+    expect(await journal(g)).toHaveLength(1);
+  });
+
   it('earliest selected-report expiry catch-up falls back to older perpetual evidence without ending G or remailing it', async () => {
     await account('operator');
     const g = await fixture();
@@ -542,21 +570,16 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     );
     const { data } = await queue(g);
     await worker.runJob(data);
-    const [before] = await db.select().from(s.catalogVisible).where(eq(s.catalogVisible.profileId, g.profile));
     // Prior-day derived snapshot only: the audited expired recent record and perpetual old PASSED pin remain untouched.
     await pool.query(
       'update site_survey_publication_state set effective_until=null,next_refresh_on=$2 where profile_id=$1',
       [g.profile, await day()],
     );
-    await db
-      .update(s.catalogVisible)
-      .set({
-        card: {
-          ...(before!.card as Record<string, unknown>),
-          siteSurveySummary: { siteSurveyed: true, siteSurveyedOn: recent.visitStartedOn, currentSurveyId: recent.id },
-        },
-      })
-      .where(eq(s.catalogVisible.profileId, g.profile));
+    // Deployment owner stages the prior day's derived summary; the worker stays restricted.
+    await pool.query("update catalog_visible set card=jsonb_set(card,'{siteSurveySummary}',$2::jsonb) where profile_id=$1",
+      [g.profile, JSON.stringify({
+        siteSurveyed: true, siteSurveyedOn: recent.visitStartedOn, currentSurveyId: recent.id,
+      })]);
     expect(await worker.refreshPending()).toMatchObject({ checked: 1, queued: 0 });
     const state = (
       await pool.query(
@@ -850,12 +873,14 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     ).rejects.toMatchObject({ code: '42501' });
   });
 
-  it('a stale verified projection with missing exact revision proof defers SMTP despite its stored surveyed flag', async () => {
+  it('temporarily unpublished catalog evidence defers SMTP despite a still-current survey', async () => {
     await account('operator');
     const g = await fixture();
     await workflow.addSurvey(g);
     const { data } = await queue(g);
-    await pool.query("update catalog_visible set card='{}'::jsonb where profile_id=$1", [g.profile]);
+    // Removing the derived publication is legal; unlike replacing card with invalid JSON, it
+    // does not bypass the current catalogue's exact verified-graph constraint.
+    await pool.query('delete from catalog_visible where profile_id=$1', [g.profile]);
     expect(await worker.runJob(data)).toMatchObject({ state: 'pending', sent: 0 });
     expect(await messages()).toEqual([]);
     const fresh = await queue(g);

@@ -1,6 +1,13 @@
+import { OwnImbcRequestsController, OwnManufacturerRequestsController, SendManufacturerRequestController, StaffImbcRequestsController, StaffOperatorRequestsController, ManufacturerRequestsController, RequestReconciliationController } from './modules/operator-requests/operator-requests.controller.js';
+import { OperatorRequestsService } from './modules/operator-requests/operator-requests.service.js';
+import { MigrationInvitesModule } from './modules/migration-invites/migration-invites.module.js';
 import { OperatorCooperationController, OperatorCooperationReviewsController } from './modules/operator-cooperation/operator-cooperation.controller.js';
 import { OperatorCooperationService } from './modules/operator-cooperation/operator-cooperation.service.js';
 import { CooperationSchemaService } from './modules/operator-cooperation/cooperation-schema.service.js';
+import {ActivityAuditController,LpsAuditController} from './modules/audit/activity-audit.controller.js';
+import {ActivityAuditService} from './modules/audit/activity-audit.service.js';
+import {ProfileFreshnessController} from './modules/freshness/profile-freshness.controller.js';
+import {ProfileFreshnessService} from './modules/freshness/profile-freshness.service.js';
 import { OperatorVisitsController, OperatorVisitReviewsController } from './modules/operator-visits/operator-visits.controller.js';
 import { OperatorVisitsService } from './modules/operator-visits/operator-visits.service.js';
 import { VisitUploadController, VisitUploadGuard } from './modules/operator-visits/visit-upload.controller.js';
@@ -32,6 +39,14 @@ import { OidcService } from './modules/auth/oidc.service.js';
 import { SessionService } from './modules/auth/session.service.js';
 import { AuthRateLimitService } from './modules/auth/rate-limit.service.js';
 import { CatalogController } from './modules/catalog/catalog.controller.js';
+import {
+  CatalogDeliveryController,
+  CatalogPullAdminController,
+  CatalogPullController,
+} from './modules/catalog/catalog-delivery.controller.js';
+import { CatalogDeliveryService } from './modules/catalog/catalog-delivery.service.js';
+import { CatalogPullService } from './modules/catalog/catalog-pull.service.js';
+import { InitialImportModule } from './modules/initial-import/initial-import.module.js';
 import { CatalogService } from './modules/catalog/catalog.service.js';
 import { DictionariesController } from './modules/dictionaries/dictionaries.controller.js';
 import { DictionariesService } from './modules/dictionaries/dictionaries.service.js';
@@ -121,6 +136,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
 
 @Module({
   imports: [
+    InitialImportModule,
     ConfigModule,
     LoggerModule.forRootAsync({
       inject: [ENV],
@@ -132,16 +148,29 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     AuditModule,
     EOndirisModule,
     LpsModule,
+    MigrationInvitesModule,
     DiligenceModule,
   ],
   controllers: [
     OperatorCooperationController, OperatorCooperationReviewsController,
+    ProfileFreshnessController,
+    ActivityAuditController,LpsAuditController,
     LpsOperatorController,
     HealthController,
     AuthController,
     RegistrationController,
     CurrentNdaController,
     CatalogController,
+    CatalogDeliveryController,
+    CatalogPullAdminController,
+    CatalogPullController,
+    OwnImbcRequestsController,
+    OwnManufacturerRequestsController,
+    SendManufacturerRequestController,
+    StaffImbcRequestsController,
+    StaffOperatorRequestsController,
+    ManufacturerRequestsController,
+    RequestReconciliationController,
     ProfilesController,
     ProfileSectionsController,
     ProfileSubmitController,
@@ -178,6 +207,8 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
   providers: [
     OperatorCooperationService,
     CooperationSchemaService,
+    ProfileFreshnessService,
+    ActivityAuditService,
     LpsOperatorService,
     OidcService,
     SessionService,
@@ -249,6 +280,9 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
       ],
     },
     CatalogService,
+    CatalogDeliveryService,
+    CatalogPullService,
+    OperatorRequestsService,
     ReviewsService,
     ReviewAssignmentService,
     ReviewWorkbenchService,

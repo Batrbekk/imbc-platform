@@ -1,3 +1,4 @@
+import {acceptProfileFreshnessReview} from '../freshness/freshness-hooks.js';
 import {
   profileReviewDecisionInputSchema,
   profileReviewDecisionSchema,
@@ -21,7 +22,7 @@ import { AuditService } from '../../common/audit.service.js';
 import { ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
-import { manufacturerProfile, reviewAssignment, reviewDecision } from '../../database/schema/index.js';
+import { auditEntries, manufacturerProfile, reviewAssignment, reviewDecision } from '../../database/schema/index.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import { enqueueNotification } from '../../notifications/enqueue.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -603,7 +604,8 @@ export class ProfileReviewService {
           'Принятые разделы не образуют согласованный профиль.',
         );
       const status = initial && !allAccepted ? 'returned' : 'verified';
-      const acceptedChanges = !initial && accepted.some((section) => section.revisionId !== verified[section.kind]);
+      const newAccepted = await tx.execute<{ id: string }>(sql`select quarterly_review_new_decisions(${assignmentId}::uuid,${JSON.stringify(verified)}::jsonb) id`);
+      const acceptedChanges = !initial && newAccepted.rows.length > 0;
       const closedAt = new Date();
       // Pending pointers only allow submitted state: clear them before technical state transitions.
       await tx.execute(sql`update profile_section set pending_revision_id=null,updated_at=${closedAt}
@@ -642,18 +644,13 @@ export class ProfileReviewService {
         .update(reviewAssignment)
         .set({ closedAt, closedBy: actor.id, closeReason: 'review_result' })
         .where(eq(reviewAssignment.id, assignmentId));
-      await rebuildVerifiedCatalogProjection(tx, {
-        profileId: graph.profile.id,
-        organizationId: graph.profile.organizationId,
-      });
-      await this.audit.record(
-        {
+      const [finalAudit] = await tx.insert(auditEntries).values({
           userId: actor.id,
           organizationId: graph.profile.organizationId,
           action: 'review.submit_result',
           objectType: 'review_assignment',
           objectId: assignmentId,
-          ip: options.ip,
+          ip: options.ip ?? null,
           diff: {
             profileId: graph.profile.id,
             status,
@@ -670,13 +667,16 @@ export class ProfileReviewService {
                 ? (graph.profile.quarterAnchorAt ?? localDate(graph.profile.createdAt))
                 : acceptedChanges
                   ? localDate(closedAt)
-                  : graph.profile.quarterAnchorAt,
+                  : (graph.profile.quarterAnchorAt ?? localDate(graph.profile.createdAt)),
             verifiedBefore: verified,
             verifiedAfter: publication.revisions ?? verified,
           },
-        },
-        tx,
-      );
+        }).returning({ id: auditEntries.id });
+      await acceptProfileFreshnessReview(tx, assignmentId, finalAudit!.id);
+      await rebuildVerifiedCatalogProjection(tx, {
+        profileId: graph.profile.id,
+        organizationId: graph.profile.organizationId,
+      });
       await enqueueNotification(
         this.queue,
         {

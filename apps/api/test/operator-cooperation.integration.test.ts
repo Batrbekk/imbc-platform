@@ -1,3 +1,4 @@
+import { companyPageSchema } from '@imbc/contracts';
 import 'reflect-metadata';
 import { sql } from 'drizzle-orm';
 import { nativeContext, verifyNativeCohort } from './support/native-cohort.js';
@@ -24,7 +25,7 @@ import {
 } from './support/operator-cooperation-database.js';
 import { resetDatabase } from './support/database.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
-import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+import { createPreFreshnessFixtureWorkflow as createVerifiedFixtureWorkflow } from './support/pre-freshness-verified-fixture.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 import { startHttp, type HttpStand } from './support/http.js';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR19/20 IMBC16 explicit cooperation', () => {
@@ -563,7 +564,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR19/20 IMBC16 explicit cooper
       c = new CatalogService(db, {} as never);
     const page = await c.search(catalogFilterSchema.parse({ worksWith: '3' }), 'visible');
     expect(page.items.find((x) => x.profileId === g.profile)?.worksWithCount).toBe(3);
-    expect((await c.company(g.profile, 'operator', actors.operator)).worksWithCount).toBe(3);
+    expect(companyPageSchema.parse(await c.company(g.profile, 'operator', actors.operator)).worksWithCount).toBe(3);
   });
   it('admin promotion cannot replace a demoted canonical identity even while a slot is vacant', async () => {
     const { OrganizationsService } = await import('../src/modules/admin/organizations.service.js'),
