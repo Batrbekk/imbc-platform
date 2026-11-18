@@ -12,7 +12,7 @@ export const agarCdpStatus = pgEnum('agar_cdp_status', [
   'requested', 'shortlisted', 'visit_done', 'technical_assessment_done', 'report_issued',
   'recommendations_in_progress', 'recommendation_issued', 'paused', 'discontinued',
 ]);
-export const agarCdpSource = pgEnum('agar_cdp_source', ['expert', 'migration']);
+export const agarCdpSource = pgEnum('agar_cdp_source', ['expert', 'migration', 'manufacturer_request']);
 
 export const agarCdpRecord = pgTable('agar_cdp_record', {
   id: id(), productLineIdentityId: uuid('product_line_identity_id').notNull(),
@@ -41,6 +41,8 @@ export const agarCdpRecord = pgTable('agar_cdp_record', {
   check('agar_cdp_record_report_pin_ck', sql`(${t.reportFileId} is null and ${t.reportFileVersionId} is null)
     or (${t.reportFileId} is not null and (${t.reportFileVersionId} is not null or ${t.source}='migration'))`),
   check('agar_cdp_record_expert_actor_ck', sql`${t.source}<>'expert' or ${t.recordedBy} is not null`),
+  check('agar_cdp_record_request_origin_ck', sql`${t.source}::text<>'manufacturer_request' or
+    (${t.kind}='agar' and ${t.requestedByManufacturer} and ${t.recordedBy} is null)`),
   check('agar_cdp_record_clock_ck', sql`${t.updatedAt} >= ${t.createdAt}`),
   check('agar_cdp_record_comment_ck', sql`length(${t.comment}) <= 10000`),
 ]);
@@ -74,9 +76,10 @@ export const agarCdpOperation = pgTable('agar_cdp_operation', {
     foreignColumns: [fileObject.id, fileObject.organizationId] }),
   foreignKey({ name: 'agar_cdp_operation_after_version_fk', columns: [t.afterFileVersionId, t.afterFileObjectId],
     foreignColumns: [fileVersion.id, fileVersion.fileObjectId] }),
-  check('agar_cdp_operation_action_ck', sql`${t.action} in ('agar_cdp.created','agar_cdp.updated','agar_cdp.migrated')`),
+  check('agar_cdp_operation_action_ck', sql`${t.action} in ('agar_cdp.created','agar_cdp.updated','agar_cdp.migrated','agar_cdp.requested')`),
   check('agar_cdp_operation_fingerprint_ck', sql`${t.requestFingerprint} ~ '^[0-9a-f]{64}$'`),
-  check('agar_cdp_operation_before_ck', sql`(${t.action} in ('agar_cdp.created','agar_cdp.migrated'))=(${t.beforeRecord} is null)
+  check('agar_cdp_operation_before_ck', sql`(${t.action}='agar_cdp.requested' or
+    (${t.action} in ('agar_cdp.created','agar_cdp.migrated'))=(${t.beforeRecord} is null))
     and (${t.beforeRecord} is null)=(${t.beforeRecordHash} is null)`),
 ]);
 
