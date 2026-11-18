@@ -645,6 +645,7 @@ PY
 
 write_marker() {
   local name="$1"
+  check_deploy_lock
   printf '%s\n' "$2" | as_app tee "$APP_DIR/$name.tmp" >/dev/null
   check_deploy_lock
   as_app mv -f -- "$APP_DIR/$name.tmp" "$APP_DIR/$name"
@@ -664,9 +665,9 @@ sync_tree() {
 
 # Только после успешной проверки состояния: маркер называет то, что действительно запущено.
 deployed_marker() {
-  check_deploy_lock
   if [[ "$MODE" == pipeline || "$MODE" == verified ]]; then
     write_marker .deployed-revision "$REVISION"
+    check_deploy_lock
     as_app rm -f -- "$APP_DIR/.deployed-source-commit"
   else
     # Рабочее дерево разработчика может отличаться от коммита: пишется его исходный коммит.
@@ -924,4 +925,5 @@ step route-check route_check
 step status status
 if [[ "$MODE" == verified ]]; then step final-source-recheck check_verified_tree; fi
 step marker deployed_marker
+check_deploy_lock
 FINISHED=true

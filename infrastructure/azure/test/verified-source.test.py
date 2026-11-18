@@ -370,7 +370,7 @@ done
             with self.assertRaises(BlockingIOError):
                 fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-    def assert_loss_stops_at(self, boundary):
+    def assert_loss_stops_at(self, boundary, during=None):
         self.accept_guard()
         (self.app / ".env").write_text(SERVER_ENV)
         self.stub("curl", '[[ "$*" == *"/api/health/ready" ]]')
@@ -388,7 +388,17 @@ done
                   f"    if Path({str(ack)!r}).exists(): break\n"
                   "    time.sleep(.02)\n"
                   "else: raise RuntimeError('fixture release timed out')\n")
-        if boundary == "sync":
+        if during in ("rsync", "mv", "rm"):
+            # Perform the real mutation first; release the lock before returning to vm-deploy.
+            hook = self.root / "rendezvous.py"
+            hook.write_text(signal)
+            real = shutil.which(during)
+            condition = {"rsync": '"$1" == -rlp', "mv": '"${!#}" == */.deployed-revision',
+                         "rm": '"${!#}" == */.deployed-source-commit'}[during]
+            (self.root / "bin" / during).unlink(missing_ok=True)
+            self.stub(during, f'if [[ {condition} ]]; then\n  "{real}" "$@" || exit $?\n'
+                      f'  exec python3 -I "{hook}"\nfi\nexec "{real}" "$@"')
+        elif boundary == "sync":
             (self.repo / "infrastructure/azure/check-file-deploy-state.py").write_text(signal)
             self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "guard rendezvous")
             self.stage_fixture()
@@ -421,10 +431,19 @@ done
         self.assertTrue(ack.exists(), result.stdout + result.stderr)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("IMBC_DEPLOY_RESULT=failed step=" + boundary, result.stdout)
-        self.assertEqual((self.app / ".deployed-source-commit").read_text(), "previous\n")
-        self.assertFalse((self.app / ".deployed-revision").exists())
+        self.assertNotIn("IMBC_DEPLOY_RESULT=ok", result.stdout)
+        if during == "rm":
+            self.assertFalse((self.app / ".deployed-source-commit").exists())
+        else:
+            self.assertEqual((self.app / ".deployed-source-commit").read_text(), "previous\n")
+        if during in ("mv", "rm"):
+            self.assertEqual((self.app / ".deployed-revision").read_text(), self.revision + "\n")
+        else:
+            self.assertFalse((self.app / ".deployed-revision").exists())
         if boundary == "sync":
-            self.assertTrue((self.app / "old-file").exists())
+            self.assertEqual((self.app / "old-file").exists(), during != "rsync")
+            self.assertEqual((self.app / "new-file").exists(), during == "rsync")
+            self.assertFalse((self.app / ".synced-revision.tmp").exists())
             self.assertFalse((self.app / ".synced-revision").exists())
         if boundary in ("sync", "compose-up"):
             self.assertNotIn(" up -d ", (self.root / "docker").read_text())
@@ -437,6 +456,10 @@ done
     @LINUX_FDINFO
     def test_actual_lock_loss_stops_before_source_sync(self):
         self.assert_loss_stops_at("sync")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_rsync_stops_before_writing_synced_marker(self):
+        self.assert_loss_stops_at("sync", during="rsync")
 
     @LINUX_FDINFO
     def test_actual_lock_loss_stops_before_compose_up(self):
@@ -453,6 +476,14 @@ done
     @LINUX_FDINFO
     def test_actual_lock_loss_stops_before_publication_of_deployed_marker(self):
         self.assert_loss_stops_at("marker")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_marker_rename_preserves_previous_marker(self):
+        self.assert_loss_stops_at("marker", during="mv")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_old_marker_removal_does_not_report_success(self):
+        self.assert_loss_stops_at("marker", during="rm")
 
     def test_server_env_cannot_enable_maintenance_profile(self):
         self.accept_guard()
