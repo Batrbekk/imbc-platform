@@ -1,4 +1,4 @@
-import { ROLES, type SiteSurveyCurrentReport } from "@imbc/contracts";
+import { can, ROLES, type SiteSurveyCurrentReport } from "@imbc/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Link } from "react-router";
@@ -289,6 +289,13 @@ describe("Site Survey exact read projections", () => {
           { path: URL, element: <SurveyPage profileId={PROFILE} /> },
         ],
       });
+      if (!can(role, "catalog.search")) {
+        await screen.findByText(en.company.notFound);
+        expect(screen.queryByRole("heading", { name: "Demo public company" })).toBeNull();
+        expect(screen.queryByRole("link", { name: messages.en.openSurveys })).toBeNull();
+        expect(api.mock.calls.some(([url]) => String(url).includes("/v1/catalog/companies/"))).toBe(false);
+        return;
+      }
       await screen.findByRole("heading", { name: "Demo public company" });
       if (["expert", "director"].includes(role)) await screen.findByRole("link", { name: messages.en.openSurveys });
       if (["expert", "director", "operator", "observer"].includes(role))
