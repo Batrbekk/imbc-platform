@@ -58,9 +58,11 @@ const csrf = 'A session-cookie request must send a same-origin Origin or Referer
 const denied = 'Current LPS permission or a session gate refused access';
 const gateCodes = 'forbidden, responsibility_required, initial_nda_required';
 
-const error = (status: number, description: string) => ApiResponse({
+const error = (status: number, description: string, code?: string) => ApiResponse({
   status, description, headers: privateHeaders,
-  content: { 'application/problem+json': { schema: problem } },
+  content: { 'application/problem+json': {
+    schema: code ? { ...problem, properties: { ...problem.properties, code: { type: 'string', const: code } } } : problem,
+  } },
 });
 const success = (status: number, schema: z.ZodType, description: string) => ApiResponse({
   status, description, headers: privateHeaders,
@@ -115,6 +117,6 @@ export function lpsSourceAppendApi() {
     ApiBody({ required: true, schema: writeRequest }),
     success(201, lpsSourceResolutionSchema, 'Receipt for a new revision or the original receipt on identical retry.'),
     error(409, 'The current head changed or this key was used for a different request (lps_evidence_conflict, lps_evidence_operation_reused).'),
-    error(413, 'The JSON body exceeded the HTTP size limit (payload_too_large).'),
+    error(413, 'The JSON body exceeded the HTTP size limit.', 'request_too_large'),
   );
 }
