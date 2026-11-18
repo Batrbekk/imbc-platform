@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ROLES, type Role } from '@imbc/contracts';
+import { LPS_STAFF_ROLES, ROLES, type Role } from '@imbc/contracts';
 import { AuditService } from '../src/common/audit.service.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -228,6 +228,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       http: HttpStand,
       service: InitialImportService,
       actors: Record<Role, AuthUser>,
+      otherExpert: AuthUser,
       batch: string,
       lps: { batchId: string; rowId: string; mergedRowId: string; entryId: string; splitEntryId: string },
       rowIds: string[],
@@ -268,6 +269,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           locale: 'kk',
         };
       }
+      const alternate = await pool.query<{ id: string }>(
+        "insert into user_accounts(organization_id,role,state,email) values($1,'expert','active',$2) returning id",
+        [imbc, 'initial-other-expert@fixture.local'],
+      );
+      otherExpert = { ...actors.expert, id: alternate.rows[0]!.id, email: 'initial-other-expert@fixture.local' };
       const password = randomUUID();
       await pool.query(`create role ${pg.escapeIdentifier(runtimeRole)} login password ${pg.escapeLiteral(password)}`);
       runtimeRoleCreated = true;
@@ -287,6 +293,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           { provide: LpsOperatorService, useValue: new LpsOperatorService(runtime, staffAudit) },
         ],
         actors,
+        actorsBySession: { 'other-lps-expert': otherExpert },
       });
       refs = {};
       for (const [dictionary, code] of [
@@ -673,6 +680,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const evidencePath = (entryId = lps.entryId) => `/api/v1/lps/entries/${entryId}/source-evidence`;
     const resolutionsPath = (rowId = lps.rowId, entryId = lps.entryId) =>
       `${evidencePath(entryId)}/${rowId}/resolutions`;
+    function sourceDecision(
+      expectedRole: (typeof LPS_STAFF_ROLES)[number],
+      decision: string,
+      supersedesId: string | null = null,
+    ) {
+      return {
+        expectedRole,
+        expectedAccountId: actors[expectedRole].id,
+        expectedOrganizationId: actors[expectedRole].organizationId,
+        operationKey: randomUUID(),
+        supersedesId,
+        decision,
+      };
+    }
     it('gives all three LPS staff roles only the accepted original row graph, including split and merge', async () => {
       const stored = (await pool.query('select raw,raw_sha256 from import_row where id=$1', [lps.rowId])).rows[0];
       for (const role of ['expert', 'administrator', 'director'] as const) {
@@ -706,7 +727,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(ordinary).not.toHaveProperty('currentResolution');
     });
     it('keeps staff evidence and decision writes outside operator, observer and manufacturer views and honors live LPS policy', async () => {
-      const body = { supersedesId: null, decision: 'Synthetic proposed decision', operationKey: randomUUID() };
+      const body = sourceDecision('expert', 'Synthetic proposed decision');
       for (const role of ['operator', 'observer', 'manufacturer'] as const) {
         expect((await http.get(evidencePath(), role)).status).toBe(403);
         expect((await http.get(resolutionsPath(), role)).status).toBe(403);
@@ -731,7 +752,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(changed.rowCount).toBe(1);
       try {
         expect((await http.get(evidencePath(), 'administrator')).status).toBe(200);
-        expect((await http.send('POST', resolutionsPath(), 'administrator', body)).status).toBe(403);
+        const request = sourceDecision('administrator', body.decision);
+        expect((await http.send('POST', resolutionsPath(), 'administrator', request)).status).toBe(403);
       } finally {
         await pool.query(`update policy_rule set effect='allow'
           where role='administrator' and data_class='g_lps' and action='lps.edit' and condition='none'`);
@@ -765,9 +787,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         { role: 'director', decision: 'Final decision on this synthetic source row' },
       ] as const;
       const all: any[] = [];
-      let first: object | undefined;
+      let first: ReturnType<typeof sourceDecision> | undefined;
       for (const [index, input] of decisions.entries()) {
-        const body = { operationKey: randomUUID(), supersedesId: all[index - 1]?.id ?? null, decision: input.decision };
+        const body = sourceDecision(input.role, input.decision, all[index - 1]?.id ?? null);
         first ??= body;
         const posted = await http.send('POST', resolutionsPath(), input.role, body);
         expect(posted.status).toBe(201);
@@ -785,11 +807,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const changed = await http.send('POST', resolutionsPath(), 'expert', { ...first, decision: 'Altered replay' });
       expect(changed.status).toBe(409);
       expect(await changed.json()).toMatchObject({ code: 'lps_evidence_operation_reused' });
-      const stale = await http.send('POST', resolutionsPath(), 'director', {
-        operationKey: randomUUID(),
-        supersedesId: all[0].id,
-        decision: 'Outdated head',
-      });
+      const stale = await http.send(
+        'POST', resolutionsPath(), 'director', sourceDecision('director', 'Outdated head', all[0].id),
+      );
       expect(stale.status).toBe(409);
       expect(await stale.json()).toMatchObject({ code: 'lps_evidence_conflict' });
       for (const role of ['expert', 'administrator', 'director'] as const) {
@@ -826,11 +846,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await frozen()).toEqual(before);
     });
     it('serializes simultaneous staff decisions and retains each saved version despite logical deletion', async () => {
-      const body = (decision: string) => ({ decision, operationKey: randomUUID(), supersedesId: null });
       const target = resolutionsPath(lps.mergedRowId);
       const writes = await Promise.all([
-        http.send('POST', target, 'administrator', body('First concurrent candidate')),
-        http.send('POST', target, 'director', body('Second concurrent candidate')),
+        http.send('POST', target, 'administrator', sourceDecision('administrator', 'First concurrent candidate')),
+        http.send('POST', target, 'director', sourceDecision('director', 'Second concurrent candidate')),
       ]);
       expect(writes.map((r) => r.status).sort()).toEqual([201, 409]);
       const settled = await response(writes.find((r) => r.status === 201)!);
@@ -852,7 +871,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await http.send('DELETE', `/api/v1/lps/entries/${lps.entryId}`, 'director')).status).toBe(204);
       expect((await http.get(evidencePath(), 'expert')).status).toBe(404);
       expect((await http.get(target, 'administrator')).status).toBe(404);
-      expect((await http.send('POST', target, 'director', body('Decision after deletion'))).status).toBe(404);
+      const afterDeletion = await http.send('POST', target, 'director', sourceDecision('director', 'Decision after deletion'));
+      expect(afterDeletion.status).toBe(404);
       expect(
         (await pool.query('select count(*)::int as n from lps_source_resolution where lps_entry_id=$1', [lps.entryId]))
           .rows[0]!.n,
@@ -861,6 +881,52 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         (await pool.query('select count(*)::int as n from lps_entry_source where lps_entry_id=$1', [lps.entryId]))
           .rows[0]!.n,
       ).toBe(2);
+    });
+    it('refuses a replaced browser cookie before the first append and before replay, even for staff with the same role', async () => {
+      const target = resolutionsPath(lps.rowId, lps.splitEntryId);
+      const draft = sourceDecision('expert', 'Synthetic decision prepared by the original browser account');
+      const changedCookie = () => fetch(http.base + target, {
+        method: 'POST',
+        headers: {
+          cookie: 'imbc-session=other-lps-expert',
+          origin: 'https://imbc.example.kz',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(draft),
+      });
+      const expectSessionChanged = async (request: Promise<Response>) => {
+        const denied = await request;
+        expect(denied.status).toBe(403);
+        expect(await denied.json()).toMatchObject({ code: 'lps_evidence_session_changed' });
+      };
+      await expectSessionChanged(changedCookie());
+      await expectSessionChanged(http.send('POST', target, 'expert', { ...draft, expectedOrganizationId: randomUUID() }));
+      await expectSessionChanged(http.send('POST', target, 'expert', { ...draft, expectedRole: 'director' }));
+      expect((await http.send('POST', target, 'expert', { ...draft, expectedAccountId: undefined })).status).toBe(400);
+      expect((await response(await http.get(target, 'expert'))).items).toEqual([]);
+
+      const accepted = await http.send('POST', target, 'expert', draft);
+      expect(accepted.status).toBe(201);
+      const receipt = await accepted.json();
+      expect(receipt).toMatchObject({ recordedBy: actors.expert.id, revision: 1 });
+      // Another tab changes the cookie before a retry of the exact original request.
+      await expectSessionChanged(changedCookie());
+      expect(await response(await http.send('POST', target, 'expert', draft))).toEqual(receipt);
+      expect((await response(await http.get(target, 'expert'))).items).toEqual([receipt]);
+
+      const audit = await pool.query(
+        `select user_id, object_type, outcome, diff from audit_entries
+         where action='lps.edit' and ((object_id=$1 and outcome='ok')
+         or (user_id=$2 and object_id='/v1/lps/entries/:id/source-evidence/:rowId/resolutions'))`,
+        [lps.splitEntryId, otherExpert.id],
+      );
+      expect(audit.rows.filter(row => row.user_id === otherExpert.id)).toEqual([
+        { user_id: otherExpert.id, object_type: 'route', outcome: 'denied', diff: null },
+        { user_id: otherExpert.id, object_type: 'route', outcome: 'denied', diff: null },
+      ]);
+      expect(audit.rows.filter(row => row.outcome === 'ok' && row.diff?.operation === 'source_resolution')).toEqual([
+        expect.objectContaining({ user_id: actors.expert.id }),
+      ]);
     });
     it('preserves migration identity trace through genuine producer submit/SME verification and deduplicates runtime plus imported cooperation', async () => {
       const p = (
