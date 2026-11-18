@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import {
   ADMIN_PROBLEM_CODES,
   type AdminAccountResult,
@@ -15,6 +14,7 @@ import { InvitationsService } from '../src/modules/admin/invitations.service.js'
 import { OrganizationsController } from '../src/modules/admin/organizations.controller.js';
 import { ADMIN_ROUTES, OrganizationsService } from '../src/modules/admin/organizations.service.js';
 import { type HttpStand, startHttp } from './support/http.js';
+import { thrownRouteProblemCodes } from './support/route-problem-codes.js';
 
 // Граница HTTP действий администратора: настоящий SessionGuard; права — из матрицы, accounts.manage (GEN-08, GEN-10).
 const ORGANIZATION_ID = '00000000-0000-4000-8000-000000000010';
@@ -293,11 +293,7 @@ describe('коды ошибок маршрутов администратора 
   ];
 
   it('каждый код ProblemException этих файлов есть в списке, и каждый код списка встречается', () => {
-    const thrown = new Set<string>();
-    for (const source of SOURCES) {
-      const text = readFileSync(new URL(source, import.meta.url), 'utf8');
-      for (const match of text.matchAll(/new ProblemException\(\s*\d+,\s*'([a-z_]+)'/g)) thrown.add(match[1]!);
-    }
+    const thrown = thrownRouteProblemCodes(SOURCES, import.meta.url);
     // validation — ZodError схемы (ProblemDetailsFilter), internal — непредвиденная ошибка (500).
     const expected = new Set<string>([...thrown, 'validation', 'internal']);
     expect([...expected].sort()).toEqual([...ADMIN_PROBLEM_CODES].sort());
