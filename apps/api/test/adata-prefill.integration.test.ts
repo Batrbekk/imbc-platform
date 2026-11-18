@@ -14,10 +14,12 @@ import { ADATA_QUEUE_OPTIONS, QUEUES, type AdataPrefillJob as AdataPrefillJobDat
 import { AdataClient, type AdataTiming } from '../src/modules/adata/adata.client.js';
 import { AdataScheduler } from '../src/modules/adata/adata.scheduler.js';
 import { AuthController } from '../src/modules/auth/auth.controller.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { sign } from '../src/modules/auth/crypto.js';
 import { IdentityProvisioningService } from '../src/modules/auth/identity-provisioning.service.js';
 import { AuthRateLimitService } from '../src/modules/auth/rate-limit.service.js';
 import { SessionService } from '../src/modules/auth/session.service.js';
+import { DiligenceRunService } from '../src/modules/due-diligence/diligence-run.service.js';
 import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
 import { ManufacturerOnboardingService } from '../src/modules/registration/onboarding.service.js';
 import { RegistrationController } from '../src/modules/registration/registration.controller.js';
@@ -56,6 +58,8 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
   let rates: AuthRateLimitService;
   let scheduler: AdataScheduler;
   let onboarding: ManufacturerOnboardingService;
+  let runs: DiligenceRunService;
+  let expert: AuthUser;
 
   beforeAll(async () => {
     pool = openTestPool();
@@ -73,6 +77,21 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     rates = new AuthRateLimitService(db);
     scheduler = new AdataScheduler(pool, boss, audit);
     onboarding = new ManufacturerOnboardingService(pool, new ProfilesService(db), scheduler, audit);
+    runs = new DiligenceRunService(pool, audit, boss);
+    const [imbc] = await db.select().from(schema.organizations).where(eq(schema.organizations.type, 'imbc')).limit(1);
+    const [staff] = await db
+      .insert(schema.userAccounts)
+      .values({ organizationId: imbc!.id, email: `${randomUUID()}@adata-expert.local`, role: 'expert', state: 'active' })
+      .returning();
+    expert = {
+      id: staff!.id,
+      email: staff!.email,
+      fullName: null,
+      role: 'expert',
+      organizationId: imbc!.id,
+      organizationType: 'imbc',
+      locale: 'en',
+    };
     // Регистрация принимает текущую версию NDA (MAN-01, FC-02).
     await db.insert(schema.ndaVersion).values({ versionNumber: 1, body: 'NDA (тест)', isCurrent: true });
   }, 60000);
@@ -544,6 +563,119 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
       ).toEqual([]);
     }
     expect(await queuedJobs()).toEqual([]);
+  });
+
+  it('password and sign-in retry cannot displace queued or polling SME work during a double-click', async () => {
+    const m = await manufacturer();
+    const firstClick = await runs.request(expert, m.profileId, {}, null);
+    const attemptId = firstClick.lastRun!.attemptId;
+    const raceProducers = async () => {
+      const [password, login, duplicateClick] = await Promise.all([
+        onboarding.onPasswordSet(m.account.id, 'password_set', new Date()),
+        onboarding.onPasswordSet(m.account.id, 'sign_in', new Date()),
+        runs.request(expert, m.profileId, {}, null),
+      ]);
+      expect([password.adata, login.adata]).toEqual(['skipped', 'skipped']);
+      expect(duplicateClick.lastRun?.attemptId).toBe(attemptId);
+      expect(await attemptOf(m.profileId)).toMatchObject({ id: attemptId, trigger: 'sme_rerun' });
+    };
+    expect((await attemptOf(m.profileId)).state).toBe('queued');
+    await raceProducers();
+    expect(await queuedJobs()).toEqual([{ attemptId }]);
+    expect(await db.select().from(schema.adataAllowance)).toEqual([]);
+
+    let requestStarted!: () => void;
+    let releaseRequest!: () => void;
+    const started = new Promise<void>((resolve) => { requestStarted = resolve; });
+    const release = new Promise<void>((resolve) => { releaseRequest = resolve; });
+    const fetchWithPause: typeof fetch = async (input, init) => {
+      requestStarted();
+      await release;
+      return fetch(input, init);
+    };
+    const running = throughQueue(prefillJob({}, fetchWithPause, { ...TIMING, requestTimeoutMs: 10_000, deadlineMs: 20_000 }));
+    try {
+      await Promise.race([
+        started,
+        running.then(() => { throw new Error('worker did not start the request'); }),
+      ]);
+      expect((await attemptOf(m.profileId)).state).toBe('polling');
+      await raceProducers();
+      expect(await queuedJobs()).toEqual([]);
+    } finally {
+      releaseRequest();
+      await running;
+    }
+    expect((await attemptOf(m.profileId)).state).toBe('received');
+    expect(startsFor(m.bin)).toBe(1);
+    expect(await db.select({ used: schema.adataAllowance.used }).from(schema.adataAllowance)).toEqual([{ used: 1 }]);
+  });
+
+  it('preserves a previous answered SME check after a later failed manual rerun without moving its timestamp', async () => {
+    const m = await manufacturer();
+    const first = (await runs.request(expert, m.profileId, {}, null)).lastRun!.attemptId;
+    await throughQueue(prefillJob());
+    const snapshots = () =>
+      db
+        .select()
+        .from(schema.diligenceSourceSnapshot)
+        .where(eq(schema.diligenceSourceSnapshot.profileId, m.profileId))
+        .orderBy(schema.diligenceSourceSnapshot.completedAt);
+    const [verified] = await snapshots();
+    expect(verified).toMatchObject({
+      attemptId: first, terminalState: 'received', normalizedState: 'received', isTestData: false,
+    });
+
+    // A successful provider result must not prevent an explicitly requested SME rerun.
+    stub.scenario(m.bin, { kind: 'start_error', status: 500 });
+    const second = (await runs.request(expert, m.profileId, {}, null)).lastRun!.attemptId;
+    expect(second).not.toBe(first);
+    await throughQueue(prefillJob());
+    const history = await snapshots();
+    expect(history).toHaveLength(2);
+    expect(history.find((receipt) => receipt.attemptId === second)).toMatchObject({
+      terminalState: 'unavailable', normalizedState: 'unavailable',
+    });
+
+    expect(await scheduler.requestOnProfileCreated(m.account.id, 'sign_in')).toBe('skipped');
+    expect(await scheduler.requestOnProfileCreated(m.account.id, 'password_set')).toBe('skipped');
+    expect(await queuedJobs()).toEqual([]);
+    const attempts = await attemptsOf(m.profileId);
+    expect(attempts).toHaveLength(2);
+    expect(attempts.every((a) => a.latest === second && a.attempt.trigger === 'sme_rerun')).toBe(true);
+    expect(await snapshots()).toEqual(history);
+    expect(history.find((receipt) => receipt.attemptId === first)).toEqual(verified);
+    expect(startsFor(m.bin)).toBe(2);
+    expect(await db.select({ used: schema.adataAllowance.used }).from(schema.adataAllowance)).toEqual([{ used: 2 }]);
+  });
+
+  it.each([
+    { scenario: { kind: 'start_error', status: 500 }, state: 'unavailable', normalized: 'unavailable' },
+    { scenario: { kind: 'unknown_bin' }, state: 'received', normalized: 'no_answer' },
+  ] as const)('leaves the first automatic check due after a sole SME receipt with $normalized', async ({
+    scenario, state, normalized,
+  }) => {
+    const m = await manufacturer();
+    stub.scenario(m.bin, scenario);
+    const first = (await runs.request(expert, m.profileId, {}, null)).lastRun!.attemptId;
+    await throughQueue(prefillJob());
+    const sourceReceipt = () =>
+      db.select().from(schema.diligenceSourceSnapshot).where(eq(schema.diligenceSourceSnapshot.attemptId, first));
+    const before = await sourceReceipt();
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ terminalState: state, normalizedState: normalized });
+
+    expect(await scheduler.requestOnProfileCreated(m.account.id, 'sign_in')).toBe('scheduled');
+    expect(await scheduler.requestOnProfileCreated(m.account.id, 'password_set')).toBe('skipped');
+    const attempts = await attemptsOf(m.profileId);
+    expect(attempts).toHaveLength(2);
+    const next = attempts.find((a) => a.attempt.trigger === 'profile_created')!;
+    expect(next.attempt).toMatchObject({ state: 'queued', completedAt: null, requestSentAt: null });
+    expect(next.latest).toBe(next.attempt.id);
+    expect(await queuedJobs()).toEqual([{ attemptId: next.attempt.id }]);
+    expect(await sourceReceipt()).toEqual(before);
+    expect(startsFor(m.bin)).toBe(1);
+    expect(await db.select({ used: schema.adataAllowance.used }).from(schema.adataAllowance)).toEqual([{ used: 1 }]);
   });
 
   it('полный путь: ready после двух wait → received, девять полей, value без токена, квота +1', async () => {
