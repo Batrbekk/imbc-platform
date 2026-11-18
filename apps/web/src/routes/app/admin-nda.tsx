@@ -111,6 +111,8 @@ function Workspace({
   const [published, setPublished] = useState<number>();
   const [conflict, setConflict] = useState(false);
   const [rejected, setRejected] = useState<"publishRejected" | "versionLimit">();
+  const [authorityDenied, setAuthorityDenied] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const before = cursors.at(-1);
   const headers = {
     [ndaAdminScopeHeaders.account]: scope.accountId,
@@ -118,28 +120,41 @@ function Workspace({
   };
   const key = ["nda-versions", endpoint, scope.accountId, scope.organizationId] as const;
 
+  async function scopedRead<T>(read: () => Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      if (lostSession(error)) setAuthorityDenied(true);
+      throw error;
+    }
+  }
+
   const head = useQuery({
     ...privateRead,
-    enabled: !checking,
+    enabled: !checking && !authorityDenied,
     queryKey: [...key, "head"],
-    queryFn: async ({ signal }) => ndaVersionPageSchema.parse(await api<unknown>(endpoint, { signal, headers })),
+    queryFn: ({ signal }) =>
+      scopedRead(async () => ndaVersionPageSchema.parse(await api<unknown>(endpoint, { signal, headers }))),
   });
   const history = useQuery({
     ...privateRead,
-    enabled: !checking && before !== undefined,
+    enabled: !checking && !authorityDenied && before !== undefined,
     queryKey: [...key, "history", before],
-    queryFn: async ({ signal }) =>
-      ndaVersionPageSchema.parse(await api<unknown>(`${endpoint}?beforeVersion=${before}`, { signal, headers })),
+    queryFn: ({ signal }) =>
+      scopedRead(async () =>
+        ndaVersionPageSchema.parse(await api<unknown>(`${endpoint}?beforeVersion=${before}`, { signal, headers })),
+      ),
   });
   const detail = useQuery({
     ...privateRead,
-    enabled: !checking && selected !== undefined,
+    enabled: !checking && !authorityDenied && selected !== undefined,
     queryKey: [...key, "version", selected],
-    queryFn: async ({ signal }) => {
-      const result = ndaVersionDetailSchema.parse(await api<unknown>(`${endpoint}/${selected}`, { signal, headers }));
-      if (result.versionNumber !== selected) throw new Error("Unexpected NDA version");
-      return result;
-    },
+    queryFn: ({ signal }) =>
+      scopedRead(async () => {
+        const result = ndaVersionDetailSchema.parse(await api<unknown>(`${endpoint}/${selected}`, { signal, headers }));
+        if (result.versionNumber !== selected) throw new Error("Unexpected NDA version");
+        return result;
+      }),
   });
   const publish = useMutation({
     retry: false,
@@ -171,7 +186,10 @@ function Workspace({
         setRejected(error.code === "nda_version_limit" ? "versionLimit" : "publishRejected");
         setProposal(undefined);
       }
-      if (lostSession(error)) void verify();
+      if (lostSession(error)) {
+        setAuthorityDenied(true);
+        void verify();
+      }
     },
   });
 
@@ -184,24 +202,35 @@ function Workspace({
         </Button>
       </div>
     );
-  if (lostSession(head.error) || lostSession(history.error) || lostSession(detail.error) || lostSession(publish.error))
+  async function recover() {
+    if (recovering) return;
+    setAuthorityDenied(true);
+    setRecovering(true);
+    try {
+      if (!(await verify())) return;
+      const reads = [
+        head.refetch(),
+        ...(before !== undefined ? [history.refetch()] : []),
+        ...(selected !== undefined ? [detail.refetch()] : []),
+      ];
+      if (!(await Promise.all(reads)).every((result) => result.isSuccess)) return;
+      publish.reset();
+      setAuthorityDenied(false);
+    } finally {
+      setRecovering(false);
+    }
+  }
+  if (
+    authorityDenied ||
+    lostSession(head.error) ||
+    lostSession(history.error) ||
+    lostSession(detail.error) ||
+    lostSession(publish.error)
+  )
     return (
       <Alert variant="destructive">
         <AlertDescription>{t("sessionChanged")}</AlertDescription>
-        <Button
-          className="mt-2"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            void verify().then((confirmed) => {
-              if (!confirmed) return;
-              publish.reset();
-              void head.refetch();
-              if (before !== undefined) void history.refetch();
-              if (selected !== undefined) void detail.refetch();
-            })
-          }
-        >
+        <Button className="mt-2" size="sm" variant="outline" disabled={recovering} onClick={() => void recover()}>
           {t("refresh")}
         </Button>
       </Alert>

@@ -1,5 +1,5 @@
 import { ndaAdminScopeHeaders, type PublishNdaVersionInput } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Me } from "@/lib/session";
 import en from "../messages/en.json";
@@ -162,4 +162,66 @@ it("shows NDA history to the director without a publishing action", async () => 
   expect(screen.queryByRole("textbox", { name: t.body })).toBeNull();
   expect(screen.queryByRole("button", { name: t.review })).toBeNull();
   expect(requests.mock.calls.some(([url]) => String(url).endsWith(path))).toBe(false);
+});
+
+it("keeps a cached agreement hidden until the current scope successfully rereads every displayed resource", async () => {
+  const director = {
+    ...session,
+    user: { ...session.user, id: id(70), role: "director" },
+    homePath: "/dashboard",
+  } satisfies Me;
+  const directorPath = "/api/v1/imbc/nda/versions";
+  let phase: "initial" | "deny" | "retry" | "recover" = "initial";
+  let retryHead = 0;
+  let retryDetail = 0;
+  const retained = "Synthetic previously authorized text";
+  const reread = "Synthetic successfully reread agreement";
+  let resolveDetail!: (reply: Response) => void;
+  const delayedDetail = new Promise<Response>((resolve) => {
+    resolveDetail = resolve;
+  });
+  stubApi({
+    "GET /api/auth/me": { body: director },
+    [`GET ${directorPath}`]: () => {
+      if (phase === "deny") return Response.json({ code: "forbidden" }, { status: 403 });
+      if (phase === "retry") {
+        retryHead += 1;
+        return Response.json({ code: "busy" }, { status: 503 });
+      }
+      return Response.json(page(8));
+    },
+    [`GET ${directorPath}/8`]: () => {
+      if (phase === "retry") {
+        retryDetail += 1;
+        return delayedDetail;
+      }
+      return Response.json({ ...version(8), body: phase === "recover" ? reread : retained });
+    },
+  });
+  const { user, queryClient } = renderRoute("/imbc/nda", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: namedVersion(8) }));
+  await screen.findByText(retained);
+  phase = "deny";
+  await act(async () =>
+    queryClient.refetchQueries({
+      predicate: ({ queryKey }) => queryKey[0] === "nda-versions" && queryKey.at(-1) === "head",
+    }),
+  );
+  await screen.findByText(t.sessionChanged);
+  expect(screen.queryByText(retained)).toBeNull();
+
+  phase = "retry";
+  await user.click(screen.getByRole("button", { name: t.refresh }));
+  await waitFor(() => expect([retryHead, retryDetail]).toEqual([1, 1]));
+  expect(screen.queryByText(retained)).toBeNull();
+  await act(async () => resolveDetail(Response.json({ ...version(8), body: retained })));
+  await waitFor(() =>
+    expect((screen.getByRole("button", { name: t.refresh }) as HTMLButtonElement).disabled).toBe(false),
+  );
+  expect(screen.queryByText(retained)).toBeNull();
+
+  phase = "recover";
+  await user.click(screen.getByRole("button", { name: t.refresh }));
+  await screen.findByText(reread);
+  expect(screen.queryByText(retained)).toBeNull();
 });
