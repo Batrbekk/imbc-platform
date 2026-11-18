@@ -82,6 +82,13 @@ describe('страница после входа: destinationFor', () => {
     }
   });
 
+  it('preserves the private export link through sign-in for the operator role only', () => {
+    for (const target of ['/catalog/subscriptions', '/catalog/%73ubscriptions/files/00000000-0000-4000-8000-000000000001']) {
+      for (const role of ROLES) expect(destinationFor(role,target)).toBe(role === 'operator' ? target : roleHome(role));
+    }
+    expect(destinationFor('observer','/catalog/subscriptions-help')).toBe('/catalog/subscriptions-help');
+  });
+
   it('IMBC Class C pages admit expert/director and refuse every other role across router aliases', () => {
     for (const role of ROLES) {
       for (const saved of ['/imbc/profiles/00000000-0000-4000-8000-000000000001/due-diligence', '/imbc/', '/%69mbc/profiles/x?tab=history#report'])

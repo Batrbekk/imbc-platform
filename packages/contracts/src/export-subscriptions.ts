@@ -13,6 +13,9 @@ export const savedExportFilterSchema = z.strictObject(savedFilterFields)
 
 const identityFields = { expectedAccountId: z.uuid(), expectedOrganizationId: z.uuid() };
 export const exportSubscriptionIdentitySchema = z.strictObject(identityFields);
+/** The web always supplies both; existing signed-in callers can request an owned file by receipt id. */
+export const exportSubscriptionDownloadQuerySchema = z.union([exportSubscriptionIdentitySchema, z.strictObject({}).transform(() => undefined)]);
+export type ExportSubscriptionIdentity = z.infer<typeof exportSubscriptionIdentitySchema>;
 
 export const createExportSubscriptionSchema = z.strictObject({
   ...identityFields,

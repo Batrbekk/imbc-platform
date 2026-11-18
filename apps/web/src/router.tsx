@@ -160,6 +160,16 @@ export const routes: RouteObject[] = [
             ),
           },
           {
+            path: "catalog/subscriptions",
+            handle: { title: "exportSubscriptions.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/export-subscriptions"), (m) => m.ExportSubscriptionsPage),
+          },
+          {
+            path: "catalog/subscriptions/files/:fileId",
+            handle: { title: "exportSubscriptions.fileTitle" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/export-subscriptions"), (m) => m.ExportSubscriptionFilePage),
+          },
+          {
             path: "catalog",
             handle: { title: "catalog.title" } satisfies AppRouteHandle,
             lazy: lazyPage(

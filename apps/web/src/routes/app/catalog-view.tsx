@@ -15,15 +15,18 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ownerKey, ownerScope, subscriptionsPath } from "@/features/export-subscriptions/api";
+import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
+import { useMe } from "@/lib/session";
 
 import { CatalogAdvancedFilters } from "./catalog-advanced-filters";
 import { CatalogDictionaryPick, MultiPick } from "./catalog-pickers";
@@ -55,6 +58,10 @@ export function CatalogView() {
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
   const format = useFormat();
+  const tSubscriptions = useTranslations("exportSubscriptions");
+  const me = useMe({ sensitive: true });
+  const subscriptionOwner = ownerScope(me.isError ? undefined : me.data);
+  const subscriptionAuthorityCurrent = me.isSuccess && me.fetchStatus === "idle";
   // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.
   // shallow: false — адаптер nuqs сообщает адрес и роутеру: иначе useLocation() в AppShell не видел бы
   // новых фильтров, и возврат после истёкшего сеанса потерял бы их.
@@ -232,6 +239,13 @@ export function CatalogView() {
           <LinkIcon />
           {t("copyLink")}
         </Button>
+        {subscriptionOwner && <>
+          <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))}
+            scope={subscriptionOwner} currentSearch={shown} refresh={me.refetch} authorityCurrent={subscriptionAuthorityCurrent} />
+          {subscriptionAuthorityCurrent && <Link className={cn(buttonVariants({ variant: "ghost" }))} to={subscriptionsPath}>
+            {tSubscriptions("title")}
+          </Link>}
+        </>}
       </div>
 
       <CatalogAdvancedFilters filters={filters} set={set} setText={setText} />

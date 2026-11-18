@@ -3,6 +3,7 @@ import {
   BookOpenIcon,
   BuildingIcon,
   ClipboardListIcon,
+  FileSpreadsheetIcon,
   HistoryIcon,
   LayoutDashboardIcon,
   LogOutIcon,
@@ -117,6 +118,8 @@ export function AppShell() {
       // Страница компании открывается из каталога.
       active: ["/catalog", "/companies"],
     },
+    { href: "/catalog/subscriptions", label: t("exportSubscriptions.title"), icon: FileSpreadsheetIcon,
+      show: role === "operator" && me.data.user.organizationType === "operator" && !!can(role, "subscriptions.manage", "d_operator") },
     { href: "/profile", label: t("nav.profile"), icon: BuildingIcon, show: !!can(role, "profile.edit") },
     { href: "/technical-requirements", label: t("technicalRequirements.title"), icon: BookOpenIcon, show: role === "manufacturer" && !!can(role, "forecast.read", "f_forecast") },
     { href: role === "operator" ? "/lps/operator" : "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role !== "administrator" && !!can(role, "lps.read") },
@@ -158,7 +161,7 @@ export function AppShell() {
                 <SidebarMenuItem key={i.href}>
                   <SidebarMenuButton
                     render={<Link to={i.href} />}
-                    isActive={(i.href !== "/lps" || !pathname.startsWith("/lps/audit")) && (i.active ?? [i.href]).some((prefix) => pathname.startsWith(prefix))}
+                    isActive={(i.href !== "/lps" || !pathname.startsWith("/lps/audit")) && (i.href !== "/catalog" || !pathname.startsWith("/catalog/subscriptions")) && (i.active ?? [i.href]).some((prefix) => pathname.startsWith(prefix))}
                     tooltip={i.label}
                   >
                     <i.icon />

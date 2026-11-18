@@ -1,3 +1,4 @@
+import type { ExportSubscriptionIdentity } from '@imbc/contracts';
 import { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -23,7 +24,13 @@ export class ExportSubscriptionDownloadService {
     private readonly audit: AuditService,
   ) {}
 
-  async open(actor: AuthUser, id: string, ip: string | null, head: boolean, signal?: AbortSignal): Promise<Download> {
+  async open(actor: AuthUser, id: string, ip: string | null, head: boolean, signal?: AbortSignal,
+    expected?: ExportSubscriptionIdentity): Promise<Download> {
+    if (expected && (expected.expectedAccountId !== actor.id || expected.expectedOrganizationId !== actor.organizationId)) {
+      await this.audit.record({ userId: actor.id, organizationId: actor.organizationId, action: 'file.downloaded',
+        objectType: 'export_file', objectId: id, ip, outcome: 'denied' }).catch(() => undefined);
+      throw new ProblemException(409, 'subscription_context_changed', 'Аккаунт изменился. Обновите страницу.');
+    }
     let resolveReady!: (value: Download) => void;
     let rejectReady!: (error: unknown) => void;
     let stream: Readable | undefined;

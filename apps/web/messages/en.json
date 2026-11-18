@@ -180,6 +180,78 @@
       "accept_negative": "Negative quantity accepted"
     }
   },
+  "exportSubscriptions": {
+    "title": "Export subscriptions",
+    "description": "Schedule exports of the manufacturer catalog and review your runs from the last 90 days.",
+    "backCatalog": "Back to the catalog",
+    "subscribe": "Subscribe to this search",
+    "createDescription": "This subscription saves the current catalog filters. A download link will go to your account email after each successful run.",
+    "create": "Create subscription",
+    "saving": "Creating…",
+    "name": "Subscription name",
+    "nameHint": "Choose a name that helps you recognize this search.",
+    "format": "File format",
+    "period": "Frequency",
+    "formats": {
+      "xlsx": "XLSX",
+      "csv": "CSV"
+    },
+    "periods": {
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly"
+    },
+    "states": {
+      "active": "Active",
+      "paused": "Paused",
+      "deleted": "Deleted"
+    },
+    "current": "Current",
+    "archive": "Deleted",
+    "archiveDescription": "Recent runs remain available for 90 days, even when you delete a subscription.",
+    "currentEmpty": "You have no subscriptions yet. Create one from the manufacturer catalog.",
+    "archiveEmpty": "No deleted subscriptions with runs in the last 90 days.",
+    "loading": "Checking…",
+    "error": "Could not load or save subscriptions. Try again.",
+    "changeFailed": "Could not change this subscription. Try again.",
+    "forbidden": "This section is available only to operators.",
+    "scopeChanged": "Access could not be confirmed for this account. Check your sign-in and retry.",
+    "operationConflict": "This creation request was already used. Close this form and check your subscriptions.",
+    "retrySame": "We could not confirm whether the subscription was created. Retry with the same details or check your subscriptions.",
+    "invalid": "Check the subscription name and current search filters.",
+    "nextRun": "Next run: {at}",
+    "inactivePause": "Paused when the account became inactive.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "remove": "Delete",
+    "confirmRemove": "Delete this subscription?",
+    "removeDescription": "“{name}” will stop generating files. Its recent runs will stay available in Deleted.",
+    "showHistory": "View run history",
+    "hideHistory": "Hide run history",
+    "historyEmpty": "No runs in the last 90 days.",
+    "historyError": "Could not load the run history.",
+    "runTime": "Run time",
+    "result": "Result",
+    "rows": "Rows",
+    "file": "File",
+    "outcomes": {
+      "success": "Success",
+      "failure": "Failed"
+    },
+    "failures": {
+      "catalog_unavailable": "The catalog was unavailable.",
+      "render_failed": "Could not create the file. A narrower search may help.",
+      "storage_unavailable": "The file could not be saved."
+    },
+    "openFile": "Open file",
+    "availableUntil": "Available until {at}",
+    "notDownloadable": "No download",
+    "fileTitle": "Subscription export",
+    "fileDescription": "Your {type} export is ready to download.",
+    "download": "Download file",
+    "unavailable": "This file is unavailable. It may have expired or belong to a different account.",
+    "fileError": "Could not check the file. Try again."
+  },
   "manufacturerForecast": {
     "title": "Demand forecast",
     "description": "Search the forecast published by IMBC.",
