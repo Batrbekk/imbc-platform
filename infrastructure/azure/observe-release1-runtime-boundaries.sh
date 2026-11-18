@@ -10,12 +10,16 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 docker = ["docker", "--host", "unix:///run/docker.sock"]
-kube = ["k3s", "kubectl", "--request-timeout=8s"]
+kubeconfig = Path("/etc/rancher/k3s/k3s.yaml")
+kube_server = "https://127.0.0.1:6443"
+kube_base = ["k3s", "kubectl", "--kubeconfig=" + str(kubeconfig), "--request-timeout=8s"]
+kube = kube_base + ["--server=" + kube_server, "--insecure-skip-tls-verify=false"]
 project_dir = Path("/home/imbc/imbc-platform")
 services = ("api", "worker", "postgres", "keycloak", "rustfs", "web", "caddy")
 receipt = {"mode": "live_read_only", "cutoverAuthorized": False, "pointInTime": False}
@@ -82,6 +86,23 @@ def compose_volume(container_id, destination):
     directory = Path(location).resolve(strict=True)
     require(directory.is_dir() and directory == docker_root / "volumes" / name / "_data")
     return directory
+
+
+def kubeconfig_identity():
+    facts = kubeconfig.lstat()
+    require(kubeconfig.resolve(strict=True) == kubeconfig and stat.S_ISREG(facts.st_mode)
+            and facts.st_uid == 0 and not facts.st_mode & 0o022)
+    return (facts.st_dev, facts.st_ino, facts.st_mode, facts.st_mtime_ns, facts.st_ctime_ns)
+
+
+def verify_local_api():
+    selected = json.loads(read(kube_base + ["config", "view", "--minify", "-o", "json"]))
+    cluster, = selected["clusters"]
+    user, = selected["users"]
+    config = cluster["cluster"]
+    require(config.get("server") == kube_server and config.get("certificate-authority-data")
+            and not any(config.get(k) for k in ("insecure-skip-tls-verify", "proxy-url", "tls-server-name"))
+            and not any(user["user"].get(k) for k in ("exec", "auth-provider")))
 
 
 def k3s_volume(pod_name, destination):
@@ -166,6 +187,8 @@ try:
     schema = legacy_schema(compose["postgres"][0])
     stage = "k3s_bindings"
     require(read(["systemctl", "is-active", "k3s.service"]) == "active")
+    config_facts = kubeconfig_identity()
+    verify_local_api()
     k3s_pg, k3s_pg_ids = k3s_volume("imbc-postgres-0", "/var/lib/postgresql")
     k3s_s3, k3s_s3_ids = k3s_volume("imbc-rustfs-0", "/data")
     stage = "recheck"
@@ -180,7 +203,8 @@ try:
             and rustfs == compose_volume(compose["rustfs"][0], "/data")
             and schema == legacy_schema(compose["postgres"][0])
             and (k3s_pg, k3s_pg_ids) == k3s_volume("imbc-postgres-0", "/var/lib/postgresql")
-            and (k3s_s3, k3s_s3_ids) == k3s_volume("imbc-rustfs-0", "/data"))
+            and (k3s_s3, k3s_s3_ids) == k3s_volume("imbc-rustfs-0", "/data")
+            and kubeconfig_identity() == config_facts)
     fs = [mount.stat().st_dev for mount in mounts]
     space = os.statvfs(postgres)
     receipt.update(status="observed", bootId=boot_id, composeReportedRevision=markers[0][1],
@@ -190,7 +214,7 @@ try:
                    composeSchemaObserved=schema,
                    composePostgresBytes={"imbc": int(app.split("|")[1]), "keycloak": int(keycloak.split("|")[1])},
                    composeCaptureFreeBytes=space.f_bavail * space.f_frsize, composeFreeInodes=space.f_favail,
-                   k3sActive=True, k3sIdentitySha256=digest((k3s_pg_ids, k3s_s3_ids)),
+                   k3sActive=True, k3sApi="local_k3s_tls", k3sIdentitySha256=digest((k3s_pg_ids, k3s_s3_ids)),
                    observedDataDirectoriesDistinct=True, allOnSameFilesystem=len(set(fs)) == 1)
 except Exception:
     receipt.update(status="unavailable", stage=stage)

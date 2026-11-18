@@ -19,6 +19,9 @@ import sys
 stage = 'host'
 boot_path = Path('/proc/sys/kernel/random/boot_id')
 app = Path('/home/imbc/imbc-platform')
+kubeconfig = Path('/etc/rancher/k3s/k3s.yaml')
+kube_server = 'https://127.0.0.1:6443'
+kube = ['k3s', 'kubectl', '--kubeconfig=' + str(kubeconfig), '--request-timeout=8s']
 deploy_code = re.compile(rb'imbc-deploy|vm-deploy\.sh|(?:imbc-platform/)?infrastructure/azure/deploy\.sh|file-cutover', re.I)
 deploy_name = re.compile(rb'imbc|actions[.-]runner|gitlab[.-]runner|vm-deploy|deploy-dev', re.I)
 unit_shape = re.compile(r'[A-Za-z0-9_@.\\:\-]+\.(?:service|timer)')
@@ -116,6 +119,13 @@ def lock_metadata():
                 owner_only=stat.S_IMODE(facts.st_mode) == 0o600)
 
 
+def kubeconfig_identity():
+    facts = kubeconfig.lstat()
+    require(kubeconfig.resolve(strict=True) == kubeconfig and stat.S_ISREG(facts.st_mode)
+            and facts.st_uid == 0 and not facts.st_mode & 0o022)
+    return (facts.st_dev, facts.st_ino, facts.st_mode, facts.st_mtime_ns, facts.st_ctime_ns)
+
+
 def k3s_counts():
     k3s = {}
     for unit in ('k3s.service', 'k3s-agent.service', 'rke2-server.service', 'rke2-agent.service'):
@@ -125,12 +135,21 @@ def k3s_counts():
         fields = {k.decode(): v.decode() for k, v in value.items()}
         require(all(re.fullmatch('[a-z-]+', v) for v in fields.values()))
         k3s[unit] = fields
+    config_facts = kubeconfig_identity()
+    selected = json.loads(read(kube + ['config', 'view', '--minify', '-o', 'json']))
+    cluster, = selected['clusters']
+    user, = selected['users']
+    config = cluster['cluster']
+    require(config.get('server') == kube_server and config.get('certificate-authority-data')
+            and not any(config.get(k) for k in ('insecure-skip-tls-verify', 'proxy-url', 'tls-server-name'))
+            and not any(user['user'].get(k) for k in ('exec', 'auth-provider')))
+    local_api = kube + ['--server=' + kube_server, '--insecure-skip-tls-verify=false']
     inventory = Counter()
     for resource, kind in (('deployments', 'Deployment'), ('statefulsets', 'StatefulSet'),
                            ('daemonsets', 'DaemonSet'), ('cronjobs', 'CronJob'), ('jobs', 'Job')):
         expression = (r'{range .items[*]}{.metadata.namespace}{"|"}{.spec.suspend}{"|"}'
                       + ('{.status.active}' if kind == 'Job' else '') + r'{"\n"}{end}')
-        data = read(['k3s', 'kubectl', '--request-timeout=8s', 'get', resource, '--all-namespaces', '-o', 'jsonpath=' + expression])
+        data = read(local_api + ['get', resource, '--all-namespaces', '-o', 'jsonpath=' + expression])
         for row in data.decode('ascii').splitlines():
             ns, suspend, active = row.split('|')
             require(re.fullmatch('[a-z0-9-]+', ns) and suspend in ('', 'true', 'false')
@@ -143,7 +162,8 @@ def k3s_counts():
                 inventory[(space, 'JobRunning')] += 1
     counts = {ns: {kind: n for (space, kind), n in sorted(inventory.items()) if space == ns}
               for ns in ('imbc-dev', 'kube-system', 'other')}
-    return dict(units=k3s, counts=counts)
+    require(kubeconfig_identity() == config_facts)
+    return dict(units=k3s, counts=counts, api='local_k3s_tls')
 
 
 try:

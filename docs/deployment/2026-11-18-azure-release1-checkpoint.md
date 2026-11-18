@@ -56,7 +56,8 @@ Docker на этой VM использует digest OCI index как ID всех
 Это проверка конфигурации и защит, без Azure и нативной регрессии продукта.
 
 19 ноября в 00:00 по Алматы [наблюдение планировщиков](/private/tmp/imbc-azure-schedulers-proof-q8xrjx03/receipt.json)
-подтвердило активный `k3s.service` с `enabled`. В `imbc-dev` видны
+подтвердило активный `k3s.service` с `enabled`. В выбранном тогда
+контексте клиента в `imbc-dev` видны
 6 Deployment, 3 StatefulSet и 2 Job; наблюдение не нашло CronJob
 или активных Job. В 17 загруженных таймерах и 3 читаемых источниках cron
 не найден прямой вызов известных deploy-команд. В момент проверки файл
@@ -64,6 +65,11 @@ Docker на этой VM использует digest OCI index как ID всех
 Результат относится к наблюдаемым признакам, без гарантии отсутствия
 косвенных, ручных, отложенных и внешних запусков. Повторный осмотр выполняет
 [скрипт планировщиков](../../infrastructure/azure/observe-release1-schedulers.sh).
+[Повтор через локальный API с TLS](/private/var/folders/m7/4c2_1w4s3_x3btj7st2w2zqm0000gn/T/imbc-azure-pinned-k3s-qo7lo7_6/observe-release1-schedulers.sh.json)
+подтвердил те же числа на локальном K3s.
+[Отдельный осмотр с тем же закреплением](/private/var/folders/m7/4c2_1w4s3_x3btj7st2w2zqm0000gn/T/imbc-azure-pinned-k3s-qo7lo7_6/observe-release1-runtime-boundaries.sh.json)
+подтвердил разные каталоги данных Compose и K3s на общем диске. Оба
+наблюдения выполнены при работающих системах.
 
 [Azure control plane](/private/tmp/imbc-azure-control-plane-observation-r2qudoe8/receipt.json)
 не показал постоянных Managed Run Command ресурсов для VM, но отдельная
@@ -72,11 +78,20 @@ API workflow на настроенном origin вернул HTTP 404; это н
 отсутствия запланированного или уже запущенного вызова Azure.
 [Осмотр RBAC](/private/var/folders/m7/4c2_1w4s3_x3btj7st2w2zqm0000gn/T/imbc-azure-github-deploy-rbac-pzfwsfew/receipt.json)
 показал одно прямое назначение роли на VM, в определении которой разрешено
-`Microsoft.Compute/virtualMachines/runCommand/action`; наследуемых разрешений
-для этого principal не обнаружено. До захвата нужно исключить новые запуски,
+`Microsoft.Compute/virtualMachines/runCommand/action`. Среди проверенных
+назначений непосредственно этому principal не найдено унаследованного
+разрешения `runCommand/action`; права через группы и эффективный доступ
+не проверялись. До захвата нужно исключить новые запуски,
 подтвердить фактический запрет по этой identity, учесть уже выпущенные токены
 и закончить или остановить операции в полёте. Настройки Azure и GitHub
 при наблюдении не меняли.
+
+[Activity Log VM](/private/var/folders/m7/4c2_1w4s3_x3btj7st2w2zqm0000gn/T/imbc-azure-vm-runcommand-activity-xxgf5igm/receipt.json)
+за 24 часа до 19:08 UTC показал 93 события Run Command, по 31 `Started`,
+`Accepted` и `Succeeded`; ни одно не совпало с идентификаторами известной
+GitHub identity в возвращённых полях. Это счётчики событий, а не доказательство
+пустой очереди. Лог может запаздывать и не покрывает процессы внутри VM,
+запуски GitHub до обращения к Azure или прямой SSH.
 
 Повторный SSH с закреплённым ключом хоста завершился по таймауту; текущий исходящий IPv4 отсутствует в единственном разрешённом префиксе правила SSH. В `imbc-dev-rg` нет Storage Account или подключённого диска вне OS disk. Повтор в 10:11 UTC сохранил тот же результат; сайт, readiness и OIDC — HTTP 200. Правила сети не менялись. Для вывоза комплекта нужен авторизованный SSH-оператор и зашифрованное место вне VM либо предоставленный IMBC закрытый канал хранения. Run Command применяется только к узкому осмотру без содержимого копии, ключей и конфигурации.
 
@@ -114,7 +129,9 @@ az vm run-command invoke -g imbc-dev-rg -n imbc-dev --command-id RunShellScript 
 запускается на `imbc-dev` тем же Azure Run Command с другим путём `--scripts`.
 Он проверяет служащий маркер Compose и привязку к локальным томам,
 сверяет PVC PostgreSQL и RustFS в `imbc-dev` с привязанными PV и проверяет
-раздельность наблюдаемых каталогов. Значения конфигурации, данные и
+раздельность наблюдаемых каталогов. Обе проверки K3s закрепляют root kubeconfig
+в `/etc/rancher/k3s/k3s.yaml` и локальный API `127.0.0.1:6443` с проверкой
+TLS. При несовпадении они прекращают наблюдение. Значения конфигурации, данные и
 секреты в ответ не попадают. Хеши привязок помогают повторить осмотр,
 но не заменяют закрытый журнал точных ID и путей из пункта 3.
 Флаги `cutoverAuthorized=false` и `pointInTime=false` фиксируют границу осмотра.
