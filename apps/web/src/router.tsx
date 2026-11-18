@@ -192,6 +192,11 @@ export const routes: RouteObject[] = [
           {path:"imbc/requests/reconciliation",handle:{title:"operatorRequests.reconciliation"}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.RequestReconciliationPage)},
           {path:"imbc/requests",handle:{title:"operatorRequests.titleImbc",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.StaffImbcRequestsPage)},
           {path:"imbc/requests/operator",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.StaffManufacturerRequestsPage)},
+          {
+            path: "manufacturer/forecast",
+            handle: { title: "manufacturerForecast.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/manufacturer-forecast"), (m) => m.ManufacturerForecastPage),
+          },
           {path:"manufacturer/requests",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.ManufacturerRequestsPage)},
           {
             path: "account",

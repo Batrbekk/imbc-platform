@@ -1,0 +1,168 @@
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { Me } from "@/lib/session";
+
+import en from "../messages/en.json";
+import kk from "../messages/kk.json";
+import ru from "../messages/ru.json";
+import { stubApi } from "./support/api";
+import { renderRoute } from "./support/render";
+
+const uuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+const session: Me = {
+  user: { id: uuid(1), role: "manufacturer", email: "manufacturer@forecast.local", organizationId: uuid(2),
+    organizationType: "manufacturer", fullName: null, locale: "en" },
+  gates: { mfa: true, responsibility: true },
+  homePath: "/profile",
+};
+const scope = { expectedAccountId: uuid(1), expectedOrganizationId: uuid(2) };
+const edition = { id: uuid(3), horizonEndYear: 2031 };
+const item = { id: uuid(4), description: "Synthetic export pump", tnVedCode: "0012345678",
+  kpvedCode: "20.15", kpvedName: "Pump components", totalQuantity: "123456789012345678.0001",
+  commodity: { id: uuid(5), name: "Synthetic category" }, subcommodity: { id: uuid(6), name: "Synthetic subcategory" },
+  unit: { id: uuid(7), name: "Unit pieces" }, hasApprovedManufacturerClassification: true };
+const route = "/manufacturer/forecast";
+const forecast = "/api/v1/forecast";
+const nda = "/api/v1/nda/current";
+const label = en.manufacturerForecast;
+const setFocused = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+const agreement = (version: number, accepted = false) => ({
+  nda: { version, body: `Synthetic legal version ${version}.\nRead this text: <a>example</a>` },
+  accepted, profileLinked: accepted, acceptedAt: accepted ? "2026-11-18T00:00:00.000Z" : null,
+});
+const published = { edition, items: [item], nextCursor: null };
+const seenScope = (url: URL) => Object.fromEntries([...url.searchParams].filter(([name]) => name.startsWith("expected")));
+
+afterEach(() => focusManager.setFocused(undefined));
+
+describe("manufacturer forecast workspace", () => {
+  it("does not ask for NDA again, preserves full quantity and leading zeros, and clears search filters", async () => {
+    const requests: URL[] = [];
+    const api = stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: url => {
+        requests.push(url);
+        return Response.json(url.searchParams.has("q") ? { ...published, items: [] } : published);
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    const table = await screen.findByRole("table", { name: label.title });
+    expect(table.closest("section")?.classList.contains("print:hidden")).toBe(true);
+    expect(screen.getByText(item.tnVedCode)).toBeTruthy();
+    expect(screen.getByText("123,456,789,012,345,678.0001")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(api.mock.calls.some(([url]) => String(url).includes(nda))).toBe(false);
+    expect(api.mock.calls.some(([url]) => String(url).includes("/options"))).toBe(false);
+
+    await user.type(screen.getByLabelText(label.search), " nothing matches ");
+    await user.type(screen.getByLabelText(label.tnVedPrefix), "001");
+    await user.click(screen.getByRole("button", { name: label.apply }));
+    await screen.findByText(label.empty);
+    expect(requests.at(-1)?.searchParams.get("q")).toBe("nothing matches");
+    expect(requests.at(-1)?.searchParams.get("tnVedPrefix")).toBe("001");
+    expect(seenScope(requests.at(-1)!)).toEqual(scope);
+    await user.click(screen.getByRole("button", { name: label.reset }));
+    await screen.findByRole("table", { name: label.title });
+    expect((screen.getByLabelText(label.tnVedPrefix) as HTMLInputElement).value).toBe("");
+    expect(requests.at(-1)?.searchParams.has("q")).toBe(false);
+  });
+
+  it("never opens rows after the displayed NDA expires, until the manufacturer ticks the new agreement", async () => {
+    let version = 43;
+    let accepted = false;
+    const readScopes: Record<string, string>[] = [];
+    const writes: unknown[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: () => accepted ? Response.json(published) : Response.json({ code: "nda_acceptance_required" }, { status: 403 }),
+      [`GET ${nda}`]: url => {
+        readScopes.push(seenScope(url));
+        return Response.json(agreement(version));
+      },
+      [`POST ${nda}`]: (_url, init) => {
+        writes.push(JSON.parse(String(init?.body)));
+        if (version === 43) {
+          version = 44;
+          return Response.json({ code: "nda_version_changed" }, { status: 409 });
+        }
+        accepted = true;
+        return Response.json(agreement(version, true));
+      },
+    });
+    const { user } = renderRoute(route, { locale: "kk" });
+    const messages = kk.manufacturerForecast;
+    const tick = () => screen.getByRole("checkbox", { name: messages.ndaCheck });
+    const accept = () => screen.getByRole("button", { name: messages.accept }) as HTMLButtonElement;
+    expect((await screen.findByText(/Synthetic legal version 43/)).querySelector("a")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(accept().disabled).toBe(true);
+    await user.click(tick());
+    await user.click(accept());
+    await screen.findByText(messages.ndaChanged);
+    await screen.findByText(/Synthetic legal version 44/);
+    expect(tick().getAttribute("aria-checked")).toBe("false");
+    expect(accept().disabled).toBe(true);
+    expect(screen.queryByRole("table")).toBeNull();
+    await user.click(tick());
+    await user.click(accept());
+    await screen.findByRole("table", { name: messages.title });
+    expect(readScopes).toEqual([scope, scope]);
+    expect(writes).toEqual([43, 44].map(versionNumber => ({ ...scope, versionNumber, accepted: true })));
+  });
+
+  it("removes protected rows when the browser's account changes and binds reads for the next account", async () => {
+    let switched = false;
+    const currentScopes: Record<string, string>[] = [];
+    const newSession = { ...session, user: { ...session.user, id: uuid(11), organizationId: uuid(12) } };
+    stubApi({
+      "GET /api/auth/me": () => Response.json(switched ? newSession : session),
+      [`GET ${forecast}`]: url => {
+        currentScopes.push(seenScope(url));
+        if (!switched) return Response.json(published);
+        return url.searchParams.get("expectedAccountId") === newSession.user.id
+          ? Response.json({ code: "profile_verification_required" }, { status: 403 })
+          : Response.json({ code: "forecast_account_changed" }, { status: 409 });
+      },
+    });
+    renderRoute(route, { locale: "ru" });
+    await screen.findByText(item.description);
+    switched = true;
+    await setFocused();
+    await screen.findByText(ru.manufacturerForecast.verification);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText(item.description)).toBeNull();
+    expect(currentScopes).toContainEqual(scope);
+    expect(currentScopes).toContainEqual({ expectedAccountId: uuid(11), expectedOrganizationId: uuid(12) });
+  });
+
+  it("requests only the expanded edition's filter and applies a selected authorized value", async () => {
+    const requests: URL[] = [];
+    const optionRequests: URL[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: url => {
+        requests.push(url);
+        return Response.json(published);
+      },
+      [`GET ${forecast}/options`]: url => {
+        optionRequests.push(url);
+        return Response.json({ items: [item.commodity], nextCursor: null });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: label.commodity }));
+    const combo = await screen.findByRole("combobox", { name: label.commodity });
+    await waitFor(() => expect((combo as HTMLButtonElement).disabled).toBe(false));
+    await user.click(combo);
+    await user.click(await screen.findByRole("option", { name: item.commodity.name }));
+    await user.click(screen.getByRole("button", { name: label.apply }));
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get("commodityId")).toBe(item.commodity.id));
+    expect(optionRequests).toHaveLength(1);
+    expect(Object.fromEntries(optionRequests[0]!.searchParams)).toMatchObject({
+      ...scope, editionId: edition.id, dimension: "commodity", locale: "en",
+    });
+  });
+});

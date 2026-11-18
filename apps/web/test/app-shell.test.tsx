@@ -433,7 +433,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["observer", ["/dashboard", "/catalog", "/account"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/references", "/imbc/requests", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/imbc/requests", "/account"]],
-      ["manufacturer", ["/profile", "/manufacturer/requests", "/account"]],
+      ["manufacturer", ["/profile", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
       ["administrator", ["/admin/accounts", "/admin/reviews", "/lps", "/references", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
@@ -451,6 +451,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role, "reference.read") && "/references",
         can(role,"imbc_request.read","d_operator") && "/operator/requests",
         can(role,"imbc_request.read","c_imbc") && "/imbc/requests",
+        role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast",
         can(role,"operator_request.read","b_manufacturer") && "/manufacturer/requests",
         "/account",
       ].filter(Boolean);
