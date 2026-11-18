@@ -21,6 +21,7 @@ MAX_JSON = 4 * CHUNK
 MAX_LAYER = 16 * (1 << 30)
 MAX_EFFECTIVE_ENTRIES = 750_000
 MAX_TAR_ID = 0xffff_fffe
+TAR_SIGNED_LIMIT = 1 << 63
 HEX = r"[0-9a-f]{64}"
 SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ARTIFACT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}")
@@ -28,6 +29,9 @@ TAG = re.compile(r"[0-9]{4}_[a-z0-9_]+")
 BLOB = re.compile(r"blobs/sha256/" + HEX)
 DIGEST = re.compile(r"sha256:" + HEX)
 PAX_ID = re.compile(r"[0-9]{1,10}")
+PAX_SIZE = re.compile(r"[0-9]{1,19}")
+PAX_TIME = re.compile(r"(-?[0-9]{1,19})(?:\.[0-9]+)?")
+TAR_OCTAL = re.compile(rb"[0-7]*")
 MEDIATYPE = "application/vnd.oci.image."
 API_PROOFS = (
     "sbin/tini", "app/dist/main.js", "app/dist/worker.js", "app/dist/database/migrate.js",
@@ -150,13 +154,53 @@ def top_file(name):
     return name in ("index.json", "oci-layout") or match(BLOB, name)
 
 
+def raw_tar_number(field, *, signed=False, binary=True):
+    if field[0] & 0x80:
+        # The Go OCI reader and Python agree on these GNU base-256 encodings.
+        check(binary and field[0] in (0x80, 0xff), "invalid-tar-numeric")
+        value = int.from_bytes(field[1:], "big")
+        if field[0] == 0xff:
+            value -= 1 << (8 * (len(field) - 1))
+    else:
+        digits = field.lstrip(b" ").rstrip(b" \0")
+        # An embedded or leading NUL can make a parser ignore encoded digits.
+        check(TAR_OCTAL.fullmatch(digits), "invalid-tar-numeric")
+        value = int(digits or b"0", 8)
+    check((-TAR_SIGNED_LIMIT if signed else 0) <= value < TAR_SIGNED_LIMIT, "invalid-tar-numeric")
+    return value
+
+
+def validate_raw_header(buf):
+    # Let tarfile diagnose short reads and normal all-zero tar terminators.
+    if len(buf) != tarfile.BLOCKSIZE or not any(buf):
+        return
+    kind = buf[156:157]
+    check(kind != tarfile.XGLTYPE, "unsupported-global-pax")
+    check(kind != tarfile.SOLARIS_XHDTYPE, "unsupported-pax-format")
+    for start, end in ((100, 108), (108, 116), (116, 124), (124, 136), (136, 148),
+                       (148, 156), (329, 337), (337, 345)):
+        value = raw_tar_number(buf[start:end], signed=start == 136, binary=start != 148)
+        if start in (108, 116):
+            check(value <= MAX_TAR_ID, "invalid-layer-access")
+
+
 class StrictTarInfo(tarfile.TarInfo):
     @classmethod
     def frombuf(cls, buf, encoding, errors):
+        if hasattr(tarfile.TarInfo, "_frombuf"):
+            return cls._frombuf(buf, encoding, errors)
+        return cls._checked_header(super().frombuf, buf, encoding, errors)
+
+    @classmethod
+    def _frombuf(cls, buf, encoding, errors, **options):
+        # Current Python uses this from _fromtarfile, bypassing public frombuf.
+        return cls._checked_header(super()._frombuf, buf, encoding, errors, **options)
+
+    @staticmethod
+    def _checked_header(parse, buf, encoding, errors, **options):
+        validate_raw_header(buf)
         try:
-            member = super().frombuf(buf, encoding, errors)
-            check(0 <= member.uid <= MAX_TAR_ID and 0 <= member.gid <= MAX_TAR_ID, "invalid-layer-access")
-            return member
+            return parse(buf, encoding, errors, **options)
         except tarfile.EOFHeaderError:
             raise
         except tarfile.HeaderError:
@@ -164,9 +208,7 @@ class StrictTarInfo(tarfile.TarInfo):
             raise Refused("invalid-tar-header") from None
 
     def _proc_pax(self, archive):
-        # Python applies a global PAX header to subsequent members; an OCI
-        # Go archive reader may expose or reject it instead. Accept only local PAX.
-        check(self.type != tarfile.XGLTYPE, "unsupported-global-pax")
+        check(self.type == tarfile.XHDTYPE, "unsupported-pax-format")
         return super()._proc_pax(archive)
 
     def _apply_pax_info(self, headers, encoding, errors):
@@ -176,6 +218,13 @@ class StrictTarInfo(tarfile.TarInfo):
             if key in headers:
                 value = headers[key]
                 check(match(PAX_ID, value) and int(value) <= MAX_TAR_ID, "invalid-layer-access")
+        if "size" in headers:
+            value = headers["size"]
+            check(match(PAX_SIZE, value) and int(value) < TAR_SIGNED_LIMIT, "invalid-tar-numeric")
+        for key in ("mtime", "atime", "ctime"):
+            if key in headers:
+                stamp = PAX_TIME.fullmatch(headers[key])
+                check(stamp and -TAR_SIGNED_LIMIT <= int(stamp[1]) < TAR_SIGNED_LIMIT, "invalid-tar-numeric")
         super()._apply_pax_info(headers, encoding, errors)
 
 
@@ -564,6 +613,9 @@ class Arguments(argparse.ArgumentParser):
 
 
 def main():
+    if sys.implementation.name != "cpython" or sys.version_info[:2] not in ((3, 12), (3, 13), (3, 14)):
+        print("OCI_VERIFY_REFUSED unsupported-python-version", file=sys.stderr)
+        return 1
     parser = Arguments(description=__doc__, allow_abbrev=False)
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True)

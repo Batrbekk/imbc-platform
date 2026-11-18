@@ -26,7 +26,7 @@ def compact(data):
     return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
 
-def tar_content(files, modes=None, global_pax=None):
+def tar_content(files, modes=None, global_pax=None, rewrite=None):
     content = io.BytesIO()
     with tarfile.open(fileobj=content, mode="w", format=tarfile.PAX_FORMAT, pax_headers=global_pax) as tar:
         for filename, data in files.items():
@@ -45,7 +45,16 @@ def tar_content(files, modes=None, global_pax=None):
             else:
                 member.size = len(data)
                 tar.addfile(member, io.BytesIO(data))
-    return content.getvalue()
+    data = content.getvalue()
+    return rewrite(data) if rewrite else data
+
+
+def rewrite_first_header(data, offset, field):
+    header = bytearray(data[:512])
+    header[offset:offset + len(field)] = field
+    header[148:156] = b" " * 8
+    header[148:156] = f"{sum(header):06o}".encode("ascii") + b"\0 "
+    return bytes(header) + data[512:]
 
 
 class Verify(unittest.TestCase):
@@ -100,7 +109,7 @@ class Verify(unittest.TestCase):
         return process.stdout.decode().strip()
 
     def image(self, role, layers, *, config=None, platform=None, kind="layout", removed_blob=None,
-              archive_tail=b"", runtime_overrides=None, label_overrides=None, modes=None, global_pax=None):
+              archive_tail=b"", runtime_overrides=None, label_overrides=None, modes=None, global_pax=None, rewrite=None):
         scope = {"os": "linux", "architecture": "amd64"}
         config = config or {}
         layout = {"oci-layout": compact({"imageLayoutVersion": "1.0.0"})}
@@ -111,7 +120,7 @@ class Verify(unittest.TestCase):
 
         layer_specs, diff_ids = [], []
         for i, files in enumerate(layers):
-            unpacked = tar_content(files, modes, global_pax)
+            unpacked = tar_content(files, modes, global_pax, rewrite)
             diff_ids.append(digest(unpacked))
             if i == 0:
                 layer_specs.append(store(gzip.compress(unpacked, mtime=0), "layer.v1.tar+gzip"))
@@ -350,6 +359,28 @@ class Verify(unittest.TestCase):
         self.image("renderer", [files], modes={wrapper: (0o050, 0, 0, {"gid": "01000"})})
         result = self.call()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_raw_layer_header_rejects_numbers_hidden_in_padding_and_accepts_shared_base256(self):
+        wrapper = "app/renderer-with-lock.sh"
+        files = {wrapper: b"lock", "app/renderer.mjs": b"renderer"}
+        # Correct tar checksums and OCI digests: the refusal must come from the raw record parser.
+        for field in (b"0\0junkxx", b"\x00001750\0", b"+000000\0"):
+            with self.subTest(field=field):
+                self.image("renderer", [files], rewrite=lambda data: rewrite_first_header(data, 108, field))
+                self.refusal("invalid-tar-numeric")
+        self.image("renderer", [files], modes={wrapper: 0o050},
+                   rewrite=lambda data: rewrite_first_header(data, 116, b"\x80" + (1000).to_bytes(7, "big")))
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refuses_solaris_extended_header_and_unparseable_local_pax_size(self):
+        wrapper = "app/renderer-with-lock.sh"
+        files = {wrapper: b"lock", "app/renderer.mjs": b"renderer"}
+        self.image("renderer", [files], modes={wrapper: (0o755, 0, 0, {"gid": "1000"})},
+                   rewrite=lambda data: rewrite_first_header(data, 156, b"X"))
+        self.refusal("unsupported-pax-format")
+        self.image("renderer", [files], modes={wrapper: (0o755, 0, 0, {"size": "not-a-number"})})
+        self.refusal("invalid-tar-numeric")
 
     def test_cutover_root_without_caps_needs_its_own_permission_class(self):
         cli = {"usr/bin/docker": b"synthetic cli"}
