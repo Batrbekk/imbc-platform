@@ -1,4 +1,4 @@
-import { RELEASE_POLICY_RULES } from '@imbc/contracts';
+import { PRE_REQUESTS_POLICY_RULES } from '@imbc/contracts';
 import { readNativeSeedProof } from './support/native-artifacts.js';
 import { legacySeedProofSchema } from './support/historical-file-fixtures.js';
 import { writeNativeArtifact } from './support/native-artifacts.js';
@@ -33,7 +33,8 @@ it('preserves exact old table/receipt/journal/queue hashes, retaining missing Su
  const assertCurrentPolicy=async()=>{
   currentPolicy=await policyRows();expect(oldPolicy).toHaveLength(76);expect(currentPolicy).toHaveLength(80);
   expect(ordered(currentPolicy)).toEqual(ordered([...oldPolicy,...additions]));
-  expect(ordered(currentPolicy)).toEqual(ordered(RELEASE_POLICY_RULES));
+  // Migration 0039 adds the remaining three request-read rules after this historical boundary.
+  expect(ordered(currentPolicy)).toEqual(ordered(PRE_REQUESTS_POLICY_RULES));
  };
 
  const hash=async(name:string,mode:'raw'|'prepare'|'final'='raw')=>{
