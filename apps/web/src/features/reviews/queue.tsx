@@ -21,6 +21,7 @@ import { reviewKeys, reviewsApi } from "./api";
 import { reviewParams, reviewQuery } from "./params";
 import { ReviewFailure } from "./feedback";
 import { ReviewAssignmentDialog } from "./assignment-dialog";
+import { SmeAgarInbox } from "@/features/agar-requests/inbox";
 
 export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
   const t = useTranslations("reviewWorkflow"), profile = useTranslations("profile"), old = useTranslations("reviews");
@@ -63,6 +64,7 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
   return <div className="mx-auto flex max-w-7xl flex-col gap-4">
     <PageTitle title={title} /><h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
     {!allowed ? <ReviewFailure error={new ApiError(403, "forbidden", "")} /> : <>
+      {!admin && <SmeAgarInbox />}
       <Card><CardContent className="pt-4">
         <form className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={event => { event.preventDefault(); apply(); }}>
           <Field><FieldLabel htmlFor="review-name-filter">{old("manufacturer")}</FieldLabel>

@@ -28,7 +28,18 @@ export const agarRequestEligibilitySchema = z.strictObject({
 }).refine(({ profileId, status, eligibilityToken }) =>
   (status === 'eligible') === (eligibilityToken !== null) && (status === 'profile_not_verified' || profileId !== null),
 );
-export const agarRequestEligibilityQuerySchema = reviewer;
+export const agarRequestEligibilityQuerySchema = reviewer.extend({ expectedRevisionId: id, expectedMainRevisionId: id });
+export const agarVerifiedProductChoiceQuerySchema = reviewer.extend({ expectedProfileId: id });
+export const agarVerifiedProductChoicesSchema = z.strictObject({
+  reviewer, profileId: id, revisionId: id, mainRevisionId: id,
+  items: z.array(z.strictObject({
+    productLineIdentityId: id,
+    nameEn: z.string().nullable(),
+    nameRu: z.string().nullable(),
+    tnVedCode: z.string().nullable(),
+    site: z.strictObject({ city: z.string().nullable(), address: z.string().nullable() }).nullable(),
+  })),
+});
 export const agarRequestSubmitSchema = reviewer.extend({ eligibilityToken: digest });
 export const agarRequestReceiptSchema = z.strictObject({
   id,
@@ -62,6 +73,8 @@ export const agarApplicabilityReadSchema = z.strictObject({
   candidates: z.array(z.strictObject({
     technicalProductId: id,
     commodityGroupId: id,
+    commodityGroupCode: z.string().min(1),
+    commodityGroupNames: z.strictObject({ kk: z.string().nullable(), ru: z.string().nullable(), en: z.string().nullable() }),
     productLabel: label,
     retired: z.boolean(),
     hasLiveStr: z.boolean(),
@@ -99,6 +112,8 @@ export const agarRequestInboxSchema = z.strictObject({
 
 export type AgarEligibilityState = (typeof agarEligibilityStates)[number];
 export type AgarRequestEligibility = z.infer<typeof agarRequestEligibilitySchema>;
+export type AgarVerifiedProductChoiceQuery = z.infer<typeof agarVerifiedProductChoiceQuerySchema>;
+export type AgarVerifiedProductChoice = z.infer<typeof agarVerifiedProductChoicesSchema>['items'][number];
 export type AgarRequestSubmit = z.infer<typeof agarRequestSubmitSchema>;
 export type AgarRequestReceipt = z.infer<typeof agarRequestReceiptSchema>;
 export type AgarApplicabilityDecision = z.infer<typeof agarApplicabilityDecisionSchema>;

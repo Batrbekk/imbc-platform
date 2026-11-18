@@ -72,7 +72,7 @@ export function RecordHistory({
               {!query.data.items.length && <p>{t("emptyHistory")}</p>}
               {query.data.items.map((entry) => (
                 <article key={entry.id} className="min-w-0 space-y-3 rounded-xl border p-3">
-                  <h3 className="font-semibold">{t(entry.action === "agar_cdp.created" ? "created" : "updated")}</h3>
+                  <h3 className="font-semibold">{t(entry.action === "agar_cdp.requested" ? "requestedHistory" : entry.action === "agar_cdp.created" ? "created" : "updated")}</h3>
                   <p className="text-sm text-muted-foreground">
                     {entry.actorName ?? t("authorAccount", { account: entry.actorId })} · {format.dateTime(entry.at)}
                   </p>

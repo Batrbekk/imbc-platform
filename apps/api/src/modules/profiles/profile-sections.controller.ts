@@ -1,8 +1,9 @@
-import { profileFileHistoryQuerySchema, unknownSectionSaveInputSchema } from '@imbc/contracts';
-import { Body, Controller, Get, Param, Put, Query, Req } from '@nestjs/common';
+import { agarVerifiedProductChoiceQuerySchema, profileFileHistoryQuerySchema, unknownSectionSaveInputSchema } from '@imbc/contracts';
+import { Body, Controller, Get, Header, Param, Put, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { auditIp } from '../../common/audit-ip.js';
+import { parseOrThrow } from '../../common/problem.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, Can } from '../auth/guards.js';
 import { ProfileSectionsService } from './profile-sections.service.js';
@@ -30,6 +31,13 @@ export class ProfileSectionsController {
   @Can('profile.read')
   readVerified(@Auth() auth: AuthContext, @Param('kind') kind: string, @Req() req: Request) {
     return this.sections.readVerified(auth.user, kind, auditIp(req));
+  }
+
+  @Get('products/verified/agar-choices')
+  @Header('Cache-Control', 'private, no-store')
+  @Can('profile.read')
+  readAgarChoices(@Auth() auth: AuthContext, @Query() query: unknown, @Req() req: Request) {
+    return this.sections.readAgarProductChoices(auth.user, parseOrThrow(agarVerifiedProductChoiceQuerySchema, query), auditIp(req));
   }
 
   @Put(':kind')
