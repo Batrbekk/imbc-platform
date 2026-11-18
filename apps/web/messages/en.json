@@ -2634,7 +2634,8 @@
       "missing_approved_login_email": "No approved sign-in email.",
       "missing_approved_login_decision": "The sign-in email was not approved.",
       "invalid_approved_login": "The approved sign-in email is invalid or does not match the accepted contacts.",
-      "migration_identity_conflict": "An existing account conflicts with the approved sign-in details."
+      "migration_identity_conflict": "An existing account conflicts with the approved sign-in details.",
+      "ambiguous_approved_login_email": "Multiple profiles have the same approved sign-in email."
     }
   }
 }

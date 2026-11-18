@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
 import type {
   MigrationInvitationCompany, MigrationInvitationReason, MigrationInvitationReport,
 } from '@imbc/contracts';
@@ -27,6 +28,22 @@ export interface ReviewedCompany {
   plan: InvitationPlan;
   requested: boolean;
   reason: MigrationInvitationReason | null;
+}
+
+const emailSchema = z.email();
+
+/** Consider accepted login claims independently of live accounts or previously queued receipts. */
+export function invitationLoginCollisions(plans: readonly InvitationPlan[]): Set<string> {
+  const mailboxes = new Map<string, Set<string>>();
+  for (const { loginEmail, profileId } of plans) {
+    if (!loginEmail) continue;
+    const address = loginEmail.trim().toLowerCase();
+    if (!emailSchema.safeParse(address).success) continue;
+    const profiles = mailboxes.get(address) ?? new Set<string>();
+    profiles.add(profileId);
+    mailboxes.set(address, profiles);
+  }
+  return new Set([...mailboxes.values()].filter(profiles => profiles.size > 1).flatMap(profiles => [...profiles]));
 }
 
 /** Ready and already requested have the same proof. Only promotion into or out of eligibility invalidates it.

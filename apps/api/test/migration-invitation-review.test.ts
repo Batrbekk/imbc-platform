@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthContext } from '../src/modules/auth/auth.types.js';
 import {
-  makeInvitationReview, matchesInvitationReview, type ReviewedCompany,
+  invitationLoginCollisions, makeInvitationReview, matchesInvitationReview, type ReviewedCompany,
 } from '../src/modules/migration-invites/invitation-review.js';
 
 const auth: AuthContext = {
@@ -41,6 +41,17 @@ describe('ADM-04 sealed review and receipt binding', () => {
     const replay = report([excluded, { ...ready, requested: true }]);
     expect(replay.companies[1]?.status).toBe('requested');
     expect(matchesInvitationReview(replay.reviewToken, report().reviewToken)).toBe(true);
+  });
+
+  it('flags only distinct profiles claiming the same normalized login; shared notice addresses are allowed', () => {
+    const claims = [
+      ready.plan,
+      { ...ready.plan, profileId: 'collision', loginEmail: ' SIGN-IN@migration.local ' },
+      { ...ready.plan, profileId: 'different', loginEmail: 'other@migration.local' },
+      { ...ready.plan, profileId: 'no-login', loginEmail: null },
+    ];
+    expect([...invitationLoginCollisions(claims)]).toEqual(['ready', 'collision']);
+    expect(invitationLoginCollisions([ready.plan, ready.plan])).toHaveProperty('size', 0);
   });
 
   it('rejects a second session or admin, batch swap, row replacement, or any new eligibility', () => {

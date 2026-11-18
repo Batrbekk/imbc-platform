@@ -1,6 +1,7 @@
 import { MIGRATION_INVITATION_ACCOUNT_HEADER, type MigrationInvitationReport } from "@imbc/contracts";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { meKey, type Me } from "@/lib/session";
 import { stubApi } from "./support/api";
@@ -31,6 +32,11 @@ const reads = {
   ["GET " + scoped]: { body: report },
 };
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
+afterEach(() => {
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
+});
 
 describe("ADM-04 migration invitations", () => {
   it("reads only the accepted batch, gives profile-level issues, and posts only after explicit confirmation", async () => {
@@ -106,6 +112,44 @@ describe("ADM-04 migration invitations", () => {
     expect(screen.queryByText(/requests were recorded/)).toBeNull();
     expect(fetch.mock.calls.find(([resource, init]) =>
       String(resource) === scoped && init?.method === "POST")?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("clears a reviewed confirmation offline and hides the report until a fresh Me completes", async () => {
+    let recovering = false;
+    let recover: ((response: Response) => void) | undefined;
+    const posted = vi.fn(() => json(report));
+    stubApi({
+      ...reads,
+      "GET /api/auth/me": () => recovering ? new Promise<Response>(resolve => { recover = resolve; }) : json(admin),
+      ["POST " + scoped]: posted,
+    });
+    const { user, queryClient } = renderRoute(page, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Review invitations" }));
+    await screen.findByRole("alertdialog");
+
+    const hidden = () => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByText("Migration fixture A")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Request invitations" })).toBeNull();
+    };
+    await act(async () => {
+      focusManager.setFocused(false);
+      onlineManager.setOnline(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
+    expect(queryClient.getQueryData<Me>(meKey)?.user.id).toBe(admin.user.id);
+    hidden();
+
+    recovering = true;
+    await act(async () => onlineManager.setOnline(true));
+    await waitFor(() => expect(recover).toBeDefined());
+    hidden();
+    await act(async () => recover?.(json(admin)));
+    expect(await screen.findByText("Migration fixture A")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(posted).not.toHaveBeenCalled();
   });
 
   it("does not open the report or navigation item for a director", async () => {

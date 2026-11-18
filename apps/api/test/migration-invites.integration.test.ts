@@ -55,15 +55,18 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
       inline('C2','Migrated synthetic company')+inline('D2','001100000001')+inline('O2','Synthetic product one'),
       inline('C3','Missing login synthetic company')+inline('D3','001100000002')+inline('O3','Synthetic product two'),
       inline('C4','Existing login synthetic company')+inline('D4','001100000003')+inline('O4','Synthetic product three'),
+      inline('C5','Shared login fixture A')+inline('D5','001100000004')+inline('O5','Synthetic product four'),
+      inline('C6','Shared login fixture B')+inline('D6','001100000005')+inline('O6','Synthetic product five'),
     ]);
     batch=(await initial.stage(actors.expert,'manufacturer','invitation-fixture.xlsx',workbook)).batchId;
     const source=(await pool.query('select id,excel_row_number from import_row where batch_id=$1 order by excel_row_number',[batch])).rows;
-    for(const r of source){const n=r.excel_row_number,login=n===2?'company@migration.local':n===4?EXISTING_EMAIL:null;
+    for(const r of source){const n=r.excel_row_number,
+      login=n===2?'company@migration.local':n===4?EXISTING_EMAIL:n===5?'Shared@migration.local':n===6?'shared@migration.local':null;
       const plan=rowPlanSchema.parse({outcome:'flagged',reason:'Explicit synthetic SME resolution with original BIN checksum warning',evidenceCells:['C'+n,'D'+n],
       columnDecisions:Array.from({length:38},(_,i)=>{const column=i<26?String.fromCharCode(65+i):'A'+String.fromCharCode(65+i-26);return{column,disposition:column==='A'?'metadata':['C','D','O'].includes(column)?'mapped':'empty',reason:'Synthetic complete column reconciliation'};}),
-      manufacturer:{company:{bin:'00110000000'+(n-1),legalName:n===2?'Migrated synthetic company':n===3?'Missing login synthetic company':'Existing login synthetic company',companyEmail:login,loginEmail:login,loginEmailDecision:login?'Approved explicit company mailbox by SME and IMBC':null,contacts:n===2?[{emails:['company@migration.local']},{emails:['contact@migration.local']}]:[]},identityDecision:'Preserved original BIN with checksum warning',products:[{scopeKey:'synthetic-product-'+n,nameEn:'Synthetic product row '+n}]}});
+      manufacturer:{company:{bin:'00110000000'+(n-1),legalName:n===2?'Migrated synthetic company':n===3?'Missing login synthetic company':n===4?'Existing login synthetic company':'Shared login fixture '+n,companyEmail:login,loginEmail:login,loginEmailDecision:login?'Approved explicit company mailbox by SME and IMBC':null,contacts:n===2?[{emails:['company@migration.local']},{emails:['contact@migration.local']}]:[]},identityDecision:'Preserved original BIN with checksum warning',products:[{scopeKey:'synthetic-product-'+n,nameEn:'Synthetic product row '+n}]}});
       await initial.resolve(actors.expert,batch,r.id,{supersedesId:null,plan});}
-    const seal=await initial.seal(actors.expert,batch),acceptance=await initial.accept(actors.director,batch,{reviewedRowIds:source.map(r=>r.id),fieldsCompared:114,mismatchedFields:0,conclusion:'All synthetic rows compared independently'});
+    const seal=await initial.seal(actors.expert,batch),acceptance=await initial.accept(actors.director,batch,{reviewedRowIds:source.map(r=>r.id),fieldsCompared:38*source.length,mismatchedFields:0,conclusion:'All synthetic rows compared independently'});
     await initial.apply(actors.expert,batch,{sourceSha256:(await pool.query('select source_sha256 from import_batch where id=$1',[batch])).rows[0].source_sha256,sealId:seal.sealId,acceptanceId:acceptance.acceptanceId,manifestSha256:seal.manifestSha256});
     const existingSubject=local?await local.keycloak.createUser({email:EXISTING_EMAIL,firstName:'Existing',locale:'en'}):randomUUID();
     const existingRow=(await pool.query(`insert into user_accounts(organization_id,email,role,state,locale,idp_subject)
@@ -82,7 +85,7 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
       await pool.query(`insert into sessions(token_hash,user_id,auth_version,idp_session_id,idp_auth_time,mfa_passed,expires_at)
         select $1,id,auth_version,$2,now(),true,now()+interval '1 hour' from user_accounts where id=$3`,
       [sha256(cookie),randomUUID(),actors.administrator.id]);
-    service=new MigrationInvitesService(appPool,boss,new IdentityProvisioningService(appPool,boss,keycloak as unknown as KeycloakAdminService),keycloak as unknown as KeycloakAdminService,new MailService(mailer as never,env,appDb),env,sessions);
+    service=new MigrationInvitesService(appPool,boss,new IdentityProvisioningService(appPool,boss,keycloak as unknown as KeycloakAdminService),keycloak as unknown as KeycloakAdminService,new MailService(mailer as never,env,appDb),env,sessions,new AuditService(appDb));
     http=await startHttp({controllers:[MigrationInvitesController],providers:[{provide:MigrationInvitesService,useValue:service}],actors,
       sessions:{resolve:async token=>{
         if (token==='administrator'||token==='second-admin-session') return sessions.resolve(token);
@@ -123,10 +126,35 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
       body:JSON.stringify({reviewToken}),
     });
   }
+  it('persists fallback SQL authority denials after rollback without writing requests',async()=>{
+    const report=await readReport();
+    const guardDenials=http.audit.record.mock.calls.length;
+    const policy=`role='administrator' and data_class='e_administration' and action='migration.invite' and condition='none'`;
+    expect((await pool.query("update policy_rule set effect='deny' where "+policy)).rowCount).toBe(1);
+    try {
+      const denied=await sendPlan(report.reviewToken);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({code:'forbidden'});
+      expect(http.audit.record.mock.calls).toHaveLength(guardDenials);
+      expect((await pool.query(`
+        select user_id,organization_id,object_id,outcome,diff,is_account_event
+        from audit_entries where action='migration.invite' and object_type='migration_invitation_batch' and outcome='denied'
+      `)).rows).toEqual([{
+        user_id:actors.administrator.id,organization_id:actors.administrator.organizationId,object_id:batch,
+        outcome:'denied',diff:{kind:'start'},is_account_event:true,
+      }]);
+      expect((await pool.query('select id from migration_invitation_run')).rows).toHaveLength(0);
+      expect((await pool.query('select id from pgboss_auth_test.job where name=$1',[QUEUES.migrationProvision])).rows).toHaveLength(0);
+    } finally {
+      await pool.query("update policy_rule set effect='allow' where "+policy);
+    }
+  });
   it('reports the exact accepted accounts and refuses stale plan, a replaced session, and a changed browser actor without writing',async()=>{
     const report=await readReport();
-    expect(report.companies.map(c=>c.status)).toEqual(['ready','excluded','ready']);
+    expect(report.companies.map(c=>c.status)).toEqual(['ready','excluded','ready','excluded','excluded']);
     expect(report.companies[1]).toMatchObject({status:'excluded',reason:'missing_approved_login_email'});
+    for (const entry of report.companies.slice(3))
+      expect(entry).toMatchObject({status:'excluded',reason:'ambiguous_approved_login_email'});
     expect((await http.send('POST',inviteEndpoint+'/'+batch,'administrator')).status).toBe(400);
     expect((await sendPlan(report.reviewToken,'second-admin-session')).status).toBe(409);
     const switched=await sendPlan(report.reviewToken,'administrator',randomUUID());
@@ -156,7 +184,7 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
     runId=runs.find(r=>r.login_email==='company@migration.local')!.id;
     adoptionRunId=runs.find(r=>r.login_email===EXISTING_EMAIL)!.id;
     expect(runs).toHaveLength(2);
-    expect(result.companies.map(c=>c.status)).toEqual(['requested','excluded','requested']);
+    expect(result.companies.map(c=>c.status)).toEqual(['requested','excluded','requested','excluded','excluded']);
     expect(result.reviewToken).toBe(report.reviewToken);
     const recipients=(await pool.query('select email,kind from migration_invitation_recipient where run_id=$1 order by email',[runId])).rows;
     expect(recipients).toEqual([{email:'company@migration.local',kind:'password'},{email:'contact@migration.local',kind:'notice'}]);

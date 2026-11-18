@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { Locale } from '@imbc/contracts';
 import { z } from 'zod';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
+import { AuditService } from '../../common/audit.service.js';
 import { ProblemException } from '../../common/problem.js';
 import { ENV, type Env } from '../../config/env.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits,lockWaitExceeded,sqlState } from '../../database/lock-waits.js';
-import { withQueueTransaction } from '../../database/transaction.js';
+import { transactionWasRolledBack, withQueueTransaction, type QueueDb } from '../../database/transaction.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import { QUEUES } from '../../jobs/queues.js';
 import { MailService } from '../../mail/mail.service.js';
@@ -17,7 +18,7 @@ import { IdentityProvisioningService } from '../auth/identity-provisioning.servi
 import { KeycloakAdminService } from '../auth/keycloak-admin.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { SessionService } from '../auth/session.service.js';
-import { makeInvitationReview, matchesInvitationReview, type InvitationPlan, type ReviewedCompany } from './invitation-review.js';
+import { invitationLoginCollisions, makeInvitationReview, matchesInvitationReview, type InvitationPlan, type ReviewedCompany } from './invitation-review.js';
 import { renderMigrationNotice } from './migration-mail.js';
 interface Run { id:string;batch_id:string;profile_id:string;organization_id:string;requested_by:string;login_email:string;company_name:string;locale:Locale;plan_sha256:string }
 interface Account { id:string;organization_id:string;email:string;role:string;state:string;idp_subject:string|null;locale:Locale;last_sign_in_at:unknown;credentials_changed_at:unknown;inactive_since:unknown }
@@ -38,9 +39,12 @@ function invitationProblem(error:unknown):never {
 }
 @Injectable()
 export class MigrationInvitesService {
+  private readonly logger = new Logger(MigrationInvitesService.name);
+
   constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,@Inject(QUEUE) private readonly queue:PgBoss,
     private readonly identities:IdentityProvisioningService,private readonly keycloak:KeycloakAdminService,
-    private readonly mail:MailService,@Inject(ENV) private readonly env:Env,private readonly sessions:SessionService) {}
+    private readonly mail:MailService,@Inject(ENV) private readonly env:Env,private readonly sessions:SessionService,
+    private readonly auditEvents:AuditService) {}
   private async plans(tx:Database,actor:string,batch:string,profile:string|null=null):Promise<InvitationPlan[]> {
     return (await tx.execute<{plan:InvitationPlan}>(sql`select migration_invite_plan(${actor}::uuid,${batch}::uuid,${profile}::uuid) plan`)).rows.map(r=>r.plan);
   }
@@ -58,6 +62,31 @@ export class MigrationInvitesService {
     if (!current?.auth.mfaPassed || !current.auth.responsibilityAccepted || !current.unexpired()) throw sessionChanged();
     if (current.auth.user.role !== 'administrator' || current.auth.user.organizationType !== 'imbc') throw accountDenied();
     return current;
+  }
+
+  private async request<T>(
+    auth: AuthContext, batchId: string | null, kind: 'discover' | 'review' | 'start', ip: string | null,
+    work: (tx: Database, queueDb: QueueDb) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await withQueueTransaction(this.pool, work);
+    } catch (error) {
+      if (transactionWasRolledBack(error) &&
+        (sqlState(error) === '42501' || (error instanceof ProblemException && error.getStatus() === 403))) {
+        // Persisted authorization may disagree with the cached HTTP policy. Record its denial
+        // independently after rollback, without asking the denied actor to authorize the audit.
+        try {
+          await this.auditEvents.record({
+            userId: auth.user.id, organizationId: auth.user.organizationId, action: 'migration.invite',
+            objectType: 'migration_invitation_batch', objectId: batchId, outcome: 'denied',
+            isAccountEvent: true, diff: { kind }, ip,
+          });
+        } catch {
+          this.logger.error('Migration invitation denial audit failed');
+        }
+      }
+      return invitationProblem(error);
+    }
   }
 
   private async selectedBatch(tx: Database, actorId: string): Promise<string | null> {
@@ -82,7 +111,9 @@ export class MigrationInvitesService {
     const requested = new Set((await tx.execute<{ profile_id: string }>(sql`
       select profile_id from migration_invitation_run where batch_id=${batch}::uuid
     `)).rows.map(row => row.profile_id));
-    const candidates = plans.filter(p => p.eligible && p.loginEmail && p.companyName && !requested.has(p.profileId));
+    const loginCollisions = invitationLoginCollisions(plans);
+    const candidates = plans.filter(p => p.eligible && p.loginEmail && p.companyName &&
+      !requested.has(p.profileId) && !loginCollisions.has(p.profileId));
     const byOrganization = new Map<string, Account[]>();
     const byEmail = new Map<string, Account[]>();
     if (candidates.length) {
@@ -104,6 +135,7 @@ export class MigrationInvitesService {
       if (!p.eligible || !p.loginEmail || !emailSchema.safeParse(p.loginEmail).success || !p.companyName)
         return { plan: p, requested: false, reason: p.reason ?? 'invalid_approved_login' };
       if (requested.has(p.profileId)) return { plan: p, requested: true, reason: null };
+      if (loginCollisions.has(p.profileId)) return { plan: p, requested: false, reason: 'ambiguous_approved_login_email' };
       const accounts = new Set([...(byOrganization.get(p.organizationId) ?? []), ...(byEmail.get(p.loginEmail) ?? [])]);
       const blocked = accounts.size > 1 || [...accounts].some(a =>
         a.organization_id !== p.organizationId || a.email !== p.loginEmail || a.role !== 'manufacturer' || !this.initial(a));
@@ -111,28 +143,28 @@ export class MigrationInvitesService {
     });
   }
 
-  async currentBatch(auth: AuthContext, cookie: string | undefined) {
-    return withQueueTransaction(this.pool, async tx => {
+  async currentBatch(auth: AuthContext, cookie: string | undefined, ip: string | null) {
+    return this.request(auth, null, 'discover', ip, async tx => {
       await boundLockWaits(tx);
       const current = await this.authorize(tx, auth, cookie);
       const batchId = await this.selectedBatch(tx, current.auth.user.id);
       if (!current.unexpired()) throw sessionChanged();
       return { batchId };
-    }).catch(invitationProblem);
+    });
   }
 
-  async plan(auth: AuthContext, cookie: string | undefined, batch: string) {
-    return withQueueTransaction(this.pool, async tx => {
+  async plan(auth: AuthContext, cookie: string | undefined, batch: string, ip: string | null) {
+    return this.request(auth, batch, 'review', ip, async tx => {
       await boundLockWaits(tx);
       const current = await this.authorize(tx, auth, cookie);
       const entries = await this.reviewEntries(tx, current.auth.user.id, batch);
       if (!current.unexpired()) throw sessionChanged();
       return makeInvitationReview(this.env.SESSION_SECRET, current.auth, batch, entries);
-    }).catch(invitationProblem);
+    });
   }
 
-  async start(auth: AuthContext, cookie: string | undefined, batch: string, reviewToken: string) {
-    return withQueueTransaction(this.pool, async (tx, queueDb) => {
+  async start(auth: AuthContext, cookie: string | undefined, batch: string, reviewToken: string, ip: string | null) {
+    return this.request(auth, batch, 'start', ip, async (tx, queueDb) => {
       await tx.execute(sql`set transaction isolation level read committed`);
       await boundLockWaits(tx);
       const current = await this.authorize(tx, auth, cookie);
@@ -156,7 +188,7 @@ export class MigrationInvitesService {
       }
       if (!current.unexpired()) throw sessionChanged();
       return makeInvitationReview(this.env.SESSION_SECRET, current.auth, batch, entries);
-    }).catch(invitationProblem);
+    });
   }
   private async run(tx:Database,id:string):Promise<Run|null> {
     const run=(await tx.execute<Run & Record<string,unknown>>(sql`select * from migration_invitation_run where id=${id}::uuid`)).rows[0];

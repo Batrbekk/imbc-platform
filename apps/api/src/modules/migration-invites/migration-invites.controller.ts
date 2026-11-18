@@ -2,6 +2,7 @@ import { MIGRATION_INVITATION_ACCOUNT_HEADER, migrationInvitationReviewSchema } 
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { auditIp } from '../../common/audit-ip.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { ENV, type Env } from '../../config/env.js';
 import { Auth, Can } from '../auth/guards.js';
@@ -25,14 +26,14 @@ export class MigrationInvitesController {
   @Header('Cache-Control','no-store')
   currentBatch(@Auth() auth: AuthContext, @Req() req: Request,
     @Headers(MIGRATION_INVITATION_ACCOUNT_HEADER) account?: string) {
-    return this.invites.currentBatch(auth, this.cookie(req, auth, account));
+    return this.invites.currentBatch(auth, this.cookie(req, auth, account), auditIp(req));
   }
 
   @Get(':batchId')
   @Header('Cache-Control','no-store')
   plan(@Auth() auth: AuthContext, @Req() req: Request, @Param('batchId') batch: string,
     @Headers(MIGRATION_INVITATION_ACCOUNT_HEADER) account?: string) {
-    return this.invites.plan(auth, this.cookie(req, auth, account), parseOrThrow(z.uuid(), batch));
+    return this.invites.plan(auth, this.cookie(req, auth, account), parseOrThrow(z.uuid(), batch), auditIp(req));
   }
 
   @Post(':batchId')
@@ -41,6 +42,6 @@ export class MigrationInvitesController {
   start(@Auth() auth: AuthContext, @Req() req: Request, @Param('batchId') batch: string,
     @Body() body: unknown, @Headers(MIGRATION_INVITATION_ACCOUNT_HEADER) account?: string) {
     const { reviewToken } = parseOrThrow(migrationInvitationReviewSchema, body);
-    return this.invites.start(auth, this.cookie(req, auth, account), parseOrThrow(z.uuid(), batch), reviewToken);
+    return this.invites.start(auth, this.cookie(req, auth, account), parseOrThrow(z.uuid(), batch), reviewToken, auditIp(req));
   }
 }

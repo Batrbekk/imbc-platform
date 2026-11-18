@@ -33,7 +33,8 @@ const denied = (error: unknown): error is ApiError => error instanceof ApiError 
 export function Component() {
   const t = useTranslations("migrationInvitations");
   const me = useMe({ revalidateSensitiveView: true });
-  const account = me.data?.user;
+  const checking = me.fetchStatus !== "idle" || me.isPending;
+  const account = me.isSuccess && !checking ? me.data.user : undefined;
   return (
     <section className="mx-auto w-full max-w-6xl space-y-6">
       <PageTitle title={t("title")} />
@@ -41,9 +42,9 @@ export function Component() {
         <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">{t("title")}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{t("intro")}</p>
       </header>
-      {me.fetchStatus !== "idle" && !account ? <p role="status">{t("loading")}</p> :
-        account && allowed(account) && !me.isError ? (
-          <InvitationReport key={account.id + ":" + account.organizationId} account={account} checking={me.isFetching} />
+      {checking ? <p role="status">{t("loading")}</p> :
+        account && allowed(account) ? (
+          <InvitationReport key={account.id + ":" + account.organizationId} account={account} />
         ) : <Alert variant="destructive"><AlertDescription>{t("notAllowed")}</AlertDescription></Alert>}
     </section>
   );
@@ -53,7 +54,7 @@ type Screen =
   | { kind: "loading" | "empty" | "stale" | "denied" | "failed" }
   | { kind: "report"; report: MigrationInvitationReport; message?: "saved" | "unknownOutcome" };
 
-function InvitationReport({ account, checking }: { account: Me["user"]; checking: boolean }) {
+function InvitationReport({ account }: { account: Me["user"] }) {
   const t = useTranslations("migrationInvitations");
   const format = useFormat();
   const client = useQueryClient();
@@ -65,17 +66,17 @@ function InvitationReport({ account, checking }: { account: Me["user"]; checking
   const stillAllowed = () => {
     const state = client.getQueryState<Me>(meKey);
     const current = state?.data?.user;
-    return state?.status === "success" && current && allowed(current) &&
+    return state?.status === "success" && state.fetchStatus === "idle" && current && allowed(current) &&
       current.id === id && current.organizationId === organizationId;
   };
 
   const loading = screen.kind === "loading";
   useEffect(() => {
-    if (!loading || checking) return;
+    if (!loading) return;
     const operation = new AbortController();
     const currentAccount = () => {
       const state = client.getQueryState<Me>(meKey);
-      return !operation.signal.aborted && state?.status === "success" && allowed(state.data?.user) &&
+      return !operation.signal.aborted && state?.status === "success" && state.fetchStatus === "idle" && allowed(state.data?.user) &&
         state.data?.user.id === id && state.data.user.organizationId === organizationId;
     };
     const headers = { [MIGRATION_INVITATION_ACCOUNT_HEADER]: id };
@@ -96,12 +97,11 @@ function InvitationReport({ account, checking }: { account: Me["user"]; checking
     }
     void load();
     return () => operation.abort();
-    // Reload is explicitly requested. A background session probe does not replace an open confirmation.
-  }, [checking, client, id, loading, organizationId]);
+  }, [client, id, loading, organizationId]);
   useEffect(() => () => write.current?.abort(), []);
 
   async function start() {
-    if (!proposal || checking || client.getQueryState(meKey)?.fetchStatus !== "idle" || !stillAllowed() || write.current) return;
+    if (!proposal || !stillAllowed() || write.current) return;
     const operation = new AbortController();
     write.current = operation;
     setSubmitting(true);
@@ -132,13 +132,13 @@ function InvitationReport({ account, checking }: { account: Me["user"]; checking
   }
 
   function refresh() {
-    if (!write.current && !checking) {
+    if (!write.current && stillAllowed()) {
       setProposal(undefined);
       setScreen({ kind: "loading" });
     }
   }
 
-  if (checking || screen.kind === "loading") return <p role="status">{t("loading")}</p>;
+  if (screen.kind === "loading") return <p role="status">{t("loading")}</p>;
   if (screen.kind !== "report") return (
     <Alert variant={screen.kind === "failed" || screen.kind === "denied" ? "destructive" : "default"}>
       <AlertDescription>

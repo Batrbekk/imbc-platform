@@ -14,6 +14,7 @@ export const migrationInvitationReasons = [
   'missing_approved_login_decision',
   'invalid_approved_login',
   'migration_identity_conflict',
+  'ambiguous_approved_login_email',
 ] as const;
 const invitationCompany = z.discriminatedUnion('status', [
   invitationProfile.extend({ status: z.literal('ready') }),
