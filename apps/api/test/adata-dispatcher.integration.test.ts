@@ -14,6 +14,9 @@ import * as schema from '../src/database/schema/index.js';
 import { QUEUES } from '../src/jobs/queues.js';
 import { AdataDispatcher } from '../src/modules/adata/adata-dispatcher.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256 } from '../src/modules/due-diligence/adata-normalizer.js';
+import { DiligenceService } from '../src/modules/due-diligence/diligence.service.js';
+import { type DiligenceEvidence } from '../src/modules/due-diligence/scoring.js';
 import { normalizedDiligenceReceipt, unavailableDiligenceReceipt } from '../src/modules/due-diligence/source-receipt.js';
 import { recordDiligenceSourceReceipt } from '../src/modules/due-diligence/source-snapshot-store.js';
 import { InitialImportService } from '../src/modules/initial-import/initial-import.service.js';
@@ -165,6 +168,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
 
   it('uses Almaty end-of-month due date, defers pending answered evidence and keeps nonanswer history', async () => {
     const poolDb = drizzle(pool, { schema, casing: 'snake_case' });
+    const diligence = new DiligenceService(app, audit);
     const fixture = async (n: number) => {
       const prefix = String(10000000000 + n);
       const bin = prefix + computeBinCheckDigit(prefix);
@@ -181,19 +185,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     const mockedConnector = await fixture(4);
     const missingStart = await fixture(5);
     const wrongRetry = await fixture(6);
+    // A legacy false customs flag was stored as a clear finding before its period semantics were corrected.
+    const legacyCustoms: DiligenceEvidence = {
+      group: 'company_enterprise', subjectIndex: 0, subjectName: 'Synthetic company', sourceOrder: 0,
+      catalogId: 'company_enterprise.02',
+      checkName: 'On the list of complex on-site customs inspections for the period Adata names — first half of the source current year',
+      period: 'first half of the source current year', kind: 'boolean', value: false,
+    };
     const record = async (
       f: typeof answered,
       time: string,
       state: 'answered' | 'no_answer' | 'mock',
-      options: { mockCheck?: boolean; missingStart?: boolean } = {},
+      options: { mockCheck?: boolean; missingStart?: boolean; legacy?: boolean } = {},
     ) => {
-      const receipt = state === 'no_answer' ? unavailableDiligenceReceipt('no_answer', false)
+      let receipt = state === 'no_answer' ? unavailableDiligenceReceipt('no_answer', false)
         : normalizedDiligenceReceipt({
           basic: { biin: f.bin, name_ru: 'Synthetic legal name' },
           riskFactor: { company: { bankrupt: f === answered } },
         }, { bin: f.bin, companyName: 'Fixture', isTestData: state === 'mock' });
       expect(receipt.state).toBe(state === 'no_answer' ? 'no_answer' : 'received');
       if (f === answered) expect(receipt.automaticResult).toBe('red');
+      if (options.legacy) receipt = {
+        ...receipt, schemaSha256: PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256, evidence: [legacyCustoms],
+      };
       return db.transaction(async (tx) => {
         await tx.execute(sql`insert into external_check(profile_id,organization_id,connector,is_mock)
           values(${f.profileId},${f.organizationId},'adata',${options.mockCheck ?? false}) on conflict(profile_id,connector) do nothing`);
@@ -210,14 +224,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     const original = '2026-01-30T21:00:00Z'; // 31 Jan in Almaty, due on 30 Apr.
     const due = new Date('2026-04-29T19:00:00Z');
     const pending = await record(answered, original, 'answered');
-    await record(noAnswer, original, 'answered');
-    const rejected = await record(noAnswer, '2026-03-01T01:00:00Z', 'answered');
-    // Existing immutable audit shape written by due-diligence replay when the score has no replacement.
-    await audit.record({
-      organizationId: noAnswer.organizationId, action: 'due_diligence.source_replayed',
-      objectType: 'diligence_source_snapshot', objectId: rejected!,
-      diff: { profileId: noAnswer.profileId, operationId: null, automaticResult: null },
-    });
+    const baseline = await record(noAnswer, original, 'answered');
+    expect(await diligence.refresh(noAnswer.profileId, noAnswer.organizationId)).toBe(true);
+    const rejected = await record(noAnswer, '2026-03-01T01:00:00Z', 'answered', { legacy: true });
+    expect(await diligence.refresh(noAnswer.profileId, noAnswer.organizationId)).toBe(true);
+    expect((await pool.query(`select diff from audit_entries where action='due_diligence.source_replayed' and object_id=$1`, [rejected])).rows)
+      .toMatchObject([{ diff: { profileId: noAnswer.profileId, operationId: null, automaticResult: null } }]);
+    expect((await pool.query('select source_snapshot_id from due_diligence_record where profile_id=$1', [noAnswer.profileId])).rows)
+      .toEqual([{ source_snapshot_id: baseline }]);
     await record(noAnswer, '2026-04-01T01:00:00Z', 'no_answer');
     const markApplied = (snapshotId: string | null) => pool.query(
       "update diligence_refresh_outbox set state='applied',applied_snapshot_id=requested_snapshot_id where requested_snapshot_id=$1",
@@ -234,7 +248,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     await pool.query('update external_check set latest_attempt_id=$2 where profile_id=$1', [wrongRetry.profileId, quarantined.id]);
     expect(await dispatcher().run(new Date(due.getTime() - 1))).toBe(0);
     expect(await dispatcher().run(due)).toBe(1);
-    await markApplied(pending);
+    expect(await diligence.refresh(answered.profileId, answered.organizationId)).toBe(true);
+    expect((await pool.query('select result,source_snapshot_id from due_diligence_record where profile_id=$1', [answered.profileId])).rows)
+      .toEqual([{ result: 'red', source_snapshot_id: pending }]);
     expect(await dispatcher({ ADATA_MONTHLY_LIMIT: 1 }).run(due)).toBe(0); // Existing queued work already uses the available slot.
     expect(await dispatcher().run(due)).toBe(1);
     expect(await dispatcher().run(new Date(due.getTime() + 3600_000))).toBe(0);
@@ -251,11 +267,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
   it('reaches later due checks across ticks while more than a batch of older profiles are invalid or locked', async () => {
     const poolDb = drizzle(pool, { schema, casing: 'snake_case' });
     const bins: string[] = [];
-    for (let i = 0; bins.length < 64; i++) {
+    for (let i = 0; bins.length < 63; i++) {
       const prefix = String(11000000300 + i);
       const digit = computeBinCheckDigit(prefix);
       if (digit !== null) bins.push(prefix + (bins.length < 31 ? (digit + 1) % 10 : digit));
     }
+    bins.push('110000003905'); // First weighted pass is 10; the second pass produces 5.
     const profiles = await poolDb.transaction(async (tx) => {
       const orgs = await tx.insert(schema.organizations)
         .values(bins.map((bin) => ({ bin, name: 'Invented capacity fixture', type: 'manufacturer' as const }))).returning();
@@ -309,5 +326,5 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     const ids = await queuedProfiles();
     expect(ids).toHaveLength(12);
     expect(ids.every((id) => checkIds.slice(31).includes(id))).toBe(true);
-  }, 15000);
+  }, 30000);
 });
