@@ -345,10 +345,10 @@
 **Работы.**
 
 - Поиск: общие и расширенные фильтры OPR-02 и OPR-03; между фильтрами AND, внутри OR; по сертификатам — действующие, если оператор не выбрал иначе. SME и директор ищут по всем профилям.
-- Страница компании: верифицированные значения, документы, тир, продукты tier 3, отметка «изменения на проверке». Скачивание страницы одним PDF.
-- Наблюдатель: та же страница без focal point и списка tier 3; без выгрузок, подписок, pull API и записи.
+- Страница компании: верифицированные значения, документы, тир, продукты tier 3, отметка «изменения на проверке». Оператор и наблюдатель скачивают PDF открытой карточки в пределах своей роли, без заметок оператора (OPR-13).
+- Наблюдатель: та же страница без focal point и списка tier 3; без экспорта результатов поиска, подписок, pull API и записи.
 - Дашборд: distinct manufacturer count, карта/бакеты по production regions из всех sites, группы A–E, обследование/тир, registry и update statuses. Один manufacturer может быть в нескольких регионах; общий итог не сумма бакетов. Dashboard population director — visible verified, в catalog/company ему доступны все profiles.
-- Выгрузка XLSX/CSV: current DBML contract version2, одна строка на verified product line; codes/sites/certificates не множат строки; production geography от selected site. DATA-10–13; pull API wider authorized company-page fields. LPS не попадает в exports/subscriptions/API.
+- Выгрузка XLSX/CSV: оператор скачивает текущие результаты поиска (OPR-14); у SME и директора действуют отдельные права. Current DBML contract version2, одна строка на verified product line; codes/sites/certificates не множат строки; production geography от selected site. DATA-10–13; pull API wider authorized company-page fields. LPS не попадает в exports/subscriptions/API.
 - Отметки works-with/визитов подтверждает SME. Счётчик major operators фиксирован NCOC/TCO/KPO (0–3), не dynamic X/N; ordinary new operator знаменатель не меняет. Другим операторам имена недоступны.
 - Заметки оператора: своя организация, SME и директор. Запрос к IMBC. Запрос производителю с одним ответом; производитель не узнаёт, кто спросил.
 - Pull API: только чтение, набор полей страницы компании, права оператора; ключ выдаёт и отзывает администратор.

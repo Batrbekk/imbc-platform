@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { ownerKey, ownerScope, subscriptionsPath } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
@@ -239,6 +240,9 @@ export function CatalogView() {
           <LinkIcon />
           {t("copyLink")}
         </Button>
+        <CatalogDownloadAction kind="catalog" me={me.isError ? undefined : me.data} target={query}
+          ready={subscriptionAuthorityCurrent && valid && shown === query && result.isSuccess &&
+            result.fetchStatus === "idle" && !result.isPlaceholderData} />
         {subscriptionOwner && <>
           <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))}
             scope={subscriptionOwner} currentSearch={shown} refresh={me.refetch} authorityCurrent={subscriptionAuthorityCurrent} />

@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from './enums.js';
+import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES, type OrganizationType, type Role } from './enums.js';
+
+export const CATALOG_DOWNLOAD_CONTEXT_HEADER = 'x-imbc-catalog-context';
+/** A request precondition, never a credential or a substitute for the persisted policy. */
+export const catalogDownloadContext = (user: {
+  id: string;
+  organizationId: string;
+  role: Role;
+  organizationType: OrganizationType;
+}) => [user.id, user.organizationId, user.role, user.organizationType].join(':');
 
 /**
  * Фильтры каталога (OPR-02, OPR-03). Значения живут в адресе страницы (OPR-05, D-21):

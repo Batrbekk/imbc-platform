@@ -553,6 +553,15 @@
       "title": "Non-disclosure agreement (NDA), version {version}"
     }
   },
+  "catalogDownload": {
+    "catalog": "Export search results",
+    "csv": "Download CSV",
+    "xlsx": "Download XLSX",
+    "pdf": "Download company PDF",
+    "preparing": "Preparing download…",
+    "notAvailable": "This download is no longer available. Reload the page to check access.",
+    "failed": "The download failed. Please try again."
+  },
   "catalog": {
     "filters": {
       "advanced": "Advanced filters",

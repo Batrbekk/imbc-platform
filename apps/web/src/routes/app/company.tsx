@@ -1,4 +1,4 @@
-import { can, type CompanyPage as Company } from "@imbc/contracts";
+import { can, catalogDownloadContext, type CompanyPage as Company } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ArrowLeftIcon } from "lucide-react";
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
 import { OperatorTier3Products } from "@/features/agar-cdp/public";
+import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -31,13 +32,17 @@ export function CompanyPage() {
   const common = useTranslations("common");
   const locale = useLocale();
   const { profileId = "" } = useParams();
+  const me = useMe({ revalidateSensitiveView: true });
+  const identity = me.isSuccess ? catalogDownloadContext(me.data.user) : null;
   const { state } = useLocation();
   const from: unknown = (state as { from?: unknown } | null)?.from;
   const back = `/catalog${typeof from === "string" && from.startsWith("?") ? from : ""}`;
 
   const result = useQuery({
-    queryKey: ["company", profileId],
-    queryFn: () => api<Company>(`/v1/catalog/companies/${encodeURIComponent(profileId)}`),
+    queryKey: ["company", profileId, identity],
+    enabled: identity !== null,
+    gcTime: 0,
+    queryFn: ({ signal }) => api<Company>(`/v1/catalog/companies/${encodeURIComponent(profileId)}`, { signal }),
   });
   const company = result.data;
   // 400 — id в адресе не uuid: для пользователя это тоже «не найдено», повтор не поможет.
@@ -46,11 +51,15 @@ export function CompanyPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <PageTitle title={company ? names(company, locale)[0] : t("title")} />
-      <div>
+      <div className="flex flex-wrap items-start gap-2">
         <Link className={cn(buttonVariants({ variant: "ghost", size: "sm" }))} to={back}>
           <ArrowLeftIcon />
           {t("back")}
         </Link>
+        {company && company.profileId === profileId.toLowerCase() && !result.isError && (
+          <CatalogDownloadAction kind="company" me={me.isError ? undefined : me.data} target={profileId}
+            ready={me.isSuccess && me.fetchStatus === "idle" && result.isSuccess && result.fetchStatus === "idle"} />
+        )}
       </div>
 
       {company ? (

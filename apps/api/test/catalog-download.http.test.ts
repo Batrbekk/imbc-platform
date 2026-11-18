@@ -1,0 +1,125 @@
+import 'reflect-metadata';
+import { type CanActivate, type ExecutionContext, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext } from '@imbc/contracts';
+import { Readable } from 'node:stream';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { configureHttp } from '../src/common/http.js';
+import { ProblemDetailsFilter } from '../src/common/problem.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { CatalogDeliveryController } from '../src/modules/catalog/catalog-delivery.controller.js';
+import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.service.js';
+
+const fixture: AuthUser = {
+  id: '00000000-0000-4000-8000-000000000001',
+  organizationId: '00000000-0000-4000-8000-000000000002',
+  role: 'operator',
+  organizationType: 'operator',
+  email: 'fixture@catalog.local',
+  fullName: null,
+  locale: 'en',
+};
+const companyId = '00000000-0000-4000-8000-000000000003';
+const pdf = vi.fn();
+const exportCatalog = vi.fn();
+
+// The HTTP fixture supplies an already authenticated session. The native catalog suite covers persisted policy.
+class FixtureSession implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    context.switchToHttp().getRequest().auth = { user: fixture, mfaPassed: true, responsibilityAccepted: true };
+    return true;
+  }
+}
+
+@Module({
+  controllers: [CatalogDeliveryController],
+  providers: [
+    { provide: CatalogDeliveryService, useValue: { pdf, export: exportCatalog } },
+    { provide: APP_GUARD, useClass: FixtureSession },
+    { provide: APP_FILTER, useClass: ProblemDetailsFilter },
+  ],
+})
+class TestModule {}
+
+describe('catalog binary delivery binds the browser identity', () => {
+  let app: NestExpressApplication;
+  let root: string;
+  beforeAll(async () => {
+    app = await NestFactory.create<NestExpressApplication>(TestModule, { logger: false });
+    configureHttp(app);
+    await app.listen(0, '127.0.0.1');
+    root = (await app.getUrl()) + '/api/v1/catalog';
+  });
+  afterAll(async () => {
+    await app?.close();
+  });
+  beforeEach(() => {
+    pdf
+      .mockReset()
+      .mockResolvedValue({
+        body: Buffer.from('%PDF-fixture'),
+        filename: 'company-240100000001.pdf',
+        mediaType: 'application/pdf',
+      });
+    exportCatalog.mockReset().mockImplementation(async () => ({
+      stream: Readable.from([Buffer.from('fixture')]),
+      byteSize: 7,
+      filename: 'manufacturers-2026-11-18.csv',
+      mediaType: 'text/csv; charset=utf-8',
+      contractVersion: 2,
+      rowCount: 1,
+      snapshotTime: '2026-11-18T12:00:00Z',
+    }));
+  });
+
+  const exportRequest = (context?: string) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(context ? { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: context } : {}) },
+    body: JSON.stringify({ format: 'csv', filters: { region: ['KZ-ATY'], surveyed: true } }),
+  });
+
+  it('returns the expected attachments to a bound session, preserving callers without the header', async () => {
+    const identity = catalogDownloadContext(fixture);
+    const response = await fetch(`${root}/companies/${companyId}/pdf`, {
+      headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toContain('attachment;');
+    expect(await response.text()).toBe('%PDF-fixture');
+    expect(pdf).toHaveBeenCalledWith(fixture, companyId);
+    for (const context of [identity, undefined]) {
+      const result = await fetch(root + '/exports', exportRequest(context));
+      expect(result.status).toBe(201);
+      expect(result.headers.get('content-type')).toContain('text/csv');
+      expect(await result.text()).toBe('fixture');
+    }
+    expect(exportCatalog).toHaveBeenCalledTimes(2);
+    expect(exportCatalog).toHaveBeenCalledWith(
+      fixture,
+      expect.objectContaining({ region: ['KZ-ATY'], surveyed: true }),
+      'csv',
+      expect.any(AbortSignal),
+    );
+  });
+
+  it.each([
+    { ...fixture, id: companyId },
+    { ...fixture, organizationId: companyId },
+    { ...fixture, role: 'observer' },
+    { ...fixture, organizationType: 'observer' },
+  ] as const)('refuses a changed identity before producing either attachment', async (other) => {
+    const identity = catalogDownloadContext(other);
+    const results = await Promise.all([
+      fetch(`${root}/companies/${companyId}/pdf`, { headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity } }),
+      fetch(root + '/exports', exportRequest(identity)),
+    ]);
+    for (const result of results) {
+      expect(result.status).toBe(409);
+      expect(result.headers.get('content-disposition')).toBeNull();
+      expect(await result.json()).toMatchObject({ code: 'catalog_context_changed' });
+    }
+    expect(pdf).not.toHaveBeenCalled();
+    expect(exportCatalog).not.toHaveBeenCalled();
+  });
+});
