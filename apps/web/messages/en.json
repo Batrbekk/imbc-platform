@@ -1963,7 +1963,7 @@
     "productsUnavailable": "Could not load the verified products.",
     "noVerifiedProducts": "There are no verified products to choose.",
     "eligibilityUnavailable": "Could not check this product. Try again.",
-    "verifiedRevisionChanged": "The verified product list changed. Reload it and choose the product again.",
+    "verifiedRevisionChanged": "The verified product details changed. Reload the list and choose the product again.",
     "reloadVerifiedProducts": "Reload verified products",
     "tnVedDetail": "TN VED {code}",
     "ownLineReference": "Line {reference}",

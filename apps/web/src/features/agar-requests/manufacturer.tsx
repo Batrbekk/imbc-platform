@@ -31,7 +31,7 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
   const locale = useLocale();
   const client = useQueryClient();
   const [wanted, setWanted] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ token: string; stamp: number; revision: string; label: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ token: string; stamp: number; revision: string; mainRevision: string; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState<RequestAttempt | null>(null);
   const [receipt, setReceipt] = useState<{ saved: AgarRequestReceipt; stamp: number } | null>(null);
@@ -46,6 +46,7 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
   });
   const verified = active && products.isSuccess && products.fetchStatus === "idle" ? products.data : undefined;
   const revision = verified?.revisionId;
+  const mainRevision = verified?.mainRevisionId;
   const labels = verified?.items.map((line) => {
     const site = [line.site?.city, line.site?.address].filter(Boolean).join(", ");
     return { value: line.productLineIdentityId, label: [
@@ -69,14 +70,14 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
   const product = choices.find(({ value }) => value === wanted);
   const stable = product?.value;
   const eligibility = useQuery({
-    ...freshAgar, queryKey: [...key, "eligibility", stable, revision, stamp], enabled: !!stable && !!revision && active,
-    queryFn: ({ signal }) => readEligibility(scope, profileId, stable!, revision!, signal),
+    ...freshAgar, queryKey: [...key, "eligibility", stable, revision, mainRevision, stamp], enabled: !!stable && !!revision && !!mainRevision && active,
+    queryFn: ({ signal }) => readEligibility(scope, profileId, stable!, revision!, mainRevision!, signal),
   });
-  const ready = !!stable && !!revision && eligibility.isSuccess && eligibility.fetchStatus === "idle" && active;
+  const ready = !!stable && !!revision && !!mainRevision && eligibility.isSuccess && eligibility.fetchStatus === "idle" && active;
   const current = ready ? eligibility.data : undefined;
   const eligible = current?.status === "eligible" && current.eligibilityToken !== null;
   const revisionChanged = eligibility.error instanceof ApiError && eligibility.error.code === "agar_request_revision_changed";
-  const shownConfirmation = confirm?.stamp === stamp && confirm.revision === revision &&
+  const shownConfirmation = confirm?.stamp === stamp && confirm.revision === revision && confirm.mainRevision === mainRevision &&
     confirm.label === product?.label && confirm.token === current?.eligibilityToken ? confirm : null;
 
   function select(value: string | null) {
@@ -158,10 +159,10 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
               <AlertDescription>{t(errorCode === "agar_request_evidence_changed" ? "choiceChanged"
                 : errorCode === "agar_request_already_recorded" ? "alreadyRecorded" : "cannotSend")}</AlertDescription>
             </Alert>}
-            {eligible && product && revision && !attempt && !saved && <AlertDialog
+            {eligible && product && revision && mainRevision && !attempt && !saved && <AlertDialog
               open={shownConfirmation !== null}
               onOpenChange={(open) => setConfirm(open ?
-                { token: current.eligibilityToken!, stamp, revision, label: product.label } : null)}>
+                { token: current.eligibilityToken!, stamp, revision, mainRevision, label: product.label } : null)}>
               <AlertDialogTrigger render={<Button size="sm" />}>{t("request")}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>

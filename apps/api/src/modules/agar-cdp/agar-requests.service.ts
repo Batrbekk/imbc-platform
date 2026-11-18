@@ -53,7 +53,7 @@ const messages = {
   agar_request_forbidden: ['Бұл әрекетке рұқсат жоқ.', 'Нет доступа к этому действию.', 'You do not have access to this action.'],
   agar_request_account_changed: ['Тіркелгі өзгерді. Бетті жаңартыңыз.', 'Учётная запись изменилась. Обновите страницу.', 'The account changed. Refresh the page.'],
   agar_request_evidence_changed: ['Өнім немесе СТТ сәйкестігі өзгерді. Бетті жаңартыңыз.', 'Позиция или соответствие СТТ изменились. Обновите страницу.', 'The product or STR match changed. Refresh the page.'],
-  agar_request_revision_changed: ['Расталған өнім тізімі өзгерді. Тізімді жаңартыңыз.', 'Список верифицированной продукции изменился. Обновите список.', 'The verified product list changed. Reload the list.'],
+  agar_request_revision_changed: ['Өнімнің расталған деректері өзгерді. Тізімді жаңартыңыз.', 'Верифицированные сведения о продукции изменились. Обновите список.', 'The verified product details changed. Reload the list.'],
   agar_request_not_found: ['Өнім позициясы табылмады.', 'Позиция продукции не найдена.', 'This product line was not found.'],
   agar_request_already_recorded: ['Бұл позиция бойынша жазба бар.', 'По этой позиции уже есть запись.', 'There is already a record for this product line.'],
   agar_request_key_conflict: ['Сұрау кілті бұрын қолданылған.', 'Ключ запроса уже использован.', 'This request key has already been used.'],
@@ -73,6 +73,18 @@ async function one(tx: Database, statement: SQL) {
   return result.rows[0]?.value;
 }
 
+/** Called after 0056 acquires the own profile lock. Products identifies the line; Main identifies the displayed site. */
+async function lockShownRevisions(tx: Database, profileId: string, organizationId: string) {
+  const { rows } = await tx.execute<{ kind: 'main_information' | 'products'; revision: string }>(sql`
+    select s.kind, r.id as revision from profile_section s join section_revision r
+      on r.id=s.verified_revision_id and r.organization_id=s.organization_id and r.profile_section_id=s.id and r.state='verified'
+    where s.kind in ('main_information','products') and s.profile_id=${profileId}::uuid and s.organization_id=${organizationId}::uuid
+    order by s.kind for share of s,r
+  `);
+  return { products: rows.find(({ kind }) => kind === 'products')?.revision,
+    main: rows.find(({ kind }) => kind === 'main_information')?.revision };
+}
+
 /** Manufacturer responses are validated against a distinct schema with no raw STR or Class C report fields. */
 @Injectable()
 export class AgarRequestsService {
@@ -86,9 +98,9 @@ export class AgarRequestsService {
     this.eligibilityKey = createHmac('sha256', env.SESSION_SECRET).update('imbc:agar-eligibility:v1').digest();
   }
 
-  private token(facts: Facts) {
+  private token(facts: Facts, mainRevisionId: string) {
     return createHmac('sha256', this.eligibilityKey)
-      .update(JSON.stringify(Object.entries(facts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))))
+      .update(JSON.stringify(Object.entries({ ...facts, mainRevisionId }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))))
       .digest('hex');
   }
 
@@ -115,21 +127,18 @@ export class AgarRequestsService {
 
   async eligibility(user: AuthUser, product: unknown, params: unknown, ip: string | null) {
     const stable = parseOrThrow(id, product);
-    const { expectedRevisionId, ...expected } = parseOrThrow(agarRequestEligibilityQuerySchema, params);
+    const { expectedRevisionId, expectedMainRevisionId, ...expected } = parseOrThrow(agarRequestEligibilityQuerySchema, params);
     return this.work(user, 'tier.request', ip, async (tx) => {
       const raw = await one(tx, sql`select public.agar_request_context(${scope(user, expected)},${stable}::uuid) as value`);
       const context = parseResponse(privateContextSchema, raw, 'AGAR internal eligibility');
-      if (context.status !== 'profile_not_verified') {
-        // The verified product pointer is still locked by 0056's own-authority check.
-        const current = context.facts?.sectionRevisionId ?? (await tx.execute<{ revision: string | null }>(sql`
-          select verified_revision_id as revision from profile_section where kind='products'
-            and profile_id=${context.profileId}::uuid and organization_id=${user.organizationId}::uuid
-        `)).rows[0]?.revision;
-        if (current !== expectedRevisionId) throw problem(user, 409, 'agar_request_revision_changed');
+      if (context.status !== 'profile_not_verified' && context.profileId) {
+        const current = await lockShownRevisions(tx, context.profileId, user.organizationId);
+        if (current.products !== expectedRevisionId || current.main !== expectedMainRevisionId)
+          throw problem(user, 409, 'agar_request_revision_changed');
       }
       return parseResponse(agarRequestEligibilitySchema, {
         reviewer: expected, profileId: context.profileId, productLineIdentityId: stable,
-        status: context.status, eligibilityToken: context.facts === undefined ? null : this.token(context.facts),
+        status: context.status, eligibilityToken: context.facts === undefined ? null : this.token(context.facts, expectedMainRevisionId),
       }, 'manufacturer AGAR eligibility');
     });
   }
@@ -148,7 +157,10 @@ export class AgarRequestsService {
       const context = parseResponse(privateContextSchema, await one(tx, sql`select public.agar_request_context(
         ${actor},${stable}::uuid) as value`), 'AGAR internal eligibility');
       if (context.status === 'already_recorded') throw problem(user, 409, 'agar_request_already_recorded');
-      if (!context.facts || !timingSafeEqual(Buffer.from(eligibilityToken, 'hex'), Buffer.from(this.token(context.facts), 'hex')))
+      if (!context.facts) throw problem(user, 409, 'agar_request_evidence_changed');
+      const current = await lockShownRevisions(tx, context.facts.profileId, user.organizationId);
+      if (!current.main || current.products !== context.facts.sectionRevisionId ||
+        !timingSafeEqual(Buffer.from(eligibilityToken, 'hex'), Buffer.from(this.token(context.facts, current.main), 'hex')))
         throw problem(user, 409, 'agar_request_evidence_changed');
       return parseResponse(agarRequestReceiptSchema, await one(tx, sql`select public.agar_request_submit(
         ${actor},${stable}::uuid,${operation}::uuid,${fingerprint}::text,${JSON.stringify(context.facts)}::jsonb,${ip}::inet) as value`),

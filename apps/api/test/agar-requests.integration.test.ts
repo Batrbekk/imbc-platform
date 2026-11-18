@@ -10,6 +10,7 @@ import {
   agarRequestInboxSchema,
   agarRequestReceiptSchema,
   agarVerifiedProductChoicesSchema,
+  ownMainInformationSchema,
   ownProductsSchema,
   preparedTechnicalRequirementsStatement,
 } from '@imbc/contracts';
@@ -64,6 +65,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
   let b: Maker;
   let draft: Maker;
   let rollover: Maker;
+  let siteRollover: Maker;
   let advanced: HistoryCase;
   let sections: ProfileSectionsService;
   let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>;
@@ -74,7 +76,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
   const legacyVerified = '/api/v1/profiles/own/sections/products/verified';
   const choicesPath = `${legacyVerified}/agar-choices`;
   const choiceHints = (m: Maker) => ({ ...hints(m.fixture.actor), expectedProfileId: m.fixture.profile });
-  const eligibilityHints = (m: Maker, expectedRevisionId = m.fixture.revisions.products!) => ({ ...hints(m.fixture.actor), expectedRevisionId });
+  const eligibilityHints = (m: Maker, expectedRevisionId = m.fixture.revisions.products!,
+    expectedMainRevisionId = m.fixture.revisions.main_information!) => ({ ...hints(m.fixture.actor), expectedRevisionId, expectedMainRevisionId });
   const inbox = '/api/v1/imbc/agar-requests';
   const fetchFor = (path: string, params: Record<string, string>, session?: string) =>
     fetch(`${http.base}${path}?${new URLSearchParams(params)}`, { headers: session ? { cookie: `imbc-session=${session}` } : {} });
@@ -83,7 +86,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     if (key !== undefined) headers.set('idempotency-key', key);
     return fetch(http.base + path, { method: 'POST', headers, body: JSON.stringify(body) });
   }
-  const makerGet = (m: Maker, revision?: string) => fetchFor(makerPath(m), eligibilityHints(m, revision), m.session);
+  const makerGet = (m: Maker, revision?: string, mainRevision?: string) =>
+    fetchFor(makerPath(m), eligibilityHints(m, revision, mainRevision), m.session);
   const submit = (m: Maker, eligibilityToken: string, key: string) =>
     post(makerPath(m), m.session, { ...hints(m.fixture.actor), eligibilityToken }, key);
   async function check(response: Response, status: number, code?: string) {
@@ -169,6 +173,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     b = await manufacturer('maker-b', true);
     draft = await manufacturer('maker-draft', false);
     rollover = await manufacturer('maker-rollover', true);
+    siteRollover = await manufacturer('maker-site-rollover', true);
     const { id } = (await owner.query<{ id: string }>(
       "insert into user_accounts(organization_id,role,state,email) values($1,'administrator','active','administrator@agar-request.local') returning id",
       [expert.organizationId],
@@ -201,7 +206,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
       controllers: [AgarRequestsController, AgarCdpController, ProfileSectionsController],
       actors: { expert, administrator: admin },
       actorsBySession: { [a.session]: a.fixture.actor, [b.session]: b.fixture.actor, [draft.session]: draft.fixture.actor,
-        [rollover.session]: rollover.fixture.actor },
+        [rollover.session]: rollover.fixture.actor, [siteRollover.session]: siteRollover.fixture.actor },
       providers: [
         { provide: AgarRequestsService, useValue: new AgarRequestsService(db, { SESSION_SECRET: randomUUID() } as Env, audit) },
         { provide: AgarCdpService, useValue: cdp },
@@ -252,7 +257,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
       const own = await check(await fetchFor(choicesPath, choiceHints(a), a.session), 200);
       expect(agarVerifiedProductChoicesSchema.parse(own)).toMatchObject({
         reviewer: hints(a.fixture.actor), profileId: a.fixture.profile, revisionId: a.fixture.revisions.products,
-        items: [{ productLineIdentityId: a.stable, nameEn: 'Widget', tnVedCode: '0012345678' }],
+        mainRevisionId: a.fixture.revisions.main_information, items: [{ productLineIdentityId: a.stable, nameEn: 'Widget',
+          tnVedCode: '0012345678', site: { city: 'Almaty', address: 'Factory street' } }],
       });
       expect(JSON.stringify(own)).not.toContain('editable');
       expect(read).toHaveBeenCalledTimes(1);
@@ -387,5 +393,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     } finally {
       await owner.query("update policy_rule set effect='allow' where role='manufacturer' and action='tier.request' and data_class='c_imbc'");
     }
+  });
+
+  it('binds a verified site address into the token and retains committed replay after Main-only verification', async () => {
+    const m = siteRollover;
+    const t = await technical();
+    const match = await decide(m, t, null);
+    await pin(t, null);
+    const chooser = async () => agarVerifiedProductChoicesSchema.parse(await check(await fetchFor(choicesPath, choiceHints(m), m.session), 200));
+    const before = await chooser();
+    const oldToken = (await eligibility(m)).eligibilityToken!;
+    expect(oldToken).toMatch(/^[0-9a-f]{64}$/u);
+    expect(before.items[0]?.site?.address).toBe('Factory street');
+    const verifiedAt = async () => (await owner.query<{ verified_at: Date }>(
+      'select verified_at from manufacturer_profile where id=$1', [m.fixture.profile])).rows[0]?.verified_at;
+    const previousVerifiedAt = await verifiedAt();
+    const editAddress = async (address: string) => {
+      const main = ownMainInformationSchema.parse(await sections.read(m.fixture.actor, 'main_information'));
+      const editable = main.data!.editable;
+      await sections.save(m.fixture.actor, 'main_information', { editVersion: main.editVersion,
+        data: { ...editable, sites: editable.sites.map((site) => ({ ...site, address })) } });
+    };
+    await editAddress('Revised factory street');
+    expect(await chooser()).toEqual(before);
+    expect((await eligibility(m)).eligibilityToken).toBe(oldToken);
+    await workflow.verify(m.fixture);
+    const after = await chooser();
+    expect(after.revisionId).toBe(before.revisionId);
+    expect(after.mainRevisionId).not.toBe(before.mainRevisionId);
+    expect(after.items[0]).toMatchObject({ productLineIdentityId: m.stable,
+      site: { city: 'Almaty', address: 'Revised factory street' } });
+    expect(await verifiedAt()).toEqual(previousVerifiedAt);
+    const applicability = agarApplicabilityReadSchema.parse(await check(await fetchFor(mappingPath(m), hints(expert), 'expert'), 200));
+    expect(applicability.candidates.find((candidate) => candidate.technicalProductId === t)?.approval)
+      .toEqual(match.approval);
+    const staleGet = await check(await makerGet(m, before.revisionId, before.mainRevisionId), 409, 'agar_request_revision_changed');
+    expect(staleGet).not.toHaveProperty('eligibilityToken');
+    await check(await submit(m, oldToken, randomUUID()), 409, 'agar_request_evidence_changed');
+    const fresh = agarRequestEligibilitySchema.parse(await check(await makerGet(m, after.revisionId, after.mainRevisionId), 200));
+    expect(fresh.eligibilityToken).not.toBe(oldToken);
+    const key = randomUUID();
+    const receipt = agarRequestReceiptSchema.parse(await check(await submit(m, fresh.eligibilityToken!, key), 200));
+    await editAddress('Newest factory street');
+    await workflow.verify(m.fixture);
+    expect((await chooser()).mainRevisionId).not.toBe(after.mainRevisionId);
+    expect(await check(await submit(m, fresh.eligibilityToken!, key), 200)).toEqual(receipt);
   });
 });

@@ -28,10 +28,10 @@ export const agarRequestEligibilitySchema = z.strictObject({
 }).refine(({ profileId, status, eligibilityToken }) =>
   (status === 'eligible') === (eligibilityToken !== null) && (status === 'profile_not_verified' || profileId !== null),
 );
-export const agarRequestEligibilityQuerySchema = reviewer.extend({ expectedRevisionId: id });
+export const agarRequestEligibilityQuerySchema = reviewer.extend({ expectedRevisionId: id, expectedMainRevisionId: id });
 export const agarVerifiedProductChoiceQuerySchema = reviewer.extend({ expectedProfileId: id });
 export const agarVerifiedProductChoicesSchema = z.strictObject({
-  reviewer, profileId: id, revisionId: id,
+  reviewer, profileId: id, revisionId: id, mainRevisionId: id,
   items: z.array(z.strictObject({
     productLineIdentityId: id,
     nameEn: z.string().nullable(),

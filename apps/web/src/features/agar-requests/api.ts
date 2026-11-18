@@ -63,8 +63,9 @@ export async function verifiedProducts(scope: AgarScope, profileId: string, sign
   if (value.profileId !== profileId) throw changed();
   return value;
 }
-export async function readEligibility(scope: AgarScope, profile: string, product: string, expectedRevisionId: string, signal: AbortSignal) {
-  const query = new URLSearchParams(agarRequestEligibilityQuerySchema.parse({ ...scope, expectedRevisionId }));
+export async function readEligibility(scope: AgarScope, profile: string, product: string,
+  expectedRevisionId: string, expectedMainRevisionId: string, signal: AbortSignal) {
+  const query = new URLSearchParams(agarRequestEligibilityQuerySchema.parse({ ...scope, expectedRevisionId, expectedMainRevisionId }));
   const value = bound(scope, checked(agarRequestEligibilitySchema, await api(`${makerPath(product)}?${query}`, { signal })));
   if (value.productLineIdentityId !== product || (value.profileId !== null && value.profileId !== profile)) throw changed();
   return value;

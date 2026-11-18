@@ -1963,7 +1963,7 @@
     "productsUnavailable": "Расталған өнімдерді жүктеу мүмкін болмады.",
     "noVerifiedProducts": "Профильде таңдауға болатын расталған өнім жоқ.",
     "eligibilityUnavailable": "Бұл өнімді тексеру мүмкін болмады. Қайта көріңіз.",
-    "verifiedRevisionChanged": "Расталған өнімдер тізімі өзгерді. Тізімді жаңартып, өнімді қайта таңдаңыз.",
+    "verifiedRevisionChanged": "Өнімнің расталған деректері өзгерді. Тізімді жаңартып, өнімді қайта таңдаңыз.",
     "reloadVerifiedProducts": "Расталған өнімдер тізімін жаңарту",
     "tnVedDetail": "СЭҚ ТН {code}",
     "ownLineReference": "{reference} позициясы",

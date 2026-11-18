@@ -29,12 +29,14 @@ const exact = uuid(70);
 const target = uuid(71);
 const approvalId = uuid(72);
 const group = uuid(73);
+const mainRevision = uuid(74);
 const select = en.agarRequests.chooseVerifiedProduct;
 const amount = 25;
 
 const line: AgarVerifiedProductChoice = { productLineIdentityId: PRODUCT,
   nameEn: verifiedLabel, nameRu: "Проверенный тестовый клапан", tnVedCode: null, site: null };
-const verified = (items = [line], revisionId = REV) => ({ reviewer: scope(make), profileId: PROFILE, revisionId, items });
+const verified = (items = [line], revisionId = REV, siteRevision = mainRevision) =>
+  ({ reviewer: scope(make), profileId: PROFILE, revisionId, mainRevisionId: siteRevision, items });
 const direct = () => renderRoute("/profile", {
   locale: "en", routes: [{ path: "/profile", element: <ManufacturerAgarRequestCard profileId={PROFILE} /> }],
 });
@@ -64,7 +66,7 @@ describe("IMBC-25 manufacturer AGAR action and SME work queue", () => {
         return Response.json(verified(sent ? [] : undefined));
       },
       [`GET ${makerPath}`]: (url) => {
-        expect(Object.fromEntries(url.searchParams)).toEqual({ ...scope(make), expectedRevisionId: REV });
+        expect(Object.fromEntries(url.searchParams)).toEqual({ ...scope(make), expectedRevisionId: REV, expectedMainRevisionId: mainRevision });
         return Response.json(elig(sent ? "already_recorded" : "eligible"));
       },
       [`POST ${makerPath}`]: (_url, init) => {
@@ -158,18 +160,22 @@ describe("IMBC-25 manufacturer AGAR action and SME work queue", () => {
     expect(saved).toEqual([makerPath]);
   });
 
-  it("rejects the same stable product with an obsolete verified revision and requires choosing it freshly", async () => {
+  it.each(["Products", "Main"] as const)("rejects the same stable product with an obsolete %s revision", async (changed) => {
     const laterRevision = uuid(91);
-    const revised = { ...line, nameEn: "Newly verified valve" };
+    const revised = changed === "Products" ? { ...line, nameEn: "Newly verified valve" }
+      : { ...line, site: { city: "Almaty", address: "Newly verified factory" } };
+    const shown = changed === "Products" ? "Newly verified valve" : `${verifiedLabel} · Almaty, Newly verified factory`;
+    const refreshed: [string, string] = changed === "Products" ? [laterRevision, mainRevision] : [REV, laterRevision];
     let reload = false;
-    const revisions: string[] = [];
+    const revisions: [string | null, string | null][] = [];
     const calls = stubApi({
       "GET /api/auth/me": { body: make },
-      [`GET ${verifiedPath}`]: () => Response.json(reload ? verified([revised], laterRevision) : verified()),
+      [`GET ${verifiedPath}`]: () => Response.json(reload ? verified([revised], ...refreshed) : verified()),
       [`GET ${makerPath}`]: (url) => {
-        const revision = url.searchParams.get("expectedRevisionId")!;
-        revisions.push(revision);
-        if (revision === REV)
+        const revision = url.searchParams.get("expectedRevisionId");
+        const site = url.searchParams.get("expectedMainRevisionId");
+        revisions.push([revision, site]);
+        if (revision === REV && site === mainRevision)
           return Response.json({ code: "agar_request_revision_changed" }, { status: 409 });
         return Response.json(elig("eligible"));
       },
@@ -183,11 +189,11 @@ describe("IMBC-25 manufacturer AGAR action and SME work queue", () => {
     await user.click(screen.getByRole("button", { name: en.agarRequests.reloadVerifiedProducts }));
     await user.click(await screen.findByRole("combobox", { name: select }));
     expect(screen.queryByRole("option", { name: verifiedLabel })).toBeNull();
-    await user.click(await screen.findByRole("option", { name: revised.nameEn! }));
+    await user.click(await screen.findByRole("option", { name: shown }));
     await user.click(await screen.findByRole("button", { name: en.agarRequests.request }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(/Newly verified valve/u)).toBeTruthy();
-    expect(revisions).toEqual([REV, laterRevision]);
+    expect(within(dialog).getByText((text) => text.includes(shown))).toBeTruthy();
+    expect(revisions).toEqual([[REV, mainRevision], refreshed]);
     expect(calls.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
   });
 

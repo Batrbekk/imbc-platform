@@ -106,12 +106,14 @@ export class ProfileSectionsService {
   async readAgarProductChoices(actor: AuthUser, expected: AgarVerifiedProductChoiceQuery, ip: string | null = null) {
     return this.run(actor, 'profile.read', '/api/v1/profiles/own/sections/products/verified/agar-choices', ip, async (tx, graph) => {
       if (graph.profile.status !== 'verified') throw sectionUnavailable();
+      const main = this.revision(graph, graph.sections.find(({ kind }) => kind === 'main_information'), 'verified');
+      if (!main) throw sectionUnavailable();
       const section = parseResponse(ownProductsSchema, await this.readIn(tx, graph, 'products', 'verified'), 'own verified AGAR choices');
       if (!section.available) throw sectionUnavailable();
       const sites = new Map(section.data.relatedChoices?.sites.map((site) => [site.identityId, site]));
       const { expectedProfileId, ...reviewer } = expected;
       return parseResponse(agarVerifiedProductChoicesSchema, {
-        reviewer, profileId: expectedProfileId, revisionId: section.revisionId,
+        reviewer, profileId: expectedProfileId, revisionId: section.revisionId, mainRevisionId: main.id,
         items: section.data.lines.map(({ identityId, nameEn, nameRu, tnVedCode, productionSiteIdentityId }) => {
           const site = sites.get(productionSiteIdentityId ?? '');
           return { productLineIdentityId: identityId, nameEn, nameRu, tnVedCode,
