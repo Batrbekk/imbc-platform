@@ -95,6 +95,8 @@ export function destinationFor(role: Role, saved: unknown): string {
   if (pathname === '/' || pathname === '/login' || pathname === '/register' || raw.startsWith('/auth/'))
     return home;
   if ((pathname === '/manufacturer/forecast' || pathname.startsWith('/manufacturer/forecast/')) && role !== 'manufacturer') return home;
+  if ((pathname === '/technical-requirements' || pathname.startsWith('/technical-requirements/')) &&
+    (role !== 'manufacturer' || !can(role, 'forecast.read', 'f_forecast'))) return home;
   if ((pathname === '/admin/forecast' || pathname.startsWith('/admin/forecast/')) && (role !== 'administrator' || !can(role, 'forecast.manage', 'f_forecast'))) return home;
   const requestClassPages=[['/operator/requests/manufacturer','operator_request.read','d_operator'],['/operator/requests','imbc_request.read','d_operator'],['/manufacturer/requests','operator_request.read','b_manufacturer']]as const;
   for(const [page,action,dataClass]of requestClassPages)if((pathname===page||pathname.startsWith(page+'/'))&&!can(role,action,dataClass))return home;

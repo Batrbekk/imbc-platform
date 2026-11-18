@@ -56,6 +56,8 @@ export async function startHttp(options: {
   actors?: Partial<Record<Role, AuthUser>>;
   /** Same route with an alternate persisted account after a browser session changes. */
   actorsBySession?: Readonly<Record<string, AuthUser>>;
+  /** Optional actual SessionService for tests that hold current authorization through an HTTP response. */
+  sessions?: Pick<SessionService, 'resolve'> & Partial<Pick<SessionService, 'withCurrentSession'>>;
 }): Promise<HttpStand> {
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const organizationId = options.organizationId ?? '00000000-0000-4000-8000-0000000000aa';
@@ -90,7 +92,7 @@ export async function startHttp(options: {
       { provide: UPLOAD_SLOTS, useValue: new UploadSlots({ process: 4, account: 2 }) },
       { provide: POLICY, useValue: TEST_POLICY },
       ...(options.providers ?? []),
-      { provide: SessionService, useValue: { resolve } },
+      { provide: SessionService, useValue: options.sessions ?? { resolve } },
       { provide: AuditService, useValue: audit },
       { provide: ENV, useValue: { SESSION_COOKIE_NAME: COOKIE, PUBLIC_URL: ORIGIN } },
       { provide: APP_GUARD, useClass: SessionGuard },

@@ -258,6 +258,24 @@ services:
     command: [node, dist/tools/reconcile-file-publications.js]
     restart: "no"
 
+  technical-requirements-renderer:
+    image: imbc/technical-requirements-renderer:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/technical-requirements-renderer.Dockerfile
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "1000:1000"
+    mem_limit: 256m
+    cpus: 0.75
+    pids_limit: 32
+    tmpfs: [/tmp:size=64m,mode=1777,noexec,nosuid,nodev]
+    volumes:
+      - technical-requirements-renderer-socket:/run/imbc-renderer
+
   api:
     image: imbc/api:${IMAGE_TAG:-dev}
     build: *api-build
@@ -267,11 +285,20 @@ services:
       <<: *backend-env
       PROCESS_ROLE: api
       PORT: 3001
+      TECHNICAL_REQUIREMENTS_RENDERER_SOCKET: /run/imbc-renderer/pages.sock
+    volumes:
+      - type: volume
+        source: technical-requirements-renderer-socket
+        target: /run/imbc-renderer
+        read_only: true
+        volume:
+          nocopy: true
     depends_on:
       migrate: { condition: service_completed_successfully }
       buckets: { condition: service_completed_successfully }
       valkey: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+      technical-requirements-renderer: { condition: service_started }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/health/ready"]
       interval: 10s
@@ -327,3 +354,4 @@ volumes:
   mailpit-data:
   postgres-data:
   rustfs-data:
+  technical-requirements-renderer-socket:

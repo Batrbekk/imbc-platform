@@ -162,9 +162,45 @@ export class SessionService {
 
   /** Загружает сеанс; учитывает бездействие, абсолютный срок, auth_version и состояние аккаунта. */
   async resolve(token: string | undefined): Promise<AuthContext | null> {
+    return token ? (await this.resolveByHash(this.db, sha256(token)))?.auth ?? null : null;
+  }
+
+  /**
+   * Revalidate the original cookie and keep auth facts stable during a brief database-only handoff.
+   * No refresh, session deletion, provider calls or file reads while holding these locks.
+   */
+  async withCurrentSession<T>(
+    token: string | undefined,
+    original: AuthContext,
+    use: (current: AuthContext, tx: Database, unexpired: () => boolean) => Promise<T>,
+  ): Promise<T | null> {
     if (!token) return null;
-    const now = new Date();
-    const [row] = await this.db
+    const hash = sha256(token);
+    return this.db.transaction(async (tx) => {
+      await boundLockWaits(tx);
+      const [hint] = await tx.select({ sid: sessions.idpSessionId }).from(sessions).where(and(
+        eq(sessions.id, original.sessionId), eq(sessions.userId, original.user.id), eq(sessions.tokenHash, hash),
+      ));
+      if (!hint?.sid) return null;
+      // Same advisory lock and account -> session order used by the auth writers.
+      await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended(${`idp-sid:${hint.sid}`}, 0))`);
+      const [account] = await tx.select({ id: userAccounts.id }).from(userAccounts)
+        .innerJoin(organizations, eq(organizations.id, userAccounts.organizationId))
+        .where(and(eq(userAccounts.id, original.user.id), eq(organizations.id, original.user.organizationId)))
+        .for('share', { of: [userAccounts, organizations] });
+      if (!account) return null;
+      const current = await this.resolveByHash(tx, hash, { id: original.sessionId, user: original.user.id, sid: hint.sid });
+      if (!current) return null;
+      return use(current.auth, tx, () => Date.now() < current.validUntil);
+    }, { isolationLevel: 'read committed' });
+  }
+
+  private async resolveByHash(
+    db: Database,
+    tokenHash: string,
+    locked?: { id: string; user: string; sid: string },
+  ): Promise<{ auth: AuthContext; validUntil: number } | null> {
+    const query = db
       .select({
         sessionId: sessions.id,
         mfaPassed: sessions.mfaPassed,
@@ -188,14 +224,19 @@ export class SessionService {
       .from(sessions)
       .innerJoin(userAccounts, eq(userAccounts.id, sessions.userId))
       .innerJoin(organizations, eq(organizations.id, userAccounts.organizationId))
-      .where(eq(sessions.tokenHash, sha256(token)))
+      .where(and(
+        eq(sessions.tokenHash, tokenHash),
+        locked ? and(eq(sessions.id, locked.id), eq(sessions.userId, locked.user), eq(sessions.idpSessionId, locked.sid)) : undefined,
+      ))
       .limit(1);
+    const [row] = await (locked ? query.for('share', { of: sessions }) : query);
     if (!row) return null;
 
-    const idleExpired = now.getTime() - row.lastSeenAt.getTime() > IDLE_TIMEOUT_MS;
     const sidRevoked = row.idpSessionId
-      ? await this.db.query.revokedIdpSessions.findFirst({ where: eq(revokedIdpSessions.sid, row.idpSessionId) })
+      ? await db.query.revokedIdpSessions.findFirst({ where: eq(revokedIdpSessions.sid, row.idpSessionId) })
       : true;
+    const now = new Date();
+    const idleExpired = now.getTime() - row.lastSeenAt.getTime() > IDLE_TIMEOUT_MS;
     const revoked =
       row.sessionAuthVersion !== row.authVersion ||
       row.state !== 'active' ||
@@ -206,20 +247,20 @@ export class SessionService {
         (row.idpAuthTime === null ||
           row.idpAuthTime.getTime() < Math.floor(row.credentialsChangedAt.getTime() / 1000) * 1000));
     if (idleExpired || row.expiresAt <= now || revoked) {
-      await this.db.delete(sessions).where(eq(sessions.id, row.sessionId));
+      if (!locked) await db.delete(sessions).where(eq(sessions.id, row.sessionId));
       return null;
     }
     // Продлеваем бездействие не чаще раза в минуту, чтобы не писать на каждый запрос.
-    if (now.getTime() - row.lastSeenAt.getTime() > 60_000) {
-      await this.db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.sessionId));
+    if (!locked && now.getTime() - row.lastSeenAt.getTime() > 60_000) {
+      await db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.sessionId));
     }
 
-    const accepted = await this.db.query.responsibilityAcceptances.findFirst({
-      where: and(
+    const acceptance = db.select({ userId: responsibilityAcceptances.userId }).from(responsibilityAcceptances)
+      .where(and(
         eq(responsibilityAcceptances.userId, row.userId),
         eq(responsibilityAcceptances.textVersion, RESPONSIBILITY_TEXT_VERSION),
-      ),
-    });
+      )).limit(1);
+    const [accepted] = await (locked ? acceptance.for('share') : acceptance);
 
     const auth: AuthContext = {
       sessionId: row.sessionId,
@@ -236,14 +277,14 @@ export class SessionService {
       },
     };
     if (auth.mfaPassed && auth.responsibilityAccepted && row.role === 'manufacturer' &&
-        row.organizationType === 'manufacturer' && await this.requiresInitialNda(row.userId, row.organizationId))
+        row.organizationType === 'manufacturer' && await this.requiresInitialNda(db, row.userId, row.organizationId))
       initialNdaPending.add(auth);
-    return auth;
+    return { auth, validUntil: Math.min(row.expiresAt.getTime(), row.lastSeenAt.getTime() + IDLE_TIMEOUT_MS) };
   }
 
   /** An older linked NDA satisfies first sign-in; later-version gates belong only to Forecast/STR. */
-  private async requiresInitialNda(accountId: string, organizationId: string): Promise<boolean> {
-    const [fact] = (await this.db.execute<{ required: boolean }>(sql`
+  private async requiresInitialNda(db: Database, accountId: string, organizationId: string): Promise<boolean> {
+    const [fact] = (await db.execute<{ required: boolean }>(sql`
       select exists(select 1 from manufacturer_profile p where p.organization_id=${organizationId} and p.migrated
         and not exists(select 1 from account_nda_acceptance a
           where a.user_account_id=${accountId} and a.organization_id=p.organization_id and (

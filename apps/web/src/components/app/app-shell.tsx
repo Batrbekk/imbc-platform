@@ -118,6 +118,7 @@ export function AppShell() {
       active: ["/catalog", "/companies"],
     },
     { href: "/profile", label: t("nav.profile"), icon: BuildingIcon, show: !!can(role, "profile.edit") },
+    { href: "/technical-requirements", label: t("technicalRequirements.title"), icon: BookOpenIcon, show: role === "manufacturer" && !!can(role, "forecast.read", "f_forecast") },
     { href: role === "operator" ? "/lps/operator" : "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role !== "administrator" && !!can(role, "lps.read") },
     {
       href: "/admin/accounts",

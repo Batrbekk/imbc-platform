@@ -1,8 +1,9 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { manufacturerTechnicalRequirementsPageSchema, preparedTechnicalRequirementsStatement } from '@imbc/contracts';
+import { manufacturerTechnicalRequirementsPageSchema, preparedTechnicalRequirementsStatement, TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PgBoss } from 'pg-boss';
 import pg from 'pg';
@@ -13,6 +14,8 @@ import { applyAppRoleGrants } from '../src/database/app-role.js';
 import { applyMigrations } from '../src/database/migrator.js';
 import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { sha256 } from '../src/modules/auth/crypto.js';
+import { SessionService } from '../src/modules/auth/session.service.js';
 import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
 import { FilesController } from '../src/modules/files/files.controller.js';
 import { FilesService } from '../src/modules/files/files.service.js';
@@ -21,6 +24,8 @@ import { CurrentNdaService } from '../src/modules/registration/current-nda.servi
 import { NdaPublicationService } from '../src/modules/registration/nda-publication.service.js';
 import { ManufacturerTechnicalRequirementsController } from '../src/modules/technical-requirements/technical-requirements-manufacturer.controller.js';
 import { ManufacturerTechnicalRequirementsService } from '../src/modules/technical-requirements/technical-requirements-manufacturer.service.js';
+import { TechnicalRequirementsViewerController } from '../src/modules/technical-requirements/technical-requirements-viewer.controller.js';
+import { TechnicalRequirementsViewerService } from '../src/modules/technical-requirements/technical-requirements-viewer.service.js';
 import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
 import { openTestPool, resetDatabase } from './support/database.js';
 import { startHttp, type HttpStand } from './support/http.js';
@@ -28,6 +33,7 @@ import { MemoryObjectStorage } from './support/memory-storage.js';
 import { writeNativeArtifact } from './support/native-artifacts.js';
 import { nativeContext } from './support/native-cohort.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
+import { startRequirementsRenderer, syntheticRequirementsPng } from './support/requirements-renderer.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
 const migrations = fileURLToPath(new URL('../drizzle', import.meta.url));
@@ -39,7 +45,7 @@ const checksum = sha(pdf);
 const scope = (actor: AuthUser) => ({ expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirements on restricted PostgreSQL', () => {
-  it('keeps Class F/catalog access and exact internal bindings current, with no public file delivery', async () => {
+  it('keeps Class F/catalog and page access current while the source PDF remains private', async () => {
     expect(nativeContext().mode).toBe('current');
     const owner = openTestPool();
     const role = 'technical_reader_' + randomUUID().replaceAll('-', '');
@@ -47,6 +53,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
     let roleCreated = false;
     let runtime: pg.Pool | undefined;
     let server: HttpStand | undefined;
+    let pageServer: HttpStand | undefined;
+    let renderer: Awaited<ReturnType<typeof startRequirementsRenderer>> | undefined;
     try {
       await resetDatabase(owner);
       const migrate = (untilTag: string) => applyMigrations(owner, migrations, undefined, { untilTag });
@@ -115,9 +123,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
       runtime = restricted;
       const db = drizzle(restricted, { schema, casing: 'snake_case' });
       const audit = new AuditService(db);
+      const rendererVisits = vi.fn();
+      renderer = await startRequirementsRenderer((route, thisPdf) => {
+        rendererVisits(route, thisPdf);
+      });
       const env = {
         SESSION_SECRET: randomUUID(),
         S3_BUCKET_FILES: 'synthetic-technical-reader',
+        TECHNICAL_REQUIREMENTS_RENDERER_SOCKET: renderer.socket,
       } as Env;
       const requirements = new ManufacturerTechnicalRequirementsService(db, audit, env);
       const storage = new MemoryObjectStorage();
@@ -134,6 +147,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
         ],
       });
       server = http;
+      const sessions = new SessionService(db, env);
+      const sid = randomUUID();
+      const browserSession = await sessions.create({
+        userId: maker.actor.id, authVersion: 0, idToken: null, idpSessionId: sid, idpAuthTime: new Date(), ip, userAgent: null,
+      });
+      await owner.query('update sessions set mfa_passed=true where id=$1', [browserSession.id]);
+      await sessions.acceptResponsibility(maker.actor.id, ip);
+      const viewerHttp = await startHttp({
+        controllers: [TechnicalRequirementsViewerController],
+        sessions,
+        providers: [{ provide: TechnicalRequirementsViewerService, useValue: new TechnicalRequirementsViewerService(requirements, db, storage, env) }],
+      });
+      pageServer = viewerHttp;
 
       const url = (query: Record<string, string> = {}) =>
         `${api}?${new URLSearchParams({ ...scope(maker.actor), ...query })}`;
@@ -297,6 +323,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
       await owner.query(rename, [group1, all.groups[0]!.label]);
 
       const target = { ...scope(maker.actor), productId: valve, documentId: str.id };
+      const sendPage = (document: string) => fetch(`${viewerHttp.base}${api}/${valve}/documents/${document}/page`, {
+        method: 'POST',
+        headers: { cookie: `imbc-session=${browserSession.token}`, origin: 'https://imbc.example.kz', 'content-type': 'application/json' },
+        body: JSON.stringify({ ...scope(maker.actor), page: 1, zoom: 'fit' }),
+      });
+      const populateStorage = async (version: string) => {
+        const result = await owner.query<{ storage_key: string }>('select storage_key from file_version where id=$1', [version]);
+        const key = result.rows[0]!.storage_key;
+        await storage.put(env.S3_BUCKET_FILES, key, pdf, 'application/pdf');
+        return key;
+      };
       const binding = await requirements.authorizeRender(maker.actor, target, ip);
       expect(binding).toEqual({
         accountId: maker.actor.id,
@@ -325,6 +362,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
       await check(await http.get(`${api}/${valve}/${str.id}/render`, 'manufacturer'), 404, 'http_404');
       const raw = await check(await http.get(`/api/v1/files/${str.object}/content`, 'manufacturer'), 403, 'forbidden');
       expect(raw.headers.get('content-disposition')).toBeNull();
+      expect(privateReads).not.toHaveBeenCalled();
+      const strKey = await populateStorage(str.version);
+      const raster = await check(await sendPage(str.id), 200);
+      expect(raster.headers.get('content-type')).toBe('image/png');
+      expect(raster.headers.get('content-disposition')).toBeNull();
+      expect(raster.headers.get(TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER)).toBe('3');
+      expect(Buffer.from(await raster.arrayBuffer())).toEqual(syntheticRequirementsPng(false));
+      expect(rendererVisits).toHaveBeenCalledExactlyOnceWith('/v1/pages/1/fit', pdf);
+      expect(privateReads.mock.calls.map(([, key]) => key)).toEqual([strKey]);
       await expect(restricted.query('select * from technical_requirements_product')).rejects.toMatchObject({
         code: '42501',
       });
@@ -346,7 +392,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
 
       const fresh = await requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip);
       const cursorBeforeNda = (await page({ size: '1' })).nextCursor!;
-      const nda2 = await legal.publish(
+      const replacementKey = await populateStorage(replacement.version);
+      const publishNewNda = () => legal.publish(
         admin,
         {
           operationKey: randomUUID(),
@@ -355,6 +402,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
         },
         ip,
       );
+      // Observe the CURRENT-session check waiting on its row, then publish the new NDA before
+      // it can finish. The first pre-render check already admitted this image under the preceding NDA.
+      const sessionWriter = await owner.connect();
+      let nda2: Awaited<ReturnType<typeof publishNewNda>>;
+      let expectedRead: Promise<Response> | undefined;
+      try {
+        await sessionWriter.query('begin');
+        await sessionWriter.query('select id from sessions where token_hash=$1 for update', [sha256(browserSession.token)]);
+        expectedRead = sendPage(replacement.id);
+        const until = Date.now() + 1500;
+        let waiting = false;
+        while (Date.now() < until && !waiting) {
+          const result = await owner.query<{ found: boolean }>(`
+            select exists(select 1 from pg_stat_activity where datname=current_database()
+              and wait_event_type='Lock' and lower(query) like '%for share of "sessions"%') as found`);
+          waiting = result.rows[0]!.found;
+          if (!waiting) await delay(20);
+        }
+        expect(waiting).toBe(true);
+        nda2 = await publishNewNda();
+      } finally {
+        await sessionWriter.query('rollback');
+        sessionWriter.release();
+      }
+      const afterNda = await check(await expectedRead!, 403, 'nda_acceptance_required');
+      expect(afterNda.headers.get(TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER)).toBeNull();
+      await check(await sendPage(str.id), 403, 'nda_acceptance_required');
+      expect(rendererVisits).toHaveBeenCalledTimes(2);
       await check(await get(), 403, 'nda_acceptance_required');
       await expect(requirements.confirmRenderBinding(maker.actor, fresh, ip)).rejects.toMatchObject({
         code: 'nda_acceptance_required',
@@ -386,7 +461,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
       await expect(
         requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip),
       ).rejects.toMatchObject({ code: 'technical_requirements_document_unavailable' });
-      expect(privateReads).not.toHaveBeenCalled();
+      expect(privateReads.mock.calls.map(([, key]) => key)).toEqual([strKey, replacementKey]);
       writeNativeArtifact(
         'technical-requirements-fc08-mounted.json',
         JSON.stringify(
@@ -399,7 +474,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
             emptyProduct: true,
             signedSnapshotBoundCursor: true,
             exactPrivatePdfBindingAndPostRenderRecheck: true,
-            rendererInstalled: false,
+            mountedSyntheticSocketAndExactRead: true,
+            noPngOnNdaChangeWhileFinalSessionLookupWaits: true,
             publicRawFileRoute: false,
           },
           null,
@@ -407,7 +483,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
         ),
       );
     } finally {
+      await pageServer?.close();
       await server?.close();
+      await renderer?.close();
       await runtime?.end();
       if (roleCreated) await owner.query(`drop owned by ${roleName}; drop role ${roleName}`);
       await owner.end();
