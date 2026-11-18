@@ -673,6 +673,7 @@ export async function runNative(options = {}) {
           initial_import: "current",
           release1_join: "current",
           migration_invites: "smtp",
+          release1_pull_admin: "current",
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
           local_smtp: "smtp",
