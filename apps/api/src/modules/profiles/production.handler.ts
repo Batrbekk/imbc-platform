@@ -157,11 +157,13 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
     tx: Database,
     context: SectionContext,
   ): Promise<NonNullable<ProductionRead['productChoices']>> {
+    const revision = context.verifiedReview ? sql`s.verified_revision_id` : profileCandidateRevisionSql('s');
+    const reviewed = context.verifiedReview ? sql`and r.state='verified'` : sql``;
     const { rows } = await tx.execute<NonNullable<ProductionRead['productChoices']>[number]>(sql`
       select line.identity_id as "identityId",line.name_en as "nameEn",line.name_ru as "nameRu",line.tn_ved_code as "tnVedCode",line.source
       from profile_section s join section_revision r
-        on r.id=${profileCandidateRevisionSql('s')}
-        and r.profile_section_id=s.id and r.organization_id=s.organization_id
+        on r.id=${revision}
+        and r.profile_section_id=s.id and r.organization_id=s.organization_id ${reviewed}
       join product_line line on line.section_revision_id=r.id and line.organization_id=r.organization_id
       join product_line_identity identity on identity.id=line.identity_id and identity.organization_id=line.organization_id
         and identity.profile_id=s.profile_id
@@ -205,7 +207,7 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
           (id) => (references.has(id) ? [references.get(id)!] : []),
         ),
       },
-      productChoices: working ? await this.products(tx, context) : null,
+      productChoices: working || context.verifiedReview ? await this.products(tx, context) : null,
     };
   }
   async save(tx: Database, context: SectionContext, input: ProductionWrite): Promise<void> {

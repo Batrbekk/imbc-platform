@@ -18,6 +18,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { sectionPath, useOwnSections, useSubmissionState } from "@/features/profile/profile-data";
+import { FreshnessPanel } from "@/features/profile/freshness-panel";
 import { SubmissionWorkflow } from "@/features/profile/submission-workflow";
 import { OwnAgarCdpStatuses } from "@/features/agar-cdp/public";
 import { SurveyOwnRequestCard } from "@/features/site-survey/own-request";
@@ -75,6 +76,10 @@ function ScopedProfilePage() {
       ) : profile.data && overview.data ? (
         <>
           <ProfileView profile={profile.data} overview={overview.data} state={submission.data} />
+          {profile.data.status === "verified" && overview.data.profileStatus === "verified" &&
+            profile.data.profileId === overview.data.profileId && (
+              <FreshnessPanel key={profile.data.profileId} profileId={profile.data.profileId} />
+          )}
           <SurveyOwnRequestCard currentProfile={profile.data} />
           <OwnAgarCdpStatuses profile={profile.data} />
           <SubmissionWorkflow

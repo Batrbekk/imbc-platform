@@ -8,7 +8,7 @@ import { useFormat } from "@/i18n/format";
 import { RequirementsLoading } from "./current-requirements";
 import { useCurrentRequirements } from "./current-requirements-data";
 import { ProfileAttachments } from "./attachments";
-import { fieldId, moveRow, useProfileChoices } from "./form-data";
+import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
@@ -18,6 +18,7 @@ export function DocumentsForm({ value, source, onChange, disabled, errors }: {
   disabled: boolean; errors: SectionFieldErrors;
 }) {
   const update = useProfileChange(value, onChange);
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileDocuments"); const records = useTranslations("profileRecords");
   const locale = useLocale() as "en" | "ru" | "kk"; const format = useFormat();
   const current = useCurrentRequirements("documents", !disabled);

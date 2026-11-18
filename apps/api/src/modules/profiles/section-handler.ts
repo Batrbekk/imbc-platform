@@ -8,6 +8,8 @@ export interface SectionContext {
   organizationId: string;
   sectionId: string;
   revisionId: string;
+  /** On freshness review, linked labels must come only from other verified revisions. */
+  verifiedReview?: true;
 }
 
 /** Registration order does not affect the seven-section overview (MAN-21, MAN-41). */

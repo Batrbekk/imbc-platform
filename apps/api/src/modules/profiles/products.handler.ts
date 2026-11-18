@@ -216,11 +216,13 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
     return { references, entries };
   }
   private async related(tx: Database, context: SectionContext) {
+    const revision = context.verifiedReview ? sql`s.verified_revision_id` : profileCandidateRevisionSql('s');
+    const reviewed = context.verifiedReview ? sql`and r.state='verified'` : sql``;
     const { rows: sites } = await tx.execute<NonNullable<ProductsRead['relatedChoices']>['sites'][number]>(sql`
       select site.identity_id as "identityId", site.address, site.city, site.region_id as "regionId"
       from profile_section s join section_revision r
-        on r.id=${profileCandidateRevisionSql('s')}
-        and r.organization_id=s.organization_id and r.profile_section_id=s.id
+        on r.id=${revision}
+        and r.organization_id=s.organization_id and r.profile_section_id=s.id ${reviewed}
       join main_information m on m.section_revision_id=r.id and m.organization_id=r.organization_id
       join production_site site on site.main_information_id=m.id and site.organization_id=m.organization_id
       join production_site_identity identity on identity.id=site.identity_id and identity.organization_id=site.organization_id
@@ -235,8 +237,8 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
     }>(sql`
       select c.identity_id as "identityId",c.number,c.certificate_type_id as "certificateTypeId",c.custom_type_name as "customTypeName"
       from profile_section s join section_revision r
-        on r.id=${profileCandidateRevisionSql('s')}
-        and r.organization_id=s.organization_id and r.profile_section_id=s.id
+        on r.id=${revision}
+        and r.organization_id=s.organization_id and r.profile_section_id=s.id ${reviewed}
       join certificate c on c.section_revision_id=r.id and c.organization_id=r.organization_id
       join certificate_identity identity on identity.id=c.identity_id and identity.organization_id=c.organization_id
         and identity.profile_id=s.profile_id
@@ -268,7 +270,7 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
         and(eq(sectionRevision.id, context.revisionId), eq(sectionRevision.organizationId, context.organizationId)),
       );
     const working = revision?.state === 'working' && revision.submittedAt === null;
-    const related = working ? await this.related(tx, context) : null;
+    const related = working || context.verifiedReview ? await this.related(tx, context) : null;
     const ids = graph.lines
       .flatMap((row) => [
         row.commodityTypeId,

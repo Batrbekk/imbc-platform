@@ -1,9 +1,16 @@
 import { entryDisplayName, type DictionaryChoicesPage, type MainInformationRead } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { createContext, useContext } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { api } from "@/lib/api";
 
 export const fieldId = (path: string) => `profile-${path.replaceAll(".", "-")}`;
+export const ProfileFieldPrefix = createContext("");
+
+export function useProfileFieldId() {
+  const prefix = useContext(ProfileFieldPrefix);
+  return prefix ? (path: string) => `${prefix}-${fieldId(path)}` : fieldId;
+}
 export function useFieldMessage(code: string | undefined) {
   const t = useTranslations("profileEditor");
   const known = [

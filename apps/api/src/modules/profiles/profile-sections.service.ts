@@ -4,6 +4,7 @@ import {
   displayCompleteness,
   ownSectionsOverviewSchema,
   type ProfileFileHistory,
+  profileFreshnessReviewSchema,
   profileCompleteness,
   SECTION_KINDS,
   sectionCompleteness,
@@ -79,6 +80,22 @@ export class ProfileSectionsService {
     return this.run(actor, 'profile.read', '/api/v1/profiles/own/sections/:kind', ip, async (tx, graph) => {
       await this.prepareInitialSources(tx, graph);
       return this.readIn(tx, graph, kind);
+    });
+  }
+
+  /** UPD-05: a draft does not replace the accepted revision shown for confirmation. */
+  async readVerified(actor: AuthUser, rawKind: string, ip: string | null = null) {
+    const kind = this.kind(rawKind);
+    return this.run(actor, 'profile.read', '/api/v1/profiles/own/sections/:kind/verified', ip, async (tx, graph) => {
+      if (graph.profile.status !== 'verified') throw sectionUnavailable();
+      const section = await this.readIn(tx, graph, kind, 'verified');
+      const { rows } = await tx.execute<{ generation: string }>(
+        sql`select quarterly_view(${graph.profile.id}::uuid)->>'generation' as generation`,
+      );
+      return parseResponse(profileFreshnessReviewSchema, {
+        accountId: actor.id, organizationId: graph.profile.organizationId, profileId: graph.profile.id,
+        generation: rows[0]?.generation, section,
+      }, 'верифицированный раздел своего профиля');
     });
   }
 
@@ -314,9 +331,17 @@ export class ProfileSectionsService {
     };
   }
 
-  private async metadata(tx: Database, graph: OwnGraph, kind: SectionKind): Promise<SectionOverview> {
+  private revision(graph: OwnGraph, section: StoredSection | undefined, mode: 'selected' | 'verified') {
+    if (!section) return null;
+    if (mode === 'selected') return selectedRevision(section, graph.revisions);
+    return graph.revisions.find(row =>
+      row.id === section.verifiedRevisionId && row.profileSectionId === section.id && row.state === 'verified',
+    ) ?? null;
+  }
+
+  private async metadata(tx: Database, graph: OwnGraph, kind: SectionKind, mode: 'selected' | 'verified' = 'selected'): Promise<SectionOverview> {
     const section = graph.sections.find((row) => row.kind === kind);
-    const revision = section ? selectedRevision(section, graph.revisions) : null;
+    const revision = this.revision(graph, section, mode);
     const handler = this.handlers.get(kind);
     const available = Boolean(handler && section && revision);
     const completeness = available
@@ -332,7 +357,7 @@ export class ProfileSectionsService {
       revisionOrigin: revision?.origin ?? null,
       editVersion: revision?.editVersion ?? 0,
       savedAt: revision?.savedAt?.toISOString() ?? null,
-      readOnly: !available || profileIsLocked(graph.profile, graph.sections),
+      readOnly: mode === 'verified' || !available || profileIsLocked(graph.profile, graph.sections),
       hasWorkingChanges:
         graph.profile.status === 'verified' &&
         Boolean(section?.workingRevisionId) &&
@@ -362,15 +387,17 @@ export class ProfileSectionsService {
     );
   }
 
-  private async readIn(tx: Database, graph: OwnGraph, kind: SectionKind): Promise<SectionRead<unknown>> {
+  private async readIn(tx: Database, graph: OwnGraph, kind: SectionKind, mode: 'selected' | 'verified' = 'selected'): Promise<SectionRead<unknown>> {
     const section = graph.sections.find((row) => row.kind === kind);
-    const revision = section ? selectedRevision(section, graph.revisions) : null;
+    const revision = this.revision(graph, section, mode);
     const handler = this.handlers.get(kind);
     if (!handler || !section || !revision) throw sectionUnavailable();
-    const metadata = await this.metadata(tx, graph, kind);
+    const metadata = await this.metadata(tx, graph, kind, mode);
+    const context = this.context(graph.profile, section, revision);
+    if (mode === 'verified') context.verifiedReview = true;
     const data = parseResponse(
       handler.readSchema,
-      await handler.read(tx, this.context(graph.profile, section, revision)),
+      await handler.read(tx, context),
       'данные раздела своего профиля',
     );
     return parseResponse(sectionReadSchema(z.unknown()), { ...metadata, data }, 'раздел своего профиля');

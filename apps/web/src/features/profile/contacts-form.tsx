@@ -1,4 +1,4 @@
-import { fieldId, moveRow, useFieldMessage, useProfileChoices } from "./form-data";
+import { useProfileFieldId, moveRow, useFieldMessage, useProfileChoices } from "./form-data";
 import type { ContactsWrite } from "@imbc/contracts";
 import { PlusIcon } from "lucide-react";
 import { useId } from "react";
@@ -27,6 +27,7 @@ export function ContactsForm({
   errors: SectionFieldErrors;
   onError: (path: string, code: string) => void;
 }) {
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileEditor");
   const id = useId();
   const titleId = `${id}-contacts-title`;
@@ -139,6 +140,7 @@ function ContactRow({
   onMove: (to: number) => void;
   onRemove: () => void;
 }) {
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileEditor");
   const format = useFormat();
   const path = `contacts.${index}`;

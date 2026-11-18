@@ -12,7 +12,7 @@ import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
 import { cn } from "@/lib/utils";
 import { ProfileUploadActivity } from "./upload-activity";
 import { canDownloadFile, fileAvailabilityKey } from "./file-capabilities";
-import { fieldId, useFieldMessage } from "./form-data";
+import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { ProfileRowActions } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
 
@@ -38,6 +38,7 @@ export function ProfileAttachments({
   errors: SectionFieldErrors;
   multiple?: boolean;
 }) {
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileAttachments");
   const scope = useOwnProfileScope();
   const cache = useQueryClient();

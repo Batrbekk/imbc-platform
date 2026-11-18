@@ -1,4 +1,4 @@
-import { fieldId, useFieldMessage } from "./form-data";
+import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
@@ -28,6 +28,7 @@ export function ProfileTextField({
   type?: "text" | "email" | "tel" | "url" | "date";
   hint?: string;
 }) {
+  const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
   const format = useFormat();
   return (
@@ -73,6 +74,7 @@ export function ProfileChoiceField({
   choices: readonly { value: string; label: string; disabled?: boolean }[];
 }) {
   const t = useTranslations("profileEditor");
+  const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
   const items = [{ value: null, label: t("selectPlaceholder") }, ...choices];
   return (
@@ -106,6 +108,7 @@ export function ProfileChoiceField({
 
 /** Group and server-owned identity errors must be visible even without a matching editable input. */
 export function ProfileGroupError({ path, errors }: { path: string; errors: SectionFieldErrors }) {
+  const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
   return error ? <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError> : null;
 }

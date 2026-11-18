@@ -26,6 +26,12 @@ export class ProfileSectionsController {
     return this.sections.read(auth.user, kind, auditIp(req));
   }
 
+  @Get(':kind/verified')
+  @Can('profile.read')
+  readVerified(@Auth() auth: AuthContext, @Param('kind') kind: string, @Req() req: Request) {
+    return this.sections.readVerified(auth.user, kind, auditIp(req));
+  }
+
   @Put(':kind')
   @Can('profile.edit')
   save(@Auth() auth: AuthContext, @Param('kind') kind: string, @Body() body: unknown, @Req() req: Request) {

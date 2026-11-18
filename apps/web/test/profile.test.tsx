@@ -51,7 +51,9 @@ describe("seven-section manufacturer overview", () => {
     renderRoute("/profile", { locale: "en" });
     await screen.findByText(ownProfile().organizationName);
     const page = within(screen.getByRole("main"));
-    expect(page.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(Object.values(en.profileEditor.sections));
+    expect(page.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      en.profileFreshness.title, ...Object.values(en.profileEditor.sections),
+    ]);
     const links = page.getAllByRole("link", { name: en.profileEditor.openSection });
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["/profile/main-information", "/profile/contacts"]);
     expect(page.getAllByText(en.profileEditor.soon)).toHaveLength(5);

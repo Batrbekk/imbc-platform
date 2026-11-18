@@ -1,4 +1,4 @@
-import { fieldId, moveRow, useProfileChoices } from "./form-data";
+import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
 import type { MainInformationRead, MainInformationWrite } from "@imbc/contracts";
 import { PlusIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -22,6 +22,7 @@ export function MainInformationForm({
   disabled: boolean;
   errors: SectionFieldErrors;
 }) {
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileEditor");
   const format = useFormat();
   const regions = useProfileChoices("region", source.selectedRegions);
@@ -61,9 +62,9 @@ export function MainInformationForm({
           hint="https://example.com"
         />
       </div>
-      <section id={fieldId("sites")} aria-labelledby="profile-sites-heading" aria-describedby={errors.sites ? `${fieldId("sites")}-error` : undefined} className="flex flex-col gap-3">
+      <section id={fieldId("sites")} aria-labelledby={fieldId("sites-heading")} aria-describedby={errors.sites ? `${fieldId("sites")}-error` : undefined} className="flex flex-col gap-3">
         <div>
-          <h2 id="profile-sites-heading" className="text-lg font-semibold">
+          <h2 id={fieldId("sites-heading")} className="text-lg font-semibold">
             {t("sitesTitle")}
           </h2>
           <p className="text-sm text-muted-foreground">{t("sitesHint")}</p>

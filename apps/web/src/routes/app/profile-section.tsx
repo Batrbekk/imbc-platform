@@ -13,6 +13,7 @@ import {
   type CertificatesRead,
   type ProductsRead,
   type ProductionRead,
+  type ProfileFreshnessReview,
   type SectionKind,
   type SectionRead,
 } from "@imbc/contracts";
@@ -41,6 +42,7 @@ import { ProductsForm } from "@/features/profile/products-form";
 import { ProductionForm } from "@/features/profile/production-form";
 import { ProfileReviewDetails } from "@/features/profile/review-details";
 import { ProfileFileHistory } from "@/features/profile/file-history";
+import { FreshnessSectionConfirmation } from "@/features/profile/freshness-panel";
 import { mergeFileObservations } from "@/features/profile/file-observations";
 import { CertificatesForm } from "@/features/profile/certificates-form";
 import { routeSection, useSubmissionState } from "@/features/profile/profile-data";
@@ -61,7 +63,7 @@ export function ProfileSectionPage() {
 function ScopedProfileSectionPage() {
   const { section } = useParams();
   const kind = routeSection(section);
-  useSubmissionState();
+  const submission = useSubmissionState();
   const t = useTranslations("profileEditor");
   const available = Boolean(kind);
   const scope = useOwnProfileScope("sections", kind);
@@ -125,6 +127,11 @@ function ScopedProfileSectionPage() {
           )}
         </>
       )}
+      {data?.profileStatus === "verified" && !submission.isError && !submission.authorityDenied &&
+        submission.data?.profileStatus === "verified" && (
+          <FreshnessSectionConfirmation key={`${submission.data.profileId}:${kind}`} profileId={submission.data.profileId}
+            kind={kind} fields={(section) => <VerifiedSectionFields section={section} />} />
+        )}
       {data && <ProfileReviewDetails kind={kind} returned={data.profileStatus === "returned"} />}
     </div>
   );
@@ -136,6 +143,23 @@ const documentsEditable = (data: DocumentsRead) => data.editable;
 const certificatesEditable = (data: CertificatesRead) => data.editable;
 const productsEditable = (data: ProductsRead) => data.editable;
 const productionEditable = (data: ProductionRead) => data.editable;
+
+/** Render the accepted payload with the same labels as the editor without altering local form state. */
+function VerifiedSectionFields({ section }: { section: ProfileFreshnessReview["section"] }) {
+  const locked = { disabled: true, errors: {}, onChange: () => {} };
+  switch (section.kind) {
+    case "main_information": return <>
+      <LegalInformationCard data={section.data} />
+      <MainInformationForm {...locked} source={section.data} value={section.data.editable} />
+    </>;
+    case "contacts": return <ContactsForm {...locked} value={section.data} onError={() => {}} />;
+    case "personnel": return <PersonnelForm {...locked} source={section.data} value={section.data.editable} />;
+    case "products": return <ProductsForm {...locked} source={section.data} value={section.data.editable} />;
+    case "production": return <ProductionForm {...locked} source={section.data} value={section.data.editable} />;
+    case "certificates": return <CertificatesForm {...locked} source={section.data} value={section.data.editable} />;
+    case "documents": return <DocumentsForm {...locked} source={section.data} value={section.data.editable} />;
+  }
+}
 
 function PersonnelEditor({ initial }: { initial: SectionRead<PersonnelRead> }) {
   return (

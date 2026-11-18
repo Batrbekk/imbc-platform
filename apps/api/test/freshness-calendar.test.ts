@@ -11,7 +11,7 @@ describe('NOT31/DATA08 calendar and lifecycle contracts',()=>{
  });
  it.each(['2023-02-29','2024-02-30','2024-13-01','2024-00-05','x'])('rejects invalid calendar date %s',x=>expect(()=>calendarQuarter(x)).toThrow());
  it('strict CAS body rejects overflow/extra fields/invalid kinds',()=>{
-  const good={operationKey:'00000000-0000-4000-8000-000000000001',generation:'1',version:1,sectionKind:null};
+  const good={expectedAccountId:'00000000-0000-4000-8000-000000000002',expectedOrganizationId:'00000000-0000-4000-8000-000000000003',expectedProfileId:'00000000-0000-4000-8000-000000000004',operationKey:'00000000-0000-4000-8000-000000000001',generation:'1',version:1,sectionKind:null};
   expect(profileFreshnessConfirmSchema.safeParse(good).success).toBe(true);
   for(const x of [{...good,other:true},{...good,generation:'9223372036854775808'},{...good,generation:'x'},{...good,generation:'1.2'},{...good,generation:''},{...good,version:2147483648},{...good,sectionKind:'nda'}]) expect(profileFreshnessConfirmSchema.safeParse(x).success).toBe(false);
  });

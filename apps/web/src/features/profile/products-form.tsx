@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProfileAttachments } from "./attachments";
-import { fieldId, moveRow } from "./form-data";
+import { useProfileFieldId, moveRow } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
@@ -39,6 +39,7 @@ export function ProductsForm({
   errors: SectionFieldErrors;
 }) {
   const update = useProfileChange(value, onChange);
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileProducts");
   const records = useTranslations("profileRecords");
   const locale = useLocale() as "en" | "ru" | "kk";

@@ -79,11 +79,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 canonical review and sav
   if(state==='unresponsive') {
    for(const [index,kind]of SECTION_KINDS.entries()) {
     const current=await fresh.read(g.actor);
-    const confirmed=await fresh.confirm(g.actor,{operationKey:randomUUID(),generation:current.generation,version:current.version,sectionKind:kind});
+    const confirmed=await fresh.confirm(g.actor,{operationKey:randomUUID(),expectedAccountId:current.accountId,expectedOrganizationId:current.organizationId,expectedProfileId:current.profileId,generation:current.generation,version:current.version,sectionKind:kind});
     expect(confirmed.state.state).toBe(index===6?'active':'unresponsive');
    }
   } else {
-   const confirmed=await fresh.confirm(g.actor,{operationKey:randomUUID(),generation:after.generation,version:after.version,sectionKind:null});
+   const confirmed=await fresh.confirm(g.actor,{operationKey:randomUUID(),expectedAccountId:after.accountId,expectedOrganizationId:after.organizationId,expectedProfileId:after.profileId,generation:after.generation,version:after.version,sectionKind:null});
    expect(confirmed.state.state).toBe('active');
   }
  });

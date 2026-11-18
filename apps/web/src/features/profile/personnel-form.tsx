@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { ProfileAttachments } from "./attachments";
 import { ProfileOrgChartSample } from "./org-chart-sample";
-import { fieldId, useFieldMessage } from "./form-data";
+import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
 
@@ -15,6 +15,7 @@ export function PersonnelForm({ value, source, onChange, disabled, errors }: {
   disabled: boolean; errors: SectionFieldErrors;
 }) {
   const update = useProfileChange(value, onChange);
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profilePersonnel"); const format = useFormat();
   const counts = [value.managersCount, value.engineersCount, value.productionWorkersCount];
   const total = counts.every((count) => count !== null) ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
@@ -41,6 +42,7 @@ function CountField({ path, label, hint, value, disabled, errors, onChange }: {
   path: string; label: string; hint?: string; value: number | null; disabled: boolean;
   errors: SectionFieldErrors; onChange: (value: number | null) => void;
 }) {
+  const fieldId = useProfileFieldId();
   const format = useFormat(); const error = useFieldMessage(errors[path]);
   return <Field data-invalid={Boolean(error)}><FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
     {disabled ? <Textarea id={fieldId(path)} rows={1} readOnly value={value === null ? "—" : format.number(value)} />

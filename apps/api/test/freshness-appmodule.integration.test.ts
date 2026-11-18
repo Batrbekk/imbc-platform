@@ -9,7 +9,7 @@ import {PgBoss} from 'pg-boss';
 import {Redis} from 'ioredis';
 import nodemailer from 'nodemailer';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
-import {ROLES,profileFreshnessSchema,profileFreshnessReceiptSchema,profileFreshnessHistorySchema,auditPageSchema,activitySnapshotPageSchema,type Role} from '@imbc/contracts';
+import {ROLES,profileFreshnessViewSchema,profileFreshnessReceiptSchema,profileFreshnessHistorySchema,profileFreshnessReviewSchema,ownMainInformationSchema,auditPageSchema,activitySnapshotPageSchema,type Role} from '@imbc/contracts';
 import {AppModule} from '../src/app.module.js';
 import {configureHttp} from '../src/common/http.js';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
@@ -36,8 +36,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
  let pool:pg.Pool,app:NestExpressApplication|undefined,s3:http.Server|undefined,boss:PgBoss|undefined,url:string,g:Awaited<ReturnType<typeof seedSubmissionProfile>>,workflow:Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>|undefined;
  const role='stage7_http_'+randomUUID().replaceAll('-',''),password=randomUUID(),actors={} as Record<Role,AuthUser>,spies:ReturnType<typeof vi.spyOn>[]=[],traces:unknown[]=[],storageCalls:string[]=[],prior:Record<string,string|undefined>={};let created=false;
  const sendMail=vi.fn(async()=>{throw new Error('External SMTP forbidden in Stage7 mounted API proof');});
- async function call(path:string,who:Role|'none'='manufacturer',body?:unknown){
-  const r=await fetch(url+'/api'+path,{method:body===undefined?'GET':'POST',headers:{origin:'http://127.0.0.1:3000',...(who==='none'?{}:{cookie:'imbc-session='+who}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+ let colleague:AuthUser|undefined;
+ async function call(path:string,who:Role|'none'|'colleague'='manufacturer',body?:unknown,method=body===undefined?'GET':'POST'){
+  const r=await fetch(url+'/api'+path,{method,headers:{origin:'http://127.0.0.1:3000',...(who==='none'?{}:{cookie:'imbc-session='+who}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
   const bytes=Buffer.from(await r.arrayBuffer());let data:unknown;try{data=JSON.parse(bytes.toString());}catch{data=bytes.toString();}
   traces.push({path,role:who,status:r.status,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});expect(r.headers.get('cache-control')).toBe('no-store');return {status:r.status,data};
  }
@@ -57,7 +58,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
   const vars={NODE_ENV:'test',DEPLOYMENT_ENV:'development',PROCESS_ROLE:'api',LOG_LEVEL:'fatal',DATABASE_URL:restricted.href,PGBOSS_SCHEMA:'pgboss_auth_test',PUBLIC_URL:'http://127.0.0.1:3000',VALKEY_URL:'redis://127.0.0.1:1',S3_ENDPOINT:'http://127.0.0.1:'+(s3.address() as {port:number}).port,S3_REGION:'us-east-1',S3_ACCESS_KEY:'synthetic-local',S3_SECRET_KEY:'synthetic-local',OIDC_ISSUER:'http://127.0.0.1:1/realms/local',OIDC_CLIENT_SECRET:'synthetic-local',KEYCLOAK_ADMIN_CLIENT_SECRET:'synthetic-local',SESSION_SECRET:'synthetic-only-local-secret-32-characters',SMTP_URL:'smtp://127.0.0.1:1',COOKIE_SECURE:'false',DEV_FIXED_OTP_ENABLED:'false',DEV_FIXED_OTP_USER_ID:'',DEV_FIXED_OTP_ACCOUNTS:'[]'};
   for(const [k,v] of Object.entries(vars)){prior[k]=process.env[k];process.env[k]=v;}
   spies.push(vi.spyOn(Redis.prototype,'connect').mockResolvedValue(undefined),vi.spyOn(Redis.prototype,'ping').mockResolvedValue('PONG'),vi.spyOn(Redis.prototype,'get').mockResolvedValue(null),vi.spyOn(Redis.prototype,'set').mockResolvedValue('OK'),vi.spyOn(Redis.prototype,'del').mockResolvedValue(0),vi.spyOn(nodemailer,'createTransport').mockReturnValue({verify:async()=>true,sendMail,close:()=>undefined} as never));
-  app=await NestFactory.create<NestExpressApplication>(AppModule,{logger:false,abortOnError:false});spies.push(vi.spyOn(app.get(SessionService),'resolve').mockImplementation(async(token:string|undefined):Promise<AuthContext|null>=>!token||!(ROLES as readonly string[]).includes(token)?null:{sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true,user:actors[token as Role]}));configureHttp(app);await app.init();await app.listen(0,'127.0.0.1');url=await app.getUrl();
+  app=await NestFactory.create<NestExpressApplication>(AppModule,{logger:false,abortOnError:false});spies.push(vi.spyOn(app.get(SessionService),'resolve').mockImplementation(async(token:string|undefined):Promise<AuthContext|null>=>{
+   const user=token==='colleague'?colleague:token&&(ROLES as readonly string[]).includes(token)?actors[token as Role]:undefined;
+   return user?{sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true,user}:null;
+  }));configureHttp(app);await app.init();await app.listen(0,'127.0.0.1');url=await app.getUrl();
  });
  afterAll(async()=>{
   await app?.close();await workflow?.close();await boss?.stop();if(pool){if(created)await pool.query(`drop owned by ${pg.escapeIdentifier(role)};drop role ${pg.escapeIdentifier(role)}`);await pool.end();}if(s3)await new Promise<void>(ok=>s3!.close(()=>ok()));for(const spy of spies)spy.mockRestore();for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
@@ -66,17 +70,76 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
  it('resolves actual controllers/providers, preserves cutover readiness and manufacturer scoped read under the joined grant policy',async()=>{
   expect(app!.get(ProfileFreshnessController)).toBeInstanceOf(ProfileFreshnessController);expect(app!.get(ProfileFreshnessService)).toBeInstanceOf(ProfileFreshnessService);expect(app!.get(ActivityAuditService)).toBeInstanceOf(ActivityAuditService);expect(app!.get(FilePublicationReconciliationService).isReady()).toBe(true);
   expect((await pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(44);expect((await pool.query('select count(*)::int n from policy_rule')).rows[0].n).toBe(83);
-  const r=await call('/v1/profiles/own/freshness');expect(r.status).toBe(200);expect(profileFreshnessSchema.parse(r.data)).toMatchObject({profileId:g.profile,organizationId:g.org,state:'active'});
+  const r=await call('/v1/profiles/own/freshness');expect(r.status).toBe(200);expect(profileFreshnessViewSchema.parse(r.data)).toMatchObject({accountId:g.actor.id,profileId:g.profile,organizationId:g.org,state:'active',canConfirm:false});
+  expect((await call('/v1/profiles/own/sections/main_information/verified')).status).toBe(409);
   expect((await call('/v1/profiles/own/freshness','none')).status).toBe(401);for(const r of ROLES.filter(r=>r!=='manufacturer'))expect((await call('/v1/profiles/own/freshness',r)).status).toBe(403);
  });
  it('whole mounted confirmation enforces Verified/current CAS/immutable receipt and fresh role/policy across HTTP; history never leaks after revocation',async()=>{
-  let current=profileFreshnessSchema.parse((await call('/v1/profiles/own/freshness')).data);
-  const body={operationKey:randomUUID(),generation:current.generation,version:current.version,sectionKind:null};for(const generation of ['x','1.2','9223372036854775808'])expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',{...body,generation})).status).toBe(400);expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',body)).status).toBe(409);
+  let current=profileFreshnessViewSchema.parse((await call('/v1/profiles/own/freshness')).data);
+  const body={expectedAccountId:current.accountId,expectedOrganizationId:current.organizationId,expectedProfileId:current.profileId,operationKey:randomUUID(),generation:current.generation,version:current.version,sectionKind:null};for(const generation of ['x','1.2','9223372036854775808'])expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',{...body,generation})).status).toBe(400);expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',body)).status).toBe(409);
   workflow=await createVerifiedFixtureWorkflow(pool);await workflow.verify(g);await workflow.green(g);
-  current=profileFreshnessSchema.parse((await call('/v1/profiles/own/freshness')).data);const valid={...body,generation:current.generation,version:current.version};const r=await call('/v1/profiles/own/freshness/confirm','manufacturer',valid);expect(r.status).toBe(201);const receipt=profileFreshnessReceiptSchema.parse(r.data);expect(receipt.profileId).toBe(g.profile);expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',valid)).data).toEqual(r.data);
+  current=profileFreshnessViewSchema.parse((await call('/v1/profiles/own/freshness')).data);
+  expect(current.canConfirm).toBe(true);
+  const valid={...body,generation:current.generation,version:current.version};
+  const setEditEffect = (effect: 'allow' | 'deny') => pool.query(
+    "update policy_rule set effect=$1 where role='manufacturer' and data_class='b_manufacturer' and action='profile.edit' and condition='own_organisation'",
+    [effect],
+  );
+  expect((await setEditEffect('deny')).rowCount).toBe(1);
+  try {
+    const readOnly = await call('/v1/profiles/own/freshness');
+    expect(readOnly.status).toBe(200);
+    expect(profileFreshnessViewSchema.parse(readOnly.data)).toEqual({...current,canConfirm:false});
+    expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',valid)).status).toBe(403);
+  } finally { await setEditEffect('allow'); }
+  const r=await call('/v1/profiles/own/freshness/confirm','manufacturer',valid);expect(r.status).toBe(201);const receipt=profileFreshnessReceiptSchema.parse(r.data);expect(receipt.profileId).toBe(g.profile);expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',valid)).data).toEqual(r.data);
   expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',{...valid,operationKey:randomUUID()})).status).toBe(409);
   const h=await call('/v1/profiles/own/freshness/history');expect(h.status).toBe(200);expect(profileFreshnessHistorySchema.parse(h.data).items.some(x=>x.action==='profile.update.confirmation')).toBe(true);
   await pool.query("update user_accounts set state='inactive' where id=$1",[g.actor.id]);expect((await call('/v1/profiles/own/freshness/history')).status).toBe(403);expect((await call('/v1/profiles/own/freshness/confirm','manufacturer',valid)).status).toBe(403);await pool.query("update user_accounts set state='active' where id=$1",[g.actor.id]);
+ });
+ it('requires a fresh confirmation after switching manufacturer accounts',async()=>{
+  const end='/v1/profiles/own/freshness',second=await seedSubmissionProfile(pool);
+  colleague=second.actor;
+  await workflow!.verify(second);
+  const viewed=profileFreshnessViewSchema.parse((await call(end)).data);
+  const now=profileFreshnessViewSchema.parse((await call(end,'colleague')).data);
+  const intent={expectedAccountId:viewed.accountId,expectedOrganizationId:viewed.organizationId,expectedProfileId:viewed.profileId,
+   generation:viewed.generation,version:viewed.version,operationKey:randomUUID(),sectionKind:null};
+  expect(now).toMatchObject({accountId:second.actor.id,organizationId:second.org,profileId:second.profile,canConfirm:true});
+  expect(viewed.canConfirm).toBe(true);
+  const responses=[
+   await call(end+'/confirm','colleague',intent),
+   await call(end+'/confirm','manufacturer',{...intent,expectedOrganizationId:randomUUID()}),
+   await call(end+'/confirm','manufacturer',{...intent,expectedProfileId:randomUUID()}),
+  ];
+  for(const result of responses)expect(result).toMatchObject({status:409,data:{code:'quarterly_scope_changed'}});
+  expect((await call(end,'colleague')).data).toEqual(now);
+  expect((await pool.query('select count(*)::int n from update_confirmation where operation_key=$1',[intent.operationKey])).rows[0].n).toBe(0);
+ });
+ it('shows the exact accepted section for review while an ordinary saved draft stays in the editor',async()=>{
+  const path='/v1/profiles/own/sections/main_information';
+  const verified=await call(path+'/verified');
+  expect(verified.status).toBe(200);
+  const review=profileFreshnessReviewSchema.parse(verified.data);
+  expect(review).toMatchObject({accountId:g.actor.id,profileId:g.profile,organizationId:g.org,
+   section:{kind:'main_information',revisionId:g.revisions.main_information,revisionState:'verified',readOnly:true}});
+  const prior=ownMainInformationSchema.parse((await call(path)).data);
+  expect(review.section.data).toEqual(prior.data);
+  expect(prior.data.editable.sites).toHaveLength(1);
+  const phone='+77001234545';
+  const saved=await call(path,'manufacturer',{editVersion:prior.editVersion,data:{...prior.data.editable,companyPhone:phone,
+   sites:prior.data.editable.sites.map(site=>({...site,address:'Unsubmitted address'}))}},'PUT');
+  expect(saved.status).toBe(200);
+  const draft=ownMainInformationSchema.parse(saved.data);
+  expect(draft).toMatchObject({revisionState:'working',data:{editable:{companyPhone:phone}}});
+  expect(draft.revisionId).not.toBe(review.section.revisionId);
+  expect((await call(path+'/verified')).data).toEqual(verified.data);
+  expect((await call(path)).data).toEqual(saved.data);
+  const products=profileFreshnessReviewSchema.parse((await call('/v1/profiles/own/sections/products/verified')).data);
+  expect(products.section).toMatchObject({data:{relatedChoices:{sites:[{address:'Factory street'}]}}});
+  const production=profileFreshnessReviewSchema.parse((await call('/v1/profiles/own/sections/production/verified')).data);
+  expect(production.section).toMatchObject({data:{productChoices:[{nameEn:'Widget'}]}});
+  expect((await call(path+'/verified','observer')).status).toBe(403);
  });
  it('director/admin/expert audit scopes work through real policy; only successful operator company read records company_page_opened after readonly snapshot',async()=>{
   await pool.query("select quarterly_activity_snapshot('week')");const whole=await call('/v1/audit','director');expect(whole.status).toBe(200);expect(auditPageSchema.parse(whole.data).total).toBeGreaterThan(0);

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
-import { fieldId } from "./form-data";
+import { useProfileFieldId } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
 
@@ -17,6 +17,7 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   kind: DictionaryCode; path: string; label: string; value: string | null; selected: readonly ProductReference[];
   onChange: (id: string | null, reference?: ProductReference) => void; disabled: boolean; errors: SectionFieldErrors; allowedCodes?: readonly string[];
 }) {
+  const fieldId = useProfileFieldId();
   const t = useTranslations("profileRecords"); const locale = useLocale() as "en" | "ru" | "kk"; const format = useFormat();
   const [search, setSearch] = useState(""); const [query, setQuery] = useState(""); const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<ProductReference[]>([]);
@@ -68,6 +69,7 @@ export function ProfileReferenceList({ kind, path, label, ids, selected, onChang
   const locale = useLocale() as "en" | "ru" | "kk"; const t = useTranslations("profileRecords");
   const [added, setAdded] = useState<ProductReference[]>([]);
   const known = new Map([...added, ...selected].map((item) => [item.id, item]));
+  const fieldId = useProfileFieldId();
   return <section id={fieldId(path)} aria-label={label} className="space-y-3 rounded-lg border p-3">
     <h3 className="text-sm font-medium">{label}</h3>
     <ul className="space-y-2">{ids.map((id) => { const item = known.get(id); return <li key={id} className="flex items-start justify-between gap-3 text-sm">

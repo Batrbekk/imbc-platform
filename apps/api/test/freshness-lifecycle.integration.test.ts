@@ -74,7 +74,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 canonical lifecycle actu
  });
  it('one current confirmation resets anchor, preserves immutable receipt and rejects changed replay',async()=>{
   await clock('2024-05-10T08:00:00Z');const p=await profile();await pool.query("update manufacturer_profile set status='verified' where id=$1",[p.id]);
-  const s=await service.read(p.actor),input={operationKey:randomUUID(),generation:s.generation,version:s.version,sectionKind:null};
+  const s=await service.read(p.actor),input={operationKey:randomUUID(),expectedAccountId:s.accountId,expectedOrganizationId:s.organizationId,expectedProfileId:s.profileId,generation:s.generation,version:s.version,sectionKind:null};
   const r=await service.confirm(p.actor,input);expect(r.state.anchorOn).toBe('2024-05-10');expect(r.state.currentQuarterOn).toBe('2024-08-10');expect(await service.confirm(p.actor,input)).toEqual(r);
   await expect(service.confirm(p.actor,{...input,sectionKind:'products'})).rejects.toMatchObject({code:'quarterly_operation_conflict'});
   expect((await pool.query('select count(*)::int n from update_confirmation where profile_id=$1',[p.id])).rows[0].n).toBe(1);
@@ -96,8 +96,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 canonical lifecycle actu
   await clock('2024-08-06T08:00:00Z');await tick(p.id);expect((await service.read(p.actor)).state).toBe('outdated');
   await clock('2024-08-07T08:00:00Z');await tick(p.id);expect((await service.read(p.actor)).state).toBe('unresponsive');expect((await notice(p.id)).kind).toBe('unresponsive_notice');
   for(const k of SECTION_KINDS) await pool.query('insert into profile_section(profile_id,organization_id,kind) values($1,$2,$3) on conflict(profile_id,kind) do nothing',[p.id,p.org,k]);
-  let s=await service.read(p.actor);await expect(service.confirm(p.actor,{operationKey:randomUUID(),generation:s.generation,version:s.version,sectionKind:null})).rejects.toMatchObject({code:'quarterly_confirmation_kind'});
-  for(const [i,k] of SECTION_KINDS.entries()){s=await service.read(p.actor);const r=await service.confirm(p.actor,{operationKey:randomUUID(),generation:s.generation,version:s.version,sectionKind:k});expect(r.state.state).toBe(i===6?'active':'unresponsive');}
+  let s=await service.read(p.actor);await expect(service.confirm(p.actor,{operationKey:randomUUID(),expectedAccountId:s.accountId,expectedOrganizationId:s.organizationId,expectedProfileId:s.profileId,generation:s.generation,version:s.version,sectionKind:null})).rejects.toMatchObject({code:'quarterly_confirmation_kind'});
+  for(const [i,k] of SECTION_KINDS.entries()){s=await service.read(p.actor);const r=await service.confirm(p.actor,{operationKey:randomUUID(),expectedAccountId:s.accountId,expectedOrganizationId:s.organizationId,expectedProfileId:s.profileId,generation:s.generation,version:s.version,sectionKind:k});expect(r.state.state).toBe(i===6?'active':'unresponsive');}
   expect((await service.read(p.actor)).anchorOn).toBe('2024-08-07');expect((await service.history(p.actor,{offset:0,limit:100})).items.filter(x=>x.action==='profile.update.confirmation')).toHaveLength(7);
  });
  it('reserves a whole deduplicated fanout, completes on the last accepted day and retains immutable parts',async()=>{
@@ -136,12 +136,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 canonical lifecycle actu
  it('concurrent dispatch CAS owns one attempt and reset obsoletes stale jobs/current tokens',async()=>{
   await clock('2024-04-30T08:00:00Z');const p=await verified();await tick(p.id);const n=await notice(p.id),m=(await appPool.query('select * from quarterly_reserve($1)',[n.id])).rows[0],token=randomUUID();
   const outcomes=await Promise.all([appPool.query('select quarterly_start_attempt($1,$2) value',[m.id,token]),appPool.query('select quarterly_start_attempt($1,$2) value',[m.id,randomUUID()])]);
-  expect(outcomes.map(x=>x.rows[0].value).sort()).toEqual([false,true]);const s=await service.read(p.actor);await service.confirm(p.actor,{operationKey:randomUUID(),generation:s.generation,version:s.version,sectionKind:null});
+  expect(outcomes.map(x=>x.rows[0].value).sort()).toEqual([false,true]);const s=await service.read(p.actor);await service.confirm(p.actor,{operationKey:randomUUID(),expectedAccountId:s.accountId,expectedOrganizationId:s.organizationId,expectedProfileId:s.profileId,generation:s.generation,version:s.version,sectionKind:null});
   expect((await appPool.query('select quarterly_delivery_guard($1,$2) value',[m.id,token])).rows[0].value).toBe(false);
   await accepted(m,n);expect((await service.read(p.actor)).responseDueOn).toBeNull();expect(await worker(vi.fn()).runJob(job(n))).toMatchObject({sent:0});
  });
  it('same-version confirmation race produces one immutable receipt and CAS refusal',async()=>{
-  await clock('2024-04-30T08:00:00Z');const p=await verified(),s=await service.read(p.actor);const input={generation:s.generation,version:s.version,sectionKind:null};
+  await clock('2024-04-30T08:00:00Z');const p=await verified(),s=await service.read(p.actor);const input={expectedAccountId:s.accountId,expectedOrganizationId:s.organizationId,expectedProfileId:s.profileId,generation:s.generation,version:s.version,sectionKind:null};
   const result=await Promise.allSettled([service.confirm(p.actor,{...input,operationKey:randomUUID()}),service.confirm(p.actor,{...input,operationKey:randomUUID()})]);
   expect(result.filter(x=>x.status==='fulfilled')).toHaveLength(1);expect((await pool.query('select count(*)::int n from update_confirmation where profile_id=$1',[p.id])).rows[0].n).toBe(1);
  });
@@ -154,7 +154,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 canonical lifecycle actu
   }finally{await h.close();}
  });
  it('native application role cannot rewrite snapshots, receipts or normalized status',async()=>{
-  await clock('2024-04-30T08:00:00Z');const p=await verified(),s=await service.read(p.actor);await service.confirm(p.actor,{operationKey:randomUUID(),generation:s.generation,version:s.version,sectionKind:null});
+  await clock('2024-04-30T08:00:00Z');const p=await verified(),s=await service.read(p.actor);await service.confirm(p.actor,{operationKey:randomUUID(),expectedAccountId:s.accountId,expectedOrganizationId:s.organizationId,expectedProfileId:s.profileId,generation:s.generation,version:s.version,sectionKind:null});
   await expect(appPool.query("update profile_update_status set state='unresponsive' where profile_id=$1",[p.id])).rejects.toMatchObject({code:'42501'});
   await expect(pool.query("update update_confirmation set confirmed_at=clock_timestamp() where profile_id=$1",[p.id])).rejects.toMatchObject({code:'23514'});
   await expect(appPool.query('select quarterly_accepted_review($1,$2)',[randomUUID(),randomUUID()])).rejects.toBeDefined();

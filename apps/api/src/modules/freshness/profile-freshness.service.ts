@@ -1,15 +1,17 @@
-import { profileFreshnessSchema,profileFreshnessReceiptSchema,profileFreshnessHistorySchema,type ProfileFreshnessHistoryQuery,type ProfileFreshnessConfirm } from '@imbc/contracts';
+import { profileFreshnessViewSchema,profileFreshnessReceiptSchema,profileFreshnessHistorySchema,type ProfileFreshnessHistoryQuery,type ProfileFreshnessConfirm } from '@imbc/contracts';
 import { Inject,Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { actorTransaction } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
+import { policyForTransaction } from '../../common/policy.js';
 import { ProblemException } from '../../common/problem.js';
 import { PG_POOL } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ownProfile, OwnProfileDenied } from '../profiles/profile-store.js';
 import { rebuildVerifiedCatalogProjection } from '../due-diligence/catalog-projection.js';
 const route='/api/v1/profiles/own/freshness';
+const scopeChanged=()=>new ProblemException(409,'quarterly_scope_changed','Аккаунт или профиль изменился. Обновите страницу.');
 function errorMessage(e:unknown):string|undefined { const x=e as {message?:string;cause?:unknown}; return x?.cause ? errorMessage(x.cause) : x?.message; }
 @Injectable()
 export class ProfileFreshnessService {
@@ -21,7 +23,13 @@ export class ProfileFreshnessService {
   }
  }
  async read(actor:AuthUser,ip:string|null=null) {
-  return this.run(actor,'profile.read',ip,async tx=>{const p=await ownProfile(tx,actor);const {rows}=await tx.execute<{value:unknown}>(sql`select quarterly_view(${p.id}::uuid) value`);return profileFreshnessSchema.parse(rows[0]?.value);});
+  return this.run(actor, 'profile.read', ip, async tx => {
+   const p = await ownProfile(tx, actor);
+   const { rows } = await tx.execute<{ value: Record<string, unknown> | null }>(sql`select quarterly_view(${p.id}::uuid) value`);
+   const canConfirm = p.status === 'verified' && actor.organizationType === 'manufacturer' &&
+    (await policyForTransaction(tx)).can('manufacturer', 'profile.edit', 'b_manufacturer') === 'own';
+   return profileFreshnessViewSchema.parse({ ...rows[0]?.value, accountId: actor.id, canConfirm });
+  });
  }
  async history(actor:AuthUser,q:ProfileFreshnessHistoryQuery,ip:string|null=null) {
   return this.run(actor,'profile.read',ip,async tx=>{const p=await ownProfile(tx,actor);
@@ -32,7 +40,9 @@ export class ProfileFreshnessService {
  }
  async confirm(actor:AuthUser,input:ProfileFreshnessConfirm,ip:string|null=null) {
   return this.run(actor,'profile.edit',ip,async tx=>{
+   if(input.expectedAccountId!==actor.id||input.expectedOrganizationId!==actor.organizationId)throw scopeChanged();
    const p=await ownProfile(tx,actor);
+   if(input.expectedProfileId!==p.id)throw scopeChanged();
    const {rows}=await tx.execute<{value:unknown}>(sql`select quarterly_confirm(${actor.id}::uuid,${p.id}::uuid,${input.generation}::bigint,${input.version},${input.sectionKind}::section_kind,${input.operationKey}::uuid,
      encode(sha256(convert_to(jsonb_build_object('generation',${input.generation}::text,'version',${input.version}::integer,'sectionKind',${input.sectionKind}::text)::text,'UTF8')),'hex')) value`);
    await rebuildVerifiedCatalogProjection(tx,{profileId:p.id,organizationId:p.organizationId});
