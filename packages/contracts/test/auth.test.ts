@@ -105,6 +105,16 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor(role, '/admin/reviews-more')).toBe('/admin/reviews-more');
   });
 
+  it('opens the published technical requirements catalog only for manufacturers and IMBC staff', () => {
+    const page = '/technical-requirements';
+    for (const role of ROLES) {
+      expect(destinationFor(role, page)).toBe(['manufacturer', 'expert', 'administrator', 'director'].includes(role) ?
+        page : roleHome(role));
+      expect(destinationFor(role, '/admin/technical-requirements')).toBe(role === 'administrator' ?
+        '/admin/technical-requirements' : roleHome(role));
+    }
+  });
+
   it('opens only the audit surfaces allowed by each role (AUD-03)', () => {
     for (const role of ROLES) {
       const allowed = [

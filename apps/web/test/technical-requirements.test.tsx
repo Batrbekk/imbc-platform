@@ -1,8 +1,8 @@
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { Me } from "@/lib/session";
+import { meKey, type Me } from "@/lib/session";
 
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -30,7 +30,10 @@ const raster = () => new Response(fixture, { headers: {
   "content-type": "image/png", "content-length": String(fixture.byteLength), "x-imbc-page-count": "2",
 } });
 
-afterEach(() => focusManager.setFocused(undefined));
+afterEach(() => {
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
+});
 
 describe("manufacturer technical requirements", () => {
   it("opens only page images and clears a previous image while a page request is cancelled", async () => {
@@ -154,5 +157,119 @@ describe("manufacturer technical requirements", () => {
     await screen.findByText(kk.technicalRequirements.verificationTitle);
     expect(screen.getByRole("link", { name: kk.technicalRequirements.openProfile }).getAttribute("href")).toBe("/profile");
     expect(fetch.mock.calls.some(([request]) => String(request).includes("/documents/"))).toBe(false);
+  });
+});
+
+const staffApi = "/api/v1/staff/technical-requirements";
+const staffPage = `${staffApi}/${id(4)}/documents/${id(5)}/page`;
+const staff = (role: "expert" | "administrator" | "director", number = 10): Me => ({
+  ...me,
+  user: { ...me.user, id: id(number), organizationId: id(20), organizationType: "imbc", role,
+    email: role + "@technical.local" },
+  homePath: role === "expert" ? "/reviews" : role === "administrator" ? "/admin/accounts" : "/dashboard",
+});
+
+describe("published technical requirements for IMBC staff", () => {
+  it.each(["expert", "administrator", "director"] as const)("opens the scoped PNG-only viewer for %s", async (role) => {
+    const actor = staff(role);
+    const own = { expectedAccountId: actor.user.id, expectedOrganizationId: actor.user.organizationId };
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: actor },
+      [`GET ${staffApi}`]: url => {
+        expect(Object.fromEntries(url.searchParams)).toEqual({ ...own, locale: "en" });
+        return Response.json({ groups, nextCursor: null });
+      },
+      [`POST ${staffPage}`]: (_url, options) => {
+        expect(JSON.parse(String(options?.body))).toEqual({ ...own, page: 1, zoom: "fit" });
+        expect(options?.cache).toBe("no-store");
+        expect(new Headers(options?.headers).get("accept")).toBe("image/png");
+        return raster();
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText("Synthetic empty product");
+    expect(screen.getByRole("link", { name: en.technicalRequirements.title }).getAttribute("href")).toBe(route);
+    await user.click(screen.getByRole("button", { name: "Open STR for Synthetic valve" }));
+    const dialog = await screen.findByRole("dialog");
+    const image = await within(dialog).findByRole("img", { name: "STR, page 1" });
+    expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,/u);
+    expect(dialog.classList.contains("print:hidden")).toBe(true);
+    expect(dialog.querySelector("iframe, embed, object, a, [download]")).toBeNull();
+    expect(fetch.mock.calls.some(([url]) => String(url).startsWith(api) ||
+      String(url).includes("/nda/") || String(url).includes("/files/"))).toBe(false);
+  });
+
+  it.each(["operator", "observer"] as const)("sends %s away without requesting the staff list", async (role) => {
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: { ...me, homePath: "/dashboard",
+        user: { ...me.user, role, organizationType: role === "operator" ? "operator" : "observer" } } },
+    });
+    const { router } = renderRoute(route, { locale: "en" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(screen.queryByRole("link", { name: en.technicalRequirements.title })).toBeNull();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes("technical-requirements"))).toBe(false);
+  });
+
+  it("clears the old staff list and image offline, then retries temporary Me failure without reopening the image", async () => {
+    const expert = staff("expert");
+    const next = staff("director", 11);
+    let phase: "first" | "unavailable" | "next" = "first";
+    const accounts: Array<string | null> = [];
+    const fetch = stubApi({
+      "GET /api/auth/me": () => phase === "unavailable"
+        ? Response.json({ code: "busy" }, { status: 503 }) : Response.json(phase === "next" ? next : expert),
+      [`GET ${staffApi}`]: url => {
+        const expected = url.searchParams.get("expectedAccountId");
+        accounts.push(expected);
+        const data = expected === next.user.id ? [{ ...groups[0]!, label: "Renewed session group" }] : groups;
+        return Response.json({ groups: data, nextCursor: null });
+      },
+      [`POST ${staffPage}`]: raster,
+    });
+    const { user, queryClient } = renderRoute(route, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Open STR for Synthetic valve" }));
+    await screen.findByRole("img", { name: "STR, page 1" });
+    await act(async () => {
+      focusManager.setFocused(false);
+      onlineManager.setOnline(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
+    expect(screen.queryByText("Synthetic commodity group")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("img", { name: "STR, page 1" })).toBeNull();
+
+    phase = "unavailable";
+    await act(async () => onlineManager.setOnline(true));
+    await screen.findByText(en.auth.connectionError);
+    expect(screen.queryByText("Synthetic commodity group")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    phase = "next";
+    await user.click(screen.getByRole("button", { name: en.auth.retry }));
+    await screen.findByText("Renewed session group");
+    expect(accounts.at(-1)).toBe(next.user.id);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetch.mock.calls.filter(([path, options]) => path === staffPage && options?.method === "POST")).toHaveLength(1);
+  });
+
+  it("closes a staff viewer when the durable grant is removed", async () => {
+    let allowed = true;
+    const actor = staff("director");
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: actor },
+      [`GET ${staffApi}`]: () => Response.json(allowed ? { groups, nextCursor: null } : { code: "forbidden" },
+        { status: allowed ? 200 : 403 }),
+      [`POST ${staffPage}`]: () => {
+        allowed = false;
+        return Response.json({ code: "forbidden" }, { status: 403 });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Open STR for Synthetic valve" }));
+    await screen.findByText(en.technicalRequirements.staffDenied);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Synthetic valve")).toBeNull();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes("/nda/"))).toBe(false);
   });
 });

@@ -102,6 +102,7 @@
     "loadMore": "Show more products",
     "emptyCatalog": "There are no published products yet.",
     "noDocuments": "No documents yet",
+    "staffDenied": "You do not currently have access to read these technical requirements.",
     "catalogUnavailable": "Technical requirements are temporarily unavailable.",
     "catalogChanged": "The document list changed. Reload it to continue.",
     "verificationTitle": "Your profile must be verified",
