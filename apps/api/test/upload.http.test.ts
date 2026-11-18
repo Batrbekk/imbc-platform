@@ -30,6 +30,7 @@ import { UPLOAD_SLOTS, UploadSlots } from '../src/modules/files/upload-slots.js'
 // Historical expansion threshold used only to build a valid compressed PDF fixture; current runtime never recursively expands it.
 const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
 import { type HttpStand, startHttp } from './support/http.js';
+import { thrownRouteProblemCodes } from './support/route-problem-codes.js';
 
 // Граница загрузки (DATA-06): multer с пределами, тип по содержимому, расширение имени, имя файла UTF-8.
 // Хранилища и БД здесь нет: отказ происходит до них (файлы с базой — files.integration.test.ts).
@@ -622,11 +623,7 @@ describe('коды ошибок маршрутов файлов — контра
   ];
 
   it('каждый код ProblemException этих файлов есть в списке, и каждый код списка встречается', () => {
-    const thrown = new Set<string>();
-    for (const source of SOURCES) {
-      const text = readFileSync(new URL(source, import.meta.url), 'utf8');
-      for (const match of text.matchAll(/new ProblemException\(\s*\d+,\s*'([a-z_]+)'/g)) thrown.add(match[1]!);
-    }
+    const thrown = thrownRouteProblemCodes(SOURCES, import.meta.url);
     // validation — ZodError схемы и разбор multipart, internal — непредвиденная ошибка (500).
     const expected = new Set<string>([...thrown, 'validation', 'internal']);
     // Retired DATA06 errors remain in R1 contract inventory only; no current source throws them.
