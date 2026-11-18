@@ -249,15 +249,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
     const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/lps", "/admin/audit", "/references", "/account"]);
-    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([true, false, false, false, false, false]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
+    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/lps", "/admin/audit", "/references", "/account"]);
+    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([true, false, false, false, false, false, false]);
 
     // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
     await user.click(screen.getByRole("link", { name: en.nav.account }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
     expect(await screen.findByRole("heading", { name: en.account.title })).toBeTruthy();
-    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([false, false, false, false, false, true]);
+    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([false, false, false, false, false, false, true]);
   });
 
   it("пункт «Справочники» — у администратора и директора (reference.read), у остальных ролей его нет; страница закрыта им шлюзом (ADM-08, GEN-08)", async () => {
@@ -434,7 +434,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit", "/references", "/imbc/requests", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
       ["manufacturer", ["/profile", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/reviews", "/lps", "/admin/audit", "/references", "/account"]],
+      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/lps", "/admin/audit", "/references", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     for (const [role, hrefs] of expected) {
@@ -447,6 +447,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
         can(role, "accounts.manage") && "/admin/accounts",
         can(role, "review.assign") && "/admin/reviews",
+        role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
         role === "administrator" && can(role, "lps.read") && "/lps",
         can(role, "audit.read", "e_administration") && "/admin/audit",
         role === "expert" && can(role, "lps.read", "g_lps") && "/lps/audit",

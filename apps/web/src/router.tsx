@@ -116,6 +116,16 @@ export const routes: RouteObject[] = [
             lazy: lazyPage(() => import("@/routes/app/review-assignments"), (m) => m.ReviewAssignmentsPage),
           },
           {
+            path: "admin/forecast",
+            handle: { title: "forecastAdmin.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/admin-forecast-import"), (m) => m.AdminForecastImportPage),
+          },
+          {
+            path: "admin/forecast/:versionId",
+            handle: { title: "forecastAdmin.versionTitle" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/admin-forecast-version"), (m) => m.AdminForecastVersionPage),
+          },
+          {
             path: "imbc/profiles/:profileId/due-diligence",
             handle: { title: "diligence.title" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/diligence"), (m) => m.DiligencePage),

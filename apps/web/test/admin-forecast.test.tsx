@@ -1,0 +1,138 @@
+import { forecastPreparationStatement, forecastPublicationStatement } from "@imbc/contracts";
+import { fireEvent, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type { Me } from "@/lib/session";
+
+import en from "../messages/en.json";
+import ru from "../messages/ru.json";
+import { stubApi } from "./support/api";
+import { renderRoute } from "./support/render";
+
+const id = (offset: number) => `00000000-0000-4000-8000-${String(offset).padStart(12, "0")}`;
+const scope = { expectedAccountId: id(1), expectedOrganizationId: id(2) };
+const session: Me = {
+  user: { id: scope.expectedAccountId, role: "administrator", email: "administrator@forecast.local",
+    organizationId: scope.expectedOrganizationId, organizationType: "imbc", fullName: null, locale: "en" },
+  gates: { mfa: true, responsibility: true }, homePath: "/admin",
+};
+const sourceSha256 = "a".repeat(64);
+const referenceSha256 = "b".repeat(64);
+const route = "/admin/forecast";
+const endpoint = `/api/v1${route}`;
+const versionId = id(3);
+const versionPath = `${endpoint}/versions/${versionId}`;
+const edition = { versionId, scopeSha256: "f".repeat(64), horizonEndYear: 2031, sourceRows: 1,
+  eligibleRows: 1, correctedRows: 0, withheldRows: 0, unresolvedRows: 0, excludedRows: 0 };
+const preview = { ...edition, expectedCurrentVersionId: id(4), classificationLabels: {}, reviewer: scope };
+const issuePage = { versionId, reviewer: scope, nextAfterRow: null, kind: "issues", rows: [] };
+const label = en.forecastAdmin;
+const timestamp = "2026-11-18T00:00:00Z";
+
+describe("IMBC forecast administration", () => {
+  it("only stages the reviewed workbook and mapping after explicit confirmation", async () => {
+    const approvedAliases = { commodities: [], subcommodities: [], units: [], kpved: [] };
+    const book = new File(["synthetic workbook"], "forecast.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const raw = JSON.stringify(approvedAliases);
+    const mapping = new File([raw], "approved.json", { type: "application/json" });
+    Object.defineProperty(mapping, "text", { value: async () => raw });
+    const counts = { sourceRows: 3, draftRows: 2, withheldRows: 1, issueCount: 2 };
+    const receipt = { reviewer: scope, sourceSha256, horizonEndYear: 2031 };
+    const writes: { name: string; input: unknown }[] = [];
+    function respond(name: string, response: unknown) {
+      return (_url: URL, init?: RequestInit) => {
+        const body = init?.body;
+        if (!(body instanceof FormData)) throw new Error("Expected form data");
+        expect(body.get("file")).toMatchObject({ name: book.name, size: book.size, type: book.type });
+        writes.push({ name, input: JSON.parse(String(body.get("input"))) });
+        return Response.json(response);
+      };
+    }
+    const api = stubApi({
+      "GET /api/auth/me": { body: session },
+      [`POST ${endpoint}/intake/review`]: respond("review", { ...receipt, ...counts, referenceSha256, classificationLabels: [] }),
+      [`POST ${endpoint}/intake/approve`]: respond("approve", { ...receipt, referenceSha256, approvalId: id(5),
+        approvedBy: scope.expectedAccountId, approvedAt: timestamp, replayed: false }),
+      [`POST ${endpoint}/intake/stage`]: respond("stage", { ...receipt, ...counts, versionId, preparationApprovalId: id(5),
+        importedBy: scope.expectedAccountId, replayed: false }),
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.upload(await screen.findByLabelText(label.book), book);
+    await user.upload(screen.getByLabelText(label.mapping), mapping);
+    const form = screen.getByRole("button", { name: label.reviewBook }).closest("form");
+    if (!form) throw new Error("Missing review form");
+    // jsdom does not include user-event's mocked FileList in native required-field validation.
+    fireEvent.submit(form);
+    await screen.findByText(label.summary);
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: label.saveDraft });
+    expect(submit.disabled).toBe(true);
+    expect(writes.map(value => value.name)).toEqual(["review"]);
+    await user.click(screen.getByRole("checkbox", { name: label.attestation }));
+    await user.click(submit);
+    const draft = await screen.findByRole("link", { name: label.openDraft });
+    expect(draft.getAttribute("href")).toBe(`${route}/${versionId}`);
+    expect(screen.getByText(label.draftNotPublished)).toBeTruthy();
+    const base = { ...scope, approvedAliases, horizonEndYear: 2031 };
+    expect(writes).toEqual([
+      { name: "review", input: base },
+      { name: "approve", input: { ...base, statement: forecastPreparationStatement,
+        reviewedSourceSha256: sourceSha256, reviewedReferenceSha256: referenceSha256 } },
+      { name: "stage", input: { ...base, preparationApprovalId: id(5) } },
+    ]);
+    expect(api.mock.calls.some(([url]) => String(url).endsWith("/publish"))).toBe(false);
+  });
+
+  it("requires new publication confirmation when the reviewed edition changes", async () => {
+    let digest = edition.scopeSha256;
+    let published = false;
+    const writes: Array<{ operationKey: string; reviewedScopeSha256: string }> = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${versionPath}/preview`]: () => Response.json({ ...preview, scopeSha256: digest,
+        expectedCurrentVersionId: published ? versionId : preview.expectedCurrentVersionId }),
+      [`GET ${versionPath}/rows`]: { body: issuePage },
+      [`POST ${versionPath}/publish`]: (_url, init) => {
+        writes.push(JSON.parse(String(init?.body)));
+        if (writes.length === 1) {
+          digest = "e".repeat(64);
+          return Response.json({ code: "forecast_edition_changed" }, { status: 409 });
+        }
+        published = true;
+        return Response.json({ ...edition, scopeSha256: digest, previousVersionId: preview.expectedCurrentVersionId,
+          publishedBy: scope.expectedAccountId, publishedAt: timestamp, replayed: false });
+      },
+    });
+    const { user } = renderRoute(`${route}/${versionId}`, { locale: "en" });
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: label.publishVersion });
+    const checkbox = () => screen.getByRole("checkbox", { name: label.publishAttestation });
+    await screen.findByRole("button", { name: label.publishVersion });
+    expect(button().disabled).toBe(true);
+    await user.click(checkbox());
+    await user.click(button());
+    await screen.findByText(label.staleReview);
+    expect(checkbox().getAttribute("aria-checked")).toBe("false");
+    expect(button().disabled).toBe(true);
+    await user.click(checkbox());
+    await user.click(button());
+    await screen.findByText(label.published.replace("{year}", "2,031"));
+    const expected = { ...scope, expectedCurrentVersionId: preview.expectedCurrentVersionId, statement: forecastPublicationStatement };
+    expect(writes).toEqual([
+      { ...expected, operationKey: expect.any(String), reviewedScopeSha256: edition.scopeSha256 },
+      { ...expected, operationKey: expect.any(String), reviewedScopeSha256: digest },
+    ]);
+    expect(writes[0]?.operationKey).not.toBe(writes[1]?.operationKey);
+  });
+
+  it("does not request protected draft rows after another reviewer is returned", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${versionPath}/preview`]: { body: { ...preview, reviewer: { ...scope, expectedAccountId: id(8) } } },
+    });
+    renderRoute(`${route}/${versionId}`, { locale: "ru" });
+    await screen.findByText(ru.forecastAdmin.forbidden);
+    expect(screen.queryByRole("button", { name: ru.forecastAdmin.publishVersion })).toBeNull();
+    expect(api.mock.calls.some(([url]) => String(url).includes(`${versionPath}/rows`))).toBe(false);
+  });
+});

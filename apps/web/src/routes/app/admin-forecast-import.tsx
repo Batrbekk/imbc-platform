@@ -1,0 +1,308 @@
+import {
+  forecastIntakeAliasBytes, forecastIntakeAliasesSchema, forecastIntakeApprovalReceiptSchema,
+  forecastIntakeReviewSchema, forecastIntakeStageReceiptSchema, forecastPreparationStatement,
+  MAX_FILE_BYTES, type ForecastIntakeAliases, type ForecastIntakeReview, type ForecastIntakeStageReceipt,
+} from "@imbc/contracts";
+import { useMutation } from "@tanstack/react-query";
+import { cn } from "cn";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+
+import { PageTitle } from "@/components/app/page-title";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useFormat } from "@/i18n/format";
+import { api, ApiError } from "@/lib/api";
+import { useMe } from "@/lib/session";
+
+const endpoint = "/v1/admin/forecast/intake";
+export type ForecastAdminScope = { expectedAccountId: string; expectedOrganizationId: string };
+type Source = { workbook: File; aliases: ForecastIntakeAliases; horizonEndYear: number };
+type Review = { source: Source; data: ForecastIntakeReview };
+const matchingScope = (expected: ForecastAdminScope, actual: ForecastAdminScope) =>
+  expected.expectedAccountId === actual.expectedAccountId && expected.expectedOrganizationId === actual.expectedOrganizationId;
+
+export function AdminForecastImportPage() {
+  const t = useTranslations("forecastAdmin");
+  const me = useMe();
+  const user = me.isError ? null : me.data?.user;
+  return (
+    <section className="min-w-0 max-w-5xl space-y-5 print:hidden">
+      <PageTitle title={t("title")} />
+      <header className="space-y-1">
+        <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
+      </header>
+      {user?.role === "administrator" && user.organizationType === "imbc" ? (
+        <ImportForm key={JSON.stringify([user.id, user.organizationId])}
+          scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }} refresh={me.refetch} />
+      ) : me.isPending ? <p role="status">{t("loading")}</p> : <Status>{t("forbidden")}</Status>}
+    </section>
+  );
+}
+
+function multipart(source: Source, scope: ForecastAdminScope, extra: Record<string, unknown> = {}) {
+  const form = new FormData();
+  form.set("file", source.workbook);
+  form.set("input", JSON.stringify({ ...scope, ...extra, approvedAliases: source.aliases, horizonEndYear: source.horizonEndYear }));
+  return form;
+}
+
+function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: () => Promise<unknown> }) {
+  const t = useTranslations("forecastAdmin");
+  const ids = useId();
+  const [workbook, setWorkbook] = useState<File>();
+  const [mapping, setMapping] = useState<File>();
+  const [horizon, setHorizon] = useState("2031");
+  const [review, setReview] = useState<Review>();
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [staged, setStaged] = useState<ForecastIntakeStageReceipt>();
+  const [problem, setProblem] = useState("");
+  const [forbidden, setForbidden] = useState(false);
+  const mounted = useRef(true);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current?.abort();
+    };
+  }, []);
+  const reviewMutation = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ source, signal }: { source: Source; signal: AbortSignal }) => {
+      const data = forecastIntakeReviewSchema.parse(await api<unknown>(`${endpoint}/review`, {
+        method: "POST", body: multipart(source, scope), signal,
+      }));
+      if (!matchingScope(scope, data.reviewer)) throw new Error("scope");
+      return data;
+    },
+  });
+  const stageMutation = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ choice, signal }: { choice: Review; signal: AbortSignal }) => {
+      const { source, data } = choice;
+      const approval = forecastIntakeApprovalReceiptSchema.parse(await api<unknown>(`${endpoint}/approve`, {
+        method: "POST",
+        body: multipart(source, scope, {
+          statement: forecastPreparationStatement,
+          reviewedSourceSha256: data.sourceSha256,
+          reviewedReferenceSha256: data.referenceSha256,
+        }),
+        signal,
+      }));
+      if (!matchingScope(scope, approval.reviewer)) throw new Error("scope");
+      if (approval.approvedBy !== scope.expectedAccountId || approval.sourceSha256 !== data.sourceSha256
+          || approval.referenceSha256 !== data.referenceSha256 || approval.horizonEndYear !== source.horizonEndYear)
+        throw new Error("receipt");
+      const receipt = forecastIntakeStageReceiptSchema.parse(await api<unknown>(`${endpoint}/stage`, {
+        method: "POST", body: multipart(source, scope, { preparationApprovalId: approval.approvalId }), signal,
+      }));
+      if (!matchingScope(scope, receipt.reviewer)) throw new Error("scope");
+      if (receipt.importedBy !== scope.expectedAccountId || receipt.preparationApprovalId !== approval.approvalId
+          || receipt.sourceSha256 !== data.sourceSha256 || receipt.horizonEndYear !== source.horizonEndYear)
+        throw new Error("receipt");
+      return receipt;
+    },
+  });
+  const [readingMapping, setReadingMapping] = useState(false);
+  const busy = readingMapping || reviewMutation.isPending || stageMutation.isPending;
+
+  function clearReview() {
+    setReview(undefined);
+    setAcknowledged(false);
+    setProblem("");
+  }
+
+  function explain(error: unknown) {
+    if (!mounted.current) return;
+    if ((error instanceof Error && error.message === "scope") || (error instanceof ApiError &&
+        (error.status === 401 || error.status === 403 || error.code === "forecast_reviewer_changed"))) {
+      clearReview();
+      setForbidden(true);
+      void refresh();
+      return;
+    }
+    if (error instanceof ApiError &&
+        ["forecast_reference_changed", "forecast_preparation_mismatch", "forecast_preparation_required"].includes(error.code)) {
+      clearReview();
+      setProblem(t("staleReview"));
+      return;
+    }
+    if (error instanceof ApiError && (error.status === 400 || error.status === 413 || error.status === 415)) {
+      setProblem(t(error.code === "forecast_reference_invalid" ? "invalidMapping" : "invalidWorkbook"));
+      return;
+    }
+    setProblem(t("failed"));
+  }
+
+  async function requestReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    clearReview();
+    const horizonEndYear = Number(horizon);
+    if (!workbook || workbook.size === 0 || workbook.size > MAX_FILE_BYTES || !/^[0-9]{4}$/.test(horizon) ||
+        horizonEndYear < 1000) {
+      setProblem(t("invalidWorkbook"));
+      return;
+    }
+    if (!mapping || mapping.size === 0 || mapping.size > forecastIntakeAliasBytes) {
+      setProblem(t("invalidMapping"));
+      return;
+    }
+    const operation = new AbortController();
+    pending.current = operation;
+    setReadingMapping(true);
+    try {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await mapping.text());
+      } catch {
+        if (mounted.current && !operation.signal.aborted) setProblem(t("invalidMapping"));
+        return;
+      }
+      if (operation.signal.aborted) return;
+      const aliases = forecastIntakeAliasesSchema.safeParse(raw);
+      if (!aliases.success) {
+        setProblem(t("invalidMapping"));
+        return;
+      }
+      const source = { workbook, aliases: aliases.data, horizonEndYear };
+      const data = await reviewMutation.mutateAsync({ source, signal: operation.signal });
+      if (mounted.current && !operation.signal.aborted) setReview({ source, data });
+    } catch (error) {
+      if (!operation.signal.aborted) explain(error);
+    } finally {
+      pending.current = null;
+      if (mounted.current && !operation.signal.aborted) {
+        setReadingMapping(false);
+        reviewMutation.reset();
+      }
+    }
+  }
+
+  async function submitDraft() {
+    if (!review || !acknowledged || pending.current) return;
+    const operation = new AbortController();
+    pending.current = operation;
+    setProblem("");
+    try {
+      const result = await stageMutation.mutateAsync({ choice: review, signal: operation.signal });
+      if (mounted.current && !operation.signal.aborted) {
+        setStaged(result);
+        clearReview();
+        setWorkbook(undefined);
+        setMapping(undefined);
+      }
+    } catch (error) {
+      if (!operation.signal.aborted) explain(error);
+    } finally {
+      pending.current = null;
+      if (mounted.current && !operation.signal.aborted) stageMutation.reset();
+    }
+  }
+
+  if (forbidden) return <Status>{t("forbidden")}</Status>;
+  return staged ? (
+    <Card>
+      <CardHeader><CardTitle>{t("draftSaved")}</CardTitle><CardDescription>{t("draftNotPublished")}</CardDescription></CardHeader>
+      <CardContent className="flex flex-wrap gap-2">
+        <Link className={cn(buttonVariants())} to={`/admin/forecast/${staged.versionId}`}>{t("openDraft")}</Link>
+        <Button variant="outline" onClick={() => setStaged(undefined)}>{t("another")}</Button>
+      </CardContent>
+    </Card>
+  ) : (
+    <>
+      <Card>
+        <CardHeader><CardTitle>{t("sourceTitle")}</CardTitle><CardDescription>{t("sourceHelp")}</CardDescription></CardHeader>
+        <CardContent>
+          <form className="space-y-4" onSubmit={requestReview}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor={`${ids}-book`}>{t("book")}</Label>
+                <Input id={`${ids}-book`} type="file" accept=".xlsx" required disabled={busy} onChange={event => {
+                  clearReview(); setWorkbook(event.target.files?.[0]);
+                }} />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor={`${ids}-mappings`}>{t("mapping")}</Label>
+                <Input id={`${ids}-mappings`} type="file" accept="application/json,.json" required disabled={busy} onChange={event => {
+                  clearReview(); setMapping(event.target.files?.[0]);
+                }} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${ids}-horizon`}>{t("horizon")}</Label>
+                <Input id={`${ids}-horizon`} value={horizon} inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+                  required disabled={busy} onChange={event => { clearReview(); setHorizon(event.target.value); }} />
+              </div>
+            </div>
+            <Button type="submit" disabled={busy}>{t("reviewBook")}</Button>
+          </form>
+        </CardContent>
+      </Card>
+      {busy && <p role="status">{t("loading")}</p>}
+      {problem && <Status>{problem}</Status>}
+      {review && (
+        <Card>
+          <CardHeader><CardTitle>{t("summary")}</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <IntakeSummary data={review.data} />
+            <div className="flex items-start gap-2">
+              <Checkbox id={`${ids}-attest`} checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged} />
+              <Label htmlFor={`${ids}-attest`} className="leading-normal">{t("attestation")}</Label>
+            </div>
+            <Button disabled={!acknowledged || busy} onClick={() => void submitDraft()}>{t("saveDraft")}</Button>
+          </CardContent>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function IntakeSummary({ data }: { data: ForecastIntakeReview }) {
+  const t = useTranslations("forecastAdmin");
+  const format = useFormat();
+  const locale = useLocale();
+  const [page, setPage] = useState(0);
+  const next = (page + 1) * 25;
+  const counts = ["sourceRows", "draftRows", "withheldRows", "issueCount"] as const;
+  return (
+    <>
+      <dl className="grid gap-3 sm:grid-cols-4">
+        {counts.map(key => <div key={key}><dt className="text-muted-foreground">{t(key)}</dt><dd className="font-medium">{format.number(data[key])}</dd></div>)}
+      </dl>
+      {data.classificationLabels.length > 0 && (
+        <Table aria-label={t("approvedLabels")}>
+          <TableHeader><TableRow><TableHead scope="col">{t("dictionary")}</TableHead><TableHead scope="col">{t("label")}</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {data.classificationLabels.slice(page * 25, next).map(item => (
+              <TableRow key={item.id}>
+                <TableCell>{t(item.dictionary)}</TableCell>
+                <TableCell className="max-w-80 whitespace-normal break-words">
+                  {item.names[locale as keyof typeof item.names] || item.names.kk || item.names.ru || item.names.en || item.code}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {data.classificationLabels.length > 25 && (
+        <nav aria-label={t("approvedLabels")} className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" disabled={page === 0} onClick={() => setPage(value => value - 1)}>{t("previous")}</Button>
+          <span aria-live="polite">{t("page", { page: format.number(page + 1) })}</span>
+          <Button variant="outline" disabled={next >= data.classificationLabels.length} onClick={() => setPage(value => value + 1)}>{t("next")}</Button>
+        </nav>
+      )}
+    </>
+  );
+}
+
+function Status({ children }: { children: React.ReactNode }) {
+  return <Alert><AlertDescription>{children}</AlertDescription></Alert>;
+}
