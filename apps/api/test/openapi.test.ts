@@ -110,6 +110,10 @@ describe('OpenAPI 3.1: staff LPS source evidence', () => {
     expect(append?.description).toContain('same operationKey returns the original receipt');
     expect(response(append, 403).description).toContain('lps_evidence_session_changed, bad_origin');
     expect(response(append, 409).description).toContain('lps_evidence_conflict, lps_evidence_operation_reused');
+    expect(response(append, 413).content?.['application/problem+json']?.schema).toMatchObject({
+      required: expect.arrayContaining(['code']),
+      properties: { code: { type: 'string', const: 'request_too_large' } },
+    });
   });
 });
 
