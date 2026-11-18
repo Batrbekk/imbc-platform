@@ -31,7 +31,10 @@
 совпали с `7476aff`; изменены GitLab job и параметры Dockerfile для
 закрепления базовых образов по digest. Офлайн-тесты задания 8/8 и разбор
 YAML прошли. GPT‑6.2 Astra одобрила идентичные файлы сборки в `9525d24`.
-Следующий полный прогон будет на `09a6ef0` после Release 1. Реальных OCI
+Точные [843/843 модульных тестов](/private/tmp/imbc-r2-delivery-unit-gVl3kp/imbc-api-native-jNfRP4/RESULT.json)
+и [офлайн-экспорт OpenAPI 3.1, 193 пути](/private/tmp/imbc-r2-delivery-openapi-mO3eU7/receipt.json)
+повторены на этом SHA. Полный прогон из 24 фаз
+[запущен](/private/tmp/imbc-full-native-6o_ldn93/runner.log). Реальных OCI
 артефактов, квалификации runner и выкладки пока нет.
 На этой ревизии также есть полное исправление аудита 11 маршрутов LPS и
 три документированные staff-операции OpenAPI; результаты на базовом
