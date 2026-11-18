@@ -105,7 +105,12 @@ describe("read-only director forecast", () => {
     expect(reads()).toBe(1);
     expect(screen.queryByRole("table")).toBeNull();
     allowed = true;
-    await user.click(screen.getByRole("button", { name: label.retry }));
+    await user.click(screen.getByRole("button", { name: en.common.language }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Русский" }));
+    await screen.findByText(ru.manufacturerForecast.forbidden);
+    expect(reads()).toBe(1);
+    expect(screen.queryByRole("table")).toBeNull();
+    await user.click(screen.getByRole("button", { name: ru.manufacturerForecast.retry }));
     await screen.findByText(item.description);
     expect(reads()).toBe(2);
   });

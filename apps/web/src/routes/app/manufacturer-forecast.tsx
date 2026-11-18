@@ -97,7 +97,9 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [invalid, setInvalid] = useState(false);
   const [changed, setChanged] = useState(false);
-  const [staffAccess, setStaffAccess] = useState({ denied: false, attempt: 0 });
+  const [staffAccess, setStaffAccess] = useState<{ denied: "list" | "options" | null; attempt: number }>({
+    denied: null, attempt: 0,
+  });
   const page = cursors.length;
   const request = new URLSearchParams({ ...expected, locale, size: String(pageSize) });
   for (const name of Object.keys(filters) as (keyof TextFilters)[]) if (filters[name]) request.set(name, filters[name]);
@@ -108,16 +110,19 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
   const cursor = cursors.at(-1);
   if (cursor) request.set("cursor", cursor);
   const query = request.toString();
-  const forecast = useQuery({
+  const forecast = useQuery<ManufacturerForecastPage>({
     ...privateRead,
-    // A rejected staff read stays disabled until Retry creates a new query.
-    // Session checks may still run without making the rejected query fetch.
+    // Disable this key as soon as staff access is rejected, even before React renders.
     enabled: current => !checking && !staffAccess.denied && (manufacturer || !authorityError(current.state.error)),
     queryKey: ["published-forecast", forecastPath, role, expected.expectedAccountId, expected.expectedOrganizationId, query, staffAccess.attempt],
     queryFn: async ({ signal }) => manufacturerForecastPageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
   });
   const failure = code(forecast.error);
   const invalidScope = authorityError(forecast.error);
+  // Keep the refusal for this staff session and attempt even if the query key changes.
+  if (!manufacturer && invalidScope && staffAccess.denied === null) {
+    setStaffAccess({ ...staffAccess, denied: "list" });
+  }
   const result = forecast.data;
   const editionId = result?.edition?.id;
   const obsoleteChoices = forecast.isSuccess && (
@@ -125,7 +130,7 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     || (choiceDraft !== null && choiceDraft.editionId !== editionId)
   );
   useEffect(() => {
-    if (invalidScope && !staffAccess.denied) void refreshIdentity();
+    if (invalidScope && staffAccess.denied !== "options") void refreshIdentity();
   }, [invalidScope, staffAccess.denied, refreshIdentity]);
   function resetClassification() {
     setActiveFacet(null);
@@ -141,7 +146,7 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     setChanged(code(error) === "forecast_page_changed" || code(error) === "forecast_filter_parent_invalid");
     if (authorityError(error)) {
       if (!manufacturer) {
-        setStaffAccess(access => ({ ...access, denied: true }));
+        setStaffAccess(access => ({ ...access, denied: "options" }));
         void refreshIdentity();
         return;
       }
@@ -182,7 +187,7 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     <ForecastNda expected={expected} onComplete={forecast.refetch} refreshIdentity={refreshIdentity} />
   );
   if (invalidScope || staffAccess.denied) return <Status message={t("forbidden")}
-    retry={manufacturer ? undefined : () => setStaffAccess(access => ({ denied: false, attempt: access.attempt + 1 }))} />;
+    retry={manufacturer ? undefined : () => setStaffAccess(access => ({ denied: null, attempt: access.attempt + 1 }))} />;
   if (manufacturer && failure === "nda_unavailable") return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
   const lostPage = forecast.isError && page > 1 && (
     failure === "forecast_page_changed" || failure === "forecast_cursor_invalid" || forecast.error instanceof ApiError && forecast.error.status === 409
