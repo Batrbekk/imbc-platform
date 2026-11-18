@@ -145,6 +145,11 @@ def tar_header(stream, name):
     checksum = sum(header[:148]) + 8 * 32 + sum(header[156:])
     if octal(header[148:156]) != checksum:
         raise Refused("invalid_tar_checksum")
+    for start, end in ((100, 108), (108, 116), (116, 124), (136, 148)):
+        octal(header[start:end])  # mode, uid, gid, mtime; no binary/base-256 fields.
+    for field in (header[329:337], header[337:345]):
+        if field.strip(b" \x00") and octal(field) != 0:
+            raise Refused("invalid_tar_device")
     return octal(header[124:136])
 
 
@@ -188,7 +193,7 @@ class GpgStatus:
         self.invalid = False
 
     def read(self, stream):
-        expected = {b"BEGIN_DECRYPTION", b"DECRYPTION_INFO", b"DECRYPTION_OKAY", b"END_DECRYPTION"}
+        expected = {b"ENC_TO", b"BEGIN_DECRYPTION", b"DECRYPTION_INFO", b"DECRYPTION_OKAY", b"END_DECRYPTION"}
         failures = {b"BADMDC", b"ERRMDC", b"DECRYPTION_FAILED", b"ERROR", b"FAILURE", b"NODATA"}
         try:
             while line := stream.readline(4097):
@@ -204,7 +209,7 @@ class GpgStatus:
                     self.invalid = True
                 if label in expected or label in (b"DECRYPTION_KEY", b"GOODMDC"):
                     if len(self.events) < 8:
-                        values = tags[1:] if label in (b"DECRYPTION_INFO", b"DECRYPTION_KEY") else []
+                        values = tags[1:] if label in (b"ENC_TO", b"DECRYPTION_INFO", b"DECRYPTION_KEY") else []
                         self.events.append((label, values))
                     else:
                         self.invalid = True
@@ -227,8 +232,16 @@ class GpgStatus:
         if cipher == 0 or not ((mdc == 2 and aead == 0 and tags[b"GOODMDC"] == 1)
                                or (mdc == 0 and aead in (1, 2, 3))):
             raise Refused("ciphertext_integrity_not_verified")
+        if tags[b"ENC_TO"] != 1:
+            raise Refused("ciphertext_recipient_inventory_mismatch")
+        enc_to = next(args for label, args in self.events if label == b"ENC_TO")
+        if (len(enc_to) != 3 or re.fullmatch(rb"[0-9A-Fa-f]{16}", enc_to[0]) is None
+                or re.fullmatch(rb"[1-9][0-9]{0,2}", enc_to[1]) is None
+                or re.fullmatch(rb"(?:0|[1-9][0-9]{0,4})", enc_to[2]) is None):
+            raise Refused("ciphertext_recipient_not_verified")
         recipient = next(args for label, args in self.events if label == b"DECRYPTION_KEY")
-        if len(recipient) != 3 or any(FINGERPRINT.fullmatch(arg) is None for arg in recipient[:2]):
+        if (len(recipient) != 3 or len(recipient[2]) != 1
+                or any(FINGERPRINT.fullmatch(arg) is None for arg in recipient[:2])):
             raise Refused("ciphertext_recipient_not_verified")
         # The first fingerprint may identify an encryption subkey; bind the enclosing primary key.
         if not hmac.compare_digest(recipient[1].upper(), expected_recipient):
