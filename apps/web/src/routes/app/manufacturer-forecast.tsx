@@ -110,7 +110,9 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
   const query = request.toString();
   const forecast = useQuery({
     ...privateRead,
-    enabled: !checking && !staffAccess.denied,
+    // A rejected staff read stays disabled until Retry creates a new query.
+    // Session checks may still run without making the rejected query fetch.
+    enabled: current => !checking && !staffAccess.denied && (manufacturer || !authorityError(current.state.error)),
     queryKey: ["published-forecast", forecastPath, role, expected.expectedAccountId, expected.expectedOrganizationId, query, staffAccess.attempt],
     queryFn: async ({ signal }) => manufacturerForecastPageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
   });
@@ -123,10 +125,8 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     || (choiceDraft !== null && choiceDraft.editionId !== editionId)
   );
   useEffect(() => {
-    if (!invalidScope || staffAccess.denied) return;
-    if (!manufacturer) setStaffAccess(access => ({ ...access, denied: true }));
-    void refreshIdentity();
-  }, [invalidScope, staffAccess.denied, manufacturer, refreshIdentity]);
+    if (invalidScope && !staffAccess.denied) void refreshIdentity();
+  }, [invalidScope, staffAccess.denied, refreshIdentity]);
   function resetClassification() {
     setActiveFacet(null);
     setClassification(null);
