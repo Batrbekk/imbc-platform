@@ -190,7 +190,7 @@ export function ddMe(role: Role): Me {
       fullName: "Demo user",
       role,
       organizationId: ddId(2),
-      organizationType: role === "manufacturer" ? "manufacturer" : role === "operator" ? "operator" : "imbc",
+      organizationType: role === "manufacturer" || role === "operator" || role === "observer" ? role : "imbc",
       locale: "en",
     },
     gates: { mfa: true, responsibility: true },

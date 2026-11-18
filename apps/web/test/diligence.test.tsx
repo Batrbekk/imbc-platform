@@ -1,4 +1,4 @@
-import { DILIGENCE_RUN_STATES, MAX_FILE_BYTES, ROLES, type DiligenceRead, type ProfileFile } from "@imbc/contracts";
+import { can, DILIGENCE_RUN_STATES, MAX_FILE_BYTES, ROLES, type DiligenceRead, type ProfileFile } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v8";
@@ -592,11 +592,18 @@ describe("Due diligence business screen", () => {
       companyPhone: null,
       companyEmail: null,
     };
-    stubApi({
+    const api = stubApi({
       "GET /api/auth/me": { body: ddMe(role) },
       [`GET /api/v1/catalog/companies/${DD_PROFILE}`]: { body: company },
     });
     renderRoute(`/companies/${DD_PROFILE}`, { routes, locale: "en" });
+    if (!can(role, "catalog.search")) {
+      await screen.findByText(en.company.notFound);
+      expect(screen.queryByRole("heading", { name: company.nameEn })).toBeNull();
+      expect(screen.queryByRole("link", { name: en.diligence.open })).toBeNull();
+      expect(api.mock.calls.some(([url]) => String(url).includes("/v1/catalog/companies/"))).toBe(false);
+      return;
+    }
     await screen.findByRole("heading", { name: company.nameEn });
     if (["expert", "director"].includes(role)) await screen.findByRole("link", { name: en.diligence.open });
     const link = screen.queryByRole("link", { name: en.diligence.open });
