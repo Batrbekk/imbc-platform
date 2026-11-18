@@ -29,6 +29,15 @@ const pendingAnswered = (profileId: SQL | string, organizationId: SQL | string, 
   where o.profile_id=${profileId} and o.organization_id=${organizationId}
     and o.state='pending' and s.attempt_id=${attemptId} and s.normalized_state='received')`;
 
+// Match contracts/src/bin.ts. Filter before LIMIT and keep the shared TS check after row locks.
+const checksumValid = sql`case when o.bin ~ '^[0-9]{12}$' then (
+  select (case when r1<>10 then r1 else r2 end)=right(o.bin,1)::int from (
+    select mod(sum(substr(o.bin,n,1)::int*n),11) r1,
+           mod(sum(substr(o.bin,n,1)::int*((n+1)%11+1)),11) r2
+    from generate_series(1,11) digits(n)
+  ) weights
+) else false end`;
+
 /** The last real check is independent of NOT-31 and of the external check's latest attempt pointer. */
 async function eligible(tx: Database, at: DispatchTime, limit: number, profileId?: string): Promise<Candidate[]> {
   const { rows } = await tx.execute<Candidate>(sql`
@@ -53,7 +62,7 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
       from manufacturer_profile p
       join organizations o on o.id=p.organization_id and o.type='manufacturer'
       left join external_check c on c.profile_id=p.id and c.organization_id=p.organization_id and c.connector='adata'
-      where p.bin_check_digit_valid and o.bin ~ '^[0-9]{12}$'
+      where p.bin_check_digit_valid and ${checksumValid}
         ${profileId ? sql`and p.id=${profileId}::uuid` : sql``}
     ), due as (
       select e.*,
@@ -65,10 +74,12 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
     )
     select d.profile_id as "profileId",d.organization_id as "organizationId",d.bin,d.trigger,a.id as "retryId"
     from due d
+    join manufacturer_profile p on p.id=d.profile_id and p.organization_id=d.organization_id
+    join organizations o on o.id=d.organization_id and o.bin=d.bin
     left join lateral (
       select a.id,a.request_sent_at,a.state,a.completed_at
       from external_check_attempt a
-      where a.external_check_id=d.check_id and a.trigger::text=d.trigger
+      where a.external_check_id=d.check_id and a.trigger::text=d.trigger and a.bin=d.bin
         and (d.trigger='import' or a.requested_at>=d.since)
       order by a.requested_at desc,a.id desc limit 1
     ) a on true
@@ -85,7 +96,8 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
       and (a.id is null or (a.request_sent_at is null and (
         (a.state='not_configured' and a.completed_at<=${at.instant}::timestamptz-interval '1 hour')
         or (a.state='quota_exhausted' and a.completed_at<(${at.period}::date::timestamp at time zone ${PLATFORM_TZ})))))
-    order by d.since,d.profile_id limit ${limit}`);
+    order by d.since,d.profile_id limit ${limit}
+      ${profileId ? sql`` : sql`for no key update of p skip locked for share of o skip locked`}`);
   return rows;
 }
 
@@ -118,14 +130,11 @@ export class AdataDispatcher {
       if (capacity <= 0) return 0;
 
       let count = 0;
+      // Let PostgreSQL skip busy and invalid profiles before counting the bounded candidates.
       for (const selected of await eligible(tx, at, ADATA_DISPATCH_BATCH * 3)) {
         if (count >= capacity) break;
-        const locked = await tx.execute(sql`
-          select p.id from manufacturer_profile p join organizations o on o.id=p.organization_id
-          where p.id=${selected.profileId}::uuid
-          for no key update of p skip locked for share of o skip locked`);
-        if (!locked.rows.length) continue;
-        // Same profile lock as password/login and explicit SME producers; re-read after taking it.
+        // Candidate selection takes the same profile lock as password/login and explicit SME producers.
+        // A fresh statement also sees attempts committed while the batch selection was in progress.
         const [current] = await eligible(tx, at, 1, selected.profileId);
         if (!current || !isValidBin(current.bin)) continue;
         if (await this.enqueue(tx, queueDb, current, at)) count++;

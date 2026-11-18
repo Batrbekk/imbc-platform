@@ -113,9 +113,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     expect(await dispatcher().run()).toBe(0);
     class FailedImport extends InitialImportService {
       protected override async mutationHook(phase: string) {
-        if (phase === 'targets') {
+        if (phase === 'applied') {
           expect(await dispatcher().run()).toBe(0);
-          throw new Error('fixture rollback after canonical targets');
+          throw new Error('fixture rollback after accepted apply before commit');
         }
       }
     }
@@ -222,4 +222,67 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     expect(rows.every((r) => r.state === 'queued')).toBe(true);
     expect((await queued()).map((data) => Object.keys(data))).toEqual([['attemptId'], ['attemptId']]);
   });
+
+  it('reaches later due checks across ticks while more than a batch of older profiles are invalid or locked', async () => {
+    const poolDb = drizzle(pool, { schema, casing: 'snake_case' });
+    const bins: string[] = [];
+    for (let i = 0; bins.length < 64; i++) {
+      const prefix = String(11000000300 + i);
+      const digit = computeBinCheckDigit(prefix);
+      if (digit !== null) bins.push(prefix + (bins.length < 31 ? (digit + 1) % 10 : digit));
+    }
+    const profiles = await poolDb.transaction(async (tx) => {
+      const orgs = await tx.insert(schema.organizations)
+        .values(bins.map((bin) => ({ bin, name: 'Invented capacity fixture', type: 'manufacturer' as const }))).returning();
+      const profiles = await tx.insert(schema.manufacturerProfiles).values(orgs.map((o) => ({
+        organizationId: o.id, status: 'draft' as const, binCheckDigitValid: true, // intentionally stale for first 31
+      }))).returning();
+      for (const [i, p] of profiles.entries()) {
+        const o = orgs[i]!;
+        const time = i < 62 ? '2026-01-01T00:00:00Z'
+          : i === 62 ? '2026-04-01T00:00:00Z' : '2026-04-02T00:00:00Z';
+        const { rows: [c] } = await tx.execute<{ id: string }>(sql`
+          insert into external_check(profile_id,organization_id,connector) values(${p.id},${o.id},'adata') returning id`);
+        const { rows: [a] } = await tx.execute<{ id: string }>(sql`
+          insert into external_check_attempt(external_check_id,trigger,state,bin,requested_at,request_sent_at,completed_at)
+          values(${c!.id},'sme_rerun','received',${o.bin},${time},${time},${time}) returning id`);
+        await tx.execute(sql`update external_check set latest_attempt_id=${a!.id} where id=${c!.id}`);
+        const receipt = normalizedDiligenceReceipt({
+          basic: { biin: o.bin, name_ru: 'Synthetic legal name' }, riskFactor: { company: { bankrupt: false } },
+        }, { bin: o.bin!, companyName: 'Fixture', isTestData: false });
+        expect(receipt.state).toBe('received');
+        const snapshot = await recordDiligenceSourceReceipt(tx, {
+          profileId: p.id, organizationId: o.id, attemptId: a!.id, ...receipt,
+        });
+        expect(snapshot).toBeTruthy();
+        await tx.execute(sql`update diligence_refresh_outbox set state='applied',applied_snapshot_id=requested_snapshot_id
+          where profile_id=${p.id}`);
+      }
+      return profiles;
+    });
+    const checkIds = profiles.map((p) => p.id);
+    const queuedProfiles = async () => (await pool.query<{ profile_id: string }>(`
+      select c.profile_id from external_check_attempt a join external_check c on c.id=a.external_check_id
+      where a.trigger='quarterly' and a.state='queued' and c.profile_id=any($1::uuid[]) order by a.requested_at`,
+    [checkIds])).rows.map((r) => r.profile_id);
+    const firstTick = new Date('2026-07-01T00:00:00Z');
+    const secondTick = new Date('2026-07-02T00:00:00Z');
+    const blocker = await pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query('select id from manufacturer_profile where id=any($1::uuid[]) for no key update', [checkIds.slice(31, 62)]);
+      expect(await dispatcher().run(firstTick)).toBe(1);
+      expect(await queuedProfiles()).toEqual([checkIds[62]]);
+      expect(await dispatcher().run(secondTick)).toBe(1);
+      expect(await queuedProfiles()).toEqual(checkIds.slice(62));
+      expect(await dispatcher().run(secondTick)).toBe(0);
+    } finally {
+      await blocker.query('rollback');
+      blocker.release();
+    }
+    expect(await dispatcher().run(secondTick)).toBe(10);
+    const ids = await queuedProfiles();
+    expect(ids).toHaveLength(12);
+    expect(ids.every((id) => checkIds.slice(31).includes(id))).toBe(true);
+  }, 15000);
 });
