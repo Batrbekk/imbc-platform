@@ -1,4 +1,4 @@
-import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogPublicCompanySchema, type CompanyPage } from "@imbc/contracts";
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogInternalCompanySchema, catalogPublicCompanySchema, SECTION_KINDS, type CompanyPage } from "@imbc/contracts";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +26,10 @@ const revoke = vi.fn();
 let saved: string[];
 const isDisabled = (button: HTMLElement) =>
   button.hasAttribute("disabled") || button.getAttribute("aria-disabled") === "true";
+const searchPage = (name: string) => ({
+  items: [{ ...company(), nameEn: name, nameRu: name, certificateTypes: [], siteSurveyed: false }],
+  total: 1, page: 1, pageSize: 25,
+});
 
 function me(
   role: Me["user"]["role"],
@@ -376,7 +380,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
   });
 
-  it("does not offer a PDF for a refused or mismatched company read", async () => {
+  it("never displays a refused or mismatched company read", async () => {
     const api = stubApi({
       "GET /api/auth/me": { body: me("observer") },
       [`GET ${companyApi()}`]: problem(404, "not_found"),
@@ -386,9 +390,30 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     await screen.findByText(en.company.notFound);
     expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
     await act(() => router.navigate(companyPath(other)));
-    await screen.findByRole("heading", { name: company().nameEn });
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url === companyApi(other))).toBe(true));
+    await screen.findByText(en.company.notFound);
+    expect(screen.queryByRole("heading", { name: company().nameEn })).toBeNull();
     expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
     expect(api.mock.calls.filter(([url]) => String(url).endsWith("/pdf"))).toHaveLength(0);
+  });
+
+  it.each(["public", "internal card", "internal publication"] as const)("rejects a mismatched v2 %s profile id before rendering", async kind => {
+    const visibleName = "Wrong company must stay private";
+    const published = { ...publicV2(), nameEn: visibleName, profileId: kind === "internal card" ? profile : other };
+    const card = kind === "public" ? published : catalogInternalCompanySchema.parse({
+      contractVersion: 2, view: "internal", profileId: kind === "internal card" ? other : profile,
+      organizationId: org, bin: published.bin, profileStatus: "verified", profileRegisteredAt: published.profileRegisteredAt,
+      verifiedAt: published.verifiedAt, published,
+      selectedSections: SECTION_KINDS.map(section => ({ kind: section, revisionId: null, basis: "missing", state: null, data: null })),
+    });
+    stubApi({
+      "GET /api/auth/me": { body: me(kind === "public" ? "operator" : "director") },
+      [`GET ${companyApi()}`]: { body: card },
+    });
+    renderRoute(companyPath(), { locale: "en" });
+    await screen.findByText(en.company.notFound);
+    expect(screen.queryByText(visibleName)).toBeNull();
+    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
   });
 
   it("requires a fresh read of the same card after a different account takes over", async () => {
@@ -411,20 +436,111 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(0);
   });
 
-  it.each([403, 409])("does not save refused downloads (%s) and keeps the action guarded", async (status) => {
+  it.each([403, 404])("hides the public card on PDF %s and rereads its shared visibility", async (status) => {
+    let withdrawn = false;
+    let releaseCard!: (response: Response) => void;
+    const freshCard = new Promise<Response>(resolve => { releaseCard = resolve; });
     const api = stubApi({
       "GET /api/auth/me": { body: me("observer") },
-      [`GET ${companyApi()}`]: { body: company() },
-      [`GET ${pdfApi()}`]: problem(status, status === 403 ? "forbidden" : "catalog_context_changed"),
+      [`GET ${companyApi()}`]: () => withdrawn ? freshCard : Response.json(company()),
+      [`GET ${pdfApi()}`]: () => {
+        withdrawn = true;
+        return Response.json({ code: status === 403 ? "forbidden" : "not_found" }, { status });
+      },
     });
     const { user } = renderRoute(companyPath(), { locale: "en" });
     const button = await screen.findByRole("button", { name: text.pdf });
-    await waitFor(() => expect(isDisabled(button)).toBe(false));
     await user.click(button);
+    await waitFor(() => expect(api.mock.calls.filter(([url]) => url === companyApi())).toHaveLength(2));
+    expect(screen.queryByRole("heading", { name: company().nameEn })).toBeNull();
+    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    await act(async () => releaseCard(Response.json({}, { status: 404 })));
+    await screen.findByText(en.company.notFound);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("keeps a scope-specific export 403 local to the download control", async () => {
+    const actor = me("director");
+    let attempts = 0;
+    stubApi({
+      ...catalog,
+      "GET /api/auth/me": () => { attempts++; return Response.json(actor); },
+      "GET /api/v1/catalog/search": { body: searchPage("Authorized search row") },
+      [`POST ${exportApi}`]: problem(403, "forbidden"),
+    });
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    await screen.findByRole("link", { name: "Authorized search row" });
+    const button = screen.getByRole("button", { name: text.catalog });
+    const before = attempts;
+    await user.click(button);
+    await user.click(await screen.findByRole("menuitem", { name: text.csv }));
     expect((await screen.findByRole("alert")).textContent).toContain(text.notAvailable);
     expect(isDisabled(button)).toBe(true);
-    expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Authorized search row" })).toBeTruthy();
+    expect(attempts).toBe(before);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(["csv", "pdf"] as const)("hides old content immediately on a stale %s response and confirms the new same-role owner", async format => {
+    const binary = format === "csv" ? exportApi : pdfApi();
+    const actor = me(format === "csv" ? "director" : "operator");
+    const next = { ...actor, user: { ...actor.user, id: other } };
+    const old = "Old private display", recent = "New verified display";
+    let stale = false;
+    let confirmed = false;
+    let refreshes = 0;
+    let finishMe!: (response: Response) => void;
+    const pendingMe = new Promise<Response>(resolve => { finishMe = resolve; });
+    const bff = stubApi({
+      ...catalog,
+      "GET /api/auth/me": () => {
+        if (!stale) return Response.json(actor);
+        if (confirmed) return Response.json(next);
+        refreshes++;
+        return pendingMe;
+      },
+      "GET /api/v1/catalog/search": () => Response.json(searchPage(confirmed ? recent : old)),
+      [`GET ${companyApi()}`]: () => Response.json({ ...company(), nameEn: confirmed ? recent : old }),
+      [`${format === "csv" ? "POST" : "GET"} ${binary}`]: () => {
+        stale = true;
+        return Response.json({ code: format === "csv" ? "catalog_context_changed" : "session_expired" },
+          { status: format === "csv" ? 409 : 401 });
+      },
+    });
+    const { user, queryClient } = renderRoute(format === "csv" ? "/catalog" : companyPath(), { locale: "en" });
+    const visible = format === "csv" ? "link" : "heading";
+    const action = format === "csv" ? text.catalog : text.pdf;
+    await screen.findByRole(visible, { name: old });
+    await user.click(screen.getByRole("button", { name: action }));
+    if (format === "csv") await user.click(await screen.findByRole("menuitem", { name: text.csv }));
+    await waitFor(() => expect(refreshes).toBe(1));
+    expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("fetching");
+    expect(screen.queryByRole(visible, { name: old })).toBeNull();
+    expect(screen.queryByRole("button", { name: action })).toBeNull();
+    expect(saved).toEqual([]);
+    await act(async () => { confirmed = true; finishMe(Response.json(next)); });
+    await screen.findByRole(visible, { name: recent });
+    expect(screen.queryByRole(visible, { name: old })).toBeNull();
+    expect(bff.mock.calls.filter(([url]) => url === binary)).toHaveLength(1);
+  });
+
+  it.each([401, 409])("stops after one automatic same-owner recheck when search keeps returning %s", async status => {
+    let reads = 0, rechecks = 0;
+    stubApi({
+      ...catalog,
+      "GET /api/auth/me": () => { if (reads) rechecks++; return Response.json(me("director")); },
+      "GET /api/v1/catalog/search": () => {
+        reads++;
+        return Response.json({ code: status === 401 ? "session_expired" : "catalog_context_changed" }, { status });
+      },
+    });
+    const { queryClient } = renderRoute("/catalog", { locale: "en" });
+    await screen.findByRole("button", { name: en.auth.retry });
+    expect(queryClient.getQueryState(meKey)?.status).toBe("error");
+    expect(reads).toBe(2);
+    expect(rechecks).toBe(1);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
   });
 
   it("discards a finished response if the selected company changes during the download", async () => {

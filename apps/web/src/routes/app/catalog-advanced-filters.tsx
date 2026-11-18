@@ -12,17 +12,18 @@ import { useFormat } from "@/i18n/format";
 import { catalogParsers } from "@/lib/catalog-params";
 
 import { CatalogDictionaryPick, MultiPick } from "./catalog-pickers";
+import type { CatalogAuthority } from "@/features/catalog-downloads/session-proof";
 
 type Filters = inferParserType<typeof catalogParsers>;
 type Patch = Partial<Filters>;
 
 export function CatalogAdvancedFilters({
-  identity,
+  authority,
   filters,
   set,
   setText,
 }: {
-  identity: string;
+  authority: CatalogAuthority;
   filters: Filters;
   set: (patch: Patch) => unknown;
   setText: (patch: Patch) => unknown;
@@ -96,7 +97,7 @@ export function CatalogAdvancedFilters({
             />
             <div className="self-end">
               <CatalogDictionaryPick
-                identity={identity}
+                authority={authority}
                 kind="oked"
                 label={t("oked")}
                 value={filters.oked}

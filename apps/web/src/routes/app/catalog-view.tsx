@@ -1,6 +1,5 @@
 import {
   can,
-  CATALOG_DOWNLOAD_CONTEXT_HEADER,
   catalogDownloadContext,
   catalogFilterSchema,
   type CatalogPage,
@@ -25,10 +24,11 @@ import { Select, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
+import { readCatalog } from "@/features/catalog-downloads/session-proof";
 import { ownerKey, ownerScope, subscriptionsPath } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
 import { meKey, useMe, type Me } from "@/lib/session";
 
@@ -86,6 +86,7 @@ function CatalogResults({ identity, session, refresh, authority, sessionError, p
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
   const format = useFormat();
+  const client = useQueryClient();
   const tSubscriptions = useTranslations("exportSubscriptions");
   const subscriptionOwner = ownerScope(session);
   // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.
@@ -97,13 +98,11 @@ function CatalogResults({ identity, session, refresh, authority, sessionError, p
   const { pathname, search } = useLocation();
   const query = serializeCatalog(loadCatalog(search));
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
-  const facetIdentity = JSON.stringify([identity, proof]);
+  const requestAuthority = { identity, proof };
 
   const result = useQuery({
     queryKey: ["catalog", identity, proof, query],
-    queryFn: ({ signal }) => api<CatalogPage | InternalCatalogPage>(`/v1/catalog/search${query}`, {
-      headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal,
-    }),
+    queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal),
     placeholderData: (previous, source) =>
       source?.queryKey[1] === identity && source.queryKey[2] === proof ? previous : undefined,
     enabled: authority && valid,
@@ -112,7 +111,7 @@ function CatalogResults({ identity, session, refresh, authority, sessionError, p
   // Список регионов — из дашборда до появления справочника регионов (ADM-08).
   const regions = useQuery({
     queryKey: ["catalog", identity, proof, "regions"],
-    queryFn: ({ signal }) => api<Dashboard>("/v1/dashboard", { headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal }),
+    queryFn: ({ signal }) => readCatalog<Dashboard>(client, requestAuthority, "/v1/dashboard", signal),
     select: (d) => d.byRegion.map((r) => r.region).sort(),
     enabled: authority && Boolean(can(session.user.role, "dashboard.read")),
     gcTime: 0,
@@ -192,14 +191,14 @@ function CatalogResults({ identity, session, refresh, authority, sessionError, p
           onChange={(tier) => set({ tier: tier as typeof filters.tier })}
         />
         <CatalogDictionaryPick
-          identity={facetIdentity}
+          authority={requestAuthority}
           kind="commodity_type"
           label={filterText("type")}
           value={filters.type}
           onChange={(type) => set({ type })}
         />
         <CatalogDictionaryPick
-          identity={facetIdentity}
+          authority={requestAuthority}
           kind="certificate_type"
           label={filterText("cert")}
           value={filters.cert}
@@ -296,7 +295,7 @@ function CatalogResults({ identity, session, refresh, authority, sessionError, p
         </>}
       </div>
 
-      {authority && <CatalogAdvancedFilters identity={facetIdentity} filters={filters} set={set} setText={setText} />}
+      {authority && <CatalogAdvancedFilters authority={requestAuthority} filters={filters} set={set} setText={setText} />}
       {authority && !valid && (
         <p role="alert" className="text-sm text-destructive">
           {filterText("invalid")}

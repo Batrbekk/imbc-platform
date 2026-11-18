@@ -1,5 +1,5 @@
 import { type DictionaryChoicesPage } from "@imbc/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CheckIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useFormat } from "@/i18n/format";
-import { api } from "@/lib/api";
+import { readCatalog, type CatalogAuthority } from "@/features/catalog-downloads/session-proof";
 
 type Choice = { value: string; label: string };
 type PickerProps = { label: string; value: readonly string[]; onChange: (value: string[]) => void };
@@ -80,9 +80,10 @@ function PickerTrigger({ label, count }: { label: string; count: number }) {
 }
 
 /** Search dictionary choices in their current language while preserving exact codes in the URL. */
-export function CatalogDictionaryPick(props: PickerProps & { identity: string; kind: "commodity_type" | "certificate_type" | "oked" }) {
+export function CatalogDictionaryPick(props: PickerProps & { authority: CatalogAuthority; kind: "commodity_type" | "certificate_type" | "oked" }) {
   const t = useTranslations("catalog.filters");
   const locale = useLocale();
+  const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
@@ -91,16 +92,18 @@ export function CatalogDictionaryPick(props: PickerProps & { identity: string; k
     return () => window.clearTimeout(id);
   }, [search]);
   const choices = useQuery({
-    queryKey: ["catalog", props.identity, "dictionary", props.kind, locale, term],
+    queryKey: ["catalog", props.authority.identity, props.authority.proof, "dictionary", props.kind, locale, term],
     enabled: open,
     gcTime: 0,
     queryFn: ({ signal }) =>
-      api<DictionaryChoicesPage>(
+      readCatalog<DictionaryChoicesPage>(
+        client,
+        props.authority,
         "/v1/dictionaries/" +
           props.kind +
           "/choices?" +
           new URLSearchParams({ lang: locale, q: term, pageSize: "100" }),
-        { signal },
+        signal,
       ),
   });
   const items = choices.isError ? undefined : choices.data;
