@@ -353,6 +353,8 @@
   "manufacturerForecast": {
     "title": "Demand forecast",
     "description": "Search the forecast published by IMBC.",
+    "directorDescription": "View and filter the published IMBC demand forecast.",
+    "directorForbidden": "Only an IMBC director can open this view of the forecast.",
     "loading": "Loading…",
     "forbidden": "This session cannot open the forecast.",
     "verification": "The forecast becomes available after IMBC verifies your profile.",

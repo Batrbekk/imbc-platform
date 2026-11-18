@@ -107,7 +107,7 @@ import { CurrentNdaController } from './modules/registration/current-nda.control
 import { CurrentNdaService } from './modules/registration/current-nda.service.js';
 import { NdaDirectorController, NdaPublicationController } from './modules/registration/nda-publication.controller.js';
 import { NdaPublicationService } from './modules/registration/nda-publication.service.js';
-import { ManufacturerForecastController } from './modules/forecast/forecast-read.controller.js';
+import { DirectorForecastController, ManufacturerForecastController } from './modules/forecast/forecast-read.controller.js';
 import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
 import { ForecastAdministrationModule } from './modules/forecast/forecast-administration.module.js';
 import { ForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
@@ -183,6 +183,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     NdaPublicationController,
     NdaDirectorController,
     ManufacturerForecastController,
+    DirectorForecastController,
     ForecastIntakeController,
     CatalogController,
     CatalogDeliveryController,

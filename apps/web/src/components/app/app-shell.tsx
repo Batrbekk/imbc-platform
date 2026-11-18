@@ -141,6 +141,7 @@ export function AppShell() {
     {href:"/operator/requests",label:t("nav.operatorRequests"),icon:ClipboardListIcon,show:!!can(role,"imbc_request.read","d_operator")},
     {href:"/imbc/requests",label:t("nav.operatorRequests"),icon:ClipboardListIcon,show:!!can(role,"imbc_request.read","c_imbc")},
     { href: "/manufacturer/forecast", label: t("manufacturerForecast.title"), icon: TrendingUpIcon, show: role === "manufacturer" && me.data.user.organizationType === "manufacturer" && !!can(role, "forecast.read", "f_forecast") },
+    { href: "/imbc/forecast", label: t("manufacturerForecast.title"), icon: TrendingUpIcon, show: role === "director" && me.data.user.organizationType === "imbc" && !!can(role, "forecast.read", "f_forecast") },
     {href:"/manufacturer/requests",label:t("nav.manufacturerRequests"),icon:ClipboardListIcon,show:!!can(role,"operator_request.read","b_manufacturer")},
     { href: "/account", label: t("nav.account"), icon: UserRoundIcon, show: true },
   ].filter((i) => i.show);

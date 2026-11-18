@@ -442,7 +442,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const expected: [Me["user"]["role"], string[]][] = [
       ["operator", ["/dashboard", "/catalog", "/catalog/subscriptions", "/lps/operator", "/operator/requests", "/account"]],
       ["observer", ["/dashboard", "/catalog", "/account"]],
-      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/account"]],
+      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/imbc/forecast", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
       ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
       ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
@@ -471,6 +471,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role,"imbc_request.read","d_operator") && "/operator/requests",
         can(role,"imbc_request.read","c_imbc") && "/imbc/requests",
         role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast",
+        role === "director" && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
         can(role,"operator_request.read","b_manufacturer") && "/manufacturer/requests",
         "/account",
       ].filter(Boolean);
