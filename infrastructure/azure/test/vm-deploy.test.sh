@@ -336,7 +336,7 @@ run_deploy preview "$SHA" Batrbekk/imbc-platform
 SNAPSHOT_AFTER="$(cd "$APP" && find . -printf '%p %m %s\n' | sort && find . -type f -exec sha256sum {} + | sort)"
 check 'preview: результат IMBC_PREVIEW_RESULT=ok' eval '[[ $RC -eq 0 ]] && result_is "IMBC_PREVIEW_RESULT=ok revision=$SHA"'
 check 'preview: перечислены удаляемые только серверные файлы' eval 'grep -Eq "^  \*deleting +stale.txt$" <<< "$OUT" && grep -Eq "^  \*deleting +old-dir/$" <<< "$OUT" && ! in_out "deleting   .deployed-source-commit"'
-check 'preview: счётчики удалений и изменений' eval 'in_out "будет удалено: 3; будет создано или изменено: 16"'
+check 'preview: счётчики удалений и изменений, включая новый guard тестового дерева' eval 'in_out "будет удалено: 3; будет создано или изменено: 17" && in_out "infrastructure/azure/check-file-deploy-state.py"'
 check 'preview: перечислены новые и изменённые файлы' eval 'grep -Eq ">f\+{9,} new-file.txt" <<< "$OUT" && grep -Eq ">fc[^ ]* README.md" <<< "$OUT"'
 check 'preview: серверные .env и relay-секрет не упомянуты' eval '! in_out ".env.smtp-relay.yaml" && ! grep -Eq " \.env$" <<< "$OUT"'
 check 'preview: каталог приложения не изменился' eval '[[ "$SNAPSHOT_BEFORE" == "$SNAPSHOT_AFTER" ]]'
