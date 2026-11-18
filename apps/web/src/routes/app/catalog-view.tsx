@@ -9,7 +9,7 @@ import {
   type InternalCatalogPage,
   PROFILE_TIERS,
 } from "@imbc/contracts";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { LinkIcon, SearchIcon, XIcon } from "lucide-react";
 import { createLoader, debounce, useQueryStates } from "nuqs";
@@ -28,9 +28,9 @@ import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { ownerKey, ownerScope, subscriptionsPath } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
-import { useMe, type Me } from "@/lib/session";
+import { meKey, useMe, type Me } from "@/lib/session";
 
 import { CatalogAdvancedFilters } from "./catalog-advanced-filters";
 import { CatalogDictionaryPick, MultiPick } from "./catalog-pickers";
@@ -59,19 +59,29 @@ const fromTri = (v: string): boolean | null => (v === "any" ? null : v === "true
 
 export function CatalogView() {
   const t = useTranslations("common");
+  const client = useQueryClient();
   const me = useMe({ revalidateSensitiveView: true });
-  if (me.fetchStatus !== "idle" || me.isPending) return <p role="status">{t("loading")}</p>;
   const session = me.data;
-  if (me.isError || !session?.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired)
+  if (me.error instanceof ApiError && [401, 403].includes(me.error.status))
+    return <p role="alert">{t("error")}</p>;
+  if (!session) return me.isError ? <p role="alert">{t("error")}</p> : <p role="status">{t("loading")}</p>;
+  if (!session.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired)
     return <p role="alert">{t("error")}</p>;
   const { role, organizationType } = session.user;
   if (!can(role, "catalog.search") || organizationType !== (role === "operator" || role === "observer" ? role : "imbc"))
     return <p role="alert">{t("error")}</p>;
   const identity = catalogDownloadContext(session.user);
-  return <CatalogResults key={identity} identity={identity} session={session} refresh={me.refetch} />;
+  // Preserve same-owner write intent through a transient Me check; each new proof rereads private data.
+  const authority = me.isSuccess && me.fetchStatus === "idle";
+  const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
+  return <CatalogResults key={identity} identity={identity} session={session} refresh={me.refetch}
+    authority={authority} sessionError={me.isError && me.fetchStatus === "idle"} proof={proof} />;
 }
 
-function CatalogResults({ identity, session, refresh }: { identity: string; session: Me; refresh: () => Promise<unknown> }) {
+function CatalogResults({ identity, session, refresh, authority, sessionError, proof }: {
+  identity: string; session: Me; refresh: () => Promise<unknown>;
+  authority: boolean; sessionError: boolean; proof: number;
+}) {
   const t = useTranslations("catalog");
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
@@ -87,22 +97,24 @@ function CatalogResults({ identity, session, refresh }: { identity: string; sess
   const { pathname, search } = useLocation();
   const query = serializeCatalog(loadCatalog(search));
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
+  const facetIdentity = JSON.stringify([identity, proof]);
 
   const result = useQuery({
-    queryKey: ["catalog", identity, query],
+    queryKey: ["catalog", identity, proof, query],
     queryFn: ({ signal }) => api<CatalogPage | InternalCatalogPage>(`/v1/catalog/search${query}`, {
       headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal,
     }),
-    placeholderData: keepPreviousData,
-    enabled: valid,
+    placeholderData: (previous, source) =>
+      source?.queryKey[1] === identity && source.queryKey[2] === proof ? previous : undefined,
+    enabled: authority && valid,
     gcTime: 0,
   });
   // Список регионов — из дашборда до появления справочника регионов (ADM-08).
   const regions = useQuery({
-    queryKey: ["catalog", identity, "regions"],
+    queryKey: ["catalog", identity, proof, "regions"],
     queryFn: ({ signal }) => api<Dashboard>("/v1/dashboard", { headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal }),
     select: (d) => d.byRegion.map((r) => r.region).sort(),
-    enabled: Boolean(can(session.user.role, "dashboard.read")),
+    enabled: authority && Boolean(can(session.user.role, "dashboard.read")),
     gcTime: 0,
   });
 
@@ -141,7 +153,14 @@ function CatalogResults({ identity, session, refresh }: { identity: string; sess
 
   return (
     <div className="flex flex-col gap-4">
+      {!authority && (sessionError ? (
+        <div className="flex items-center gap-2">
+          <p role="alert">{common("error")}</p>
+          <Button type="button" variant="outline" onClick={() => void refresh()}>{common("retry")}</Button>
+        </div>
+      ) : <p role="status">{common("loading")}</p>)}
       <div className="flex flex-wrap items-center gap-2">
+        {authority && <>
         <div className="relative min-w-64 flex-1">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           {/* Поля следуют адресу: «Сбросить» и «Назад» меняют и их текст (OPR-05). */}
@@ -173,14 +192,14 @@ function CatalogResults({ identity, session, refresh }: { identity: string; sess
           onChange={(tier) => set({ tier: tier as typeof filters.tier })}
         />
         <CatalogDictionaryPick
-          identity={identity}
+          identity={facetIdentity}
           kind="commodity_type"
           label={filterText("type")}
           value={filters.type}
           onChange={(type) => set({ type })}
         />
         <CatalogDictionaryPick
-          identity={identity}
+          identity={facetIdentity}
           kind="certificate_type"
           label={filterText("cert")}
           value={filters.cert}
@@ -266,23 +285,25 @@ function CatalogResults({ identity, session, refresh }: { identity: string; sess
         <CatalogDownloadAction kind="catalog" me={session} target={query}
           ready={valid && shown === query && result.isSuccess &&
             result.fetchStatus === "idle" && !result.isPlaceholderData} />
+        </>}
         {subscriptionOwner && <>
+          {/* Keep mutation state and its operation key while Me is unresolved; this action renders nothing then. */}
           <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))}
-            scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent />
-          <Link className={cn(buttonVariants({ variant: "ghost" }))} to={subscriptionsPath}>
+            scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent={authority} />
+          {authority && <Link className={cn(buttonVariants({ variant: "ghost" }))} to={subscriptionsPath}>
             {tSubscriptions("title")}
-          </Link>
+          </Link>}
         </>}
       </div>
 
-      <CatalogAdvancedFilters identity={identity} filters={filters} set={set} setText={setText} />
-      {!valid && (
+      {authority && <CatalogAdvancedFilters identity={facetIdentity} filters={filters} set={set} setText={setText} />}
+      {authority && !valid && (
         <p role="alert" className="text-sm text-destructive">
           {filterText("invalid")}
         </p>
       )}
 
-      {valid && (
+      {authority && valid && (
         <>
           <div className="text-sm text-muted-foreground">
             {rows && t("found", { count: total, total: format.number(total) })}

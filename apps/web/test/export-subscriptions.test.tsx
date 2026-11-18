@@ -260,4 +260,57 @@ describe("export subscription workspace", () => {
     expect((within(second).getByLabelText(label.name) as HTMLInputElement).value).toBe("");
     expect(calls.mock.calls.some(call => call[1]?.method === "POST")).toBe(false);
   });
+
+  it.each(["503", "lost response"] as const)("retains the same uncertain operation after the same owner reconnects (%s)", async outcome => {
+    const writes = new Map<string, ExportSubscription>();
+    const attempts: ReturnType<typeof createExportSubscriptionSchema.parse>[] = [];
+    let temporarilyUnavailable = false;
+    stubApi({
+      "GET /api/auth/me": () => temporarilyUnavailable ? Response.json({ code: "busy" }, { status: 503 }) : Response.json(me),
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      [`POST ${root}`]: (_url, init) => {
+        const request = createExportSubscriptionSchema.parse(JSON.parse(String(init?.body)));
+        attempts.push(request);
+        // Model an acknowledged server commit with a missing or unavailable response to the browser.
+        if (!writes.has(request.operationId)) writes.set(request.operationId, item);
+        if (attempts.length === 1) {
+          if (outcome === "lost response") throw new TypeError("fixture response lost");
+          return Response.json({ code: "busy" }, { status: 503 });
+        }
+        return Response.json(writes.get(request.operationId));
+      },
+      [`GET ${root}`]: () => Response.json({ items: [...writes.values()], next: null }),
+    });
+    const { user, queryClient } = renderRoute("/catalog?q=pipes&region=KZ-ATY", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.subscribe }));
+    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
+    await user.type(within(dialog).getByLabelText(label.name), item.name);
+    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    await screen.findByText(label.retrySame);
+    await refocusOffline();
+    await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
+    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("button", { name: label.subscribe })).toBeNull();
+    expect(attempts).toHaveLength(1);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: en.catalogDownload.catalog })).toBeNull();
+    if (outcome === "503") temporarilyUnavailable = true;
+    await reconnect();
+    if (temporarilyUnavailable) {
+      await waitFor(() => expect(queryClient.getQueryState(meKey)?.status).toBe("error"));
+      expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+      temporarilyUnavailable = false;
+      await user.click(await screen.findByRole("button", { name: en.common.retry }));
+    }
+    const retained = await screen.findByRole("dialog", { name: label.subscribe });
+    expect((within(retained).getByLabelText(label.name) as HTMLInputElement).value).toBe(item.name);
+    expect(within(retained).getByText(label.retrySame)).toBeTruthy();
+    await user.click(within(retained).getByRole("button", { name: label.create }));
+    await screen.findByRole("heading", { name: label.title });
+    expect(await screen.findByText(item.name)).toBeTruthy();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[0]).toMatchObject({ ...expected, name: item.name, filters: { q: "pipes", region: ["KZ-ATY"] } });
+    expect(writes.size).toBe(1);
+  });
 });
