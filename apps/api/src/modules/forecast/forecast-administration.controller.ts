@@ -1,0 +1,135 @@
+import {
+  forecastAdminDecisionInputSchema,
+  forecastAdminIssueCellSchema,
+  forecastAdminPreviewSchema,
+  forecastAdminPublishInputSchema,
+  forecastAdminReviewQuerySchema,
+  forecastAdminReviewRowsSchema,
+  forecastCanonicalResolutionLineSchema,
+  forecastSourceIssueFieldSchema,
+  forecastVersionIdSchema,
+  type ForecastAdminReviewRows,
+} from '@imbc/contracts';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { z } from 'zod';
+import { auditIp } from '../../common/audit-ip.js';
+import { parseOrThrow, ProblemException } from '../../common/problem.js';
+import type { AuthContext, AuthUser } from '../auth/auth.types.js';
+import { Auth, CanInClass } from '../auth/guards.js';
+import { ForecastPublicationService } from './forecast-publication.service.js';
+
+const issueCellProjection = z.object(forecastAdminIssueCellSchema.shape);
+const negativeEvidence = z.object({
+  canonicalLine: z.object({ version: z.literal(1), line: forecastCanonicalResolutionLineSchema }),
+});
+const reviewer = (actor: AuthUser) => ({
+  expectedAccountId: actor.id,
+  expectedOrganizationId: actor.organizationId,
+});
+const unavailable = () =>
+  new ProblemException(503, 'forecast_review_unavailable', 'Проверка прогноза пока недоступна.');
+
+function response<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
+  const result = schema.safeParse(value);
+  if (!result.success) throw unavailable();
+  return result.data;
+}
+
+function bindReview(actor: AuthUser, expected: { expectedAccountId: string; expectedOrganizationId: string }): void {
+  if (expected.expectedAccountId !== actor.id || expected.expectedOrganizationId !== actor.organizationId)
+    throw new ProblemException(409, 'forecast_reviewer_changed', 'Сеанс изменился. Обновите проверку прогноза.');
+}
+
+function reviewRowsResponse(
+  versionId: string,
+  actor: AuthUser,
+  page: Awaited<ReturnType<ForecastPublicationService['reviewRows']>>,
+  pageSize: number,
+): ForecastAdminReviewRows {
+  const last = page.rows.at(-1)?.rowNumber;
+  const scope = {
+    versionId,
+    reviewer: reviewer(actor),
+    nextAfterRow: last !== undefined && last < 1_048_576 && page.rows.length === pageSize ? last : null,
+  };
+  if (page.kind === 'eligible')
+    return response(forecastAdminReviewRowsSchema, {
+      ...scope,
+      kind: page.kind,
+      rows: page.rows.map(({ sourceId: _sourceId, ...line }) => line),
+    });
+  return response(forecastAdminReviewRowsSchema, {
+    ...scope,
+    kind: page.kind,
+    rows: page.rows.map((row) => {
+      let negativeAcceptanceLine = null;
+      const issues = row.issues.map((issue) => {
+        const field = response(forecastSourceIssueFieldSchema, issue.field);
+        const cell = issue.sourceValues?.[field];
+        if (
+          row.decision === null &&
+          row.issues.length === 1 &&
+          issue.resolvedAt === null &&
+          field === 'total_quantity' &&
+          issue.problem === 'negative_quantity'
+        ) {
+          const evidence = negativeEvidence.safeParse(cell);
+          if (evidence.success) negativeAcceptanceLine = evidence.data.canonicalLine.line;
+        }
+        return {
+          field,
+          problem: issue.problem,
+          resolvedAt: issue.resolvedAt,
+          // Reveal only the reported A:J cell, never its stored arbitrary keys or evidence blob.
+          sourceCell: cell == null ? null : response(issueCellProjection, cell),
+        };
+      });
+      return { rowNumber: row.rowNumber, decision: row.decision, issues, negativeAcceptanceLine };
+    }),
+  });
+}
+
+@ApiTags('Forecast administration')
+@CanInClass('forecast.manage', 'f_forecast')
+@Controller('v1/admin/forecast/versions/:versionId')
+export class ForecastAdministrationController {
+  constructor(private readonly editions: ForecastPublicationService) {}
+
+  @Get('rows')
+  async rows(@Auth() auth: AuthContext, @Param('versionId') id: string, @Query() query: unknown, @Req() req: Request) {
+    const versionId = parseOrThrow(forecastVersionIdSchema, id);
+    const input = parseOrThrow(forecastAdminReviewQuerySchema, query);
+    const page = await this.editions.reviewRows(auth.user, versionId, input, auditIp(req));
+    return reviewRowsResponse(versionId, auth.user, page, input.size);
+  }
+
+  @Get('preview')
+  async preview(@Auth() auth: AuthContext, @Param('versionId') id: string, @Req() req: Request) {
+    const versionId = parseOrThrow(forecastVersionIdSchema, id);
+    const preview = await this.editions.preview(auth.user, versionId, auditIp(req));
+    return response(forecastAdminPreviewSchema, { ...preview, reviewer: reviewer(auth.user) });
+  }
+
+  @Post('decisions')
+  @HttpCode(200)
+  decide(@Auth() auth: AuthContext, @Param('versionId') id: string, @Body() body: unknown, @Req() req: Request) {
+    const versionId = parseOrThrow(forecastVersionIdSchema, id);
+    const { expectedAccountId, expectedOrganizationId, ...input } = parseOrThrow(
+      forecastAdminDecisionInputSchema,
+      body,
+    );
+    bindReview(auth.user, { expectedAccountId, expectedOrganizationId });
+    return this.editions.decideRow(auth.user, versionId, input, auditIp(req));
+  }
+
+  @Post('publish')
+  @HttpCode(200)
+  publish(@Auth() auth: AuthContext, @Param('versionId') id: string, @Body() body: unknown, @Req() req: Request) {
+    const versionId = parseOrThrow(forecastVersionIdSchema, id);
+    const { expectedAccountId, expectedOrganizationId, ...input } = parseOrThrow(forecastAdminPublishInputSchema, body);
+    bindReview(auth.user, { expectedAccountId, expectedOrganizationId });
+    return this.editions.publish(auth.user, versionId, input, auditIp(req));
+  }
+}

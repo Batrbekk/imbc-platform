@@ -99,6 +99,7 @@ import { NdaPublicationController } from './modules/registration/nda-publication
 import { NdaPublicationService } from './modules/registration/nda-publication.service.js';
 import { ManufacturerForecastController } from './modules/forecast/forecast-read.controller.js';
 import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
+import { ForecastAdministrationModule } from './modules/forecast/forecast-administration.module.js';
 import { ReviewsController } from './modules/reviews/reviews.controller.js';
 import { ReviewsService } from './modules/reviews/reviews.service.js';
 import {
@@ -154,6 +155,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     LpsModule,
     MigrationInvitesModule,
     DiligenceModule,
+    ForecastAdministrationModule,
   ],
   controllers: [
     OperatorCooperationController, OperatorCooperationReviewsController,
