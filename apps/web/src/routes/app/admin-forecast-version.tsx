@@ -71,7 +71,9 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   const [cursors, setCursors] = useState<number[]>([1]);
   const [choice, setChoice] = useState<Choice>();
   const [reason, setReason] = useState("");
-  const [attest, setAttest] = useState<{ digest: string; operationKey: string } | null>(null);
+  const [attest, setAttest] = useState<{
+    digest: string; currentVersionId: ForecastAdminPreview["expectedCurrentVersionId"]; operationKey: string;
+  } | null>(null);
   const preview = useQuery({
     ...privateRead,
     queryKey: [...queryKey, "preview"],
@@ -121,7 +123,8 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
     mutationFn: async (input: ForecastAdminPublishInput) => {
       const result = forecastEditionPublicationReceiptSchema.parse(await api<unknown>(endpoint + "/publish", { method: "POST", json: input }));
       if (result.versionId !== versionId || result.publishedBy !== scope.expectedAccountId ||
-          result.scopeSha256 !== input.reviewedScopeSha256) throw new Error("scope");
+          result.scopeSha256 !== input.reviewedScopeSha256 ||
+          result.previousVersionId !== input.expectedCurrentVersionId) throw new Error("scope");
       return result;
     },
     onSuccess: async () => { setAttest(null); await preview.refetch(); },
@@ -142,7 +145,7 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   if (!preview.data || preview.isError) return <Status>{t("failed")} <Button variant="outline" onClick={() => void preview.refetch()}>{t("retry")}</Button></Status>;
   const edition = preview.data;
   const isPublished = edition.state !== "draft" || publish.isSuccess;
-  const acknowledged = attest?.digest === edition.scopeSha256;
+  const acknowledged = attest?.digest === edition.scopeSha256 && attest.currentVersionId === edition.expectedCurrentVersionId;
   const busy = decide.isPending || publish.isPending;
   const decisionVisible = choice && rows.data?.kind === "issues" && !rows.isFetching &&
     rows.data.rows.some(row => row.rowNumber === choice.row.rowNumber && row.decision === null);
@@ -221,12 +224,13 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
           <CardContent className="space-y-3">
             <div className="flex items-start gap-2">
               <Checkbox id={`${ids}-publish`} checked={acknowledged} disabled={busy || edition.eligibleRows === 0}
-                onCheckedChange={checked => setAttest(checked ? { digest: edition.scopeSha256, operationKey: crypto.randomUUID() } : null)} />
+                onCheckedChange={checked => setAttest(checked ? { digest: edition.scopeSha256,
+                  currentVersionId: edition.expectedCurrentVersionId, operationKey: crypto.randomUUID() } : null)} />
               <Label htmlFor={`${ids}-publish`} className="leading-normal">{t("publishAttestation")}</Label>
             </div>
             <Button disabled={!acknowledged || busy || edition.eligibleRows === 0} onClick={() => {
               if (attest && acknowledged) publish.mutate({ ...scope, operationKey: attest.operationKey,
-                expectedCurrentVersionId: edition.expectedCurrentVersionId, reviewedScopeSha256: edition.scopeSha256,
+                expectedCurrentVersionId: attest.currentVersionId, reviewedScopeSha256: attest.digest,
                 statement: forecastPublicationStatement });
             }}>{t("publishVersion")}</Button>
             {publish.isError && <Status>{t(publish.error instanceof ApiError && publish.error.code === "forecast_edition_changed" ? "staleReview" : "failed")}</Status>}

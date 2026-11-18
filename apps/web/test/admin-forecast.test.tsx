@@ -1,5 +1,6 @@
 import { forecastPreparationStatement, forecastPublicationStatement, forecastResolutionStatement } from "@imbc/contracts";
-import { fireEvent, screen } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Me } from "@/lib/session";
@@ -126,6 +127,52 @@ describe("IMBC forecast administration", () => {
       { ...expected, operationKey: expect.any(String), reviewedScopeSha256: digest },
     ]);
     expect(writes[0]?.operationKey).not.toBe(writes[1]?.operationKey);
+  });
+
+  it("requires confirmation again when focus reveals a different current edition with the same draft digest", async () => {
+    let currentId = preview.expectedCurrentVersionId;
+    let published = false;
+    let previewReads = 0;
+    const writes: unknown[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${versionPath}/preview`]: () => {
+        previewReads++;
+        return Response.json({ ...preview, state: published ? "current" : "draft", publishedAt: published ? timestamp : null,
+          expectedCurrentVersionId: published ? versionId : currentId });
+      },
+      [`GET ${versionPath}/rows`]: { body: issuePage },
+      [`POST ${versionPath}/publish`]: (_url, init) => {
+        writes.push(JSON.parse(String(init?.body)));
+        published = true;
+        return Response.json({ ...edition, previousVersionId: currentId, publishedBy: scope.expectedAccountId,
+          publishedAt: timestamp, replayed: false });
+      },
+    });
+    const { user } = renderRoute(`${route}/${versionId}`, { locale: "en" });
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: label.publishVersion });
+    const checkbox = () => screen.getByRole("checkbox", { name: label.publishAttestation });
+    await screen.findByRole("button", { name: label.publishVersion });
+    await user.click(checkbox());
+    expect(button().disabled).toBe(false);
+    const priorReads = previewReads;
+    currentId = id(7);
+    try {
+      await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+      await waitFor(() => expect(previewReads).toBeGreaterThan(priorReads));
+      await screen.findByRole("button", { name: label.publishVersion });
+      expect(checkbox().getAttribute("aria-checked")).toBe("false");
+      expect(button().disabled).toBe(true);
+      await user.click(button());
+      expect(writes).toEqual([]);
+      await user.click(checkbox());
+      await user.click(button());
+      await screen.findByText(label.published.replace("{year}", "2,031"));
+      expect(writes).toEqual([{ ...scope, expectedCurrentVersionId: currentId, statement: forecastPublicationStatement,
+        operationKey: expect.any(String), reviewedScopeSha256: edition.scopeSha256 }]);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it("reopens a previous publication from a fresh session without showing draft controls", async () => {
