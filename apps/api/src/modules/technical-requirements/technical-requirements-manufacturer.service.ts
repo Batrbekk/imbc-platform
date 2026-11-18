@@ -170,11 +170,12 @@ export class ManufacturerTechnicalRequirementsService {
     return { groups: page.groups, nextCursor: page.next ? sign(page.next, this.cursorKey) : null };
   }
 
-  /** No object-store work occurs here. A future renderer gets only this exact private binding. */
+  /** No object-store work occurs here. The renderer service gets only this exact private binding. */
   async authorizeRender(
     actor: AuthUser,
     input: RenderBindingInput,
     ip: string | null,
+    tx?: Database,
   ): Promise<TechnicalRequirementsRenderBinding> {
     const locale = accountLocale.parse(actor.locale);
     const validation = renderInputSchema.safeParse(input);
@@ -192,6 +193,7 @@ export class ManufacturerTechnicalRequirementsService {
         ${target.expectedAccountId}::uuid,${target.expectedOrganizationId}::uuid,
         ${target.productId}::uuid,${target.documentId}::uuid
       ) as result`,
+      tx,
     );
     return Object.freeze(result.binding);
   }
@@ -201,6 +203,7 @@ export class ManufacturerTechnicalRequirementsService {
     actor: AuthUser,
     prior: TechnicalRequirementsRenderBinding,
     ip: string | null,
+    tx?: Database,
   ): Promise<void> {
     const current = await this.authorizeRender(
       actor,
@@ -211,6 +214,7 @@ export class ManufacturerTechnicalRequirementsService {
         documentId: prior.documentId,
       },
       ip,
+      tx,
     );
     if (
       Object.keys(bindingSchema.shape).some(
@@ -218,6 +222,12 @@ export class ManufacturerTechnicalRequirementsService {
       )
     ) {
       throw problem('technical_requirements_document_unavailable', 404, accountLocale.parse(actor.locale));
+    }
+  }
+
+  async auditDeniedHandoff(error: unknown, actor: AuthUser, ip: string | null) {
+    if (error instanceof ProblemException && error.getStatus() === 403) {
+      await this.recordDenial(actor, ip, bindingAction);
     }
   }
 
@@ -244,21 +254,22 @@ export class ManufacturerTechnicalRequirementsService {
     operation: string,
     resultSchema: z.ZodType<T>,
     statement: SQL,
+    tx?: Database,
   ): Promise<Extract<T, { status: 'ok' }>> {
     try {
-      const result = await this.db.transaction(
-        async (tx) => {
-          await boundLockWaits(tx);
-          const { rows } = await tx.execute<{ result: unknown }>(statement);
-          return parseResponse(resultSchema, rows[0]?.result, 'manufacturer technical requirements');
-        },
-        { isolationLevel: 'read committed' },
-      );
+      const execute = async (connection: Database) => {
+        const { rows } = await connection.execute<{ result: unknown }>(statement);
+        return parseResponse(resultSchema, rows[0]?.result, 'manufacturer technical requirements');
+      };
+      const result = tx ? await execute(tx) : await this.db.transaction(async (connection) => {
+        await boundLockWaits(connection);
+        return execute(connection);
+      }, { isolationLevel: 'read committed' });
       if (result.status === 'nda_unavailable') throw problem(result.status, 503, locale);
       if (result.status === 'document_unavailable')
         throw problem('technical_requirements_document_unavailable', 404, locale);
       if (result.status === 'profile_verification_required' || result.status === 'nda_acceptance_required') {
-        await this.recordDenial(actor, ip, operation);
+        if (!tx) await this.recordDenial(actor, ip, operation);
         throw problem(
           result.status,
           403,
@@ -270,7 +281,7 @@ export class ManufacturerTechnicalRequirementsService {
     } catch (error) {
       const state = sqlState(error);
       if (state === '42501') {
-        await this.recordDenial(actor, ip, operation);
+        if (!tx) await this.recordDenial(actor, ip, operation);
         throw problem('forbidden', 403, locale);
       }
       if (state === 'PTR05') throw problem('technical_requirements_page_changed', 409, locale);

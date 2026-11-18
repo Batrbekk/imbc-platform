@@ -51,3 +51,15 @@ export const manufacturerTechnicalRequirementsPageSchema = z.strictObject({
 });
 
 export type ManufacturerTechnicalRequirementsPage = z.infer<typeof manufacturerTechnicalRequirementsPageSchema>;
+
+export const TECHNICAL_REQUIREMENTS_MAX_PAGES = 500;
+export const TECHNICAL_REQUIREMENTS_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER = 'x-imbc-page-count';
+export const TECHNICAL_REQUIREMENTS_ZOOMS = ['fit', 'large', 'detail'] as const;
+export type TechnicalRequirementsZoom = (typeof TECHNICAL_REQUIREMENTS_ZOOMS)[number];
+export const technicalRequirementsPageQuerySchema = z.strictObject({
+  expectedAccountId: technicalRequirementsIdSchema,
+  expectedOrganizationId: technicalRequirementsIdSchema,
+  page: z.number().int().min(1).max(TECHNICAL_REQUIREMENTS_MAX_PAGES),
+  zoom: z.enum(TECHNICAL_REQUIREMENTS_ZOOMS),
+});

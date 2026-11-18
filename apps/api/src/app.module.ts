@@ -95,6 +95,8 @@ import { TechnicalRequirementsController, TechnicalRequirementsUploadGuard } fro
 import { TechnicalRequirementsService } from './modules/technical-requirements/technical-requirements.service.js';
 import { ManufacturerTechnicalRequirementsController } from './modules/technical-requirements/technical-requirements-manufacturer.controller.js';
 import { ManufacturerTechnicalRequirementsService } from './modules/technical-requirements/technical-requirements-manufacturer.service.js';
+import { TechnicalRequirementsViewerController } from './modules/technical-requirements/technical-requirements-viewer.controller.js';
+import { TechnicalRequirementsViewerService } from './modules/technical-requirements/technical-requirements-viewer.service.js';
 import { DiligenceRunController } from './modules/due-diligence/diligence-run.controller.js';
 import { DiligenceRunService } from './modules/due-diligence/diligence-run.service.js';
 import { ManufacturerOnboardingService } from './modules/registration/onboarding.service.js';
@@ -202,6 +204,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     DiligenceUploadController,
     TechnicalRequirementsController,
     ManufacturerTechnicalRequirementsController,
+    TechnicalRequirementsViewerController,
     DiligenceRunController,
     SiteSurveyController,
     OwnSiteSurveyRequestsController,
@@ -242,6 +245,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     DiligenceUploadService,
     TechnicalRequirementsService,
     ManufacturerTechnicalRequirementsService,
+    TechnicalRequirementsViewerService,
     TechnicalRequirementsUploadGuard,
     DiligenceRunService,
     SiteSurveyService,

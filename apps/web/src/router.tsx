@@ -61,6 +61,11 @@ export const routes: RouteObject[] = [
         ),
         children: [
           {
+            path: "technical-requirements",
+            handle: { title: "technicalRequirements.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/technical-requirements"), (m) => m.Component),
+          },
+          {
             path: "imbc/profiles/:profileId/agar-cdp",
             handle: { title: "agarCdp.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/agar-cdp"), (m) => m.Component),

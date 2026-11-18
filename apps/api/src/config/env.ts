@@ -63,6 +63,11 @@ const envSchema = z
     S3_SECRET_KEY: z.string().min(1),
     S3_BUCKET_FILES: z.string().default('imbc-files'),
     S3_BUCKET_EXPORTS: z.string().default('imbc-exports'),
+    // Only a local Unix socket. The renderer never receives platform credentials or a storage URL.
+    TECHNICAL_REQUIREMENTS_RENDERER_SOCKET: z.preprocess(
+      (value) => value === '' ? undefined : value,
+      z.string().max(100).regex(/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.sock$/u).optional(),
+    ),
 
     /** Публичный issuer OIDC (как его видит браузер). */
     OIDC_ISSUER: z.url(),

@@ -186,7 +186,8 @@
       "test/export-subscriptions.integration.test.ts"
     ],
     "release2_technical_requirements_read": [
-      "test/technical-requirements-manufacturer.integration.test.ts"
+      "test/technical-requirements-manufacturer.integration.test.ts",
+      "test/technical-requirements-viewer.http.test.ts"
     ],
     "release1_join": [
       "test/release1-catalog-upgrade.integration.test.ts",

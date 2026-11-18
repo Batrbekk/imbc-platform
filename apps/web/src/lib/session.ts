@@ -95,7 +95,7 @@ async function readMe(client: QueryClient, signal: AbortSignal): Promise<MeReadR
   return result;
 }
 
-export function useMe() {
+export function useMe(options?: { revalidateSensitiveView?: boolean }) {
   const client = useQueryClient();
   return useQuery<MeReadResult, Error, Me>({
     queryKey: meKey,
@@ -107,7 +107,9 @@ export function useMe() {
       return result;
     },
     retry: false,
-    staleTime: 60_000,
+    ...(options?.revalidateSensitiveView
+      ? { staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always" }
+      : { staleTime: 60_000 }),
   });
 }
 
