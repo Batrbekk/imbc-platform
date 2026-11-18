@@ -3,11 +3,14 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ContactsRead } from '@imbc/contracts';
+import { AuditService } from '../src/common/audit.service.js';
 import type { Env } from '../src/config/env.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { MailService } from '../src/mail/mail.service.js';
+import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
 import { copyRevisionContent } from '../src/modules/profiles/revision-copy.js';
 import { NotificationDispatcher } from '../src/notifications/dispatcher.js';
 import { notifyJobSchema, type NotifyJob } from '../src/notifications/enqueue.js';
@@ -15,6 +18,8 @@ import { PermanentNotificationError } from '../src/notifications/errors.js';
 import { DEFAULT_RECIPIENT_RESOLVERS as resolvers } from '../src/notifications/recipients.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { fakeTransport } from './support/mail.js';
+import { submissionHandlers } from './support/profile-submit.js';
+import { recordManufacturerRequest, requestFixtureActor } from './support/request-notice-fixtures.js';
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('scoped current and immutable notification recipients', () => {
   vi.setConfig({ hookTimeout: 60000, testTimeout: 30000 });
@@ -215,7 +220,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('scoped current and immutable no
       return revision!.id;
     });
   }
-  const contactRecipient = (email: string, p: Profile) => ({
+  const contactRecipient = (email: string, p: { accountId: string }) => ({
     email,
     source: 'contact',
     accountId: null,
@@ -227,7 +232,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('scoped current and immutable no
     const p = await profile();
     await contacts(p, p.contactsRevision, [' focal@recipient.local ', 'other@recipient.local', null, '   ']);
     expect(await resolvers.focal_point(app, currentJob(p))).toEqual([contactRecipient('focal@recipient.local', p)]);
-    expect(await resolvers.manufacturer_contacts(app, currentJob(p, 'NOT-13'))).toEqual([
+    expect(await resolvers.manufacturer_contacts(app, currentJob(p))).toEqual([
       contactRecipient('focal@recipient.local', p),
       contactRecipient('other@recipient.local', p),
     ]);
@@ -283,16 +288,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('scoped current and immutable no
       contactRecipient('other@recipient.local', p),
     ]);
   });
-  it('an explicitly historical non-review contact event also uses its exact assignment map', async () => {
-    const p = await profile();
-    await contacts(p);
-    const a = await submit(p);
-    await unlock(p, a);
-    await cowContacts(p);
-    expect(await resolvers.manufacturer_contacts(app, reviewJob(p, a, 'NOT-13'))).toEqual([
-      contactRecipient('focal@recipient.local', p),
-      contactRecipient('other@recipient.local', p),
-    ]);
+  it('a queued NOT-13 retains the exact ordered contacts captured before a manufacturer edit', async () => {
+    const [org] = await db
+      .insert(schema.organizations)
+      .values({ type: 'operator', name: 'Recipient fixture operator' })
+      .returning();
+    const [operator] = await db.insert(schema.userAccounts).values({
+      organizationId: org!.id, role: 'operator', state: 'active', email: 'operator@recipient.local',
+    }).returning();
+    const { job, graph } = await recordManufacturerRequest(pool, requestFixtureActor(operator!, 'operator'));
+    const p = { accountId: graph.actor.id };
+    const expected = ['focal@submit.local', 'contact2@submit.local', 'contact3@submit.local']
+      .map((email) => contactRecipient(email, p));
+    expect(await resolvers.manufacturer_contacts(app, job)).toEqual(expected);
+
+    const sections = new ProfileSectionsService(rolePool, new AuditService(app), submissionHandlers());
+    const current = await sections.read(graph.actor, 'contacts');
+    await sections.save(graph.actor, 'contacts', {
+      editVersion: current.editVersion,
+      data: { contacts: (current.data as ContactsRead).contacts.map((row, index) =>
+        index === 0 ? { ...row, email: 'changed@recipient.local' } : row) },
+    });
+    const latest = { rule: 'NOT-12' as const, eventKey: randomUUID(), profileId: graph.profile, organizationId: graph.org, params: {} };
+    expect(await resolvers.focal_point(app, latest)).toEqual([contactRecipient('changed@recipient.local', p)]);
+    expect(await resolvers.manufacturer_contacts(app, job)).toEqual(expected);
   });
   it('NOT05 and NOT10 reject missing assignment reference without current fallback', async () => {
     const p = await profile();
@@ -375,7 +394,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('scoped current and immutable no
     const job = reviewJob(p, a);
     expect((await dispatcher.dispatch(job)).sent).toBe(1);
     expect(transport.sent.map((m) => m.to)).toEqual([p.accountEmail]);
-    expect(render).toHaveBeenCalledWith('NOT-05', 'en', {}, job);
+    expect(render).toHaveBeenCalledExactlyOnceWith('NOT-05', 'en', {}, job, {
+      email: p.accountEmail,
+      source: 'account',
+      accountId: p.accountId,
+      languageAccountId: p.accountId,
+    });
     expect((await dispatcher.dispatch(job)).duplicates).toBe(1);
     expect(transport.sent).toHaveLength(1);
     const jobData = notifyJobSchema.parse(job);

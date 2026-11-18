@@ -21,6 +21,7 @@ import { AuthController } from '../src/modules/auth/auth.controller.js';
 import * as crypto from '../src/modules/auth/crypto.js';
 import { AuthRateLimitService } from '../src/modules/auth/rate-limit.service.js';
 import { SessionService } from '../src/modules/auth/session.service.js';
+import { createDatabaseNotificationRenderer } from '../src/notifications/database-renderer.js';
 import {
   defaultNotificationRenderer,
   NotificationDispatcher,
@@ -42,6 +43,7 @@ import {
 import { JobHandlers } from '../src/worker/handlers.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { fakeTransport } from './support/mail.js';
+import { recordImbcAnswer, recordManufacturerRequest, requestFixtureActor } from './support/request-notice-fixtures.js';
 
 // Одноразовая БД imbc_auth_test (PostgreSQL 18) и pg-boss; почта — фиктивный транспорт nodemailer, сети нет.
 // Диспетчер и MailService работают от роли приложения: у неё нет UPDATE и DELETE на notification.
@@ -320,25 +322,31 @@ describe.skipIf(!databaseUrl)('уведомления: правила-данны
       ]);
   });
 
-  it('наблюдателю письмо не уходит: получатель-аккаунт observer и ящик IMBC, равный логину наблюдателя без учёта регистра, пропущены (skippedObservers 2); NOT-03 наблюдателю уходит (NOT-21)', async () => {
+  it('NOT-21: письмо на ящик наблюдателя и отложенный ответ бывшему оператору не уходят; NOT-03 наблюдателю уходит', async () => {
     const tag = randomUUID().slice(0, 8);
-    const watcherA = await account('observer', { locale: 'ru' });
+    const watcherA = await account('operator', { locale: 'ru' });
     const watcherB = await account('observer', { email: `Watcher-B-${tag}@Stage2.local` });
+    const expert = await account('expert');
+    const reply = await recordImbcAnswer(pool, boss, requestFixtureActor(watcherA, 'operator'), requestFixtureActor(expert, 'imbc'));
+    await db.update(schema.userAccounts)
+      .set({ role: 'observer', organizationId: (await organization('observer')).id })
+      .where(eq(schema.userAccounts.id, watcherA.id));
     await setMailbox(`watcher-b-${tag}@STAGE2.local`);
-    const { transport, dispatcher } = setup({ overrides: { manufacturer_account: async () => [asAccount(watcherA)] } });
-    // NOT-06 (manufacturer_account+imbc_mailbox): аккаунт-наблюдатель и ящик, совпавший с логином наблюдателя.
-    const key = eventKey('certificate');
-    await expect(dispatcher.dispatch({ rule: 'NOT-06', eventKey: key, params: {} })).rejects.toThrow('requires durable lifecycle dispatch');
-    // NOT-08 (person) наблюдателю — тоже нет.
-    const reply = eventKey('reply');
-    expect(await dispatcher.dispatch({ rule: 'NOT-08', eventKey: reply, accountId: watcherA.id, params: {} })).toEqual({
+    const { transport, dispatcher } = setup();
+    const legacyCertificate = eventKey('certificate');
+    await expect(dispatcher.dispatch({ rule: 'NOT-06', eventKey: legacyCertificate, params: {} }))
+      .rejects.toThrow('requires durable lifecycle dispatch');
+    const mailboxJob: NotifyJob = { rule: 'NOT-04', eventKey: eventKey('submitted'), params: {} };
+    expect(await dispatcher.dispatch(mailboxJob)).toEqual({
       ...summary,
       skippedObservers: 1,
       skipped: 'no_recipients',
     });
+    expect(await dispatcher.runJob(reply.job)).toEqual({ ...summary, skipped: 'no_recipients' });
     expect(transport.sent).toEqual([]);
-    expect(await journal('NOT-06', key)).toEqual([]);
-    expect(await journal('NOT-08', reply)).toEqual([]);
+    expect(await journal('NOT-06', legacyCertificate)).toEqual([]);
+    expect(await journal('NOT-04', mailboxJob.eventKey)).toEqual([]);
+    expect(await journal('NOT-08', reply.job.eventKey)).toEqual([]);
     // Письма аккаунта (NOT-01…NOT-03) наблюдатель получает: блокировка входа — своему аккаунту (AUTH-04).
     const locked = eventKey(watcherA.idpSubject!);
     expect(
@@ -360,46 +368,57 @@ describe.skipIf(!databaseUrl)('уведомления: правила-данны
     expect(toB.rowCount).toBe(0);
   });
 
-  it('язык письма (NOT-19): аккаунт ru — ru; аккаунт без выбора — kk; контакт — язык аккаунта производителя en; ящик IMBC — kk при языке администратора ru', async () => {
+  it('реальный worker уведомлений (NOT-19): аккаунт ru — ru, без выбора — kk; контакты производителя — en, ящик IMBC — kk', async () => {
+    await boss.deleteAllJobs(QUEUES.notify);
     const russian = await account('operator', { locale: 'ru' });
     const unset = await account('operator');
     expect(unset.locale).toBe('kk');
-    const maker = await account('manufacturer', { locale: 'en' });
+    const expert = requestFixtureActor(await account('expert'), 'imbc');
+    const replyRu = await recordImbcAnswer(pool, boss, requestFixtureActor(russian, 'operator'), expert);
+    const replyKk = await recordImbcAnswer(pool, boss, requestFixtureActor(unset, 'operator'), expert);
+    const request = await recordManufacturerRequest(pool, requestFixtureActor(russian, 'operator'));
+    const contacts = ['focal@submit.local', 'contact2@submit.local', 'contact3@submit.local'];
     // Ящик IMBC совпадает с логином администратора (язык ru): язык ящика не ищется по адресу — kk.
     const admin = await account('administrator', { locale: 'ru' });
     const mailbox = admin.email.toUpperCase();
     await setMailbox(mailbox);
-    const contact = asContact(address('contact'), maker.id);
-    const { transport, dispatcher } = setup({ overrides: { manufacturer_contacts: async () => [contact] } });
-
-    const replyRu = eventKey('reply');
-    const replyKk = eventKey('reply');
-    const request = eventKey('request');
-    await dispatcher.dispatch({ rule: 'NOT-08', eventKey: replyRu, accountId: russian.id, params: {} });
-    await dispatcher.dispatch({ rule: 'NOT-08', eventKey: replyKk, accountId: unset.id, params: {} });
-    // NOT-13 (manufacturer_contacts+imbc_mailbox): контакт производителя и ящик IMBC.
+    const { transport, mail } = setup();
+    const dispatcher = new NotificationDispatcher(
+      roleDb, mail, DEFAULT_RECIPIENT_RESOLVERS, createDatabaseNotificationRenderer(roleDb, env.PUBLIC_URL),
+    );
+    const ids = [replyRu.id, replyKk.id, request.id];
+    const readJobs = async () => (await pool.query<{ id: string; state: string; output: unknown }>(
+      'select id,state,output from pgboss_auth_test.job where name=$1 and id=any($2::uuid[])',
+      [QUEUES.notify, ids],
+    )).rows;
+    const worker = await boss.work(QUEUES.notify, { pollingIntervalSeconds: 0.5 }, async ([queued]) =>
+      dispatcher.runJob(queued!.data));
+    try {
+      await until(async () => (await readJobs()).filter((j) => j.state === 'completed').length === ids.length,
+        'notify worker completed all three persisted jobs', 12000);
+    } finally {
+      await boss.offWork(QUEUES.notify, { id: worker, wait: true });
+    }
+    const output = new Map((await readJobs()).map((j) => [j.id, j.output]));
+    expect(output.get(replyRu.id)).toEqual({ ...summary, sent: 1 });
+    expect(output.get(replyKk.id)).toEqual({ ...summary, sent: 1 });
+    expect(output.get(request.id)).toEqual({ ...summary, sent: 4 });
+    const answers = transport.sent.filter((m) => m.headers['X-IMBC-Notification'] === 'NOT-08');
+    expect(answers.map((m) => m.to).sort()).toEqual([russian.email, unset.email].sort());
+    expect(answers.find((m) => m.to === russian.email)?.html).toContain('lang="ru"');
+    expect(answers.find((m) => m.to === unset.email)?.html).toContain('lang="kk"');
+    expect(answers.every((m) => m.text.includes(replyRu.reply))).toBe(true);
+    const requests = transport.sent.filter((m) => m.headers['X-IMBC-Notification'] === 'NOT-13');
+    expect(requests.map((m) => m.to).sort()).toEqual([...contacts, mailbox].sort());
+    for (const contact of contacts) expect(requests.find((m) => m.to === contact)?.html).toContain('lang="en"');
+    expect(requests.find((m) => m.to === mailbox)?.html).toContain('lang="kk"');
+    expect((await journal('NOT-08', replyRu.job.eventKey)).map((r) => r.language)).toEqual(['ru']);
+    expect((await journal('NOT-08', replyKk.job.eventKey)).map((r) => r.language)).toEqual(['kk']);
     expect(
-      await dispatcher.dispatch({
-        rule: 'NOT-13',
-        eventKey: request,
-        organizationId: maker.organizationId,
-        params: {},
-      }),
-    ).toEqual({ ...summary, sent: 2 });
-
-    expect(transport.sent.map((m) => [m.to, m.subject])).toEqual([
-      [russian.email, 'NOT-08 ru'],
-      [unset.email, 'NOT-08 kk'],
-      [contact.email, 'NOT-13 en'],
-      [mailbox, 'NOT-13 kk'],
-    ]);
-    expect((await journal('NOT-08', replyRu)).map((r) => r.language)).toEqual(['ru']);
-    expect((await journal('NOT-08', replyKk)).map((r) => r.language)).toEqual(['kk']);
-    expect(
-      (await journal('NOT-13', request)).map((r) => [r.recipient_email, r.language, r.user_account_id]).sort(),
+      (await journal('NOT-13', request.job.eventKey)).map((r) => [r.recipient_email, r.language, r.user_account_id]).sort(),
     ).toEqual(
       [
-        [contact.email, 'en', null],
+        ...contacts.map((contact) => [contact, 'en', null]),
         [mailbox, 'kk', null],
       ].sort(),
     );
@@ -879,6 +898,8 @@ describe.skipIf(!databaseUrl)('уведомления: правила-данны
 
   it('гонка, вторая ветка: первая транзакция откатилась по сбою SMTP — ждавшая на уникальном индексе отправляет сама; одно письмо, одна строка журнала', async () => {
     const user = await account('operator');
+    const expert = await account('expert');
+    const { job } = await recordImbcAnswer(pool, boss, requestFixtureActor(user, 'operator'), requestFixtureActor(expert, 'imbc'));
     const one = setup();
     const two = new NotificationDispatcher(
       roleDb,
@@ -887,7 +908,6 @@ describe.skipIf(!databaseUrl)('уведомления: правила-данны
       testRenderer,
     );
     one.transport.failWhen((to, attempt) => to === user.email && attempt === 1);
-    const job: NotifyJob = { rule: 'NOT-08', eventKey: eventKey('reply'), accountId: user.id, params: {} };
     const release = one.transport.hold();
     // Первая копия вставила строку журнала и ждёт SMTP; вторая встаёт на уникальный индекс dedup_key.
     const first = one.dispatcher.dispatch(job).then(
