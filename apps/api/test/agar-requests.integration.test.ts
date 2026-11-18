@@ -1,0 +1,289 @@
+import 'reflect-metadata';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  agarApplicabilityReadSchema,
+  agarApplicabilityReceiptSchema,
+  agarCdpHistorySchema,
+  agarRequestEligibilitySchema,
+  agarRequestInboxSchema,
+  agarRequestReceiptSchema,
+  preparedTechnicalRequirementsStatement,
+} from '@imbc/contracts';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AuditService } from '../src/common/audit.service.js';
+import type { Env } from '../src/config/env.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
+import { applyMigrations } from '../src/database/migrator.js';
+import * as schema from '../src/database/schema/index.js';
+import { AgarCdpController } from '../src/modules/agar-cdp/agar-cdp.controller.js';
+import { AgarCdpPublicationService } from '../src/modules/agar-cdp/agar-cdp-publication.service.js';
+import { AgarCdpService } from '../src/modules/agar-cdp/agar-cdp.service.js';
+import { AgarRequestsController } from '../src/modules/agar-cdp/agar-requests.controller.js';
+import { AgarRequestsService } from '../src/modules/agar-cdp/agar-requests.service.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
+import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
+import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
+import { openTestPool, resetDatabase } from './support/database.js';
+import { startHttp, type HttpStand } from './support/http.js';
+import { writeNativeArtifact } from './support/native-artifacts.js';
+import { nativeContext } from './support/native-cohort.js';
+import { seedSubmissionProfile } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+
+const migrations = fileURLToPath(new URL('../drizzle', import.meta.url));
+const tag = '0056_agar_request_applicability';
+const pdf = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url));
+const sha = (value: Buffer) => createHash('sha256').update(value).digest('hex');
+const hints = (user: AuthUser) => ({ expectedAccountId: user.id, expectedOrganizationId: user.organizationId });
+type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
+type Maker = { fixture: Fixture; stable: string; exact: string; session: string };
+type HistoryCase = { id: string; status: string; comment: string | null };
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the restricted native runtime', () => {
+  const role = 'request_fixture_' + randomUUID().replaceAll('-', '');
+  const roleName = pg.escapeIdentifier(role);
+  const label = 'Synthetic requirements for unrelated product designation';
+  let owner: pg.Pool;
+  let runtime: pg.Pool;
+  let rolePresent = false;
+  let http: HttpStand;
+  let expert: AuthUser;
+  let admin: AuthUser;
+  let a: Maker;
+  let b: Maker;
+  let draft: Maker;
+  let advanced: HistoryCase;
+
+  const makerPath = (m: Maker) => `/api/v1/profiles/own/agar-requests/${m.stable}`;
+  const mappingPath = (m: Maker) => `/api/v1/profiles/${m.fixture.profile}/agar-applicability/${m.stable}`;
+  const inbox = '/api/v1/imbc/agar-requests';
+  const fetchFor = (path: string, params: Record<string, string>, session?: string) =>
+    fetch(`${http.base}${path}?${new URLSearchParams(params)}`, { headers: session ? { cookie: `imbc-session=${session}` } : {} });
+  function post(path: string, session: string, body: Record<string, unknown>, key?: string) {
+    const headers = new Headers({ origin: 'https://imbc.example.kz', 'content-type': 'application/json', cookie: `imbc-session=${session}` });
+    if (key !== undefined) headers.set('idempotency-key', key);
+    return fetch(http.base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+  }
+  const makerGet = (m: Maker) => fetchFor(makerPath(m), hints(m.fixture.actor), m.session);
+  const submit = (m: Maker, eligibilityToken: string, key: string) =>
+    post(makerPath(m), m.session, { ...hints(m.fixture.actor), eligibilityToken }, key);
+  async function check(response: Response, status: number, code?: string) {
+    const data: unknown = await response.json();
+    expect(response.status, JSON.stringify(data)).toBe(status);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    if (code) expect(data).toMatchObject({ code });
+    return data;
+  }
+  async function eligibility(m: Maker) {
+    return agarRequestEligibilitySchema.parse(await check(await makerGet(m), 200));
+  }
+  async function decide(m: Maker, technicalProductId: string, expectedApprovalId: string | null, decision: 'approve' | 'revoke' = 'approve') {
+    return agarApplicabilityReceiptSchema.parse(await check(await post(mappingPath(m), 'expert', {
+      ...hints(expert), expectedProductLineId: m.exact, technicalProductId, expectedApprovalId, decision,
+    }), 200));
+  }
+  async function technical() {
+    const { id: group } = (await owner.query<{ id: string }>(
+      "insert into dictionary_entry(dictionary_id,code,sort_order) select id,$1,10 from dictionary where code='commodity_group' returning id",
+      [randomUUID()],
+    )).rows[0]!;
+    return (await runtime.query<{ value: { id: string } }>(
+      "select public.technical_requirements_admin_product($1,$2,null,'create',$3,$4,null,null,null,null) value",
+      [admin.id, admin.organizationId, group, label],
+    )).rows[0]!.value.id;
+  }
+  async function pin(t: string, previous: string | null) {
+    const { id: f } = (await owner.query<{ id: string }>(
+      "insert into file_object(organization_id,purpose,data_class) values($1,'technical_requirements','f_forecast') returning id",
+      [admin.organizationId],
+    )).rows[0]!;
+    const { id: v } = (await owner.query<{ id: string }>(`insert into file_version(file_object_id,version_number,original_name,byte_size,
+      declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at,uploaded_by)
+      values($1,1,'Synthetic unpublished filename.pdf',$2,'application/pdf','application/pdf',$3,$4,now(),$5) returning id`,
+    [f, pdf.length, sha(pdf), randomUUID(), admin.id])).rows[0]!;
+    return (await runtime.query<{ value: { file: { id: string } } }>(
+      "select public.technical_requirements_admin_file($1,$2,$3,'str',$4,$5,$6,$7,null) value",
+      [admin.id, admin.organizationId, t, previous, f, v, preparedTechnicalRequirementsStatement],
+    )).rows[0]!.value.file.id;
+  }
+  async function stats() {
+    return (await owner.query(`select
+      (select count(*) from notification) as notifications,(select count(*) from site_survey_record) as surveys,
+      (select count(*) from site_survey_request) as survey_requests,
+      (select count(*) from site_survey_notice_outbox) as survey_outbox,
+      (select count(*) from pgboss_auth_test.job where name='notify') as notify_jobs,
+      (select count(*) from nda_version) as nda_versions,
+      (select count(*) from catalog_tier3_product) as tier3`)).rows[0];
+  }
+
+  beforeAll(async () => {
+    expect(nativeContext().mode).toBe('current');
+    owner = openTestPool();
+    await resetDatabase(owner);
+    const migrate = (untilTag: string) => applyMigrations(owner, migrations, undefined, { untilTag });
+    await migrate('0032_file_cutover_prepare');
+    const drain = absentLegacyFixtureProcesses(owner);
+    await retireLegacyFileQueues(owner, 'pgboss_auth_test', drain);
+    await reconcileLegacyFileStorage(owner, new MissingLegacyFixtureStorage(), { filesBucket: 'synthetic-agar', legacyBucket: 'synthetic-agar-legacy', drain });
+    await migrate('0055_forecast_admin_workspace');
+    const journal = async () => (await owner.query<{ hash: string; created_at: string }>(
+      'select hash,created_at from drizzle.__drizzle_migrations order by id',
+    )).rows;
+    const prior = await journal();
+    expect(prior).toHaveLength(56);
+    const workflow = await createVerifiedFixtureWorkflow(owner);
+    expert = workflow.expert;
+    async function manufacturer(session: string, verified: boolean): Promise<Maker> {
+      const fixture = await seedSubmissionProfile(owner);
+      if (verified) await workflow.verify(fixture);
+      const line = (await owner.query<{ id: string; identity_id: string }>(
+        'select id,identity_id from product_line where section_revision_id=$1',
+        [fixture.revisions.products],
+      )).rows[0]!;
+      return { fixture, stable: line.identity_id, exact: line.id, session };
+    }
+    try {
+      a = await manufacturer('maker-a', true);
+      b = await manufacturer('maker-b', true);
+      draft = await manufacturer('maker-draft', false);
+    } finally {
+      await workflow.close();
+    }
+    const { id } = (await owner.query<{ id: string }>(
+      "insert into user_accounts(organization_id,role,state,email) values($1,'administrator','active','administrator@agar-request.local') returning id",
+      [expert.organizationId],
+    )).rows[0]!;
+    admin = { id, role: 'administrator', organizationId: expert.organizationId, organizationType: 'imbc', locale: 'en', email: 'administrator@agar-request.local', fullName: null };
+
+    await owner.query(`create role ${roleName} nologin`);
+    rolePresent = true;
+    await applyAppRoleGrants(owner, role);
+    runtime = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c role=${role}`, max: 5 });
+    const db = drizzle(runtime, { schema, casing: 'snake_case' });
+    const audit = new AuditService(db);
+    const cdp = new AgarCdpService(runtime, audit, new AgarCdpPublicationService());
+    advanced = await cdp.create(expert, b.fixture.profile, {
+      productLineIdentityId: b.stable, status: 'report_issued', executionPercent: '70.00', reportFileId: null, comment: 'Preexisting expert work',
+    }, randomUUID());
+    const historyBefore = await cdp.history(expert, b.fixture.profile, advanced.id, {});
+    await migrate(tag);
+    const complete = await journal();
+    expect(complete).toHaveLength(57);
+    expect(complete.slice(0, 56)).toEqual(prior);
+    expect(complete.at(-1)?.hash).toBe(sha(readFileSync(`${migrations}/${tag}.sql`)));
+    expect(await cdp.history(expert, b.fixture.profile, advanced.id, {})).toEqual(historyBefore);
+    await migrate(tag);
+    expect(await journal()).toEqual(complete);
+    await applyAppRoleGrants(owner, role);
+    http = await startHttp({
+      controllers: [AgarRequestsController, AgarCdpController],
+      actors: { expert, administrator: admin },
+      actorsBySession: { [a.session]: a.fixture.actor, [b.session]: b.fixture.actor, [draft.session]: draft.fixture.actor },
+      providers: [
+        { provide: AgarRequestsService, useValue: new AgarRequestsService(db, { SESSION_SECRET: randomUUID() } as Env, audit) },
+        { provide: AgarCdpService, useValue: cdp },
+      ],
+    });
+    writeNativeArtifact('agar-56-prefix.json', JSON.stringify({ prefix: prior.length, current: complete.length, latest: complete.at(-1)?.hash, retainedOperations: historyBefore.items.length, replayUnchanged: true }) + '\n');
+  });
+
+  afterAll(async () => {
+    await http?.close();
+    await runtime?.end();
+    if (rolePresent) {
+      await owner.query(`drop owned by ${roleName}`);
+      await owner.query(`drop role ${roleName}`);
+    }
+    await owner?.end();
+  });
+
+  it('binds the browser to active own identity and refuses suggestions based on product names alone', async () => {
+    await check(await fetchFor(makerPath(a), hints(a.fixture.actor)), 401, 'unauthenticated');
+    await check(await fetchFor(makerPath(a), hints(b.fixture.actor), a.session), 409, 'agar_request_account_changed');
+    await check(await fetchFor(mappingPath(a), hints(admin), 'administrator'), 403, 'forbidden');
+    await check(await fetchFor(inbox, hints(a.fixture.actor), a.session), 403, 'forbidden');
+    expect(agarRequestEligibilitySchema.parse(await check(await fetchFor(makerPath(a), hints(b.fixture.actor), b.session), 200)))
+      .toMatchObject({ status: 'product_not_current', profileId: b.fixture.profile, eligibilityToken: null });
+    expect(await eligibility(draft)).toMatchObject({ status: 'profile_not_verified', eligibilityToken: null });
+    expect(await eligibility(a)).toMatchObject({ status: 'no_current_match', eligibilityToken: null });
+    const available = (await runtime.query(`select
+      has_table_privilege(current_user,'agar_cdp_request_evidence','SELECT,INSERT') as evidence,
+      has_table_privilege(current_user,'product_line_requirements_product','SELECT,INSERT') as mapping,
+      has_function_privilege(current_user,'agar_request_lock_str(uuid)','EXECUTE') as private_pin`)).rows[0];
+    expect(available).toEqual({ evidence: false, mapping: false, private_pin: false });
+  });
+
+  it('needs explicit SME approval and an exact live STR; simultaneous submits record one fact and replay after replacement', async () => {
+    const t = await technical();
+    const page = agarApplicabilityReadSchema.parse(await check(await fetchFor(mappingPath(a), hints(expert), 'expert'), 200));
+    expect(page.verifiedProduct).toMatchObject({ id: a.exact });
+    expect(page.candidates.find((entry) => entry.technicalProductId === t)).toMatchObject({ approval: null, hasLiveStr: false });
+    const approval = await decide(a, t, null);
+    expect(await eligibility(a)).toMatchObject({ status: 'no_current_str', eligibilityToken: null });
+    await check(await post(mappingPath(a), 'expert', { ...hints(expert), technicalProductId: t, expectedProductLineId: a.exact, expectedApprovalId: null, decision: 'approve' }), 409, 'agar_request_evidence_changed');
+    const old = await pin(t, null);
+    const previousToken = (await eligibility(a)).eligibilityToken!;
+    const live = await pin(t, old);
+    const observed = await eligibility(a);
+    const token = observed.eligibilityToken!;
+    expect(token).not.toBe(previousToken);
+    expect(observed).toEqual({ reviewer: hints(a.fixture.actor), profileId: a.fixture.profile, productLineIdentityId: a.stable, status: 'eligible', eligibilityToken: token });
+    expect(JSON.stringify(observed)).not.toContain(label);
+    expect(JSON.stringify(observed)).not.toContain(live);
+    await check(await submit(a, previousToken, randomUUID()), 409, 'agar_request_evidence_changed');
+    const before = await stats();
+    const key = randomUUID();
+    const [x, y] = await Promise.all([submit(a, token, key), submit(a, token, key)]);
+    const receipt = agarRequestReceiptSchema.parse(await check(x, 200));
+    expect(await check(y, 200)).toEqual(receipt);
+    expect(receipt).toEqual({ id: receipt.id, profileId: a.fixture.profile, productLineIdentityId: a.stable, kind: 'agar', status: 'requested', disposition: 'created' });
+    expect(await stats()).toEqual(before);
+    await decide(a, t, approval.approval.id, 'revoke');
+    await pin(t, live);
+    expect(await check(await submit(a, token, key), 200)).toEqual(receipt);
+    await check(await submit(a, previousToken, key), 409, 'agar_request_key_conflict');
+    await check(await submit(a, token, randomUUID()), 409, 'agar_request_already_recorded');
+    const proof = (await owner.query(`select e.str_attachment_id,e.mapping_approval_id,count(*) over()::int total
+      from agar_cdp_request_evidence e where e.record_id=$1`, [receipt.id])).rows;
+    expect(proof).toEqual([{ str_attachment_id: live, mapping_approval_id: approval.approval.id, total: 1 }]);
+    const history = agarCdpHistorySchema.parse(await check(await fetchFor(`/api/v1/profiles/${a.fixture.profile}/agar-cdp/${receipt.id}/history`, {}, 'expert'), 200));
+    expect(history.items).toEqual([expect.objectContaining({ action: 'agar_cdp.requested', before: null, after: expect.objectContaining({
+      source: 'manufacturer_request', status: 'requested', requestedByManufacturer: true, recordedBy: null,
+    }) })]);
+  });
+
+  it('adds the manufacturer fact to advanced SME records without rewriting any existing business fields', async () => {
+    const t = await technical();
+    await decide(b, t, null);
+    await pin(t, null);
+    const exactBefore = (await owner.query("select to_jsonb(r)-'requested_by_manufacturer' val from agar_cdp_record r where id=$1", [advanced.id])).rows[0]?.val;
+    const token = (await eligibility(b)).eligibilityToken!;
+    const key = randomUUID();
+    const before = await stats();
+    expect(agarRequestReceiptSchema.parse(await check(await submit(b, token, key), 200)))
+      .toMatchObject({ id: advanced.id, kind: 'agar', status: 'report_issued', disposition: 'attached' });
+    expect(await stats()).toEqual(before);
+    expect((await owner.query("select to_jsonb(r)-'requested_by_manufacturer' val,r.requested_by_manufacturer from agar_cdp_record r where id=$1", [advanced.id])).rows[0])
+      .toEqual({ val: exactBefore, requested_by_manufacturer: true });
+    const history = agarCdpHistorySchema.parse(await check(await fetchFor(`/api/v1/profiles/${b.fixture.profile}/agar-cdp/${advanced.id}/history`, {}, 'expert'), 200));
+    expect(history.items.map(({ action, before, after }) => [action, before?.requestedByManufacturer, after.requestedByManufacturer, after.status])).toEqual([
+      ['agar_cdp.requested', false, true, 'report_issued'],
+      ['agar_cdp.created', undefined, false, 'report_issued'],
+    ]);
+    const first = agarRequestInboxSchema.parse(await check(await fetchFor(inbox, { ...hints(expert), size: '1' }, 'expert'), 200));
+    expect(first.items).toEqual([expect.objectContaining({ id: advanced.id, status: 'report_issued', productLineIdentityId: b.stable })]);
+    const rest = agarRequestInboxSchema.parse(await check(await fetchFor(inbox, { ...hints(expert), after: first.nextAfter! }, 'expert'), 200));
+    expect(rest.items).toEqual([expect.objectContaining({ status: 'requested', productLineIdentityId: a.stable })]);
+    await owner.query("update policy_rule set effect='deny' where role='manufacturer' and action='tier.request' and data_class='c_imbc'");
+    try {
+      await check(await submit(b, token, key), 403, 'agar_request_forbidden');
+    } finally {
+      await owner.query("update policy_rule set effect='allow' where role='manufacturer' and action='tier.request' and data_class='c_imbc'");
+    }
+  });
+});

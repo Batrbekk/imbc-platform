@@ -85,7 +85,7 @@ export const agarCdpRecordReadSchema = z
     reportFileVersionId: uuid.nullable(),
     reportFileVersionNumber: z.number().int().positive().nullable(),
     requestedByManufacturer: z.boolean(),
-    source: z.enum(["expert", "migration"]),
+    source: z.enum(["expert", "migration", "manufacturer_request"]),
     recordedBy: uuid.nullable(),
     createdAt: agarCdpTimestampSchema,
     updatedAt: agarCdpTimestampSchema,
@@ -103,6 +103,13 @@ export const agarCdpRecordReadSchema = z
         code: "custom",
         path: ["recordedBy"],
         message: "expert_author_required",
+      });
+    if (record.source === "manufacturer_request" &&
+        (record.kind !== "agar" || !record.requestedByManufacturer || record.recordedBy !== null))
+      ctx.addIssue({
+        code: "custom",
+        path: ["source"],
+        message: "manufacturer_request_origin_mismatch",
       });
     const version = record.reportFileVersionId !== null;
     if (
@@ -172,14 +179,14 @@ export const agarCdpHistoryEntrySchema = z
   .strictObject({
     id: uuid,
     at: agarCdpTimestampSchema,
-    action: z.enum(["agar_cdp.created", "agar_cdp.updated", "agar_cdp.migrated"]),
+    action: z.enum(["agar_cdp.created", "agar_cdp.updated", "agar_cdp.migrated", "agar_cdp.requested"]),
     actorId: uuid,
     actorName: z.string().nullable(),
     before: agarCdpRecordViewSchema.nullable(),
     after: agarCdpRecordViewSchema,
   })
   .superRefine((entry, ctx) => {
-    if ((entry.action !== "agar_cdp.updated") !== (entry.before === null))
+    if (entry.action !== "agar_cdp.requested" && (entry.action !== "agar_cdp.updated") !== (entry.before === null))
       ctx.addIssue({
         code: "custom",
         path: ["before"],
@@ -195,7 +202,23 @@ export const agarCdpHistoryEntrySchema = z
           });
       }
     }
-    // A trusted Stage9 request can later establish provenance; do not invent a permanently immutable request boolean.
+    if (entry.action === "agar_cdp.requested") {
+      const savedKeys = ["status", "executionPercent", "comment", "reportFileId", "reportFileVersionId",
+        "reportFileVersionNumber", "updatedAt", "needsReconciliation"] as const;
+      const before = entry.before;
+      const after = entry.after;
+      if (!after.requestedByManufacturer || after.kind !== "agar" ||
+          (before === null
+            ? (after.source !== "manufacturer_request" || after.status !== "requested"
+                || after.createdAt !== entry.at || after.updatedAt !== entry.at || after.reportFileId !== null
+                || after.comment !== null || after.executionPercent !== null)
+            : before.requestedByManufacturer || savedKeys.some((key) => before[key] !== after[key])))
+        ctx.addIssue({
+          code: "custom",
+          path: ["after", "requestedByManufacturer"],
+          message: "manufacturer_request_must_preserve_record",
+        });
+    }
   });
 export const agarCdpHistorySchema = z
   .strictObject({

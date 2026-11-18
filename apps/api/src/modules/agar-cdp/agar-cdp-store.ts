@@ -25,7 +25,7 @@ export type AgarNativeRow = {
   comment: string | null;
   requested_by_manufacturer: boolean;
   recorded_by: string | null;
-  source: 'expert' | 'migration';
+  source: 'expert' | 'migration' | 'manufacturer_request';
   created_at: string;
   updated_at: string;
 };

@@ -1,3 +1,4 @@
+import { applyAgarRequestGrants } from './agar-request-grants.js';
 import { applyForecastIntakeGrants } from './forecast-intake-grants.js';
 import { applyTechnicalRequirementsGrants } from './technical-requirements-grants.js';
 import { applyExportSubscriptionGrants } from './export-subscription-grants.js';
@@ -134,6 +135,7 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     await applyInitialImportGrants(client, role);
     await applyOperatorRequestsGrants(client,role);
     await applyAgarCdpTier3Grants(client, role);
+    await applyAgarRequestGrants(client, role);
     await applyMigrationInvitesGrants(client, role);
     // Release 2 staging has no runtime readers/writers until NDA and approved publication are implemented.
     const forecast = await client.query<{ exists: boolean }>("SELECT to_regclass('forecast_version') IS NOT NULL AS exists");
