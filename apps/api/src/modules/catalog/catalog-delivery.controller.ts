@@ -1,5 +1,6 @@
 import {Controller,Get,Post,Delete,Inject,Param,Query,Body,Headers,Req,Res,StreamableFile} from '@nestjs/common';
 import {Readable} from 'node:stream';
+import {ApiBearerAuth,ApiOperation,ApiParam,ApiTags} from '@nestjs/swagger';
 import {
  CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogFilterSchema,fileContentQuerySchema,PULL_ADMIN_SESSION_HEADER,pullAdminIssueInputSchema,
  pullAdminIssuedSchema,pullAdminListSchema,pullAdminRevokedSchema,pullAdminSessionScopeSchema,
@@ -18,6 +19,8 @@ import {contentDisposition} from '../files/files.controller.js';
 import {CatalogDeliveryService} from './catalog-delivery.service.js';
 import {CatalogPullService} from './catalog-pull.service.js';
 import {requireCatalogContext} from './catalog-context.js';
+import {PULL_BEARER_SCHEME,pullCommonProblems,pullCompanyResponse,pullFileProblems,pullFileResponse,
+ pullNotFound,pullPageResponse,pullSearchQuery,pullVersionQuery} from './catalog-pull.openapi.js';
 const exportInput=z.strictObject({format:z.enum(['csv','xlsx']),filters:catalogFilterSchema});
 function pullResponse<T>(schema:z.ZodType<T>,value:unknown):T {
  // Avoid retaining diagnostic data from a source that may contain a credential.
@@ -118,13 +121,25 @@ export class CatalogPullAdminController{
 }
 /** Authentication is solely the organisation API credential, checked on every request under policy/credential locks. */
 @Controller('v1/pull/catalog') @Public()
+@ApiTags('Operator Pull API') @ApiBearerAuth(PULL_BEARER_SCHEME) @pullCommonProblems()
 export class CatalogPullController{
  constructor(private readonly pull:CatalogPullService){}
- @Get() search(@Headers('authorization')authorization:string|undefined,@Query()q:Record<string,unknown>){return this.pull.search(authorization,parseOrThrow(catalogFilterSchema,q));}
- @Get('files/:id/content') async file(@Headers('authorization')authorization:string|undefined,@Param('id')id:string,@Query()q:Record<string,unknown>,@Req()req:Request){
+ @Get()
+ @ApiOperation({summary:'Search verified companies visible to the operator',description:'Filters are ANDed across fields. Minimum headcount cannot exceed maximum; verifiedFrom cannot be later than verifiedTo.'})
+ @pullSearchQuery() @pullPageResponse()
+ search(@Headers('authorization')authorization:string|undefined,@Query()q:Record<string,unknown>){return this.pull.search(authorization,parseOrThrow(catalogFilterSchema,q));}
+ @Get('files/:id/content')
+ @ApiOperation({summary:'Download an authorized file version'})
+ @ApiParam({name:'id',schema:{type:'string',format:'uuid'},description:'File identifier returned by a company-card response.'})
+ @pullVersionQuery() @pullFileResponse() @pullFileProblems()
+ async file(@Headers('authorization')authorization:string|undefined,@Param('id')id:string,@Query()q:Record<string,unknown>,@Req()req:Request){
   const {version}=parseOrThrow(fileContentQuerySchema,q),abort=new AbortController(),aborted=()=>abort.abort();req.once('aborted',aborted);req.res?.once('close',aborted);
   let f;try{f=await this.pull.file(authorization,parseOrThrow(z.uuid(),id),version??null,req.method==='HEAD',abort.signal);}finally{req.removeListener('aborted',aborted);req.res?.removeListener('close',aborted);}
   return new StreamableFile(f.stream??Readable.from([]),{type:f.mediaType,length:f.byteSize,disposition:contentDisposition(f.originalName)});
  }
- @Get(':id') company(@Headers('authorization')authorization:string|undefined,@Param('id')id:string){return this.pull.company(authorization,parseOrThrow(z.uuid(),id));}
+ @Get(':id')
+ @ApiOperation({summary:'Read a verified company card'})
+ @ApiParam({name:'id',schema:{type:'string',format:'uuid'},description:'Company profile identifier.'})
+ @pullCompanyResponse() @pullNotFound('Company is missing or not visible to this operator.')
+ company(@Headers('authorization')authorization:string|undefined,@Param('id')id:string){return this.pull.company(authorization,parseOrThrow(z.uuid(),id));}
 }

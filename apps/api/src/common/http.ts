@@ -15,6 +15,8 @@ function noStore(_req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
+export const HTTP_PREFIX = 'api';
+
 /**
  * Настройка HTTP, общая для приложения (main.ts) и тестов на границе HTTP:
  * прокси, заголовки безопасности, запрет кеширования, cookie, префикс /api.
@@ -33,5 +35,5 @@ export function configureHttp(app: NestExpressApplication): void {
     else if (type === 'entity.parse.failed') next(new ProblemException(400, 'validation', 'Некорректный JSON.'));
     else next(error);
   });
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix(HTTP_PREFIX);
 }

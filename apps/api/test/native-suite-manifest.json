@@ -154,6 +154,7 @@
       "test/notification-worker.test.ts",
       "test/object-storage.test.ts",
       "test/oidc-logout.test.ts",
+      "test/openapi.test.ts",
       "test/org-chart-sample.http.test.ts",
       "test/org-chart-sample.service.test.ts",
       "test/problem-log.http.test.ts",
