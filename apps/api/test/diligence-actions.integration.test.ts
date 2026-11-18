@@ -446,13 +446,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const first = await runs.request(expert, g.profile, {}, null);
       const attemptId = first.lastRun!.attemptId;
       const bankrupt = DILIGENCE_CATALOG.find((check) => check.title === 'Bankrupt')!;
-      const snapshotId = await appDb.transaction(async (raw) => {
+      let staged!: (pid: number) => void;
+      const terminalStaged = new Promise<number>((resolve) => { staged = resolve; });
+      let allowCommit!: () => void;
+      const commitGate = new Promise<void>((resolve) => { allowCommit = resolve; });
+      const before = await counts(g);
+      const terminal = appDb.transaction(async (raw) => {
         const tx = raw as unknown as Database;
+        const pid = (await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows[0]!.pid;
         await tx.execute(
           sql`update external_check_attempt set state='received',completed_at=clock_timestamp(),
             is_test_data=true where id=${attemptId}`,
         );
-        return recordDiligenceSourceReceipt(tx, {
+        const id = await recordDiligenceSourceReceipt(tx, {
           profileId: g.profile,
           organizationId: g.org,
           attemptId,
@@ -472,13 +478,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             value: true,
           }],
         });
+        staged(pid);
+        await commitGate;
+        return id;
       });
+      let waiting: ReturnType<DiligenceRunService['request']> | undefined;
+      try {
+        const pid = await Promise.race([
+          terminalStaged,
+          terminal.then(() => { throw new Error('Terminal transaction completed before the lock assertion'); }),
+        ]);
+        waiting = runs.request(expert, g.profile, {}, null);
+        void waiting.catch(() => undefined);
+        await vi.waitFor(async () => {
+          const row = (await pool.query<{ blocked: boolean }>(`
+            select exists(select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))) as blocked`, [pid])).rows[0];
+          expect(row?.blocked).toBe(true);
+        }, { timeout: 1_500, interval: 15 });
+      } finally {
+        allowCommit();
+        await Promise.allSettled([terminal, waiting]);
+      }
+      const snapshotId = await terminal;
       expect(snapshotId).toBeTruthy();
-      const before = await counts(g);
-      const pending = await Promise.all([
-        runs.request(expert, g.profile, {}, null),
-        runs.request(expert, g.profile, {}, null),
-      ]);
+      const pending = [await waiting!, await runs.request(expert, g.profile, {}, null)];
       for (const result of pending) {
         expect(result.lastRun).toMatchObject({ attemptId, snapshotId, state: 'received' });
         expect(result.record).toBeNull();
