@@ -23,6 +23,7 @@ bash infrastructure/azure/test/vm-deploy.test.sh
 bash infrastructure/azure/test/setup-github-deploy.test.sh
 python3 infrastructure/azure/test/sync-realm.test.py
 python3 infrastructure/azure/test/catalog-cutover.test.py
+python3 -B -m unittest discover -s infrastructure/technical-requirements
 # Fail the job even if the dedicated renderer suite exits zero by skipping its real case.
 report="$(mktemp "$TMPDIR/imbc-poppler.XXXXXXXX")"
 node --test --test-reporter=tap scripts/technical-requirements-renderer.test.mjs | tee "$report"

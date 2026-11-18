@@ -84,3 +84,65 @@ test('real Poppler returns only a bounded PNG, releases state on client abort, a
     await rm(directory, { force: true, recursive: true });
   }
 });
+
+test('exclusive writer survives a rejected duplicate and recovers its socket after a crash', {
+  skip: !poppler || !executable('pdfinfo') || !executable('python3'), timeout: 15_000,
+}, async () => {
+  const directory = await mkdtemp('/tmp/imbc-lock-test-');
+  const socket = join(directory, 'pages.sock');
+  const launcher = fileURLToPath(new URL('../infrastructure/technical-requirements/renderer-with-lock.sh', import.meta.url));
+  const active = new Set();
+  try {
+    if (!executable('flock')) {
+      // Developer macOS does not ship the util-linux CLI. Use the same kernel lock
+      // in the test subprocess; the Linux runner exercises the actual launcher utility.
+      await writeFile(join(directory, 'flock'), [
+        '#!/usr/bin/env python3',
+        'import fcntl, sys',
+        'assert sys.argv[1:] == ["-n", "9"]',
+        'try:',
+        '    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)',
+        'except BlockingIOError:',
+        '    sys.exit(1)',
+        '',
+      ].join('\n'), { mode: 0o700 });
+    }
+    const start = () => {
+      const child = spawn('sh', [launcher], { stdio: ['ignore', 'ignore', 'pipe'], env: {
+        ...process.env, RENDER_SOCKET: socket, PATH: `${directory}:${process.env.PATH}`, TMPDIR: directory,
+      } });
+      let stderr = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (data) => { stderr += data; });
+      const closed = new Promise((resolve) => child.once('close', (code, signal) => {
+        active.delete(record);
+        resolve({ code, signal, stderr });
+      }));
+      const record = { child, closed };
+      active.add(record);
+      return record;
+    };
+    const first = start();
+    await until(async () => (await call(socket, '/ready')).status === 204);
+    const duplicate = await start().closed;
+    assert.equal(duplicate.code, 1);
+    assert.match(duplicate.stderr, /writer lock is already held/);
+    assert.equal((await call(socket, '/ready')).status, 204);
+
+    first.child.kill('SIGKILL');
+    assert.equal((await first.closed).signal, 'SIGKILL');
+    await access(socket); // Simulate an ungraceful exit, so the next launch must remove a stale path.
+    start();
+    const page = await until(async () => {
+      const response = await call(socket, '/v1/pages/1/fit', fixture);
+      return response.status === 200 ? response : false;
+    });
+    assert.equal(page.headers['content-type'], 'image/png');
+    assert.equal(page.body.subarray(1, 4).toString('ascii'), 'PNG');
+  } finally {
+    const shutdown = [...active];
+    for (const { child } of shutdown) child.kill('SIGTERM');
+    await Promise.all(shutdown.map(({ closed }) => closed));
+    await rm(directory, { force: true, recursive: true });
+  }
+});
