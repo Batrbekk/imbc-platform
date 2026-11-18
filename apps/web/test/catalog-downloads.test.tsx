@@ -535,8 +535,8 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       },
     });
     const { queryClient } = renderRoute("/catalog", { locale: "en" });
-    await screen.findByRole("button", { name: en.auth.retry });
-    expect(queryClient.getQueryState(meKey)?.status).toBe("error");
+    await screen.findByRole("button", { name: en.common.retry });
+    expect(queryClient.getQueryState(meKey)).toMatchObject({ status: "success", fetchStatus: "idle", isInvalidated: true });
     expect(reads).toBe(2);
     expect(rechecks).toBe(1);
     expect(screen.queryByRole("table")).toBeNull();

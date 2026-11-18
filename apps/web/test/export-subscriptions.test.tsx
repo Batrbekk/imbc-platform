@@ -421,4 +421,83 @@ describe("export subscription workspace", () => {
     expect(attempts[0]).toMatchObject({ ...expected, name: item.name, filters: { q: "pipes", region: ["KZ-ATY"] } });
     expect(writes.size).toBe(1);
   });
+
+  it.each(["same owner", "different owner", "denied"] as const)("hides lost-response intent during a catalog halt and recovers only for the same owner (%s)", async outcome => {
+    const attempts: ReturnType<typeof createExportSubscriptionSchema.parse>[] = [];
+    const writes = new Map<string, ExportSubscription>();
+    const filters = "?q=pipes&region=KZ-ATY";
+    let stage: "open" | "contradictory" | "recovery" = "open";
+    let refusedReads = 0, automaticMeReads = 0;
+    stubApi({
+      "GET /api/auth/me": () => {
+        if (stage === "contradictory") automaticMeReads++;
+        if (stage === "recovery" && outcome === "denied")
+          return Response.json({ code: "session_expired" }, { status: 401 });
+        return Response.json(stage === "recovery" && outcome === "different owner" ? other : me);
+      },
+      "GET /api/v1/catalog/search": () => {
+        if (stage === "contradictory") {
+          refusedReads++;
+          return Response.json({ code: "catalog_context_changed" }, { status: 409 });
+        }
+        return Response.json({ items: [], total: 0, page: 1, pageSize: 25 });
+      },
+      [`POST ${root}`]: (_url, init) => {
+        const request = createExportSubscriptionSchema.parse(JSON.parse(String(init?.body)));
+        attempts.push(request);
+        if (!writes.has(request.operationId)) writes.set(request.operationId, item);
+        if (attempts.length === 1) throw new TypeError("fixture lost the committed response");
+        return Response.json(writes.get(request.operationId), { status: 201 });
+      },
+      [`GET ${root}`]: () => Response.json({ items: [...writes.values()], next: null }),
+    });
+    const { user, queryClient, router } = renderRoute(`/catalog${filters}`, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.subscribe }));
+    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
+    await user.type(within(dialog).getByLabelText(label.name), item.name);
+    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    await screen.findByText(label.retrySame);
+
+    stage = "contradictory";
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === filters,
+      });
+    });
+    const retry = await screen.findByRole("button", { name: /^(Retry|Try again)$/ });
+    expect(refusedReads).toBe(2);
+    expect(automaticMeReads).toBe(1);
+    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("button", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(attempts).toHaveLength(1);
+    expect(writes.size).toBe(1);
+
+    stage = "recovery";
+    await user.click(retry);
+    if (outcome === "denied") {
+      await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+      expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+      expect(attempts).toHaveLength(1);
+      return;
+    }
+    if (outcome === "different owner") {
+      const start = await screen.findByRole("button", { name: label.subscribe });
+      expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+      await user.click(start);
+      const fresh = await screen.findByRole("dialog", { name: label.subscribe });
+      expect((within(fresh).getByLabelText(label.name) as HTMLInputElement).value).toBe("");
+      expect(attempts).toHaveLength(1);
+      return;
+    }
+    const retained = await screen.findByRole("dialog", { name: label.subscribe });
+    expect((within(retained).getByLabelText(label.name) as HTMLInputElement).value).toBe(item.name);
+    expect(within(retained).getByText(label.retrySame)).toBeTruthy();
+    await user.click(within(retained).getByRole("button", { name: label.create }));
+    await screen.findByRole("heading", { name: label.title });
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[0]).toMatchObject({ ...expected, name: item.name, filters: { q: "pipes", region: ["KZ-ATY"] } });
+    expect(writes.size).toBe(1);
+  });
 });

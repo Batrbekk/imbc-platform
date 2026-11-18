@@ -1,5 +1,6 @@
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext } from "@imbc/contracts";
 import type { QueryClient } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { meKey, type Me } from "@/lib/session";
@@ -11,6 +12,16 @@ const refusedAuthority = () => new ApiError(409, "catalog_context_changed", "Cat
 
 export const staleCatalogSession = (status: number, code?: unknown) =>
   status === 401 || (status === 409 && code === "catalog_context_changed");
+
+/** Catalog views need this marker even when Me's status, fetch status and data do not change. */
+export function useCatalogSessionInvalidated(client: QueryClient) {
+  const subscribe = useCallback((update: () => void) => client.getQueryCache().subscribe(event => {
+    const key = event.query.queryKey;
+    if ((event.type === "updated" || event.type === "removed") &&
+      key.length === meKey.length && meKey.every((part, index) => key[index] === part)) update();
+  }), [client]);
+  return useSyncExternalStore(subscribe, () => client.getQueryState(meKey)?.isInvalidated === true);
+}
 
 /** A stale response from an old actor must not suppress a newer, independently confirmed session. */
 export function catalogSessionProof(client: QueryClient, identity: string, proof?: number) {
@@ -34,14 +45,9 @@ export function catalogSessionProof(client: QueryClient, identity: string, proof
       if (!current()) return;
       const previous = recovery.get(query);
       if (!interactive && previous?.identity === identity && previous.proof === count) {
-        // A fresh read under the same recovered authority was refused again. Stay unverified
-        // until the user retries rather than polling a contradictory server response.
-        query.setState({
-          status: "error",
-          error: refusedAuthority(),
-          errorUpdateCount: errors + 1,
-          errorUpdatedAt: Date.now(),
-        });
+        // A second conflicting catalog response suspends this proof without asserting that
+        // Me denied the actor. Keep uncertain same-owner write intent hidden until Retry.
+        void client.invalidateQueries({ queryKey: meKey, exact: true, refetchType: "none" });
         return;
       }
       recovery.set(query, { identity, proof: count + 1 });

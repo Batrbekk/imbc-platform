@@ -24,7 +24,7 @@ import { Select, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
-import { readCatalog } from "@/features/catalog-downloads/session-proof";
+import { readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
 import { ownerKey, ownerScope, subscriptionsPath } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
@@ -61,6 +61,7 @@ export function CatalogView() {
   const t = useTranslations("common");
   const client = useQueryClient();
   const me = useMe({ revalidateSensitiveView: true });
+  const invalidated = useCatalogSessionInvalidated(client);
   const session = me.data;
   if (me.error instanceof ApiError && [401, 403].includes(me.error.status))
     return <p role="alert">{t("error")}</p>;
@@ -72,10 +73,10 @@ export function CatalogView() {
     return <p role="alert">{t("error")}</p>;
   const identity = catalogDownloadContext(session.user);
   // Preserve same-owner write intent through a transient Me check; each new proof rereads private data.
-  const authority = me.isSuccess && me.fetchStatus === "idle";
+  const authority = me.isSuccess && me.fetchStatus === "idle" && !invalidated;
   const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
   return <CatalogResults key={identity} identity={identity} session={session} refresh={me.refetch}
-    authority={authority} sessionError={me.isError && me.fetchStatus === "idle"} proof={proof} />;
+    authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />;
 }
 
 function CatalogResults({ identity, session, refresh, authority, sessionError, proof }: {

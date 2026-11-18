@@ -22,7 +22,7 @@ import { useFormat } from "@/i18n/format";
 import { OperatorTier3Products } from "@/features/agar-cdp/public";
 import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { CatalogCompanySections } from "@/features/catalog-downloads/company-sections";
-import { readCatalog } from "@/features/catalog-downloads/session-proof";
+import { readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
 import { ApiError } from "@/lib/api";
 import { meKey, useMe } from "@/lib/session";
@@ -40,7 +40,9 @@ export function CompanyPage() {
   const { profileId = "" } = useParams();
   const client = useQueryClient();
   const me = useMe({ revalidateSensitiveView: true });
-  const session = me.isSuccess && me.fetchStatus === "idle" ? me.data : undefined;
+  const invalidated = useCatalogSessionInvalidated(client);
+  const halted = invalidated && me.isSuccess && me.fetchStatus === "idle";
+  const session = me.isSuccess && me.fetchStatus === "idle" && !invalidated ? me.data : undefined;
   const role = session?.user.role;
   const identity = session?.gates.mfa && session.gates.responsibility && !session.gates.initialNdaRequired &&
     role && can(role, "catalog.search") &&
@@ -106,11 +108,11 @@ export function CompanyPage() {
             </Link>
           </EmptyContent>
         </Empty>
-      ) : result.isError ? (
+      ) : halted || result.isError ? (
         <Alert variant="destructive">
           <AlertDescription>{t("loadError")}</AlertDescription>
           <div className="mt-2">
-            <Button size="sm" variant="outline" onClick={() => void result.refetch()}>
+            <Button size="sm" variant="outline" onClick={() => void (halted ? me.refetch() : result.refetch())}>
               {common("retry")}
             </Button>
           </div>
