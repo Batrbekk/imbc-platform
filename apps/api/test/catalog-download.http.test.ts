@@ -90,7 +90,7 @@ describe('catalog binary delivery binds the browser identity', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-disposition')).toContain('attachment;');
     expect(await response.text()).toBe('%PDF-fixture');
-    expect(pdf).toHaveBeenCalledWith(fixture, companyId);
+    expect(pdf).toHaveBeenCalledWith(fixture, companyId, false);
     for (const context of [identity, undefined]) {
       const result = await fetch(root + '/exports', exportRequest(context));
       expect(result.status).toBe(201);
@@ -104,6 +104,15 @@ describe('catalog binary delivery binds the browser identity', () => {
       'csv',
       expect.any(AbortSignal),
     );
+  });
+
+  it('reports HEAD as metadata only while retaining the PDF response headers', async () => {
+    const response = await fetch(`${root}/companies/${companyId}/pdf`, { method: 'HEAD' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('content-length')).toBe('12');
+    expect(await response.text()).toBe('');
+    expect(pdf).toHaveBeenCalledExactlyOnceWith(fixture, companyId, true);
   });
 
   it.each([

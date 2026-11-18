@@ -173,13 +173,47 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const sheet=workbook.getWorksheet('Manufacturers')!;expect(sheet.columnCount).toBe(35);expect(sheet.rowCount).toBe(3);expect(typeof sheet.getCell('A2').value).toBe('string');expect(sheet.getCell('AG2').value).toBeInstanceOf(Date);expect(workbook.getWorksheet('Metadata')!.getCell('B1').value).toBe('2');expect(receipt.contractVersion).toBe(2);
  });
  it.each(['=1','+1','-1','−1','@A','\n=1'])('E02 formula-leading %j becomes literal in both formats',async value=>{expect(literalSpreadsheetText(value)).toBe("'"+value);const csv=catalogCsv([[value]]).toString('utf8');expect(csv).toContain("'"+value);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await catalogXlsx([[value]],{snapshotTime:new Date().toISOString(),filters:{}}) as never);expect(workbook.getWorksheet('Manufacturers')!.getCell('A2').value).toBe("'"+value);});
- it('E02 observer gets PDF bytes but export HTTP is denied',async()=>{
+ it('E02 observer gets and audits a scoped PDF but export HTTP is denied',async()=>{
   const response=await http.get('/api/v1/catalog/companies/'+g.profile+'/pdf','observer');expect(response.status).toBe(200);const bytes=Buffer.from(await response.arrayBuffer());expect(bytes.subarray(0,4).toString()).toBe('%PDF');
   const denied=await http.send('POST','/api/v1/catalog/exports','observer',{format:'csv',filters:{}});expect(denied.status).toBe(403);
   writeFileSync(nativeArtifactPath('observer-company.pdf'),bytes,{flag:'wx',mode:0o600});
   const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');const task=getDocument({data:new Uint8Array(bytes),useSystemFonts:false});const pdf=await task.promise;let text='';
   try{for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n),content=await page.getTextContent();expect(content.items.length).toBeGreaterThan(20);text+=content.items.flatMap(i=>'str'in i?[i.str]:[]).join(' ');}}finally{await task.destroy();}
   expect(pdf.numPages).toBe(3);expect(text).not.toContain('Focal person');expect(text).not.toContain('tier3Products');expect(text).not.toMatch(/\b[0-9a-f]{8,}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);expect(text).toContain('Второе изделие');writeNativeArtifact('observer-pdf-extracted.txt',text);
+  const audit=(await pool.query(`select organization_id,action,object_type,object_id,outcome,diff,at is not null as timestamped
+    from audit_entries where user_id=$1 and object_type='manufacturer_profile' and object_id=$2
+    and action in ('file.downloaded','company_page_opened') order by at,id`,[actors.observer.id,g.profile])).rows;
+  expect(audit).toContainEqual({organization_id:actors.observer.organizationId,action:'file.downloaded',
+    object_type:'manufacturer_profile',object_id:g.profile,outcome:'ok',diff:null,timestamped:true});
+  expect(audit.filter(row=>row.action==='file.downloaded')).toHaveLength(1);
+ });
+ it('audits an operator PDF GET separately from the page read, but does not count HEAD or unavailable PDFs as downloads',async()=>{
+  const actor=actors.operator,url='/api/v1/catalog/companies/'+g.profile,path=url+'/pdf';
+  const counts=async()=>(await pool.query(`select
+    count(*) filter(where action='file.downloaded')::int as downloads,
+    count(*) filter(where action='company_page_opened')::int as visits
+    from audit_entries where user_id=$1 and object_type='manufacturer_profile'`,[actor.id])).rows[0];
+  const before=await counts();
+  const head=await fetch(http.base+path,{method:'HEAD',headers:{cookie:'imbc-session=operator'}});
+  expect(head.status).toBe(200);expect(head.headers.get('content-type')).toBe('application/pdf');expect(await head.text()).toBe('');
+  expect((await http.get('/api/v1/catalog/companies/'+draft.profile+'/pdf','operator')).status).toBe(404);
+  expect(await counts()).toEqual(before);
+  const page=await http.get(url,'operator');expect(page.status).toBe(200);await page.json();
+  expect(await counts()).toEqual({downloads:before.downloads,visits:before.visits+1});
+  const pdf=await http.get(path,'operator');expect(pdf.status).toBe(200);expect(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString()).toBe('%PDF');
+  const after={downloads:before.downloads+1,visits:before.visits+1};
+  expect(await counts()).toEqual(after);
+
+  const policy=await pool.query("update policy_rule set effect='deny' where role='operator' and action='catalog.search' and effect='allow' returning id");
+  try{
+   expect(policy.rowCount).toBeGreaterThan(0);
+   const denied=await http.get(path,'operator');expect(denied.status).toBe(403);expect(denied.headers.get('content-disposition')).toBeNull();
+   expect(await counts()).toEqual(after);
+   expect((await pool.query(`select 1 from audit_entries where user_id=$1 and action='catalog.search' and outcome='denied'
+     and object_type='route' and object_id='/v1/catalog/companies/:profileId/pdf'`,[actor.id])).rowCount).toBe(1);
+  }finally{
+   if(policy.rows.length)await pool.query("update policy_rule set effect='allow' where id=any($1::uuid[])",[policy.rows.map(row=>row.id)]);
+  }
  });
  it('E03 separate authenticated org pull ignores UI cookie, returns wider7 and revoke removes access',async()=>{
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),key=String(credential.key),url=http.base+'/api/v1/pull/catalog';
