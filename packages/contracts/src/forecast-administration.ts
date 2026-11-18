@@ -64,7 +64,7 @@ const reviewer = {
 export const forecastAdminReviewerSchema = z.strictObject(reviewer);
 export const forecastAdminDecisionInputSchema = z.discriminatedUnion('kind', [
   withhold.extend(reviewer),
-  correct.extend(reviewer),
+  correct.extend({ ...reviewer, confirmedClearKpved: z.literal(true).optional() }),
   acceptNegative.extend(reviewer),
 ]);
 export const forecastAdminPublishInputSchema = forecastPublishEditionSchema.extend(reviewer);
@@ -134,12 +134,13 @@ const label = z.strictObject({
 });
 const optionKind = z.enum(['forecast_commodity', 'forecast_subcommodity', 'unit', 'kpved']);
 const correctionOption = label.extend({ id: z.uuid(), approvedSource: z.string().min(1).max(32767).nullable() });
-const correctionOptionsPage = z.strictObject({ items: z.array(correctionOption).max(25), hasMore: z.boolean() });
+const correctionOptionsPage = z.strictObject({ items: z.array(correctionOption).max(25), nextAfter: sha256.nullable() });
 export const forecastCorrectionOptionQuerySchema = z.strictObject({
   ...reviewer,
   kind: optionKind,
   parent: z.uuid().toLowerCase().optional(),
   q: z.string().trim().max(120).optional(),
+  after: sha256.optional(),
 }).superRefine((value, ctx) => {
   if ((value.kind === 'forecast_subcommodity') !== (value.parent !== undefined))
     ctx.addIssue({ code: 'custom', path: ['parent'], message: 'Provide the parent only when choosing a subcategory' });

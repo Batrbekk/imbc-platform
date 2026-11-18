@@ -75,19 +75,22 @@ BEGIN
   JOIN public.dictionary_entry d ON d.id=(c->>'id')::uuid AND d.retired_at IS NULL
   WHERE (c->>'dictionary',c->>'id') IN (
     ('forecast_commodity',defaults->>'commodityId'),('forecast_subcommodity',defaults->>'subcommodityId'),
-    ('unit',defaults->>'unitId'),('kpved',defaults->>'kpvedEntryId'));
+    ('unit',defaults->>'unitId'),('kpved',defaults->>'kpvedEntryId'))
+    AND (c->>'dictionary'<>'forecast_subcommodity' OR (
+      c->>'parent'=defaults->>'commodityId' AND d.parent_entry_id::text=defaults->>'commodityId' AND EXISTS (
+        SELECT 1 FROM public.dictionary_entry parent WHERE parent.id=d.parent_entry_id AND parent.retired_at IS NULL)));
   RETURN jsonb_build_object('defaults',defaults,'selected',selected);
 END $$;
 --> statement-breakpoint
-CREATE FUNCTION public.forecast_admin_correction_options(p_actor uuid,p_org uuid,p_version uuid,p_kind text,p_parent uuid,p_query text)
+CREATE FUNCTION public.forecast_admin_correction_options(p_actor uuid,p_org uuid,p_version uuid,p_kind text,p_parent uuid,p_query text,p_after text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE approval public.forecast_preparation_approval%ROWTYPE; payload jsonb;
+DECLARE approval public.forecast_preparation_approval%ROWTYPE; payload jsonb; after_found boolean; page_end text;
 BEGIN
   PERFORM public.forecast_require_read_committed();
   PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
   IF NOT coalesce(p_kind IN ('forecast_commodity','forecast_subcommodity','unit','kpved'),false)
     OR (p_kind='forecast_subcommodity') IS DISTINCT FROM (p_parent IS NOT NULL)
-    OR p_query IS NULL OR length(p_query)>120 THEN
+    OR p_query IS NULL OR length(p_query)>120 OR (p_after IS NOT NULL AND p_after !~ '^[0-9a-f]{64}$') THEN
     RAISE EXCEPTION 'Invalid Forecast correction options' USING ERRCODE='PFP04';
   END IF;
   PERFORM public.forecast_require_draft(p_version);
@@ -97,26 +100,54 @@ BEGIN
     SELECT c,(c->>'id')::uuid AS entry_id,c->>'code' AS code
     FROM jsonb_array_elements(approval.classification_labels) c
     WHERE c->>'dictionary'=p_kind AND (p_parent IS NULL OR c->>'parent'=p_parent::text)
-  ), candidates AS (
+  ), aliases AS (
     SELECT f.c,f.entry_id,f.code,NULL::text AS approved_source FROM frozen f WHERE p_kind<>'kpved'
     UNION ALL
     SELECT f.c,f.entry_id,f.code,x->>'source' AS approved_source
     FROM frozen f JOIN jsonb_array_elements(approval.approved_aliases->'kpved') x
       ON x->>'dictionaryEntryId'=f.entry_id::text WHERE p_kind='kpved'
-  ), page AS (
-    SELECT c.* FROM candidates c JOIN public.dictionary_entry d ON d.id=c.entry_id AND d.retired_at IS NULL
+  ), candidates AS MATERIALIZED (
+    SELECT c.*,coalesce(c.approved_source,'') AS tie FROM aliases c
+    JOIN public.dictionary_entry d ON d.id=c.entry_id AND d.retired_at IS NULL
     WHERE (p_parent IS NULL OR (d.parent_entry_id=p_parent AND EXISTS
       (SELECT 1 FROM public.dictionary_entry parent WHERE parent.id=p_parent AND parent.retired_at IS NULL)))
       AND (p_query='' OR strpos(lower(c.code),lower(p_query))>0 OR strpos(lower(c.approved_source),lower(p_query))>0
         OR EXISTS (SELECT 1 FROM jsonb_each_text(c.c->'names') n WHERE strpos(lower(n.value),lower(p_query))>0))
-    ORDER BY c.code COLLATE "C",c.entry_id,c.approved_source COLLATE "C" LIMIT 26
+  ), boundary AS MATERIALIZED (
+    SELECT c.code,c.entry_id,c.tie FROM candidates c WHERE p_after IS NOT NULL AND
+      encode(sha256(convert_to(jsonb_build_array(p_version,p_kind,p_parent,p_query,c.entry_id,c.tie)::text,'UTF8')),'hex')=p_after
+  ), page AS (
+    SELECT c.* FROM candidates c WHERE p_after IS NULL OR EXISTS (
+      SELECT 1 FROM boundary b WHERE (c.code COLLATE "C",c.entry_id,c.tie COLLATE "C")>
+        (b.code COLLATE "C",b.entry_id,b.tie COLLATE "C"))
+    ORDER BY c.code COLLATE "C",c.entry_id,c.tie COLLATE "C" LIMIT 26
   )
   SELECT coalesce(jsonb_agg(p.c || jsonb_build_object('approvedSource',p.approved_source)
-    ORDER BY p.code COLLATE "C",p.entry_id,p.approved_source COLLATE "C"),'[]'::jsonb) INTO payload FROM page p;
+    ORDER BY p.code COLLATE "C",p.entry_id,p.tie COLLATE "C"),'[]'::jsonb),
+    (array_agg(encode(sha256(convert_to(jsonb_build_array(p_version,p_kind,p_parent,p_query,p.entry_id,p.tie)::text,'UTF8')),'hex')
+      ORDER BY p.code COLLATE "C",p.entry_id,p.tie COLLATE "C"))[25],
+    p_after IS NULL OR EXISTS(SELECT 1 FROM boundary) INTO payload,page_end,after_found FROM page p;
+  IF NOT after_found THEN RAISE EXCEPTION 'Forecast correction options changed' USING ERRCODE='PFP09'; END IF;
   RETURN jsonb_build_object('items',CASE WHEN jsonb_array_length(payload)>25 THEN payload-25 ELSE payload END,
-    'hasMore',jsonb_array_length(payload)>25);
+    'nextAfter',CASE WHEN jsonb_array_length(payload)>25 THEN page_end ELSE NULL END);
+END $$;
+--> statement-breakpoint
+CREATE FUNCTION public.forecast_admin_decide_correction(p_actor uuid,p_org uuid,p_version uuid,p_row integer,
+  p_operation uuid,p_reason text,p_statement text,p_line jsonb,p_confirm_clear boolean,p_ip inet)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+  PERFORM public.forecast_require_read_committed();
+  PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
+  -- The saved source evidence is immutable, including after a successful decision or publication.
+  IF p_confirm_clear IS DISTINCT FROM true AND p_line->>'kpvedCode' IS NULL AND EXISTS (
+    SELECT 1 FROM public.forecast_import_issue i WHERE i.forecast_version_id=p_version AND i.row_number=p_row
+      AND i.source_values->i.field->'correctionDefaults'->'version'='1'::jsonb
+      AND nullif(i.source_values->i.field->'correctionDefaults'->'values'->>'kpvedCode','') IS NOT NULL)
+  THEN RAISE EXCEPTION 'Removing the original Forecast KPVED requires confirmation' USING ERRCODE='PFP10'; END IF;
+  RETURN public.forecast_decide_row(p_actor,p_org,p_version,p_row,p_operation,'correct',p_reason,p_statement,p_line,p_ip);
 END $$;
 --> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION public.forecast_admin_versions(uuid,uuid,uuid,integer),
   public.forecast_admin_version_detail(uuid,uuid,uuid),public.forecast_admin_correction_evidence(uuid,uuid,uuid,integer),
-  public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text) FROM PUBLIC;
+  public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text,text),
+  public.forecast_admin_decide_correction(uuid,uuid,uuid,integer,uuid,text,text,jsonb,boolean,inet) FROM PUBLIC;

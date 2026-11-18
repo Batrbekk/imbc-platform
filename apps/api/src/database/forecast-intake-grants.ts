@@ -62,7 +62,8 @@ export async function applyForecastIntakeGrants(
       if (adminWorkspace.rows[0]?.enabled)
         await client.query(`grant execute on function public.forecast_admin_versions(uuid,uuid,uuid,integer),
           public.forecast_admin_version_detail(uuid,uuid,uuid),public.forecast_admin_correction_evidence(uuid,uuid,uuid,integer),
-          public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text) to ${name}`);
+          public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text,text),
+          public.forecast_admin_decide_correction(uuid,uuid,uuid,integer,uuid,text,text,jsonb,boolean,inet) to ${name}`);
     }
     return;
   }

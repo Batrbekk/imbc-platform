@@ -161,6 +161,10 @@ export class ForecastAdministrationController {
       body,
     );
     bindReview(auth.user, { expectedAccountId, expectedOrganizationId });
+    if (input.kind === 'correct') {
+      const { confirmedClearKpved, ...choice } = input;
+      return this.editions.decideRow(auth.user, versionId, choice, auditIp(req), confirmedClearKpved === true);
+    }
     return this.editions.decideRow(auth.user, versionId, input, auditIp(req));
   }
 

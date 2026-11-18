@@ -397,40 +397,63 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
 
       sheet.getCell('H2').value = 'Synthetic replacement valve';
       const retainedQuantity = '1234.000000001';
-      sheet.addRow(['retained-correction-source', null, null, '08481', rawFpal, 'Valves', 'Fittings',
+      const originalKpved = 'retiring-kpved-source';
+      const liveKpvedCode = '992211';
+      const retiredKpvedId = await dictionary('kpved', '992210');
+      const liveKpvedId = await dictionary('kpved', liveKpvedCode);
+      const availableAliases = Array.from({ length: 26 }, (_, i) => `approved-${String(i + 1).padStart(2, '0')}`);
+      const nextReviewInput = { ...reviewInput, approvedAliases: { ...approvedAliases,
+        kpved: [{ source: originalKpved, dictionaryEntryId: retiredKpvedId },
+          ...availableAliases.map(source => ({ source, dictionaryEntryId: liveKpvedId }))],
+      } };
+      sheet.addRow(['retained-correction-source', originalKpved, 'Original KP VED name', '08481', rawFpal, 'Valves', 'Fittings',
         'Synthetic row with a missing mapping', 'unapproved alias', retainedQuantity]);
+      sheet.addRow(['explicit-removal-source', originalKpved, null, '08481', rawFpal, 'Valves', 'Fittings',
+        'Synthetic row whose code can be cleared', 'unapproved alias', '2.01']);
       const nextBytes = Buffer.from(await book.xlsx.writeBuffer());
-      const nextReview = forecastIntakeReviewSchema.parse(await (await expectHttp(await upload('review', reviewInput, nextBytes), 200)).json());
+      const nextReview = forecastIntakeReviewSchema.parse(await (await expectHttp(await upload('review', nextReviewInput, nextBytes), 200)).json());
       const nextApproval = forecastIntakeApprovalReceiptSchema.parse(await (await expectHttp(await upload('approve', {
-        ...approvalInput, reviewedSourceSha256: nextReview.sourceSha256, reviewedReferenceSha256: nextReview.referenceSha256,
+        ...approvalInput, ...nextReviewInput, reviewedSourceSha256: nextReview.sourceSha256, reviewedReferenceSha256: nextReview.referenceSha256,
       }, nextBytes), 200)).json());
       const nextDraft = forecastIntakeStageReceiptSchema.parse(await (await expectHttp(await upload('stage', {
-        ...reviewInput, preparationApprovalId: nextApproval.approvalId,
+        ...nextReviewInput, preparationApprovalId: nextApproval.approvalId,
       }, nextBytes), 200)).json());
       const nextEditionPath = `${versionsUrl}/${nextDraft.versionId}`;
       const evidenceUrl = `${nextEditionPath}/rows/4/correction?${scopedQuery}`;
+      const beforeRetirement = forecastCorrectionEvidenceSchema.parse(await (await expectHttp(await api.get(evidenceUrl, 'administrator'), 200)).json());
+      expect(beforeRetirement.selected.find(entry => entry.dictionary === 'kpved')).toMatchObject({ id: retiredKpvedId, approvedSource: originalKpved });
+      await owner.query('update dictionary_entry set retired_at=clock_timestamp() where id=$1', [retiredKpvedId]);
       const response = await (await expectHttp(await api.get(evidenceUrl, 'administrator'), 200)).text();
       expect(response).not.toContain(rawFpal);
       expect(response).not.toContain('unapproved alias');
       const evidence = forecastCorrectionEvidenceSchema.parse(JSON.parse(response));
       expect(evidence).toMatchObject({ versionId: nextDraft.versionId, rowNumber: 4, reviewer: browser,
         defaults: { sourceId: 'retained-correction-source', tnVedCode: '08481', commodityId, subcommodityId,
-          description: 'Synthetic row with a missing mapping', totalQuantity: retainedQuantity },
+          kpvedCode: originalKpved, kpvedEntryId: retiredKpvedId, description: 'Synthetic row with a missing mapping', totalQuantity: retainedQuantity },
       });
       expect(evidence.defaults?.unitId).toBeUndefined();
       expect(evidence.selected.map(entry => entry.id).sort()).toEqual([commodityId, subcommodityId].sort());
       const unapprovedUnit = await dictionary('unit', 'never-offered-forecast-unit');
       const optionsUrl = `${nextEditionPath}/correction-options?${scopedQuery}`;
       const choices = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(`${optionsUrl}&kind=unit`, 'administrator'), 200)).json());
-      expect(choices).toMatchObject({ items: [{ id: unitId, approvedSource: null }], hasMore: false });
+      expect(choices).toMatchObject({ items: [{ id: unitId, approvedSource: null }], nextAfter: null });
       expect(choices.items.map(entry => entry.id)).not.toContain(unapprovedUnit);
+      const kpvedSearch = `${optionsUrl}&kind=kpved&q=${liveKpvedCode}`;
+      const firstChoices = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(kpvedSearch, 'administrator'), 200)).json());
+      expect(firstChoices.items.map(entry => entry.approvedSource)).toEqual(availableAliases.slice(0, 25));
+      expect(firstChoices.nextAfter).toMatch(/^[0-9a-f]{64}$/);
+      const remaining = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(
+        `${kpvedSearch}&after=${firstChoices.nextAfter}`, 'administrator'), 200)).json());
+      expect(remaining).toMatchObject({ items: [{ id: liveKpvedId, approvedSource: availableAliases[25] }], nextAfter: null });
+      await expectHttp(await api.get(`${optionsUrl}&kind=kpved&after=${firstChoices.nextAfter}`, 'administrator'),
+        409, 'forecast_correction_cursor_changed');
       await expectHttp(await api.get(`${optionsUrl}&kind=forecast_subcommodity`, 'administrator'), 400, 'validation');
       const outOfScope = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(
         `${optionsUrl}&kind=forecast_subcommodity&parent=${randomUUID()}`, 'administrator'), 200)).json());
       expect(outOfScope.items).toEqual([]);
       const correction = { ...browser, operationKey: randomUUID(), kind: 'correct', rowNumber: 4,
         statement: forecastResolutionStatement, reason: 'Confirmed equivalent unit against the approved source.',
-        line: { ...evidence.defaults, unitId },
+        line: { ...evidence.defaults, unitId, kpvedCode: remaining.items[0]!.approvedSource, kpvedEntryId: liveKpvedId },
       };
       await expectHttp(await api.send('POST', `${nextEditionPath}/decisions`, 'administrator', {
         ...correction, line: { ...correction.line, unitId: unapprovedUnit },
@@ -438,8 +461,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       const correctedReceipt = forecastRowDecisionReceiptSchema.parse(await (await expectHttp(await api.send('POST',
         `${nextEditionPath}/decisions`, 'administrator', correction), 200)).json());
       expect(correctedReceipt).toMatchObject({ rowNumber: 4, kind: 'correct' });
-      expect((await owner.query('select unit_id,total_quantity::text from forecast_line where forecast_version_id=$1 and row_number=4',
-        [nextDraft.versionId])).rows).toEqual([{ unit_id: unitId, total_quantity: retainedQuantity }]);
+      const removalEvidence = forecastCorrectionEvidenceSchema.parse(await (await expectHttp(await api.get(
+        `${nextEditionPath}/rows/5/correction?${scopedQuery}`, 'administrator'), 200)).json());
+      const removal = { ...correction, operationKey: randomUUID(), rowNumber: 5,
+        line: { ...removalEvidence.defaults, unitId, kpvedCode: null, kpvedEntryId: null } };
+      const decisionUrl = `${nextEditionPath}/decisions`;
+      await expectHttp(await api.send('POST', decisionUrl, 'administrator', removal), 409, 'forecast_correction_kpved_confirmation_required');
+      expect((await owner.query('select 1 from forecast_line where forecast_version_id=$1 and row_number=5', [nextDraft.versionId])).rowCount).toBe(0);
+      const confirmation = { ...removal, confirmedClearKpved: true };
+      const removed = forecastRowDecisionReceiptSchema.parse(await (await expectHttp(await api.send('POST', decisionUrl, 'administrator', confirmation), 200)).json());
+      const replay = forecastRowDecisionReceiptSchema.parse(await (await expectHttp(await api.send('POST', decisionUrl, 'administrator', confirmation), 200)).json());
+      expect(replay).toEqual({ ...removed, replayed: true });
+      expect((await owner.query(`select row_number,unit_id,total_quantity::text,kpved_code,kpved_entry_id from forecast_line
+        where forecast_version_id=$1 and row_number in (4,5) order by row_number`, [nextDraft.versionId])).rows).toEqual([
+        { row_number: 4, unit_id: unitId, total_quantity: retainedQuantity, kpved_code: availableAliases[25], kpved_entry_id: liveKpvedId },
+        { row_number: 5, unit_id: unitId, total_quantity: '2.01', kpved_code: null, kpved_entry_id: null },
+      ]);
       await expectHttp(await api.get(evidenceUrl, 'administrator'), 409, 'forecast_issue_row_unavailable');
       const nextPreview = forecastAdminPreviewSchema.parse(await (await expectHttp(await api.get(`${nextEditionPath}/preview?${scopedQuery}`, 'administrator'), 200)).json());
       await expectHttp(await api.send('POST', `${nextEditionPath}/publish`, 'administrator', {
@@ -467,6 +504,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
             publishAuditEntries: 2,
             savedDraftAndCurrentAndPreviousVersions: true,
             approvedManualCorrectionPreservesExactQuantity: true,
+            boundedOptionsReachLastApprovedAliasAndRejectWrongSearchCursor: true,
+            retiredKpvedRequiresExplicitReplacementOrConfirmedRemoval: true,
             reviewCellAllowlist: true,
             syntheticWorkbookOnly: true,
           },

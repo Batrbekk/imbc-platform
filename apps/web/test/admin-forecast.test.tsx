@@ -1,6 +1,6 @@
 import { forecastPreparationStatement, forecastPublicationStatement, forecastResolutionStatement } from "@imbc/contracts";
 import { focusManager } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Me } from "@/lib/session";
@@ -30,6 +30,12 @@ const preview = { ...edition, expectedCurrentVersionId: id(4), classificationLab
 const issuePage = { versionId, reviewer: scope, nextAfterRow: null, kind: "issues", rows: [] };
 const label = en.forecastAdmin;
 const timestamp = "2026-11-18T00:00:00Z";
+const refocus = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+function deferResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>(complete => { resolve = complete; });
+  return { promise, resolve };
+}
 
 describe("IMBC forecast administration", () => {
   it("only stages the reviewed workbook and mapping after explicit confirmation", async () => {
@@ -158,7 +164,7 @@ describe("IMBC forecast administration", () => {
     const priorReads = previewReads;
     currentId = id(7);
     try {
-      await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+      await refocus();
       await waitFor(() => expect(previewReads).toBeGreaterThan(priorReads));
       await screen.findByRole("button", { name: label.publishVersion });
       expect(checkbox().getAttribute("aria-checked")).toBe("false");
@@ -214,7 +220,7 @@ describe("IMBC forecast administration", () => {
       url.searchParams.get("expectedOrganizationId") === scope.expectedOrganizationId)).toBe(true);
   });
 
-  it("chooses an approved unit for a draft row without altering its original decimal", async () => {
+  it("keeps the correction for the same reviewer while refocusing and preserves its exact decimal", async () => {
     const commodity = { id: id(11), dictionary: "forecast_commodity", code: "cat", parent: null, names: { en: "Pump category" }, approvedSource: null };
     const subcommodity = { id: id(12), dictionary: "forecast_subcommodity", code: "sub", parent: commodity.id, names: { en: "Pumps" }, approvedSource: null };
     const unit = { id: id(13), dictionary: "unit", code: "each", parent: null, names: { en: "Counted item" }, approvedSource: null };
@@ -224,19 +230,21 @@ describe("IMBC forecast administration", () => {
     const writes: unknown[] = [];
     const options: URL[] = [];
     let corrected = false;
+    let holdEvidence: ReturnType<typeof deferResponse> | undefined;
+    let evidenceReads = 0;
+    const evidence = { versionId, rowNumber: 3, reviewer: scope, defaults: original, selected: [commodity, subcommodity] };
     stubApi({
       "GET /api/auth/me": { body: session },
       [`GET ${versionPath}/preview`]: { body: preview },
       [`GET ${versionPath}/rows`]: () => Response.json({ ...issuePage, rows: [{ rowNumber: 3, decision: corrected ? "correct" : null,
         issues: [{ field: "unit", problem: "unmapped_alias", sourceCell: { kind: "text", value: "unknown unit" }, resolvedAt: null }],
         negativeAcceptanceLine: null }] }),
-      [`GET ${versionPath}/rows/3/correction`]: { body: { versionId, rowNumber: 3, reviewer: scope,
-        defaults: original, selected: [commodity, subcommodity] } },
+      [`GET ${versionPath}/rows/3/correction`]: () => { evidenceReads++; return holdEvidence?.promise ?? Response.json(evidence); },
       [`GET ${versionPath}/correction-options`]: url => {
         options.push(url);
         const kind = url.searchParams.get("kind");
         const items = [commodity, subcommodity, unit].filter(option => option.dictionary === kind);
-        return Response.json({ versionId, kind, parent: url.searchParams.get("parent"), reviewer: scope, items, hasMore: false });
+        return Response.json({ versionId, kind, parent: url.searchParams.get("parent"), reviewer: scope, items, nextAfter: null });
       },
       [`POST ${versionPath}/decisions`]: (_url, init) => {
         writes.push(JSON.parse(String(init?.body)));
@@ -253,12 +261,115 @@ describe("IMBC forecast administration", () => {
     const unitList = screen.getByRole("combobox", { name: label.fields.unit });
     await user.click(unitList);
     await user.click(await screen.findByRole("option", { name: /Counted item/ }));
+    const before = evidenceReads;
+    holdEvidence = deferResponse();
+    try {
+      await refocus();
+      await waitFor(() => expect(evidenceReads).toBeGreaterThan(before));
+      expect(screen.queryByLabelText(label.decisionReason)).toBeNull();
+      expect(screen.queryByRole("button", { name: label.saveDecision })).toBeNull();
+    } finally {
+      const pending = holdEvidence;
+      holdEvidence = undefined;
+      await act(async () => { pending.resolve(Response.json(evidence)); });
+      focusManager.setFocused(undefined);
+    }
+    expect((await screen.findByLabelText<HTMLInputElement>(label.decisionReason)).value).toBe("Approved equivalent unit");
+    expect(screen.getByRole("combobox", { name: label.fields.unit }).textContent).toContain("Counted item");
     await user.click(screen.getByRole("button", { name: label.saveDecision }));
     await screen.findByText(label.decisions.correct);
     expect(writes).toEqual([{ ...scope, rowNumber: 3, kind: "correct", operationKey: expect.any(String),
       reason: "Approved equivalent unit", statement: forecastResolutionStatement, line: { ...original, unitId: unit.id } }]);
     expect(options.some(request => request.searchParams.get("kind") === "forecast_subcommodity" &&
       request.searchParams.get("parent") === commodity.id)).toBe(true);
+  });
+
+  it("discards unsaved correction fields when another administrator takes over the session", async () => {
+    let active = session;
+    const currentScope = () => ({ ...scope, expectedAccountId: active.user!.id });
+    const bound = (url: URL, data: unknown) => url.searchParams.get("expectedAccountId") === active.user!.id
+      ? Response.json(data) : Response.json({ code: "forecast_reviewer_changed" }, { status: 409 });
+    const issue = { rowNumber: 3, decision: null, issues: [{ field: "unit", problem: "unmapped_alias", sourceCell: null, resolvedAt: null }],
+      negativeAcceptanceLine: null };
+    stubApi({
+      "GET /api/auth/me": () => Response.json(active),
+      [`GET ${versionPath}/preview`]: url => bound(url, { ...preview, reviewer: currentScope() }),
+      [`GET ${versionPath}/rows`]: url => bound(url, { ...issuePage, reviewer: currentScope(), rows: [issue] }),
+      [`GET ${versionPath}/rows/3/correction`]: url => bound(url, { versionId, rowNumber: 3, reviewer: currentScope(), defaults: null, selected: [] }),
+      [`GET ${versionPath}/correction-options`]: url => bound(url, { versionId, reviewer: currentScope(), kind: url.searchParams.get("kind"),
+        parent: url.searchParams.get("parent"), items: [], nextAfter: null }),
+    });
+    const { user } = renderRoute(`${route}/${versionId}`, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.correct }));
+    const reason = await screen.findByLabelText<HTMLInputElement>(label.decisionReason);
+    await user.type(reason, "First reviewer only");
+    expect(reason.value).toBe("First reviewer only");
+    active = { ...session, user: { ...session.user!, id: id(8) } };
+    try {
+      await refocus();
+      await waitFor(() => expect(screen.queryByLabelText(label.decisionReason)).toBeNull());
+      await user.click(await screen.findByRole("button", { name: label.correct }));
+      expect((await screen.findByLabelText<HTMLInputElement>(label.decisionReason)).value).toBe("");
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
+  it.each(["replace", "remove"] as const)("requires an explicit choice to %s a retired original KP VED code", async action => {
+    const commodity = { id: id(11), dictionary: "forecast_commodity", code: "cat", parent: null, names: {}, approvedSource: null };
+    const subcommodity = { id: id(12), dictionary: "forecast_subcommodity", code: "sub", parent: commodity.id, names: {}, approvedSource: null };
+    const unit = { id: id(13), dictionary: "unit", code: "each", parent: null, names: {}, approvedSource: null };
+    const selected = [commodity, subcommodity, unit];
+    const replacement = { id: id(14), dictionary: "kpved", code: "0041", parent: null, names: {}, approvedSource: "Exact replacement" };
+    const original = { sourceId: null, kpvedCode: "Retired source", kpvedName: null,
+      kpvedEntryId: id(15), tnVedCode: "008319", commodityId: commodity.id, subcommodityId: subcommodity.id,
+      unitId: unit.id, description: "Synthetic pump", totalQuantity: "15.0001" };
+    const continuation = "a".repeat(64);
+    const writes: unknown[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${versionPath}/preview`]: { body: preview },
+      [`GET ${versionPath}/rows`]: () => Response.json({ ...issuePage, rows: [{ rowNumber: 3, decision: writes.length ? "correct" : null,
+        issues: [{ field: "description", problem: "invalid_text", sourceCell: null, resolvedAt: null }], negativeAcceptanceLine: null }] }),
+      [`GET ${versionPath}/rows/3/correction`]: { body: { versionId, rowNumber: 3, reviewer: scope, defaults: original, selected } },
+      [`GET ${versionPath}/correction-options`]: url => {
+        const kind = url.searchParams.get("kind");
+        const after = url.searchParams.get("after");
+        const items = kind === "kpved" ? [after === continuation ? replacement : { ...replacement, approvedSource: "First page value" }]
+          : selected.filter(option => option.dictionary === kind);
+        return Response.json({ versionId, kind, parent: url.searchParams.get("parent"), reviewer: scope, items,
+          nextAfter: kind === "kpved" && !after ? continuation : null });
+      },
+      [`POST ${versionPath}/decisions`]: (_url, init) => {
+        writes.push(JSON.parse(String(init?.body)));
+        return Response.json({ decisionId: id(16), versionId, rowNumber: 3, kind: "correct",
+          decidedBy: scope.expectedAccountId, decidedAt: timestamp, replayed: false });
+      },
+    });
+    const { user } = renderRoute(`${route}/${versionId}`, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.correct }));
+    await screen.findByText(label.originalKpved.replace("{code}", original.kpvedCode));
+    await user.type(screen.getByLabelText(label.decisionReason), "Checked against workbook");
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: label.saveDecision });
+    expect(submit.disabled).toBe(true);
+    await user.click(submit);
+    expect(writes).toEqual([]);
+    if (action === "replace") {
+      const nav = await screen.findByRole("navigation", { name: label.mappingPages.replace("{field}", label.fields.kpved_code) });
+      await user.click(within(nav).getByRole("button", { name: label.next }));
+      const choices = screen.getByRole<HTMLButtonElement>("combobox", { name: label.fields.kpved_code });
+      await waitFor(() => expect(choices.disabled).toBe(false));
+      await user.click(choices);
+      await user.click(await screen.findByRole("option", { name: replacement.approvedSource }));
+    } else {
+      await user.click(screen.getByRole("checkbox", { name: label.removeOriginalKpved }));
+    }
+    await user.click(submit);
+    await screen.findByText(label.decisions.correct);
+    expect(writes).toEqual([{ ...scope, rowNumber: 3, kind: "correct", operationKey: expect.any(String),
+      reason: "Checked against workbook", statement: forecastResolutionStatement,
+      ...(action === "remove" ? { confirmedClearKpved: true } : {}), line: { ...original,
+        kpvedCode: action === "replace" ? replacement.approvedSource : null, kpvedEntryId: action === "replace" ? replacement.id : null } }]);
   });
 
   it("does not request protected draft rows after another reviewer is returned", async () => {

@@ -60,6 +60,8 @@ const problems = {
   PFP06: [409, 'forecast_edition_not_publishable', 'Черновик не готов к публикации.'],
   PFP07: [409, 'forecast_edition_operation_reused', 'Ключ уже использован для другой операции.'],
   PFP08: [404, 'forecast_version_not_found', 'Версия прогноза не найдена.'],
+  PFP09: [409, 'forecast_correction_cursor_changed', 'Варианты изменились. Повторите поиск.'],
+  PFP10: [409, 'forecast_correction_kpved_confirmation_required', 'Выберите замену или подтвердите удаление исходного КП ВЭД.'],
   '42883': [503, 'forecast_publication_unavailable', 'Публикация прогноза пока недоступна.'],
 } as const;
 
@@ -142,7 +144,7 @@ export class ForecastPublicationService {
       : { kind: page.kind, rows: nativeResult(eligiblePage, result) };
   }
 
-  async decideRow(actor: AuthUser, id: string, input: unknown, ip: string | null = null) {
+  async decideRow(actor: AuthUser, id: string, input: unknown, ip: string | null = null, confirmedClearKpved?: boolean) {
     const version = parseOrThrow(forecastVersionIdSchema, id);
     const choice = parseOrThrow(forecastRowDecisionSchema, input);
     const payload = choice.kind === 'withhold' ? null : JSON.stringify(choice.line);
@@ -152,7 +154,11 @@ export class ForecastPublicationService {
         actor,
         'decide',
         ip,
-        sql`
+        choice.kind === 'correct' && confirmedClearKpved !== undefined ? sql`
+      select public.forecast_admin_decide_correction(${actor.id}::uuid,${actor.organizationId}::uuid,${version}::uuid,
+        ${choice.rowNumber},${choice.operationKey}::uuid,${choice.reason},${choice.statement},${payload}::jsonb,
+        ${confirmedClearKpved}::boolean,${ip}::inet) as value
+    ` : sql`
       select public.forecast_decide_row(${actor.id}::uuid,${actor.organizationId}::uuid,${version}::uuid,${choice.rowNumber},
         ${choice.operationKey}::uuid,${choice.kind},${choice.reason},${choice.statement},${payload}::jsonb,${ip}::inet) as value
     `,
@@ -205,12 +211,12 @@ export class ForecastPublicationService {
   }
 
   async correctionOptions(actor: AuthUser, versionId: string, input: {
-    kind: ForecastCorrectionOptionKind; parent?: string; q?: string;
+    kind: ForecastCorrectionOptionKind; parent?: string; q?: string; after?: string;
   }, ip: string | null = null) {
     return nativeResult(forecastCorrectionOptionsMaterialSchema,
       await this.run(actor, 'correction.options', ip, sql`
         select public.forecast_admin_correction_options(${actor.id}::uuid, ${actor.organizationId}::uuid,
-          ${versionId}::uuid, ${input.kind}, ${input.parent ?? null}::uuid, ${input.q ?? ''}) as value
+          ${versionId}::uuid, ${input.kind}, ${input.parent ?? null}::uuid, ${input.q ?? ''}, ${input.after ?? null}::text) as value
       `));
   }
 

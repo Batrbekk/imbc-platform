@@ -5,7 +5,7 @@ import {
 } from "@imbc/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -20,13 +20,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { ForecastCorrection } from "@/routes/app/admin-forecast-correction";
+import { ForecastCorrection, type ForecastCorrectionDraft } from "@/routes/app/admin-forecast-correction";
 import type { ForecastAdminScope } from "@/routes/app/admin-forecast-import";
 
 const pageSize = 25;
 const privateRead = { retry: false, gcTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 type IssueRow = Extract<ForecastAdminReviewRows, { kind: "issues" }>["rows"][number];
-type Choice = { row: IssueRow; kind: "withhold" | "accept_negative" | "correct"; operationKey: string };
+type Choice = { row: IssueRow; kind: "withhold" | "accept_negative" | "correct"; operationKey: string; draft?: ForecastCorrectionDraft };
 const sectionCounts = ["sourceRows", "eligibleRows", "correctedRows", "withheldRows", "unresolvedRows", "excludedRows"] as const;
 
 function bindResponse(expected: ForecastAdminScope, versionId: string, result: { reviewer: ForecastAdminScope; versionId: string }) {
@@ -70,6 +70,9 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   const [kind, setKind] = useState<"eligible" | "issues">("issues");
   const [cursors, setCursors] = useState<number[]>([1]);
   const [choice, setChoice] = useState<Choice>();
+  const updateDraft = useCallback((operationKey: string, draft: ForecastCorrectionDraft | undefined) => {
+    setChoice(current => current?.operationKey === operationKey && current.draft !== draft ? { ...current, draft } : current);
+  }, []);
   const [reason, setReason] = useState("");
   const [attest, setAttest] = useState<{
     digest: string; currentVersionId: ForecastAdminPreview["expectedCurrentVersionId"]; operationKey: string;
@@ -138,6 +141,12 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   const blocked = [preview.error, rows.error, decide.error, publish.error].some(forbidden);
   useEffect(() => { if (blocked) void refreshIdentity(); }, [blocked, refreshIdentity]);
 
+  const decisionVisible = choice && rows.isSuccess && rows.data.kind === "issues" && !rows.isFetching &&
+    rows.data.rows.some(row => row.rowNumber === choice.row.rowNumber && row.decision === null);
+  // Keep typed values in memory during revalidation, but never carry them to a different or resolved row.
+  if (choice && (blocked || (!preview.isFetching && preview.isSuccess && (
+    preview.data.state !== "draft" || (rows.isSuccess && !rows.isFetching && !decisionVisible))))) setChoice(undefined);
+
   if (blocked) return <Status>{t("forbidden")}</Status>;
   if (preview.isFetching) return <p role="status">{t("loading")}</p>;
   if (preview.error instanceof ApiError && preview.error.code === "forecast_version_not_found")
@@ -147,8 +156,6 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   const isPublished = edition.state !== "draft" || publish.isSuccess;
   const acknowledged = attest?.digest === edition.scopeSha256 && attest.currentVersionId === edition.expectedCurrentVersionId;
   const busy = decide.isPending || publish.isPending;
-  const decisionVisible = choice && rows.data?.kind === "issues" && !rows.isFetching &&
-    rows.data.rows.some(row => row.rowNumber === choice.row.rowNumber && row.decision === null);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -201,10 +208,12 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
           <CardContent>
             {choice.kind === "correct" ? <ForecastCorrection key={choice.operationKey} endpoint={endpoint} scope={scope}
               row={choice.row.rowNumber} versionId={versionId} busy={busy} refreshIdentity={refreshIdentity}
-              cancel={() => setChoice(undefined)} save={(line, explanation) => {
+              operationKey={choice.operationKey} draft={choice.draft} updateDraft={updateDraft}
+              cancel={() => setChoice(undefined)} save={(line, explanation, confirmedClearKpved) => {
                 if (!decisionVisible || isPublished || busy) return;
                 decide.mutate({ ...scope, rowNumber: choice.row.rowNumber, operationKey: choice.operationKey,
-                  kind: "correct", statement: forecastResolutionStatement, reason: explanation, line });
+                  kind: "correct", statement: forecastResolutionStatement, reason: explanation, line,
+                  ...(confirmedClearKpved ? { confirmedClearKpved } : {}) });
               }} /> : <form className="space-y-3" onSubmit={save}>
               <p className="text-sm">{t(choice.kind === "withhold" ? "withholdHelp" : "acceptNegativeHelp")}</p>
               <Label htmlFor={`${ids}-reason`}>{t("decisionReason")}</Label>
@@ -217,7 +226,8 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
           </CardContent>
         </Card>
       )}
-      {decide.isError && <Status>{t("failed")}</Status>}
+      {decide.isError && <Status>{t(decide.error instanceof ApiError && decide.error.code === "forecast_correction_kpved_confirmation_required"
+        ? "confirmOriginalKpved" : "failed")}</Status>}
       {!isPublished && (
         <Card>
           <CardHeader><CardTitle>{t("publishTitle")}</CardTitle></CardHeader>
