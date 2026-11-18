@@ -1,3 +1,4 @@
+import { isValidBin } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -111,27 +112,36 @@ export class AdataScheduler {
       .for('no key update', { of: manufacturerProfiles });
     if (!target?.bin) return 'skipped';
 
-    const [existing] = await tx
+    // All Adata writers lock organization, check, then attempt. Fresh lookup after the profile lock
+    // matters for retries: a worker may be finishing the same attempt while sign-in reschedules it.
+    const [organization] = await tx.select({ bin: organizations.bin }).from(organizations)
+      .where(and(eq(organizations.id, target.organizationId), eq(organizations.type, 'manufacturer'))).for('share');
+    if (!organization?.bin || !isValidBin(organization.bin)) return 'skipped';
+    const [check] = await tx.select({ id: externalCheck.id, organizationId: externalCheck.organizationId,
+      latestAttemptId: externalCheck.latestAttemptId, isMock: externalCheck.isMock }).from(externalCheck)
+      .where(and(eq(externalCheck.profileId, target.profileId), eq(externalCheck.connector, 'adata'))).for('no key update');
+    if (check && (check.isMock || check.organizationId !== target.organizationId)) return 'skipped';
+
+    const [existing] = check ? await tx
       .select({
         id: externalCheckAttempt.id,
-        checkId: externalCheck.id,
+        bin: externalCheckAttempt.bin,
+        isTestData: externalCheckAttempt.isTestData,
         state: externalCheckAttempt.state,
         requestSentAt: externalCheckAttempt.requestSentAt,
       })
       .from(externalCheckAttempt)
-      .innerJoin(externalCheck, eq(externalCheck.id, externalCheckAttempt.externalCheckId))
       .where(
         and(
-          eq(externalCheck.profileId, target.profileId),
-          eq(externalCheck.organizationId, target.organizationId),
-          eq(externalCheck.connector, 'adata'),
+          eq(externalCheckAttempt.externalCheckId, check.id),
           eq(externalCheckAttempt.trigger, 'profile_created'),
         ),
-      );
+      ) : [];
 
     // Only a Draft can start its initial check; only the same unsent initial attempt can be retried.
     if (existing) {
-      if (!(NOT_SENT as readonly string[]).includes(existing.state) || existing.requestSentAt !== null)
+      if (existing.isTestData || existing.bin !== organization.bin || check?.latestAttemptId !== existing.id ||
+          !(NOT_SENT as readonly string[]).includes(existing.state) || existing.requestSentAt !== null)
         return 'skipped';
     } else if (target.status !== 'draft') {
       return 'skipped';
@@ -139,19 +149,16 @@ export class AdataScheduler {
     if (await hasActiveOrVerifiedAdataRun(tx, target)) return 'skipped';
 
     if (!existing) {
-      await tx
-        .insert(externalCheck)
+      const checkId = check?.id ?? (await tx.insert(externalCheck)
         .values({ profileId: target.profileId, organizationId: target.organizationId, connector: 'adata' })
-        .onConflictDoNothing({ target: [externalCheck.profileId, externalCheck.connector] });
-      const [check] = await tx
-        .select({ id: externalCheck.id })
-        .from(externalCheck)
-        .where(and(eq(externalCheck.profileId, target.profileId), eq(externalCheck.connector, 'adata')));
+        .onConflictDoNothing({ target: [externalCheck.profileId, externalCheck.connector] })
+        .returning({ id: externalCheck.id }))[0]?.id;
+      if (!checkId) return 'skipped';
       const [attempt] = await tx
         .insert(externalCheckAttempt)
-        .values({ externalCheckId: check!.id, trigger: 'profile_created', state: 'queued', bin: target.bin })
+        .values({ externalCheckId: checkId, trigger: 'profile_created', state: 'queued', bin: organization.bin })
         .returning({ id: externalCheckAttempt.id });
-      await tx.update(externalCheck).set({ latestAttemptId: attempt!.id }).where(eq(externalCheck.id, check!.id));
+      await tx.update(externalCheck).set({ latestAttemptId: attempt!.id }).where(eq(externalCheck.id, checkId));
       await this.enqueue(tx, queueDb, attempt!.id, accountId, target.organizationId, origin);
       return 'scheduled';
     }
@@ -168,7 +175,7 @@ export class AdataScheduler {
       )
       .returning({ id: externalCheckAttempt.id });
     if (!requeued) return 'skipped';
-    await tx.update(externalCheck).set({ latestAttemptId: existing.id }).where(eq(externalCheck.id, existing.checkId));
+    // The locked pointer already names this attempt; do not rewrite it.
     await this.enqueue(tx, queueDb, existing.id, accountId, target.organizationId, origin);
     return 'requeued';
   }

@@ -1002,7 +1002,7 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     expect(allowance?.used).toBe(6);
   });
 
-  it.each(['different BIN', 'test attempt', 'mock connector'])('does not contact Adata for a queued %s', async (reason) => {
+  it.each(['different BIN', 'invalid checksum', 'test attempt', 'mock connector'])('does not contact Adata for a queued %s', async (reason) => {
     const m = await manufacturer();
     const attemptId = await schedule(m);
     const callsBefore = stub.requests.length;
@@ -1010,6 +1010,11 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     await pool.query('update external_check_attempt set bin=$2,is_test_data=$3 where id=$1', [attemptId, differentBin, reason === 'test attempt']);
     if (reason === 'mock connector')
       await pool.query('update external_check set is_mock=true where profile_id=$1', [m.profileId]);
+    if (reason === 'invalid checksum') {
+      const bad = m.bin.slice(0, -1) + ((Number(m.bin[11]) + 1) % 10);
+      await pool.query('update organizations set bin=$2 where id=$1', [m.organizationId, bad]);
+      await pool.query('update external_check_attempt set bin=$2 where id=$1', [attemptId, bad]);
+    }
 
     await throughQueue(prefillJob());
     expect(stub.requests).toHaveLength(callsBefore);
@@ -1019,6 +1024,62 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     expect((await pool.query('select id from diligence_source_snapshot where attempt_id=$1', [attemptId])).rows).toEqual([]);
     expect((await pool.query(`select outcome,diff from audit_entries where action='adata.read_completed' and object_id=$1`, [attemptId])).rows)
       .toEqual([{ outcome: 'failed', diff: { state: 'unavailable', failure: 'scope_conflict' } }]);
+  });
+
+  it('charges only the current attempt when both old and current jobs were restored in the queue', async () => {
+    const m = await manufacturer();
+    const oldId = await schedule(m, { kind: 'ready', afterPolls: 0 });
+    const [old] = await attemptsOf(m.profileId);
+    const [latest] = await db.insert(schema.externalCheckAttempt).values({
+      externalCheckId: old!.attempt.externalCheckId, trigger: 'quarterly', bin: m.bin,
+    }).returning();
+    await db.update(schema.externalCheck).set({ latestAttemptId: latest!.id }).where(eq(schema.externalCheck.id, old!.attempt.externalCheckId));
+    expect(await boss.send(QUEUES.adataPrefill, { attemptId: latest!.id }, { singletonKey: latest!.id })).toBeTruthy();
+    const job = prefillJob();
+    const jobs = await boss.fetch<AdataPrefillJobData>(QUEUES.adataPrefill, { batchSize: 2 });
+    expect(jobs.map((entry) => entry.data.attemptId).sort()).toEqual([oldId, latest!.id].sort());
+    for (const id of [oldId, latest!.id]) {
+      await job.run({ attemptId: id });
+      await boss.complete(QUEUES.adataPrefill, jobs.find((entry) => entry.data.attemptId === id)!.id);
+    }
+    expect(startsFor(m.bin)).toBe(1);
+    expect(await db.select({ used: schema.adataAllowance.used }).from(schema.adataAllowance)).toEqual([{ used: 1 }]);
+    expect((await attemptsOf(m.profileId)).find((entry) => entry.attempt.id === oldId)?.attempt)
+      .toMatchObject({ state: 'unavailable', requestSentAt: null, failure: 'scope_conflict' });
+    expect((await pool.query('select attempt_id from diligence_source_snapshot where profile_id=$1', [m.profileId])).rows)
+      .toEqual([{ attempt_id: latest!.id }]);
+  });
+
+  it('sign-in and a replayed worker job both wait for the check before mutating the attempt', async () => {
+    const m = await manufacturer();
+    const id = await schedule(m, { kind: 'ready', afterPolls: 0 });
+    await throughQueue(prefillJob({ ADATA_API_TOKEN: undefined }));
+    const blockedBy = await pool.connect();
+    let retry: ReturnType<AdataScheduler['requestOnProfileCreated']> | undefined;
+    let delivery: Promise<void> | undefined;
+    try {
+      await blockedBy.query('begin');
+      await blockedBy.query('select id from external_check where profile_id=$1 for no key update', [m.profileId]);
+      const pid = (await blockedBy.query('select pg_backend_pid() as pid')).rows[0].pid;
+      retry = scheduler.requestOnProfileCreated(m.account.id, 'sign_in');
+      delivery = prefillJob().run({ attemptId: id });
+      void retry.catch(() => {});
+      void delivery.catch(() => {});
+      await expect.poll(async () => (await pool.query(`select count(*)::int n from pg_stat_activity
+        where datname=current_database() and ($1=any(pg_blocking_pids(pid))) and query ilike '%external_check%'`, [pid])).rows[0].n,
+      { timeout: 1500, interval: 15 }).toBe(2);
+      const freeAttempt = await pool.query(`select id from external_check_attempt where id=$1 for update skip locked`, [id]);
+      expect(freeAttempt.rows).toEqual([{ id }]);
+    } finally {
+      await blockedBy.query('rollback');
+      blockedBy.release();
+      await Promise.allSettled([retry, delivery]);
+    }
+    expect(await retry).toBe('requeued');
+    await delivery;
+    await throughQueue(prefillJob());
+    expect(startsFor(m.bin)).toBe(1);
+    expect(await attemptOf(m.profileId)).toMatchObject({ id, state: 'received' });
   });
 
   it('does not materialize an Adata answer after the canonical BIN changes during a request', async () => {
