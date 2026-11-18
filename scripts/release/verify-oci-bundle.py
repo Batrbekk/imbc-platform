@@ -20,12 +20,14 @@ CHUNK = 1 << 20
 MAX_JSON = 4 * CHUNK
 MAX_LAYER = 16 * (1 << 30)
 MAX_EFFECTIVE_ENTRIES = 750_000
+MAX_TAR_ID = 0xffff_fffe
 HEX = r"[0-9a-f]{64}"
 SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ARTIFACT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}")
 TAG = re.compile(r"[0-9]{4}_[a-z0-9_]+")
 BLOB = re.compile(r"blobs/sha256/" + HEX)
 DIGEST = re.compile(r"sha256:" + HEX)
+PAX_ID = re.compile(r"[0-9]{1,10}")
 MEDIATYPE = "application/vnd.oci.image."
 API_PROOFS = (
     "sbin/tini", "app/dist/main.js", "app/dist/worker.js", "app/dist/database/migrate.js",
@@ -152,12 +154,29 @@ class StrictTarInfo(tarfile.TarInfo):
     @classmethod
     def frombuf(cls, buf, encoding, errors):
         try:
-            return super().frombuf(buf, encoding, errors)
+            member = super().frombuf(buf, encoding, errors)
+            check(0 <= member.uid <= MAX_TAR_ID and 0 <= member.gid <= MAX_TAR_ID, "invalid-layer-access")
+            return member
         except tarfile.EOFHeaderError:
             raise
         except tarfile.HeaderError:
             # The default reader treats some damaged later headers as normal EOF.
             raise Refused("invalid-tar-header") from None
+
+    def _proc_pax(self, archive):
+        # Python applies a global PAX header to subsequent members; an OCI
+        # Go archive reader may expose or reject it instead. Accept only local PAX.
+        check(self.type != tarfile.XGLTYPE, "unsupported-global-pax")
+        return super()._proc_pax(archive)
+
+    def _apply_pax_info(self, headers, encoding, errors):
+        # tarfile otherwise turns a malformed uid or gid into zero. Validate the
+        # original decimal value before it can be mistaken for privileged ownership.
+        for key in ("uid", "gid"):
+            if key in headers:
+                value = headers[key]
+                check(match(PAX_ID, value) and int(value) <= MAX_TAR_ID, "invalid-layer-access")
+        super()._apply_pax_info(headers, encoding, errors)
 
 
 class Layout:
@@ -294,7 +313,7 @@ def scan_layer(raw, layer, diff_id, watched):
 
 
 def access_metadata(member):
-    check(member.mode >= 0 and 0 <= member.uid < 0xffffffff and 0 <= member.gid < 0xffffffff,
+    check(member.mode >= 0 and 0 <= member.uid <= MAX_TAR_ID and 0 <= member.gid <= MAX_TAR_ID,
           "invalid-layer-access")
     return member.mode & 0o777, member.uid, member.gid
 
@@ -302,10 +321,10 @@ def access_metadata(member):
 def permitted(access, principal, bits):
     mode, owner, group = access
     uid, gid = principal
-    # Select one POSIX permission class. Even uid 0 needs that class with
-    # cap_drop: ALL on file-cutover; do not assume DAC_OVERRIDE or extra groups.
-    shift = 6 if owner == uid else 3 if group == gid else 0
-    mask = bits << shift
+    # Owner and primary group decide directly. Otherwise a runtime supplementary
+    # group could select the group class even when "other" would have allowed it.
+    # Root under cap_drop: ALL does not bypass the selected permissions.
+    mask = bits << 6 if owner == uid else bits << 3 if group == gid else (bits << 3) | bits
     return mode & mask == mask
 
 

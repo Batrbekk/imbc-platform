@@ -26,9 +26,9 @@ def compact(data):
     return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
 
-def tar_content(files, modes=None):
+def tar_content(files, modes=None, global_pax=None):
     content = io.BytesIO()
-    with tarfile.open(fileobj=content, mode="w", format=tarfile.PAX_FORMAT) as tar:
+    with tarfile.open(fileobj=content, mode="w", format=tarfile.PAX_FORMAT, pax_headers=global_pax) as tar:
         for filename, data in files.items():
             member = tarfile.TarInfo(filename)
             directory = isinstance(data, tuple) and data[0] == tarfile.DIRTYPE
@@ -100,7 +100,7 @@ class Verify(unittest.TestCase):
         return process.stdout.decode().strip()
 
     def image(self, role, layers, *, config=None, platform=None, kind="layout", removed_blob=None,
-              archive_tail=b"", runtime_overrides=None, label_overrides=None, modes=None):
+              archive_tail=b"", runtime_overrides=None, label_overrides=None, modes=None, global_pax=None):
         scope = {"os": "linux", "architecture": "amd64"}
         config = config or {}
         layout = {"oci-layout": compact({"imageLayoutVersion": "1.0.0"})}
@@ -111,7 +111,7 @@ class Verify(unittest.TestCase):
 
         layer_specs, diff_ids = [], []
         for i, files in enumerate(layers):
-            unpacked = tar_content(files, modes)
+            unpacked = tar_content(files, modes, global_pax)
             diff_ids.append(digest(unpacked))
             if i == 0:
                 layer_specs.append(store(gzip.compress(unpacked, mtime=0), "layer.v1.tar+gzip"))
@@ -324,6 +324,30 @@ class Verify(unittest.TestCase):
         self.refusal("unsupported-proof-acl")
         # PAX applies effective gid 1000; group search alone is enough on /app.
         self.image("renderer", [assets, directory], modes={"app/": (0o710, 0, 0, {"gid": "1000"})})
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unknown_supplementary_group_requires_group_and_other_access(self):
+        wrapper = "app/renderer-with-lock.sh"
+        files = {"app/": (tarfile.DIRTYPE, ""), "app/renderer.mjs": b"renderer", wrapper: b"lock"}
+        for path, mode in (("app/", 0o701), (wrapper, 0o705)):
+            with self.subTest(path=path):
+                self.image("renderer", [files], modes={path: (mode, 0, 50)})
+                self.refusal("image-content-mismatch")
+        self.image("renderer", [files], modes={"app/": (0o711, 0, 50), wrapper: (0o755, 0, 50)})
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refuses_global_pax_and_invalid_local_ownership_before_coercion(self):
+        wrapper = "app/renderer-with-lock.sh"
+        files = {"app/renderer.mjs": b"renderer", wrapper: b"lock"}
+        self.image("renderer", [files], global_pax={"gid": "1000"})
+        self.refusal("unsupported-global-pax")
+        for key, value in (("uid", "not-a-number"), ("gid", "4294967295"), ("uid", "-1")):
+            with self.subTest(key=key, value=value):
+                self.image("renderer", [files], modes={wrapper: (0o755, 0, 0, {key: value})})
+                self.refusal("invalid-layer-access")
+        self.image("renderer", [files], modes={wrapper: (0o050, 0, 0, {"gid": "01000"})})
         result = self.call()
         self.assertEqual(result.returncode, 0, result.stderr)
 
