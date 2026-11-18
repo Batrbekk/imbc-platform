@@ -25,5 +25,9 @@ export async function applyExportSubscriptionGrants(client: pg.PoolClient, role:
     export_subscription_expired_candidates(integer), export_subscription_expired_remove_claim(uuid),
     export_subscription_abandoned_candidates(integer), export_subscription_abandoned_remove_claim(uuid),
     export_subscription_purge_defer(uuid,boolean) TO ${quoted}`);
-
+  if (!(await client.query("select to_regclass('export_subscription_pause_warning') is not null as present")).rows[0]?.present) return;
+  await client.query(`REVOKE ALL ON export_subscription_pause_warning FROM ${quoted}`);
+  await client.query(`GRANT EXECUTE ON FUNCTION export_subscription_warning_candidates(boolean,timestamptz,uuid,integer),
+    export_subscription_warning_open(uuid,uuid,timestamptz), export_subscription_warning_finish(uuid),
+    export_subscription_warning_defer(uuid,uuid,timestamptz) TO ${quoted}`);
 }

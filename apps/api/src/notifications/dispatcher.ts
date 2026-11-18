@@ -40,7 +40,9 @@ export function defaultNotificationRenderer(
 ): RenderedMail {
   if ((['NOT-06','NOT-12','NOT-15','NOT-16'] as string[]).includes(rule)) throw new PermanentNotificationError('notification: requires durable lifecycle dispatch');
   if(isRequestNotice(rule))throw new PermanentNotificationError('request notification: requires durable event and audience');
-  if (rule === 'NOT-09') throw new PermanentNotificationError('notification NOT-09: requires durable subscription delivery');
+  if (rule === 'NOT-09' || rule === 'NOT-17') {
+    throw new PermanentNotificationError(`notification ${rule}: requires durable subscription delivery`);
+  }
   if (rule === 'NOT-11') throw new PermanentNotificationError('notification NOT-11: requires durable Survey dispatch');
   if (!isMailTemplateCode(rule)) throw new PermanentNotificationError(`notification ${rule}: нет текста письма`);
   return renderNotification(rule, language, params);

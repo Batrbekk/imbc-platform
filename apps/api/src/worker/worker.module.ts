@@ -46,6 +46,7 @@ import { ADATA_CLIENT_FACTORY, ADATA_TIMING, AdataPrefillJob, defaultAdataClient
 import { CatalogService } from '../modules/catalog/catalog.service.js';
 import { CatalogDeliveryService } from '../modules/catalog/catalog-delivery.service.js';
 import { ExportSubscriptionExecutionService } from '../modules/catalog/export-subscription-execution.service.js';
+import { ExportSubscriptionWarningJob } from './export-subscription-warning.job.js';
 import { FileCleanupJob } from './file-cleanup.job.js';
 import { JobHandlers } from './handlers.service.js';
 
@@ -86,6 +87,7 @@ import { JobHandlers } from './handlers.service.js';
     CatalogService,
     CatalogDeliveryService,
     ExportSubscriptionExecutionService,
+    ExportSubscriptionWarningJob,
     // Письма событий (раздел 8.2): получатели по правилам-данным, тексты из языковых файлов.
     NotificationDispatcher,
     { provide: RECIPIENT_RESOLVERS, useValue: DEFAULT_RECIPIENT_RESOLVERS },
@@ -117,6 +119,7 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly catalogProjection: CatalogProjectionRefreshService,
     private readonly siteSurvey: SiteSurveyNoticeWorker,
     private readonly filePublication: FilePublicationReconciliationService,
+    private readonly subscriptionWarnings: ExportSubscriptionWarningJob,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -169,6 +172,10 @@ export class WorkerModule implements OnApplicationBootstrap {
         const notices = await this.subscriptionExports.deliverNotices();
         if (runs.failed || notices.failed) throw new Error('Subscription export processing deferred');
         return { runs, notices };
+      },
+      [QUEUES.subscriptionWarnings]: async () => {
+        const result = await this.subscriptionWarnings.run();
+        if (result.failed) throw new Error('Subscription warning delivery deferred');
       },
       [QUEUES.adataPrefill]: (d) => this.adataPrefill.run(d),
       [QUEUES.identitySync]: (d) => h.syncIdentity(d),

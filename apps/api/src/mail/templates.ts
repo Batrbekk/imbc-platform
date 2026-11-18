@@ -26,6 +26,7 @@ export const MAIL_TEMPLATE_CODES = [
   'NOT-14',
   'NOT-15',
   'NOT-16',
+  'NOT-17',
 ] as const;
 export type MailTemplateCode = (typeof MAIL_TEMPLATE_CODES)[number];
 
@@ -99,6 +100,7 @@ export function renderNotification(
 
 type Vars = {
   'NOT-09': { link: string };
+  'NOT-17': { date: string; link: string };
   'NOT-02': { code: string; minutes: number };
   'NOT-03': { minutes: number; link: string };
   'NOT-04': { name: string; link: string };

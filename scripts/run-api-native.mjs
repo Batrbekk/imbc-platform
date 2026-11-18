@@ -27,6 +27,9 @@ const vitest = join(
 );
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const safeError = (message) => new Error(message);
+const SMTP_PHASES = new Set([
+  "local_smtp", "migration_invites", "release2_subscription_execution", "release2_subscription_warning",
+]);
 export function validateSuiteManifest(manifest, files) {
   if (
     manifest.version !== 1 ||
@@ -199,7 +202,7 @@ export async function prepareNativePlan() {
       phases[name] = {
         nonce: randomBytes(32).toString("hex"),
         port: await choosePort(),
-        ...(name === "local_smtp" || name === "migration_invites" || name === "release2_subscription_execution"
+        ...(SMTP_PHASES.has(name)
           ? { smtpPort: await choosePort(), httpPort: await choosePort() }
           : {}),
       };
@@ -667,7 +670,7 @@ export async function runNative(options = {}) {
         } finally {
           await pool.end();
         }
-        const mode = {
+        const mode = SMTP_PHASES.has(name) ? "smtp" : {
           current_native: "current",
           release1_runtime_readiness: "current",
           initial_import: "current",
@@ -682,11 +685,8 @@ export async function runNative(options = {}) {
           release2_technical_requirements_read: "current",
           release2_agar_requests: "current",
           release2_export_subscriptions: "current",
-          migration_invites: "smtp",
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
-          local_smtp: "smtp",
-          release2_subscription_execution: "smtp",
           captured_process: "process",
           eondiris: "eondiris",
         }[name];
@@ -712,7 +712,7 @@ export async function runNative(options = {}) {
             ? "EONDIRIS_TEST_DATABASE_URL"
             : "TEST_DATABASE_URL"]: connectionString,
         };
-        if (name === "local_smtp" || name === "migration_invites" || name === "release2_subscription_execution") {
+        if (SMTP_PHASES.has(name)) {
           const mi = JSON.parse(
             exec(["image", "inspect", "axllent/mailpit:latest"]),
           )[0].Id;

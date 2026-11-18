@@ -181,6 +181,9 @@
     "release2_subscription_execution": [
       "test/export-subscription-execution.integration.test.ts"
     ],
+    "release2_subscription_warning": [
+      "test/export-subscription-warning.integration.test.ts"
+    ],
     "release2_export_subscriptions": [
       "test/export-subscriptions.integration.test.ts",
       "test/export-subscription-download-boundary.test.ts"

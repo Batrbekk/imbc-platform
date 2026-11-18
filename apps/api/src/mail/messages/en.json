@@ -114,6 +114,13 @@
         "Your profile is now unresponsive and appears lower in search results. Your Verified profile remains visible.",
         "Confirm each profile section to restore its freshness: {link}"
       ]
+    },
+    "NOT-17": {
+      "subject": "Your export subscriptions will pause",
+      "lines": [
+        "Your export subscriptions will pause on {date} unless you sign in. On that date, you will have gone three months without using your account.",
+        "Sign in to IMBC before that date to keep your subscriptions active: {link}"
+      ]
     }
   },
   "review": {

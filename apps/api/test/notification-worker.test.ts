@@ -84,6 +84,7 @@ describe('worker: письма событий', () => {
       runDue: vi.fn(async () => ({ published: 1, failed: 0 })),
       deliverNotices: vi.fn(async () => ({ sent: 1, failed: 0 })),
     };
+    const warnings = { run: vi.fn(async () => ({ sent: 1, failed: 0 })) };
     const worker = new WorkerModule(
       boss as never,
       jobs as never,
@@ -103,12 +104,17 @@ describe('worker: письма событий', () => {
       { refresh: async () => false } as never,
       survey as never,
       publication as never,
+      warnings as never,
     );
     await worker.onApplicationBootstrap();
     expect(publication.initialize).toHaveBeenCalledOnce();
     await handlers.get(QUEUES.runSubscriptions)!([{ data: {} }]);
     expect(subscriptions.runDue).toHaveBeenCalledOnce();
     expect(subscriptions.deliverNotices).toHaveBeenCalledOnce();
+    await handlers.get(QUEUES.subscriptionWarnings)!([{ data: null }]);
+    expect(warnings.run).toHaveBeenCalledOnce();
+    expect(boss.schedule).toHaveBeenCalledWith(QUEUES.subscriptionWarnings, '* * * * *', null, { tz: PLATFORM_TZ });
+    expect(() => defaultNotificationRenderer('NOT-17', 'en', {})).toThrow('requires durable subscription delivery');
 
     const job = { rule: 'NOT-04', eventKey: 'submitted:1', params: {} };
     expect(await handlers.get(QUEUES.notify)!([{ data: job }])).toEqual(refusal);

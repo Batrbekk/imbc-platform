@@ -24,6 +24,7 @@ export const QUEUES = {
   activitySnapshotWeekly: 'activity-snapshot-weekly',
   activitySnapshotMonthly: 'activity-snapshot-monthly',
   runSubscriptions: 'run-subscriptions',
+  subscriptionWarnings: 'subscription-warnings',
   adataPrefill: 'adata-prefill',
   identitySync: 'identity-sync',
   inactivityReset: 'inactivity-reset',
@@ -118,6 +119,7 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
     note: 'атомарный outbox source-COW и повтор после завершения активного рассмотрения (MAN-25)',
   },
   { queue: QUEUES.runSubscriptions, cron: '* * * * *', note: 'subscription due runs and durable NOT-09 recovery (OPR-15–17, NOT-35)' },
+  { queue: QUEUES.subscriptionWarnings, cron: '* * * * *', note: 'owner inactivity warning and durable retries (OPR-18, NOT-17)' },
   {
     queue: QUEUES.diligenceRefresh,
     cron: '* * * * *',
