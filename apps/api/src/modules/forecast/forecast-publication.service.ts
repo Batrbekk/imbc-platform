@@ -1,4 +1,8 @@
 import {
+  forecastAdminVersionDetailSchema,
+  forecastAdminVersionPageSchema,
+  forecastCorrectionEvidenceMaterialSchema,
+  forecastCorrectionOptionsMaterialSchema,
   forecastEditionPreviewSchema,
   forecastEditionPublicationReceiptSchema,
   forecastEligibleReviewLineSchema,
@@ -7,6 +11,7 @@ import {
   forecastRowDecisionReceiptSchema,
   forecastRowDecisionSchema,
   forecastVersionIdSchema,
+  type ForecastCorrectionOptionKind,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
@@ -54,6 +59,7 @@ const problems = {
   PFP05: [409, 'forecast_edition_changed', 'Состав черновика или текущий выпуск изменился. Повторите проверку.'],
   PFP06: [409, 'forecast_edition_not_publishable', 'Черновик не готов к публикации.'],
   PFP07: [409, 'forecast_edition_operation_reused', 'Ключ уже использован для другой операции.'],
+  PFP08: [404, 'forecast_version_not_found', 'Версия прогноза не найдена.'],
   '42883': [503, 'forecast_publication_unavailable', 'Публикация прогноза пока недоступна.'],
 } as const;
 
@@ -168,6 +174,44 @@ export class ForecastPublicationService {
         true,
       ),
     );
+  }
+
+  async listVersions(actor: AuthUser, before: string | undefined, size: number, ip: string | null = null) {
+    return nativeResult(
+      forecastAdminVersionPageSchema,
+      await this.run(actor, 'versions', ip, sql`
+        select public.forecast_admin_versions(${actor.id}::uuid, ${actor.organizationId}::uuid,
+          ${before ?? null}::uuid, ${size}::integer) as value
+      `),
+    );
+  }
+
+  async versionDetail(actor: AuthUser, versionId: string, ip: string | null = null) {
+    return nativeResult(
+      forecastAdminVersionDetailSchema,
+      await this.run(actor, 'version', ip, sql`
+        select public.forecast_admin_version_detail(${actor.id}::uuid, ${actor.organizationId}::uuid,
+          ${versionId}::uuid) as value
+      `, true),
+    );
+  }
+
+  async correctionEvidence(actor: AuthUser, versionId: string, rowNumber: number, ip: string | null = null) {
+    return nativeResult(forecastCorrectionEvidenceMaterialSchema,
+      await this.run(actor, 'correction.evidence', ip, sql`
+        select public.forecast_admin_correction_evidence(${actor.id}::uuid, ${actor.organizationId}::uuid,
+          ${versionId}::uuid, ${rowNumber}::integer) as value
+      `));
+  }
+
+  async correctionOptions(actor: AuthUser, versionId: string, input: {
+    kind: ForecastCorrectionOptionKind; parent?: string; q?: string;
+  }, ip: string | null = null) {
+    return nativeResult(forecastCorrectionOptionsMaterialSchema,
+      await this.run(actor, 'correction.options', ip, sql`
+        select public.forecast_admin_correction_options(${actor.id}::uuid, ${actor.organizationId}::uuid,
+          ${versionId}::uuid, ${input.kind}, ${input.parent ?? null}::uuid, ${input.q ?? ''}) as value
+      `));
   }
 
   async publish(actor: AuthUser, id: string, input: unknown, ip: string | null = null) {

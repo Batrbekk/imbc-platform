@@ -52,15 +52,11 @@ export type ForecastStagingLine = Readonly<{
   totalQuantity: string;
 }>;
 type ForecastCanonicalLine = Omit<ForecastStagingLine, 'rowNumber'>;
-type ForecastIssueSourceValues = Partial<
-  Record<Exclude<ForecastSourceField, 'total_quantity'>, ForecastXmlCell | null>
-> & {
-  total_quantity?:
-    | (ForecastXmlCell & {
-        canonicalLine?: { version: 1; line: ForecastCanonicalLine };
-      })
-    | null;
+type ForecastIssueCell = ForecastXmlCell & {
+  canonicalLine?: { version: 1; line: ForecastCanonicalLine };
+  correctionDefaults?: { version: 1; values: Partial<ForecastCanonicalLine>; blank: boolean };
 };
+type ForecastIssueSourceValues = Partial<Record<ForecastSourceField, ForecastIssueCell | null>>;
 export type ForecastStagingIssue = Readonly<{
   rowNumber: number;
   field: ForecastSourceField;
@@ -72,7 +68,7 @@ export type ForecastStagingIssue = Readonly<{
     | 'negative_quantity'
     | 'unmapped_alias'
     | 'ambiguous_alias';
-  /** The permitted issue cell (blank is null), plus canonical evidence for an isolated negative. */
+  /** The issue cell, and server-produced correction evidence under an allowed field. */
   sourceValues: ForecastIssueSourceValues;
 }>;
 export type ForecastStagingWorkbook = {
@@ -144,6 +140,7 @@ export async function stageForecastWorkbook(
   bytes: Buffer,
   horizonEndYear: number,
   approved: ForecastApprovedAliases,
+  retainCorrectionDefaults = false,
 ): Promise<ForecastStagingWorkbook> {
   if (
     !Number.isInteger(horizonEndYear) ||
@@ -168,6 +165,7 @@ export async function stageForecastWorkbook(
   const acceptedLines: ForecastStagingLine[] = [];
   const withheldRows: number[] = [];
   const issues: ForecastStagingIssue[] = [];
+  let correctionBytesLeft = 8 * 1024 * 1024;
   await eachConsolidatedRow(bytes, (rowNumber, cells) => {
     if (rowNumber === 1) {
       mapping = headerMapping(cells, horizonEndYear);
@@ -240,6 +238,7 @@ export async function stageForecastWorkbook(
     const unitId = resolve('unit', requiredText('unit'));
     const quantity = cell('total_quantity');
     const totalQuantity = quantity?.value?.trim() ?? '';
+    let quantityValid = false;
     if (missing(quantity)) issue('total_quantity', 'required');
     else {
       const match = totalQuantity.length <= 1000 && decimal.exec(totalQuantity);
@@ -249,16 +248,34 @@ export async function stageForecastWorkbook(
         Math.abs(Number(match[2] ?? 0)) > 1000
       )
         issue('total_quantity', 'invalid_quantity');
-      else if (
-        match[1] === '-' &&
-        /[1-9]/.test(totalQuantity.split(/[eE]/, 1)[0]!)
-      )
-        issue('total_quantity', 'negative_quantity');
+      else {
+        quantityValid = true;
+        if (match[1] === '-' && /[1-9]/.test(totalQuantity.split(/[eE]/, 1)[0]!))
+          issue('total_quantity', 'negative_quantity');
+      }
     }
     const isolatedNegative =
       issues.length === start + 1 &&
       issues[start]?.problem === 'negative_quantity' &&
       quantity !== null;
+    if (retainCorrectionDefaults && issues.length > start && correctionBytesLeft > 0) {
+      const head = issues[start]!;
+      const original = head.sourceValues[head.field];
+      const values: Partial<ForecastCanonicalLine> = {
+        sourceId, kpvedCode, kpvedName, kpvedEntryId,
+        ...(tnVedCode && tnVedCodePattern.test(tnVedCode) ? { tnVedCode } : {}),
+        ...(commodityId ? { commodityId } : {}), ...(subcommodityId ? { subcommodityId } : {}),
+        ...(fullDescription ? { description: fullDescription } : {}), ...(unitId ? { unitId } : {}),
+        ...(quantityValid ? { totalQuantity } : {}),
+      };
+      const evidence = { version: 1 as const, values, blank: original == null };
+      // The correction form still works from the agreed workbook when an older or large draft lacks defaults.
+      const evidenceBytes = 70 + Buffer.byteLength(JSON.stringify(evidence), 'utf8');
+      if (evidenceBytes <= correctionBytesLeft) {
+        correctionBytesLeft -= evidenceBytes;
+        head.sourceValues[head.field] = { ...(original ?? { kind: 'text', value: null }), correctionDefaults: evidence };
+      }
+    }
     if (issues.length !== start && !isolatedNegative) {
       withheldRows.push(rowNumber);
       return;
@@ -280,6 +297,7 @@ export async function stageForecastWorkbook(
     if (isolatedNegative) {
       issues[start]!.sourceValues.total_quantity = {
         ...quantity,
+        ...issues[start]!.sourceValues.total_quantity,
         canonicalLine: { version: 1, line },
       };
       withheldRows.push(rowNumber);

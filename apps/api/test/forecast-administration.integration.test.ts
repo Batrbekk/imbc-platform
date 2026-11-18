@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 import {
   forecastAdminPreviewSchema,
   forecastAdminReviewRowsSchema,
+  forecastAdminVersionsSchema,
+  forecastCorrectionEvidenceSchema,
+  forecastCorrectionOptionsSchema,
   forecastEditionPublicationReceiptSchema,
   forecastIntakeApprovalReceiptSchema,
   forecastIntakeReviewSchema,
@@ -58,7 +61,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
         legacyBucket: 'forecast-http-fixture-legacy',
         drain,
       });
-      await applyMigrations(owner, folder, undefined, { untilTag: '0048_forecast_publication' });
+      await applyMigrations(owner, folder);
       const organizationId = (await owner.query<{ id: string }>("select id from organizations where type='imbc'"))
         .rows[0]!.id;
       async function actor(role: 'administrator' | 'director'): Promise<AuthUser> {
@@ -204,9 +207,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       expect(forecastIntakeStageReceiptSchema.parse(await replayRes.json())).toEqual({ ...staged, replayed: true });
       expect((await owner.query('select id, is_current from forecast_version')).rows).toEqual([{ id: versionId, is_current: false }]);
 
-      const base = '/api/v1/admin/forecast/versions/' + versionId;
-      const previewUrl = base + '/preview';
-      const issuesUrl = base + '/rows?kind=issues&afterRow=2&size=10';
+      const versionsUrl = '/api/v1/admin/forecast/versions';
+      const base = versionsUrl + '/' + versionId;
+      const scopedQuery = new URLSearchParams(browser).toString();
+      const listUrl = `${versionsUrl}?${scopedQuery}`;
+      const previewUrl = base + '/preview?' + scopedQuery;
+      const issuesUrl = base + '/rows?kind=issues&afterRow=2&size=10&' + scopedQuery;
       const decisionsUrl = base + '/decisions';
       const publishUrl = base + '/publish';
       async function preview() {
@@ -216,19 +222,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       await expectHttp(await api.get(previewUrl), 401, 'unauthenticated');
       await expectHttp(await api.get(previewUrl, 'director'), 403, 'forbidden');
       await expectHttp(await api.get(issuesUrl, 'manufacturer'), 403, 'forbidden');
-      await expectHttp(await api.get(base + '/rows?kind=issues&size=101', 'administrator'), 400, 'validation');
-      await expectHttp(await api.get(base + '/rows?kind=issues&kind=eligible', 'administrator'), 400, 'validation');
+      await expectHttp(await api.get(listUrl, 'director'), 403, 'forbidden');
+      await expectHttp(await api.get(versionsUrl, 'administrator'), 400, 'validation');
+      await expectHttp(await api.get(base + '/rows?kind=issues&size=101&' + scopedQuery, 'administrator'), 400, 'validation');
+      await expectHttp(await api.get(base + '/rows?kind=issues&kind=eligible&' + scopedQuery, 'administrator'), 400, 'validation');
+      const wrongScope = new URLSearchParams({ ...browser, expectedAccountId: director.id }).toString();
+      await expectHttp(await api.get(`${versionsUrl}?${wrongScope}`, 'administrator'), 409, 'forecast_reviewer_changed');
+      await expectHttp(await api.get(`${base}/preview?${wrongScope}`, 'administrator'), 409, 'forecast_reviewer_changed');
+      await expectHttp(await api.get(`${base}/rows?kind=issues&${wrongScope}`, 'administrator'), 409, 'forecast_reviewer_changed');
+      await expectHttp(await api.get(`${versionsUrl}/${randomUUID()}/preview?${scopedQuery}`, 'administrator'), 404, 'forecast_version_not_found');
+      const saved = forecastAdminVersionsSchema.parse(await (await expectHttp(await api.get(listUrl, 'administrator'), 200)).json());
+      expect(saved).toMatchObject({ reviewer: browser, rows: [{ id: versionId, state: 'draft', sourceRows: 2, publishedAt: null }], nextBefore: null });
 
       const first = await preview();
       expect(first).toMatchObject({
         versionId,
         expectedCurrentVersionId: null,
+        state: 'draft',
+        publishedAt: null,
         horizonEndYear: 2031,
         eligibleRows: 1,
         excludedRows: 1,
         reviewer: { expectedAccountId: admin.id, expectedOrganizationId: organizationId },
       });
-      const eligibleRes = await expectHttp(await api.get(base + '/rows?kind=eligible&size=1', 'administrator'), 200);
+      const eligibleRes = await expectHttp(await api.get(base + '/rows?kind=eligible&size=1&' + scopedQuery, 'administrator'), 200);
       const eligible = await eligibleRes.text();
       expect(eligible).not.toContain(rawEligibleId);
       expect(eligible).not.toContain(rawFpal);
@@ -319,6 +336,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
         await expectHttp(await upload('review'), 403, 'forbidden');
         await expectHttp(await upload('approve', approvalInput), 403, 'forbidden');
         await expectHttp(await upload('stage', stageInput), 403, 'forbidden');
+        await expectHttp(await api.get(listUrl, 'administrator'), 403, 'forbidden');
         await expectHttp(await api.get(previewUrl, 'administrator'), 403, 'forbidden');
         await expectHttp(await api.get(issuesUrl, 'administrator'), 403, 'forbidden');
         await expectHttp(await api.send('POST', decisionsUrl, 'administrator', decision), 403, 'forbidden');
@@ -374,6 +392,68 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       expect(receipts[0]).toMatchObject({ versionId, previousVersionId: null, publishedBy: admin.id, eligibleRows: 2 });
       expect(await counts()).toEqual({ decisions: 1, publications: 1, current: 1, audits: 1 });
       expect((await owner.query('select id from forecast_version where is_current')).rows).toEqual([{ id: versionId }]);
+      expect(await preview()).toMatchObject({ state: 'current', expectedCurrentVersionId: versionId,
+        scopeSha256: receipts[0]!.scopeSha256, publishedAt: receipts[0]!.publishedAt });
+
+      sheet.getCell('H2').value = 'Synthetic replacement valve';
+      const retainedQuantity = '1234.000000001';
+      sheet.addRow(['retained-correction-source', null, null, '08481', rawFpal, 'Valves', 'Fittings',
+        'Synthetic row with a missing mapping', 'unapproved alias', retainedQuantity]);
+      const nextBytes = Buffer.from(await book.xlsx.writeBuffer());
+      const nextReview = forecastIntakeReviewSchema.parse(await (await expectHttp(await upload('review', reviewInput, nextBytes), 200)).json());
+      const nextApproval = forecastIntakeApprovalReceiptSchema.parse(await (await expectHttp(await upload('approve', {
+        ...approvalInput, reviewedSourceSha256: nextReview.sourceSha256, reviewedReferenceSha256: nextReview.referenceSha256,
+      }, nextBytes), 200)).json());
+      const nextDraft = forecastIntakeStageReceiptSchema.parse(await (await expectHttp(await upload('stage', {
+        ...reviewInput, preparationApprovalId: nextApproval.approvalId,
+      }, nextBytes), 200)).json());
+      const nextEditionPath = `${versionsUrl}/${nextDraft.versionId}`;
+      const evidenceUrl = `${nextEditionPath}/rows/4/correction?${scopedQuery}`;
+      const response = await (await expectHttp(await api.get(evidenceUrl, 'administrator'), 200)).text();
+      expect(response).not.toContain(rawFpal);
+      expect(response).not.toContain('unapproved alias');
+      const evidence = forecastCorrectionEvidenceSchema.parse(JSON.parse(response));
+      expect(evidence).toMatchObject({ versionId: nextDraft.versionId, rowNumber: 4, reviewer: browser,
+        defaults: { sourceId: 'retained-correction-source', tnVedCode: '08481', commodityId, subcommodityId,
+          description: 'Synthetic row with a missing mapping', totalQuantity: retainedQuantity },
+      });
+      expect(evidence.defaults?.unitId).toBeUndefined();
+      expect(evidence.selected.map(entry => entry.id).sort()).toEqual([commodityId, subcommodityId].sort());
+      const unapprovedUnit = await dictionary('unit', 'never-offered-forecast-unit');
+      const optionsUrl = `${nextEditionPath}/correction-options?${scopedQuery}`;
+      const choices = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(`${optionsUrl}&kind=unit`, 'administrator'), 200)).json());
+      expect(choices).toMatchObject({ items: [{ id: unitId, approvedSource: null }], hasMore: false });
+      expect(choices.items.map(entry => entry.id)).not.toContain(unapprovedUnit);
+      await expectHttp(await api.get(`${optionsUrl}&kind=forecast_subcommodity`, 'administrator'), 400, 'validation');
+      const outOfScope = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(
+        `${optionsUrl}&kind=forecast_subcommodity&parent=${randomUUID()}`, 'administrator'), 200)).json());
+      expect(outOfScope.items).toEqual([]);
+      const correction = { ...browser, operationKey: randomUUID(), kind: 'correct', rowNumber: 4,
+        statement: forecastResolutionStatement, reason: 'Confirmed equivalent unit against the approved source.',
+        line: { ...evidence.defaults, unitId },
+      };
+      await expectHttp(await api.send('POST', `${nextEditionPath}/decisions`, 'administrator', {
+        ...correction, line: { ...correction.line, unitId: unapprovedUnit },
+      }), 400, 'forecast_resolution_invalid');
+      const correctedReceipt = forecastRowDecisionReceiptSchema.parse(await (await expectHttp(await api.send('POST',
+        `${nextEditionPath}/decisions`, 'administrator', correction), 200)).json());
+      expect(correctedReceipt).toMatchObject({ rowNumber: 4, kind: 'correct' });
+      expect((await owner.query('select unit_id,total_quantity::text from forecast_line where forecast_version_id=$1 and row_number=4',
+        [nextDraft.versionId])).rows).toEqual([{ unit_id: unitId, total_quantity: retainedQuantity }]);
+      await expectHttp(await api.get(evidenceUrl, 'administrator'), 409, 'forecast_issue_row_unavailable');
+      const nextPreview = forecastAdminPreviewSchema.parse(await (await expectHttp(await api.get(`${nextEditionPath}/preview?${scopedQuery}`, 'administrator'), 200)).json());
+      await expectHttp(await api.send('POST', `${nextEditionPath}/publish`, 'administrator', {
+        ...publication, operationKey: randomUUID(), expectedCurrentVersionId: versionId, reviewedScopeSha256: nextPreview.scopeSha256,
+      }), 200);
+      const published = forecastAdminVersionsSchema.parse(await (await expectHttp(await api.get(`${listUrl}&size=1`, 'administrator'), 200)).json());
+      expect(published).toMatchObject({ rows: [{ id: nextDraft.versionId, state: 'current' }], nextBefore: nextDraft.versionId });
+      const previous = forecastAdminVersionsSchema.parse(await (await expectHttp(await api.get(`${listUrl}&size=1&before=${published.nextBefore}`, 'administrator'), 200)).json());
+      expect(previous).toMatchObject({ rows: [{ id: versionId, state: 'superseded' }], nextBefore: null });
+      expect(await preview()).toMatchObject({ state: 'superseded', expectedCurrentVersionId: nextDraft.versionId,
+        scopeSha256: receipts[0]!.scopeSha256, publishedAt: receipts[0]!.publishedAt });
+      await expectHttp(await api.send('POST', publishUrl, 'administrator', {
+        ...body, operationKey: randomUUID(), expectedCurrentVersionId: nextDraft.versionId,
+      }), 409, 'forecast_draft_unavailable');
       writeNativeArtifact(
         'forecast-administration-mounted.json',
         JSON.stringify(
@@ -383,8 +463,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
             httpCacheControl: 'no-store',
             staleBrowserAndStaleEditionRejected: true,
             isolatedNegativeQuantity: negative,
-            publishedEditions: 1,
-            publishAuditEntries: 1,
+            publishedEditions: 2,
+            publishAuditEntries: 2,
+            savedDraftAndCurrentAndPreviousVersions: true,
+            approvedManualCorrectionPreservesExactQuantity: true,
             reviewCellAllowlist: true,
             syntheticWorkbookOnly: true,
           },

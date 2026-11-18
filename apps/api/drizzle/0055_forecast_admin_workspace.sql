@@ -1,0 +1,122 @@
+-- ADM-12–14: rediscover prepared drafts and preserved published editions.
+CREATE FUNCTION public.forecast_admin_versions(p_actor uuid,p_org uuid,p_before uuid,p_size integer)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE payload jsonb;
+BEGIN
+  PERFORM public.forecast_require_read_committed();
+  PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
+  IF p_size IS NULL OR p_size NOT BETWEEN 1 AND 50 THEN
+    RAISE EXCEPTION 'Invalid Forecast version page' USING ERRCODE='PFP04';
+  END IF;
+  WITH boundary AS (
+    SELECT v.id,v.imported_at FROM public.forecast_version v JOIN public.forecast_intake_source s ON s.version_id=v.id
+    WHERE v.id=p_before AND s.preparation_approval_id IS NOT NULL
+  ), page AS (
+    SELECT v.id,v.horizon_end_year,v.imported_at,v.published_at,v.is_current,s.source_rows
+    FROM public.forecast_version v JOIN public.forecast_intake_source s ON s.version_id=v.id
+    WHERE s.preparation_approval_id IS NOT NULL AND (p_before IS NULL OR EXISTS (
+      SELECT 1 FROM boundary b WHERE (v.imported_at,v.id)<(b.imported_at,b.id)))
+    ORDER BY v.imported_at DESC,v.id DESC LIMIT p_size+1
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id',p.id,'horizonEndYear',p.horizon_end_year,'sourceRows',p.source_rows,'importedAt',p.imported_at,
+    'publishedAt',p.published_at,'state',CASE WHEN p.is_current THEN 'current'
+      WHEN p.published_at IS NOT NULL THEN 'superseded' ELSE 'draft' END
+  ) ORDER BY p.imported_at DESC,p.id DESC),'[]'::jsonb) INTO payload FROM page p;
+  RETURN jsonb_build_object('rows',CASE WHEN jsonb_array_length(payload)>p_size THEN payload-p_size ELSE payload END,
+    'nextBefore',CASE WHEN jsonb_array_length(payload)>p_size THEN payload->(p_size-1)->>'id' ELSE NULL END);
+END $$;
+--> statement-breakpoint
+CREATE FUNCTION public.forecast_admin_version_detail(p_actor uuid,p_org uuid,p_version uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE version public.forecast_version%ROWTYPE; edition public.forecast_publication%ROWTYPE; current_id uuid;
+BEGIN
+  PERFORM public.forecast_require_read_committed();
+  PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
+  SELECT v.* INTO version FROM public.forecast_version v JOIN public.forecast_intake_source s ON s.version_id=v.id
+    WHERE v.id=p_version AND s.preparation_approval_id IS NOT NULL FOR NO KEY UPDATE OF v;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Prepared Forecast version not found' USING ERRCODE='PFP08'; END IF;
+  IF version.published_at IS NULL THEN
+    RETURN public.forecast_preview_edition(p_actor,p_org,p_version)
+      || jsonb_build_object('state','draft','publishedAt',NULL);
+  END IF;
+  SELECT p.* INTO STRICT edition FROM public.forecast_publication p
+    WHERE p.version_id=version.id AND p.published_at=version.published_at AND p.actor_id=version.published_by;
+  SELECT v.id INTO current_id FROM public.forecast_version v WHERE v.is_current;
+  RETURN edition.scope || jsonb_build_object('scopeSha256',edition.scope_sha256,
+    'expectedCurrentVersionId',current_id,'classificationLabels',edition.classification_labels,
+    'state',CASE WHEN version.is_current THEN 'current' ELSE 'superseded' END,'publishedAt',version.published_at);
+END $$;
+--> statement-breakpoint
+CREATE FUNCTION public.forecast_admin_correction_evidence(p_actor uuid,p_org uuid,p_version uuid,p_row integer)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE approval public.forecast_preparation_approval%ROWTYPE; defaults jsonb; selected jsonb;
+BEGIN
+  PERFORM public.forecast_require_read_committed();
+  PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
+  IF p_row IS NULL OR p_row NOT BETWEEN 2 AND 1048576 THEN
+    RAISE EXCEPTION 'Invalid Forecast correction row' USING ERRCODE='PFP04';
+  END IF;
+  PERFORM public.forecast_require_draft(p_version);
+  approval=public.forecast_edition_preparation(p_version);
+  IF NOT EXISTS (SELECT 1 FROM public.forecast_import_issue i WHERE i.forecast_version_id=p_version
+       AND i.row_number=p_row AND i.resolved_at IS NULL)
+    OR EXISTS (SELECT 1 FROM public.forecast_row_resolution r WHERE r.version_id=p_version AND r.row_number=p_row)
+  THEN RAISE EXCEPTION 'Forecast issue row is unavailable or already decided' USING ERRCODE='PFP03'; END IF;
+
+  SELECT i.source_values->i.field->'correctionDefaults'->'values' INTO defaults
+  FROM public.forecast_import_issue i WHERE i.forecast_version_id=p_version AND i.row_number=p_row
+    AND i.source_values->i.field->'correctionDefaults'->'version'='1'::jsonb
+  ORDER BY i.field,i.problem,i.id LIMIT 1;
+  PERFORM pg_advisory_xact_lock_shared(2146711107,3);
+  SELECT coalesce(jsonb_agg(c || jsonb_build_object('approvedSource',CASE WHEN c->>'dictionary'='kpved'
+    THEN defaults->>'kpvedCode' ELSE NULL END) ORDER BY c->>'dictionary'),'[]'::jsonb) INTO selected
+  FROM jsonb_array_elements(approval.classification_labels) c
+  JOIN public.dictionary_entry d ON d.id=(c->>'id')::uuid AND d.retired_at IS NULL
+  WHERE (c->>'dictionary',c->>'id') IN (
+    ('forecast_commodity',defaults->>'commodityId'),('forecast_subcommodity',defaults->>'subcommodityId'),
+    ('unit',defaults->>'unitId'),('kpved',defaults->>'kpvedEntryId'));
+  RETURN jsonb_build_object('defaults',defaults,'selected',selected);
+END $$;
+--> statement-breakpoint
+CREATE FUNCTION public.forecast_admin_correction_options(p_actor uuid,p_org uuid,p_version uuid,p_kind text,p_parent uuid,p_query text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE approval public.forecast_preparation_approval%ROWTYPE; payload jsonb;
+BEGIN
+  PERFORM public.forecast_require_read_committed();
+  PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
+  IF NOT coalesce(p_kind IN ('forecast_commodity','forecast_subcommodity','unit','kpved'),false)
+    OR (p_kind='forecast_subcommodity') IS DISTINCT FROM (p_parent IS NOT NULL)
+    OR p_query IS NULL OR length(p_query)>120 THEN
+    RAISE EXCEPTION 'Invalid Forecast correction options' USING ERRCODE='PFP04';
+  END IF;
+  PERFORM public.forecast_require_draft(p_version);
+  approval=public.forecast_edition_preparation(p_version);
+  PERFORM pg_advisory_xact_lock_shared(2146711107,3);
+  WITH frozen AS (
+    SELECT c,(c->>'id')::uuid AS entry_id,c->>'code' AS code
+    FROM jsonb_array_elements(approval.classification_labels) c
+    WHERE c->>'dictionary'=p_kind AND (p_parent IS NULL OR c->>'parent'=p_parent::text)
+  ), candidates AS (
+    SELECT f.c,f.entry_id,f.code,NULL::text AS approved_source FROM frozen f WHERE p_kind<>'kpved'
+    UNION ALL
+    SELECT f.c,f.entry_id,f.code,x->>'source' AS approved_source
+    FROM frozen f JOIN jsonb_array_elements(approval.approved_aliases->'kpved') x
+      ON x->>'dictionaryEntryId'=f.entry_id::text WHERE p_kind='kpved'
+  ), page AS (
+    SELECT c.* FROM candidates c JOIN public.dictionary_entry d ON d.id=c.entry_id AND d.retired_at IS NULL
+    WHERE (p_parent IS NULL OR (d.parent_entry_id=p_parent AND EXISTS
+      (SELECT 1 FROM public.dictionary_entry parent WHERE parent.id=p_parent AND parent.retired_at IS NULL)))
+      AND (p_query='' OR strpos(lower(c.code),lower(p_query))>0 OR strpos(lower(c.approved_source),lower(p_query))>0
+        OR EXISTS (SELECT 1 FROM jsonb_each_text(c.c->'names') n WHERE strpos(lower(n.value),lower(p_query))>0))
+    ORDER BY c.code COLLATE "C",c.entry_id,c.approved_source COLLATE "C" LIMIT 26
+  )
+  SELECT coalesce(jsonb_agg(p.c || jsonb_build_object('approvedSource',p.approved_source)
+    ORDER BY p.code COLLATE "C",p.entry_id,p.approved_source COLLATE "C"),'[]'::jsonb) INTO payload FROM page p;
+  RETURN jsonb_build_object('items',CASE WHEN jsonb_array_length(payload)>25 THEN payload-25 ELSE payload END,
+    'hasMore',jsonb_array_length(payload)>25);
+END $$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.forecast_admin_versions(uuid,uuid,uuid,integer),
+  public.forecast_admin_version_detail(uuid,uuid,uuid),public.forecast_admin_correction_evidence(uuid,uuid,uuid,integer),
+  public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text) FROM PUBLIC;

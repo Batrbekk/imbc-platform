@@ -20,12 +20,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
+import { ForecastCorrection } from "@/routes/app/admin-forecast-correction";
 import type { ForecastAdminScope } from "@/routes/app/admin-forecast-import";
 
 const pageSize = 25;
 const privateRead = { retry: false, gcTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 type IssueRow = Extract<ForecastAdminReviewRows, { kind: "issues" }>["rows"][number];
-type Choice = { row: IssueRow; kind: "withhold" | "accept_negative"; operationKey: string };
+type Choice = { row: IssueRow; kind: "withhold" | "accept_negative" | "correct"; operationKey: string };
 const sectionCounts = ["sourceRows", "eligibleRows", "correctedRows", "withheldRows", "unresolvedRows", "excludedRows"] as const;
 
 function bindResponse(expected: ForecastAdminScope, versionId: string, result: { reviewer: ForecastAdminScope; versionId: string }) {
@@ -75,12 +76,12 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
     ...privateRead,
     queryKey: [...queryKey, "preview"],
     queryFn: async ({ signal }) => {
-      const data = forecastAdminPreviewSchema.parse(await api<unknown>(endpoint + "/preview", { signal }));
+      const data = forecastAdminPreviewSchema.parse(await api<unknown>(`${endpoint}/preview?${new URLSearchParams(scope)}`, { signal }));
       bindResponse(scope, versionId, data);
       return data;
     },
   });
-  const args = new URLSearchParams({ kind, afterRow: String(cursors.at(-1) ?? 1), size: String(pageSize) });
+  const args = new URLSearchParams({ ...scope, kind, afterRow: String(cursors.at(-1) ?? 1), size: String(pageSize) });
   const rows = useQuery({
     ...privateRead,
     enabled: preview.isSuccess && !preview.isFetching,
@@ -106,6 +107,14 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
       setAttest(null);
       await Promise.all([preview.refetch(), rows.refetch()]);
     },
+    onError: async error => {
+      if (error instanceof ApiError && ["forecast_draft_unavailable", "forecast_issue_row_unavailable"].includes(error.code)) {
+        setChoice(undefined);
+        setReason("");
+        setAttest(null);
+        await Promise.all([preview.refetch(), rows.refetch()]);
+      }
+    },
   });
   const publish = useMutation({
     gcTime: 0,
@@ -117,7 +126,7 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
     },
     onSuccess: async () => { setAttest(null); await preview.refetch(); },
     onError: async error => {
-      if (error instanceof ApiError && error.code === "forecast_edition_changed") {
+      if (error instanceof ApiError && ["forecast_edition_changed", "forecast_draft_unavailable"].includes(error.code)) {
         setAttest(null);
         await Promise.all([preview.refetch(), rows.refetch()]);
       }
@@ -128,9 +137,11 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
 
   if (blocked) return <Status>{t("forbidden")}</Status>;
   if (preview.isFetching) return <p role="status">{t("loading")}</p>;
+  if (preview.error instanceof ApiError && preview.error.code === "forecast_version_not_found")
+    return <Status>{t("invalidVersion")}</Status>;
   if (!preview.data || preview.isError) return <Status>{t("failed")} <Button variant="outline" onClick={() => void preview.refetch()}>{t("retry")}</Button></Status>;
   const edition = preview.data;
-  const current = edition.expectedCurrentVersionId === versionId || publish.isSuccess;
+  const isPublished = edition.state !== "draft" || publish.isSuccess;
   const acknowledged = attest?.digest === edition.scopeSha256;
   const busy = decide.isPending || publish.isPending;
   const decisionVisible = choice && rows.data?.kind === "issues" && !rows.isFetching &&
@@ -138,7 +149,7 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!choice || !decisionVisible || current || busy || !reason.trim()) return;
+    if (!choice || choice.kind === "correct" || !decisionVisible || isPublished || busy || !reason.trim()) return;
     const base: Omit<Extract<ForecastAdminDecisionInput, { kind: "withhold" }>, "kind"> = {
       ...scope, rowNumber: choice.row.rowNumber, operationKey: choice.operationKey,
       reason: reason.trim(), statement: forecastResolutionStatement,
@@ -150,7 +161,9 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   return (
     <>
       <Card>
-        <CardHeader><CardTitle>{t(current ? "published" : "editionSummary", { year: format.number(edition.horizonEndYear) })}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t(edition.state === "superseded" ? "supersededEdition" : isPublished ? "published" : "editionSummary", { year: format.number(edition.horizonEndYear) })}</CardTitle>
+          {edition.publishedAt && <p className="text-sm text-muted-foreground">{t("publishedOn", { date: format.dateTime(edition.publishedAt) })}</p>}
+        </CardHeader>
         <CardContent>
           <dl className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {sectionCounts.map(key => <div key={key}><dt className="text-muted-foreground">{t(key)}</dt><dd className="font-medium">{format.number(edition[key])}</dd></div>)}
@@ -166,7 +179,7 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
       {rows.isFetching ? <p role="status">{t("loading")}</p>
         : rows.isError ? <Status>{t("failed")} <Button variant="outline" onClick={() => void rows.refetch()}>{t("retry")}</Button></Status>
         : rows.data?.kind === "eligible" ? <EligiblePage data={rows.data} edition={edition} />
-        : rows.data?.kind === "issues" ? <IssuePage data={rows.data} disabled={current || busy}
+        : rows.data?.kind === "issues" ? <IssuePage data={rows.data} disabled={isPublished || busy}
           choose={(row, action) => { setChoice({ row, kind: action, operationKey: crypto.randomUUID() }); setReason(""); decide.reset(); }} /> : null}
       {rows.data && !rows.isFetching && (cursors.length > 1 || rows.data.nextAfterRow !== null) && (
         <nav className="flex flex-wrap gap-2" aria-label={t("rowPages")}>
@@ -179,11 +192,17 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
           }}>{t("next")}</Button>
         </nav>
       )}
-      {decisionVisible && !current && (
+      {decisionVisible && !isPublished && (
         <Card>
           <CardHeader><CardTitle>{t("rowDecision", { row: format.number(choice.row.rowNumber) })}</CardTitle></CardHeader>
           <CardContent>
-            <form className="space-y-3" onSubmit={save}>
+            {choice.kind === "correct" ? <ForecastCorrection key={choice.operationKey} endpoint={endpoint} scope={scope}
+              row={choice.row.rowNumber} versionId={versionId} busy={busy} refreshIdentity={refreshIdentity}
+              cancel={() => setChoice(undefined)} save={(line, explanation) => {
+                if (!decisionVisible || isPublished || busy) return;
+                decide.mutate({ ...scope, rowNumber: choice.row.rowNumber, operationKey: choice.operationKey,
+                  kind: "correct", statement: forecastResolutionStatement, reason: explanation, line });
+              }} /> : <form className="space-y-3" onSubmit={save}>
               <p className="text-sm">{t(choice.kind === "withhold" ? "withholdHelp" : "acceptNegativeHelp")}</p>
               <Label htmlFor={`${ids}-reason`}>{t("decisionReason")}</Label>
               <Input id={`${ids}-reason`} maxLength={1000} required disabled={busy} value={reason} onChange={event => setReason(event.target.value)} />
@@ -191,12 +210,12 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
                 <Button type="submit" disabled={busy || !reason.trim()}>{t("saveDecision")}</Button>
                 <Button variant="outline" type="button" disabled={busy} onClick={() => setChoice(undefined)}>{t("cancel")}</Button>
               </div>
-            </form>
+            </form>}
           </CardContent>
         </Card>
       )}
       {decide.isError && <Status>{t("failed")}</Status>}
-      {!current && (
+      {!isPublished && (
         <Card>
           <CardHeader><CardTitle>{t("publishTitle")}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
@@ -268,6 +287,7 @@ function IssuePage({ data, disabled, choose }: { data: Extract<ForecastAdminRevi
           <TableCell>
             {row.decision ? t(`decisions.${row.decision}`) : (
               <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={disabled} onClick={() => choose(row, "correct")}>{t("correct")}</Button>
                 <Button size="sm" variant="outline" disabled={disabled} onClick={() => choose(row, "withhold")}>{t("withhold")}</Button>
                 {row.negativeAcceptanceLine && <Button size="sm" variant="outline" disabled={disabled}
                   onClick={() => choose(row, "accept_negative")}>{t("acceptNegative")}</Button>}

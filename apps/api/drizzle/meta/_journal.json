@@ -386,6 +386,13 @@
       "when": 1794987593430,
       "tag": "0054_export_subscription_execution",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1794988495000,
+      "tag": "0055_forecast_admin_workspace",
+      "breakpoints": true
     }
   ]
 }

@@ -32,6 +32,8 @@ export const forecastCanonicalResolutionLineSchema = z.strictObject({
     .max(1000)
     .regex(/^[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$/),
 });
+export const forecastCorrectionDefaultsSchema = forecastCanonicalResolutionLineSchema.partial();
+export type ForecastCorrectionDefaults = z.infer<typeof forecastCorrectionDefaultsSchema>;
 
 const decisionScope = {
   rowNumber: sourceRow,
@@ -82,11 +84,36 @@ const digits = z
   .transform(Number);
 export const forecastAdminReviewQuerySchema = z
   .strictObject({
+    ...reviewer,
     kind: pageKind,
     afterRow: digits.pipe(cursor).optional(),
     size: digits.pipe(pageSize).optional(),
   })
-  .transform((value) => forecastReviewPageSchema.parse(value));
+  .transform(({ expectedAccountId, expectedOrganizationId, ...page }) => ({
+    expectedAccountId, expectedOrganizationId, ...forecastReviewPageSchema.parse(page),
+  }));
+
+const adminVersionStatus = z.enum(['draft', 'current', 'superseded']);
+export const forecastAdminVersionsQuerySchema = z.strictObject({
+  ...reviewer,
+  before: forecastVersionIdSchema.optional(),
+  size: digits.pipe(pageSize.max(50)).optional().transform((value) => value ?? 20),
+});
+const versionStatus = {
+  state: adminVersionStatus,
+  publishedAt: z.iso.datetime({ offset: true }).nullable(),
+};
+export const forecastAdminVersionPageSchema = z.strictObject({
+  rows: z.array(z.strictObject({
+    id: forecastVersionIdSchema,
+    horizonEndYear: z.number().int().min(1000).max(9999),
+    sourceRows: count,
+    importedAt: z.iso.datetime({ offset: true }),
+    ...versionStatus,
+  })).max(50),
+  nextBefore: forecastVersionIdSchema.nullable(),
+});
+export const forecastAdminVersionsSchema = forecastAdminVersionPageSchema.extend({ reviewer: forecastAdminReviewerSchema });
 
 const editionScope = {
   versionId: forecastVersionIdSchema,
@@ -105,12 +132,40 @@ const label = z.strictObject({
   parent: z.uuid().nullable(),
   names: z.partialRecord(z.enum(['kk', 'ru', 'en']), z.string()),
 });
+const optionKind = z.enum(['forecast_commodity', 'forecast_subcommodity', 'unit', 'kpved']);
+const correctionOption = label.extend({ id: z.uuid(), approvedSource: z.string().min(1).max(32767).nullable() });
+const correctionOptionsPage = z.strictObject({ items: z.array(correctionOption).max(25), hasMore: z.boolean() });
+export const forecastCorrectionOptionQuerySchema = z.strictObject({
+  ...reviewer,
+  kind: optionKind,
+  parent: z.uuid().toLowerCase().optional(),
+  q: z.string().trim().max(120).optional(),
+}).superRefine((value, ctx) => {
+  if ((value.kind === 'forecast_subcommodity') !== (value.parent !== undefined))
+    ctx.addIssue({ code: 'custom', path: ['parent'], message: 'Provide the parent only when choosing a subcategory' });
+});
+export const forecastCorrectionRowNumberSchema = digits.pipe(sourceRow);
+export const forecastCorrectionEvidenceMaterialSchema = z.strictObject({
+  defaults: forecastCorrectionDefaultsSchema.nullable(),
+  selected: z.array(correctionOption).max(4),
+});
+export const forecastCorrectionEvidenceSchema = forecastCorrectionEvidenceMaterialSchema.extend({
+  versionId: forecastVersionIdSchema, rowNumber: sourceRow, reviewer: forecastAdminReviewerSchema,
+});
+export const forecastCorrectionOptionsMaterialSchema = correctionOptionsPage;
+export const forecastCorrectionOptionsSchema = correctionOptionsPage.extend({
+  versionId: forecastVersionIdSchema, kind: optionKind, parent: z.uuid().nullable(), reviewer: forecastAdminReviewerSchema,
+});
+export type ForecastCorrectionOption = z.infer<typeof correctionOption>;
+export type ForecastCorrectionOptionKind = z.infer<typeof optionKind>;
+export type ForecastCorrectionEvidence = z.infer<typeof forecastCorrectionEvidenceSchema>;
 export const forecastEditionPreviewSchema = z.strictObject({
   ...editionScope,
   expectedCurrentVersionId: z.uuid().nullable(),
   classificationLabels: z.record(z.uuid(), label),
 });
-export const forecastAdminPreviewSchema = forecastEditionPreviewSchema.extend({
+export const forecastAdminVersionDetailSchema = forecastEditionPreviewSchema.extend(versionStatus);
+export const forecastAdminPreviewSchema = forecastAdminVersionDetailSchema.extend({
   reviewer: forecastAdminReviewerSchema,
 });
 export const forecastEditionPublicationReceiptSchema = z.strictObject({

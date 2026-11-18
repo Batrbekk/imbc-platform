@@ -409,7 +409,7 @@ export class ForecastIntakeService {
       const parsed = await stageForecastWorkbook(source, horizonEndYear, {
         ...aliases,
         tnVedCodes: officialCodes,
-      });
+      }, true);
       if (parsed.source.sha256 !== sha)
         throw new Error('Forecast source digest changed during parsing');
       return await this.run(actor, ip, 'stage', async (tx) => {

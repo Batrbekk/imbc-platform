@@ -1,9 +1,9 @@
 import {
   forecastIntakeAliasBytes, forecastIntakeAliasesSchema, forecastIntakeApprovalReceiptSchema,
-  forecastIntakeReviewSchema, forecastIntakeStageReceiptSchema, forecastPreparationStatement,
+  forecastAdminVersionsSchema, forecastIntakeReviewSchema, forecastIntakeStageReceiptSchema, forecastPreparationStatement,
   MAX_FILE_BYTES, type ForecastIntakeAliases, type ForecastIntakeReview, type ForecastIntakeStageReceipt,
 } from "@imbc/contracts";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
@@ -27,11 +27,14 @@ type Source = { workbook: File; aliases: ForecastIntakeAliases; horizonEndYear: 
 type Review = { source: Source; data: ForecastIntakeReview };
 const matchingScope = (expected: ForecastAdminScope, actual: ForecastAdminScope) =>
   expected.expectedAccountId === actual.expectedAccountId && expected.expectedOrganizationId === actual.expectedOrganizationId;
+const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", scope.expectedAccountId, scope.expectedOrganizationId] as const;
 
 export function AdminForecastImportPage() {
   const t = useTranslations("forecastAdmin");
   const me = useMe();
   const user = me.isError ? null : me.data?.user;
+  const scope = user?.role === "administrator" && user.organizationType === "imbc"
+    ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
   return (
     <section className="min-w-0 max-w-5xl space-y-5 print:hidden">
       <PageTitle title={t("title")} />
@@ -39,9 +42,11 @@ export function AdminForecastImportPage() {
         <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
         <p className="text-sm text-muted-foreground">{t("description")}</p>
       </header>
-      {user?.role === "administrator" && user.organizationType === "imbc" ? (
-        <ImportForm key={JSON.stringify([user.id, user.organizationId])}
-          scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }} refresh={me.refetch} />
+      {scope ? (
+        <div key={JSON.stringify(scope)} className="space-y-5">
+          <ImportForm scope={scope} refresh={me.refetch} />
+          <VersionsList scope={scope} refresh={me.refetch} />
+        </div>
       ) : me.isPending ? <p role="status">{t("loading")}</p> : <Status>{t("forbidden")}</Status>}
     </section>
   );
@@ -56,6 +61,7 @@ function multipart(source: Source, scope: ForecastAdminScope, extra: Record<stri
 
 function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: () => Promise<unknown> }) {
   const t = useTranslations("forecastAdmin");
+  const queryClient = useQueryClient();
   const ids = useId();
   const [workbook, setWorkbook] = useState<File>();
   const [mapping, setMapping] = useState<File>();
@@ -196,6 +202,7 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
       const result = await stageMutation.mutateAsync({ choice: review, signal: operation.signal });
       if (mounted.current && !operation.signal.aborted) {
         setStaged(result);
+        void queryClient.invalidateQueries({ queryKey: versionsKey(scope) });
         clearReview();
         setWorkbook(undefined);
         setMapping(undefined);
@@ -262,6 +269,60 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
         </Card>
       )}
     </>
+  );
+}
+
+function VersionsList({ scope, refresh }: { scope: ForecastAdminScope; refresh: () => Promise<unknown> }) {
+  const t = useTranslations("forecastAdmin");
+  const format = useFormat();
+  const [pages, setPages] = useState<string[]>([]);
+  const before = pages.at(-1);
+  const versions = useQuery({
+    queryKey: [...versionsKey(scope), before], retry: false, gcTime: 0,
+    refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
+    queryFn: async ({ signal }) => {
+      const search = new URLSearchParams({ ...scope, ...(before ? { before } : {}) });
+      const page = forecastAdminVersionsSchema.parse(await api<unknown>(`/v1/admin/forecast/versions?${search}`, { signal }));
+      if (!matchingScope(scope, page.reviewer)) throw new Error("scope");
+      return page;
+    },
+  });
+  const error = versions.error;
+  const unauthorized = (error instanceof Error && error.message === "scope") || (error instanceof ApiError &&
+    (error.status === 401 || error.status === 403 || error.code === "forecast_reviewer_changed"));
+  useEffect(() => { if (unauthorized) void refresh(); }, [unauthorized, refresh]);
+  return (
+    <Card>
+      <CardHeader><CardTitle>{t("savedEditions")}</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        {versions.isFetching ? <p role="status">{t("loading")}</p>
+          : unauthorized ? <Status>{t("forbidden")}</Status>
+          : versions.isError || !versions.data ? <Status>{t("failed")} <Button variant="outline" onClick={() => void versions.refetch()}>{t("retry")}</Button></Status>
+          : <>
+            {versions.data.rows.length ? <Table aria-label={t("savedEditions")}>
+              <TableHeader><TableRow>
+                {(["horizon", "editionState", "importedAt", "sourceRows", "editionActions"] as const)
+                  .map(key => <TableHead scope="col" key={key}>{t(key)}</TableHead>)}
+              </TableRow></TableHeader>
+              <TableBody>{versions.data.rows.map(entry => (
+                <TableRow key={entry.id}>
+                  <TableCell>{entry.horizonEndYear}</TableCell><TableCell>{t(`versionStates.${entry.state}`)}</TableCell>
+                  <TableCell>{format.dateTime(entry.importedAt)}</TableCell><TableCell>{format.number(entry.sourceRows)}</TableCell>
+                  <TableCell><Link to={`/admin/forecast/${entry.id}`} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+                    aria-label={t("viewEdition", { year: String(entry.horizonEndYear), date: format.dateTime(entry.importedAt) })}>{t("openEdition")}</Link></TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table> : <p role="status">{t("noEditions")}</p>}
+            {(before || versions.data.nextBefore) && <nav aria-label={t("savedEditionPages")} className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={!before} onClick={() => setPages(previous => previous.slice(0, -1))}>{t("previous")}</Button>
+              <Button variant="outline" disabled={!versions.data.nextBefore} onClick={() => {
+                const next = versions.data?.nextBefore;
+                if (next) setPages(previous => [...previous, next]);
+              }}>{t("next")}</Button>
+            </nav>}
+          </>}
+      </CardContent>
+    </Card>
   );
 }
 

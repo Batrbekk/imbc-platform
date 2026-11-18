@@ -1,4 +1,4 @@
-import { forecastPreparationStatement, forecastPublicationStatement } from "@imbc/contracts";
+import { forecastPreparationStatement, forecastPublicationStatement, forecastResolutionStatement } from "@imbc/contracts";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +24,8 @@ const versionId = id(3);
 const versionPath = `${endpoint}/versions/${versionId}`;
 const edition = { versionId, scopeSha256: "f".repeat(64), horizonEndYear: 2031, sourceRows: 1,
   eligibleRows: 1, correctedRows: 0, withheldRows: 0, unresolvedRows: 0, excludedRows: 0 };
-const preview = { ...edition, expectedCurrentVersionId: id(4), classificationLabels: {}, reviewer: scope };
+const preview = { ...edition, expectedCurrentVersionId: id(4), classificationLabels: {}, reviewer: scope,
+  state: "draft", publishedAt: null };
 const issuePage = { versionId, reviewer: scope, nextAfterRow: null, kind: "issues", rows: [] };
 const label = en.forecastAdmin;
 const timestamp = "2026-11-18T00:00:00Z";
@@ -52,6 +53,7 @@ describe("IMBC forecast administration", () => {
     }
     const api = stubApi({
       "GET /api/auth/me": { body: session },
+      [`GET ${endpoint}/versions`]: { body: { rows: [], nextBefore: null, reviewer: scope } },
       [`POST ${endpoint}/intake/review`]: respond("review", { ...receipt, ...counts, referenceSha256, classificationLabels: [] }),
       [`POST ${endpoint}/intake/approve`]: respond("approve", { ...receipt, referenceSha256, approvalId: id(5),
         approvedBy: scope.expectedAccountId, approvedAt: timestamp, replayed: false }),
@@ -91,6 +93,7 @@ describe("IMBC forecast administration", () => {
     stubApi({
       "GET /api/auth/me": { body: session },
       [`GET ${versionPath}/preview`]: () => Response.json({ ...preview, scopeSha256: digest,
+        state: published ? "current" : "draft", publishedAt: published ? timestamp : null,
         expectedCurrentVersionId: published ? versionId : preview.expectedCurrentVersionId }),
       [`GET ${versionPath}/rows`]: { body: issuePage },
       [`POST ${versionPath}/publish`]: (_url, init) => {
@@ -123,6 +126,92 @@ describe("IMBC forecast administration", () => {
       { ...expected, operationKey: expect.any(String), reviewedScopeSha256: digest },
     ]);
     expect(writes[0]?.operationKey).not.toBe(writes[1]?.operationKey);
+  });
+
+  it("reopens a previous publication from a fresh session without showing draft controls", async () => {
+    const currentId = id(4);
+    const currentPath = `${endpoint}/versions/${currentId}`;
+    const reads: URL[] = [];
+    const history = { horizonEndYear: 2031, importedAt: timestamp, publishedAt: timestamp, sourceRows: 1 };
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${endpoint}/versions`]: url => {
+        reads.push(url);
+        return Response.json(url.searchParams.get("before") === currentId
+          ? { rows: [{ ...history, id: versionId, state: "superseded" }], nextBefore: null, reviewer: scope }
+          : { rows: [{ ...history, id: currentId, state: "current" }], nextBefore: currentId, reviewer: scope });
+      },
+      [`GET ${currentPath}/preview`]: { body: { ...preview, versionId: currentId, state: "current", publishedAt: timestamp } },
+      [`GET ${versionPath}/preview`]: url => {
+        reads.push(url);
+        return Response.json({ ...preview, state: "superseded", publishedAt: timestamp });
+      },
+      [`GET ${versionPath}/rows`]: url => {
+        reads.push(url);
+        return Response.json({ ...issuePage, rows: [{ rowNumber: 2, decision: null, issues: [{ field: "unit",
+          problem: "unmapped_alias", sourceCell: { kind: "text", value: "Synthetic unresolved unit" }, resolvedAt: null }],
+        negativeAcceptanceLine: null }] });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText(label.versionStates.current);
+    await user.click(screen.getByRole("button", { name: label.next }));
+    await screen.findByText(label.versionStates.superseded);
+    await user.click(screen.getByRole("link", { name: /Open forecast through/ }));
+    await screen.findByText(label.supersededEdition.replace("{year}", "2,031"));
+    await screen.findByText("Synthetic unresolved unit");
+    expect(screen.queryByRole("button", { name: label.publishVersion })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: label.withhold }).disabled).toBe(true);
+    expect(reads).toHaveLength(4);
+    expect(reads.every(url => url.searchParams.get("expectedAccountId") === scope.expectedAccountId &&
+      url.searchParams.get("expectedOrganizationId") === scope.expectedOrganizationId)).toBe(true);
+  });
+
+  it("chooses an approved unit for a draft row without altering its original decimal", async () => {
+    const commodity = { id: id(11), dictionary: "forecast_commodity", code: "cat", parent: null, names: { en: "Pump category" }, approvedSource: null };
+    const subcommodity = { id: id(12), dictionary: "forecast_subcommodity", code: "sub", parent: commodity.id, names: { en: "Pumps" }, approvedSource: null };
+    const unit = { id: id(13), dictionary: "unit", code: "each", parent: null, names: { en: "Counted item" }, approvedSource: null };
+    const original = { sourceId: "retained-source", kpvedName: null, kpvedCode: null, kpvedEntryId: null,
+      tnVedCode: "008319", commodityId: commodity.id, subcommodityId: subcommodity.id,
+      description: "Synthetic pump", totalQuantity: "1234567890.123456789" };
+    const writes: unknown[] = [];
+    const options: URL[] = [];
+    let corrected = false;
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${versionPath}/preview`]: { body: preview },
+      [`GET ${versionPath}/rows`]: () => Response.json({ ...issuePage, rows: [{ rowNumber: 3, decision: corrected ? "correct" : null,
+        issues: [{ field: "unit", problem: "unmapped_alias", sourceCell: { kind: "text", value: "unknown unit" }, resolvedAt: null }],
+        negativeAcceptanceLine: null }] }),
+      [`GET ${versionPath}/rows/3/correction`]: { body: { versionId, rowNumber: 3, reviewer: scope,
+        defaults: original, selected: [commodity, subcommodity] } },
+      [`GET ${versionPath}/correction-options`]: url => {
+        options.push(url);
+        const kind = url.searchParams.get("kind");
+        const items = [commodity, subcommodity, unit].filter(option => option.dictionary === kind);
+        return Response.json({ versionId, kind, parent: url.searchParams.get("parent"), reviewer: scope, items, hasMore: false });
+      },
+      [`POST ${versionPath}/decisions`]: (_url, init) => {
+        writes.push(JSON.parse(String(init?.body)));
+        corrected = true;
+        return Response.json({ decisionId: id(15), versionId, rowNumber: 3, kind: "correct",
+          decidedBy: scope.expectedAccountId, decidedAt: timestamp, replayed: false });
+      },
+    });
+    const { user } = renderRoute(`${route}/${versionId}`, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.correct }));
+    expect((await screen.findByLabelText<HTMLInputElement>(label.fields.total_quantity)).value).toBe(original.totalQuantity);
+    expect(screen.getByLabelText<HTMLInputElement>(label.fields.tn_ved_code).value).toBe(original.tnVedCode);
+    await user.type(screen.getByLabelText(label.decisionReason), "Approved equivalent unit");
+    const unitList = screen.getByRole("combobox", { name: label.fields.unit });
+    await user.click(unitList);
+    await user.click(await screen.findByRole("option", { name: /Counted item/ }));
+    await user.click(screen.getByRole("button", { name: label.saveDecision }));
+    await screen.findByText(label.decisions.correct);
+    expect(writes).toEqual([{ ...scope, rowNumber: 3, kind: "correct", operationKey: expect.any(String),
+      reason: "Approved equivalent unit", statement: forecastResolutionStatement, line: { ...original, unitId: unit.id } }]);
+    expect(options.some(request => request.searchParams.get("kind") === "forecast_subcommodity" &&
+      request.searchParams.get("parent") === commodity.id)).toBe(true);
   });
 
   it("does not request protected draft rows after another reviewer is returned", async () => {

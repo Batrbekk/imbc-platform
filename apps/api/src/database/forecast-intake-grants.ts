@@ -56,6 +56,13 @@ export async function applyForecastIntakeGrants(
       );
       if (options.rows[0]?.enabled)
         await client.query(`grant execute on function public.forecast_manufacturer_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text) to ${name}`);
+      const adminWorkspace = await client.query<{ enabled: boolean }>(
+        "select to_regprocedure('public.forecast_admin_versions(uuid,uuid,uuid,integer)') is not null as enabled",
+      );
+      if (adminWorkspace.rows[0]?.enabled)
+        await client.query(`grant execute on function public.forecast_admin_versions(uuid,uuid,uuid,integer),
+          public.forecast_admin_version_detail(uuid,uuid,uuid),public.forecast_admin_correction_evidence(uuid,uuid,uuid,integer),
+          public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text) to ${name}`);
     }
     return;
   }
