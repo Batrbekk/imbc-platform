@@ -9,7 +9,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { desc, eq, lt, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { actorTransaction } from '../../common/actor-transaction.js';
+import { ActorDenied, actorTransaction } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
 import { policyForTransaction } from '../../common/policy.js';
 import { ProblemException } from '../../common/problem.js';
@@ -20,7 +20,6 @@ import { ndaPublicationOperation, ndaVersion } from '../../database/schema/index
 import type { AuthUser } from '../auth/auth.types.js';
 
 type NdaRole = 'administrator' | 'director';
-const denied = () => new ProblemException(403, 'forbidden', 'Недостаточно прав для действия с NDA.');
 const pageSize = 50;
 const summary = {
   id: ndaVersion.id,
@@ -40,7 +39,7 @@ export class NdaPublicationService {
     const action = admin ? 'forecast.manage' : 'forecast.read';
     const route = admin ? '/api/v1/admin/nda/versions' : '/api/v1/imbc/nda/versions';
     return actorTransaction(this.pool, this.audit, actor, { action, dataClass: 'f_forecast', route, ip }, async (tx) => {
-      if (actor.role !== role || actor.organizationType !== 'imbc') throw denied();
+      if (actor.role !== role || actor.organizationType !== 'imbc') throw new ActorDenied();
       if (expected && (expected.accountId !== actor.id || expected.organizationId !== actor.organizationId))
         throw new ProblemException(409, 'nda_admin_changed', 'Сеанс изменился.');
       const allowed = (await tx.execute(sql`
@@ -48,12 +47,17 @@ export class NdaPublicationService {
         where a.id=${actor.id} and a.organization_id=${actor.organizationId} and a.state='active'
           and a.role=${role} and o.type='imbc' for share of o`)).rows[0];
       if (!allowed || (await policyForTransaction(tx)).can(role, action, 'f_forecast') !== 'all')
-        throw denied();
+        throw new ActorDenied();
       if (!(await tx.execute<{ enabled: boolean }>(sql`
         select to_regprocedure('public.publish_nda_version(uuid,uuid,integer,text)') is not null as enabled
       `)).rows[0]?.enabled)
         throw new ProblemException(503, 'nda_publication_unavailable', 'Публикация NDA пока недоступна.');
-      return work(tx);
+      try {
+        return await work(tx);
+      } catch (error) {
+        if (sqlState(error) === '42501') throw new ActorDenied();
+        throw error;
+      }
     });
   }
 
@@ -111,7 +115,6 @@ export class NdaPublicationService {
         case 'PNA02': throw new ProblemException(409, 'operation_key_conflict', 'Этот ключ операции уже использован.');
         case 'PNA03': throw new ProblemException(409, 'nda_version_limit', 'Новая версия NDA недоступна.');
         case '22023': throw new ProblemException(400, 'validation', 'Проверьте текст NDA и предыдущую версию.');
-        case '42501': throw denied();
         default: throw error;
       }
     }

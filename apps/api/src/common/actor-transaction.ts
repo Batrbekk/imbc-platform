@@ -24,7 +24,7 @@ export const isUuid = (value: string) => z.uuid().safeParse(value).success;
 const logger = new Logger('AdminActions');
 
 /** Исполнитель потерял право действия (заблокирован, сменил роль) между guard и транзакцией действия. */
-class ActorDenied extends ProblemException {
+export class ActorDenied extends ProblemException {
   constructor() {
     super(403, 'forbidden', 'Нет прав на это действие');
   }

@@ -179,6 +179,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
       } });
       expect(swapped.status).toBe(409);
       expect((await http.get(`${path}/42`, 'expert')).status).toBe(403);
+      expect((await owner.query(`
+        select action, object_type, object_id, outcome from audit_entries
+        where user_id=$1 and action='forecast.read' and object_type='route'
+      `, [expert.id])).rows).toEqual([{
+        action: 'forecast.read', object_type: 'route', object_id: path, outcome: 'denied',
+      }]);
       expect((await http.get(`${path}/42`)).status).toBe(401);
       expect((await http.send('POST', path, 'director', draftPublication(42))).status).toBe(404);
       expect((await http.send('POST', '/api/v1/admin/nda/versions', 'director', draftPublication(42))).status).toBe(403);
