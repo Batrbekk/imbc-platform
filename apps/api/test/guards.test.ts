@@ -137,12 +137,35 @@ describe('SessionGuard', () => {
     expect(req.auth.scope).toBe('visible');
   });
 
-  it('отказ по PolicyMatrix пишется в аудит', async () => {
+  it('audits a policy denial with the action, registered template and validated IP only', async () => {
     const { g, audit } = guard(auth('manufacturer'));
-    expect(await code(g.canActivate(ctx('manageUsers', {})))).toBe('forbidden');
-    expect(audit.record).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ outcome: 'denied', action: 'accounts.manage' }),
-    );
+    await expect(g.canActivate(ctx('manageUsers', {
+      route: { path: '/api/v1/admin/accounts/:id' },
+      path: '/api/v1/admin/accounts/private-account', originalUrl: '/api/v1/admin/accounts/private-account?private-query',
+      cookies: { 'imbc-session': 'private-cookie' }, body: { email: 'private-body' }, ip: '2001:db8::5',
+    }))).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+    expect(audit.record).toHaveBeenCalledExactlyOnceWith({
+      userId: 'u', organizationId: 'o', action: 'accounts.manage', objectType: 'route',
+      objectId: '/api/v1/admin/accounts/:id', outcome: 'denied', ip: '2001:db8::5',
+    });
+  });
+
+  it.each([undefined, { path: ['/api/v1/admin/accounts/:id'] }])('preserves the policy 403 and never audits raw paths on audit failure (%j)', async (route) => {
+    const warning = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const { g, audit } = guard(auth('manufacturer'));
+      audit.record.mockRejectedValueOnce(new Error('private DB parameters'));
+      await expect(g.canActivate(ctx('manageUsers', {
+        route, path: '/private-path', originalUrl: '/private-path?private-query', ip: 'invalid IP text',
+      }))).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+      expect(audit.record).toHaveBeenCalledExactlyOnceWith({
+        userId: 'u', organizationId: 'o', action: 'accounts.manage', objectType: 'route',
+        objectId: null, outcome: 'denied', ip: null,
+      });
+      expect(warning).toHaveBeenCalledExactlyOnceWith('Policy denial audit unavailable');
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it('наблюдатель ищет по видимым профилям и открывает дашборд (GEN-13)', async () => {
