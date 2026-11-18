@@ -15,7 +15,15 @@ import { ProfileReviewService, profileReviewEvidence } from '../historical-input
 import { ProfileSubmitService } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/profile-submit.service.js';
 import { SiteSurveyService } from '../historical-inputs/pre-stage7/apps/api/src/modules/site-survey/site-survey.service.js';
 import { SiteSurveyPublicationService } from '../historical-inputs/pre-stage7/apps/api/src/modules/site-survey/site-survey-publication.service.js';
-import { seedSubmissionProfile, submissionHandlers } from './profile-submit.js';
+import { MainInformationHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/main-information.handler.js';
+import { ContactsHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/contacts.handler.js';
+import { PersonnelHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/personnel.handler.js';
+import { DocumentsHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/documents.handler.js';
+import { CertificatesHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/certificates.handler.js';
+import { ProductsHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/products.handler.js';
+import { ProductionHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/production.handler.js';
+import { defineSectionHandler } from '../historical-inputs/pre-stage7/apps/api/src/modules/profiles/section-handler.js';
+import { seedSubmissionProfile } from './profile-submit.js';
 
 type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 
@@ -50,7 +58,13 @@ export async function createPreFreshnessFixtureWorkflow(pool: pg.Pool) {
   await boss.start();
   await boss.createQueue(QUEUES.notify);
   const audit = new AuditService(db);
-  const submit = new ProfileSubmitService(pool, audit, boss, submissionHandlers());
+  const handlers = [
+    defineSectionHandler(new MainInformationHandler()), defineSectionHandler(new ContactsHandler()),
+    defineSectionHandler(new PersonnelHandler()), defineSectionHandler(new DocumentsHandler()),
+    defineSectionHandler(new CertificatesHandler()), defineSectionHandler(new ProductsHandler()),
+    defineSectionHandler(new ProductionHandler()),
+  ];
+  const submit = new ProfileSubmitService(pool, audit, boss, handlers);
   const review = new ProfileReviewService(pool, audit, boss);
   const diligence = new DiligenceService(pool, audit);
   const surveys = new SiteSurveyService(pool, audit, new SiteSurveyPublicationService());

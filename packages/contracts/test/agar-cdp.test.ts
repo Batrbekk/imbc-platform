@@ -7,6 +7,7 @@ import {
   agarCdpExecutionPercentSchema,
   agarCdpRecordReadSchema,
   agarCdpRecordViewSchema,
+  agarCdpCurrentRecordViewSchema,
   agarCdpHistoryEntrySchema,
   agarCdpHistorySchema,
   ownAgarCdpStatusSchema,
@@ -77,6 +78,22 @@ describe('IMBC-21/23/24 canonical AGAR/CDP contract', () => {
       executionPercent: '100.00',
     });
     expect(qualifiesProductTier3(visit.status)).toBe(false);
+  });
+  it('keeps the byte-pinned old parser strict while the live parser accepts proved requests', () => {
+    const ordinary = { ...record, report: null, recordedByName: null };
+    const requested = {
+      ...ordinary, source: 'manufacturer_request', requestedByManufacturer: true,
+      recordedBy: null, status: 'requested',
+    };
+    expect(agarCdpRecordViewSchema.parse(ordinary)).toEqual(ordinary);
+    expect(agarCdpCurrentRecordViewSchema.parse(ordinary)).toEqual(ordinary);
+    expect(agarCdpRecordViewSchema.safeParse(requested).success).toBe(false);
+    expect(agarCdpCurrentRecordViewSchema.parse(requested)).toEqual(requested);
+    expect(agarCdpCurrentRecordViewSchema.safeParse({ ...requested, recordedBy: id(5) }).success).toBe(false);
+    expect(agarCdpHistoryEntrySchema.safeParse({
+      id: id(10), at: time, action: 'agar_cdp.requested', actorId: id(20), actorName: null,
+      before: ordinary, after: { ...ordinary, requestedByManufacturer: true, comment: 'changed' },
+    }).success).toBe(false);
   });
   it('does not fabricate a manufacturer request or allow client-supplied provenance/kind/shortlist/score', () => {
     expect(agarCdpExpertCreateSchema.parse(input)).toEqual(input);

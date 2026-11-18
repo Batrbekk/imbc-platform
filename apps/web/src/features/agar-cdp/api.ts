@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   agarCdpExpertCreateSchema,
   agarCdpUpdateSchema,
-  agarCdpRecordViewSchema,
+  agarCdpCurrentRecordViewSchema,
   agarCdpListSchema,
   agarCdpHistorySchema,
   agarCdpProductOptionsSchema,
@@ -66,7 +66,7 @@ export async function readOptions(
 }
 export async function readRecord(scope: Scope, id: string, signal?: AbortSignal) {
   const row = scoped(
-    checked(agarCdpRecordViewSchema, await api(`${base(scope.profileId)}/${z.uuid().parse(id)}`, { signal })),
+    checked(agarCdpCurrentRecordViewSchema, await api(`${base(scope.profileId)}/${z.uuid().parse(id)}`, { signal })),
     scope,
   );
   if (row.id !== id) throw new ApiError(404, "not_found", "");
@@ -81,7 +81,7 @@ export async function saveRecord(
   const json = id ? agarCdpUpdateSchema.parse(body) : agarCdpExpertCreateSchema.parse(body);
   const row = scoped(
     checked(
-      agarCdpRecordViewSchema,
+      agarCdpCurrentRecordViewSchema,
       await api(id ? `${base(scope.profileId)}/${z.uuid().parse(id)}` : base(scope.profileId), {
         method: id ? "PUT" : "POST",
         json,

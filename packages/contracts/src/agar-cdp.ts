@@ -125,7 +125,7 @@ export const agarCdpRecordReadSchema = z
   });
 
 /** Only saved exact pins in Class C. Report absence is permitted even for tier3-qualifying statuses. */
-export const agarCdpRecordViewSchema = agarCdpRecordReadSchema
+export const agarCdpCurrentRecordViewSchema = agarCdpRecordReadSchema
   .safeExtend({
     report: profileFileSchema.nullable(),
     recordedByName: z.string().nullable(),
@@ -151,6 +151,11 @@ export const agarCdpListQuerySchema = z.strictObject({
   limit: z.coerce.number().int().positive().max(100).default(50),
   productLineIdentityId: uuid.optional(),
 });
+/** Retained parser used by the byte-pinned pre-Stage 7 API source. */
+export const agarCdpRecordViewSchema = agarCdpCurrentRecordViewSchema.safeExtend({
+  source: z.enum(["expert", "migration"]),
+});
+
 export const agarCdpHistoryQuerySchema = z.strictObject({
   beforeId: uuid.optional(),
   limit: z.coerce.number().int().positive().max(50).default(25),
@@ -160,7 +165,7 @@ export const agarCdpListSchema = z.strictObject({
   organizationId: uuid,
   organizationName: z.string(),
   canEdit: z.boolean(),
-  items: z.array(agarCdpRecordViewSchema).max(100),
+  items: z.array(agarCdpCurrentRecordViewSchema).max(100),
   total: z.number().int().nonnegative(),
   offset: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(100),
@@ -182,8 +187,8 @@ export const agarCdpHistoryEntrySchema = z
     action: z.enum(["agar_cdp.created", "agar_cdp.updated", "agar_cdp.migrated", "agar_cdp.requested"]),
     actorId: uuid,
     actorName: z.string().nullable(),
-    before: agarCdpRecordViewSchema.nullable(),
-    after: agarCdpRecordViewSchema,
+    before: agarCdpCurrentRecordViewSchema.nullable(),
+    after: agarCdpCurrentRecordViewSchema,
   })
   .superRefine((entry, ctx) => {
     if (entry.action !== "agar_cdp.requested" && (entry.action !== "agar_cdp.updated") !== (entry.before === null))
@@ -273,5 +278,5 @@ export const catalogTier3ProductsSchema = z
 export type AgarCdpExpertCreate = z.infer<typeof agarCdpExpertCreateSchema>;
 export type AgarCdpUpdate = z.infer<typeof agarCdpUpdateSchema>;
 export type AgarCdpRecordRead = z.infer<typeof agarCdpRecordReadSchema>;
-export type AgarCdpRecordView = z.infer<typeof agarCdpRecordViewSchema>;
+export type AgarCdpRecordView = z.infer<typeof agarCdpCurrentRecordViewSchema>;
 export type OwnAgarCdpStatus = z.infer<typeof ownAgarCdpStatusSchema>;

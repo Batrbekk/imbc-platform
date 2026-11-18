@@ -1,4 +1,4 @@
-import { agarCdpRecordViewSchema, type AgarCdpRecordView } from '@imbc/contracts';
+import { agarCdpCurrentRecordViewSchema, type AgarCdpRecordView } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import { parseResponse } from '../../common/response.js';
 import type { Database } from '../../database/database.module.js';
@@ -13,7 +13,7 @@ export function sealedAgarView(
   original: unknown,
   native: AgarNativeRow,
 ): AgarCdpRecordView {
-  const view = parseResponse(agarCdpRecordViewSchema, original, 'подтверждение AGAR/CDP');
+  const view = parseResponse(agarCdpCurrentRecordViewSchema, original, 'подтверждение AGAR/CDP');
   const expected: AgarNativeRow = {
     id: view.id,
     product_line_identity_id: view.productLineIdentityId,
@@ -80,7 +80,7 @@ export async function refreshAgarFileCapabilities(
       version.fileId === view.report.fileId &&
       version.versionNumber === view.report.versionNumber;
     return parseResponse(
-      agarCdpRecordViewSchema,
+      agarCdpCurrentRecordViewSchema,
       {
         ...view,
         report: { ...view.report, contentAvailable: available, canDownload: available && view.report.versionId !== null && decisions.get(view.report.fileId)?.includes(view.report.versionId) === true },
