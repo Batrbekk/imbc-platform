@@ -21,4 +21,16 @@ export async function applyTechnicalRequirementsGrants(client: pg.PoolClient, ro
     public.technical_requirements_admin_upload_target(uuid,uuid,uuid),
     public.technical_requirements_admin_file(uuid,uuid,uuid,public.technical_requirements_kind,uuid,uuid,uuid,text,inet)
     to ${name}`);
+  if (
+    (
+      await client.query(`select to_regprocedure(
+      'public.technical_requirements_manufacturer_list(uuid,uuid,uuid,uuid,text,uuid,int,uuid,text)'
+    ) is not null as present`)
+    ).rows[0]?.present
+  ) {
+    await client.query(`grant execute on function
+      public.technical_requirements_manufacturer_list(uuid,uuid,uuid,uuid,text,uuid,int,uuid,text),
+      public.technical_requirements_manufacturer_render_binding(uuid,uuid,uuid,uuid,uuid,uuid)
+      to ${name}`);
+  }
 }
