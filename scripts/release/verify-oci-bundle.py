@@ -19,6 +19,7 @@ import zlib
 CHUNK = 1 << 20
 MAX_JSON = 4 * CHUNK
 MAX_LAYER = 16 * (1 << 30)
+MAX_EFFECTIVE_ENTRIES = 750_000
 HEX = r"[0-9a-f]{64}"
 SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ARTIFACT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}")
@@ -26,14 +27,21 @@ TAG = re.compile(r"[0-9]{4}_[a-z0-9_]+")
 BLOB = re.compile(r"blobs/sha256/" + HEX)
 DIGEST = re.compile(r"sha256:" + HEX)
 MEDIATYPE = "application/vnd.oci.image."
+API_PROOFS = (
+    "sbin/tini", "app/dist/main.js", "app/dist/worker.js", "app/dist/database/migrate.js",
+    "app/dist/tools/file-cutover.js", "app/dist/tools/reconcile-file-publications.js",
+)
+EXECUTABLE_PROOFS = {"sbin/tini", "usr/bin/docker", "app/renderer-with-lock.sh"}
 SCRIPT = {
-    "api": ("app/dist/main.js", "app/dist/worker.js", "app/dist/database/migrate.js"),
+    "api": API_PROOFS,
     "web": ("usr/share/nginx/html/index.html",),
     "identity": ("opt/keycloak/providers/imbc-theme.jar",),
-    "file-cutover": ("app/dist/tools/file-cutover.js", "app/dist/tools/reconcile-file-publications.js"),
+    "file-cutover": (*API_PROOFS, "usr/bin/docker"),
     "renderer": ("app/renderer.mjs", "app/renderer-with-lock.sh"),
 }
 ROLES = ("api", "worker", "migrator", "web", "identity", "file-cutover")
+# A new reviewed SQL migration requires an explicit change to the release boundary.
+RELEASE_JOURNAL_END = {1: "0043_file_publication_pending", 2: "0060_forecast_imbc_staff_read"}
 SQLROOT = "app/drizzle/"
 JOURNAL = SQLROOT + "meta/_journal.json"
 
@@ -90,6 +98,8 @@ def source_chain(repo, source, release):
     parsed = parse_json(journal)
     entries = parsed.get("entries")
     check(parsed.get("dialect") == "postgresql" and isinstance(entries, list) and entries, "invalid-journal")
+    tip = entries[-1]
+    check(isinstance(tip, dict) and tip.get("tag") == RELEASE_JOURNAL_END[release], "release-journal-mismatch")
     files = {JOURNAL: hashbytes(journal)}
     chain = []
     previous = 0
@@ -117,7 +127,7 @@ def source_chain(repo, source, release):
 def archive_name(name):
     while name.startswith("./"):
         name = name[2:]
-    check(not name.startswith("/") and "\\" not in name, "unsafe-member")
+    check(len(name) <= 4096 and not name.startswith("/") and "\\" not in name, "unsafe-member")
     name = name.rstrip("/")
     if name in ("", "."):
         return ""
@@ -280,6 +290,19 @@ def scan_layer(raw, layer, diff_id, watched):
     return changes
 
 
+def proof_mode(name, member):
+    if name not in EXECUTABLE_PROOFS:
+        return True
+    if name == "usr/bin/docker":
+        # The cutover container runs root, which still needs an execute bit.
+        return bool(member.mode & 0o111)
+    # The Node user and Kubernetes renderer both execute as 1000:1000.
+    # The wrapper is a script and its interpreter also needs read permission.
+    shift = 6 if member.uid == 1000 else 3 if member.gid == 1000 else 0
+    mask = (0o5 if name == "app/renderer-with-lock.sh" else 0o1) << shift
+    return member.mode & mask == mask
+
+
 def layer_changes(raw, diff_id, watched):
     stream = DigestReader(raw, MAX_LAYER)
     definitions, drops = {}, []
@@ -289,44 +312,69 @@ def layer_changes(raw, diff_id, watched):
                 check(regular(member) and member.size == 0, "invalid-whiteout")
                 folder = name[:-len(basename)]
                 if basename == ".wh..wh..opq":
-                    drops.append((folder, True))
+                    drops.append((name, folder, True))
                 else:
                     target = basename[4:]
                     check(target and target not in (".", ".."), "invalid-whiteout")
-                    drops.append((folder + target, False))
-            elif watched(name):
-                if member.isdir():
-                    definitions[name] = ("dir", None)
-                elif regular(member):
-                    if name.startswith(SQLROOT) and (name.endswith(".sql") or name == JOURNAL):
-                        check(member.size <= MAX_JSON, "sql-file-limit")
-                        with archive.extractfile(member) as stream_file:
-                            data = stream_file.read(member.size + 1)
-                        check(len(data) == member.size, "truncated-layer-member")
-                        definitions[name] = ("file", hashbytes(data))
-                    else:
-                        definitions[name] = ("file" if member.size > 0 else "empty", None)
+                    drops.append((name, folder + target, False))
+            elif member.isdir():
+                definitions[name] = ("dir", None)
+            elif regular(member):
+                if watched(name) and name.startswith(SQLROOT) and (name.endswith(".sql") or name == JOURNAL):
+                    check(member.size <= MAX_JSON, "sql-file-limit")
+                    with archive.extractfile(member) as stream_file:
+                        data = stream_file.read(member.size + 1)
+                    check(len(data) == member.size, "truncated-layer-member")
+                    definitions[name] = ("file", hashbytes(data))
                 else:
-                    definitions[name] = ("other", None)
+                    usable = member.size > 0 and proof_mode(name, member)
+                    definitions[name] = ("file" if usable else "unusable", None)
+            elif member.islnk():
+                # A link must name an earlier regular member in this changeset, never
+                # an inherited file, a named link or another link in a chain.
+                target = archive_name(member.linkname)
+                check(member.size == 0 and definitions.get(target, (None,))[0] in ("file", "unusable"),
+                      "ambiguous-hardlink")
+                # Ordinary same-layer hardlinks are allowed but cannot be a proof file.
+                definitions[name] = ("hardlink", None)
+            else:
+                # Track all effective non-directory names, even unrelated symlinks.
+                # Their targets are never traversed.
+                definitions[name] = ("other", None)
         # tarfile stops at the first zero header; require a zero tail to reject a second tar payload.
         zero_tail(archive.fileobj)
     check(stream.hash.hexdigest() == diff_id[7:], "layer-diff-id-mismatch")
     return drops, definitions
 
 
+def direct_parents(name, current, changes):
+    for parent in parent_names(name):
+        check(current.get(parent, ("dir",))[0] == "dir" and changes.get(parent, ("dir",))[0] == "dir",
+              "non-directory-parent")
+
+
 def merge_layer(tree, drops, definitions):
-    for target, opaque in drops:
+    # A whiteout marker must not traverse a link, including one it intends to
+    # remove in this layer. Markers first operate on lower layers only.
+    for marker, _, _ in drops:
+        direct_parents(marker, tree, definitions)
+    for _, target, opaque in drops:
         for name in tuple(tree):
             if (not opaque and (name == target or name.startswith(target + "/"))) or (
                 opaque and name.startswith(target)
             ):
                 tree.pop(name)
+    for name in definitions:
+        direct_parents(name, tree, definitions)
     for name, value in definitions.items():
-        if value[0] != "dir":
+        for parent in parent_names(name):
+            tree.setdefault(parent, ("dir", None))
+        if value[0] != "dir" and tree.get(name, (None,))[0] == "dir":
             for child in tuple(tree):
                 if child.startswith(name + "/"):
                     tree.pop(child)
         tree[name] = value
+        check(len(tree) <= MAX_EFFECTIVE_ENTRIES, "image-entry-limit")
 
 
 def verify_image(path, expected, source, platform, files, proofs):
@@ -386,6 +434,15 @@ def verify_image(path, expected, source, platform, files, proofs):
         return result, parts, runtime
 
 
+def verify_artifact_root(path, expected):
+    check(stat.S_ISDIR(path.lstat().st_mode), "artifact-root-inventory")
+    left = set(expected)
+    for entry in path.iterdir():
+        check(entry.name in left, "artifact-root-inventory")
+        left.remove(entry.name)
+    check(not left, "artifact-root-inventory")
+
+
 def run(args):
     check(match(re.compile(HEX), args.pins_sha256), "invalid-approval-digest")
     with args.pins.open("rb") as approved:
@@ -408,6 +465,8 @@ def run(args):
     images = [role for role in roles if role not in ("worker", "migrator")]
     check(len({approved_roles[r]["artifact"] for r in images}) == len(images) and
           len({approved_roles[r]["digest"] for r in images}) == len(images), "distinct-images-required")
+    artifact_names = {approved_roles[role]["artifact"] for role in images}
+    verify_artifact_root(args.artifacts, artifact_names)
     files, chain = source_chain(args.repo, pins["sourceSha"], pins["release"])
     receipt, verified = {}, {}
     for role in images:
@@ -417,15 +476,21 @@ def run(args):
                                                SCRIPT[role])
         receipt[role], verified[role] = result, layers
         if role == "api":
-            check(runtime.get("WorkingDir") == "/app" and runtime.get("Cmd") == ["node", "dist/main.js"],
+            check(runtime.get("User") == "node" and runtime.get("WorkingDir") == "/app" and
+                  runtime.get("Entrypoint") == ["/sbin/tini", "--"] and runtime.get("Cmd") == ["node", "dist/main.js"],
                   "invalid-api-config")
         if role == "file-cutover":
-            check(runtime.get("WorkingDir") == "/app" and
-                  runtime.get("Entrypoint") == ["/sbin/tini", "--", "node", "dist/tools/file-cutover.js"] and
-                  len(layers) > len(verified["api"]) and layers[:len(verified["api"])] == verified["api"],
+            check(runtime.get("User") == "root" and runtime.get("WorkingDir") == "/app" and
+                  runtime.get("Entrypoint") == ["/sbin/tini", "--", "node", "dist/tools/file-cutover.js"],
+                  "invalid-cutover-config")
+            check(runtime["Labels"].get("org.opencontainers.image.base.digest") == approved_roles["api"]["digest"],
+                  "cutover-base-digest-label-mismatch")
+            check(len(layers) > len(verified["api"]) and layers[:len(verified["api"])] == verified["api"],
                   "cutover-api-base-mismatch")
         if role == "renderer":
-            check(runtime.get("Entrypoint") == ["node", "/app/renderer.mjs"], "invalid-renderer-config")
+            check(runtime.get("User") == "1000:1000" and runtime.get("Entrypoint") == ["node", "/app/renderer.mjs"],
+                  "invalid-renderer-config")
+    verify_artifact_root(args.artifacts, artifact_names)
     receipt["worker"] = receipt["migrator"] = receipt["api"]
     return {"version": 1, "kind": "oci-static-integrity", "release": pins["release"], "sourceSha": pins["sourceSha"],
             "platform": args.platform, "approvalSha256": args.pins_sha256,

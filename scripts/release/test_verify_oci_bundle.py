@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -14,6 +15,7 @@ import unittest
 
 VERIFY = Path(__file__).with_name("verify-oci-bundle.py").resolve()
 TYPE = "application/vnd.oci.image."
+EXECUTABLE = {"sbin/tini", "usr/bin/docker", "app/renderer-with-lock.sh"}
 
 
 def digest(data):
@@ -24,13 +26,18 @@ def compact(data):
     return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
 
-def tar_content(files):
+def tar_content(files, modes=None):
     content = io.BytesIO()
     with tarfile.open(fileobj=content, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for filename, data in files.items():
             member = tarfile.TarInfo(filename)
-            member.size = len(data)
-            tar.addfile(member, io.BytesIO(data))
+            member.mode = (modes or {}).get(filename, 0o755 if filename in EXECUTABLE else 0o644)
+            if isinstance(data, tuple):
+                member.type, member.linkname = data
+                tar.addfile(member)
+            else:
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
     return content.getvalue()
 
 
@@ -49,8 +56,9 @@ class Verify(unittest.TestCase):
         (drizzle / "meta").mkdir(parents=True)
         records = []
         self.sql = {}
-        names = {32: "file_cutover_prepare", 33: "file_cutover_final", 44: "forecast_foundation"}
-        for i in range(45):
+        names = {32: "file_cutover_prepare", 33: "file_cutover_final", 43: "file_publication_pending",
+                 44: "forecast_foundation", 60: "forecast_imbc_staff_read"}
+        for i in range(61):
             tag = f"{i:04d}_{names.get(i, 'synthetic')}"
             data = f"-- synthetic record {i}\n".encode()
             records.append({"idx": i, "tag": tag, "when": 100 + i, "version": "7", "breakpoints": True})
@@ -64,6 +72,7 @@ class Verify(unittest.TestCase):
         self.source = self.git("rev-parse", "HEAD")
         self.main = {
             **self.sql,
+            "sbin/tini": b"fixture init",
             "app/dist/main.js": b"beep",
             "app/dist/worker.js": b"boop",
             "app/dist/database/migrate.js": b"migration placeholder",
@@ -82,7 +91,8 @@ class Verify(unittest.TestCase):
         )
         return process.stdout.decode().strip()
 
-    def image(self, role, layers, *, config=None, platform=None, kind="layout", removed_blob=None, archive_tail=b""):
+    def image(self, role, layers, *, config=None, platform=None, kind="layout", removed_blob=None,
+              archive_tail=b"", runtime_overrides=None, label_overrides=None, modes=None):
         scope = {"os": "linux", "architecture": "amd64"}
         config = config or {}
         layout = {"oci-layout": compact({"imageLayoutVersion": "1.0.0"})}
@@ -93,7 +103,7 @@ class Verify(unittest.TestCase):
 
         layer_specs, diff_ids = [], []
         for i, files in enumerate(layers):
-            unpacked = tar_content(files)
+            unpacked = tar_content(files, modes)
             diff_ids.append(digest(unpacked))
             if i == 0:
                 layer_specs.append(store(gzip.compress(unpacked, mtime=0), "layer.v1.tar+gzip"))
@@ -101,11 +111,15 @@ class Verify(unittest.TestCase):
                 layer_specs.append(store(unpacked, "layer.v1.tar"))
         runtime = {"Labels": {"org.opencontainers.image.revision": self.source, "fixture": "fixture-only-not-receipt"}}
         if role == "api":
-            runtime.update({"WorkingDir": "/app", "Cmd": ["node", "dist/main.js"]})
+            runtime.update({"User": "node", "WorkingDir": "/app", "Entrypoint": ["/sbin/tini", "--"], "Cmd": ["node", "dist/main.js"]})
         if role == "file-cutover":
-            runtime.update({"WorkingDir": "/app", "Entrypoint": ["/sbin/tini", "--", "node", "dist/tools/file-cutover.js"]})
+            runtime.update({"User": "root", "WorkingDir": "/app",
+                            "Entrypoint": ["/sbin/tini", "--", "node", "dist/tools/file-cutover.js"]})
+            runtime["Labels"]["org.opencontainers.image.base.digest"] = self.pins["roles"]["api"]["digest"]
         if role == "renderer":
-            runtime.update({"Entrypoint": ["node", "/app/renderer.mjs"]})
+            runtime.update({"User": "1000:1000", "Entrypoint": ["node", "/app/renderer.mjs"]})
+        runtime["Labels"].update(label_overrides or {})
+        runtime.update(runtime_overrides or {})
         cfg = {"rootfs": {"type": "layers", "diff_ids": diff_ids}, "config": runtime, **scope, **config}
         cfg_desc = store(compact(cfg), "config.v1+json")
         manifest = store(compact({"schemaVersion": 2, "config": cfg_desc, "layers": layer_specs}), "manifest.v1+json")
@@ -131,12 +145,13 @@ class Verify(unittest.TestCase):
                 self.pins["roles"][alias] = self.pins["roles"][role].copy()
         return out, layer_specs
 
-    def write_bundle(self):
+    def write_bundle(self, renderer=True):
         self.image("api", [self.main])
         self.image("web", [{"usr/share/nginx/html/index.html": b"<!doctype html>"}], kind="tar")
         self.image("identity", [{"opt/keycloak/providers/imbc-theme.jar": b"synthetic jar entry"}])
         self.image("file-cutover", [self.main, {"usr/bin/docker": b"synthetic cli"}])
-        self.image("renderer", [{"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}])
+        if renderer:
+            self.image("renderer", [{"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}])
 
     def call(self, *, platform="linux/amd64", approval=None):
         self.work.write_bytes(compact(self.pins))
@@ -163,18 +178,32 @@ class Verify(unittest.TestCase):
         self.assertEqual(record["roles"]["api"], record["roles"]["worker"])
         self.assertEqual(record["roles"]["api"], record["roles"]["migrator"])
         self.assertEqual(record["journalSha256"], digest(self.sql["app/drizzle/meta/_journal.json"])[7:])
-        self.assertEqual(record["migrations"][-1]["tag"], "0044_forecast_foundation")
-        self.assertEqual(len(record["migrations"]), 45)
+        self.assertEqual(record["migrations"][-1]["tag"], "0060_forecast_imbc_staff_read")
+        self.assertEqual(len(record["migrations"]), 61)
         self.assertNotIn("fixture", result.stdout)
         self.assertNotIn(str(self.root), result.stdout)
         (self.repo / "apps/api/drizzle/0044_forecast_foundation.sql").write_bytes(b"unreviewed edit")
         self.assertEqual(self.call().stdout, result.stdout)
 
     def test_refuses_missing_role_and_release_downgrade(self):
-        self.pins["roles"].pop("renderer")
+        renderer = self.pins["roles"].pop("renderer")
         self.refusal("role-inventory")
+        shutil.rmtree(self.artifacts / renderer["artifact"])
         self.pins["release"] = 1
         self.refusal("release-journal-mismatch")
+
+    def test_release_one_accepts_0043_without_renderer(self):
+        renderer = self.pins["roles"].pop("renderer")
+        shutil.rmtree(self.artifacts / renderer["artifact"])
+        self.pins["release"] = 1
+        self.select_journal_prefix(44)
+        self.write_bundle(renderer=False)
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt["release"], 1)
+        self.assertEqual(receipt["migrations"][-1]["tag"], "0043_file_publication_pending")
+        self.assertNotIn("renderer", receipt["roles"])
 
     def test_refuses_separate_worker(self):
         self.pins["roles"]["worker"] = self.pins["roles"]["web"]
@@ -209,19 +238,93 @@ class Verify(unittest.TestCase):
         self.refusal("source-label-mismatch")
 
     def test_refuses_sql_replacement_and_reordered_journal(self):
-        self.image("api", [self.main, {"app/drizzle/0044_forecast_foundation.sql": b"other sql"}])
+        self.image("api", [self.main, {"app/drizzle/0060_forecast_imbc_staff_read.sql": b"other sql"}])
         self.refusal("image-migration-chain-mismatch")
         journal = json.loads(self.sql["app/drizzle/meta/_journal.json"])
         journal["entries"].reverse()
         self.image("api", [self.main, {"app/drizzle/meta/_journal.json": compact(journal)}])
         self.refusal("image-migration-chain-mismatch")
-        self.image("api", [self.main, {"app/drizzle/.wh.0044_forecast_foundation.sql": b""}])
+        self.image("api", [self.main, {"app/drizzle/.wh.0060_forecast_imbc_staff_read.sql": b""}])
         self.refusal("image-migration-chain-mismatch")
 
     def test_refuses_cutover_built_from_other_api_even_with_same_sql(self):
         self.image("file-cutover", [{**self.main, "app/dist/worker.js": b"different"},
                                     {"usr/bin/docker": b"synthetic cli"}])
         self.refusal("cutover-api-base-mismatch")
+
+    def select_journal_prefix(self, length):
+        location = self.repo / "apps/api/drizzle"
+        journal_path = location / "meta/_journal.json"
+        journal = json.loads(journal_path.read_bytes())
+        for removed in journal["entries"][length:]:
+            filename = removed["tag"] + ".sql"
+            (location / filename).unlink()
+            self.main.pop("app/drizzle/" + filename)
+        del journal["entries"][length:]
+        self.main["app/drizzle/meta/_journal.json"] = compact(journal)
+        journal_path.write_bytes(compact(journal))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "synthetic source chain prefix")
+        self.source = self.pins["sourceSha"] = self.git("rev-parse", "HEAD")
+
+    def test_requires_exact_source_journal_tip(self):
+        self.select_journal_prefix(60)
+        self.refusal("release-journal-mismatch")
+
+    def test_artifact_root_rejects_dotenv_and_receipt(self):
+        for filename in (".env", "receipt.json"):
+            extra = self.artifacts / filename
+            extra.write_bytes(b"fixture-secret")
+            self.refusal("artifact-root-inventory")
+            extra.unlink()
+
+    def test_api_requires_tini_reconciliation_and_entrypoint(self):
+        for missing in ("sbin/tini", "app/dist/tools/reconcile-file-publications.js"):
+            self.image("api", [{k: v for k, v in self.main.items() if k != missing}])
+            self.refusal("image-content-mismatch")
+        self.image("api", [self.main], modes={"sbin/tini": 0o700})
+        self.refusal("image-content-mismatch")
+        self.image("api", [self.main], runtime_overrides={"Entrypoint": ["/bin/true"]})
+        self.refusal("invalid-api-config")
+
+    def test_cutover_requires_executable_cli_root_and_api_manifest_claim(self):
+        cli = {"usr/bin/docker": b"synthetic cli"}
+        self.image("file-cutover", [self.main, {"usr/bin/unrelated": b"not the docker cli"}])
+        self.refusal("image-content-mismatch")
+        self.image("file-cutover", [self.main, cli], modes={"usr/bin/docker": 0o644})
+        self.refusal("image-content-mismatch")
+        self.image("file-cutover", [self.main, cli], runtime_overrides={"User": "node"})
+        self.refusal("invalid-cutover-config")
+        self.image("file-cutover", [self.main, cli],
+                   label_overrides={"org.opencontainers.image.base.digest": "sha256:" + "f" * 64})
+        self.refusal("cutover-base-digest-label-mismatch")
+
+    def test_renderer_wrapper_requires_executable_mode(self):
+        for mode in (0o644, 0o700, 0o711):
+            self.image("renderer", [{"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}],
+                       modes={"app/renderer-with-lock.sh": mode})
+            self.refusal("image-content-mismatch")
+
+    def test_layers_allow_ordinary_links_without_traversing_them(self):
+        renderer = {"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}
+        link = {"scratch": (tarfile.SYMTYPE, "/app")}
+        unrelated = {"other/data": b"shared", "other/copy": (tarfile.LNKTYPE, "other/data")}
+        self.image("renderer", [{**renderer, **link, **unrelated}])
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Ancestor not used by the renderer proof: old sparse tracking missed both attacks.
+        self.image("renderer", [{**renderer, **link}, {"scratch/renderer.mjs": b"replaced"}])
+        self.refusal("non-directory-parent")
+        self.image("renderer", [{**renderer, "scratch": b"not a dir"}, {"scratch/.wh.renderer.mjs": b""}])
+        self.refusal("non-directory-parent")
+
+    def test_layers_reject_ambiguous_hardlinks(self):
+        renderer = {"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}
+        self.image("renderer", [{**renderer, "data": b"lower layer"}, {"clone": (tarfile.LNKTYPE, "data")}])
+        self.refusal("ambiguous-hardlink")
+        self.image("renderer", [{**renderer, "link": (tarfile.SYMTYPE, "app/renderer.mjs"),
+                                 "clone": (tarfile.LNKTYPE, "link")}])
+        self.refusal("ambiguous-hardlink")
 
     def test_refuses_dotenv_and_a_second_tar_without_reporting_content(self):
         self.image("renderer", [{"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock",
