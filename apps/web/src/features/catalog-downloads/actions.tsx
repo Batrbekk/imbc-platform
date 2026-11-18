@@ -1,7 +1,8 @@
 import { can, CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, catalogFilterSchema } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { DownloadIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { UNSAFE_DataRouterContext, useNavigation } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@/components/ui/button";
@@ -77,9 +78,11 @@ type Operation = { key: string; controller: AbortController };
 
 function useDownload(me: Me | undefined, kind: Kind, target: string, ready: boolean) {
   const client = useQueryClient();
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  const navigation = useNavigation();
   const scope = scopeFor(me, kind);
   const key = scope && JSON.stringify([kind, scope, target]);
-  const available = ready && Boolean(key);
+  const available = ready && Boolean(key) && navigation.state === "idle";
   const live = useRef<string | null>(null);
   const running = useRef<Operation | null>(null);
   const [pending, setPending] = useState<Operation | null>(null);
@@ -96,6 +99,11 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
 
   async function start(format: Format) {
     if (!key || !scope || live.current !== key || running.current || failure === "notAvailable") return;
+    // Router publishes pending navigation before React commits the lazy destination. Fence both moments.
+    const locationKey = router?.state.location.key;
+    const routeCurrent = () =>
+      !router || (router.state.navigation.state === "idle" && router.state.location.key === locationKey);
+    if (!routeCurrent()) return;
     const cache = client.getQueryCache();
     const query = cache.find({ queryKey: meKey, exact: true });
     if (!query) return;
@@ -115,9 +123,13 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
     setPending(operation);
     setError(null);
     const signal = operation.controller.signal;
-    const current = () => live.current === key && running.current === operation && !signal.aborted && identityCurrent();
+    const current = () =>
+      live.current === key && running.current === operation && !signal.aborted && routeCurrent() && identityCurrent();
     const unsubscribe = cache.subscribe((event) => {
       if (event.query === query && !identityCurrent()) operation.controller.abort();
+    });
+    const unsubscribeRoute = router?.subscribe(() => {
+      if (!routeCurrent()) operation.controller.abort();
     });
     try {
       const headers = { accept: media[format], [CATALOG_DOWNLOAD_CONTEXT_HEADER]: scope };
@@ -151,6 +163,7 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
       if (current()) setError({ key, failure: "failed" });
     } finally {
       unsubscribe();
+      unsubscribeRoute?.();
       if (running.current === operation) running.current = null;
       setPending((value) => (value === operation ? null : value));
     }

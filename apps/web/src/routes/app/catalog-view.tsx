@@ -1,4 +1,7 @@
 import {
+  can,
+  CATALOG_DOWNLOAD_CONTEXT_HEADER,
+  catalogDownloadContext,
   catalogFilterSchema,
   type CatalogPage,
   COMMODITY_GROUPS,
@@ -27,7 +30,7 @@ import { CreateSubscriptionAction } from "@/features/export-subscriptions/create
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
-import { useMe } from "@/lib/session";
+import { useMe, type Me } from "@/lib/session";
 
 import { CatalogAdvancedFilters } from "./catalog-advanced-filters";
 import { CatalogDictionaryPick, MultiPick } from "./catalog-pickers";
@@ -55,14 +58,26 @@ const tri = (v: boolean | null): Tri => (v === null ? "any" : v ? "true" : "fals
 const fromTri = (v: string): boolean | null => (v === "any" ? null : v === "true");
 
 export function CatalogView() {
+  const t = useTranslations("common");
+  const me = useMe({ revalidateSensitiveView: true });
+  if (me.fetchStatus !== "idle" || me.isPending) return <p role="status">{t("loading")}</p>;
+  const session = me.data;
+  if (me.isError || !session?.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired)
+    return <p role="alert">{t("error")}</p>;
+  const { role, organizationType } = session.user;
+  if (!can(role, "catalog.search") || organizationType !== (role === "operator" || role === "observer" ? role : "imbc"))
+    return <p role="alert">{t("error")}</p>;
+  const identity = catalogDownloadContext(session.user);
+  return <CatalogResults key={identity} identity={identity} session={session} refresh={me.refetch} />;
+}
+
+function CatalogResults({ identity, session, refresh }: { identity: string; session: Me; refresh: () => Promise<unknown> }) {
   const t = useTranslations("catalog");
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
   const format = useFormat();
   const tSubscriptions = useTranslations("exportSubscriptions");
-  const me = useMe({ revalidateSensitiveView: true });
-  const subscriptionOwner = ownerScope(me.isError ? undefined : me.data);
-  const subscriptionAuthorityCurrent = me.isSuccess && me.fetchStatus === "idle";
+  const subscriptionOwner = ownerScope(session);
   // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.
   // shallow: false — адаптер nuqs сообщает адрес и роутеру: иначе useLocation() в AppShell не видел бы
   // новых фильтров, и возврат после истёкшего сеанса потерял бы их.
@@ -74,23 +89,29 @@ export function CatalogView() {
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
 
   const result = useQuery({
-    queryKey: ["catalog", query],
-    queryFn: ({ signal }) => api<CatalogPage | InternalCatalogPage>(`/v1/catalog/search${query}`, { signal }),
+    queryKey: ["catalog", identity, query],
+    queryFn: ({ signal }) => api<CatalogPage | InternalCatalogPage>(`/v1/catalog/search${query}`, {
+      headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal,
+    }),
     placeholderData: keepPreviousData,
     enabled: valid,
+    gcTime: 0,
   });
   // Список регионов — из дашборда до появления справочника регионов (ADM-08).
   const regions = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: () => api<Dashboard>("/v1/dashboard"),
+    queryKey: ["catalog", identity, "regions"],
+    queryFn: ({ signal }) => api<Dashboard>("/v1/dashboard", { headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal }),
     select: (d) => d.byRegion.map((r) => r.region).sort(),
+    enabled: Boolean(can(session.user.role, "dashboard.read")),
+    gcTime: 0,
   });
 
   const set = (patch: Partial<typeof filters>) => setFilters({ ...patch, page: patch.page ?? 1 });
   const setText = (patch: Partial<typeof filters>) =>
     setFilters({ ...patch, page: 1 }, { limitUrlUpdates: debounce(350) });
-  const total = result.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / (result.data?.pageSize ?? 25)));
+  const rows = result.isError ? undefined : result.data;
+  const total = rows?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / (rows?.pageSize ?? 25)));
   // То, что пользователь видит в фильтрах, включая текст, набранный меньше 350 мс назад.
   const shown = serializeCatalog(filters);
   const hasFilters = shown !== "";
@@ -135,7 +156,7 @@ export function CatalogView() {
 
         <MultiPick
           label={t("region")}
-          options={(regions.data ?? []).map((r) => ({ value: r, label: r }))}
+          options={(regions.isError ? [] : regions.data ?? []).map((r) => ({ value: r, label: r }))}
           value={filters.region}
           onChange={(region) => set({ region })}
         />
@@ -152,12 +173,14 @@ export function CatalogView() {
           onChange={(tier) => set({ tier: tier as typeof filters.tier })}
         />
         <CatalogDictionaryPick
+          identity={identity}
           kind="commodity_type"
           label={filterText("type")}
           value={filters.type}
           onChange={(type) => set({ type })}
         />
         <CatalogDictionaryPick
+          identity={identity}
           kind="certificate_type"
           label={filterText("cert")}
           value={filters.cert}
@@ -240,19 +263,19 @@ export function CatalogView() {
           <LinkIcon />
           {t("copyLink")}
         </Button>
-        <CatalogDownloadAction kind="catalog" me={me.isError ? undefined : me.data} target={query}
-          ready={subscriptionAuthorityCurrent && valid && shown === query && result.isSuccess &&
+        <CatalogDownloadAction kind="catalog" me={session} target={query}
+          ready={valid && shown === query && result.isSuccess &&
             result.fetchStatus === "idle" && !result.isPlaceholderData} />
         {subscriptionOwner && <>
           <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))}
-            scope={subscriptionOwner} currentSearch={shown} refresh={me.refetch} authorityCurrent={subscriptionAuthorityCurrent} />
-          {subscriptionAuthorityCurrent && <Link className={cn(buttonVariants({ variant: "ghost" }))} to={subscriptionsPath}>
+            scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent />
+          <Link className={cn(buttonVariants({ variant: "ghost" }))} to={subscriptionsPath}>
             {tSubscriptions("title")}
-          </Link>}
+          </Link>
         </>}
       </div>
 
-      <CatalogAdvancedFilters filters={filters} set={set} setText={setText} />
+      <CatalogAdvancedFilters identity={identity} filters={filters} set={set} setText={setText} />
       {!valid && (
         <p role="alert" className="text-sm text-destructive">
           {filterText("invalid")}
@@ -262,7 +285,7 @@ export function CatalogView() {
       {valid && (
         <>
           <div className="text-sm text-muted-foreground">
-            {result.data && t("found", { count: total, total: format.number(total) })}
+            {rows && t("found", { count: total, total: format.number(total) })}
           </div>
 
           <div className={cn("rounded-lg border", result.isFetching && "opacity-70 transition-opacity")}>
@@ -283,7 +306,7 @@ export function CatalogView() {
                       </TableCell>
                     </TableRow>
                   ))}
-                {result.data?.items.map((c) => (
+                {rows?.items.map((c) => (
                   <TableRow key={c.profileId}>
                     <TableCell>
                       {/* Строка открывает страницу компании; «Назад» на ней вернёт эти фильтры (OPR-06). */}
@@ -328,7 +351,7 @@ export function CatalogView() {
                 ))}
               </TableBody>
             </Table>
-            {result.data && result.data.items.length === 0 && (
+            {rows && rows.items.length === 0 && (
               <Empty>
                 <EmptyHeader>
                   <EmptyDescription>{t("empty")}</EmptyDescription>

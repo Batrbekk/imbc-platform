@@ -10,6 +10,8 @@ import { ProblemDetailsFilter } from '../src/common/problem.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CatalogDeliveryController } from '../src/modules/catalog/catalog-delivery.controller.js';
 import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.service.js';
+import { CatalogController } from '../src/modules/catalog/catalog.controller.js';
+import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 
 const fixture: AuthUser = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -23,6 +25,7 @@ const fixture: AuthUser = {
 const companyId = '00000000-0000-4000-8000-000000000003';
 const pdf = vi.fn();
 const exportCatalog = vi.fn();
+const readCatalog = vi.fn();
 
 // The HTTP fixture supplies an already authenticated session. The native catalog suite covers persisted policy.
 class FixtureSession implements CanActivate {
@@ -33,9 +36,10 @@ class FixtureSession implements CanActivate {
 }
 
 @Module({
-  controllers: [CatalogDeliveryController],
+  controllers: [CatalogDeliveryController, CatalogController],
   providers: [
     { provide: CatalogDeliveryService, useValue: { pdf, export: exportCatalog } },
+    { provide: CatalogService, useValue: { search: readCatalog, dashboard: readCatalog, company: readCatalog } },
     { provide: APP_GUARD, useClass: FixtureSession },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
@@ -55,13 +59,12 @@ describe('catalog binary delivery binds the browser identity', () => {
     await app?.close();
   });
   beforeEach(() => {
-    pdf
-      .mockReset()
-      .mockResolvedValue({
-        body: Buffer.from('%PDF-fixture'),
-        filename: 'company-240100000001.pdf',
-        mediaType: 'application/pdf',
-      });
+    readCatalog.mockReset().mockReturnValue({ fixture: true });
+    pdf.mockReset().mockResolvedValue({
+      body: Buffer.from('%PDF-fixture'),
+      filename: 'company-240100000001.pdf',
+      mediaType: 'application/pdf',
+    });
     exportCatalog.mockReset().mockImplementation(async () => ({
       stream: Readable.from([Buffer.from('fixture')]),
       byteSize: 7,
@@ -121,5 +124,24 @@ describe('catalog binary delivery binds the browser identity', () => {
     }
     expect(pdf).not.toHaveBeenCalled();
     expect(exportCatalog).not.toHaveBeenCalled();
+  });
+
+  it('binds the rows, regions and company reads to the same authorized browser identity', async () => {
+    const paths = [root + '/search', root.replace(/\/catalog$/, '/dashboard'), `${root}/companies/${companyId}`];
+    const header = (actor: AuthUser) => ({
+      headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: catalogDownloadContext(actor) },
+    });
+    for (const path of paths) {
+      const refused = await fetch(path, header({ ...fixture, role: 'observer', organizationType: 'observer' }));
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'catalog_context_changed' });
+    }
+    expect(readCatalog).not.toHaveBeenCalled();
+    for (const path of paths) {
+      const result = await fetch(path, header(fixture));
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ fixture: true });
+    }
+    expect(readCatalog).toHaveBeenCalledTimes(3);
   });
 });

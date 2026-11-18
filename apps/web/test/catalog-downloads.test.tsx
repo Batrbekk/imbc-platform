@@ -1,8 +1,9 @@
-import { CATALOG_DOWNLOAD_CONTEXT_HEADER, type CompanyPage } from "@imbc/contracts";
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogPublicCompanySchema, type CompanyPage } from "@imbc/contracts";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { meKey, type Me } from "@/lib/session";
+import { routes } from "@/router";
 
 import en from "../messages/en.json";
 import { problem, stubApi } from "./support/api";
@@ -78,6 +79,152 @@ const attachment = (name: string, media: string) =>
     headers: {
       "content-type": media,
       "content-disposition": `attachment; filename="${name}"`,
+    },
+  });
+const publicV2 = () =>
+  catalogPublicCompanySchema.parse({
+    ...company(),
+    contractVersion: 2,
+    view: "public",
+    legalName: "Fixture legal name",
+    suppliedNameEn: null,
+    profileRegisteredAt: "2026-11-18T00:00:00.000Z",
+    regions: ["KZ-ATY"],
+    diligence: { checkedOn: "2026-11-15", enhancedDone: true },
+    verifiedSections: {
+      main_information: {
+        legalInformation: {
+          legalName: "Fixture legal name",
+          alternativeName: null,
+          legalForm: "LLP",
+          directorFullName: null,
+          stateRegisteredOn: null,
+          legalAddress: "Fixture legal address",
+          founders: [],
+          oked: [],
+        },
+        website: null,
+        companyPhone: null,
+        contactEmail: null,
+        registry: { registered: true, firstInclusionOn: null },
+        regions: [],
+        sites: [
+          { identityId: other, address: "Fixture site address", city: null, regionId: null, regionCode: "KZ-ATY" },
+        ],
+      },
+      contacts: {
+        contacts: [
+          {
+            fullName: "Allowed business contact",
+            position: null,
+            email: "business@example.local",
+            phone: null,
+            roleId: null,
+            role: null,
+          },
+        ],
+      },
+      personnel: {
+        managersCount: 22,
+        engineersCount: null,
+        productionWorkersCount: null,
+        nonresidentCount: null,
+        totalHeadcount: 25,
+        organisationCharts: [],
+        cvs: [],
+      },
+      products: {
+        lines: [
+          {
+            identityId: profile,
+            source: "manual",
+            nameEn: "Fixture verified product",
+            nameRu: null,
+            commodityTypeId: null,
+            tnVedCode: null,
+            tnVedEntryId: null,
+            kpved: [],
+            capacityQuantity: null,
+            capacityUnitId: null,
+            capacityText: null,
+            inCountryValueShare: null,
+            enstruCode: null,
+            enstruName: null,
+            unifiedRegisterRegistrationNumber: null,
+            unifiedRegisterActive: null,
+            unifiedRegisterIncludedOn: null,
+            productionSiteIdentityId: other,
+            note: null,
+            certificateIdentityIds: [],
+          },
+        ],
+        selectedReferences: { commodityTypes: [], tnVed: [], kpved: [], units: [] },
+        extract: null,
+      },
+      production: {
+        areaSqm: "101.1234",
+        workshopCount: 12,
+        utilisationPercent: null,
+        processes: [],
+        photos: [],
+        equipment: [
+          { name: "Fixture equipment", typeId: null, quantity: 1, productIdentityIds: [], type: null, photo: null },
+        ],
+      },
+      certificates: {
+        certificates: [
+          {
+            identityId: profile,
+            group: "company",
+            certificateType: null,
+            customTypeName: "Fixture certificate",
+            notHeld: false,
+            number: "cert-001",
+            issuingBody: null,
+            issuedOn: null,
+            expiresOn: null,
+            verified: true,
+            validity: "valid",
+            file: null,
+          },
+        ],
+      },
+      documents: {
+        documents: [
+          {
+            identityId: other,
+            documentType: null,
+            customName: "Fixture document",
+            verified: true,
+            file: {
+              fileId: other,
+              versionId: profile,
+              versionNumber: 2,
+              originalName: "fixture-doc.pdf",
+              byteSize: 20,
+              mediaType: pdf,
+              contentAvailable: true,
+              canDownload: true,
+            },
+          },
+          {
+            identityId: profile,
+            documentType: null,
+            customName: "Fixture unavailable document",
+            verified: true,
+            file: {
+              fileId: profile,
+              versionId: null,
+              versionNumber: null,
+              originalName: "no-access.pdf",
+              byteSize: null,
+              mediaType: null,
+              contentAvailable: false,
+              canDownload: false,
+            },
+          },
+        ],
+      },
     },
   });
 const catalog = {
@@ -174,6 +321,59 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     await waitFor(() => expect(saved).toEqual(["company-240100000001.pdf"]));
     expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(1);
     expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
+  });
+
+  it("presents the observer's entire authorized v2 company card before offering its PDF", async () => {
+    const projected = publicV2();
+    stubApi({
+      "GET /api/auth/me": { body: me("observer") },
+      [`GET ${companyApi()}`]: { body: projected },
+      [`GET ${pdfApi()}`]: () => attachment("company-240100000001.pdf", pdf),
+    });
+    const { user } = renderRoute(companyPath(), { locale: "en" });
+    for (const name of Object.values(en.profileEditor.sections)) {
+      expect(await screen.findByRole("heading", { name, level: 2 })).toBeTruthy();
+    }
+    for (const marker of [
+      "Fixture legal address",
+      "Allowed business contact",
+      "25",
+      "Fixture verified product",
+      "Fixture equipment",
+      "Fixture certificate",
+      "Fixture document",
+      en.catalogCompany.lastDiligence,
+      en.catalogCompany.enhancedDiligence,
+    ])
+      expect(screen.getAllByText(marker).length).toBeGreaterThan(0);
+    const fileLinks = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/api/v1/files/"));
+    expect(fileLinks.map((link) => link.getAttribute("href"))).toEqual([`/api/v1/files/${other}/content?version=2`]);
+    expect(screen.queryByText(en.company.focalPoint)).toBeNull();
+    await user.click(screen.getByRole("button", { name: text.pdf }));
+    await waitFor(() => expect(saved).toEqual(["company-240100000001.pdf"]));
+  });
+
+  it("rejects a mismatched v2 observer projection instead of displaying extra fields or a PDF button", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: me("observer") },
+      [`GET ${companyApi()}`]: {
+        body: {
+          ...publicV2(),
+          focalPoint: {
+            fullName: "Forbidden focal contact",
+            position: "Staff",
+            email: "focal@example.local",
+            phone: "123",
+          },
+        },
+      },
+    });
+    renderRoute(companyPath(), { locale: "en" });
+    await screen.findByText(en.company.loadError);
+    expect(screen.queryByText("Forbidden focal contact")).toBeNull();
+    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
   });
 
   it("does not offer a PDF for a refused or mismatched company read", async () => {
@@ -294,6 +494,124 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     });
     expect(signal?.aborted).toBe(true);
     expect(saved).toEqual([]);
+  });
+
+  it.each(["operator", "administrator", "director"] as const)(
+    "never reuses director rows and region facets after switching to %s",
+    async (role) => {
+      const next = me(role);
+      next.user.id = other;
+      let switched = false;
+      let finishSearch!: (response: Response) => void;
+      let finishRegions!: (response: Response) => void;
+      const search = new Promise<Response>((resolve) => {
+        finishSearch = resolve;
+      });
+      const regions = new Promise<Response>((resolve) => {
+        finishRegions = resolve;
+      });
+      const row = (name: string) => ({
+        ...company(),
+        nameEn: name,
+        nameRu: name,
+        certificateTypes: [],
+        siteSurveyed: false,
+      });
+      const data = (name: string) => ({ items: [row(name)], total: 1, page: 1, pageSize: 25 });
+      const dashboard = (region: string) => ({
+        ...catalog["GET /api/v1/dashboard"].body,
+        byRegion: [{ region, count: 1 }],
+      });
+      const api = stubApi({
+        "GET /api/auth/me": () => Response.json(switched ? next : me("director")),
+        "GET /api/v1/catalog/search": (_url, init) => {
+          expect(new Headers(init?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(
+            switched ? `${other}:${org}:${role}:${next.user.organizationType}` : `${person}:${org}:director:imbc`,
+          );
+          return switched ? search : Response.json(data("Director-only manufacturer"));
+        },
+        "GET /api/v1/dashboard": () => (switched ? regions : Response.json(dashboard("Director-only region"))),
+        [`POST ${exportApi}`]: () => attachment("manufacturers-2026-11-18.csv", csv),
+      });
+      const { user, queryClient } = renderRoute("/catalog", { locale: "en" });
+      await screen.findByRole("link", { name: "Director-only manufacturer" });
+      await user.click(screen.getByRole("button", { name: en.catalog.region }));
+      await screen.findByText("Director-only region");
+      switched = true;
+      await act(async () => {
+        queryClient.setQueryData(meKey, next);
+      });
+      await waitFor(() => expect(screen.queryAllByText("Director-only manufacturer")).toEqual([]));
+      expect(screen.queryByText("Director-only region")).toBeNull();
+      if (role !== "administrator") {
+        const button = await screen.findByRole("button", { name: text.catalog });
+        expect(isDisabled(button)).toBe(true);
+        await user.click(button);
+        expect(api.mock.calls.filter(([url]) => url === exportApi)).toHaveLength(0);
+        await act(async () => {
+          finishSearch(Response.json(data("Current manufacturer")));
+          finishRegions(Response.json(dashboard("Current region")));
+          await Promise.all([search, regions]);
+        });
+        await screen.findByRole("link", { name: "Current manufacturer" });
+        await waitFor(() => expect(isDisabled(button)).toBe(false));
+        await user.click(screen.getByRole("button", { name: en.catalog.region }));
+        await screen.findByText("Current region");
+        expect(screen.queryByText("Director-only region")).toBeNull();
+      } else {
+        expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
+        expect(api.mock.calls.filter(([url]) => String(url).startsWith("/api/v1/catalog/search"))).toHaveLength(1);
+      }
+      expect(saved).toEqual([]);
+    },
+  );
+
+  it("does not save a search export when navigation is pending on a lazy route", async () => {
+    let finishFile!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      finishFile = resolve;
+    });
+    let openRoute!: (value: { Component: () => null }) => void;
+    const lazy = new Promise<{ Component: () => null }>((resolve) => {
+      openRoute = resolve;
+    });
+    let signal: AbortSignal | null | undefined;
+    stubApi({
+      ...catalog,
+      "GET /api/auth/me": { body: me("operator") },
+      [`POST ${exportApi}`]: (_url, init) => {
+        signal = init?.signal;
+        return response;
+      },
+    });
+    const { user, router } = renderRoute("/catalog", {
+      locale: "en",
+      routes: [
+        { ...routes[0], index: false, children: [...routes[0]!.children!, { path: "pending-card", lazy: () => lazy }] },
+      ],
+    });
+    const button = await screen.findByRole("button", { name: text.catalog });
+    await waitFor(() => expect(isDisabled(button)).toBe(false));
+    await user.click(button);
+    await user.click(await screen.findByRole("menuitem", { name: text.csv }));
+    await screen.findByText(text.preparing);
+    let navigation!: Promise<void>;
+    await act(async () => {
+      navigation = router.navigate("/pending-card");
+    });
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.navigation.state).toBe("loading");
+    await act(async () => {
+      finishFile(attachment("manufacturers-2026-11-18.csv", csv));
+      await response;
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(saved).toEqual([]);
+    await act(async () => {
+      openRoute({ Component: () => null });
+      await navigation;
+    });
+    expect(router.state.location.pathname).toBe("/pending-card");
   });
 
   it("refuses a misleading binary content type and allows retry", async () => {
