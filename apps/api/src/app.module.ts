@@ -97,6 +97,8 @@ import { CurrentNdaController } from './modules/registration/current-nda.control
 import { CurrentNdaService } from './modules/registration/current-nda.service.js';
 import { NdaPublicationController } from './modules/registration/nda-publication.controller.js';
 import { NdaPublicationService } from './modules/registration/nda-publication.service.js';
+import { ManufacturerForecastController } from './modules/forecast/forecast-read.controller.js';
+import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
 import { ReviewsController } from './modules/reviews/reviews.controller.js';
 import { ReviewsService } from './modules/reviews/reviews.service.js';
 import {
@@ -163,6 +165,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     RegistrationController,
     CurrentNdaController,
     NdaPublicationController,
+    ManufacturerForecastController,
     CatalogController,
     CatalogDeliveryController,
     CatalogPullAdminController,
@@ -308,6 +311,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ManufacturerOnboardingService,
     CurrentNdaService,
     NdaPublicationService,
+    ManufacturerForecastService,
     { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],

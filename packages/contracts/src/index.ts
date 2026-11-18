@@ -53,3 +53,5 @@ export * from './activity-audit.js';
 export * from './operator-requests.js';
 
 export * from './catalog-company.js';
+
+export * from './forecast-read.js';

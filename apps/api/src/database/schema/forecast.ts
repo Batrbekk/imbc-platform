@@ -119,6 +119,7 @@ export const forecastLine = pgTable(
       t.forecastVersionId,
       t.rowNumber,
     ),
+    index('forecast_line_edition_page_idx').on(t.forecastVersionId, t.id),
     index('forecast_line_version_tn_ved_idx').on(
       t.forecastVersionId,
       t.tnVedCode.op('text_pattern_ops'),

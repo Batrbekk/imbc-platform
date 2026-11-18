@@ -344,6 +344,13 @@
       "when": 1794984049705,
       "tag": "0048_forecast_publication",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1794985115379,
+      "tag": "0049_forecast_manufacturer_read",
+      "breakpoints": true
     }
   ]
 }

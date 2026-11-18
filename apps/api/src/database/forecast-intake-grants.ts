@@ -46,6 +46,11 @@ export async function applyForecastIntakeGrants(
         public.forecast_decide_row(uuid,uuid,uuid,int,uuid,text,text,text,jsonb,inet),
         public.forecast_preview_edition(uuid,uuid,uuid),
         public.forecast_publish_edition(uuid,uuid,uuid,uuid,uuid,text,text,inet) to ${name}`);
+      const { rows } = await client.query<{ enabled: boolean }>(
+        "select to_regprocedure('public.forecast_manufacturer_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid)') is not null as enabled",
+      );
+      if (rows[0]?.enabled)
+        await client.query(`grant execute on function public.forecast_manufacturer_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid) to ${name}`);
     }
     return;
   }
