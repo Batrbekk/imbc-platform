@@ -18,19 +18,26 @@ import { Paging } from "./paging";
 import { Editor } from "./editor";
 import { RecordHistory } from "./history";
 import { Report, type Authority } from "./report";
+import { SmeAgarApplicability } from "@/features/agar-requests/applicability";
+import type { AgarScope } from "@/features/agar-requests/api";
 export function AgarCdpPage({ profileId }: { profileId: string }) {
   // While this protected workspace is mounted, refresh the shared actor evidence at a bounded interval.
   // A background failure hides private values while the existing AppShell retains the dirty editor.
-  const me = useQuery({queryKey:meKey,queryFn:readActor,retry:false,staleTime:60_000,refetchInterval:60_000,refetchOnWindowFocus:"always"}),
+  const me = useQuery({queryKey:meKey,queryFn:readActor,retry:false,staleTime:60_000,refetchInterval:60_000,refetchOnWindowFocus:"always",refetchOnReconnect:"always"}),
     t = useTranslations("agarCdp");
   if (me.isPending) return <p role="status">{t("loading")}</p>;
-  if (!staffAllowed(me.data)) return <Failure error={new ApiError(403, "forbidden", "")} />;
+  if (!me.data || !staffAllowed(me.data)) return <Failure error={new ApiError(403, "forbidden", "")} />;
   return (
     <Workbench
       key={`${profileId}:${identity(me.data)}`}
       profileId={profileId}
       actorIdentity={identity(me.data)}
       sessionError={me.error}
+      sessionChecking={me.fetchStatus !== "idle"}
+      sessionStamp={me.dataUpdatedAt}
+      smeScope={me.data.user.role === "expert" ? {
+        expectedAccountId: me.data.user.id, expectedOrganizationId: me.data.user.organizationId,
+      } : null}
     />
   );
 }
@@ -38,12 +45,19 @@ function Workbench({
   profileId,
   actorIdentity,
   sessionError,
+  sessionChecking,
+  sessionStamp,
+  smeScope,
 }: {
   profileId: string;
   actorIdentity: string;
   sessionError: unknown;
+  sessionChecking: boolean;
+  sessionStamp: number;
+  smeScope: AgarScope | null;
 }) {
   const t = useTranslations("agarCdp"),
+    request = useTranslations("agarRequests"),
     locale = useLocale(),
     format = useFormat(),
     client = useQueryClient(),
@@ -52,6 +66,7 @@ function Workbench({
     parsed = params(search),
     { offset, productOffset, product: selectedId } = parsed.value;
   const [retainedScope, setRetainedScope] = useState<Scope | null>(null);
+  const [applicability, setApplicability] = useState<string | null>(null);
   const [barrier, setBarrier] = useState<unknown>(sessionError),
     [busy, setBusy] = useState(false),
     [editing, setEditing] = useState<{ product: AgarCdpProductOption; row: AgarCdpRecordView | null } | null>(null);
@@ -244,8 +259,8 @@ function Workbench({
     barrier !== null ||
     [list.error, options.error, selected.error, names.error].some(terminal);
   const from = (location.state as { from?: unknown } | null)?.from;
-  const back =
-    typeof from === "string" && from === `/companies/${profileId}` ? from : `/imbc/profiles/${profileId}/records`;
+  const backToInbox = typeof from === "string" && (from === "/reviews" || from.startsWith("/reviews?"));
+  const back = backToInbox || from === `/companies/${profileId}` ? from : `/imbc/profiles/${profileId}/records`;
   function page(key: "offset" | "productOffset", value: number) {
     const next = new URLSearchParams(search);
     next.set(key, String(value));
@@ -256,12 +271,23 @@ function Workbench({
       {t(product.recordId ? "openRecord" : "createRecord")}
     </Button>
   );
+  const selectApplicability = (product: AgarCdpProductOption) => canEdit && smeScope && (
+    <Button type="button" variant="ghost" size="sm" disabled={sessionChecking || active}
+      aria-expanded={applicability === product.productLineIdentityId}
+      onClick={() => setApplicability((open) => open === product.productLineIdentityId ? null : product.productLineIdentityId)}>
+      {request("setupTitle")}
+    </Button>
+  );
+  const setup = (product: AgarCdpProductOption) => canEdit && smeScope && applicability === product.productLineIdentityId && (
+    <SmeAgarApplicability key={product.productLineIdentityId} profileId={profileId} stable={product.productLineIdentityId}
+      scope={smeScope} active={!sessionChecking && sessionError === null} stamp={sessionStamp} close={() => setApplicability(null)} />
+  );
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
       <PageTitle title={t("title")} />
       <h1 className="text-2xl font-semibold">{t("title")}</h1>
       <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")} to={back}>
-        {t("back")}
+        {backToInbox ? request("backToInbox") : t("back")}
       </Link>
       {!parsed.valid ? (
         <>
@@ -344,12 +370,15 @@ function Workbench({
                       <Failure error={selected.error} />
                     ) : (
                       selected.data?.items.map((product) => (
-                        <div
-                          key={product.productLineIdentityId}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
-                        >
-                          <p className="break-words">{productName(product, locale) ?? t("removedProduct")}</p>
-                          {(product.recordId || canEdit) && choose(product)}
+                        <div key={product.productLineIdentityId} className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+                            <p className="break-words">{productName(product, locale) ?? t("removedProduct")}</p>
+                            <div className="flex flex-wrap gap-2">
+                              {(product.recordId || canEdit) && choose(product)}
+                              {selectApplicability(product)}
+                            </div>
+                          </div>
+                          {setup(product)}
                         </div>
                       ))
                     ))}
@@ -363,20 +392,25 @@ function Workbench({
                         {!options.data.items.length && (
                           <p className="text-sm text-muted-foreground">{t("emptyProducts")}</p>
                         )}
-                        {options.data.items.map((product) => (
-                          <div
-                            key={product.productLineIdentityId}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
-                          >
-                            <div>
+                        {options.data.items.filter((product) =>
+                          !selected.data?.items.some((item) => item.productLineIdentityId === product.productLineIdentityId))
+                          .map((product) => (
+                          <div key={product.productLineIdentityId} className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+                              <div>
                               <p className="break-words font-medium">
                                 {productName(product, locale) ?? t("removedProduct")}
                               </p>
                               {!product.isCurrent && (
                                 <p className="text-xs text-muted-foreground">{t("historicalProduct")}</p>
                               )}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {(product.recordId || canEdit) && choose(product)}
+                                {selectApplicability(product)}
+                              </div>
                             </div>
-                            {(product.recordId || canEdit) && choose(product)}
+                            {setup(product)}
                           </div>
                         ))}
                         <Paging

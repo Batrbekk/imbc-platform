@@ -21,6 +21,7 @@ import { sectionPath, useOwnSections, useSubmissionState } from "@/features/prof
 import { FreshnessPanel } from "@/features/profile/freshness-panel";
 import { SubmissionWorkflow } from "@/features/profile/submission-workflow";
 import { OwnAgarCdpStatuses } from "@/features/agar-cdp/public";
+import { ManufacturerAgarRequestCard } from "@/features/agar-requests/manufacturer";
 import { SurveyOwnRequestCard } from "@/features/site-survey/own-request";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
@@ -82,6 +83,10 @@ function ScopedProfilePage() {
           )}
           <SurveyOwnRequestCard currentProfile={profile.data} />
           <OwnAgarCdpStatuses profile={profile.data} />
+          {profile.data.status === "verified" && overview.data.profileStatus === "verified" &&
+            profile.data.profileId === overview.data.profileId && (
+              <ManufacturerAgarRequestCard profileId={profile.data.profileId} />
+          )}
           <SubmissionWorkflow
             overview={overview.data}
             state={submission.data}
