@@ -1,5 +1,5 @@
 import {
-  currentNdaStateSchema, LOCALES, manufacturerForecastOptionsQuerySchema, manufacturerForecastOptionsSchema,
+  can, currentNdaStateSchema, LOCALES, manufacturerForecastOptionsQuerySchema, manufacturerForecastOptionsSchema,
   manufacturerForecastPageSchema, manufacturerForecastQuerySchema, type CurrentNdaState,
   type ManufacturerForecastOptions, type ManufacturerForecastPage,
 } from "@imbc/contracts";
@@ -22,7 +22,9 @@ import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
-const forecastPath = "/v1/forecast";
+const forecastPaths = { manufacturer: "/v1/forecast", director: "/v1/imbc/forecast" } as const;
+type ForecastReader = keyof typeof forecastPaths;
+type ForecastPath = (typeof forecastPaths)[ForecastReader];
 const ndaPath = "/v1/nda/current";
 const pageSize = 50;
 const code = (error: unknown) => error instanceof ApiError ? error.code : undefined;
@@ -44,27 +46,43 @@ type BoundChoices = { editionId: string; items: Choices };
 const emptyChoices: Choices = {};
 
 export function ManufacturerForecastPage() {
+  return <ForecastPage reader="manufacturer" />;
+}
+
+export function DirectorForecastPage() {
+  return <ForecastPage reader="director" />;
+}
+
+function ForecastPage({ reader }: { reader: ForecastReader }) {
   const t = useTranslations("manufacturerForecast");
-  const me = useMe();
+  const director = reader === "director";
+  const me = useMe({ revalidateSensitiveView: director });
   const user = me.isError ? undefined : me.data?.user;
+  const checking = director && me.fetchStatus !== "idle";
 
   return (
     <section className="min-w-0 space-y-5 print:hidden">
       <PageTitle title={t("title")} />
       <header className="space-y-1">
         <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("description")}</p>
+        <p className="text-sm text-muted-foreground">{t(director ? "directorDescription" : "description")}</p>
       </header>
-      {user?.role === "manufacturer" && user.organizationType === "manufacturer" ? (
-        <ForecastContent key={JSON.stringify([user.id, user.organizationId])}
+      {user?.role === reader && user.organizationType === (director ? "imbc" : "manufacturer")
+          && can(user.role, "forecast.read", "f_forecast") ? (
+        <ForecastContent key={JSON.stringify([reader, user.id, user.organizationId])} reader={reader} checking={checking}
           expected={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }} refreshIdentity={me.refetch} />
-      ) : me.isPending ? <p role="status">{t("loading")}</p> : <Status message={t("forbidden")} />}
+      ) : (me.isPending || checking) ? <p role="status">{t("loading")}</p>
+        : <Status message={t(director ? "directorForbidden" : "forbidden")} />}
     </section>
   );
 }
 
-function ForecastContent({ expected, refreshIdentity }: { expected: Expectation; refreshIdentity: () => Promise<unknown> }) {
+function ForecastContent({ reader, checking, expected, refreshIdentity }: {
+  reader: ForecastReader; checking: boolean; expected: Expectation; refreshIdentity: () => Promise<unknown>;
+}) {
   const t = useTranslations("manufacturerForecast");
+  const forecastPath = forecastPaths[reader];
+  const manufacturer = reader === "manufacturer";
   const formatter = useFormat();
   const rawLocale = useLocale();
   const locale = LOCALES.find(item => item === rawLocale) ?? "kk";
@@ -89,7 +107,8 @@ function ForecastContent({ expected, refreshIdentity }: { expected: Expectation;
   const query = request.toString();
   const forecast = useQuery({
     ...privateRead,
-    queryKey: ["manufacturer-forecast", expected.expectedAccountId, expected.expectedOrganizationId, query],
+    enabled: !checking,
+    queryKey: ["published-forecast", forecastPath, expected.expectedAccountId, expected.expectedOrganizationId, query],
     queryFn: async ({ signal }) => manufacturerForecastPageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
   });
   const failure = code(forecast.error);
@@ -141,17 +160,17 @@ function ForecastContent({ expected, refreshIdentity }: { expected: Expectation;
     }
   }
 
-  if (forecast.isFetching) return <p role="status">{t("loading")}</p>;
-  if (failure === "profile_verification_required") return (
+  if (checking || forecast.isFetching) return <p role="status">{t("loading")}</p>;
+  if (manufacturer && failure === "profile_verification_required") return (
     <Status message={t("verification")}>
       <Link className={cn(buttonVariants({ variant: "outline" }))} to="/profile">{t("profile")}</Link>
     </Status>
   );
-  if (failure === "nda_acceptance_required") return (
+  if (manufacturer && failure === "nda_acceptance_required") return (
     <ForecastNda expected={expected} onComplete={forecast.refetch} refreshIdentity={refreshIdentity} />
   );
-  if (invalidScope) return <Status message={t("forbidden")} />;
-  if (failure === "nda_unavailable") return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
+  if (invalidScope) return <Status message={t(manufacturer ? "forbidden" : "directorForbidden")} />;
+  if (manufacturer && failure === "nda_unavailable") return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
   const lostPage = forecast.isError && page > 1 && (
     failure === "forecast_page_changed" || failure === "forecast_cursor_invalid" || forecast.error instanceof ApiError && forecast.error.status === 409
   );
@@ -200,7 +219,7 @@ function ForecastContent({ expected, refreshIdentity }: { expected: Expectation;
           {facetBlocked && <p role="status" className="text-sm text-muted-foreground">{t("optionsUnavailable")}</p>}
           {activeFacet && (
             <ForecastFacet key={JSON.stringify([result.edition.id, locale, activeFacet])}
-              dimension={activeFacet} editionId={result.edition.id} locale={locale} expected={expected}
+              dimension={activeFacet} editionId={result.edition.id} locale={locale} expected={expected} forecastPath={forecastPath}
               choices={draftChoices} reject={rejectChoices}
               select={item => {
                 const next = { ...draftChoices, [activeFacet]: item ?? undefined };
@@ -241,8 +260,9 @@ function TextFilter({ name, label, value, onChange, maxLength, digits }: {
   );
 }
 
-function ForecastFacet({ dimension, editionId, locale, expected, choices, reject, select }: {
+function ForecastFacet({ dimension, editionId, locale, expected, forecastPath, choices, reject, select }: {
   dimension: Dimension; editionId: string; locale: typeof LOCALES[number]; expected: Expectation;
+  forecastPath: ForecastPath;
   choices: Choices; reject: (error: unknown) => void; select: (item: Choice | null) => void;
 }) {
   const t = useTranslations("manufacturerForecast");
@@ -260,7 +280,7 @@ function ForecastFacet({ dimension, editionId, locale, expected, choices, reject
   const options = useQuery({
     ...privateRead,
     enabled: valid,
-    queryKey: ["forecast-filter-options", expected.expectedAccountId, expected.expectedOrganizationId, query],
+    queryKey: ["forecast-filter-options", forecastPath, expected.expectedAccountId, expected.expectedOrganizationId, query],
     queryFn: async ({ signal }) => manufacturerForecastOptionsSchema.parse(await api<unknown>(`${forecastPath}/options?${query}`, { signal })),
   });
   const failure = code(options.error);

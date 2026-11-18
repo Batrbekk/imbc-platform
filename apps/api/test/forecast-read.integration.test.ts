@@ -22,6 +22,7 @@ import {
   ForecastPublicationService,
   forecastPublicationStatement,
 } from '../src/modules/forecast/forecast-publication.service.js';
+import { DirectorForecastController, ManufacturerForecastController } from '../src/modules/forecast/forecast-read.controller.js';
 import { ManufacturerForecastService } from '../src/modules/forecast/forecast-read.service.js';
 import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
 import { NdaPublicationService } from '../src/modules/registration/nda-publication.service.js';
@@ -30,6 +31,7 @@ import {
   MissingLegacyFixtureStorage,
 } from './support/absent-file-cutover-fixture.js';
 import { openTestPool, resetDatabase } from './support/database.js';
+import { startHttp } from './support/http.js';
 import { writeNativeArtifact } from './support/native-artifacts.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
@@ -161,7 +163,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             "insert into organizations(type,name) values('operator','Synthetic operator') returning id",
           )
         ).rows;
-        async function actor(kind: 'administrator' | 'operator', org: string) {
+        async function actor(kind: 'administrator' | 'director' | 'expert' | 'operator', org: string) {
           const email = `${kind}@forecast-read-fixture.local`;
           const [row] = (
             await owner.query<{ id: string }>(
@@ -180,6 +182,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           } satisfies AuthUser;
         }
         const admin = await actor('administrator', imbc!.id);
+        const director = await actor('director', imbc!.id);
+        const expert = await actor('expert', imbc!.id);
         const operator = await actor('operator', operatorOrg!.id);
         const maker = await seedSubmissionProfile(owner);
         const bridge = await seedSubmissionProfile(owner);
@@ -936,6 +940,65 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         update policy_rule set effect='allow' where role='manufacturer' and data_class='f_forecast'
           and action='forecast.read' and condition='nda_accepted'
       `);
+
+        const manufacturerBefore = await forecast.list(maker.actor, { locale: 'en' });
+        const optionsBefore = await forecast.options(maker.actor, { ...nextOptions, dimension: 'type', size: '2' });
+        const journal = (await owner.query('select hash,created_at from drizzle.__drizzle_migrations order by id')).rows;
+        await apply('0058_forecast_director_read');
+        await apply('0058_forecast_director_read');
+        await applyAppRoleGrants(owner, role);
+        const upgraded = (await owner.query('select hash,created_at from drizzle.__drizzle_migrations order by id')).rows;
+        expect(upgraded).toHaveLength(59);
+        expect(upgraded.slice(0, journal.length)).toEqual(journal);
+        expect(await forecast.list(maker.actor, { locale: 'en' })).toEqual(manufacturerBefore);
+        expect(await forecast.options(maker.actor, { ...nextOptions, dimension: 'type', size: '2' })).toEqual(optionsBefore);
+        await expect(forecast.list(bridge.actor, {})).rejects.toMatchObject({ code: 'nda_acceptance_required' });
+        expect((await runtime.query(`select
+          has_function_privilege('public.forecast_read_catalog(text,uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid)','execute') as core,
+          has_function_privilege('public.forecast_director_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid)','execute') as wrapper,
+          has_table_privilege('public.forecast_edition_lines','select') as raw`)).rows[0]).toEqual({ core: false, wrapper: true, raw: false });
+
+        const http = await startHttp({
+          controllers: [DirectorForecastController, ManufacturerForecastController],
+          providers: [{ provide: ManufacturerForecastService, useValue: forecast }],
+          actors: { director, expert, administrator: admin, manufacturer: maker.actor, operator },
+        });
+        const viewer = '/api/v1/imbc/forecast';
+        const scope = { expectedAccountId: director.id, expectedOrganizationId: director.organizationId };
+        const query = new URLSearchParams(scope);
+        try {
+          expect((await http.get(viewer, 'director')).status).toBe(400);
+          const accepted = await http.get(`${viewer}?${query}`, 'director');
+          expect(accepted.status).toBe(200);
+          expect(accepted.headers.get('cache-control')).toBe('private, no-store');
+          expect(await accepted.json()).toEqual(manufacturerBefore);
+          const labels = await http.get(`${viewer}/options?${new URLSearchParams({ ...scope, editionId: next.versionId, dimension: 'commodity' })}`, 'director');
+          expect(labels.status).toBe(200);
+          expect(await labels.json()).toMatchObject({ items: [{ id: futureCommodity }] });
+          const mismatch = await http.get(`${viewer}?${new URLSearchParams({ ...scope, expectedAccountId: admin.id })}`, 'director');
+          expect(mismatch.status).toBe(409);
+          expect(await mismatch.json()).toMatchObject({ code: 'forecast_account_changed' });
+          for (const actor of [expert, admin, maker.actor, operator]) {
+            const wrongReader = new URLSearchParams({ expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId });
+            expect((await http.get(`${viewer}?${wrongReader}`, actor.role)).status).toBe(403);
+          }
+          expect((await http.get('/api/v1/forecast', 'director')).status).toBe(403);
+          expect((await http.send('POST', viewer, 'director', {})).status).toBe(404);
+          await owner.query("update policy_rule set effect='deny' where role='director' and action='forecast.read' and data_class='f_forecast'");
+          expect((await http.get(`${viewer}?${query}`, 'director')).status).toBe(403);
+          await owner.query("update policy_rule set effect='allow' where role='director' and action='forecast.read' and data_class='f_forecast'");
+          expect((await owner.query(`select user_id,action,object_type,object_id,outcome from audit_entries
+            where user_id=$1 and object_id=$2 and outcome='denied'`, [director.id, viewer])).rows).toEqual([{
+              user_id: director.id, action: 'forecast.read', object_type: 'route', object_id: viewer, outcome: 'denied',
+          }]);
+        } finally {
+          await http.close();
+        }
+        writeNativeArtifact('forecast-director-read.json', JSON.stringify({
+          migration: 58, journalPrefixPreserved: true, nativeRestrictedRole: true, manufacturerResultsAndNdaPreserved: true,
+          scopedPublishedReadAndOptions: true, roleAndPolicyDenials: true, noDirectorWriteRoute: true,
+        }, null, 2) + '\n');
+
         await owner.query(
           "update user_accounts set state='blocked' where id=$1",
           [maker.actor.id],

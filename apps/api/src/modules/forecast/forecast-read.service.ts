@@ -23,8 +23,19 @@ import {
 import { databaseErrorSummary } from '../../database/pg-errors.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
-const route = '/api/v1/forecast';
-const optionsRoute = '/api/v1/forecast/options';
+const readers = {
+  manufacturer: {
+    path: '/api/v1/forecast',
+    lines: sql`public.forecast_manufacturer_read`,
+    options: sql`public.forecast_manufacturer_options`,
+  },
+  director: {
+    path: '/api/v1/imbc/forecast',
+    lines: sql`public.forecast_director_read`,
+    options: sql`public.forecast_director_options`,
+  },
+} as const;
+type Reader = keyof typeof readers;
 const accountLocale = z.enum(LOCALES).catch('kk');
 const cursorSchema = z.strictObject({
   version: z.literal(1),
@@ -62,9 +73,14 @@ type ForecastOutcome =
 
 const message = {
   forbidden: {
-    kk: 'Бұл бөлім өндірушілерге ғана қолжетімді.',
-    ru: 'Раздел доступен только производителю.',
-    en: 'This section is available only to manufacturers.',
+    kk: 'Бұл бөлімді ашуға рұқсатыңыз жоқ.',
+    ru: 'У вас нет доступа к этому разделу.',
+    en: 'You do not have access to this section.',
+  },
+  forecast_identity_required: {
+    kk: 'Тіркелгіні тексеру үшін бетті жаңартыңыз.',
+    ru: 'Обновите страницу, чтобы проверить учётную запись.',
+    en: 'Refresh the page to check your account.',
   },
   profile_verification_required: {
     kk: 'Бөлім профиль расталғаннан кейін қолжетімді болады.',
@@ -161,18 +177,21 @@ export class ManufacturerForecastService {
     actor: AuthUser,
     input: unknown,
     ip: string | null = null,
+    reader: Reader = 'manufacturer',
   ): Promise<ManufacturerForecastPage> {
     const query = parseOrThrow(manufacturerForecastQuerySchema, input);
     const locale = query.locale ?? accountLocale.parse(actor.locale);
+    if (reader === 'director' && (!query.expectedAccountId || !query.expectedOrganizationId))
+      throw problem('forecast_identity_required', 400, locale);
     const cursor = readCursor(query.cursor, locale);
     const result = await this.read(
       actor,
       ip,
       locale,
-      route,
+      readers[reader].path,
       authoritySchema,
       sql`
-          select public.forecast_manufacturer_read(
+          select ${readers[reader].lines}(
             ${actor.id}::uuid,${actor.organizationId}::uuid,${locale}::text,${query.q ?? null}::text,
             ${query.commodityId ?? null}::uuid,${query.subcommodityId ?? null}::uuid,${query.unitId ?? null}::uuid,
             ${query.groupId ?? null}::uuid,${query.typeId ?? null}::uuid,${query.tnVedPrefix ?? null}::text,
@@ -194,6 +213,7 @@ export class ManufacturerForecastService {
     actor: AuthUser,
     input: unknown,
     ip: string | null = null,
+    reader: Reader = 'manufacturer',
   ): Promise<ManufacturerForecastOptions> {
     const query = parseOrThrow(manufacturerForecastOptionsQuerySchema, input);
     const locale = query.locale ?? accountLocale.parse(actor.locale);
@@ -202,10 +222,10 @@ export class ManufacturerForecastService {
       actor,
       ip,
       locale,
-      optionsRoute,
+      `${readers[reader].path}/options`,
       optionsAuthoritySchema,
       sql`
-      select public.forecast_manufacturer_options(
+      select ${readers[reader].options}(
         ${actor.id}::uuid,${actor.organizationId}::uuid,
         ${query.expectedAccountId}::uuid,${query.expectedOrganizationId}::uuid,
         ${locale}::text,${query.editionId ?? null}::uuid,${query.dimension}::text,${query.q ?? null}::text,
@@ -239,7 +259,7 @@ export class ManufacturerForecastService {
           return parseResponse(
             resultSchema,
             rows[0]?.response,
-            'manufacturer forecast',
+            'published forecast',
           );
         },
         { isolationLevel: 'read committed' },

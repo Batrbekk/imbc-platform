@@ -407,6 +407,13 @@
       "when": 1794989944981,
       "tag": "0057_export_subscription_pause_warning",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795000350000,
+      "tag": "0058_forecast_director_read",
+      "breakpoints": true
     }
   ]
 }

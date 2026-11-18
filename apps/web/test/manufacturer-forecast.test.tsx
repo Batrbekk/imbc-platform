@@ -34,8 +34,59 @@ const agreement = (version: number, accepted = false) => ({
 });
 const published = { edition, items: [item], nextCursor: null };
 const seenScope = (url: URL) => Object.fromEntries([...url.searchParams].filter(([name]) => name.startsWith("expected")));
+const director: Me = {
+  ...session,
+  user: { ...session.user, id: uuid(60), role: "director", organizationType: "imbc", email: "director@forecast.local" },
+  homePath: "/dashboard",
+};
+const directorRoute = "/imbc/forecast";
+const directorForecast = "/api/v1/imbc/forecast";
 
 afterEach(() => focusManager.setFocused(undefined));
+
+describe("read-only director forecast", () => {
+  it("uses the scoped director endpoints for published rows and choices without an NDA prompt or edits", async () => {
+    const requests: URL[] = [];
+    const api = stubApi({
+      "GET /api/auth/me": { body: director },
+      [`GET ${directorForecast}`]: url => { requests.push(url); return Response.json(published); },
+      [`GET ${directorForecast}/options`]: url => {
+        requests.push(url);
+        return Response.json({ items: [item.commodity], nextCursor: null });
+      },
+    });
+    const { user } = renderRoute(directorRoute, { locale: "en" });
+    const table = await screen.findByRole("table", { name: label.title });
+    expect(table.closest("section")?.classList.contains("print:hidden")).toBe(true);
+    expect(screen.getByText(item.description)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: label.commodity }));
+    await waitFor(() => expect(requests.some(url => url.pathname.endsWith("/options"))).toBe(true));
+    expect(requests.at(-1)?.searchParams.get("editionId")).toBe(edition.id);
+    expect(requests.every(url => seenScope(url).expectedAccountId === director.user.id)).toBe(true);
+    expect(requests.every(url => seenScope(url).expectedOrganizationId === director.user.organizationId)).toBe(true);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("link", { name: en.forecastAdmin.title })).toBeNull();
+    expect(api.mock.calls.some(([url, options]) => String(url).endsWith(nda) || options?.method === "POST")).toBe(false);
+  });
+
+  it("hides the reviewed forecast during session recheck and after an IMBC account changes role", async () => {
+    let rechecking = false;
+    let complete!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { complete = resolve; });
+    stubApi({
+      "GET /api/auth/me": () => rechecking ? pending : Response.json(director),
+      [`GET ${directorForecast}`]: { body: published },
+    });
+    renderRoute(directorRoute, { locale: "en" });
+    await screen.findByText(item.description);
+    rechecking = true;
+    await setFocused();
+    await waitFor(() => expect(screen.queryByText(item.description)).toBeNull());
+    await act(async () => complete(Response.json({ ...director, user: { ...director.user, role: "expert" }, homePath: "/reviews" })));
+    await screen.findByText(label.directorForbidden);
+    expect(screen.queryByText(item.description)).toBeNull();
+  });
+});
 
 describe("manufacturer forecast workspace", () => {
   it("does not ask for NDA again, preserves full quantity and leading zeros, and clears search filters", async () => {
