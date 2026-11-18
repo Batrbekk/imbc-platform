@@ -1,11 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import * as schema from '../src/database/schema/index.js';
-import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 
 const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
@@ -65,22 +62,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('0005: таблицы чтени
     );
     ids.organization = org.rows[0]!.id;
     ids.profile = profile.rows[0]!.id;
-    await migrateThrough(pool); // применяет 0005
+    await migrateThrough(pool, TAG);
   }, 60000);
 
   afterAll(async () => {
     await pool?.end();
   });
 
-  it('0005 — только expand: база 0004 с данными предыдущей версии мигрирует, строки целы, ProfilesService.own работает', async () => {
+  it('0005 — только expand: база 0004 с данными предыдущей версии мигрирует, строки целы, исторический запрос своего профиля работает', async () => {
     const org = await pool.query('select name, bin from organizations where id = $1', [ids.organization]);
     expect(org.rows).toEqual([{ name: 'ТОО «Тест»', bin: '240100000011' }]);
-    const db = drizzle(pool, { schema, casing: 'snake_case' });
-    expect(await new ProfilesService(db).own(ids.organization)).toMatchObject({
-      profileId: ids.profile,
-      bin: '240100000011',
-      status: 'draft',
-    });
+    // The historical own-profile join (ff7c3ed) uses catalogue tier.
+    // The current ProfilesService requires later survey tables.
+    const own = await pool.query(
+      `select p.id as "profileId", o.bin, p.status, p.has_pending_changes as "hasPendingChanges",
+              p.update_status as "updateStatus", cv.tier as "projectedTier", p.completeness_pct as "completenessPct",
+              p.registered_at as "registeredAt", p.verified_at as "verifiedAt"
+       from manufacturer_profiles p join organizations o on o.id=p.organization_id
+       left join catalog_visible cv on cv.profile_id=p.id
+       where p.organization_id=$1 limit 1`, [ids.organization],
+    );
+    expect(own.rows).toEqual([expect.objectContaining({
+      profileId: ids.profile, bin: '240100000011', status: 'draft', projectedTier: null,
+    })]);
     // Запись предыдущей версии после миграции: профиль без строк чтения Adata.
     const another = await pool.query<{ id: string }>(
       "insert into organizations (type, name, bin) values ('manufacturer', 'ТОО «Второй»', '240100000012') returning id",

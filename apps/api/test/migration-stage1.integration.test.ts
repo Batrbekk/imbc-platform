@@ -9,15 +9,13 @@ import { migrateThrough, openTestPool, resetDatabase } from './support/database.
 
 const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
 const BEFORE = '0006_spec_v13_contract';
+const END = '0008_reference_organizations';
 const migrationText = (tag: string) => readFileSync(join(MIGRATIONS, `${tag}.sql`), 'utf8');
 const statements = (tag: string) =>
   migrationText(tag)
     .split('--> statement-breakpoint')
     .map((s) => s.replace(/^\s*--.*$/gm, '').trim())
     .filter(Boolean);
-/** Число миграций в журнале: на стенде поверх 0005 одной пачкой применяются все последующие. */
-const journalLength = () =>
-  (JSON.parse(readFileSync(join(MIGRATIONS, 'meta/_journal.json'), 'utf8')) as { entries: unknown[] }).entries.length;
 
 // Этап 1: модель регистрации и организаций. 0007 — expand (NFR-06), 0008 — данные: организация IMBC
 // и major operators NCOC, TCO, KPO (GEN-05).
@@ -132,12 +130,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 1: миграции 00
       before.profile = await row('manufacturer_profiles', ids.profile);
       before.check = await row('external_check', ids.check);
       before.attempt = await row('external_check_attempt', ids.attempt);
-      await migrateThrough(pool);
+      await migrateThrough(pool, END);
     }, 60000);
 
     it('0006–0008 одной пачкой на базе 0005 с данными прежней версии: строки и id целы (NFR-06)', async () => {
       const journal = await pool.query('select count(*)::int as n from drizzle.__drizzle_migrations');
-      expect(journal.rows).toEqual([{ n: journalLength() }]);
+      expect(journal.rows).toEqual([{ n: 9 }]);
       expect(await row('organizations', ids.organization, ['notification_mailbox'])).toEqual(before.organization);
       expect(await row('user_accounts', ids.account, NEW_ACCOUNT_COLUMNS)).toEqual(before.account);
       expect(await row('manufacturer_profiles', ids.profile)).toEqual(before.profile);
@@ -160,7 +158,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 1: миграции 00
       before.organization = await row('organizations', first.organization);
       before.account = await row('user_accounts', first.account);
       before.profile = await row('manufacturer_profiles', first.profile);
-      await migrateThrough(pool);
+      await migrateThrough(pool, END);
     }, 60000);
 
     it('0007 и 0008 — expand: база 0006 с данными предыдущей версии мигрирует, строки целы; запись предыдущей версии проходит (NFR-06)', async () => {
