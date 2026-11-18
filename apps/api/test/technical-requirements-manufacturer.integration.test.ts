@@ -1,0 +1,416 @@
+import 'reflect-metadata';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { manufacturerTechnicalRequirementsPageSchema, preparedTechnicalRequirementsStatement } from '@imbc/contracts';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { PgBoss } from 'pg-boss';
+import pg from 'pg';
+import { describe, expect, it, vi } from 'vitest';
+import { AuditService } from '../src/common/audit.service.js';
+import type { Env } from '../src/config/env.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
+import { applyMigrations } from '../src/database/migrator.js';
+import * as schema from '../src/database/schema/index.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
+import { FilesController } from '../src/modules/files/files.controller.js';
+import { FilesService } from '../src/modules/files/files.service.js';
+import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
+import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
+import { NdaPublicationService } from '../src/modules/registration/nda-publication.service.js';
+import { ManufacturerTechnicalRequirementsController } from '../src/modules/technical-requirements/technical-requirements-manufacturer.controller.js';
+import { ManufacturerTechnicalRequirementsService } from '../src/modules/technical-requirements/technical-requirements-manufacturer.service.js';
+import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
+import { openTestPool, resetDatabase } from './support/database.js';
+import { startHttp, type HttpStand } from './support/http.js';
+import { MemoryObjectStorage } from './support/memory-storage.js';
+import { writeNativeArtifact } from './support/native-artifacts.js';
+import { nativeContext } from './support/native-cohort.js';
+import { seedSubmissionProfile } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+
+const migrations = fileURLToPath(new URL('../drizzle', import.meta.url));
+const api = '/api/v1/technical-requirements';
+const ip = '192.0.2.44';
+const sha = (value: Buffer) => createHash('sha256').update(value).digest('hex');
+const pdf = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url));
+const checksum = sha(pdf);
+const scope = (actor: AuthUser) => ({ expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId });
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirements on restricted PostgreSQL', () => {
+  it('keeps Class F/catalog access and exact internal bindings current, with no public file delivery', async () => {
+    expect(nativeContext().mode).toBe('current');
+    const owner = openTestPool();
+    const role = 'technical_reader_' + randomUUID().replaceAll('-', '');
+    const roleName = pg.escapeIdentifier(role);
+    let roleCreated = false;
+    let runtime: pg.Pool | undefined;
+    let server: HttpStand | undefined;
+    try {
+      await resetDatabase(owner);
+      const migrate = (untilTag: string) => applyMigrations(owner, migrations, undefined, { untilTag });
+      await migrate('0032_file_cutover_prepare');
+      const drain = absentLegacyFixtureProcesses(owner);
+      await retireLegacyFileQueues(owner, 'pgboss_auth_test', drain);
+      await reconcileLegacyFileStorage(owner, new MissingLegacyFixtureStorage(), {
+        filesBucket: 'synthetic-technical-reader',
+        legacyBucket: 'synthetic-reader-legacy',
+        drain,
+      });
+      await migrate('0052_export_subscription_foundation');
+      const journal = async () =>
+        (
+          await owner.query<{ hash: string; created_at: string }>(
+            'select hash,created_at from drizzle.__drizzle_migrations order by id',
+          )
+        ).rows;
+      const prefix = await journal();
+      expect(prefix).toHaveLength(53);
+      await migrate('0053_technical_requirements_manufacturer');
+      const complete = await journal();
+      expect(complete).toHaveLength(54);
+      expect(complete.slice(0, 53)).toEqual(prefix);
+      expect(complete[53]!.hash).toBe(sha(readFileSync(migrations + '/0053_technical_requirements_manufacturer.sql')));
+      await migrate('0053_technical_requirements_manufacturer');
+      expect(await journal()).toEqual(complete);
+
+      const maker = await seedSubmissionProfile(owner);
+      const another = await seedSubmissionProfile(owner);
+      const draft = await seedSubmissionProfile(owner);
+      const workflow = await createVerifiedFixtureWorkflow(owner);
+      try {
+        await workflow.verify(maker);
+        await workflow.verify(another);
+      } finally {
+        await workflow.close();
+      }
+      const { id: imbc } = (await owner.query<{ id: string }>("select id from organizations where type='imbc'"))
+        .rows[0]!;
+      const adminEmail = 'administrator@technical-reader.local';
+      const { id: adminId } = (
+        await owner.query<{ id: string }>(
+          "insert into user_accounts(organization_id,role,state,email) values($1,'administrator','active',$2) returning id",
+          [imbc, adminEmail],
+        )
+      ).rows[0]!;
+      const admin: AuthUser = {
+        id: adminId,
+        organizationId: imbc,
+        organizationType: 'imbc',
+        role: 'administrator',
+        email: adminEmail,
+        fullName: null,
+        locale: 'en',
+      };
+
+      await owner.query(`create role ${roleName} nologin`);
+      roleCreated = true;
+      await applyAppRoleGrants(owner, role);
+      const restricted = new pg.Pool({
+        connectionString: process.env.TEST_DATABASE_URL,
+        options: `-c role=${role}`,
+        max: 5,
+      });
+      runtime = restricted;
+      const db = drizzle(restricted, { schema, casing: 'snake_case' });
+      const audit = new AuditService(db);
+      const env = {
+        SESSION_SECRET: randomUUID(),
+        S3_BUCKET_FILES: 'synthetic-technical-reader',
+      } as Env;
+      const requirements = new ManufacturerTechnicalRequirementsService(db, audit, env);
+      const storage = new MemoryObjectStorage();
+      const privateReads = vi.spyOn(storage, 'get');
+      const files = new FilesService(db, {} as PgBoss, storage, env, audit);
+      const consent = new CurrentNdaService(restricted, audit);
+      const legal = new NdaPublicationService(restricted, audit);
+      const http = await startHttp({
+        controllers: [ManufacturerTechnicalRequirementsController, FilesController],
+        actors: { manufacturer: maker.actor, administrator: admin },
+        providers: [
+          { provide: ManufacturerTechnicalRequirementsService, useValue: requirements },
+          { provide: FilesService, useValue: files },
+        ],
+      });
+      server = http;
+
+      const url = (query: Record<string, string> = {}) =>
+        `${api}?${new URLSearchParams({ ...scope(maker.actor), ...query })}`;
+      async function check(response: Response, status: number, code?: string) {
+        expect(response.status).toBe(status);
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        if (code) expect(await response.json()).toMatchObject({ code });
+        return response;
+      }
+      const get = (query: Record<string, string> = {}) => http.get(url(query), 'manufacturer');
+      async function page(query: Record<string, string> = {}) {
+        return manufacturerTechnicalRequirementsPageSchema.parse(await (await check(await get(query), 200)).json());
+      }
+      await check(await http.get(url()), 401, 'unauthenticated');
+      await check(await http.get(url(), 'observer'), 403, 'forbidden');
+      await check(await http.get(url(), 'administrator'), 403, 'forbidden');
+      await check(await get(), 503, 'nda_unavailable');
+      const nda1 = await legal.publish(
+        admin,
+        { operationKey: randomUUID(), previousVersionNumber: null, body: 'Synthetic technical reader agreement.' },
+        ip,
+      );
+      await check(await get(), 403, 'nda_acceptance_required');
+      for (const applicant of [maker, another, draft])
+        await consent.accept(applicant.actor, { versionNumber: nda1.versionNumber, accepted: true }, ip);
+      await expect(requirements.list(draft.actor, scope(draft.actor), ip)).rejects.toMatchObject({
+        code: 'profile_verification_required',
+      });
+      await check(await get({ expectedOrganizationId: another.org }), 409, 'technical_requirements_account_changed');
+      expect(await page()).toEqual({ groups: [], nextCursor: null });
+
+      async function group(code: string, order: number) {
+        const [entry] = (
+          await owner.query<{ id: string }>(
+            `insert into dictionary_entry(dictionary_id,code,sort_order) select id,$1,$2 from dictionary where code='commodity_group' returning id`,
+            [code, order],
+          )
+        ).rows;
+        await owner.query(
+          `insert into dictionary_entry_translation(dictionary_entry_id,language,name) values
+          ($1,'en',$2),($1,'ru',$3),($1,'kk',$4)`,
+          [entry!.id, `Synthetic group ${code}`, `Тестовая группа ${code}`, `Сынақ тобы ${code}`],
+        );
+        return entry!.id;
+      }
+      const group1 = await group('fixture-str-first', 10);
+      const group2 = await group('fixture-str-second', 20);
+      async function product(group: string, label: string) {
+        return (
+          await restricted.query<{ result: { id: string } }>(
+            `select public.technical_requirements_admin_product(
+          $1,$2,null,'create',$3,$4,null,null,null,null) result`,
+            [admin.id, imbc, group, label],
+          )
+        ).rows[0]!.result.id;
+      }
+      const valve = await product(group1, 'Synthetic valve');
+      const empty = await product(group1, 'Synthetic product without documents');
+      const otherGroup = await product(group2, 'Synthetic product outside own portfolio');
+      const retired = await product(group2, 'Synthetic retired product');
+      await restricted.query(
+        `select public.technical_requirements_admin_product(
+        $1,$2,$3,'retire',null,null,'Synthetic retired product',null,null,null)`,
+        [admin.id, imbc, retired],
+      );
+
+      async function pin(productId: string, kind: 'str' | 'ktre', previous: string | null = null) {
+        const { id: object } = (
+          await owner.query<{ id: string }>(
+            "insert into file_object(organization_id,purpose,data_class) values($1,'technical_requirements','f_forecast') returning id",
+            [imbc],
+          )
+        ).rows[0]!;
+        const version = await registerVersion(object, 1);
+        const { result } = (
+          await restricted.query<{ result: { file: { id: string } } }>(
+            'select public.technical_requirements_admin_file($1,$2,$3,$4,$5,$6,$7,$8,null) result',
+            [admin.id, imbc, productId, kind, previous, object, version, preparedTechnicalRequirementsStatement],
+          )
+        ).rows[0]!;
+        return { id: result.file.id, object, version };
+      }
+      async function registerVersion(object: string, versionNumber: number) {
+        return (
+          await owner.query<{ id: string }>(
+            `insert into file_version(file_object_id,version_number,original_name,byte_size,
+          declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at,uploaded_by)
+          values($1,$2,'Only a synthetic filename.pdf',$3,'application/pdf','application/pdf',$4,$5,now(),$6) returning id`,
+            [object, versionNumber, pdf.length, checksum, randomUUID(), admin.id],
+          )
+        ).rows[0]!.id;
+      }
+      const str = await pin(valve, 'str');
+      const ktre = await pin(valve, 'ktre');
+      await registerVersion(str.object, 2);
+      const all = await page();
+      expect(all).toEqual({
+        groups: [
+          {
+            id: group1,
+            label: 'Synthetic group fixture-str-first',
+            products: [
+              {
+                id: valve,
+                label: 'Synthetic valve',
+                files: [
+                  { id: str.id, kind: 'str' },
+                  { id: ktre.id, kind: 'ktre' },
+                ],
+              },
+              { id: empty, label: 'Synthetic product without documents', files: [] },
+            ],
+          },
+          {
+            id: group2,
+            label: 'Synthetic group fixture-str-second',
+            products: [{ id: otherGroup, label: 'Synthetic product outside own portfolio', files: [] }],
+          },
+        ],
+        nextCursor: null,
+      });
+      expect((await page({ locale: 'kk', groupId: group2 })).groups.map((a) => a.label)).toEqual([
+        'Сынақ тобы fixture-str-second',
+      ]);
+      expect((await page({ locale: 'ru', groupId: group1 })).groups.map((a) => a.label)).toEqual([
+        'Тестовая группа fixture-str-first',
+      ]);
+      const first = await page({ size: '1' });
+      const firstCursor = first.nextCursor!;
+      expect(firstCursor).toBeTruthy();
+      expect(first.groups[0]!.products.map((x) => x.id)).toEqual([valve]);
+      const second = await page({ size: '1', cursor: firstCursor });
+      expect(second.groups[0]!.products.map((x) => x.id)).toEqual([empty]);
+      expect(await page({ size: '1', cursor: second.nextCursor! })).toEqual({
+        groups: [all.groups[1]],
+        nextCursor: null,
+      });
+      await check(
+        await get({ size: '1', locale: 'ru', cursor: firstCursor }),
+        409,
+        'technical_requirements_page_changed',
+      );
+      await check(
+        await get({ size: '1', groupId: group1, cursor: firstCursor }),
+        409,
+        'technical_requirements_page_changed',
+      );
+      const [body, mac] = firstCursor.split('.');
+      await check(
+        await get({ size: '1', cursor: body + '.' + (mac![0] === 'A' ? 'B' : 'A') + mac!.slice(1) }),
+        400,
+        'technical_requirements_cursor_invalid',
+      );
+      await expect(
+        requirements.list(another.actor, { ...scope(another.actor), size: '1', cursor: firstCursor }, ip),
+      ).rejects.toMatchObject({ code: 'technical_requirements_page_changed' });
+      const rename = "update dictionary_entry_translation set name=$2 where dictionary_entry_id=$1 and language='en'";
+      await owner.query(rename, [group1, 'Synthetic updated label']);
+      await check(await get({ size: '1', cursor: firstCursor }), 409, 'technical_requirements_page_changed');
+      expect((await page({ groupId: group1 })).groups[0]!.label).toBe('Synthetic updated label');
+      await owner.query(rename, [group1, all.groups[0]!.label]);
+
+      const target = { ...scope(maker.actor), productId: valve, documentId: str.id };
+      const binding = await requirements.authorizeRender(maker.actor, target, ip);
+      expect(binding).toEqual({
+        accountId: maker.actor.id,
+        organizationId: maker.org,
+        profileId: maker.profile,
+        ndaVersionId: nda1.id,
+        productId: valve,
+        ownerId: imbc,
+        documentId: str.id,
+        kind: 'str',
+        fileObjectId: str.object,
+        fileVersionId: str.version,
+        byteSize: pdf.length,
+        checksum,
+      });
+      await expect(requirements.confirmRenderBinding(maker.actor, binding, ip)).resolves.toBeUndefined();
+      await expect(
+        requirements.authorizeRender(maker.actor, { ...target, productId: otherGroup }, ip),
+      ).rejects.toMatchObject({ code: 'technical_requirements_document_unavailable' });
+      await expect(
+        requirements.authorizeRender(maker.actor, { ...target, documentId: ktre.version }, ip),
+      ).rejects.toMatchObject({ code: 'technical_requirements_document_unavailable' });
+      await expect(requirements.confirmRenderBinding(another.actor, binding, ip)).rejects.toMatchObject({
+        code: 'technical_requirements_account_changed',
+      });
+      await check(await http.get(`${api}/${valve}/${str.id}/render`, 'manufacturer'), 404, 'http_404');
+      const raw = await check(await http.get(`/api/v1/files/${str.object}/content`, 'manufacturer'), 403, 'forbidden');
+      expect(raw.headers.get('content-disposition')).toBeNull();
+      await expect(restricted.query('select * from technical_requirements_product')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(
+        restricted.query('select technical_requirements_live_pdf($1,$2)', [valve, imbc]),
+      ).rejects.toMatchObject({ code: '42501' });
+
+      await owner.query('update file_version set storage_verified_at=null where id=$1', [ktre.version]);
+      expect((await page()).groups[0]!.products[0]!.files).toEqual([{ id: str.id, kind: 'str' }]);
+      await expect(
+        requirements.authorizeRender(maker.actor, { ...target, documentId: ktre.id }, ip),
+      ).rejects.toMatchObject({ code: 'technical_requirements_document_unavailable' });
+      await check(await get({ size: '1', cursor: firstCursor }), 409, 'technical_requirements_page_changed');
+      const replacement = await pin(valve, 'str', str.id);
+      await expect(requirements.confirmRenderBinding(maker.actor, binding, ip)).rejects.toMatchObject({
+        code: 'technical_requirements_document_unavailable',
+      });
+      expect((await page()).groups[0]!.products[0]!.files).toEqual([{ id: replacement.id, kind: 'str' }]);
+
+      const fresh = await requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip);
+      const cursorBeforeNda = (await page({ size: '1' })).nextCursor!;
+      const nda2 = await legal.publish(
+        admin,
+        {
+          operationKey: randomUUID(),
+          previousVersionNumber: nda1.versionNumber,
+          body: 'Synthetic current technical reader agreement.',
+        },
+        ip,
+      );
+      await check(await get(), 403, 'nda_acceptance_required');
+      await expect(requirements.confirmRenderBinding(maker.actor, fresh, ip)).rejects.toMatchObject({
+        code: 'nda_acceptance_required',
+      });
+      await consent.accept(maker.actor, { versionNumber: nda2.versionNumber, accepted: true }, ip);
+      await check(await get({ size: '1', cursor: cursorBeforeNda }), 409, 'technical_requirements_page_changed');
+      await expect(requirements.confirmRenderBinding(maker.actor, fresh, ip)).rejects.toMatchObject({
+        code: 'technical_requirements_document_unavailable',
+      });
+      expect(
+        (await requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip)).ndaVersionId,
+      ).toBe(nda2.id);
+
+      await owner.query(`update policy_rule set effect='deny' where role='manufacturer' and data_class='f_forecast'
+        and action='forecast.read' and condition='nda_accepted'`);
+      await check(await get(), 403, 'forbidden');
+      await expect(
+        requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip),
+      ).rejects.toMatchObject({ code: 'forbidden' });
+      await owner.query(
+        "update policy_rule set effect='allow' where role='manufacturer' and data_class='f_forecast' and action='forecast.read' and condition='nda_accepted'",
+      );
+      await restricted.query(
+        `select public.technical_requirements_admin_product(
+        $1,$2,$3,'retire',null,null,'Synthetic valve',$4,$5,null)`,
+        [admin.id, imbc, valve, replacement.id, ktre.id],
+      );
+      expect((await page({ groupId: group1 })).groups[0]!.products.map((product) => product.id)).toEqual([empty]);
+      await expect(
+        requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip),
+      ).rejects.toMatchObject({ code: 'technical_requirements_document_unavailable' });
+      expect(privateReads).not.toHaveBeenCalled();
+      writeNativeArtifact(
+        'technical-requirements-fc08-mounted.json',
+        JSON.stringify(
+          {
+            migrationsBefore: 53,
+            migrationsAfter: 54,
+            unchangedPrefix: true,
+            exactCurrentAccountProfilePolicyNda: true,
+            allImbcGroupsAndProducts: true,
+            emptyProduct: true,
+            signedSnapshotBoundCursor: true,
+            exactPrivatePdfBindingAndPostRenderRecheck: true,
+            rendererInstalled: false,
+            publicRawFileRoute: false,
+          },
+          null,
+          2,
+        ),
+      );
+    } finally {
+      await server?.close();
+      await runtime?.end();
+      if (roleCreated) await owner.query(`drop owned by ${roleName}; drop role ${roleName}`);
+      await owner.end();
+    }
+  }, 120_000);
+});

@@ -57,3 +57,4 @@ export * from './catalog-company.js';
 
 export * from './forecast-read.js';
 export * from './technical-requirements.js';
+export * from './technical-requirements-manufacturer.js';
