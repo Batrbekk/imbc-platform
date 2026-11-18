@@ -1,26 +1,35 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import {
   catalogFilterSchema,
-  catalogItemSchema,
+  catalogInternalCompanySchema,
+  catalogObserverCompanySchema,
+  catalogPublicCompanySchema,
+  catalogPublicPageSchema,
   companyPageSchema,
   computeBinCheckDigit,
   dashboardSchema,
-  normalizeCompanyName,
-  ROLES,
+  type Role,
   type UpdateStatus,
 } from '@imbc/contracts';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import type pg from 'pg';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuditService } from '../src/common/audit.service.js';
 import { ProblemException } from '../src/common/problem.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { setFreshnessFixtureState } from './support/freshness-fixture-state.js';
+import { createPreFreshnessFixtureWorkflow } from './support/pre-freshness-verified-fixture.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
-/** Контактное лицо «Альфы» в card: его видят роли с focal_point.read, наблюдатель — нет (GEN-13). */
+/** Контактное лицо «Альфы» в проверенной редакции: его видят роли с focal_point.read, наблюдатель — нет (GEN-13). */
 const FOCAL_POINT = {
   fullName: 'Айгерим Сапарова',
   position: 'Коммерческий директор',
@@ -62,135 +71,157 @@ function bin(seed: number): string {
   throw new Error('не удалось подобрать БИН');
 }
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашборд на проекции catalog_visible', () => {
-  vi.setConfig({ testTimeout: 30000 });
+const ALFA_PHONE = '+7 700 000 00 01';
+const ALFA_EMAIL = 'info@alfa.demo.local';
+const UNKNOWN_PROFILE = '00000000-0000-4000-8000-0000000000ff';
+
+type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
+const createCacheDouble = () => ({ get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue('OK') });
+
+async function manufacturer(pool: pg.Pool, seed: number, name: string, id?: string) {
+  const org = (await pool.query<{ id: string }>(
+    "insert into organizations(type,name,bin) values('manufacturer',$1,$2) returning id", [name, bin(seed)],
+  )).rows[0]!.id;
+  const profile = (await pool.query<{ id: string }>(
+    "insert into manufacturer_profile(id,organization_id) values(coalesce($1,uuidv7()),$2) returning id", [id ?? null, org],
+  )).rows[0]!.id;
+  return seedSubmissionProfile(pool, { profile, org });
+}
+
+async function dictionaryEntry(pool: pg.Pool, dictionary: string, code: string) {
+  await pool.query(
+    'insert into dictionary_entry(dictionary_id,code) select id,$2 from dictionary where code=$1 on conflict do nothing',
+    [dictionary, code],
+  );
+  return (await pool.query<{ id: string }>(
+    'select e.id from dictionary_entry e join dictionary d on d.id=e.dictionary_id where d.code=$1 and e.code=$2',
+    [dictionary, code],
+  )).rows[0]!.id;
+}
+
+async function seedPublicationContent(pool: pg.Pool, graph: Fixture, name: string, region: string) {
+  const alpha = name === 'Альфа';
+  const regionId = await dictionaryEntry(pool, 'region', region);
+  await pool.query("update main_information set legal_name=$1,name_en=$1,company_phone=coalesce($2,company_phone),contact_email=$3 where id=$4",
+    [name, alpha ? ALFA_PHONE : null, alpha ? ALFA_EMAIL : null, graph.rows.main_information!.id]);
+  await pool.query('update production_site set region_id=$1 where id=$2', [regionId, graph.rows.production_site!.id]);
+  if (!alpha) return;
+  await pool.query("update contact set full_name=$1,position=$2,email=$3,phone=$4 where id=$5",
+    [FOCAL_POINT.fullName, FOCAL_POINT.position, FOCAL_POINT.email, FOCAL_POINT.phone, graph.rows.contact!.id]);
+  await pool.query('update personnel set managers_count=40,engineers_count=80,production_workers_count=120 where id=$1',
+    [graph.rows.personnel!.id]);
+  const tnVed = await dictionaryEntry(pool, 'tn_ved', '7308909809');
+  await pool.query('update product_line set tn_ved_entry_id=$1,tn_ved_code=$2 where id=$3',
+    [tnVed, '7308909809', graph.rows.product_line!.id]);
+
+  const qmsType = await dictionaryEntry(pool, 'certificate_type', 'QMS-9001');
+  const valveType = await dictionaryEntry(pool, 'certificate_type', 'API-6D');
+  await pool.query("update certificate set certificate_type_id=$1,custom_type_name=null,expires_on='2099-11-12' where id=$2",
+    [qmsType, graph.rows.certificate!.id]);
+  const second = (await pool.query<{ id: string }>('insert into certificate_identity(profile_id,organization_id) values($1,$2) returning id',
+    [graph.profile, graph.org])).rows[0]!.id;
+  await pool.query(`insert into certificate(section_revision_id,organization_id,identity_id,"group",certificate_type_id,
+      number,issuing_body,issued_on,file_object_id,position_in_list)
+    values($1,$2,$3,'product',$4,'API-2','Fixture certification body','2025-01-05',$5,20)`,
+    [graph.revisions.certificates, graph.org, second, valveType, graph.rows.certificate!.file_object_id]);
+}
+
+async function catalogActor(pool: pg.Pool, role: 'operator' | 'observer' | 'director' | 'administrator'): Promise<AuthUser> {
+  const organizationType = role === 'operator' || role === 'observer' ? role : 'imbc';
+  const organizationId = organizationType === 'imbc'
+    ? (await pool.query<{ id: string }>("select id from organizations where type='imbc'")).rows[0]!.id
+    : (await pool.query<{ id: string }>('insert into organizations(type,name) values($1,$2) returning id',
+      [organizationType, 'Catalogue test ' + role])).rows[0]!.id;
+  const email = `${role}@catalogue.local`;
+  const id = (await pool.query<{ id: string }>(
+    "insert into user_accounts(organization_id,role,state,email) values($1,$2,'active',$3) returning id",
+    [organizationId, role, email],
+  )).rows[0]!.id;
+  return { id, organizationId, organizationType, role, email, fullName: null, locale: 'ru' };
+}
+
+async function companyError(catalog: CatalogService, profileId: string, role: Role, actor?: AuthUser) {
+  try {
+    await catalog.company(profileId, role, actor);
+    return 'ok';
+  } catch (error) {
+    if (!(error instanceof ProblemException)) throw error;
+    return { status: error.getStatus(), code: error.code, title: error.title };
+  }
+}
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашборд на опубликованном контракте 0043', () => {
+  vi.setConfig({ hookTimeout: 90_000, testTimeout: 30_000 });
   let pool: pg.Pool;
-  let db: Database;
-  const valkey = { get: vi.fn(), set: vi.fn() };
+  let runtime: pg.Pool;
+  let roleCreated = false;
   let catalog: CatalogService;
   let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>;
-  const verifiedRevisionIds = new Map<string, Record<string, string>>();
-  /** profile_id каждой строки COMPANIES, в том же порядке. */
+  let outside: Fixture;
+  const valkey = createCacheDouble();
   const profileIds: string[] = [];
-  /** Верифицированный профиль, которого нет в проекции. */
-  let outsideId: string;
-
-  async function manufacturer(seed: number, name: string, status: UpdateStatus, verifiedAt: Date, id?: string) {
-    const [org] = await db
-      .insert(schema.organizations)
-      .values({ type: 'manufacturer', name, bin: bin(seed) })
-      .returning();
-    const [profile] = await db
-      .insert(schema.manufacturerProfiles)
-      .values({
-        id,
-        organizationId: org!.id,
-        status: 'draft',
-        updateStatus: status,
-        verifiedAt,
-        completenessPct: 100,
-      })
-      .returning();
-    return { org: org!, profile: profile! };
-  }
+  const actors = {} as Record<Role, AuthUser>;
+  const dbRole = 'catalog_join_' + randomUUID().replaceAll('-', '');
+  const idOf = (name: string) => profileIds[COMPANIES.findIndex((c) => c.name === name)]!;
+  const names = (page: { items: { nameRu: string }[] }) => page.items.map((i) => i.nameRu);
+  const tail = ['Аааа Первая', 'Яяя'];
+  const filter = (fields: Record<string, unknown> = {}) => catalogFilterSchema.parse(fields);
+  const search = async (fields: Record<string, unknown> = {}, actor = actors.operator) =>
+    catalogPublicPageSchema.parse(await catalog.search(filter(fields), 'visible', actor));
+  const dashboard = async (fields: Record<string, unknown> = {}, actor = actors.observer) =>
+    dashboardSchema.parse(await catalog.dashboard(filter(fields), actor));
+  const company = (id: string, role: Role) => catalog.company(id, role, actors[role]);
 
   beforeAll(async () => {
     pool = openTestPool();
     await resetDatabase(pool);
     await migrateThrough(pool);
-    db = drizzle(pool, { schema, casing: 'snake_case' });
     workflow = await createVerifiedFixtureWorkflow(pool);
-
-    // Одна точка отсчёта: у одинаковых daysAgo одинаковый verified_at.
+    actors.expert = workflow.expert;
+    for (const role of ['operator', 'observer', 'director', 'administrator'] as const) actors[role] = await catalogActor(pool, role);
     const now = Date.now();
     for (const [i, c] of COMPANIES.entries()) {
-      const verifiedAt = new Date(now - c.daysAgo * 86_400_000);
-      const { org, profile } = await manufacturer(i + 1, c.name, c.status, verifiedAt, c.id);
-      profileIds.push(profile.id);
-      const graph = await seedSubmissionProfile(pool, { profile: profile.id, org: org.id });
+      const graph = await manufacturer(pool, i + 1, c.name, c.id);
+      await seedPublicationContent(pool, graph, c.name, c.region);
       await workflow.verify(graph);
+      // Pin synthetic dates before actual publication so the sorting/tie fixture is deterministic.
+      await pool.query('update manufacturer_profile set verified_at=$1 where id=$2',
+        [new Date(now - c.daysAgo * 86_400_000), graph.profile]);
+      if (c.status !== 'active') await setFreshnessFixtureState(pool, graph.profile, { state: c.status });
       await workflow.green(graph);
       if (c.surveyed) await workflow.addSurvey(graph);
-      verifiedRevisionIds.set(profile.id, graph.revisions);
-      // Query metadata keeps deliberate ties/counts; all seven companies have real publication proof.
-      await db
-        .update(schema.manufacturerProfiles)
-        .set({ updateStatus: c.status, verifiedAt })
-        .where(eq(schema.manufacturerProfiles.id, profile.id));
-      await db
-        .update(schema.catalogVisible)
-        .set({
-          bin: org.bin!,
-          nameEn: c.name,
-          nameRu: c.name,
-          nameNormalized: normalizeCompanyName(c.name),
-          region: c.region,
-          commodityGroups: ['A'],
-          commodityTypes: [],
-          tnvedCodes: [],
-          kpvedCodes: [],
-          okedCodes: [],
-          certificateTypes: [],
-          certificatesValidUntil: {},
-          siteSurveyed: c.surveyed,
-          updateStatus: c.status,
-          verifiedAt,
-          card: { verifiedRevisionIds: graph.revisions },
-        })
-        .where(eq(schema.catalogVisible.profileId, profile.id));
+      profileIds.push(graph.profile);
     }
-    // Верифицированный unresponsive-профиль, которого нет в проекции: каталог и дашборд его не видят.
-    const outside = await manufacturer(COMPANIES.length + 1, 'Вне проекции', 'unresponsive', new Date());
-    outsideId = outside.profile.id;
-    await workflow.verify(await seedSubmissionProfile(pool, { profile: outsideId, org: outside.org.id }));
-    await db
-      .update(schema.manufacturerProfiles)
-      .set({ updateStatus: 'unresponsive' })
-      .where(eq(schema.manufacturerProfiles.id, outsideId));
-    // Страница компании: у «Альфы» card нынешней формы и сертификаты, у «Гаммы» card прежней формы
-    // ({ demo: true }), у остальных — без контактов. Точные revision pins сохранены во всех card.
-    await db
-      .update(schema.catalogVisible)
-      .set({
-        card: {
-          verifiedRevisionIds: verifiedRevisionIds.get(idOf('Альфа'))!,
-          companyPhone: '+7 700 000 00 01',
-          companyEmail: 'info@alfa.demo.local',
-          focalPoint: FOCAL_POINT,
-        },
-        certificateTypes: ['ISO 9001', 'API 6D'],
-        certificatesValidUntil: { 'ISO 9001': '2027-11-12' },
-        tnvedCodes: ['7308909809'],
-        mainTnved: '7308909809',
-        headcountTotal: 240,
-      })
-      .where(eq(schema.catalogVisible.profileId, idOf('Альфа')));
-    await db
-      .update(schema.catalogVisible)
-      .set({ card: { demo: true, verifiedRevisionIds: verifiedRevisionIds.get(idOf('Гамма'))! } })
-      .where(eq(schema.catalogVisible.profileId, idOf('Гамма')));
-  }, 60000);
+    outside = await manufacturer(pool, COMPANIES.length + 1, 'Вне проекции');
+    await workflow.verify(outside); // No green/amber DD -> no public projection, still an internal profile.
+    actors.manufacturer = outside.actor;
+    const runtimeUrl = new URL(process.env.TEST_DATABASE_URL!);
+    runtimeUrl.username = dbRole;
+    runtimeUrl.password = randomUUID();
+    await pool.query(`create role ${pg.escapeIdentifier(dbRole)} login password ${pg.escapeLiteral(runtimeUrl.password)}`);
+    roleCreated = true;
+    await applyAppRoleGrants(pool, dbRole);
+    runtime = new pg.Pool({ connectionString: runtimeUrl.href, max: 3 });
+    const db = drizzle(runtime, { schema, casing: 'snake_case' }) as Database;
+    catalog = new CatalogService(db, valkey as never, new AuditService(db));
+  });
 
   beforeEach(() => {
-    valkey.get.mockReset().mockResolvedValue(null);
-    valkey.set.mockReset().mockResolvedValue('OK');
-    catalog = new CatalogService(db, valkey as never);
+    valkey.get.mockClear();
+    valkey.set.mockClear();
   });
 
   afterAll(async () => {
+    await runtime?.end();
     await workflow?.close();
+    if (roleCreated) await pool.query(`drop owned by ${pg.escapeIdentifier(dbRole)}; drop role ${pg.escapeIdentifier(dbRole)}`);
     await pool?.end();
   });
-
-  const names = (page: { items: { nameRu: string }[] }) => page.items.map((i) => i.nameRu);
-  const tail = ['Аааа Первая', 'Яяя'];
-  /** profile_id компании с единственным в фикстуре названием. */
-  const idOf = (name: string) => profileIds[COMPANIES.findIndex((c) => c.name === name)]!;
 
   it.each(['name', 'verified_at', 'region'] as const)(
     'unresponsive остаётся в выдаче и идёт ниже active и outdated при сортировке %s (UPD-04, OPR-01, OPR-33)',
     async (sort) => {
-      const page = await catalog.search(catalogFilterSchema.parse({ sort }), 'visible');
+      const page = await search({ sort });
       expect(page.total).toBe(7);
       expect(page.items.map((i) => i.updateStatus).slice(5)).toEqual(['unresponsive', 'unresponsive']);
       expect(page.items.slice(0, 5).some((i) => i.updateStatus === 'unresponsive')).toBe(false);
@@ -198,7 +229,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
   );
 
   it('по названию: Альфа, Бета, Гамма, Дельта, Дельта, затем Аааа Первая, Яяя', async () => {
-    const page = await catalog.search(catalogFilterSchema.parse({ sort: 'name' }), 'visible');
+    const page = await search({ sort: 'name' });
     expect(names(page)).toEqual(['Альфа', 'Бета', 'Гамма', 'Дельта', 'Дельта', ...tail]);
   });
 
@@ -206,14 +237,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     ['verified_at', ['Гамма', 'Дельта', 'Дельта', 'Бета', 'Альфа', ...tail]],
     ['region', ['Альфа', 'Гамма', 'Дельта', 'Дельта', 'Бета', ...tail]],
   ] as const)('сортировка %s внутри каждой группы сохраняет прежние ключи', async (sort, expected) => {
-    const page = await catalog.search(catalogFilterSchema.parse({ sort }), 'visible');
+    const page = await search({ sort });
     expect(names(page)).toEqual(expected);
   });
 
   it.each(['name', 'verified_at', 'region'] as const)(
     'при сортировке %s равные по всем ключам строки идут по возрастанию profile_id (OPR-01)',
     async (sort) => {
-      const page = await catalog.search(catalogFilterSchema.parse({ sort }), 'visible');
+      const page = await search({ sort });
       const deltas = page.items.filter((i) => i.nameRu === 'Дельта').map((i) => i.profileId);
       expect(deltas).toEqual([DELTA.second, DELTA.first]);
     },
@@ -222,7 +253,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
   it('порядок сохраняется между страницами; «Дельты» на границе страниц различаются по profile_id', async () => {
     const pages = [];
     for (const page of [1, 2, 3, 4]) {
-      const result = await catalog.search(catalogFilterSchema.parse({ sort: 'name', page, pageSize: 2 }), 'visible');
+      const result = await search({ sort: 'name', page, pageSize: 2 });
       pages.push(result.items.map((i) => i.profileId));
     }
     expect(pages).toEqual([
@@ -238,7 +269,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     async (sort) => {
       const seen: string[] = [];
       for (const page of [1, 2, 3, 4, 5]) {
-        const result = await catalog.search(catalogFilterSchema.parse({ sort, page, pageSize: 2 }), 'visible');
+        const result = await search({ sort, page, pageSize: 2 });
         seen.push(...result.items.map((i) => i.profileId));
       }
       expect(seen).toHaveLength(COMPANIES.length);
@@ -247,19 +278,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
   );
 
   it('дашборд считает все три статуса и оставляет unresponsive на карте (OPR-32, OPR-33)', async () => {
-    const d = dashboardSchema.parse(await catalog.dashboard());
+    const d = await dashboard();
     expect(d.total).toBe(7);
     expect(d.updateStatus).toEqual({ active: 4, outdated: 1, unresponsive: 2 });
     expect(d.byRegion).toContainEqual({ region: 'KZ-AKM', count: 1 }); // регион только с unresponsive
     expect(d.byRegion).toHaveLength(4);
     expect(d.siteSurveyed).toBe(2);
     expect(d.byCommodityGroup).toEqual([{ group: 'A', count: 7 }]);
-    expect(valkey.set).toHaveBeenCalledWith('dashboard:v2', expect.any(String), 'EX', 60);
+    expect(valkey.get).not.toHaveBeenCalled();
+    expect(valkey.set).not.toHaveBeenCalled();
   });
 
   it('фильтр tier_2 — только компании с обследованием; оба значения — все (OPR-02, OPR-04)', async () => {
     const byTier = async (tier: string) =>
-      names(await catalog.search(catalogFilterSchema.parse({ tier, sort: 'name' }), 'visible'));
+      names(await search({ tier, sort: 'name' }));
     expect(await byTier('tier_2')).toEqual(['Альфа', 'Аааа Первая']);
     expect(await byTier('tier_1')).toEqual(['Бета', 'Гамма', 'Дельта', 'Дельта', 'Яяя']);
     expect(await byTier('tier_1,tier_2')).toHaveLength(COMPANIES.length);
@@ -267,33 +299,135 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
 
   it('фильтр тира и региона сочетаются через AND (OPR-04)', async () => {
     // KZ-ATY в фикстуре: Альфа (обследована, tier_2), Гамма и две «Дельты» (tier_1).
-    const page = await catalog.search(
-      catalogFilterSchema.parse({ tier: 'tier_1', region: 'KZ-ATY', sort: 'name' }),
-      'visible',
-    );
+    const page = await search({ tier: 'tier_1', region: 'KZ-ATY', sort: 'name' });
     expect(page.items.map((i) => i.profileId)).toEqual([idOf('Гамма'), DELTA.second, DELTA.first]);
     expect(page.total).toBe(3);
   });
 
   it('тир не зависит от статуса актуальности', async () => {
-    const page = await catalog.search(catalogFilterSchema.parse({ q: 'Аааа Первая' }), 'visible');
+    const page = await search({ q: 'Аааа Первая' });
     expect(page.items.map(({ nameRu, updateStatus, tier }) => ({ nameRu, updateStatus, tier }))).toEqual([
       { nameRu: 'Аааа Первая', updateStatus: 'unresponsive', tier: 'tier_2' },
     ]);
   });
 
   it('тир есть в каждой строке результата (OPR-06)', async () => {
-    const page = await catalog.search(catalogFilterSchema.parse({}), 'visible');
+    const page = await search();
     expect(page.items).toHaveLength(COMPANIES.length);
-    const tiers = Object.fromEntries(page.items.map((i) => [i.profileId, catalogItemSchema.parse(i).tier]));
+    const tiers = Object.fromEntries(page.items.map((i) => [i.profileId, i.tier]));
     expect(tiers).toEqual(
       Object.fromEntries(COMPANIES.map((c, i) => [profileIds[i], c.surveyed ? 'tier_2' : 'tier_1'])),
     );
   });
 
   it('дашборд: счётчики по тирам (OPR-32)', async () => {
-    const d = dashboardSchema.parse(await catalog.dashboard());
+    const d = await dashboard();
     expect(d.tier).toEqual({ tier_1: 5, tier_2: 2 });
+  });
+
+  it('0043 applies filters and current actor authority without using the archived dashboard cache', async () => {
+    valkey.get.mockResolvedValueOnce(JSON.stringify({ ...staleDashboard(), tier: { tier_1: 0, tier_2: 99 } }));
+    expect(await dashboard({ region: 'KZ-AKM', updateStatus: 'unresponsive' }, actors.director)).toMatchObject({
+      total: 1, updateStatus: { active: 0, outdated: 0, unresponsive: 1 }, tier: { tier_1: 0, tier_2: 1 },
+      byRegion: [{ region: 'KZ-AKM', count: 1 }],
+    });
+    expect(names(await search({ updateStatus: 'unresponsive' }, actors.observer))).toEqual(tail);
+    expect(valkey.get).not.toHaveBeenCalled();
+    expect(valkey.set).not.toHaveBeenCalled();
+    await expect(catalog.dashboard(filter())).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('public company routes hide unpublished profiles and retain a published unresponsive profile (UPD-04)', async () => {
+    for (const role of ['operator', 'observer'] as const) {
+      const missing = { status: 404, code: 'not_found', title: 'Компания не найдена' };
+      expect(await companyError(catalog, outside.profile, role, actors[role])).toEqual(missing);
+      expect(await companyError(catalog, UNKNOWN_PROFILE, role, actors[role])).toEqual(missing);
+    }
+    const page = catalogObserverCompanySchema.parse(await company(idOf('Яяя'), 'observer'));
+    expect(page).toMatchObject({ profileId: idOf('Яяя'), nameRu: 'Яяя', updateStatus: 'unresponsive', tier: 'tier_1' });
+    for (const role of ['expert', 'director'] as const) {
+      expect(catalogInternalCompanySchema.parse(await company(outside.profile, role))).toMatchObject({
+        profileId: outside.profile, profileStatus: 'verified', published: null,
+      });
+      expect(await companyError(catalog, UNKNOWN_PROFILE, role, actors[role])).toMatchObject({ status: 404 });
+    }
+    for (const role of ['manufacturer', 'administrator'] as const)
+      expect(await companyError(catalog, outside.profile, role, actors[role])).toMatchObject({ status: 403 });
+  });
+
+  it('focal point follows current actor capabilities; company contact and verified details stay visible', async () => {
+    const id = idOf('Альфа');
+    const observer = catalogObserverCompanySchema.parse(await company(id, 'observer'));
+    expect(observer).not.toHaveProperty('focalPoint');
+    expect(JSON.stringify(observer)).not.toContain(FOCAL_POINT.email);
+    expect(observer).toMatchObject({ companyPhone: ALFA_PHONE, companyEmail: ALFA_EMAIL });
+
+    const operator = catalogPublicCompanySchema.parse(await company(id, 'operator'));
+    expect(operator).toMatchObject({
+      focalPoint: FOCAL_POINT, companyPhone: ALFA_PHONE, companyEmail: ALFA_EMAIL,
+      tier: 'tier_2', tnvedCodes: ['7308909809'], mainTnved: '7308909809', headcountTotal: 240,
+    });
+    expect(operator.certificates).toEqual(expect.arrayContaining([
+      { type: 'QMS-9001', validUntil: '2099-11-12' },
+      { type: 'API-6D', validUntil: null },
+    ]));
+    for (const role of ['expert', 'director'] as const)
+      expect(catalogInternalCompanySchema.parse(await company(id, role)).published?.focalPoint).toEqual(FOCAL_POINT);
+  });
+
+  it('an unspecified company email stays null on current pages without hiding the required corporate phone', async () => {
+    for (const name of ['Гамма', 'Бета']) {
+      const operator = catalogPublicCompanySchema.parse(await company(idOf(name), 'operator'));
+      const observer = catalogObserverCompanySchema.parse(await company(idOf(name), 'observer'));
+      expect(operator, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: null });
+      expect(operator.focalPoint).not.toBeNull();
+      expect(observer, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: null });
+      expect(observer).not.toHaveProperty('focalPoint');
+    }
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('исторический адаптер каталога: только схема 0037 / проекция v1', () => {
+  let pool: pg.Pool;
+  let db: Database;
+  let catalog: CatalogService;
+  let workflow: Awaited<ReturnType<typeof createPreFreshnessFixtureWorkflow>>;
+  const projections = new Map<string, Fixture>();
+  const valkey = createCacheDouble();
+  const byName = new Map<string, string>();
+  const idOf = (name: string) => byName.get(name)!;
+
+  beforeAll(async () => {
+    pool = openTestPool();
+    await resetDatabase(pool);
+    await migrateThrough(pool, '0037_operator_cooperation');
+    db = drizzle(pool, { schema, casing: 'snake_case' }) as Database;
+    workflow = await createPreFreshnessFixtureWorkflow(pool);
+    for (const [i, name] of ['Бета', 'Гамма'].entries()) {
+      const graph = await manufacturer(pool, i + 1, name);
+      await workflow.verify(graph);
+      await workflow.green(graph);
+      byName.set(name, graph.profile);
+      projections.set(graph.profile, graph);
+    }
+    // v1 fixtures exercise legacy card normalization only; current v2 rows never accept raw cards.
+    for (const [name, flavor] of [['Гамма', true], ['Бета', false]] as const) {
+      const graph = projections.get(idOf(name))!;
+      await db.update(schema.catalogVisible).set({ card: {
+        verifiedRevisionIds: graph.revisions, ...(flavor ? { demo: true } : {}),
+      } }).where(eq(schema.catalogVisible.profileId, graph.profile));
+    }
+  });
+
+  beforeEach(() => {
+    valkey.get.mockReset().mockResolvedValue(null);
+    valkey.set.mockReset().mockResolvedValue('OK');
+    catalog = new CatalogService(db, valkey as never);
+  });
+
+  afterAll(async () => {
+    await workflow?.close();
+    await pool?.end();
   });
 
   it('кеш dashboard:v1 прежней формы не отдаётся', async () => {
@@ -310,8 +444,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
 
     const d = dashboardSchema.parse(await catalog.dashboard());
 
-    expect(d.total).toBe(7);
-    expect(d.updateStatus).toEqual({ active: 4, outdated: 1, unresponsive: 2 });
+    expect(d.total).toBe(2);
+    expect(d.updateStatus).toEqual({ active: 2, outdated: 0, unresponsive: 0 });
     expect(valkey.get.mock.calls).toEqual([['dashboard:v2']]);
   });
 
@@ -323,63 +457,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
 
     const d = dashboardSchema.parse(await catalog.dashboard());
 
-    expect(d.total).toBe(7);
-    expect(d.updateStatus).toEqual({ active: 4, outdated: 1, unresponsive: 2 });
-    expect(d.tier).toEqual({ tier_1: 5, tier_2: 2 });
+    expect(d.total).toBe(2);
+    expect(d.updateStatus).toEqual({ active: 2, outdated: 0, unresponsive: 0 });
+    expect(d.tier).toEqual({ tier_1: 2, tier_2: 0 });
     expect(valkey.set).toHaveBeenCalledTimes(1);
     const [key, value, ...ttl] = valkey.set.mock.calls[0]!;
     expect([key, ...ttl]).toEqual(['dashboard:v2', 'EX', 60]);
     expect(JSON.parse(value as string)).toEqual(d);
-  });
-
-  /** Код ошибки страницы компании или 'ok'. */
-  const companyError = async (profileId: string, role: (typeof ROLES)[number]) => {
-    try {
-      await catalog.company(profileId, role);
-      return 'ok';
-    } catch (error) {
-      return error instanceof ProblemException
-        ? { status: error.getStatus(), code: error.code, title: error.title }
-        : error;
-    }
-  };
-
-  it('страница компании читает проекцию: профиль вне catalog_visible — 404, unresponsive — 200 (UPD-04)', async () => {
-    const missing = { status: 404, code: 'not_found', title: 'Компания не найдена' };
-    for (const role of ROLES) {
-      // Тот же ответ, что и для несуществующего id: о профиле вне проекции ничего не сказано.
-      const expected =
-        role === 'manufacturer' || role === 'administrator'
-          ? { status: 403, code: 'forbidden', title: 'Нет прав на это действие' }
-          : missing;
-      expect(await companyError(outsideId, role), role).toEqual(expected);
-      expect(await companyError('00000000-0000-4000-8000-0000000000ff', role), role).toEqual(expected);
-    }
-    const page = companyPageSchema.parse(await catalog.company(idOf('Яяя'), 'observer'));
-    expect(page).toMatchObject({ profileId: idOf('Яяя'), nameRu: 'Яяя', updateStatus: 'unresponsive', tier: 'tier_1' });
-  });
-
-  it('наблюдателю сервис не отдаёт focalPoint, оператору отдаёт', async () => {
-    const observer = await catalog.company(idOf('Альфа'), 'observer');
-    expect(Object.keys(observer)).not.toContain('focalPoint');
-    expect(JSON.stringify(observer)).not.toContain(FOCAL_POINT.email);
-    expect(observer).toMatchObject({ companyPhone: '+7 700 000 00 01', companyEmail: 'info@alfa.demo.local' });
-
-    for (const role of ['operator', 'expert', 'director'] as const)
-      expect(companyPageSchema.parse(await catalog.company(idOf('Альфа'), role)).focalPoint, role).toEqual(FOCAL_POINT);
-
-    const operator = companyPageSchema.parse(await catalog.company(idOf('Альфа'), 'operator'));
-    expect(operator).toMatchObject({
-      tier: 'tier_2',
-      tnvedCodes: ['7308909809'],
-      mainTnved: '7308909809',
-      headcountTotal: 240,
-      // Дата — из certificates_valid_until по типу; без даты — null.
-      certificates: [
-        { type: 'ISO 9001', validUntil: '2027-11-12' },
-        { type: 'API 6D', validUntil: null },
-      ],
-    });
   });
 
   it('card старой формы — контакты null, ответ проходит companyPageSchema', async () => {
@@ -393,20 +477,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     'старая проекция с %s verifiedRevisionIds не даёт доступ к странице компании',
     async (kind) => {
       const id = idOf('Бета');
-      const [before] = await db.select().from(schema.catalogVisible).where(eq(schema.catalogVisible.profileId, id));
+      const [before] = await db.select({ card: schema.catalogVisible.card }).from(schema.catalogVisible)
+        .where(eq(schema.catalogVisible.profileId, id));
       try {
         const card =
           kind === 'missing'
             ? {}
             : {
                 verifiedRevisionIds: {
-                  ...verifiedRevisionIds.get(id)!,
-                  main_information: verifiedRevisionIds.get(idOf('Гамма'))!.main_information,
+                  ...projections.get(id)!.revisions,
+                  main_information: projections.get(idOf('Гамма'))!.revisions.main_information,
                 },
               };
         await db.update(schema.catalogVisible).set({ card }).where(eq(schema.catalogVisible.profileId, id));
         for (const role of ['operator', 'observer', 'expert', 'director'] as const)
-          expect(await companyError(id, role), role).toMatchObject({ status: 404, code: 'not_found' });
+          expect(await companyError(catalog, id, role), role).toMatchObject({ status: 404, code: 'not_found' });
       } finally {
         await db
           .update(schema.catalogVisible)
