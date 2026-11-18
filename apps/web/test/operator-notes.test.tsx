@@ -400,7 +400,7 @@ describe("Operator notes immutable text and current private scope", () => {
           headcountTotal: 1,
           certificates: [],
           siteSurveyed: false,
-          tier: "tier_3",
+          tier: "tier_1",
           unifiedRegister: false,
           worksWithCount: 0,
           updateStatus: "active",
