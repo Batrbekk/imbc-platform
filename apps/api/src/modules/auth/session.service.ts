@@ -175,24 +175,32 @@ export class SessionService {
     use: (current: AuthContext, tx: Database, unexpired: () => boolean) => Promise<T>,
   ): Promise<T | null> {
     if (!token) return null;
-    const hash = sha256(token);
     return this.db.transaction(async (tx) => {
       await boundLockWaits(tx);
-      const [hint] = await tx.select({ sid: sessions.idpSessionId }).from(sessions).where(and(
-        eq(sessions.id, original.sessionId), eq(sessions.userId, original.user.id), eq(sessions.tokenHash, hash),
-      ));
-      if (!hint?.sid) return null;
-      // Same advisory lock and account -> session order used by the auth writers.
-      await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended(${`idp-sid:${hint.sid}`}, 0))`);
-      const [account] = await tx.select({ id: userAccounts.id }).from(userAccounts)
-        .innerJoin(organizations, eq(organizations.id, userAccounts.organizationId))
-        .where(and(eq(userAccounts.id, original.user.id), eq(organizations.id, original.user.organizationId)))
-        .for('share', { of: [userAccounts, organizations] });
-      if (!account) return null;
-      const current = await this.resolveByHash(tx, hash, { id: original.sessionId, user: original.user.id, sid: hint.sid });
-      if (!current) return null;
-      return use(current.auth, tx, () => Date.now() < current.validUntil);
+      const current = await this.lockCurrentSession(tx, token, original);
+      return current ? use(current.auth, tx, current.unexpired) : null;
     }, { isolationLevel: 'read committed' });
+  }
+
+  /** Same session and account locks for an existing database-only business transaction. */
+  async lockCurrentSession(
+    tx: Database, token: string | undefined, original: AuthContext,
+  ): Promise<{ auth: AuthContext; unexpired: () => boolean } | null> {
+    if (!token) return null;
+    const hash = sha256(token);
+    const [hint] = await tx.select({ sid: sessions.idpSessionId }).from(sessions).where(and(
+      eq(sessions.id, original.sessionId), eq(sessions.userId, original.user.id), eq(sessions.tokenHash, hash),
+    ));
+    if (!hint?.sid) return null;
+    // Same advisory lock and account -> session order used by the auth writers.
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended(${`idp-sid:${hint.sid}`}, 0))`);
+    const [account] = await tx.select({ id: userAccounts.id }).from(userAccounts)
+      .innerJoin(organizations, eq(organizations.id, userAccounts.organizationId))
+      .where(and(eq(userAccounts.id, original.user.id), eq(organizations.id, original.user.organizationId)))
+      .for('share', { of: [userAccounts, organizations] });
+    if (!account) return null;
+    const current = await this.resolveByHash(tx, hash, { id: original.sessionId, user: original.user.id, sid: hint.sid });
+    return current ? { auth: current.auth, unexpired: () => Date.now() < current.validUntil } : null;
   }
 
   private async resolveByHash(

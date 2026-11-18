@@ -106,6 +106,7 @@
       "test/freshness-upgrade.integration.test.ts"
     ],
     "unit_only": [
+      "test/migration-invitation-review.test.ts",
       "test/forecast-workbook.test.ts",
       "test/accounts.http.test.ts",
       "test/adata-allowance.test.ts",

@@ -445,7 +445,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/imbc/forecast", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
       ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
+      ["administrator", ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     for (const [role, hrefs] of expected) {
@@ -459,6 +459,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/technical-requirements",
         role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
         can(role, "accounts.manage") && "/admin/accounts",
+        can(role, "migration.invite", "e_administration") && "/admin/migration-invitations",
         can(role, "review.assign") && "/admin/reviews",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/nda",

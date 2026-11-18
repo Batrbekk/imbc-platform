@@ -2626,5 +2626,45 @@
       "reply_author_unknown": "Reply retained; original author was not recorded"
     },
     "legacySection": "Original section"
+  },
+  "migrationInvitations": {
+    "title": "Migration invitations",
+    "intro": "Review the accepted manufacturer migration and request invitations for eligible profiles.",
+    "loading": "Checking the invitation report…",
+    "notAllowed": "This report is available only to IMBC administrators.",
+    "empty": "There is no accepted and applied manufacturer migration yet.",
+    "stale": "The batch, eligibility or your session changed. Reload the report and review it again before requesting invitations.",
+    "failed": "The invitation report could not be loaded.",
+    "summary": "Invitation summary",
+    "batch": "Accepted batch: {batch}",
+    "total": "Total profiles",
+    "ready": "Ready to invite",
+    "requested": "Invitation requested",
+    "excluded": "Excluded",
+    "profiles": "Profile eligibility",
+    "noProfiles": "This batch has no manufacturer profiles in the invitation report.",
+    "company": "Company",
+    "bin": "BIN",
+    "status": "Status",
+    "issue": "Issue",
+    "unnamed": "Company name unavailable",
+    "refresh": "Reload report",
+    "reviewAction": "Review invitations",
+    "retryPlan": "Retry the reviewed plan",
+    "confirmTitle": "Confirm migration invitations",
+    "confirmText": "Eligible profiles in this report: {count}. Request invitations for them? Profiles already requested or excluded will be skipped.",
+    "cancel": "Cancel",
+    "confirm": "Request invitations",
+    "saved": "Invitation requests were recorded. The messages are processed separately.",
+    "submitting": "Recording invitation requests…",
+    "unknownOutcome": "We could not confirm the outcome. Retry the same reviewed plan or reload the report to see which requests were recorded.",
+    "reasons": {
+      "ambiguous_approved_company": "The accepted records disagree about this company.",
+      "missing_approved_login_email": "No approved sign-in email.",
+      "missing_approved_login_decision": "The sign-in email was not approved.",
+      "invalid_approved_login": "The approved sign-in email is invalid or does not match the accepted contacts.",
+      "migration_identity_conflict": "An existing account conflicts with the approved sign-in details.",
+      "ambiguous_approved_login_email": "Multiple profiles have the same approved sign-in email."
+    }
   }
 }

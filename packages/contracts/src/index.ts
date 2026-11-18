@@ -61,3 +61,4 @@ export * from './forecast-administration.js';
 export * from './forecast-intake.js';
 export * from './technical-requirements.js';
 export * from './technical-requirements-manufacturer.js';
+export * from './migration-invitations.js';
