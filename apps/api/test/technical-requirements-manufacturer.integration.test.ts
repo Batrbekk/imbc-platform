@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { manufacturerTechnicalRequirementsPageSchema, preparedTechnicalRequirementsStatement, TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER } from '@imbc/contracts';
+import { manufacturerTechnicalRequirementsPageSchema, preparedTechnicalRequirementsStatement, TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER, type Role } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PgBoss } from 'pg-boss';
 import pg from 'pg';
@@ -24,6 +24,7 @@ import { CurrentNdaService } from '../src/modules/registration/current-nda.servi
 import { NdaPublicationService } from '../src/modules/registration/nda-publication.service.js';
 import { ManufacturerTechnicalRequirementsController } from '../src/modules/technical-requirements/technical-requirements-manufacturer.controller.js';
 import { ManufacturerTechnicalRequirementsService } from '../src/modules/technical-requirements/technical-requirements-manufacturer.service.js';
+import { StaffTechnicalRequirementsController } from '../src/modules/technical-requirements/technical-requirements-staff.controller.js';
 import { TechnicalRequirementsViewerController } from '../src/modules/technical-requirements/technical-requirements-viewer.controller.js';
 import { TechnicalRequirementsViewerService } from '../src/modules/technical-requirements/technical-requirements-viewer.service.js';
 import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
@@ -38,13 +39,14 @@ import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
 const migrations = fileURLToPath(new URL('../drizzle', import.meta.url));
 const api = '/api/v1/technical-requirements';
+const staffApi = '/api/v1/staff/technical-requirements';
 const ip = '192.0.2.44';
 const sha = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 const pdf = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url));
 const checksum = sha(pdf);
 const scope = (actor: AuthUser) => ({ expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId });
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirements on restricted PostgreSQL', () => {
+describe.skipIf(!process.env.TEST_DATABASE_URL)('Published technical requirements on restricted PostgreSQL', () => {
   it('keeps Class F/catalog and page access current while the source PDF remains private', async () => {
     expect(nativeContext().mode).toBe('current');
     const owner = openTestPool();
@@ -148,16 +150,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
       });
       server = http;
       const sessions = new SessionService(db, env);
-      const sid = randomUUID();
-      const browserSession = await sessions.create({
-        userId: maker.actor.id, authVersion: 0, idToken: null, idpSessionId: sid, idpAuthTime: new Date(), ip, userAgent: null,
-      });
-      await owner.query('update sessions set mfa_passed=true where id=$1', [browserSession.id]);
-      await sessions.acceptResponsibility(maker.actor.id, ip);
+      async function authenticated(actor: AuthUser) {
+        const session = await sessions.create({
+          userId: actor.id, authVersion: 0, idToken: null, idpSessionId: randomUUID(), idpAuthTime: new Date(), ip, userAgent: null,
+        });
+        await owner.query('update sessions set mfa_passed=true where id=$1', [session.id]);
+        await sessions.acceptResponsibility(actor.id, ip);
+        return { actor, token: session.token, sessionId: session.id };
+      }
+      const browserSession = await authenticated(maker.actor);
       const viewerHttp = await startHttp({
-        controllers: [TechnicalRequirementsViewerController],
+        controllers: [TechnicalRequirementsViewerController, StaffTechnicalRequirementsController],
         sessions,
-        providers: [{ provide: TechnicalRequirementsViewerService, useValue: new TechnicalRequirementsViewerService(requirements, db, storage, env) }],
+        providers: [
+          { provide: ManufacturerTechnicalRequirementsService, useValue: requirements },
+          { provide: TechnicalRequirementsViewerService, useValue: new TechnicalRequirementsViewerService(requirements, db, storage, env) },
+        ],
       });
       pageServer = viewerHttp;
 
@@ -349,6 +357,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
         byteSize: pdf.length,
         checksum,
       });
+      // A continuation and private pin taken against the old 0053 functions must work through 0059.
+      await migrate('0058_forecast_director_read');
+      const beforeStaff = await journal();
+      await migrate('0059_technical_requirements_staff_read');
+      expect(await journal()).toEqual([
+        ...beforeStaff,
+        expect.objectContaining({ hash: sha(readFileSync(migrations + '/0059_technical_requirements_staff_read.sql')) }),
+      ]);
+      await applyAppRoleGrants(owner, role);
+      expect(await page({ size: '1' })).toEqual(first);
+      expect(await page({ size: '1', cursor: firstCursor })).toEqual(second);
+      expect(await requirements.authorizeRender(maker.actor, target, ip)).toEqual(binding);
       await expect(requirements.confirmRenderBinding(maker.actor, binding, ip)).resolves.toBeUndefined();
       await expect(
         requirements.authorizeRender(maker.actor, { ...target, productId: otherGroup }, ip),
@@ -462,6 +482,121 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
         requirements.authorizeRender(maker.actor, { ...target, documentId: replacement.id }, ip),
       ).rejects.toMatchObject({ code: 'technical_requirements_document_unavailable' });
       expect(privateReads.mock.calls.map(([, key]) => key)).toEqual([strKey, replacementKey]);
+      async function createReader(role: Role, organizationType: AuthUser['organizationType'] = 'imbc') {
+        const organizationId = organizationType === 'imbc' ? imbc : (
+          await owner.query<{ id: string }>(
+            'insert into organizations(type,name) values($1,$2) returning id',
+            [organizationType, 'Synthetic technical read ' + role],
+          )
+        ).rows[0]!.id;
+        const email = role + '@staff-technical-reader.local';
+        const { id } = (await owner.query<{ id: string }>(
+          "insert into user_accounts(organization_id,role,state,email) values($1,$2,'active',$3) returning id",
+          [organizationId, role, email],
+        )).rows[0]!;
+        return authenticated({ id, organizationId, organizationType, role, email, fullName: null, locale: 'en' });
+      }
+      const expert = await createReader('expert');
+      const director = await createReader('director');
+      const administrator = await authenticated(admin);
+      const operator = await createReader('operator', 'operator');
+      const observer = await createReader('observer', 'observer');
+      const published = await pin(otherGroup, 'str');
+      await populateStorage(published.version);
+      const staffList = (reader: typeof expert, overrides: Record<string, string> = {}) =>
+        fetch(viewerHttp.base + staffApi + '?' + new URLSearchParams({ ...scope(reader.actor), ...overrides }),
+          { headers: { cookie: `imbc-session=${reader.token}` } });
+      const staffPage = (reader: typeof expert, document = published.id) =>
+        fetch(`${viewerHttp.base}${staffApi}/${otherGroup}/documents/${document}/page`, {
+          method: 'POST',
+          headers: {
+            cookie: `imbc-session=${reader.token}`, origin: 'https://imbc.example.kz', 'content-type': 'application/json',
+          },
+          body: JSON.stringify({ ...scope(reader.actor), page: 1, zoom: 'fit' }),
+        });
+      const pngReads = rendererVisits.mock.calls.length;
+      for (const reader of [operator, observer, browserSession]) {
+        await check(await staffList(reader), 403, 'forbidden');
+        await check(await staffPage(reader), 403, 'forbidden');
+      }
+      await check(await staffList(expert, { expectedAccountId: director.actor.id }), 409, 'technical_requirements_account_changed');
+      await check(await staffPage(expert, published.version), 404, 'technical_requirements_document_unavailable');
+      expect(rendererVisits).toHaveBeenCalledTimes(pngReads);
+      for (const reader of [expert, administrator, director]) {
+        const result = await check(await staffList(reader), 200);
+        const staffData = manufacturerTechnicalRequirementsPageSchema.parse(await result.json());
+        expect(staffData.groups.flatMap(g => g.products.map(product => product.id))).toEqual([empty, otherGroup]);
+        expect(staffData.groups[1]?.products[0]?.files).toEqual([{ id: published.id, kind: 'str' }]);
+        const png = await check(await staffPage(reader), 200);
+        expect(png.headers.get('content-type')).toBe('image/png');
+        expect(png.headers.get('content-disposition')).toBeNull();
+        expect(Buffer.from(await png.arrayBuffer())).toEqual(syntheticRequirementsPng(false));
+      }
+      const staffCursor = manufacturerTechnicalRequirementsPageSchema.parse(
+        await (await check(await staffList(expert, { size: '1' }), 200)).json(),
+      ).nextCursor!;
+      await check(await staffList(director, { size: '1', cursor: staffCursor }), 409, 'technical_requirements_page_changed');
+      await check(await staffList(expert, { size: '1', cursor: firstCursor }), 400, 'technical_requirements_cursor_invalid');
+      await check(await get({ size: '1', cursor: staffCursor }), 400, 'technical_requirements_cursor_invalid');
+      await check(await http.get(`/api/v1/files/${published.object}/content`, 'administrator'), 403, 'forbidden');
+      await expect(restricted.query('select public.technical_requirements_staff_scope($1,$2,$1,$2)',
+        [expert.actor.id, imbc])).rejects.toMatchObject({ code: '42501' });
+      await expect(restricted.query('select public.technical_requirements_published_pdf_binding($1,$2,$3)',
+        [{}, otherGroup, published.id])).rejects.toMatchObject({ code: '42501' });
+
+      async function atStaffHandoff(change: (writer: pg.PoolClient) => Promise<void>, document = published.id) {
+        const writer = await owner.connect();
+        let pending: Promise<Response> | undefined;
+        try {
+          await writer.query('begin');
+          await writer.query('select id from sessions where token_hash=$1 for update', [sha256(expert.token)]);
+          pending = staffPage(expert, document);
+          const until = Date.now() + 1500;
+          let held = false;
+          while (Date.now() < until && !held) {
+            const state = await owner.query<{ held: boolean }>(`
+              select exists(select 1 from pg_stat_activity where datname=current_database()
+                and wait_event_type='Lock' and lower(query) like '%for share of "sessions"%') as held`);
+            held = state.rows[0]!.held;
+            if (!held) await delay(20);
+          }
+          expect(held).toBe(true);
+          await change(writer);
+          await writer.query('commit');
+        } finally {
+          await writer.query('rollback');
+          writer.release();
+        }
+        return pending!;
+      }
+      const expertPolicy = "where role='expert' and data_class='f_forecast' and action='forecast.read' and condition='none'";
+      const revokedAfterRender = await atStaffHandoff(async writer => {
+        await writer.query("update policy_rule set effect='deny' " + expertPolicy);
+      });
+      await check(revokedAfterRender, 403, 'forbidden');
+      expect(revokedAfterRender.headers.get(TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER)).toBeNull();
+      await check(await staffList(expert), 403, 'forbidden');
+      await owner.query("update policy_rule set effect='allow' " + expertPolicy);
+      let newPin: Awaited<ReturnType<typeof pin>> | undefined;
+      const pinChangedAfterRender = await atStaffHandoff(async () => {
+        newPin = await pin(otherGroup, 'str', published.id);
+      });
+      await check(pinChangedAfterRender, 404, 'technical_requirements_document_unavailable');
+      expect(pinChangedAfterRender.headers.get(TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER)).toBeNull();
+      await populateStorage(newPin!.version);
+      const endedAfterRender = await atStaffHandoff(async writer => {
+        await writer.query('delete from sessions where id=$1', [expert.sessionId]);
+      }, newPin!.id);
+      await check(endedAfterRender, 401, 'technical_requirements_session_changed');
+      expect(endedAfterRender.headers.get(TECHNICAL_REQUIREMENTS_PAGE_COUNT_HEADER)).toBeNull();
+      const denied = (await owner.query<{ object_id: string; count: number }>(`
+        select object_id, count(*)::int as count from audit_entries where user_id=$1 and action='forecast.read'
+          and outcome='denied' and object_id in ('/api/v1/staff/technical-requirements','technical_requirements.staff.render_binding')
+        group by object_id order by object_id`, [expert.actor.id])).rows;
+      expect(denied).toEqual([
+        { object_id: staffApi, count: 2 },
+        { object_id: 'technical_requirements.staff.render_binding', count: 2 },
+      ]);
       writeNativeArtifact(
         'technical-requirements-fc08-mounted.json',
         JSON.stringify(
@@ -477,6 +612,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Manufacturer technical requirem
             mountedSyntheticSocketAndExactRead: true,
             noPngOnNdaChangeWhileFinalSessionLookupWaits: true,
             publicRawFileRoute: false,
+            staffThreeAllowedRolesWithoutManufacturerNda: true,
+            staffSessionPolicyAndPinRecheckedAfterRender: true,
+            manufacturerCursorAndPinCompatibleThrough0059: true,
           },
           null,
           2,

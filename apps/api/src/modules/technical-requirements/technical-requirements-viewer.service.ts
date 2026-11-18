@@ -20,6 +20,7 @@ import {
   ManufacturerTechnicalRequirementsService,
   type TechnicalRequirementsRenderBinding,
 } from './technical-requirements-manufacturer.service.js';
+import type { TechnicalRequirementsReader } from './technical-requirements-session.js';
 
 const dimensions: Record<TechnicalRequirementsZoom, number> = { fit: 900, large: 1350, detail: 2048 };
 const readBudget = new FileReadBudget(MAX_FILE_BYTES * 2, 2, 1);
@@ -139,9 +140,12 @@ export class TechnicalRequirementsViewerService {
     return file?.key;
   }
 
-  async render(actor: AuthUser, input: RequirementsPageInput, ip: string | null, client: AbortSignal) {
+  async render(
+    actor: AuthUser, input: RequirementsPageInput, ip: string | null, client: AbortSignal,
+    reader: TechnicalRequirementsReader = 'manufacturer',
+  ) {
     const { page: _page, zoom: _zoom, ...target } = input;
-    const binding = await this.authority.authorizeRender(actor, target, ip);
+    const binding = await this.authority.authorizeRender(actor, target, ip, undefined, reader);
     const socket = this.env.TECHNICAL_REQUIREMENTS_RENDERER_SOCKET;
     const busy = () => requirementsViewerProblem(actor, 'technical_requirements_viewer_busy', 503);
     const unavailable = () => requirementsViewerProblem(actor, 'technical_requirements_page_unavailable', 422);
@@ -191,7 +195,7 @@ export class TechnicalRequirementsViewerService {
     }
   }
 
-  auditDeniedHandoff(error: unknown, actor: AuthUser, ip: string | null) {
-    return this.authority.auditDeniedHandoff(error, actor, ip);
+  auditDeniedHandoff(error: unknown, actor: AuthUser, ip: string | null, reader: TechnicalRequirementsReader = 'manufacturer') {
+    return this.authority.auditDeniedHandoff(error, actor, ip, reader);
   }
 }
