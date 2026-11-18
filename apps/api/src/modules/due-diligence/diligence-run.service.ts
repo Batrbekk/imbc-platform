@@ -14,6 +14,8 @@ import { QUEUES } from '../../jobs/queues.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { lockDiligenceScope, readDiligence } from './diligence.service.js';
 const rerunBody = z.strictObject({});
+const scopeConflict = () =>
+  new ProblemException(409, 'adata_scope_conflict', 'Сверьте БИН профиля и последнюю попытку Adata перед повтором');
 
 /** Explicit SME intent schedules the same Adata read used by Main prefill; no provider request on GET. */
 @Injectable()
@@ -51,16 +53,22 @@ export class DiligenceRunService {
           await tx.execute<{
             id: string;
             latestAttemptId: string | null;
-          }>(sql`select id,latest_attempt_id as "latestAttemptId"
+            isMock: boolean;
+          }>(sql`select id,latest_attempt_id as "latestAttemptId",is_mock as "isMock"
           from external_check where profile_id=${profileId} and organization_id=${scope.organizationId} and connector='adata' for no key update`)
-        ).rows[0]!;
+        ).rows[0];
+        if (!check || check.isMock) throw scopeConflict();
         const previous = check.latestAttemptId
           ? (
-              await tx.execute<{ id: string; state: string; requestSentAt: string | null }>(sql`
-          select id,state,request_sent_at::text as "requestSentAt" from external_check_attempt
+              await tx.execute<{ id: string; bin: string; isTestData: boolean; state: string; requestSentAt: string | null }>(sql`
+          select id,bin,state,is_test_data as "isTestData",request_sent_at::text as "requestSentAt" from external_check_attempt
           where id=${check.latestAttemptId} and external_check_id=${check.id} for update`)
             ).rows[0]
           : undefined;
+        if ((check.latestAttemptId && !previous) || (previous && previous.bin !== target.bin)) throw scopeConflict();
+        const reusable = previous && ['not_configured', 'quota_exhausted'].includes(previous.state) &&
+          previous.requestSentAt === null;
+        if (previous?.isTestData && (reusable || ['queued', 'polling'].includes(previous.state))) throw scopeConflict();
         if (previous && ['queued', 'polling'].includes(previous.state)) return readDiligence(tx, scope);
         // Older writers could leave an earlier attempt active even though the pointer
         // moved. Do not spend a second allowance while any scoped attempt is live.
@@ -88,11 +96,7 @@ export class DiligenceRunService {
           return readDiligence(tx, scope);
         let attemptId: string,
           requeued = false;
-        if (
-          previous &&
-          ['not_configured', 'quota_exhausted'].includes(previous.state) &&
-          previous.requestSentAt === null
-        ) {
+        if (reusable) {
           attemptId = previous.id;
           requeued = true;
           await tx.execute(sql`update external_check_attempt set state='queued',requested_at=clock_timestamp(),completed_at=null,

@@ -9,6 +9,7 @@ const problems: Record<string, string> = {
   diligence_changed: "changed",
   diligence_missing: "missing",
   bin_missing: "binMissing",
+  adata_scope_conflict: "adataScopeConflict",
   file_invalid: "fileInvalid",
   file_content_unavailable: "fileUnavailable",
   file_content_corrupt: "fileCorrupt",
