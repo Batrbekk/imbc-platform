@@ -176,7 +176,8 @@ services:
         - >-
           exec 3<>/dev/tcp/127.0.0.1/9000 &&
           printf 'GET /kc/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
-          grep -q '"UP"' <&3
+          IFS=' ' read -r httpVersion httpStatus _ <&3 &&
+          case "$$httpVersion:$$httpStatus" in HTTP/*:200) exit 0 ;; *) exit 1 ;; esac
       interval: 10s
       timeout: 5s
       retries: 30
