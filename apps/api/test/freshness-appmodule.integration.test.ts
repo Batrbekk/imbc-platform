@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import {randomUUID,createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import http from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {NestFactory} from '@nestjs/core';
@@ -71,7 +72,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
  });
  it('resolves actual controllers/providers, preserves cutover readiness and manufacturer scoped read under the joined grant policy',async()=>{
   expect(app!.get(ProfileFreshnessController)).toBeInstanceOf(ProfileFreshnessController);expect(app!.get(ProfileFreshnessService)).toBeInstanceOf(ProfileFreshnessService);expect(app!.get(ActivityAuditService)).toBeInstanceOf(ActivityAuditService);expect(app!.get(FilePublicationReconciliationService).isReady()).toBe(true);
-  expect((await pool.query('select count(*)::int n from drizzle.__drizzle_migrations')).rows[0].n).toBe(44);expect((await pool.query('select count(*)::int n from policy_rule')).rows[0].n).toBe(83);
+  const journal=JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json',import.meta.url),'utf8')) as {entries:{tag:string;when:number}[]};
+  expect((await pool.query('select hash,created_at from drizzle.__drizzle_migrations order by id')).rows).toEqual(journal.entries.map(({tag,when})=>({
+   hash:createHash('sha256').update(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url))).digest('hex'),created_at:String(when),
+  })));
+  expect((await pool.query('select count(*)::int n from policy_rule')).rows[0].n).toBe(83);
   const r=await call('/v1/profiles/own/freshness');expect(r.status).toBe(200);expect(profileFreshnessViewSchema.parse(r.data)).toMatchObject({accountId:g.actor.id,profileId:g.profile,organizationId:g.org,state:'active',canConfirm:false});
   expect((await call('/v1/profiles/own/sections/main_information/verified')).status).toBe(409);
   expect((await call('/v1/profiles/own/freshness','none')).status).toBe(401);for(const r of ROLES.filter(r=>r!=='manufacturer'))expect((await call('/v1/profiles/own/freshness',r)).status).toBe(403);
