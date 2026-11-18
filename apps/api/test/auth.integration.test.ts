@@ -201,6 +201,21 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
       const gates = async (token: string) => ((await (await req('/auth/me', undefined, token)).json()) as { gates: unknown }).gates;
       expect(await gates(later.token)).toEqual({ mfa: true, responsibility: true });
       expect(await gates(ordinary.token)).toEqual({ mfa: true, responsibility: true });
+
+      const gateAudit = await db.select().from(schema.auditEntries).where(and(
+        eq(schema.auditEntries.action, 'auth.gate_denied'), eq(schema.auditEntries.userId, actor.id),
+      ));
+      // Each blocked request from the real DB-backed session produced one audit; the allowed steps produced none.
+      expect(gateAudit).toHaveLength(4);
+      expect(gateAudit).toEqual(expect.arrayContaining([
+        ['mfa_required', '/api/v1/nda/initial'],
+        ['responsibility_required', '/api/v1/nda/initial'],
+        ['initial_nda_required', '/api/v1/probe'],
+        ['initial_nda_required', '/api/v1/nda/current'],
+      ].map(([reason, objectId]) => expect.objectContaining({
+        userId: actor.id, organizationId: actor.organizationId, at: expect.any(Date), objectType: 'route',
+        objectId, outcome: 'denied', diff: { reason }, isAccountEvent: false, ip: null,
+      }))));
     } finally {
       await app?.close();
       await restricted.end();
