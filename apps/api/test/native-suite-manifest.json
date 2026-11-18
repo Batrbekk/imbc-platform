@@ -23,6 +23,9 @@
     "captured_process": [
       "test/file-cutover-process-drain.integration.test.ts"
     ],
+    "release2_nda": [
+      "test/nda-publication.integration.test.ts"
+    ],
     "current_native": [
       "test/account-inactivity.integration.test.ts",
       "test/account-lifecycle.integration.test.ts",
@@ -104,6 +107,7 @@
       "test/freshness-upgrade.integration.test.ts"
     ],
     "unit_only": [
+      "test/forecast-workbook.test.ts",
       "test/accounts.http.test.ts",
       "test/adata-allowance.test.ts",
       "test/adata-boundary.test.ts",
@@ -162,6 +166,12 @@
       "test/native-cohort.test.ts",
       "test/freshness-calendar.test.ts",
       "test/confirmed-deadlock-retry.test.ts"
+    ],
+    "release2_forecast": [
+      "test/forecast-foundation.integration.test.ts"
+    ],
+    "release2_forecast_intake": [
+      "test/forecast-intake.integration.test.ts"
     ],
     "release1_join": [
       "test/release1-catalog-upgrade.integration.test.ts",

@@ -309,6 +309,34 @@
       "when": 1794979259000,
       "tag": "0043_file_publication_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1794980456011,
+      "tag": "0044_forecast_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1794981434000,
+      "tag": "0045_nda_publication",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1794981434001,
+      "tag": "0046_forecast_intake",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1794982404884,
+      "tag": "0047_forecast_preparation",
+      "breakpoints": true
     }
   ]
 }

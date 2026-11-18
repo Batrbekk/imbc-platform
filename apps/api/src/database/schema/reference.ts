@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -61,6 +62,8 @@ export const dictionaryEntry = pgTable(
     retiredAt: timestamp('retired_at', { withTimezone: true }),
   },
   (t) => [
+    // Forecast rows pin a subcommodity in its original hierarchy.
+    unique('dictionary_entry_id_parent_uq').on(t.id, t.parentEntryId),
     uniqueIndex('dictionary_entry_code_uq').on(t.dictionaryId, sql`lower(${t.code}) text_pattern_ops`),
     check('dictionary_entry_code_ck', sql`${t.code} <> '' and ${t.code} = btrim(${t.code})`),
     check('dictionary_entry_parent_ck', sql`${t.parentEntryId} <> ${t.id}`),

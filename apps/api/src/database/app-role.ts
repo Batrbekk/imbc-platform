@@ -1,5 +1,7 @@
+import { applyForecastIntakeGrants } from './forecast-intake-grants.js';
 import { applyInitialImportGrants } from './initial-import-grants.js';
 import { applyCatalogGrants } from './catalog-grants.js';
+import { applyNdaPublicationGrants } from './nda-publication-grants.js';
 import { applyOperatorRequestsGrants } from './operator-requests-grants.js';
 import { applyMigrationInvitesGrants } from './migration-invites-grants.js';
 import { applyOperatorCooperationGrants } from './operator-cooperation-grants.js';
@@ -125,10 +127,16 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     await applyOperatorCooperationGrants(client, role);
     await applyFreshnessGrants(client,role);
     await applyCatalogGrants(client, role);
+    await applyNdaPublicationGrants(client, role);
     await applyInitialImportGrants(client, role);
     await applyOperatorRequestsGrants(client,role);
     await applyAgarCdpTier3Grants(client, role);
     await applyMigrationInvitesGrants(client, role);
+    // Release 2 staging has no runtime readers/writers until NDA and approved publication are implemented.
+    const forecast = await client.query<{ exists: boolean }>("SELECT to_regclass('forecast_version') IS NOT NULL AS exists");
+    if (forecast.rows[0]?.exists)
+      await client.query(`REVOKE ALL ON forecast_version, forecast_import_issue, forecast_line, forecast_classification FROM ${name}`);
+    await applyForecastIntakeGrants(client, role);
     await client.query('COMMIT');
   } catch (error) {
     // Соединение, на котором не прошёл и ROLLBACK, в пул не возвращается.

@@ -95,6 +95,8 @@ import { ManufacturerOnboardingService } from './modules/registration/onboarding
 import { RegistrationController } from './modules/registration/registration.controller.js';
 import { CurrentNdaController } from './modules/registration/current-nda.controller.js';
 import { CurrentNdaService } from './modules/registration/current-nda.service.js';
+import { NdaPublicationController } from './modules/registration/nda-publication.controller.js';
+import { NdaPublicationService } from './modules/registration/nda-publication.service.js';
 import { ReviewsController } from './modules/reviews/reviews.controller.js';
 import { ReviewsService } from './modules/reviews/reviews.service.js';
 import {
@@ -160,6 +162,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     AuthController,
     RegistrationController,
     CurrentNdaController,
+    NdaPublicationController,
     CatalogController,
     CatalogDeliveryController,
     CatalogPullAdminController,
@@ -304,6 +307,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     IdentityProvisioningService,
     ManufacturerOnboardingService,
     CurrentNdaService,
+    NdaPublicationService,
     { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],

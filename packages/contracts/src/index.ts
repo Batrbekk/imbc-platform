@@ -28,6 +28,7 @@ export * from './profile-production.js';
 export * from './profile-submission.js';
 export * from './profile-review-details.js';
 export * from './current-nda.js';
+export * from './nda-publication.js';
 export * from './lps.js';
 export * from './diligence.js';
 export * from './site-survey.js';
