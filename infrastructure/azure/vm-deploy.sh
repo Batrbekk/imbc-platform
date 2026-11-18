@@ -12,10 +12,11 @@
 #       журнала и изменений каталога приложения (deploy.sh preview <sha>)
 #   vm-deploy.sh verified-preview <sha> <sha256>
 #   vm-deploy.sh verified-audit <sha> <sha256> <serving-sha> <tree-sha256> [--inherited-lock]
-#   vm-deploy.sh verified <sha> <sha256> <хост>
+#   vm-deploy.sh verified <sha> <sha256> <хост> [--inherited-lock]
 #       сверенный архив /var/lib/imbc-release-gates/<sha>.tar.gz без GitHub;
 #       preview не обращается к Compose, verified сохраняет штатный gate файлового перехода.
 #       audit сверяет удаления с прежним Git tree, сохраняя в закрытом файле только пути.
+#       --inherited-lock требует уже удерживаемого оператором эксклюзивного flock на FD 9.
 #
 # Далее одинаково: блокировка flock, readonly проверка файлового cutover, проверка серверной .env,
 # синхронизация, Compose build/up
@@ -56,8 +57,8 @@ ARCHIVE_DIGEST=''
 SERVING_REVISION=''
 SERVING_TREE_DIGEST=''
 AUDIT_HELPER=''
-AUDIT_SCRIPT=''
-AUDIT_INHERITED_LOCK=false
+OPS_SCRIPT=''
+INHERITED_LOCK=false
 VERIFIED_ENV_DIGEST=''
 REPOSITORY=''
 HOST=''
@@ -114,11 +115,9 @@ is_root() { [[ "$(id -u)" -eq 0 ]]; }
 
 # Файлы приложения пишет пользователь приложения, как раньше при загрузке по SSH.
 as_app() {
-  if is_root; then
-    runuser -u "$APP_USER" -- "$@"
-  else
-    "$@"
-  fi
+  local -a command=("$@")
+  if is_root; then command=(runuser -u "$APP_USER" -- "${command[@]}"); fi
+  if adopting_deploy_lock; then without_extra_fds "${command[@]}"; else "${command[@]}"; fi
 }
 
 valid_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
@@ -151,12 +150,14 @@ parse_args() {
         RESULT_PREFIX='IMBC_AUDIT_RESULT'
         [[ $# -eq 5 || ( $# -eq 6 && "$6" == --inherited-lock ) ]] \
           || die 'Ожидаются аргументы: verified-audit <sha> <sha256> <serving-sha> <tree-sha256> [--inherited-lock]'
-        if [[ $# -eq 6 ]]; then AUDIT_INHERITED_LOCK=true; fi
+        if [[ $# -eq 6 ]]; then INHERITED_LOCK=true; fi
         valid_sha "$4" && [[ "$5" =~ ^[0-9a-f]{64}$ ]] || die 'Некорректная привязка к прежнему Git tree'
         [[ "$2" != "$4" ]] || die 'Нужны разные ревизии текущей версии и кандидата'
         SERVING_REVISION="$4"; SERVING_TREE_DIGEST="$5"
       else
-        [[ $# -eq 4 ]] || die 'Ожидаются аргументы: verified <sha> <sha256> <хост>'
+        [[ $# -eq 4 || ( $# -eq 5 && "$5" == --inherited-lock ) ]] \
+          || die 'Ожидаются аргументы: verified <sha> <sha256> <хост> [--inherited-lock]'
+        if [[ $# -eq 5 ]]; then INHERITED_LOCK=true; fi
         valid_host "$4" || die 'Некорректное DNS-имя стенда'
         HOST="$4"
       fi
@@ -278,23 +279,30 @@ preflight() {
 
 is_preview() { [[ "$MODE" == preview || "$MODE" == verified-preview || "$MODE" == verified-audit ]]; }
 
+adopting_deploy_lock() { [[ "$MODE" == verified && "$INHERITED_LOCK" == true ]]; }
+
+without_extra_fds() {
+  # An alias can be any inherited descriptor, not just 9. Do not pass any beyond stdio.
+  python3 -I -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], close_fds=True))' "$@"
+}
+
 audit_rsync() {
   local -a command=(env LC_ALL=C rsync "$@")
   if is_root; then command=(runuser -u "$APP_USER" -- "${command[@]}"); fi
-  # Close all non-stdio descriptors before crossing into the application user,
-  # including any aliases of the operator's lock open file description.
-  python3 -I -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], close_fds=True))' "${command[@]}"
+  without_extra_fds "${command[@]}"
 }
 
-verified_audit_paths() {
-  python3 -I - "$AUDIT_SCRIPT" "$LOCK_FILE" "$AUDIT_INHERITED_LOCK" <<'PY'
+verified_lock_paths() {
+  python3 -I - "$OPS_SCRIPT" "$LOCK_FILE" "$INHERITED_LOCK" "$MODE" <<'PY'
 import os, re, stat, sys
 from pathlib import Path
 
 try:
     script = Path(sys.argv[1]).absolute()
-    helper = script.with_name('audit-release-deletions.py')
     lock = Path(sys.argv[2])
+    checked_files = [script, lock]
+    if sys.argv[4] == 'verified-audit':
+        checked_files.append(script.with_name('audit-release-deletions.py'))
     uid = os.geteuid()
     if uid == 0:
         parts = script.parts
@@ -302,11 +310,11 @@ try:
                 or not re.fullmatch('[0-9a-f]{40}', parts[3])
                 or parts[4:] != ('infrastructure', 'azure', 'vm-deploy.sh')):
             raise ValueError
-        for path in (script, helper, *script.parents, lock, *lock.parents):
+        for path in (*checked_files, *script.parents, *lock.parents):
             meta = path.lstat()
             if path.resolve(strict=True) != path or meta.st_uid != 0 or meta.st_mode & 0o022:
                 raise ValueError
-    for path in (script, helper, lock):
+    for path in checked_files:
         meta = path.lstat()
         if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
             raise ValueError
@@ -328,18 +336,25 @@ try:
                 or (int(major, 16), int(minor, 16), int(inode)) !=
                    (os.major(lock_meta.st_dev), os.minor(lock_meta.st_dev), lock_meta.st_ino)):
             raise ValueError
-    print(helper)
+    if sys.argv[4] == 'verified-audit':
+        print(checked_files[-1])
 except (OSError, ValueError):
     raise SystemExit('Не подтверждены защищённые пути скрипта и блокировки')
 PY
+}
+
+check_deploy_lock() {
+  if adopting_deploy_lock; then
+    verified_lock_paths || die 'Не подтверждена унаследованная эксклюзивная блокировка выкладки'
+  fi
 }
 
 prepare_deletion_audit() {
   local rsync_version
   rsync_version="$(audit_rsync --version 2>/dev/null)" || die 'Не подтверждена версия rsync'
   [[ "${rsync_version%%$'\n'*}" == 'rsync  version '* ]] || die 'Для сверки нужен GNU rsync'
-  AUDIT_HELPER="$(verified_audit_paths)" || die 'Сверка удалений не начата'
-  if [[ "$AUDIT_INHERITED_LOCK" == false ]]; then
+  AUDIT_HELPER="$(verified_lock_paths)" || die 'Сверка удалений не начата'
+  if [[ "$INHERITED_LOCK" == false ]]; then
     # Normal preview never creates, writes or changes the mode of the deployment lock.
     exec 9<"$LOCK_FILE"
     flock -s -n 9 || die 'На VM уже выполняется другое развёртывание'
@@ -631,6 +646,7 @@ PY
 write_marker() {
   local name="$1"
   printf '%s\n' "$2" | as_app tee "$APP_DIR/$name.tmp" >/dev/null
+  check_deploy_lock
   as_app mv -f -- "$APP_DIR/$name.tmp" "$APP_DIR/$name"
 }
 
@@ -639,6 +655,7 @@ sync_tree() {
   # Конвейер приводит каталог к коммиту; deploy.sh, как и прежде, только дополняет файлы.
   if [[ "$MODE" == pipeline || "$MODE" == verified ]]; then options+=(--delete); fi
   [[ "$PROTECTED_STAGE" == true ]] || as_app chmod 0755 "$STAGE/src"
+  check_deploy_lock
   as_app rsync "${options[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/"
   # Синхронизирован — ещё не значит запущен: маркер развёртывания пишет шаг marker.
   write_marker .synced-revision "$REVISION $MODE"
@@ -647,6 +664,7 @@ sync_tree() {
 
 # Только после успешной проверки состояния: маркер называет то, что действительно запущено.
 deployed_marker() {
+  check_deploy_lock
   if [[ "$MODE" == pipeline || "$MODE" == verified ]]; then
     write_marker .deployed-revision "$REVISION"
     as_app rm -f -- "$APP_DIR/.deployed-source-commit"
@@ -666,7 +684,7 @@ preview_sync() {
     raw="$STAGE/deletion-preview.itemized"
     audit_command=(python3 -I "$AUDIT_HELPER" compare "$RELEASE_GATES/$SERVING_REVISION.tree-paths"
       "$SERVING_TREE_DIGEST" "$APP_DIR" "$RELEASE_GATES" "$SERVING_REVISION" "$REVISION" gnu)
-    if [[ "$AUDIT_INHERITED_LOCK" == true && -z "$TEST_ROOT" ]]; then
+    if [[ "$INHERITED_LOCK" == true && -z "$TEST_ROOT" ]]; then
       root_id="$(python3 -I "$AUDIT_HELPER" serving-root-identity "$APP_DIR" "$SERVING_REVISION" 2>/dev/null)" \
         || die 'Не удалось закрепить физический каталог рабочей версии'
       audit_command+=("$root_id")
@@ -676,8 +694,8 @@ preview_sync() {
      audit_rsync "${dry_run[@]}" --8-bit-output '--out-format=%i %n' \
        "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" >"$raw" 2>/dev/null) \
        || die 'Предпросмотр защищённого дерева не завершён'
-    if [[ "$AUDIT_INHERITED_LOCK" == true ]]; then
-      [[ "$(verified_audit_paths)" == "$AUDIT_HELPER" ]] || die 'Потеряна эксклюзивная блокировка выкладки'
+    if [[ "$INHERITED_LOCK" == true ]]; then
+      [[ "$(verified_lock_paths)" == "$AUDIT_HELPER" ]] || die 'Потеряна эксклюзивная блокировка выкладки'
     fi
     exec 8<"$raw"
     rm -- "$raw" || die 'Не удалён временный файл предпросмотра'
@@ -719,6 +737,8 @@ verified_command() {
   if [[ "$1" == --as-app ]]; then
     shift
     as_app "${environment[@]}" "HOME=$APP_HOME" "$@"
+  elif adopting_deploy_lock; then
+    without_extra_fds "${environment[@]}" "HOME=$HOME" "$@"
   else
     "${environment[@]}" "HOME=$HOME" "$@"
   fi
@@ -774,8 +794,10 @@ file_cutover_check() {
 compose_config() { compose config --quiet; }
 compose_start() {
   if [[ "$MODE" == verified ]]; then
+    check_deploy_lock
     verified_compose "$STAGE/src" build --builder default
     check_verified_tree
+    check_deploy_lock
     compose up -d --no-build --pull never --remove-orphans --wait --wait-timeout 600
   else
     compose up -d --build --remove-orphans --wait --wait-timeout 600
@@ -847,9 +869,9 @@ if [[ "$MODE" == verified || "$MODE" == verified-preview || "$MODE" == verified-
     [[ "$(hostname -s)" == imbc-dev ]] || die 'Проверенный архив допускается только на VM imbc-dev'
     HOME=/root
   fi
-  if [[ "$MODE" == verified-audit ]]; then
-    AUDIT_SCRIPT="${BASH_SOURCE[0]}"
-    [[ "$AUDIT_SCRIPT" == /* ]] || AUDIT_SCRIPT="$PWD/$AUDIT_SCRIPT"
+  if [[ "$MODE" == verified-audit ]] || adopting_deploy_lock; then
+    OPS_SCRIPT="${BASH_SOURCE[0]}"
+    [[ "$OPS_SCRIPT" == /* ]] || OPS_SCRIPT="$PWD/$OPS_SCRIPT"
   fi
   cd /
 fi
@@ -867,9 +889,10 @@ if is_preview; then
   FINISHED=true
   exit 0
 fi
+if adopting_deploy_lock; then step lock check_deploy_lock; fi
 CURRENT_STEP='log'
 open_log
-step lock acquire_lock
+if ! adopting_deploy_lock; then step lock acquire_lock; fi
 step preflight preflight
 if [[ "$MODE" == pipeline ]]; then
   step source fetch_source
