@@ -106,6 +106,40 @@ def k3s_volume(pod_name, destination):
     return directory, (pod["metadata"]["uid"], pvc["metadata"]["uid"], pv["metadata"]["uid"])
 
 
+def pg_read(container_id, database, sql):
+    shell = '''unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS PGPASSFILE
+export PGPASSWORD="$POSTGRES_PASSWORD"
+exec psql -XqAt --host=/var/run/postgresql --port=5432 --username="$POSTGRES_USER" \
+  --no-password --dbname="$1" --set=ON_ERROR_STOP=1 --command="$2"'''
+    return read(docker + ["exec", container_id, "sh", "-ceu", shell, "sh", database, sql]).splitlines()
+
+
+def legacy_schema(container_id):
+    sql = """BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+        SET LOCAL statement_timeout='4s'; SET LOCAL lock_timeout='2s';
+        SELECT COALESCE(json_agg(json_build_array(hash, created_at::text) ORDER BY id), '[]'::json)
+          FROM drizzle.__drizzle_migrations;
+        SELECT json_build_array(
+          to_regclass('public.file_cutover_state') IS NOT NULL,
+          ARRAY(SELECT column_name::text FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='file_version'
+              AND column_name IN ('scan_state','scanned_at','rejection_reason','storage_verified_at')
+            ORDER BY column_name COLLATE "C"),
+          (SELECT count(*) FROM pg_prepared_xacts WHERE database IN ('imbc','keycloak'))
+        ); COMMIT;"""
+    journal_raw, flags_raw = pg_read(container_id, "imbc", sql)
+    journal = json.loads(journal_raw)
+    require(type(journal) is list and len(journal) <= 512
+            and all(type(row) is list and len(row) == 2 and
+                    re.fullmatch(r"[0-9a-f]{64}", row[0]) and re.fullmatch(r"[0-9]{13}", row[1])
+                    for row in journal))
+    cutover, columns, prepared = json.loads(flags_raw)
+    require(type(cutover) is bool and type(columns) is list and type(prepared) is int and prepared >= 0)
+    return {"journalRows": len(journal), "journalSha256": digest(journal),
+            "fileCutoverTable": cutover, "fileVersionCutoverColumns": columns,
+            "preparedTransactions": prepared}
+
+
 try:
     boot_id = boot()
     docker_root = Path(read(docker + ["info", "--format", "{{.DockerRootDir}}"])).resolve(strict=True)
@@ -125,16 +159,11 @@ try:
         SELECT system_identifier FROM pg_control_system();
         SELECT datname || '|' || pg_database_size(oid) FROM pg_database
           WHERE datname IN ('imbc','keycloak') ORDER BY datname; COMMIT;"""
-    cmd = '''export PGPASSWORD="$POSTGRES_PASSWORD"
-exec psql -XqAt --host=/var/run/postgresql --port=5432 --username="$POSTGRES_USER" \
-  --no-password --dbname=postgres --set=ON_ERROR_STOP=1 --command="$1"'''
-    cluster, app, keycloak = read(docker + [
-        "exec", compose["postgres"][0], "sh", "-ceu",
-        "unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGSERVICEFILE PGOPTIONS PGTARGETSESSIONATTRS PGPASSFILE\n" + cmd,
-        "sh", sql,
-    ]).splitlines()
+    cluster, app, keycloak = pg_read(compose["postgres"][0], "postgres", sql)
     require(re.fullmatch(r"[0-9]{16,21}", cluster) and re.fullmatch(r"imbc\|[1-9][0-9]*", app)
             and re.fullmatch(r"keycloak\|[1-9][0-9]*", keycloak))
+    stage = "compose_journal"
+    schema = legacy_schema(compose["postgres"][0])
     stage = "k3s_bindings"
     require(read(["systemctl", "is-active", "k3s.service"]) == "active")
     k3s_pg, k3s_pg_ids = k3s_volume("imbc-postgres-0", "/var/lib/postgresql")
@@ -149,6 +178,7 @@ exec psql -XqAt --host=/var/run/postgresql --port=5432 --username="$POSTGRES_USE
             and compose == {name: container(name) for name in services}
             and postgres == compose_volume(compose["postgres"][0], "/var/lib/postgresql")
             and rustfs == compose_volume(compose["rustfs"][0], "/data")
+            and schema == legacy_schema(compose["postgres"][0])
             and (k3s_pg, k3s_pg_ids) == k3s_volume("imbc-postgres-0", "/var/lib/postgresql")
             and (k3s_s3, k3s_s3_ids) == k3s_volume("imbc-rustfs-0", "/data"))
     fs = [mount.stat().st_dev for mount in mounts]
@@ -157,6 +187,7 @@ exec psql -XqAt --host=/var/run/postgresql --port=5432 --username="$POSTGRES_USE
                    composeMarkerFiles=[name for name, _ in markers],
                    composeServices=list(services), composeIdentitySha256=digest(compose),
                    composePostgresSystemSha256=digest(cluster),
+                   composeSchemaObserved=schema,
                    composePostgresBytes={"imbc": int(app.split("|")[1]), "keycloak": int(keycloak.split("|")[1])},
                    composeCaptureFreeBytes=space.f_bavail * space.f_frsize, composeFreeInodes=space.f_favail,
                    k3sActive=True, k3sIdentitySha256=digest((k3s_pg_ids, k3s_s3_ids)),
