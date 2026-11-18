@@ -52,10 +52,10 @@ export async function applyForecastIntakeGrants(
       if (rows[0]?.enabled)
         await client.query(`grant execute on function public.forecast_manufacturer_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid) to ${name}`);
       const options = await client.query<{ enabled: boolean }>(
-        "select to_regprocedure('public.forecast_manufacturer_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,int)') is not null as enabled",
+        "select to_regprocedure('public.forecast_manufacturer_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text)') is not null as enabled",
       );
       if (options.rows[0]?.enabled)
-        await client.query(`grant execute on function public.forecast_manufacturer_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,int) to ${name}`);
+        await client.query(`grant execute on function public.forecast_manufacturer_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text) to ${name}`);
     }
     return;
   }
