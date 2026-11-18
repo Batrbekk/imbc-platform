@@ -13,6 +13,7 @@ import {ENV,type Env} from '../../config/env.js';
 import type {Database} from '../../database/database.module.js';
 import {adminSessionScope} from '../auth/admin-session-scope.js';
 import {SessionService} from '../auth/session.service.js';
+import {AuditService} from '../../common/audit.service.js';
 import {contentDisposition} from '../files/files.controller.js';
 import {CatalogDeliveryService} from './catalog-delivery.service.js';
 import {CatalogPullService} from './catalog-pull.service.js';
@@ -44,7 +45,7 @@ export class CatalogDeliveryController{
 @Controller('v1/admin/pull-api')
 export class CatalogPullAdminController{
  constructor(private readonly pull:CatalogPullService,private readonly sessions:SessionService,
-   @Inject(ENV) private readonly env:Env){}
+   @Inject(ENV) private readonly env:Env,private readonly audit:AuditService){}
  private async current<T>(auth:AuthContext,req:Request,run:(tx:Database,live:()=>boolean)=>Promise<T>):Promise<T>{
   const expected=parseOrThrow(pullAdminSessionScopeSchema,req.header(PULL_ADMIN_SESSION_HEADER));
   const changed=()=>new ProblemException(401,'pull_api_session_changed','Сеанс изменился. Войдите снова.');
@@ -53,12 +54,22 @@ export class CatalogPullAdminController{
     value.user.organizationType==='imbc' && value.mfaPassed && value.responsibilityAccepted;
   if(!admissible(auth)||adminSessionScope(auth.sessionId)!==expected)throw changed();
   const cookie:unknown=req.cookies?.[this.env.SESSION_COOKIE_NAME];
-  const result=await this.sessions.withCurrentSession(typeof cookie==='string'?cookie:undefined,auth,async (session,tx,live)=>{
+  let result:T|null;
+  try{result=await this.sessions.withCurrentSession(typeof cookie==='string'?cookie:undefined,auth,async (session,tx,live)=>{
    if(!admissible(session)||!live()||req.aborted)throw changed();
    const result=await run(tx,live);
    if(!live())throw changed();
    return result;
-  });
+  });}catch(error){
+   // withCurrentSession has unwound its transaction. A denied persisted policy must survive that rollback.
+   // SessionGuard refusals never enter this controller, so each denied request has exactly one audit entry.
+   if(error instanceof ProblemException&&error.getStatus()===403)await this.audit.record({
+    userId:auth.user.id,organizationId:auth.user.organizationId,action:'pull_api.manage',objectType:'route',
+    objectId:req.method==='DELETE'?'/v1/admin/pull-api/:organizationId/:id':'/v1/admin/pull-api/:organizationId',
+    outcome:'denied',
+   }).catch(()=>undefined);
+   throw error;
+  }
   if(result===null)throw changed();
   return result;
  }

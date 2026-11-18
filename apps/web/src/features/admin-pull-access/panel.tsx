@@ -2,7 +2,7 @@ import {
   PULL_ADMIN_SESSION_HEADER, pullAdminIssuedSchema, pullAdminListSchema, pullAdminRevokedSchema,
   pullAdminSessionScopeSchema, type AdminOrganization, type PullAdminCredential,
 } from "@imbc/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -42,7 +42,7 @@ const currentKey = (row: PullAdminCredential) =>
 const path = (id: string) => `/v1/admin/pull-api/${encodeURIComponent(id)}`;
 
 export function AdminPullAccess({ organizations }: { organizations: readonly AdminOrganization[] }) {
-  const me = useMe();
+  const me = useMe({ revalidateSensitiveView: true });
   const scope = me.isError ? null : scopeOf(me.data);
   if (!scope) return null;
   return <Workbench key={`${scope.userId}:${scope.organizationId}:${scope.sessionScope}`} scope={scope}
@@ -59,6 +59,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState(false);
   const [retired, setRetired] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [confirmation, setConfirmation] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<"revoked" | "revokeFailed" | "actionCancelled" | null>(null);
@@ -70,18 +71,23 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const previousOperation = useRef<Operation | null>(null);
   const read = useRef<AbortController | null>(null);
   const copyRequest = useRef<AbortController | null>(null);
+  const validationPending = useRef(false);
   const operator = operators.find(org => org.id === target);
   const orgId = operator?.id ?? null;
   const { userId, organizationId, sessionScope } = scope;
 
-  const live = useCallback(() => lifetime.current.mounted && !lifetime.current.retired &&
-    !client.getQueryState(meKey)?.error && sameScope(scopeOf(client.getQueryData<Me>(meKey)), {
+  const sameIdentity = useCallback(() => sameScope(scopeOf(client.getQueryData<Me>(meKey)), {
       userId, organizationId, sessionScope,
     }), [client, userId, organizationId, sessionScope]);
+  const live = useCallback(() => lifetime.current.mounted && !lifetime.current.retired &&
+    !validationPending.current && onlineManager.isOnline() && document.visibilityState !== "hidden" &&
+    client.getQueryState(meKey)?.fetchStatus === "idle" && !client.getQueryState(meKey)?.error &&
+    sameIdentity(), [client, sameIdentity]);
   const forTarget = useCallback((id: string) => live() && committedTarget.current === id, [live]);
   const headers = useMemo(() => ({ [PULL_ADMIN_SESSION_HEADER]: sessionScope }), [sessionScope]);
   function clearSecret() {
     copyRequest.current?.abort();
+    copyRequest.current = null;
     setSecret(null);
     setCopyStatus(null);
   }
@@ -90,6 +96,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     lifetime.current.retired = true;
     previousOperation.current?.controller.abort();
     copyRequest.current?.abort();
+    copyRequest.current = null;
     read.current?.abort();
     setRetired(true);
     setSecret(null);
@@ -97,30 +104,64 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     setConfirmation(null);
     setMetadata(null);
   }, []);
+  const suspend = useCallback(() => {
+    if (!lifetime.current.mounted || lifetime.current.retired) return;
+    // Fence async continuations synchronously, before React can clear the disclosure from the DOM.
+    validationPending.current = true;
+    const op = previousOperation.current;
+    if (op?.dispatched && op.action.kind === "issue")
+      setAmbiguous(old => new Set(old).add(op.target));
+    op?.controller.abort();
+    previousOperation.current = null;
+    copyRequest.current?.abort();
+    copyRequest.current = null;
+    read.current?.abort();
+    setSecret(null);
+    setCopyStatus(null);
+    setConfirmation(null);
+    setBusy(false);
+    setMetadata(null);
+    setChecking(true);
+  }, []);
   useLayoutEffect(() => {
     const work = lifetime.current;
     work.mounted = true;
     // Observe even A -> B -> A before a React render. This old workbench may never publish again.
     const unsubscribe = client.getQueryCache().subscribe(event => {
       if (event.query.queryKey.length !== 2 || event.query.queryKey[0] !== meKey[0] || event.query.queryKey[1] !== meKey[1]) return;
-      if (event.type === "removed" || !live()) retire();
+      if (event.type === "removed" || event.query.state.error || !sameIdentity()) retire();
+      else if (event.query.state.fetchStatus !== "idle" || event.query.state.isInvalidated) suspend();
+      else if (event.type === "updated" && event.action.type === "success" &&
+        onlineManager.isOnline() && document.visibilityState !== "hidden") {
+        validationPending.current = false;
+        setChecking(false);
+      }
     });
+    const revalidate = () => {
+      suspend();
+      if (onlineManager.isOnline() && document.visibilityState !== "hidden")
+        void client.invalidateQueries({ queryKey: meKey, exact: true });
+    };
+    const unsubscribeNetwork = onlineManager.subscribe(online => { if (online) revalidate(); else suspend(); });
+    window.addEventListener("focus", revalidate);
+    window.addEventListener("offline", suspend);
+    window.addEventListener("online", revalidate);
+    document.addEventListener("visibilitychange", revalidate);
     return () => {
       work.mounted = false;
       read.current?.abort();
       copyRequest.current?.abort();
       previousOperation.current?.controller.abort();
       unsubscribe();
+      unsubscribeNetwork();
+      window.removeEventListener("focus", revalidate);
+      window.removeEventListener("offline", suspend);
+      window.removeEventListener("online", revalidate);
+      document.removeEventListener("visibilitychange", revalidate);
     };
-  }, [client, live, retire]);
+  }, [client, sameIdentity, retire, suspend]);
 
   useLayoutEffect(() => { committedTarget.current = orgId; }, [orgId]);
-  useEffect(() => {
-    if (!secret) return;
-    const revalidate = () => { void client.invalidateQueries({ queryKey: meKey, exact: true }); };
-    window.addEventListener("focus", revalidate);
-    return () => window.removeEventListener("focus", revalidate);
-  }, [client, secret]);
   useEffect(() => {
     if (!orgId || !live()) return;
     const controller = new AbortController();
@@ -142,7 +183,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
       }
     })();
     return () => controller.abort();
-  }, [orgId, reload, forTarget, headers, live, retire, sessionScope]);
+  }, [orgId, reload, checking, forTarget, headers, live, retire, sessionScope]);
 
   function markAmbiguous(id: string) {
     setAmbiguous(old => new Set(old).add(id));
@@ -171,6 +212,9 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     setReload(value => value + 1);
   }
   async function checkSession(id: string, signal: AbortSignal) {
+    // Even an explicit copy recheck clears the rendered secret; only its fenced local continuation may copy it.
+    setSecret(null);
+    setCopyStatus(null);
     let me: Me;
     try {
       me = await api<Me>("/auth/me", { signal });
@@ -256,9 +300,9 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     }
   }
 
-  const rows = metadata?.target === orgId ? metadata.rows : null;
+  const rows = !checking && metadata?.target === orgId ? metadata.rows : null;
   const uncertain = orgId !== null && ambiguous.has(orgId);
-  const disclosed = secret?.target === orgId && !retired && operator ? secret : null;
+  const disclosed = secret?.target === orgId && !retired && !checking && operator ? secret : null;
   return (
     <Card className="min-w-0" size="sm">
       <CardHeader>
@@ -276,6 +320,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
             </Select>
             {uncertain && <Alert variant="destructive"><AlertDescription>{t("ambiguous")}</AlertDescription></Alert>}
             {notice && <p role="status">{t(notice)}</p>}
+            {copyStatus && !disclosed && <p role="status">{t(copyStatus)}</p>}
             {orgId && readError ? <Alert variant="destructive">
               <AlertDescription>{t("loadFailed")}</AlertDescription>
               <Button variant="outline" size="sm" className="w-fit" onClick={refresh}>{t("refresh")}</Button>

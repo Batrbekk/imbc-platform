@@ -6,6 +6,7 @@ import { CatalogPullAdminController } from '../src/modules/catalog/catalog-deliv
 import { adminSessionScope } from '../src/modules/auth/admin-session-scope.js';
 import type { AuthContext } from '../src/modules/auth/auth.types.js';
 import type { Database } from '../src/database/database.module.js';
+import { ProblemException } from '../src/common/problem.js';
 
 const uuid = (suffix: number) => '10000000-0000-4000-a000-' + String(suffix).padStart(12, '0');
 const admin: AuthContext = {
@@ -27,7 +28,9 @@ function stand(contexts: AuthContext[] = [admin, admin], failCommit = false) {
     callback: (current: AuthContext, tx: Database, live: () => boolean) => Promise<unknown>) => {
     const current = contexts.shift();
     if (!current) return null;
-    const result = await callback(current, tx, () => true);
+    let result: unknown;
+    try { result = await callback(current, tx, () => true); }
+    catch (error) { events.push('transaction rolled back'); throw error; }
     if (failCommit) throw new Error('commit rejected');
     events.push('transaction committed');
     return result;
@@ -39,9 +42,10 @@ function stand(contexts: AuthContext[] = [admin, admin], failCommit = false) {
   };
   const res = { setHeader: vi.fn(), status: vi.fn(), json: vi.fn(() => events.push('disclose')) };
   res.status.mockReturnValue(res);
+  const audit = { record: vi.fn(async () => { events.push('denial audited'); }) };
   const controller = new CatalogPullAdminController(pull as never, { withCurrentSession: verify } as never,
-    { SESSION_COOKIE_NAME: 'imbc-session' } as never);
-  return { controller, verify, pull, res, events, response: res as unknown as Response, tx };
+    { SESSION_COOKIE_NAME: 'imbc-session' } as never, audit as never);
+  return { controller, verify, pull, res, events, response: res as unknown as Response, tx, audit };
 }
 
 describe('administrator pull API HTTP handoff', () => {
@@ -73,7 +77,7 @@ describe('administrator pull API HTTP handoff', () => {
   it('discards secrets after a failed commit or a session/credential change before response', async () => {
     const a = stand([admin, { ...admin, sessionId: uuid(8) }]);
     await expect(a.controller.issue(admin, org, {}, request(), a.response)).rejects.toMatchObject({ status: 401 });
-    expect(a.events).toEqual(['issue write', 'transaction committed']);
+    expect(a.events).toEqual(['issue write', 'transaction committed', 'transaction rolled back']);
     expect(a.res.json).not.toHaveBeenCalled();
     const b = stand([admin], true);
     await expect(b.controller.issue(admin, org, {}, request(), b.response)).rejects.toThrow('commit rejected');
@@ -92,5 +96,22 @@ describe('administrator pull API HTTP handoff', () => {
     const b = stand();
     b.pull.list.mockResolvedValueOnce([{ ...metadata, key } as never]);
     await expect(b.controller.list(admin, org, request())).rejects.toThrow('Pull API response does not match its contract');
+  });
+
+  it('records one sanitized policy denial after rollback, including the postcommit disclosure check', async () => {
+    const a = stand();
+    a.pull.issue.mockRejectedValueOnce(new ProblemException(403, 'forbidden', 'Нет прав на это действие'));
+    await expect(a.controller.issue(admin, org, {}, request(), a.response)).rejects.toMatchObject({ status: 403 });
+    expect(a.events).toEqual(['transaction rolled back', 'denial audited']);
+    expect(a.audit.record).toHaveBeenCalledExactlyOnceWith({ userId: admin.user.id,
+      organizationId: admin.user.organizationId, action: 'pull_api.manage', objectType: 'route',
+      objectId: '/v1/admin/pull-api/:organizationId', outcome: 'denied' });
+    expect(a.res.json).not.toHaveBeenCalled();
+    const b = stand();
+    b.pull.confirmIssued.mockRejectedValueOnce(new ProblemException(403, 'forbidden', 'Нет прав на это действие'));
+    await expect(b.controller.issue(admin, org, {}, request(), b.response)).rejects.toMatchObject({ status: 403 });
+    expect(b.events).toEqual(['issue write', 'transaction committed', 'transaction rolled back', 'denial audited']);
+    expect(b.audit.record).toHaveBeenCalledTimes(1);
+    expect(b.res.json).not.toHaveBeenCalled();
   });
 });

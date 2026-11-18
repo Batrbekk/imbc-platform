@@ -1,6 +1,7 @@
 import { PULL_ADMIN_SESSION_HEADER, type AdminOrganization } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
+import { afterEach, expect, it, vi } from "vitest";
 import { AdminPullAccess } from "@/features/admin-pull-access/panel";
 import { meKey, type Me } from "@/lib/session";
 import { stubApi, type ApiReply } from "./support/api";
@@ -27,6 +28,7 @@ const bound = { organizationId: org, sessionScope: admin.adminSessionScope };
 const issueReply = { status: 201, body: { ...bound, id, keyPrefix, issuedAt, expiresAt: null, key } };
 const json = ({ status = 200, body }: { status?: number; body: unknown }) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+afterEach(() => { onlineManager.setOnline(true); vi.restoreAllMocks(); });
 
 function open(handlers: Record<string, ApiReply>, me: ApiReply = { body: admin }) {
   const fetch = stubApi({ "GET /api/auth/me": me, ...handlers });
@@ -73,9 +75,104 @@ it("selects a real operator, explicitly issues, copies once on request, and dism
   expect(window.location.href).not.toContain(key);
   await view.user.click(within(dialog).getByRole("button", { name: "Copy key" }));
   await waitFor(() => expect(copied).toHaveBeenCalledExactlyOnceWith(key));
-  await view.user.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByText(key)).toBeNull();
+  expect(await screen.findByText("Key copied.")).toBeTruthy();
   expect(await screen.findByText(keyPrefix)).toBeTruthy();
+});
+
+it.each(["focus", "visibilitychange", "offline", "query", "paused"] as const)(
+  "clears plaintext at %s before a held /me finishes and never restores the old secret", async trigger => {
+    let hold = false, finish!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { finish = resolve; });
+    const view = open({
+      ["GET " + path]: { body: { ...bound, credentials: [row] } },
+      ["POST " + path]: issueReply,
+    }, () => hold ? held.then(response => response.clone()) : json({ body: admin }));
+    await choose(view.user);
+    await issue(view.user);
+    expect(await screen.findByText(key)).toBeTruthy();
+    hold = true;
+    await act(async () => {
+      if (trigger === "query") void view.queryClient.invalidateQueries({ queryKey: meKey });
+      else if (trigger === "paused") {
+        onlineManager.setOnline(false);
+        void view.queryClient.invalidateQueries({ queryKey: meKey });
+      } else if (trigger === "visibilitychange") document.dispatchEvent(new Event(trigger));
+      else window.dispatchEvent(new Event(trigger));
+    });
+    expect(screen.queryByText(key)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy key" })).toBeNull();
+    if (trigger === "paused") expect(view.queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused");
+    else if (trigger !== "offline") expect(view.queryClient.getQueryState(meKey)?.fetchStatus).toBe("fetching");
+    await act(async () => {
+      onlineManager.setOnline(true);
+      if (trigger === "offline") window.dispatchEvent(new Event("online"));
+      finish(json({ body: admin }));
+    });
+    await waitFor(() => expect(view.queryClient.getQueryState(meKey)?.fetchStatus).toBe("idle"));
+    expect(screen.queryByText(key)).toBeNull();
+    expect(await screen.findByText(keyPrefix)).toBeTruthy();
+    expect(view.fetch.mock.calls.filter(([, opts]) => opts?.method === "POST")).toHaveLength(1);
+  },
+);
+
+it("clears a hidden tab and waits for fresh authority when it becomes visible again", async () => {
+  let visibility: DocumentVisibilityState = "visible", hold = false, finish!: (response: Response) => void;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  const held = new Promise<Response>(resolve => { finish = resolve; });
+  const view = open({ ["GET " + path]: { body: { ...bound, credentials: [row] } }, ["POST " + path]: issueReply },
+    () => hold ? held.then(response => response.clone()) : json({ body: admin }));
+  await choose(view.user);
+  await issue(view.user);
+  expect(await screen.findByText(key)).toBeTruthy();
+  await act(async () => { visibility = "hidden"; document.dispatchEvent(new Event("visibilitychange")); });
+  expect(screen.queryByText(key)).toBeNull();
+  hold = true;
+  await act(async () => { visibility = "visible"; document.dispatchEvent(new Event("visibilitychange")); });
+  expect(view.queryClient.getQueryState(meKey)?.fetchStatus).toBe("fetching");
+  expect(screen.queryByText(key)).toBeNull();
+  await act(async () => { finish(json({ body: { ...admin, adminSessionScope: "d".repeat(64) } })); });
+  await waitFor(() => expect(view.queryClient.getQueryState(meKey)?.fetchStatus).toBe("idle"));
+  expect(screen.queryByText(key)).toBeNull();
+  expect(screen.queryByText(keyPrefix)).toBeNull();
+});
+
+it("fences a queued copy when a second auth revalidation starts before its /me result", async () => {
+  let hold = false, finish!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { finish = resolve; });
+  const view = open({ ["GET " + path]: { body: { ...bound, credentials: [row] } }, ["POST " + path]: issueReply },
+    () => hold ? held.then(response => response.clone()) : json({ body: admin }));
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await choose(view.user);
+  await issue(view.user);
+  await screen.findByText(key);
+  hold = true;
+  await view.user.click(screen.getByRole("button", { name: "Copy key" }));
+  expect(screen.queryByText(key)).toBeNull();
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await act(async () => { finish(json({ body: admin })); });
+  await waitFor(() => expect(view.queryClient.getQueryState(meKey)?.fetchStatus).toBe("idle"));
+  expect(copied).not.toHaveBeenCalled();
+});
+
+it("discards a late issuance during held auth refresh and retains ambiguous reconciliation", async () => {
+  let finishIssue!: (response: Response) => void, finishMe!: (response: Response) => void, hold = false;
+  const heldIssue = new Promise<Response>(resolve => { finishIssue = resolve; });
+  const heldMe = new Promise<Response>(resolve => { finishMe = resolve; });
+  const view = open({ ["GET " + path]: { body: { ...bound, credentials: [row] } }, ["POST " + path]: () => heldIssue },
+    () => hold ? heldMe.then(response => response.clone()) : json({ body: admin }));
+  await choose(view.user);
+  await issue(view.user);
+  await waitFor(() => expect(view.fetch.mock.calls.some(([, opts]) => opts?.method === "POST")).toBe(true));
+  hold = true;
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await act(async () => { finishIssue(json(issueReply)); });
+  expect(screen.queryByText(key)).toBeNull();
+  await act(async () => { finishMe(json({ body: admin })); });
+  expect(await screen.findByText(/a key may have been issued/i)).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Issue key" })).toHaveProperty("disabled", true));
+  expect(view.fetch.mock.calls.filter(([, opts]) => opts?.method === "POST")).toHaveLength(1);
+  expect(screen.queryByText(key)).toBeNull();
 });
 
 it("refreshes an ambiguous issuance, prevents automatic/duplicate issuance, and requires explicit scoped revoke", async () => {
