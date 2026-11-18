@@ -1,15 +1,28 @@
-import {Controller,Get,Post,Delete,Param,Query,Body,Headers,Req,Res,StreamableFile} from '@nestjs/common';
+import {Controller,Get,Post,Delete,Inject,Param,Query,Body,Headers,Req,Res,StreamableFile} from '@nestjs/common';
 import {Readable} from 'node:stream';
-import {catalogFilterSchema,fileContentQuerySchema} from '@imbc/contracts';
+import {
+ catalogFilterSchema,fileContentQuerySchema,PULL_ADMIN_SESSION_HEADER,pullAdminIssueInputSchema,
+ pullAdminIssuedSchema,pullAdminListSchema,pullAdminRevokedSchema,pullAdminSessionScopeSchema,
+} from '@imbc/contracts';
 import {z} from 'zod';
 import type {Request,Response} from 'express';
 import {Auth,Can,Public} from '../auth/guards.js';
 import type {AuthContext} from '../auth/auth.types.js';
-import {parseOrThrow} from '../../common/problem.js';
+import {parseOrThrow,ProblemException} from '../../common/problem.js';
+import {ENV,type Env} from '../../config/env.js';
+import type {Database} from '../../database/database.module.js';
+import {adminSessionScope} from '../auth/admin-session-scope.js';
+import {SessionService} from '../auth/session.service.js';
 import {contentDisposition} from '../files/files.controller.js';
 import {CatalogDeliveryService} from './catalog-delivery.service.js';
 import {CatalogPullService} from './catalog-pull.service.js';
 const exportInput=z.strictObject({format:z.enum(['csv','xlsx']),filters:catalogFilterSchema});
+function pullResponse<T>(schema:z.ZodType<T>,value:unknown):T {
+ // Avoid retaining diagnostic data from a source that may contain a credential.
+ const parsed=schema.safeParse(value);
+ if(!parsed.success)throw new Error('Pull API response does not match its contract');
+ return parsed.data;
+}
 @Controller('v1/catalog')
 export class CatalogDeliveryController{
  constructor(private readonly delivery:CatalogDeliveryService){}
@@ -30,11 +43,64 @@ export class CatalogDeliveryController{
 }
 @Controller('v1/admin/pull-api')
 export class CatalogPullAdminController{
- constructor(private readonly pull:CatalogPullService){}
- @Get(':organizationId') @Can('pull_api.manage') list(@Auth()auth:AuthContext,@Param('organizationId')org:string){return this.pull.list(auth.user,parseOrThrow(z.uuid(),org));}
- @Post(':organizationId') @Can('pull_api.manage') issue(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Body()input:unknown){
-  const data=parseOrThrow(z.strictObject({expiresAt:z.iso.datetime().nullable().optional()}),input);return this.pull.issue(auth.user,parseOrThrow(z.uuid(),org),data.expiresAt??null);}
- @Delete(':organizationId/:id') @Can('pull_api.manage') revoke(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Param('id')id:string){return this.pull.revoke(auth.user,parseOrThrow(z.uuid(),org),parseOrThrow(z.uuid(),id));}
+ constructor(private readonly pull:CatalogPullService,private readonly sessions:SessionService,
+   @Inject(ENV) private readonly env:Env){}
+ private async current<T>(auth:AuthContext,req:Request,run:(tx:Database,live:()=>boolean)=>Promise<T>):Promise<T>{
+  const expected=parseOrThrow(pullAdminSessionScopeSchema,req.header(PULL_ADMIN_SESSION_HEADER));
+  const changed=()=>new ProblemException(401,'pull_api_session_changed','Сеанс изменился. Войдите снова.');
+  const admissible=(value:AuthContext)=>value.sessionId===auth.sessionId && value.user.id===auth.user.id &&
+    value.user.organizationId===auth.user.organizationId && value.user.role==='administrator' &&
+    value.user.organizationType==='imbc' && value.mfaPassed && value.responsibilityAccepted;
+  if(!admissible(auth)||adminSessionScope(auth.sessionId)!==expected)throw changed();
+  const cookie:unknown=req.cookies?.[this.env.SESSION_COOKIE_NAME];
+  const result=await this.sessions.withCurrentSession(typeof cookie==='string'?cookie:undefined,auth,async (session,tx,live)=>{
+   if(!admissible(session)||!live()||req.aborted)throw changed();
+   const result=await run(tx,live);
+   if(!live())throw changed();
+   return result;
+  });
+  if(result===null)throw changed();
+  return result;
+ }
+ @Get(':organizationId') @Can('pull_api.manage')
+ list(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Req()req:Request){
+  const organizationId=parseOrThrow(z.uuid(),org);
+  return this.current(auth,req,async tx=>pullResponse(pullAdminListSchema,{
+   organizationId,sessionScope:adminSessionScope(auth.sessionId),credentials:await this.pull.list(auth.user,organizationId,tx),
+  }));
+ }
+ @Post(':organizationId') @Can('pull_api.manage')
+ async issue(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Body()input:unknown,@Req()req:Request,@Res()res:Response){
+  const organizationId=parseOrThrow(z.uuid(),org);
+  const {expiresAt}=parseOrThrow(pullAdminIssueInputSchema,input);
+  // A credential may be disclosed only after its write transaction commits.
+  const issued=await this.current(auth,req,async tx=>pullResponse(pullAdminIssuedSchema,{
+   ...await this.pull.issue(auth.user,organizationId,expiresAt??null,tx),organizationId,sessionScope:adminSessionScope(auth.sessionId),
+  }));
+  try{
+   await this.current(auth,req,async (tx,live)=>{
+    await this.pull.confirmIssued(auth.user,organizationId,{id:issued.id,keyPrefix:issued.keyPrefix},tx);
+    if(req.aborted||res.destroyed||!live())throw new ProblemException(409,'pull_api_issuance_unconfirmed','Проверьте список ключей.');
+    // Hold session, current policy, target and credential until the response is committed to the socket.
+    res.setHeader('Cache-Control','private, no-store');
+    res.status(201).json(issued);
+    return true;
+   });
+  }catch(error){
+   if(!res.headersSent)throw error;
+  }
+ }
+ @Delete(':organizationId/:id') @Can('pull_api.manage')
+ revoke(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Param('id')id:string,@Req()req:Request){
+  const organizationId=parseOrThrow(z.uuid(),org),credentialId=parseOrThrow(z.uuid(),id);
+  return this.current(auth,req,async tx=>{
+   const result=pullResponse(pullAdminRevokedSchema,{
+    ...await this.pull.revoke(auth.user,organizationId,credentialId,tx),organizationId,sessionScope:adminSessionScope(auth.sessionId),
+   });
+   if(result.id!==credentialId)throw new Error('Revoked pull API response does not match its scope');
+   return result;
+  });
+ }
 }
 /** Authentication is solely the organisation API credential, checked on every request under policy/credential locks. */
 @Controller('v1/pull/catalog') @Public()

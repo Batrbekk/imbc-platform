@@ -8,6 +8,8 @@ import { leaveApp } from "./leave-app";
 export { authDestination } from "./auth-navigation";
 
 export interface Me {
+  /** Opaque comparison value, only returned for IMBC administrators; cannot authenticate a request. */
+  adminSessionScope?: string;
   user: {
     id: string;
     email: string;

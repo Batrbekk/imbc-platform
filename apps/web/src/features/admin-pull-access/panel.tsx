@@ -1,0 +1,341 @@
+import {
+  PULL_ADMIN_SESSION_HEADER, pullAdminIssuedSchema, pullAdminListSchema, pullAdminRevokedSchema,
+  pullAdminSessionScopeSchema, type AdminOrganization, type PullAdminCredential,
+} from "@imbc/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "use-intl";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useFormat } from "@/i18n/format";
+import { api, ApiError } from "@/lib/api";
+import { meKey, type Me, useMe } from "@/lib/session";
+
+type Scope = { userId: string; organizationId: string; sessionScope: string };
+type Action = { kind: "issue" } | { kind: "revoke"; row: PullAdminCredential };
+type Operation = { target: string; action: Action; controller: AbortController; dispatched: boolean };
+type Metadata = { target: string; rows: PullAdminCredential[] };
+type Disclosure = { target: string; key: string };
+
+function scopeOf(me: Me | undefined): Scope | null {
+  if (me?.user.role !== "administrator" || me.user.organizationType !== "imbc" ||
+    !me.gates.mfa || !me.gates.responsibility || me.gates.initialNdaRequired ||
+    !pullAdminSessionScopeSchema.safeParse(me.adminSessionScope).success) return null;
+  return { userId: me.user.id, organizationId: me.user.organizationId, sessionScope: me.adminSessionScope! };
+}
+const sameScope = (a: Scope | null, b: Scope) =>
+  a?.userId === b.userId && a.organizationId === b.organizationId && a.sessionScope === b.sessionScope;
+const currentKey = (row: PullAdminCredential) =>
+  row.revokedAt === null && (row.expiresAt === null || Date.parse(row.expiresAt) > Date.now());
+const path = (id: string) => `/v1/admin/pull-api/${encodeURIComponent(id)}`;
+
+export function AdminPullAccess({ organizations }: { organizations: readonly AdminOrganization[] }) {
+  const me = useMe();
+  const scope = me.isError ? null : scopeOf(me.data);
+  if (!scope) return null;
+  return <Workbench key={`${scope.userId}:${scope.organizationId}:${scope.sessionScope}`} scope={scope}
+    operators={organizations.filter(org => org.type === "operator")} />;
+}
+
+function Workbench({ scope, operators }: { scope: Scope; operators: readonly AdminOrganization[] }) {
+  const t = useTranslations("adminPull"),
+    format = useFormat(),
+    client = useQueryClient(),
+    selectId = useId();
+  const [target, setTarget] = useState<string | null>(null);
+  const [metadata, setMetadata] = useState<Metadata | null>(null);
+  const [reload, setReload] = useState(0);
+  const [readError, setReadError] = useState(false);
+  const [retired, setRetired] = useState(false);
+  const [confirmation, setConfirmation] = useState<Action | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<"revoked" | "revokeFailed" | "actionCancelled" | null>(null);
+  const [ambiguous, setAmbiguous] = useState<ReadonlySet<string>>(() => new Set());
+  const [secret, setSecret] = useState<Disclosure | null>(null);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "copyFailed" | null>(null);
+  const committedTarget = useRef<string | null>(null);
+  const lifetime = useRef({ mounted: false, retired: false });
+  const previousOperation = useRef<Operation | null>(null);
+  const read = useRef<AbortController | null>(null);
+  const copyRequest = useRef<AbortController | null>(null);
+  const operator = operators.find(org => org.id === target);
+  const orgId = operator?.id ?? null;
+  const { userId, organizationId, sessionScope } = scope;
+
+  const live = useCallback(() => lifetime.current.mounted && !lifetime.current.retired &&
+    !client.getQueryState(meKey)?.error && sameScope(scopeOf(client.getQueryData<Me>(meKey)), {
+      userId, organizationId, sessionScope,
+    }), [client, userId, organizationId, sessionScope]);
+  const forTarget = useCallback((id: string) => live() && committedTarget.current === id, [live]);
+  const headers = useMemo(() => ({ [PULL_ADMIN_SESSION_HEADER]: sessionScope }), [sessionScope]);
+  function clearSecret() {
+    copyRequest.current?.abort();
+    setSecret(null);
+    setCopyStatus(null);
+  }
+  const retire = useCallback(() => {
+    if (!lifetime.current.mounted || lifetime.current.retired) return;
+    lifetime.current.retired = true;
+    previousOperation.current?.controller.abort();
+    copyRequest.current?.abort();
+    read.current?.abort();
+    setRetired(true);
+    setSecret(null);
+    setCopyStatus(null);
+    setConfirmation(null);
+    setMetadata(null);
+  }, []);
+  useLayoutEffect(() => {
+    const work = lifetime.current;
+    work.mounted = true;
+    // Observe even A -> B -> A before a React render. This old workbench may never publish again.
+    const unsubscribe = client.getQueryCache().subscribe(event => {
+      if (event.query.queryKey.length !== 2 || event.query.queryKey[0] !== meKey[0] || event.query.queryKey[1] !== meKey[1]) return;
+      if (event.type === "removed" || !live()) retire();
+    });
+    return () => {
+      work.mounted = false;
+      read.current?.abort();
+      copyRequest.current?.abort();
+      previousOperation.current?.controller.abort();
+      unsubscribe();
+    };
+  }, [client, live, retire]);
+
+  useLayoutEffect(() => { committedTarget.current = orgId; }, [orgId]);
+  useEffect(() => {
+    if (!secret) return;
+    const revalidate = () => { void client.invalidateQueries({ queryKey: meKey, exact: true }); };
+    window.addEventListener("focus", revalidate);
+    return () => window.removeEventListener("focus", revalidate);
+  }, [client, secret]);
+  useEffect(() => {
+    if (!orgId || !live()) return;
+    const controller = new AbortController();
+    read.current = controller;
+    void (async () => {
+      try {
+        const result = pullAdminListSchema.safeParse(await api<unknown>(path(orgId), { headers, signal: controller.signal }));
+        if (controller.signal.aborted || !forTarget(orgId)) return;
+        if (!result.success || result.data.organizationId !== orgId || result.data.sessionScope !== sessionScope) {
+          setReadError(true);
+          return;
+        }
+        setMetadata({ target: orgId, rows: result.data.credentials });
+      } catch (error) {
+        if (!controller.signal.aborted && forTarget(orgId)) {
+          if (error instanceof ApiError && error.status === 401) retire();
+          else setReadError(true);
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [orgId, reload, forTarget, headers, live, retire, sessionScope]);
+
+  function markAmbiguous(id: string) {
+    setAmbiguous(old => new Set(old).add(id));
+  }
+  function select(value: string | null) {
+    const id = operators.some(org => org.id === value) ? value : null;
+    if (!live() || id === committedTarget.current) return;
+    const operation = previousOperation.current;
+    if (operation?.action.kind === "issue" && operation.dispatched) markAmbiguous(operation.target);
+    operation?.controller.abort();
+    read.current?.abort();
+    previousOperation.current = null;
+    committedTarget.current = id;
+    setTarget(id);
+    setMetadata(null);
+    setReadError(false);
+    setBusy(false);
+    setConfirmation(null);
+    setNotice(null);
+    clearSecret();
+  }
+  function refresh() {
+    read.current?.abort();
+    setMetadata(null);
+    setReadError(false);
+    setReload(value => value + 1);
+  }
+  async function checkSession(id: string, signal: AbortSignal) {
+    let me: Me;
+    try {
+      me = await api<Me>("/auth/me", { signal });
+    } catch (error) {
+      if (!signal.aborted && forTarget(id) && error instanceof ApiError && [401, 403].includes(error.status)) {
+        retire();
+        return false;
+      }
+      throw error;
+    }
+    if (signal.aborted || !forTarget(id)) return false;
+    if (!sameScope(scopeOf(me), scope)) {
+      retire();
+      return false;
+    }
+    return true;
+  }
+  async function perform(action: Action) {
+    if (!orgId || !forTarget(orgId) || previousOperation.current || metadata?.target !== orgId) return;
+    const rows = metadata.rows;
+    if (action.kind === "issue" && ambiguous.has(orgId) && rows.some(row => row.revokedAt === null)) return;
+    if (action.kind === "revoke" && !rows.some(row => row.id === action.row.id && !row.revokedAt)) return;
+    const op: Operation = { target: orgId, action, controller: new AbortController(), dispatched: false };
+    const { signal } = op.controller;
+    const current = () => !signal.aborted && previousOperation.current === op && forTarget(op.target);
+    previousOperation.current = op;
+    setConfirmation(null);
+    setBusy(true);
+    setNotice(null);
+    clearSecret();
+    try {
+      if (!await checkSession(op.target, signal) || !current()) return;
+      op.dispatched = true;
+      if (action.kind === "issue") {
+        // Call directly. The one-time secret is never a query or mutation result in React Query.
+        const result = pullAdminIssuedSchema.safeParse(await api<unknown>(path(op.target), { method: "POST", json: {}, headers, signal }));
+        if (!current()) return;
+        if (!result.success || result.data.organizationId !== op.target || result.data.sessionScope !== scope.sessionScope)
+          throw new Error("pull scope mismatch");
+        if (!await checkSession(op.target, signal) || !current()) return;
+        setSecret({ target: op.target, key: result.data.key });
+        setAmbiguous(old => {
+          const remaining = new Set(old);
+          remaining.delete(op.target);
+          return remaining;
+        });
+      } else {
+        const result = pullAdminRevokedSchema.safeParse(await api<unknown>(`${path(op.target)}/${encodeURIComponent(action.row.id)}`, {
+          method: "DELETE", headers, signal,
+        }));
+        if (!current()) return;
+        if (!result.success || result.data.organizationId !== op.target || result.data.sessionScope !== scope.sessionScope ||
+          result.data.id !== action.row.id) throw new Error("pull scope mismatch");
+        if (!await checkSession(op.target, signal) || !current()) return;
+        setNotice("revoked");
+      }
+    } catch {
+      if (!current()) return;
+      if (!op.dispatched) setNotice("actionCancelled");
+      else if (action.kind === "issue") markAmbiguous(op.target);
+      else setNotice("revokeFailed");
+    } finally {
+      if (current()) {
+        previousOperation.current = null;
+        setBusy(false);
+        if (op.dispatched) refresh();
+      }
+    }
+  }
+  async function copy(disclosure: Disclosure) {
+    if (!forTarget(disclosure.target) || copyRequest.current) return;
+    const controller = new AbortController();
+    copyRequest.current = controller;
+    const { signal } = controller;
+    try {
+      if (!await checkSession(disclosure.target, signal) || signal.aborted) return;
+      await navigator.clipboard.writeText(disclosure.key);
+      if (!signal.aborted && forTarget(disclosure.target)) setCopyStatus("copied");
+    } catch {
+      if (!signal.aborted && forTarget(disclosure.target)) setCopyStatus("copyFailed");
+    } finally {
+      if (copyRequest.current === controller) copyRequest.current = null;
+    }
+  }
+
+  const rows = metadata?.target === orgId ? metadata.rows : null;
+  const uncertain = orgId !== null && ambiguous.has(orgId);
+  const disclosed = secret?.target === orgId && !retired && operator ? secret : null;
+  return (
+    <Card className="min-w-0" size="sm">
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-3">
+        {retired ? <Alert variant="destructive"><AlertDescription>{t("sessionChanged")}</AlertDescription></Alert>
+          : operators.length === 0 ? <p className="text-muted-foreground">{t("noOperators")}</p> : <>
+            <Label htmlFor={selectId}>{t("operator")}</Label>
+            <Select value={orgId} onValueChange={select}
+              items={[{ value: null, label: t("chooseOperator") }, ...operators.map(org => ({ value: org.id, label: org.name }))]}>
+              <SelectTrigger id={selectId} className="w-full min-w-0 sm:max-w-sm"><SelectValue placeholder={t("chooseOperator")} /></SelectTrigger>
+              <SelectContent>{operators.map(org => <SelectItem value={org.id} key={org.id}>{org.name}</SelectItem>)}</SelectContent>
+            </Select>
+            {uncertain && <Alert variant="destructive"><AlertDescription>{t("ambiguous")}</AlertDescription></Alert>}
+            {notice && <p role="status">{t(notice)}</p>}
+            {orgId && readError ? <Alert variant="destructive">
+              <AlertDescription>{t("loadFailed")}</AlertDescription>
+              <Button variant="outline" size="sm" className="w-fit" onClick={refresh}>{t("refresh")}</Button>
+            </Alert> : orgId && rows === null ? <p role="status">{t("loading")}</p> : null}
+            {rows !== null && <>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={busy || (uncertain && rows.some(row => row.revokedAt === null))}
+                  onClick={() => setConfirmation({ kind: "issue" })}>{t("issue")}</Button>
+                <Button variant="outline" disabled={busy} onClick={refresh}>{t("refresh")}</Button>
+              </div>
+              {rows.length === 0 ? <p>{t("empty")}</p> :
+                <Table>
+                  <TableHeader><TableRow>
+                    <TableHead>{t("prefix")}</TableHead><TableHead>{t("status")}</TableHead>
+                    <TableHead>{t("issuedAt")}</TableHead><TableHead>{t("expiresAt")}</TableHead>
+                    <TableHead>{t("revokedAt")}</TableHead><TableHead>{t("lastUsedAt")}</TableHead>
+                    <TableHead><span className="sr-only">{t("actions")}</span></TableHead>
+                  </TableRow></TableHeader>
+                  <TableBody>{rows.map(row => <TableRow key={row.id}>
+                    <TableCell className="font-mono">{row.keyPrefix}</TableCell>
+                    <TableCell><Badge variant="outline">{t(row.revokedAt ? "revokedState" : currentKey(row) ? "active" : "expired")}</Badge></TableCell>
+                    <TableCell>{format.dateTime(row.issuedAt)}</TableCell>
+                    <TableCell>{row.expiresAt === null ? t("noExpiry") : format.dateTime(row.expiresAt)}</TableCell>
+                    <TableCell>{format.dateTime(row.revokedAt)}</TableCell>
+                    <TableCell>{format.dateTime(row.lastUsedAt)}</TableCell>
+                    <TableCell>{row.revokedAt === null && <Button variant="outline" size="sm" disabled={busy}
+                      aria-label={t("revokeNamed", { prefix: row.keyPrefix })}
+                      onClick={() => setConfirmation({ kind: "revoke", row })}>{t("revoke")}</Button>}</TableCell>
+                  </TableRow>)}</TableBody>
+                </Table>}
+            </>}
+          </>}
+      </CardContent>
+      {confirmation && operator && !retired && <AlertDialog open onOpenChange={open => { if (!open) setConfirmation(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(confirmation.kind === "issue" ? "issueConfirm" : "revokeConfirm")}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmation.kind === "issue"
+              ? t("issueConfirmHint", { organization: operator.name })
+              : t("revokeConfirmHint", { organization: operator.name, prefix: confirmation.row.keyPrefix })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <Button variant={confirmation.kind === "revoke" ? "destructive" : "default"}
+              onClick={() => void perform(confirmation)}>{t(confirmation.kind === "issue" ? "issue" : "revoke")}</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
+      {disclosed && <Dialog open onOpenChange={open => { if (!open) clearSecret(); }}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader><DialogTitle>{t("secretTitle")}</DialogTitle><DialogDescription>{t("secretHint")}</DialogDescription></DialogHeader>
+          <code className="rounded-md border bg-muted p-2 wrap-anywhere">{disclosed.key}</code>
+          {copyStatus && <p role="status">{t(copyStatus)}</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={clearSecret}>{t("dismissSecret")}</Button>
+            <Button onClick={() => void copy(disclosed)}>{t("copy")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
+    </Card>
+  );
+}

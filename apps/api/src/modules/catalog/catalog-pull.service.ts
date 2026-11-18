@@ -1,6 +1,6 @@
 import {Inject,Injectable} from '@nestjs/common';
 import {createHash,randomBytes} from 'node:crypto';
-import {sql,and} from 'drizzle-orm';
+import {sql,and,type SQL} from 'drizzle-orm';
 import type {DataClass,FilePurpose} from '@imbc/contracts';
 import {catalogManufacturerFileDecision} from '../files/file-access.js';
 import {catalogPublicSurveyReportDecision} from '../site-survey/site-survey-files.js';
@@ -11,36 +11,81 @@ import {DB,type Database} from '../../database/database.module.js';
 import {AuditService} from '../../common/audit.service.js';
 import {ProblemException} from '../../common/problem.js';
 import {policyForTransaction} from '../../common/policy.js';
-import {catalogSnapshot,catalogPolicySnapshot} from './catalog-reader.js';
+import {authorizeCatalogReader,catalogSnapshot,catalogPolicySnapshot} from './catalog-reader.js';
 import {readCatalogCompanyBatch} from './catalog-company-batch.js';
 import type {PolicyEngine} from '../../common/policy.js';
 import {CatalogService,catalogOrder} from './catalog.service.js';
 import type {AuthUser} from '../auth/auth.types.js';
 import type {CatalogFilter} from '@imbc/contracts';
+const utc=(column:SQL)=>sql`to_char(${column} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 @Injectable()
 export class CatalogPullService{
  constructor(@Inject(DB)private readonly db:Database,private readonly audit:AuditService,private readonly catalog:CatalogService,@Inject(OBJECT_STORAGE)private readonly storage:ObjectStorage,@Inject(ENV)private readonly env:Env){}
- async list(actor:AuthUser,organizationId:string){return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage','/v1/admin/pull-api/:organizationId',async tx=>{
-  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator'`)).rows[0];
+ private async manage<T>(actor:AuthUser,route:string,tx:Database|undefined,run:(tx:Database)=>Promise<T>):Promise<T>{
+  if(!tx)return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage',route,run);
+  // The HTTP path already holds the original session in this transaction.
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(19761118,40)`);
+  await authorizeCatalogReader(tx,actor,'pull_api.manage');
+  return run(tx);
+ }
+ private async operator(tx:Database,organizationId:string,exclusive=false){
+  const lock=exclusive?sql`for update`:sql`for share`;
+  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' ${lock}`)).rows[0];
   if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
-  return (await tx.execute(sql`select id,key_prefix as "keyPrefix",issued_at as "issuedAt",expires_at as "expiresAt",revoked_at as "revokedAt",last_used_at as "lastUsedAt"
-    from api_access where organization_id=${organizationId} order by issued_at desc,id`)).rows;
- });}
- async issue(actor:AuthUser,organizationId:string,expiresAt:string|null){return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage','/v1/admin/pull-api/:organizationId',async tx=>{
-  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' for update`)).rows[0];
-  if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
-  if(expiresAt&&new Date(expiresAt)<=new Date())throw new ProblemException(400,'invalid_input','Срок должен быть в будущем');
-  await tx.execute(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id} where organization_id=${organizationId} and revoked_at is null`);
-  const prefix=randomBytes(6).toString('hex'),key=`${prefix}.${randomBytes(32).toString('hex')}`;
-  const receipt=(await tx.execute<{id:string;keyPrefix:string;issuedAt:string;expiresAt:string|null}>(sql`insert into api_access(organization_id,key_prefix,key_hash,issued_by,expires_at) values(${organizationId},${prefix},${createHash('sha256').update(key).digest('hex')},${actor.id},${expiresAt}::timestamptz)
-    returning id,key_prefix as "keyPrefix",issued_at as "issuedAt",expires_at as "expiresAt"`)).rows[0];
-  return {...receipt,key};
- });}
- async revoke(actor:AuthUser,organizationId:string,id:string){return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage','/v1/admin/pull-api/:organizationId/:id',async tx=>{
-  const row=(await tx.execute(sql`update api_access set revoked_at=coalesce(revoked_at,current_timestamp),revoked_by=coalesce(revoked_by,${actor.id})
-    where id=${id} and organization_id=${organizationId} returning id,revoked_at as "revokedAt"`)).rows[0];
-  if(!row)throw new ProblemException(404,'not_found','Ключ не найден');return row;
- });}
+ }
+ async list(actor:AuthUser,organizationId:string,tx?:Database){
+  return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
+   await this.operator(db,organizationId);
+   return (await db.execute(sql`select id,key_prefix as "keyPrefix",
+     ${utc(sql`issued_at`)} as "issuedAt",${utc(sql`expires_at`)} as "expiresAt",
+     ${utc(sql`revoked_at`)} as "revokedAt",${utc(sql`last_used_at`)} as "lastUsedAt"
+     from api_access where organization_id=${organizationId} order by issued_at desc,id`)).rows;
+  });
+ }
+ async issue(actor:AuthUser,organizationId:string,expiresAt:string|null,tx?:Database){
+  return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
+   await this.operator(db,organizationId,true);
+   if(expiresAt&&new Date(expiresAt)<=new Date())throw new ProblemException(400,'invalid_input','Срок должен быть в будущем');
+   const revoked=(await db.execute<{id:string}>(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id}
+     where organization_id=${organizationId} and revoked_at is null returning id`)).rows;
+   const prefix=randomBytes(6).toString('hex'),key=`${prefix}.${randomBytes(32).toString('hex')}`;
+   const receipt=(await db.execute<{id:string;keyPrefix:string;issuedAt:string;expiresAt:string|null}>(sql`
+     insert into api_access(organization_id,key_prefix,key_hash,issued_by,expires_at)
+       values(${organizationId},${prefix},${createHash('sha256').update(key).digest('hex')},${actor.id},${expiresAt}::timestamptz)
+     returning id,key_prefix as "keyPrefix",${utc(sql`issued_at`)} as "issuedAt",${utc(sql`expires_at`)} as "expiresAt"`)).rows[0]!;
+   await this.audit.record({
+    userId:actor.id,organizationId,action:'pull_api.issued',objectType:'api_access',objectId:receipt.id,
+    diff:{revokedCredentialIds:revoked.map(row=>row.id)},
+   },db);
+   return {...receipt,key};
+  });
+ }
+ async revoke(actor:AuthUser,organizationId:string,id:string,tx?:Database){
+  return this.manage(actor,'/v1/admin/pull-api/:organizationId/:id',tx,async db=>{
+   await this.operator(db,organizationId);
+   const row=(await db.execute(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id}
+     where id=${id} and organization_id=${organizationId} and revoked_at is null
+     returning id,${utc(sql`revoked_at`)} as "revokedAt"`)).rows[0];
+   if(row){
+    await this.audit.record({userId:actor.id,organizationId,action:'pull_api.revoked',objectType:'api_access',objectId:id},db);
+    return row;
+   }
+   const already=(await db.execute(sql`select id,${utc(sql`revoked_at`)} as "revokedAt"
+     from api_access where id=${id} and organization_id=${organizationId} and revoked_at is not null`)).rows[0];
+   if(!already)throw new ProblemException(404,'not_found','Ключ не найден');
+   return already;
+  });
+ }
+ async confirmIssued(actor:AuthUser,organizationId:string,receipt:{id:string;keyPrefix:string},tx:Database){
+  return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
+   await this.operator(db,organizationId);
+   const current=(await db.execute(sql`select id from api_access
+     where id=${receipt.id} and organization_id=${organizationId} and issued_by=${actor.id}
+       and key_prefix=${receipt.keyPrefix} and revoked_at is null and (expires_at is null or expires_at>clock_timestamp())
+     for share`)).rows[0];
+   if(!current)throw new ProblemException(409,'pull_api_issuance_unconfirmed','Новый ключ недоступен. Проверьте список ключей.');
+  });
+ }
  private async read<T>(authorization:string|undefined,run:(tx:Database,organizationId:string,policy:PolicyEngine)=>Promise<T>):Promise<T>{
   const key=authorization?.match(/^Bearer ([a-f0-9]{12}\.[a-f0-9]{64})$/)?.[1];
   if(!key)throw new ProblemException(401,'unauthenticated','Требуется API ключ');
