@@ -4,7 +4,7 @@ first and last name optional (MAN-03, ADM-01: no name step after the password is
 email theme `imbc` that sends NOT-01 in the recipient's language (NOT-19, NOT-20).
 
     python3 infrastructure/azure/test/sync-realm.test.py
-No Keycloak, Docker or network: the pure function and the desired realm JSON only.
+No Keycloak, Docker or network: desired realm JSON and a synthetic Docker CLI seam.
 """
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ import json
 import re
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location("sync_realm", ROOT / "infrastructure/azure/sync-realm.py")
@@ -53,6 +55,48 @@ def by_name(profile: dict) -> dict:
 
 def managed(profile):
     return sync_realm.managed_user_profile(profile)
+
+
+class LocalKeycloakDocker(unittest.TestCase):
+    container = "a" * 64
+
+    def exercise(self, reported_project: str):
+        calls = []
+
+        def fake(command, **options):
+            calls.append(command)
+            self.assertEqual(command[:3], ["docker", "--host", "unix:///run/docker.sock"])
+            self.assertTrue(sync_realm.DOCKER_OVERRIDES.isdisjoint(options["env"]))
+            action = command[3]
+            if action == "compose":
+                self.assertEqual(command[4:], ["-p", "imbc", "-f", "compose.yaml", "-f", "compose.azure.yaml",
+                                                "ps", "--status", "running", "--no-trunc", "-q", "keycloak"])
+                return CompletedProcess(command, 0, self.container+"\n", "")
+            if action == "inspect":
+                self.assertEqual(command[-1], self.container)
+                shape = {"id": self.container, "running": True, "restarting": False,
+                         "project": reported_project, "service": "keycloak"}
+                return CompletedProcess(command, 0, json.dumps(shape), "")
+            self.assertEqual(action, "exec")
+            self.assertEqual(command[4:6], ["-i", self.container])
+            # Stop before creating an admin configuration or authenticating.
+            return CompletedProcess(command, 1, "", "")
+
+        with (patch.dict(sync_realm.os.environ, {"DOCKER_HOST": "ssh://other.local",
+                                               "DOCKER_CONTEXT": "different-project-fixture", "DOCKER_TLS_VERIFY": "1"}),
+              patch.object(sync_realm, "read_env",
+                           return_value={"KEYCLOAK_ADMIN_USER": "fixture", "KEYCLOAK_ADMIN_PASSWORD": "fixture"}),
+              patch.object(sync_realm, "desired_settings", return_value=("fixture", {}, {})),
+              patch.object(sync_realm.subprocess, "run", side_effect=fake),
+              self.assertRaisesRegex(sync_realm.SyncError, "Create temporary admin|Expected active IMBC")):
+            sync_realm.synchronize(ROOT, "imbc")
+        return [args[3] for args in calls]
+
+    def test_nonlocal_context_cannot_redirect_compose_inspect_or_exec(self):
+        self.assertEqual(self.exercise("imbc"), ["compose", "inspect", "exec"])
+
+    def test_container_from_another_project_is_rejected_before_exec(self):
+        self.assertEqual(self.exercise("different-project"), ["compose", "inspect"])
 
 
 class ManagedUserProfile(unittest.TestCase):
@@ -109,10 +153,16 @@ class ManagedUserProfile(unittest.TestCase):
 
     def test_desired_realm_profile_already_satisfies_the_sync_step(self) -> None:
         profile = desired_profile()
-        _, admin_only, optional = managed(profile)
+        updated, admin_only, optional = managed(profile)
         self.assertEqual((admin_only, optional), ([], []))
+        self.assertEqual(updated, profile)
         attributes = by_name(profile)
-        self.assertEqual(list(attributes), ["username", "email", "firstName", "lastName"])
+        self.assertEqual(list(attributes), ["username", "email", "firstName", "lastName",
+                                           "imbcMigrationProvisioning", "imbcMigratedInvitation"])
+        for name in ("imbcMigrationProvisioning", "imbcMigratedInvitation"):
+            self.assertEqual(attributes[name]["permissions"], {"view": ["admin"], "edit": ["admin"]})
+            self.assertFalse(attributes[name]["multivalued"])
+            self.assertNotIn("required", attributes[name])
         for name in ("firstName", "lastName"):
             self.assertEqual(attributes[name]["permissions"], {"view": BOTH, "edit": BOTH})
             self.assertNotIn("required", attributes[name])

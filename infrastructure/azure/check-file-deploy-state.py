@@ -5,8 +5,10 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
 import sys
+from datetime import datetime, timezone
 from urllib.parse import urlsplit, unquote
 
 
@@ -14,6 +16,13 @@ CATALOG_INDEX = 40
 CATALOG_TAG = '0040_full_catalog'
 FILE_PENDING_INDEX = 43
 FILE_PENDING_TAG = '0043_file_publication_pending'
+DOCKER_SOCKET = '/run/docker.sock'
+DOCKER_ENDPOINT = 'unix://'+DOCKER_SOCKET
+DOCKER_OVERRIDES = frozenset({
+    'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY',
+    'DOCKER_CERT_PATH', 'DOCKER_API_VERSION',
+})
+HOST_PHASES = frozenset({'capture', 'prepare', 'reconcile', 'final', 'postflight'})
 
 
 class Refusal(Exception):
@@ -25,8 +34,15 @@ def refuse(code):
 
 
 def command(args, stdin=None):
+    options = {}
+    if args[0] == 'docker':
+        # A context stored in ~/.docker/config.json can't select a second host when
+        # the command carries this host flag and all explicit overrides are absent.
+        args = ['docker', '--host', DOCKER_ENDPOINT, *args[1:]]
+        options['env'] = {key: value for key, value in os.environ.items() if key not in DOCKER_OVERRIDES}
+        options['env']['COMPOSE_PROJECT_NAME'] = 'imbc'
     try:
-        result = subprocess.run(args, input=stdin, text=True, capture_output=True, timeout=20)
+        result = subprocess.run(args, input=stdin, text=True, capture_output=True, timeout=20, **options)
     except (OSError, subprocess.TimeoutExpired):
         refuse('observation_unavailable')
     if result.returncode != 0:
@@ -98,10 +114,15 @@ def installed_journal(source):
     return expected, entries
 
 
-def docker_inventory():
+def docker_ids():
     ids = command(['docker', 'ps', '-aq', '--no-trunc']).stdout.split()
     if len(ids) > 128 or len(set(ids)) != len(ids) or any(not re.fullmatch('[0-9a-f]{64}', i) for i in ids):
         refuse('runtime_inventory_unavailable')
+    return ids
+
+
+def docker_inventory():
+    ids = docker_ids()
     rows = object_json(command(['docker', 'inspect', *ids]).stdout) if ids else []
     if not isinstance(rows, list) or {r.get('Id') for r in rows} != set(ids):
         refuse('runtime_inventory_unavailable')
@@ -178,15 +199,162 @@ def same_database(row, postgres, db):
     return False
 
 
+def kubernetes_container(row):
+    return bool(re.search(r'(^|/)(k3s|rke2)([:/@-]|$)', str(row.get('Config', {}).get('Image', ''))))
+
+
+def containerized_cohort_inventory():
+    # Host-only diagnostic works without access to any container environment/DSN.
+    fmt = ('{"Id":{{json .Id}},"Image":{{json .Image}},"Config":{"Image":{{json .Config.Image}}},'
+           '"State":{"Status":{{json .State.Status}},"Running":{{json .State.Running}},'
+           '"Restarting":{{json .State.Restarting}},"Pid":{{json .State.Pid}},'
+           '"StartedAt":{{json .State.StartedAt}},"FinishedAt":{{json .State.FinishedAt}}},'
+           '"HostConfig":{"RestartPolicy":{{json .HostConfig.RestartPolicy}}}}')
+    ids = docker_ids()
+    rows = [object_json(line) for line in command(['docker', 'inspect', '--format', fmt, *ids]).stdout.splitlines()] if ids else []
+    if (len(rows) != len(ids)
+            or any(not isinstance(row, dict) or not isinstance(row.get('Config'), dict)
+                   or not isinstance(row['Config'].get('Image'), str) or not row['Config']['Image']
+                   for row in rows)
+            or {row.get('Id') for row in rows} != set(ids)):
+        refuse('runtime_inventory_unavailable')
+    return sorted([row for row in rows if kubernetes_container(row)], key=lambda row: row['Id'])
+
+
 def related_runtime(rows, project, postgres=None, db=None):
-    # Unrelated Docker builds/tests may run concurrently. Fence every target-project process,
-    # a foreign process using this exact DB endpoint, and any K3s cohort, not another database.
+    # Unrelated Docker projects may run concurrently. Observe every known orchestrator
+    # container, even when stopped, so a replacement/restart changes the captured inventory.
     return [row for row in rows if labels(row).get('com.docker.compose.project') == project
             or (postgres is not None and same_database(row, postgres, db))
-            or (running(row) and re.search(r'(^|/)k3s([:/-]|$)|(^|/)rke2([:/-]|$)', str(row.get('Config', {}).get('Image', ''))))]
+            or kubernetes_container(row)]
 
 
-def assert_other_cohorts_absent():
+def stopped_without_restart(row):
+    state = row.get('State', {})
+    restart = row.get('HostConfig', {}).get('RestartPolicy') or {}
+    return (state.get('Status') == 'exited' and state.get('Pid') == 0
+            and state.get('Running') is False and state.get('Restarting') is False
+            and restart.get('Name') == 'no')
+
+
+def assert_no_containerized_cohorts(rows):
+    if any(kubernetes_container(row) and not stopped_without_restart(row) for row in rows):
+        refuse('other_runtime_cohort_requires_controlled_cutover')
+
+
+_KUBE_CGROUP = re.compile(
+    rb'(?:^|/)(?:kubepods(?:[.-][^/]*)?|(?:k3s|rke2)(?:-server|-agent)?\.service)(?:/|$)'
+)
+
+
+def proc_read(path):
+    with path.open('rb') as stream:
+        data = stream.read(16_385)
+    if not data or len(data) > 16_384:
+        refuse('host_runtime_inventory_unavailable')
+    return data
+
+
+def local_docker_identity(proc=Path('/proc'), endpoint=Path(DOCKER_SOCKET)):
+    # The Linux VM's systemd unit, PID namespace, Unix listener, and Docker daemon
+    # must agree. Matching only a socket path would allow a mounted socket/proxy.
+    # Docker socket activation can leave the listener also open in PID 1.
+    try:
+        if (os.geteuid() != 0 or proc_read(proc/'1/comm').strip() != b'systemd'
+                or (proc/'self/ns/pid').stat().st_ino != (proc/'1/ns/pid').stat().st_ino):
+            refuse('local_docker_identity_unverified')
+        boot = proc_read(proc/'sys/kernel/random/boot_id').decode('ascii').strip()
+        if not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', boot):
+            refuse('local_docker_identity_unverified')
+        pid = command(['systemctl', 'show', 'docker.service', '--property=MainPID', '--value']).stdout.strip()
+        if not re.fullmatch(r'[1-9][0-9]{1,8}', pid):
+            refuse('local_docker_identity_unverified')
+        process = proc/pid
+        if ((process/'ns/pid').stat().st_ino != (proc/'1/ns/pid').stat().st_ino
+                or proc_read(process/'comm').strip() != b'dockerd'
+                or not re.search(rb'^Uid:\s+0\s+0\s+0\s+0\s*$', proc_read(process/'status'), re.M)):
+            refuse('local_docker_identity_unverified')
+        started = proc_read(process/'stat').rsplit(b')', 1)[1].split()[19]
+        if not started.isdigit():
+            refuse('local_docker_identity_unverified')
+        socket_node = endpoint.lstat()
+        if not stat.S_ISSOCK(socket_node.st_mode) or socket_node.st_uid != 0:
+            refuse('local_docker_identity_unverified')
+        with (proc/'net/unix').open('rb') as stream:
+            listeners = stream.read(1_048_577)
+        if len(listeners) > 1_048_576:
+            refuse('local_docker_identity_unverified')
+        paths = {os.fsencode(endpoint)}
+        if endpoint == Path(DOCKER_SOCKET) and Path('/var/run').resolve() == Path('/run'):
+            paths.add(b'/var/run/docker.sock')
+        inodes = set()
+        for line in listeners.splitlines():
+            columns = line.split(maxsplit=7)
+            if len(columns) == 8 and columns[7] in paths and columns[3:6] == [b'00010000', b'0001', b'01']:
+                inodes.add(columns[6])
+        if len(inodes) != 1:
+            refuse('local_docker_identity_unverified')
+        listener = 'socket:['+next(iter(inodes)).decode('ascii')+']'
+        owner_fds = list((process/'fd').iterdir())
+        if len(owner_fds) > 16_384:
+            refuse('local_docker_identity_unverified')
+        for fd in owner_fds:
+            try:
+                if os.readlink(fd) == listener:
+                    break
+            except FileNotFoundError:
+                continue
+        else:
+            refuse('local_docker_identity_unverified')
+
+        engine = command(['docker', 'info', '--format', '{{.ID}}']).stdout.strip()
+        if not re.fullmatch(r'[a-zA-Z0-9:_-]{12,120}', engine):
+            refuse('local_docker_identity_unverified')
+        return (boot, engine, pid, started, socket_node.st_dev, socket_node.st_ino, listener)
+    except (OSError, ValueError, IndexError):
+        refuse('local_docker_identity_unverified')
+
+
+def shim_namespace(cmdline):
+    # Linux truncates the process name to containerd-shim. Read argv only for that
+    # executable family; never print it, or inspect workloads' environments here.
+    fields = cmdline.rstrip(b'\0').split(b'\0')
+    namespaces = []
+    for i, arg in enumerate(fields[1:], 1):
+        flag, sep, item = arg.partition(b'=')
+        if flag in (b'-namespace', b'--namespace'):
+            namespaces.append(item if sep else fields[i+1] if i+1 < len(fields) else b'')
+    if len(namespaces) != 1 or namespaces[0] != b'moby':
+        # k8s.io is Kubernetes; any other namespace is not demonstrably Docker.
+        refuse('other_runtime_cohort_requires_controlled_cutover')
+
+
+def assert_no_residual_pods(proc):
+    try:
+        pids = [p for p in proc.iterdir() if re.fullmatch('[0-9]+', p.name)]
+        if len(pids) > 32_768 or not any(p.name == '1' for p in pids):
+            refuse('host_runtime_inventory_unavailable')
+        for pid in pids:
+            try:
+                groups = proc_read(pid / 'cgroup').splitlines()
+                for group in groups:
+                    match = re.fullmatch(rb'[0-9]+:[^:]*:(/.*)', group)
+                    if match is None:
+                        refuse('host_runtime_inventory_unavailable')
+                    if _KUBE_CGROUP.search(match.group(1)):
+                        refuse('other_runtime_cohort_requires_controlled_cutover')
+                if proc_read(pid / 'comm').strip().startswith(b'containerd-shim'):
+                    shim_namespace(proc_read(pid / 'cmdline'))
+            except (FileNotFoundError, ProcessLookupError):
+                # A normally exited task may disappear between listing and open.
+                # Missing metadata on a still-visible PID is not a clean observation.
+                if pid.name == '1' or pid.exists():
+                    refuse('host_runtime_inventory_unavailable')
+    except OSError:
+        refuse('host_runtime_inventory_unavailable')
+
+
+def assert_other_cohorts_absent(proc=Path('/proc')):
     try:
         k3s = subprocess.run(['pgrep', '-x', 'k3s|k3s-server|k3s-agent|rke2|rke2-server|rke2-agent'], capture_output=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
@@ -195,6 +363,8 @@ def assert_other_cohorts_absent():
         refuse('other_runtime_cohort_requires_controlled_cutover')
     if k3s.returncode != 1:
         refuse('host_runtime_inventory_unavailable')
+    # A stopped K3s service can leave API/worker or storage pods running in containerd.
+    assert_no_residual_pods(proc)
 
 
 FACTS_SQL = r"""
@@ -417,11 +587,7 @@ def file_pending_state(facts):
 def assert_writer_fenced(row):
     # A stopped container with an automatic restart policy (or a paused container)
     # is not fenced. Do not infer safety from queue size, labels alone or timestamps.
-    state = row.get('State', {})
-    restart = row.get('HostConfig', {}).get('RestartPolicy') or {}
-    if (state.get('Status') != 'exited' or state.get('Pid') != 0
-            or state.get('Running') is not False or state.get('Restarting') is not False
-            or restart.get('Name') != 'no'):
+    if not stopped_without_restart(row):
         refuse('catalog_writer_drain_required')
 
 
@@ -578,8 +744,7 @@ def check(source, app, require_catalog_ready=False):
     # All Docker projects plus non-Docker K3s must be considered, not only a container name.
     assert_other_cohorts_absent()
     inventory = docker_inventory()
-    if any(running(r) and re.search(r'(^|/)k3s([:/-]|$)|(^|/)rke2([:/-]|$)', str(r.get('Config', {}).get('Image', ''))) for r in inventory):
-        refuse('other_runtime_cohort_requires_controlled_cutover')
+    assert_no_containerized_cohorts(inventory)
     own = [r for r in inventory if labels(r).get('com.docker.compose.project') == project]
     databases = [r for r in own if labels(r).get('com.docker.compose.service') == 'postgres']
     volume_rows = persisted_volumes()
@@ -693,20 +858,45 @@ def check(source, app, require_catalog_ready=False):
 
 
 def main():
+    host_only = sys.argv[1:2] == ['--host-quiescent']
+    receipt = 'IMBC_HOST_QUIESCENCE' if host_only else 'IMBC_FILE_DEPLOY_GUARD'
     try:
+        if host_only:
+            if len(sys.argv) != 3 or sys.argv[2] not in HOST_PHASES:
+                refuse('arguments')
+            identity = local_docker_identity()
+            assert_other_cohorts_absent()
+            first = containerized_cohort_inventory()
+            assert_no_containerized_cohorts(first)
+            last = containerized_cohort_inventory()
+            assert_no_containerized_cohorts(last)
+            if first != last:
+                refuse('runtime_inventory_changed')
+            assert_other_cohorts_absent()
+            if local_docker_identity() != identity:
+                refuse('local_docker_identity_changed')
+            observed = datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+            digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+            print(receipt+'=observed scope=kubernetes_runtime_only phase='+sys.argv[2]
+                  +' observed_at='+observed+' boot_id='+identity[0]+' docker_id='+identity[1]
+                  +' guard_sha256='+digest)
+            return 0
         require_catalog_ready = len(sys.argv) == 4 and sys.argv[3] == '--catalog-ready'
         if len(sys.argv) != 3 and not require_catalog_ready:
             refuse('arguments')
+        identity = local_docker_identity()
         state = check(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve(strict=True),
                       require_catalog_ready=require_catalog_ready)
+        if local_docker_identity() != identity:
+            refuse('local_docker_identity_changed')
         print('IMBC_FILE_DEPLOY_GUARD=ok state='+state)
         if require_catalog_ready:
             print('IMBC_CATALOG_DEPLOY_GUARD=ok state=ready')
         return 0
     except Refusal as error:
-        print('IMBC_FILE_DEPLOY_GUARD=refused code='+str(error), file=sys.stderr)
+        print(receipt+'=refused code='+str(error), file=sys.stderr)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        print('IMBC_FILE_DEPLOY_GUARD=refused code=invalid_observation', file=sys.stderr)
+        print(receipt+'=refused code=invalid_observation', file=sys.stderr)
     return 1
 
 

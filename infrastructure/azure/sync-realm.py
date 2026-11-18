@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import subprocess
 import sys
@@ -43,6 +44,11 @@ VIEWERS = ("admin", "user")
 # The platform keeps the person's name itself (user_accounts.full_name); registration and the
 # invitation ask nothing else (MAN-01, MAN-03, ADM-01), so Keycloak must not demand a name step.
 OPTIONAL_NAMES = ("firstName", "lastName")
+DOCKER_ENDPOINT = "unix:///run/docker.sock"
+DOCKER_OVERRIDES = frozenset({
+    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY",
+    "DOCKER_CERT_PATH", "DOCKER_API_VERSION",
+})
 
 
 class SyncError(Exception):
@@ -147,8 +153,13 @@ def managed_user_profile(profile: Any) -> tuple[dict[str, Any], list[str], list[
 
 
 def run(command: list[str], *, operation: str, root: Path, data: str | None = None) -> str:
+    if not command or command[0] != "docker":
+        raise SyncError("Expected a local Docker command")
+    command = ["docker", "--host", DOCKER_ENDPOINT, *command[1:]]
+    environment = {key: value for key, value in os.environ.items() if key not in DOCKER_OVERRIDES}
     try:
-        result = subprocess.run(command, cwd=root, input=data, text=True, capture_output=True, timeout=90, check=False)
+        result = subprocess.run(command, cwd=root, input=data, text=True, capture_output=True, timeout=90,
+                                check=False, env=environment)
     except (OSError, subprocess.TimeoutExpired):
         raise SyncError(f"{operation} failed to execute or timed out") from None
     if result.returncode:
@@ -164,6 +175,26 @@ def parse_result(raw: str, operation: str) -> Any:
         raise SyncError(f"{operation} returned invalid JSON") from None
 
 
+def local_keycloak_container(root: Path) -> str:
+    compose = ["docker", "compose", "-p", "imbc", "-f", "compose.yaml", "-f", "compose.azure.yaml"]
+    ids = run(compose + ["ps", "--status", "running", "--no-trunc", "-q", "keycloak"],
+              operation="Find local Keycloak container", root=root).split()
+    if len(ids) != 1 or not re.fullmatch(r"[a-f0-9]{64}", ids[0]):
+        raise SyncError("Expected one exact local Keycloak container")
+    container = ids[0]
+    fmt = ('{"id":{{json .Id}},"running":{{json .State.Running}},"restarting":{{json .State.Restarting}},'
+           '"project":{{json (index .Config.Labels "com.docker.compose.project")}},'
+           '"service":{{json (index .Config.Labels "com.docker.compose.service")}}}')
+    identity = parse_result(run(["docker", "inspect", "--format", fmt, container],
+                                operation="Check local Keycloak identity", root=root),
+                            "Check local Keycloak identity")
+    if (not isinstance(identity, dict) or identity.get("id") != container
+            or identity.get("running") is not True or identity.get("restarting") is not False
+            or identity.get("project") != "imbc" or identity.get("service") != "keycloak"):
+        raise SyncError("Expected active IMBC Keycloak container on the local Docker socket")
+    return container
+
+
 def synchronize(root: Path, theme: str, email_theme: str = DEFAULT_THEME) -> None:
     if not THEME_NAME.fullmatch(theme):
         raise SyncError("Invalid theme name")
@@ -175,10 +206,7 @@ def synchronize(root: Path, theme: str, email_theme: str = DEFAULT_THEME) -> Non
             raise SyncError(f"Missing required environment variable: {key}")
     source = parse_result((root / "infrastructure/keycloak/imbc-realm.json").read_text(), "Desired realm configuration")
     realm, realm_patch, client_patch = desired_settings(source, env, theme, email_theme)
-    container_ids = run(["docker", "compose", "-f", "compose.yaml", "-f", "compose.azure.yaml", "ps", "-q", "keycloak"], operation="Find Keycloak container", root=root).split()
-    if len(container_ids) != 1 or not re.fullmatch(r"[a-fA-F0-9]{12,64}", container_ids[0]):
-        raise SyncError("Expected one running Keycloak container")
-    container = container_ids[0]
+    container = local_keycloak_container(root)
     temporary_dir = f"/tmp/imbc-realm-sync-{uuid.uuid4().hex}"
     config_path = f"{temporary_dir}/kcadm.config"
     prefix = ["docker", "exec", "-i", container]
