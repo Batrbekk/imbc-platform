@@ -52,7 +52,7 @@ interface Attempt {
 }
 
 const matchesScope = (a: Attempt, expected = a) =>
-  a.manufacturer && a.profileOrganizationId === a.organizationId && a.currentBin === a.bin && isValidBin(a.bin) &&
+  a.manufacturer && a.profileOrganizationId === a.organizationId && a.currentBin === a.bin && /^\d{12}$/u.test(a.bin) && isValidBin(a.bin) &&
   a.id === a.latestAttemptId && !a.isMock && !a.isTestData && a.bin === expected.bin && a.profileId === expected.profileId &&
   a.organizationId === expected.organizationId;
 
@@ -148,17 +148,25 @@ export class AdataPrefillJob {
 
   /** An invalid/restored scope is operational evidence, never Main or due-diligence source evidence. */
   private async quarantine(tx: Database, attempt: Attempt): Promise<'unavailable'> {
-    await tx.update(externalCheckAttempt)
-      .set({ state: 'unavailable', completedAt: sql`now()`, failure: 'scope_conflict', pollToken: null })
-      .where(eq(externalCheckAttempt.id, attempt.id));
-    await this.audit.record({
-      organizationId: attempt.profileOrganizationId,
-      action: 'adata.read_completed',
-      objectType: 'external_check_attempt',
-      objectId: attempt.id,
-      outcome: 'failed',
-      diff: { state: 'unavailable', failure: 'scope_conflict' },
-    }, tx);
+    const close = async (id: string, onlyUnsent: boolean) => {
+      const [closed] = await tx.update(externalCheckAttempt)
+        .set({ state: 'unavailable', completedAt: sql`now()`, failure: 'scope_conflict', pollToken: null })
+        .where(and(eq(externalCheckAttempt.id, id), eq(externalCheckAttempt.externalCheckId, attempt.checkId),
+          onlyUnsent ? sql`${externalCheckAttempt.state}='queued' and ${externalCheckAttempt.requestSentAt} is null` : undefined))
+        .returning({ id: externalCheckAttempt.id });
+      if (closed) await this.audit.record({
+        organizationId: attempt.profileOrganizationId,
+        action: 'adata.read_completed',
+        objectType: 'external_check_attempt',
+        objectId: closed.id,
+        outcome: 'failed',
+        diff: { state: 'unavailable', failure: 'scope_conflict' },
+      }, tx);
+    };
+    await close(attempt.id, false);
+    // A restored, paid in-flight predecessor invalidates an already queued successor, whichever job runs first.
+    if (attempt.state === 'polling' && attempt.requestSentAt && attempt.latestAttemptId && attempt.latestAttemptId !== attempt.id)
+      await close(attempt.latestAttemptId, true);
     return 'unavailable';
   }
 

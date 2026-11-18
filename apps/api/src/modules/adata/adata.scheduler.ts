@@ -116,7 +116,7 @@ export class AdataScheduler {
     // matters for retries: a worker may be finishing the same attempt while sign-in reschedules it.
     const [organization] = await tx.select({ bin: organizations.bin }).from(organizations)
       .where(and(eq(organizations.id, target.organizationId), eq(organizations.type, 'manufacturer'))).for('share');
-    if (!organization?.bin || !isValidBin(organization.bin)) return 'skipped';
+    if (!organization?.bin || !/^\d{12}$/u.test(organization.bin) || !isValidBin(organization.bin)) return 'skipped';
     const [check] = await tx.select({ id: externalCheck.id, organizationId: externalCheck.organizationId,
       latestAttemptId: externalCheck.latestAttemptId, isMock: externalCheck.isMock }).from(externalCheck)
       .where(and(eq(externalCheck.profileId, target.profileId), eq(externalCheck.connector, 'adata'))).for('no key update');

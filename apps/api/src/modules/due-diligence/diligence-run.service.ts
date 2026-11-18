@@ -47,7 +47,7 @@ export class DiligenceRunService {
         ).rows[0];
         if (!target?.bin)
           throw new ProblemException(409, 'bin_missing', 'Для проверки нужен БИН профиля');
-        if (!isValidBin(target.bin)) throw scopeConflict();
+        if (!/^\d{12}$/u.test(target.bin) || !isValidBin(target.bin)) throw scopeConflict();
         await tx.execute(sql`insert into external_check(profile_id,organization_id,connector) values (${profileId},${scope.organizationId},'adata')
           on conflict(profile_id,connector) do nothing`);
         const check = (

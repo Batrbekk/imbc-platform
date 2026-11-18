@@ -789,14 +789,16 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     expect(startsFor(m.bin)).toBe(state === 'received' || state === 'unavailable' ? 1 : 0);
   });
 
-  it('an older receipt cannot request Main recovery for a different latest Adata attempt', async () => {
+  it('an older queued job cannot contact Adata or request Main recovery for a different latest attempt', async () => {
     const m = await manufacturer();
     const attemptId = await schedule(m, { kind: 'ready', afterPolls: 0 });
     const old = await attemptOf(m.profileId);
     const [latest] = await db.insert(schema.externalCheckAttempt).values({ externalCheckId: old.externalCheckId, trigger: 'sme_rerun', bin: m.bin }).returning();
     await db.update(schema.externalCheck).set({ latestAttemptId: latest!.id }).where(eq(schema.externalCheck.id, old.externalCheckId));
     await prefillJob().run({ attemptId });
-    expect((await db.select().from(schema.externalCheckAttempt).where(eq(schema.externalCheckAttempt.id, attemptId)))[0]?.state).toBe('received');
+    expect((await db.select().from(schema.externalCheckAttempt).where(eq(schema.externalCheckAttempt.id, attemptId)))[0])
+      .toMatchObject({ state: 'unavailable', requestSentAt: null, failure: 'scope_conflict' });
+    expect(startsFor(m.bin)).toBe(0);
     expect((await db.select().from(schema.externalCheck).where(eq(schema.externalCheck.id, old.externalCheckId)))[0]?.latestAttemptId).toBe(latest!.id);
     expect(await mainRefreshOf(m.profileId)).toEqual([]);
     expect((await pool.query('select id from diligence_source_snapshot where attempt_id=$1', [attemptId])).rows).toEqual([]);
@@ -1002,7 +1004,7 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     expect(allowance?.used).toBe(6);
   });
 
-  it.each(['different BIN', 'invalid checksum', 'test attempt', 'mock connector'])('does not contact Adata for a queued %s', async (reason) => {
+  it.each(['different BIN', 'invalid checksum', 'noncanonical whitespace', 'test attempt', 'mock connector'])('does not contact Adata for a queued %s', async (reason) => {
     const m = await manufacturer();
     const attemptId = await schedule(m);
     const callsBefore = stub.requests.length;
@@ -1010,8 +1012,9 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     await pool.query('update external_check_attempt set bin=$2,is_test_data=$3 where id=$1', [attemptId, differentBin, reason === 'test attempt']);
     if (reason === 'mock connector')
       await pool.query('update external_check set is_mock=true where profile_id=$1', [m.profileId]);
-    if (reason === 'invalid checksum') {
-      const bad = m.bin.slice(0, -1) + ((Number(m.bin[11]) + 1) % 10);
+    if (reason === 'invalid checksum' || reason === 'noncanonical whitespace') {
+      const bad = reason === 'invalid checksum'
+        ? m.bin.slice(0, -1) + ((Number(m.bin[11]) + 1) % 10) : `${m.bin.slice(0, 7)} ${m.bin.slice(7)}`;
       await pool.query('update organizations set bin=$2 where id=$1', [m.organizationId, bad]);
       await pool.query('update external_check_attempt set bin=$2 where id=$1', [attemptId, bad]);
     }
@@ -1050,6 +1053,37 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
       .toEqual([{ attempt_id: latest!.id }]);
   });
 
+  it.each([true, false])('does not charge a restored successor to an already paid check (predecessor first: %s)', async (oldFirst) => {
+    const m = await manufacturer();
+    const oldId = await schedule(m, { kind: 'ready', afterPolls: 0 });
+    const [old] = await attemptsOf(m.profileId);
+    const { rows: [period] } = await pool.query(`insert into adata_allowance(period_start,used)
+      values(date_trunc('month',((now() at time zone 'Asia/Almaty')::date-3)::timestamp)::date+3,1)
+      returning period_start::text`);
+    await pool.query(`update external_check_attempt set state='polling',request_sent_at=now(),allowance_period=$2,
+      poll_token='synthetic-prior-provider-receipt' where id=$1`, [oldId, period.period_start]);
+    const [latest] = await db.insert(schema.externalCheckAttempt).values({
+      externalCheckId: old!.attempt.externalCheckId, trigger: 'quarterly', bin: m.bin,
+    }).returning();
+    await db.update(schema.externalCheck).set({ latestAttemptId: latest!.id }).where(eq(schema.externalCheck.id, old!.attempt.externalCheckId));
+    expect(await boss.send(QUEUES.adataPrefill, { attemptId: latest!.id }, { singletonKey: latest!.id })).toBeTruthy();
+    const job = prefillJob();
+    const jobs = await boss.fetch<AdataPrefillJobData>(QUEUES.adataPrefill, { batchSize: 2 });
+    expect(jobs.map((entry) => entry.data.attemptId).sort()).toEqual([oldId, latest!.id].sort());
+    for (const id of oldFirst ? [oldId, latest!.id] : [latest!.id, oldId]) {
+      await job.run({ attemptId: id });
+      await boss.complete(QUEUES.adataPrefill, jobs.find((entry) => entry.data.attemptId === id)!.id);
+    }
+    expect(callsFor(m.bin)).toBe(0);
+    expect(await db.select({ used: schema.adataAllowance.used }).from(schema.adataAllowance)).toEqual([{ used: 1 }]);
+    expect((await attemptsOf(m.profileId)).map(({ attempt }) => ({ id: attempt.id, state: attempt.state,
+      paid: attempt.requestSentAt !== null, failure: attempt.failure }))).toEqual(expect.arrayContaining([
+      { id: oldId, state: 'unavailable', paid: true, failure: 'scope_conflict' },
+      { id: latest!.id, state: 'unavailable', paid: false, failure: 'scope_conflict' },
+    ]));
+    expect((await pool.query('select attempt_id from diligence_source_snapshot where profile_id=$1', [m.profileId])).rows).toEqual([]);
+  });
+
   it('sign-in and a replayed worker job both wait for the check before mutating the attempt', async () => {
     const m = await manufacturer();
     const id = await schedule(m, { kind: 'ready', afterPolls: 0 });
@@ -1065,8 +1099,11 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
       delivery = prefillJob().run({ attemptId: id });
       void retry.catch(() => {});
       void delivery.catch(() => {});
-      await expect.poll(async () => (await pool.query(`select count(*)::int n from pg_stat_activity
-        where datname=current_database() and ($1=any(pg_blocking_pids(pid))) and query ilike '%external_check%'`, [pid])).rows[0].n,
+      await expect.poll(async () => (await pool.query(`with recursive waiting(pid) as (
+        select pid from pg_stat_activity where datname=current_database() and $1=any(pg_blocking_pids(pid))
+        union select a.pid from pg_stat_activity a join waiting w on w.pid=any(pg_blocking_pids(a.pid))
+          where a.datname=current_database())
+        select count(*)::int n from waiting join pg_stat_activity using(pid) where query ilike '%external_check%'`, [pid])).rows[0].n,
       { timeout: 1500, interval: 15 }).toBe(2);
       const freeAttempt = await pool.query(`select id from external_check_attempt where id=$1 for update skip locked`, [id]);
       expect(freeAttempt.rows).toEqual([{ id }]);
