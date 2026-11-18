@@ -798,6 +798,7 @@
     "loadError": "Could not load the queue."
   },
   "adminPull": {
+    "accessChanged": "Access to this operator or key changed. Reopen this page to continue.",
     "title": "Operator pull API",
     "description": "Manage operator credentials for read-only catalog access.",
     "operator": "Operator organization",

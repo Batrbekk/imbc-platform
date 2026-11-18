@@ -73,11 +73,115 @@ it("selects a real operator, explicitly issues, copies once on request, and dism
   expect(JSON.stringify(view.queryClient.getQueryCache().getAll().map(item => item.state.data))).not.toContain(key);
   expect(view.queryClient.getMutationCache().getAll()).toHaveLength(0);
   expect(window.location.href).not.toContain(key);
+  const readsBeforeCopy = view.fetch.mock.calls.filter(([url, opts]) => String(url) === path && (!opts?.method || opts.method === "GET")).length;
   await view.user.click(within(dialog).getByRole("button", { name: "Copy key" }));
   await waitFor(() => expect(copied).toHaveBeenCalledExactlyOnceWith(key));
+  expect(view.fetch.mock.calls.filter(([url, opts]) => String(url) === path && (!opts?.method || opts.method === "GET")))
+    .toHaveLength(readsBeforeCopy + 1);
   expect(screen.queryByText(key)).toBeNull();
   expect(await screen.findByText("Key copied.")).toBeTruthy();
   expect(await screen.findByText(keyPrefix)).toBeTruthy();
+});
+
+it.each([401, 403, 404])("clears an already disclosed key when automatic scoped metadata returns %s", async status => {
+  let reads = 0, finish!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { finish = resolve; });
+  const view = open({
+    ["GET " + path]: () => ++reads === 1 ? json({ body: { ...bound, credentials: [] } }) : held,
+    ["POST " + path]: issueReply,
+  });
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await choose(view.user);
+  await issue(view.user);
+  expect(await screen.findByText(key)).toBeTruthy();
+  await waitFor(() => expect(reads).toBe(2));
+  await act(async () => { finish(json({ status, body: { code: "forbidden" } })); });
+  expect(screen.queryByText(key)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy key" })).toBeNull();
+  expect(copied).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["policy denial", { status: 403, body: { code: "forbidden" } }],
+  ["different operator", { body: { ...bound, organizationId: other, credentials: [row] } }],
+  ["different session", { body: { ...bound, sessionScope: "d".repeat(64), credentials: [row] } }],
+  ["revoked key", { body: { ...bound, credentials: [{ ...row, revokedAt: issuedAt }] } }],
+  ["expired key", { body: { ...bound, credentials: [{ ...row, expiresAt: issuedAt }] } }],
+  ["replaced key", { body: { ...bound, credentials: [{ ...row, id: uuid(20) }] } }],
+  ["different prefix", { body: { ...bound, credentials: [{ ...row, keyPrefix: "d".repeat(12) }] } }],
+  ["different issue time", { body: { ...bound, credentials: [{ ...row, issuedAt: "2026-11-12T00:00:00.000Z" }] } }],
+  ["ambiguous generation", { body: { ...bound, credentials: [row, { ...row, id: uuid(20) }] } }],
+  ["invalid metadata shape", { body: { ...bound, credentials: [{ ...row, key }] } }],
+] as const)("copy refuses %s even while /me still identifies the original administrator", async (_name, proof) => {
+  let verifying = false;
+  const view = open({ ["GET " + path]: () => json(verifying ? proof : { body: { ...bound, credentials: [row] } }),
+    ["POST " + path]: issueReply });
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await choose(view.user);
+  await issue(view.user);
+  await screen.findByText(key);
+  await screen.findByText(keyPrefix);
+  verifying = true;
+  await view.user.click(screen.getByRole("button", { name: "Copy key" }));
+  expect(await screen.findByText(/access to this operator or key changed/i)).toBeTruthy();
+  expect(screen.queryByText(key)).toBeNull();
+  expect(copied).not.toHaveBeenCalled();
+  expect(view.fetch.mock.calls.filter(([, opts]) => opts?.method === "POST")).toHaveLength(1);
+});
+
+it("an automatic metadata denial cancels a held copy proof and its later valid response cannot copy", async () => {
+  let reads = 0, finishAutomatic!: (response: Response) => void, finishCopy!: (response: Response) => void;
+  const automatic = new Promise<Response>(resolve => { finishAutomatic = resolve; });
+  const copyProof = new Promise<Response>(resolve => { finishCopy = resolve; });
+  const view = open({ ["GET " + path]: () => ++reads === 1 ? json({ body: { ...bound, credentials: [] } }) :
+    reads === 2 ? automatic : copyProof, ["POST " + path]: issueReply });
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await choose(view.user);
+  await issue(view.user);
+  await screen.findByText(key);
+  await waitFor(() => expect(reads).toBe(2));
+  await view.user.click(screen.getByRole("button", { name: "Copy key" }));
+  await waitFor(() => expect(reads).toBe(3));
+  await act(async () => { finishAutomatic(json({ status: 403, body: { code: "forbidden" } })); });
+  expect(await screen.findByText(/access to this operator or key changed/i)).toBeTruthy();
+  await act(async () => { finishCopy(json({ body: { ...bound, credentials: [row] } })); });
+  expect(copied).not.toHaveBeenCalled();
+  expect(screen.queryByText(key)).toBeNull();
+});
+
+it.each(["session", "operator", "generation"] as const)("a held copy proof cannot cross a changed %s", async change => {
+  let holdCopy = false, posts = 0, finish!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { finish = resolve; });
+  const nextPrefix = "e".repeat(12), nextKey = nextPrefix + "." + "f".repeat(64);
+  const nextRow = { ...row, id: uuid(21), keyPrefix: nextPrefix };
+  const view = open({
+    ["GET " + path]: () => holdCopy ? held : json({ body: { ...bound, credentials: [posts > 1 ? nextRow : row] } }),
+    ["GET /api/v1/admin/pull-api/" + other]: { body: { ...bound, organizationId: other, credentials: [] } },
+    ["POST " + path]: () => ++posts === 1 ? json(issueReply) :
+      json({ status: 201, body: { ...issueReply.body, id: nextRow.id, keyPrefix: nextPrefix, key: nextKey } }),
+  });
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await choose(view.user);
+  await issue(view.user);
+  await screen.findByText(key);
+  await screen.findByText(keyPrefix);
+  const readCount = () => view.fetch.mock.calls.filter(([url]) => String(url) === path).length;
+  const before = readCount();
+  holdCopy = true;
+  await view.user.click(screen.getByRole("button", { name: "Copy key" }));
+  await waitFor(() => expect(readCount()).toBe(before + 1));
+  if (change === "session") await act(async () => {
+    view.queryClient.setQueryData(meKey, { ...admin, adminSessionScope: "c".repeat(64) });
+  });
+  else if (change === "operator") await choose(view.user, "Other invented operator");
+  else {
+    holdCopy = false;
+    await issue(view.user);
+    expect(await screen.findByText(nextKey)).toBeTruthy();
+  }
+  await act(async () => { finish(json({ body: { ...bound, credentials: [row] } })); });
+  expect(copied).not.toHaveBeenCalled();
+  expect(screen.queryByText(key)).toBeNull();
 });
 
 it.each(["focus", "visibilitychange", "offline", "query", "paused"] as const)(

@@ -27,7 +27,7 @@ type Scope = { userId: string; organizationId: string; sessionScope: string };
 type Action = { kind: "issue" } | { kind: "revoke"; row: PullAdminCredential };
 type Operation = { target: string; action: Action; controller: AbortController; dispatched: boolean };
 type Metadata = { target: string; rows: PullAdminCredential[] };
-type Disclosure = { target: string; key: string };
+type Disclosure = { target: string; key: string } & Pick<PullAdminCredential, "id" | "keyPrefix" | "issuedAt" | "expiresAt">;
 
 function scopeOf(me: Me | undefined): Scope | null {
   if (me?.user.role !== "administrator" || me.user.organizationType !== "imbc" ||
@@ -39,6 +39,8 @@ const sameScope = (a: Scope | null, b: Scope) =>
   a?.userId === b.userId && a.organizationId === b.organizationId && a.sessionScope === b.sessionScope;
 const currentKey = (row: PullAdminCredential) =>
   row.revokedAt === null && (row.expiresAt === null || Date.parse(row.expiresAt) > Date.now());
+const scopedRefusal = (error: unknown): error is ApiError =>
+  error instanceof ApiError && [401, 403, 404].includes(error.status);
 const path = (id: string) => `/v1/admin/pull-api/${encodeURIComponent(id)}`;
 
 export function AdminPullAccess({ organizations }: { organizations: readonly AdminOrganization[] }) {
@@ -58,7 +60,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState(false);
-  const [retired, setRetired] = useState(false);
+  const [retired, setRetired] = useState<"sessionChanged" | "accessChanged" | null>(null);
   const [checking, setChecking] = useState(false);
   const [confirmation, setConfirmation] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,14 +93,14 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     setSecret(null);
     setCopyStatus(null);
   }
-  const retire = useCallback(() => {
+  const retire = useCallback((reason: "sessionChanged" | "accessChanged" = "sessionChanged") => {
     if (!lifetime.current.mounted || lifetime.current.retired) return;
     lifetime.current.retired = true;
     previousOperation.current?.controller.abort();
     copyRequest.current?.abort();
     copyRequest.current = null;
     read.current?.abort();
-    setRetired(true);
+    setRetired(reason);
     setSecret(null);
     setCopyStatus(null);
     setConfirmation(null);
@@ -171,13 +173,13 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         const result = pullAdminListSchema.safeParse(await api<unknown>(path(orgId), { headers, signal: controller.signal }));
         if (controller.signal.aborted || !forTarget(orgId)) return;
         if (!result.success || result.data.organizationId !== orgId || result.data.sessionScope !== sessionScope) {
-          setReadError(true);
+          retire("accessChanged");
           return;
         }
         setMetadata({ target: orgId, rows: result.data.credentials });
       } catch (error) {
         if (!controller.signal.aborted && forTarget(orgId)) {
-          if (error instanceof ApiError && error.status === 401) retire();
+          if (scopedRefusal(error)) retire(error.status === 401 ? "sessionChanged" : "accessChanged");
           else setReadError(true);
         }
       }
@@ -255,7 +257,8 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         if (!result.success || result.data.organizationId !== op.target || result.data.sessionScope !== scope.sessionScope)
           throw new Error("pull scope mismatch");
         if (!await checkSession(op.target, signal) || !current()) return;
-        setSecret({ target: op.target, key: result.data.key });
+        const { id, keyPrefix, issuedAt, expiresAt, key } = result.data;
+        setSecret({ target: op.target, id, keyPrefix, issuedAt, expiresAt, key });
         setAmbiguous(old => {
           const remaining = new Set(old);
           remaining.delete(op.target);
@@ -271,8 +274,12 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         if (!await checkSession(op.target, signal) || !current()) return;
         setNotice("revoked");
       }
-    } catch {
+    } catch (error) {
       if (!current()) return;
+      if (scopedRefusal(error)) {
+        retire(error.status === 401 ? "sessionChanged" : "accessChanged");
+        return;
+      }
       if (!op.dispatched) setNotice("actionCancelled");
       else if (action.kind === "issue") markAmbiguous(op.target);
       else setNotice("revokeFailed");
@@ -289,12 +296,31 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     const controller = new AbortController();
     copyRequest.current = controller;
     const { signal } = controller;
+    const current = () => !signal.aborted && copyRequest.current === controller && forTarget(disclosure.target);
     try {
-      if (!await checkSession(disclosure.target, signal) || signal.aborted) return;
+      if (!await checkSession(disclosure.target, signal) || !current()) return;
+      // /me establishes identity, not pull_api.manage. Re-read current persisted policy and the
+      // selected operator under the scoped HTTP guard, then require this exact issued generation.
+      const proof = pullAdminListSchema.safeParse(await api<unknown>(path(disclosure.target), { headers, signal }));
+      if (!current()) return;
+      if (!proof.success || proof.data.organizationId !== disclosure.target || proof.data.sessionScope !== sessionScope) {
+        retire("accessChanged");
+        return;
+      }
+      const active = proof.data.credentials.filter(currentKey), credential = active[0];
+      if (active.length !== 1 || !credential || credential.id !== disclosure.id || credential.keyPrefix !== disclosure.keyPrefix ||
+        credential.issuedAt !== disclosure.issuedAt || credential.expiresAt !== disclosure.expiresAt) {
+        retire("accessChanged");
+        return;
+      }
+      if (!await checkSession(disclosure.target, signal) || !current()) return;
+      if (!currentKey(credential)) { retire("accessChanged"); return; }
       await navigator.clipboard.writeText(disclosure.key);
-      if (!signal.aborted && forTarget(disclosure.target)) setCopyStatus("copied");
-    } catch {
-      if (!signal.aborted && forTarget(disclosure.target)) setCopyStatus("copyFailed");
+      if (current()) setCopyStatus("copied");
+    } catch (error) {
+      if (!current()) return;
+      if (scopedRefusal(error)) retire(error.status === 401 ? "sessionChanged" : "accessChanged");
+      else setCopyStatus("copyFailed");
     } finally {
       if (copyRequest.current === controller) copyRequest.current = null;
     }
@@ -310,7 +336,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
-        {retired ? <Alert variant="destructive"><AlertDescription>{t("sessionChanged")}</AlertDescription></Alert>
+        {retired ? <Alert variant="destructive"><AlertDescription>{t(retired)}</AlertDescription></Alert>
           : operators.length === 0 ? <p className="text-muted-foreground">{t("noOperators")}</p> : <>
             <Label htmlFor={selectId}>{t("operator")}</Label>
             <Select value={orgId} onValueChange={select}

@@ -1,9 +1,9 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { PULL_ADMIN_SESSION_HEADER, pullAdminListSchema } from '@imbc/contracts';
+import { PULL_ADMIN_SESSION_HEADER, pullAdminIssuedSchema, pullAdminListSchema, pullAdminRevokedSchema } from '@imbc/contracts';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -88,8 +88,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
     base = await app.getUrl();
   });
   afterAll(async () => { await app?.close(); await runtime?.end(); await owner?.end(); });
-  const request = (method: 'GET' | 'POST' | 'DELETE') => fetch(`${base}/api/v1/admin/pull-api/${organizationId}` +
-    (method === 'DELETE' ? '/' + credentialId : ''), {
+  const request = (method: 'GET' | 'POST' | 'DELETE', targetCredential = credentialId) => fetch(`${base}/api/v1/admin/pull-api/${organizationId}` +
+    (method === 'DELETE' ? '/' + targetCredential : ''), {
     method, headers: { cookie: `${env.SESSION_COOKIE_NAME}=${browser.token}`, origin: env.PUBLIC_URL,
       'content-type': 'application/json', [PULL_ADMIN_SESSION_HEADER]: adminSessionScope(browser.id) },
     ...(method === 'POST' ? { body: '{}' } : {}),
@@ -120,5 +120,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
     } finally {
       await owner.query("update policy_rule set effect='allow' where role='administrator' and action='pull_api.manage'");
     }
+  });
+
+  it('issues, confirms and revokes through the real session guard without exposing the synthetic secret to test diagnostics', async () => {
+    const response = await request('POST');
+    expect(response.status).toBe(201);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    // Never pass this result, a Zod error, or its key to an assertion or an artifact writer.
+    const issued = pullAdminIssuedSchema.safeParse(await response.json());
+    expect(issued.success).toBe(true);
+    if (!issued.success) throw new Error('Synthetic issuance contract rejected');
+    const receipt = issued.data;
+    expect(receipt.organizationId === organizationId && receipt.sessionScope === adminSessionScope(browser.id)).toBe(true);
+    try {
+      const stored = (await owner.query('select key_hash,revoked_at from api_access where id=$1 and organization_id=$2',
+        [receipt.id, organizationId])).rows[0];
+      expect(Boolean(stored && stored.revoked_at === null &&
+        stored.key_hash === createHash('sha256').update(receipt.key).digest('hex'))).toBe(true);
+      const listedResponse = await request('GET');
+      expect(listedResponse.status).toBe(200);
+      const listed = pullAdminListSchema.safeParse(await listedResponse.json());
+      expect(listed.success).toBe(true);
+      if (!listed.success) throw new Error('Synthetic metadata contract rejected');
+      const active = listed.data.credentials.filter(row => row.revokedAt === null);
+      expect(active.length === 1 && active[0]?.id === receipt.id && active[0]?.keyPrefix === receipt.keyPrefix).toBe(true);
+      expect(JSON.stringify(listed.data).includes(receipt.key)).toBe(false);
+      const issuedAudit = (await owner.query("select count(*)::int n from audit_entries where action='pull_api.issued' and object_id=$1", [receipt.id])).rows[0].n;
+      expect(issuedAudit).toBe(1);
+    } finally {
+      const revokedResponse = await request('DELETE', receipt.id);
+      expect(revokedResponse.status).toBe(200);
+      const revoked = pullAdminRevokedSchema.safeParse(await revokedResponse.json());
+      expect(revoked.success).toBe(true);
+      expect(revoked.success && revoked.data.id === receipt.id).toBe(true);
+    }
+    const retry = await request('DELETE', receipt.id);
+    expect(retry.status).toBe(200);
+    expect((await owner.query('select revoked_at is not null as revoked from api_access where id=$1', [receipt.id])).rows[0].revoked).toBe(true);
+    expect((await owner.query("select count(*)::int n from audit_entries where action='pull_api.revoked' and object_id=$1", [receipt.id])).rows[0].n).toBe(1);
   });
 });
