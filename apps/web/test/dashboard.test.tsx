@@ -25,7 +25,7 @@ const OBSERVER: Me = {
     fullName: null,
     role: "observer",
     organizationId: "00000000-0000-4000-8000-000000000002",
-    organizationType: "imbc",
+    organizationType: "observer",
     locale: "kk",
   },
   gates: { mfa: true, responsibility: true },

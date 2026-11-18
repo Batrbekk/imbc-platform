@@ -1,11 +1,12 @@
-import { catalogFilterSchema } from '@imbc/contracts';
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogFilterSchema } from '@imbc/contracts';
+import { Controller, Get, Headers, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { parseOrThrow } from '../../common/problem.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, Can } from '../auth/guards.js';
 import { CatalogService } from './catalog.service.js';
+import { requireCatalogContext } from './catalog-context.js';
 
 @ApiTags('catalog')
 @Controller('v1')
@@ -15,7 +16,9 @@ export class CatalogController {
   /** Поиск по видимым верифицированным профилям; фильтры — те же, что в адресе страницы (OPR-01…08). */
   @Get('catalog/search')
   @Can('catalog.search')
-  search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext) {
+  search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    requireCatalogContext(auth, expected);
     const parsed=parseOrThrow(catalogFilterSchema,query),normalized=catalogFilterSchema.parse(Object.fromEntries(Object.entries(parsed).filter(([,value])=>value!==undefined)));
     return this.catalog.search(normalized,auth.scope!,...(auth.user?[auth.user]:[]));
   }
@@ -26,13 +29,17 @@ export class CatalogController {
    */
   @Get('catalog/companies/:profileId')
   @Can('catalog.search')
-  company(@Param('profileId') profileId: string, @Auth() auth: AuthContext) {
+  company(@Param('profileId') profileId: string, @Auth() auth: AuthContext,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    requireCatalogContext(auth, expected);
     return this.catalog.company(parseOrThrow(z.uuid(), profileId), auth.user.role, auth.user);
   }
 
   @Get('dashboard')
   @Can('dashboard.read')
-  dashboard(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext) {
+  dashboard(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    requireCatalogContext(auth, expected);
     return this.catalog.dashboard(parseOrThrow(catalogFilterSchema,query),auth.user);
   }
 }

@@ -39,7 +39,7 @@ function me(role: Me["user"]["role"], gates: Me["gates"] = { mfa: true, responsi
       fullName: null,
       role,
       organizationId: "00000000-0000-4000-8000-000000000002",
-      organizationType: role === "manufacturer" ? "manufacturer" : role === "operator" ? "operator" : "imbc",
+      organizationType: role === "manufacturer" || role === "operator" || role === "observer" ? role : "imbc",
       locale: "kk",
     },
     gates,
