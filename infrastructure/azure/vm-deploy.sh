@@ -11,9 +11,11 @@
 #       только показать, что синхронизация конвейера для <sha> удалит и изменит; без Compose,
 #       журнала и изменений каталога приложения (deploy.sh preview <sha>)
 #   vm-deploy.sh verified-preview <sha> <sha256>
+#   vm-deploy.sh verified-audit <sha> <sha256> <serving-sha> <tree-sha256>
 #   vm-deploy.sh verified <sha> <sha256> <хост>
 #       сверенный архив /var/lib/imbc-release-gates/<sha>.tar.gz без GitHub;
 #       preview не обращается к Compose, verified сохраняет штатный gate файлового перехода.
+#       audit сверяет удаления с прежним Git tree, сохраняя в закрытом файле только пути.
 #
 # Далее одинаково: блокировка flock, readonly проверка файлового cutover, проверка серверной .env,
 # синхронизация, Compose build/up
@@ -51,6 +53,10 @@ SYNC_FILTERS=(
 MODE=''
 REVISION=''
 ARCHIVE_DIGEST=''
+SERVING_REVISION=''
+SERVING_TREE_DIGEST=''
+AUDIT_HELPER=''
+AUDIT_SCRIPT=''
 VERIFIED_ENV_DIGEST=''
 REPOSITORY=''
 HOST=''
@@ -136,10 +142,16 @@ parse_args() {
       [[ "$3" == "$EXPECTED_REPOSITORY" ]] || die "Разрешён только репозиторий $EXPECTED_REPOSITORY"
       REVISION="$2"; REPOSITORY="$3"
       APP_USER="$PIPELINE_APP_USER" ;;
-    verified|verified-preview)
+    verified|verified-preview|verified-audit)
       if [[ "$MODE" == verified-preview ]]; then
         RESULT_PREFIX='IMBC_PREVIEW_RESULT'
         [[ $# -eq 3 ]] || die 'Ожидаются аргументы: verified-preview <sha> <sha256>'
+      elif [[ "$MODE" == verified-audit ]]; then
+        RESULT_PREFIX='IMBC_AUDIT_RESULT'
+        [[ $# -eq 5 ]] || die 'Ожидаются аргументы: verified-audit <sha> <sha256> <serving-sha> <tree-sha256>'
+        valid_sha "$4" && [[ "$5" =~ ^[0-9a-f]{64}$ ]] || die 'Некорректная привязка к прежнему Git tree'
+        [[ "$2" != "$4" ]] || die 'Нужны разные ревизии текущей версии и кандидата'
+        SERVING_REVISION="$4"; SERVING_TREE_DIGEST="$5"
       else
         [[ $# -eq 4 ]] || die 'Ожидаются аргументы: verified <sha> <sha256> <хост>'
         valid_host "$4" || die 'Некорректное DNS-имя стенда'
@@ -156,7 +168,7 @@ parse_args() {
       valid_networks "$6" || die 'Некорректный SSH allowlist'
       [[ -z "$7" ]] || valid_networks "$7" || die 'Некорректный ADMIN_ALLOWED_IPS'
       APP_USER="$2"; STAGE="$3"; HOST="$4"; REVISION="$5"; SSH_ALLOW="$6"; ADMIN_OVERRIDE="$7" ;;
-    *) die 'Режим: pipeline, local, preview, verified или verified-preview' ;;
+    *) die 'Режим: pipeline, local, preview, verified, verified-preview или verified-audit' ;;
   esac
 }
 
@@ -261,7 +273,49 @@ preflight() {
   [[ ! -L "$APP_DIR" && "$(stat -c %U "$APP_DIR")" == "$APP_USER" ]] || die "$APP_DIR должен быть каталогом пользователя $APP_USER"
 }
 
-is_preview() { [[ "$MODE" == preview || "$MODE" == verified-preview ]]; }
+is_preview() { [[ "$MODE" == preview || "$MODE" == verified-preview || "$MODE" == verified-audit ]]; }
+
+prepare_deletion_audit() {
+  local rsync_version
+  rsync_version="$(as_app env LC_ALL=C rsync --version 2>/dev/null)" || die 'Не подтверждена версия rsync'
+  [[ "${rsync_version%%$'\n'*}" == 'rsync  version '* ]] || die 'Для сверки нужен GNU rsync'
+  # Inspect the same lock as the deploy, without creating, writing or chmod'ing it.
+  AUDIT_HELPER="$(python3 -I - "$AUDIT_SCRIPT" "$LOCK_FILE" <<'PY'
+import os, re, stat, sys
+from pathlib import Path
+
+try:
+    script = Path(sys.argv[1]).absolute()
+    helper = script.with_name('audit-release-deletions.py')
+    lock = Path(sys.argv[2])
+    uid = os.geteuid()
+    if uid == 0:
+        parts = script.parts
+        if (len(parts) != 7 or parts[:3] != ('/', 'opt', 'imbc-ops')
+                or not re.fullmatch('[0-9a-f]{40}', parts[3])
+                or parts[4:] != ('infrastructure', 'azure', 'vm-deploy.sh')):
+            raise ValueError
+        for path in (script, helper, *script.parents, lock, *lock.parents):
+            meta = path.lstat()
+            if path.resolve(strict=True) != path or meta.st_uid != 0 or meta.st_mode & 0o022:
+                raise ValueError
+    for path in (script, helper, lock):
+        meta = path.lstat()
+        if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1:
+            raise ValueError
+    lock_meta = lock.lstat()
+    if lock_meta.st_uid != uid or stat.S_IMODE(lock_meta.st_mode) != 0o600:
+        raise ValueError
+    print(helper)
+except (OSError, ValueError):
+    raise SystemExit('Не подтверждены защищённые пути скрипта и блокировки')
+PY
+)" || die 'Сверка удалений не начата'
+  exec 9<"$LOCK_FILE"
+  flock -s -n 9 || die 'На VM уже выполняется другое развёртывание'
+  python3 -I "$AUDIT_HELPER" marker "$APP_DIR" "$SERVING_REVISION" 2>/dev/null \
+    || die 'Не подтверждена работающая ревизия'
+}
 
 cleanup_stage() {
   if [[ "$CLEAN_STAGE" == true && -n "$STAGE" ]]; then
@@ -574,13 +628,28 @@ deployed_marker() {
 
 # Предпросмотр: те же параметры и правила, что у sync_tree в конвейере, плюс -n (ничего не пишет).
 preview_sync() {
-  local output line deletions=0 changes=0
+  local output line raw deletions=0 changes=0
+  local -a dry_run=(-n -i --delete)
   [[ "$PROTECTED_STAGE" == true ]] || as_app chmod 0755 "$STAGE/src"
-  if [[ "$PROTECTED_STAGE" == true ]]; then
-    output="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" 2>/dev/null)" \
+  if [[ "$MODE" == verified-audit ]]; then
+    raw="$STAGE/deletion-preview.itemized"
+    # Do not write paths to stdout, or classify a truncated/failed rsync run.
+    (umask 077; set -o noclobber; ulimit -f 8192
+     as_app env LC_ALL=C rsync "${dry_run[@]}" --8-bit-output '--out-format=%i %n' \
+       "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" >"$raw" 2>/dev/null) \
+       || die 'Предпросмотр защищённого дерева не завершён'
+    exec 8<"$raw"
+    rm -- "$raw" || die 'Не удалён временный файл предпросмотра'
+    python3 -I "$AUDIT_HELPER" compare "$RELEASE_GATES/$SERVING_REVISION.tree-paths" \
+      "$SERVING_TREE_DIGEST" "$APP_DIR" "$RELEASE_GATES" "$SERVING_REVISION" "$REVISION" gnu <&8 2>/dev/null \
+      || die 'Сверка списка удалений не завершена'
+    exec 8<&-
+    return 0
+  elif [[ "$PROTECTED_STAGE" == true ]]; then
+    output="$(as_app rsync "${dry_run[@]}" "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" 2>/dev/null)" \
       || die 'Предпросмотр защищённого дерева не завершён'
   else
-    output="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/")"
+    output="$(as_app rsync "${dry_run[@]}" "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/")"
   fi
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
@@ -733,18 +802,27 @@ status() {
 init_paths
 parse_args "$@"
 set_paths
-if [[ "$MODE" == verified || "$MODE" == verified-preview ]]; then
+if [[ "$MODE" == verified || "$MODE" == verified-preview || "$MODE" == verified-audit ]]; then
   if is_root; then
     [[ "$(hostname -s)" == imbc-dev ]] || die 'Проверенный архив допускается только на VM imbc-dev'
     HOME=/root
   fi
+  if [[ "$MODE" == verified-audit ]]; then
+    AUDIT_SCRIPT="${BASH_SOURCE[0]}"
+    [[ "$AUDIT_SCRIPT" == /* ]] || AUDIT_SCRIPT="$PWD/$AUDIT_SCRIPT"
+  fi
   cd /
 fi
 if is_preview; then
-  # Без журнала и блокировки: временный каталог загрузки удаляется при выходе.
+  # Не открываем журнал выкладки. Audit читает файлы под общей блокировкой deploy.
   say "IMBC: предпросмотр синхронизации конвейера для коммита $REVISION; каталог приложения не меняется"
   step preflight preflight
-  if [[ "$MODE" == verified-preview ]]; then step source fetch_verified_source; else step source fetch_source; fi
+  if [[ "$MODE" == verified-audit ]]; then step audit-lock prepare_deletion_audit; fi
+  if [[ "$MODE" == verified-preview || "$MODE" == verified-audit ]]; then
+    step source fetch_verified_source
+  else
+    step source fetch_source
+  fi
   step preview preview_sync
   FINISHED=true
   exit 0

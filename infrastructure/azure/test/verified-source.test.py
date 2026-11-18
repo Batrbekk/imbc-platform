@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Offline proof of the pinned Azure archive path, with real Git and rsync."""
+import fcntl
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import pwd
@@ -14,6 +16,7 @@ import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[1] / "vm-deploy.sh"
+GNU_RSYNC = shutil.which("rsync") and subprocess.check_output(["rsync", "--version"]).startswith(b"rsync  version ")
 SERVER_ENV = """PUBLIC_URL=https://dev.example.test
 PUBLIC_HOST=dev.example.test
 COOKIE_SECURE=true
@@ -99,10 +102,12 @@ exit 9''')
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "accept guard")
         self.stage_fixture()
 
-    def invoke(self, mode, digest=None):
+    def invoke(self, mode, digest=None, baseline=None):
         args = ["bash", str(DEPLOY), mode, self.revision, digest or self.digest]
         if mode == "verified":
             args.append("dev.example.test")
+        if baseline is not None:
+            args.extend(baseline)
         result = subprocess.run(args, env=dict(os.environ, IMBC_DEPLOY_ROOT=str(self.root), COMPOSE_PROFILES="file-cutover",
                                               BUILDX_BUILDER="fixture-remote", BUILDKIT_HOST="fixture-remote",
                                               PGBOSS_SCHEMA="fixture_shell_namespace"),
@@ -127,6 +132,73 @@ exit 9''')
         self.assertNotIn("new-file", result.stdout)
         self.assertIn(f"IMBC_PREVIEW_RESULT=ok revision={self.revision}", result.stdout)
         self.assertFalse((self.root / "docker").exists())
+
+    def audit_fixture(self):
+        self.stub("flock", f'exec {shutil.which("flock")} "$@"')
+        lock = self.root / "run/imbc-deploy.lock"
+        lock.touch(mode=0o600)
+        for directory in (self.repo, self.app):
+            target = directory / "previous directory/old file.txt"
+            target.parent.mkdir()
+            target.write_bytes(b"tracked\n")
+            target.chmod(0o644)
+        self.git("add", "--", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "previous fixture")
+        old = self.git("rev-parse", "HEAD").decode().strip()
+        marker = self.app / ".deployed-source-commit"
+        marker.write_text(old + "\n")
+        data = self.git("ls-tree", "-r", "-t", "-z", "--full-tree", old)
+        manifest = self.gates / f"{old}.tree-paths"
+        manifest.write_bytes(data)
+        manifest.chmod(0o600)
+        return lock, old, hashlib.sha256(data).hexdigest()
+
+    @unittest.skipUnless(GNU_RSYNC and shutil.which("flock"), "requires GNU rsync and flock")
+    def test_verified_audit_classifies_real_dry_run_in_private_and_preserves_server(self):
+        _, old, digest = self.audit_fixture()
+        protected = self.app / "private mixed directory"
+        protected.mkdir()
+        (protected / ".env.local").write_text("fixture-only\n")
+        (protected / "ordinary stale file").write_text("fixture-only\n")
+        result = self.invoke("verified-audit", baseline=(old, digest))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"IMBC_AUDIT_RESULT=ok revision={self.revision}", result.stdout)
+        self.assertNotIn("previous directory", result.stdout + result.stderr)
+        self.assertNotIn("old-file", result.stdout + result.stderr)
+        self.assertNotIn("private mixed directory", result.stdout + result.stderr)
+        public, = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        self.assertFalse(public["approved"])
+        self.assertEqual(sum(public["counts"].values()), 4)
+        report_path = self.gates / public["report"]
+        self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(hashlib.sha256(report_path.read_bytes()).hexdigest(), public["report_sha256"])
+        report = json.loads(report_path.read_bytes())
+        self.assertEqual({e["path"]: e["classification"] for e in report["deletions"]}, {
+            "old-file": "unresolved_untracked",
+            "previous directory": "tracked_directory",
+            "previous directory/old file.txt": "tracked_file_unchanged",
+            "private mixed directory/ordinary stale file": "unresolved_untracked",
+        })
+        self.assertEqual((protected / ".env.local").read_text(), "fixture-only\n")
+        self.assertTrue((self.app / "previous directory/old file.txt").exists())
+        self.assertEqual((self.app / ".env").read_text(), "FIXTURE_ONLY\n")
+        self.assertFalse((self.app / "new-file").exists())
+        self.assertFalse((self.root / "docker").exists())
+        self.assertFalse((self.root / "unexpected-curl").exists())
+
+    @unittest.skipUnless(GNU_RSYNC and shutil.which("flock"), "requires GNU rsync and flock")
+    def test_verified_audit_refuses_competing_deploy_and_wrong_baseline_digest(self):
+        lock, old, digest = self.audit_fixture()
+        with lock.open("rb") as descriptor:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.invoke("verified-audit", baseline=(old, digest))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("IMBC_AUDIT_RESULT=failed step=audit-lock", result.stdout)
+        result = self.invoke("verified-audit", baseline=(old, "0" * 64))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("IMBC_AUDIT_RESULT=failed step=preview", result.stdout)
+        self.assertNotIn("previous directory", result.stdout + result.stderr)
+        self.assertEqual(list(self.gates.glob("deletion-audit-*")), [])
 
     def test_unapproved_bytes_and_nonprivate_archive_refused(self):
         result = self.run_mode(digest="0" * 64)
