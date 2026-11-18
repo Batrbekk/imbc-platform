@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { catalogFilterSchema, catalogPublicCompanySchema, catalogPublicPageSchema } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import { pilotCount, readSeedPlan } from '../../../scripts/nfr07/seed-plan.mjs';
 import { AuditService } from '../src/common/audit.service.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -25,6 +25,11 @@ function safeFailure(stage: string, error: unknown) {
   const state = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   return new Error(`NFR-07 seed pilot failed: ${stage}${typeof state === 'string' && /^[A-Z0-9]{5}$/.test(state) ? ` (${state})` : ''}`);
 }
+
+it('loads the contracts of this exact checkout rather than a dependency dist', async () => {
+  const source = await vi.importActual<typeof import('@imbc/contracts')>('../../../packages/contracts/src/index.ts');
+  requirePilot(catalogFilterSchema === source.catalogFilterSchema);
+});
 
 it('publishes only the selected canonical synthetic profiles through native review and diligence', async () => {
   let stage = 'disposable-scope';
