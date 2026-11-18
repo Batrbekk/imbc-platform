@@ -55,6 +55,7 @@ PostgreSQL и Mailpit. Остаются совместная проверка о
 провайдеров, ответственные за UAT, production-серверы и место для CI/CD.
 GitLab пока отсутствует.
 
+[Отдельные инструменты приёмки и их статус](2026-11-18-acceptance-companions.md) ·
 [Этапы и подзадачи](2026-11-18-stages-and-subtasks.md) ·
 [Что подтверждено проверками](2026-11-18-release1-regression.md) ·
 [Восстановление перед обновлением Azure dev](../deployment/2026-11-18-azure-release1-checkpoint.md) ·
