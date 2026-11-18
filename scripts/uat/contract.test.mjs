@@ -191,7 +191,7 @@ test('served marker, every asset and actual SPA fallback are observed; drift nev
 });
 
 test('live DOM rejects wrong locale/title/path, pending data, errors, external resources and hidden windows', () => {
-  const element = text => ({ textContent: text, getClientRects: () => [1] });
+  const element = text => ({ textContent: text, getClientRects: () => [{ width: 10, height: 10 }] });
   const heading = element('Catalog');
   const state = { path: '/catalog', locale: 'en', title: 'Catalog · IMBC', visible: 'visible', focused: true,
     busy: false, error: false, resource: 'http://127.0.0.1:18080/assets/index-abc.js' };

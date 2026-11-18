@@ -2,28 +2,32 @@
   "schemaVersion": 1,
   "kind": "offline-harness-checks-not-application-uat",
   "sourceSha": "f4091c7b597d28c98958e0a21da547947b37dba6",
-  "from": 1795009706187,
-  "until": 1795009707868,
+  "from": 1795023843857,
+  "until": 1795023845369,
   "node": "v25.2.1",
   "checks": {
-    "tests": 48,
-    "pass": 48,
+    "tests": 59,
+    "pass": 59,
     "fail": 0,
     "skipped": 0,
     "cancelled": 0,
     "syntax": true,
     "diffWhitespace": true,
-    "fullFrozenCheckoutBytesAndModes": true
+    "fullFrozenCheckoutBytesAndModes": true,
+    "isolatedGitFrozenCheckout": true
   },
   "fileSha256": {
-    "scripts/uat/contract.mjs": "3157f98f258194f5d2e53cef8867e4a1effcd5b5320a6b314d1cc3cb3d992dd2",
-    "scripts/uat/webdriver.mjs": "b638341aa75f7bffb19e803697737ff6ee0b67ac07173a8c86dddd3fade61986",
-    "scripts/uat/run.mjs": "cf889af3b6edabdbc81e5bd75c5a04453774bdabcfc5c789640f9a425c12699b",
-    "scripts/uat/inventory.mjs": "86694d4fe1f88c55a4b05aa04e149411ad1b5e68d094db548d555bbe594375fa",
-    "scripts/uat/contract.test.mjs": "640caedd292a1051d597514e06df756d4023f3bcb5e19da5abe972665ef9d532",
     "scripts/uat/browser-proof.mjs": "6d8c4f897bdf8697f1cd4dc6a02c9f2c1e9d5421075d40ebbf1a00eea0161b40",
-    "scripts/uat/source-proof.mjs": "a6bc735590762d291c562b3d61b4614cd7c3bbe2f5bf0970b438cdf1e0c2fcb9",
-    "scripts/uat/hardening.test.mjs": "8f7feed4bfceb662921a9e607b744f0daca4058a8cddde4e718ac56b49d4a297"
+    "scripts/uat/contract.mjs": "3157f98f258194f5d2e53cef8867e4a1effcd5b5320a6b314d1cc3cb3d992dd2",
+    "scripts/uat/contract.test.mjs": "d9d48798e4cc2ca170d009251fde45d2bac12ac7d8b233389143a730635d8b47",
+    "scripts/uat/git-read.mjs": "482d9293821147df3baefe6912fe558a49eb9ac2fa68febfbfd3727d8f81d4c4",
+    "scripts/uat/hardening.test.mjs": "e2f5a2d9179e013e127a2e66ab22eb64fa3149c9557b507813edc8a2dddbb003",
+    "scripts/uat/inventory.mjs": "86694d4fe1f88c55a4b05aa04e149411ad1b5e68d094db548d555bbe594375fa",
+    "scripts/uat/isolation.test.mjs": "e012a7297fbcd3da17473546b22540241a67f84ab05057eb92001cc070d01562",
+    "scripts/uat/receipt-output.mjs": "07f203c376042a11285c2e0f67be47d3558377479024c095080c102b2a2daf19",
+    "scripts/uat/run.mjs": "007566c27e2668006bac628f8dd2e474fdc4ae962942540929c34f1dfbeecb98",
+    "scripts/uat/source-proof.mjs": "357ea422c54f380c5a2df5242fe21158afe2dad7f4208d5bf3d05b60f6bf68d1",
+    "scripts/uat/webdriver.mjs": "71741a30f93b82307764b02a0030a2af161e35aa3416dfe661d536722ea89675"
   },
   "inventory": {
     "schemaVersion": 1,
@@ -110,6 +114,9 @@
     "full-checkout-and-recursive-dist",
     "exact-forbidden-problem-details",
     "visible-result-readiness",
-    "bounded-confirmed-webdriver-cleanup"
+    "bounded-confirmed-webdriver-cleanup",
+    "isolated-git-no-replace-or-lazy-fetch-exact-root",
+    "positive-area-and-eight-whitelisted-predicates",
+    "private-output-reserved-before-attempt-late-failure-teardown"
   ]
 }

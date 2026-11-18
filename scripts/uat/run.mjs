@@ -1,17 +1,17 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, open, realpath, writeFile } from 'node:fs/promises';
+import { lstat, open, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SOURCE, ROLES, LOCALES, CHANNELS, MATRIX, PAGES, SmokeError, require, validateFixture, markerPath, markerMatches, browserMatches, channelResult } from './contract.mjs';
-import { WebDriver, browserGet, pageObservation, cleanupState } from './webdriver.mjs';
+import { WebDriver, browserGet, pageObservation, cleanupState, checkedObservation, OBSERVATION_KEYS, visibleLink } from './webdriver.mjs';
+import { gitRead } from './git-read.mjs';
 import { verifyCheckout, verifyDist } from './source-proof.mjs';
 import { verifyBrowserPin } from './browser-proof.mjs';
+import { withReceipt } from './receipt-output.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 8 * 1024 * 1024 });
 const usage = 'node scripts/uat/run.mjs --confirm-disposable --fixture /private/.../fixture.json --channel chrome|edge|firefox|safari --webdriver http://127.0.0.1:4444 --output /private/.../receipt.json';
 
 export async function privateFixture(path) {
@@ -53,7 +53,7 @@ export async function verifySource(v) {
   await verifyCheckout(v.sourceRoot);
   await verifyDist(join(v.sourceRoot, 'apps/web/dist'), v.assets);
   const messages = {};
-  for (const locale of LOCALES) messages[locale] = JSON.parse(git(v.sourceRoot, 'show', `${SOURCE}:apps/web/messages/${locale}.json`));
+  for (const locale of LOCALES) messages[locale] = JSON.parse(gitRead(v.sourceRoot, 'show', `${SOURCE}:apps/web/messages/${locale}.json`));
   return messages;
 }
 
@@ -88,9 +88,9 @@ async function observe(driver, v, path, locale, messages) {
     require(Date.now() < v.window.until, 'stand-window-expired');
     const current = await driver.command('GET', '/url');
     require(typeof current === 'string' && current.startsWith(v.target + '/'), 'browser-left-origin');
-    const result = await driver.sync(`return (${pageObservation.toString()})(...arguments)`, [path, locale, title, messages.common.appName, page.ready, loading, errors, v.assets.map(a => a.path), lps]);
+    const result = checkedObservation(await driver.sync(`return (${pageObservation.toString()})(...arguments)`, [path, locale, title, messages.common.appName, page.ready, loading, errors, v.assets.map(a => a.path), lps]));
     require(result?.resourcesBound === true, 'browser-unbound-resource');
-    if (Object.values(result).every(value => value === true)) return result;
+    if (OBSERVATION_KEYS.every(key => result[key] === true)) return result;
     await pause(150);
   } while (Date.now() < until);
   throw new SmokeError('page-assertion');
@@ -145,8 +145,8 @@ export async function runChannel(v, channel, driver, messages) {
             await apiCheck(driver, '/api/auth/me', 'me', actor);
             if (step.kind === 'allowed') await driver.click('css selector', `a[href=${JSON.stringify(step.path)}]`);
             if (step.kind === 'denied') {
-              const visibleLink = await driver.sync('return [...document.querySelectorAll("a")].some(a => a.getAttribute("href") === arguments[0] && a.getClientRects().length > 0)', [step.path]);
-              require(visibleLink === false, 'forbidden-navigation-visible');
+              const linkVisible = await driver.sync(`return (${visibleLink.toString()})(...arguments)`, [step.path]);
+              require(linkVisible === false, 'forbidden-navigation-visible');
               await driver.navigate(v.target + step.path);
             }
             const destination = step.kind === 'denied' ? matrix.home : step.path;
@@ -184,14 +184,18 @@ async function main() {
   require(options.webdriver !== v.target, 'webdriver-is-app-origin');
   const driver = new WebDriver(options.webdriver);
   const messages = await verifySource(v);
-  const report = await runChannel(v, options.channel, driver, messages);
-  if (!report.cleanup.confirmed) console.error(JSON.stringify({ outcome: 'incomplete', ownerAction: report.cleanup.ownerAction }));
-  await writeFile(options.output, JSON.stringify(report, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-  console.log(JSON.stringify({ channel: report.channel, outcome: report.outcome, rows: report.rows.length, errorCode: report.errorCode }));
-  if (report.outcome !== 'passed-readonly-smoke') process.exitCode = 1;
+  const { report, persisted } = await withReceipt(options.output, options.channel,
+    () => runChannel(v, options.channel, driver, messages), async () => {
+      try { await driver.close(); } catch { /* The retained state determines the owner action. */ }
+      return cleanupState(driver);
+    });
+  console.log(JSON.stringify({ channel: report.channel, attempted: report.attempted, outcome: report.outcome,
+    rows: report.rows.length, errorCode: report.errorCode, receiptPersisted: persisted,
+    cleanup: { confirmed: report.cleanup.confirmed, ownerAction: report.cleanup.ownerAction } }));
+  if (report.outcome !== 'passed-readonly-smoke' || !persisted) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(error => {
-  console.error(JSON.stringify({ outcome: 'not-run', errorCode: error instanceof SmokeError ? error.code : 'smoke-precondition-failed' }));
+  console.error(JSON.stringify({ attempted: false, outcome: 'not-run', errorCode: error instanceof SmokeError ? error.code : 'smoke-precondition-failed' }));
   process.exitCode = 1;
 });

@@ -1,18 +1,14 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SOURCE, require } from './contract.mjs';
-
-const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], {
-  encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024,
-});
+import { gitRead } from './git-read.mjs';
 export async function verifyCheckout(root, source = SOURCE) {
   require(await realpath(root) === root, 'source-realpath');
-  require(git(root, 'rev-parse', 'HEAD').trim() === source, 'source-head');
+  require(gitRead(root, 'rev-parse', 'HEAD').trim() === source, 'source-head');
   // No pathspec: root workspace/build config and every other tracked/untracked path count.
-  require(!git(root, 'status', '--porcelain', '--untracked-files=all').trim(), 'source-dirty');
-  const tree = git(root, 'ls-tree', '-rz', '--full-tree', source).split('\0').filter(Boolean);
+  require(!gitRead(root, 'status', '--porcelain', '--untracked-files=all').trim(), 'source-dirty');
+  const tree = gitRead(root, 'ls-tree', '-rz', '--full-tree', source).split('\0').filter(Boolean);
   for (const entry of tree) {
     const match = /^(100644|100755) blob ([a-f0-9]{40})\t([\s\S]+)$/.exec(entry);
     require(match, 'source-nonregular-entry');

@@ -1,9 +1,26 @@
-import { SmokeError, require, CHANNELS, validateBrowserPin } from './contract.mjs';
+import { SmokeError, require, fields, CHANNELS, validateBrowserPin } from './contract.mjs';
 import { loopbackOrigin } from '../nfr07/contract.mjs';
 
 export const cleanupState = driver => driver.id === null && !driver.creationUnknown
   ? { confirmed: true, ownerAction: null }
   : { confirmed: false, ownerAction: 'destroy-dedicated-webdriver-and-owned-automation-windows' };
+
+export const OBSERVATION_KEYS = ['pathMatches', 'localeMatches', 'titleMatches', 'headingMatches', 'ready', 'visible', 'focused', 'resourcesBound'];
+export function checkedObservation(value) {
+  require(fields(value, OBSERVATION_KEYS) && OBSERVATION_KEYS.every(key => typeof value[key] === 'boolean'), 'page-observation-shape');
+  return Object.fromEntries(OBSERVATION_KEYS.map(key => [key, value[key]]));
+}
+
+export function visibleLink(path) {
+  return [...document.querySelectorAll('a')].some(element => {
+    if (element.getAttribute('href') !== path || ![...element.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) return false;
+    for (let current = element; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (current.hidden || ['hidden', 'collapse'].includes(style.visibility) || style.display === 'none' || style.opacity === '0') return false;
+    }
+    return true;
+  });
+}
 
 /** Existing dedicated local WebDriver only. Never starts a browser service, downloads or installs. */
 export class WebDriver {
@@ -109,7 +126,7 @@ export function browserGet(path, kind, expected, done) {
 
 export function pageObservation(path, locale, title, appName, ready, loading, errors, assets, lps) {
   const visible = element => {
-    if (!element || element.hidden || !element.getClientRects().length) return false;
+    if (!element || element.hidden || ![...element.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) return false;
     for (let current = element; current; current = current.parentElement) {
       const style = getComputedStyle(current);
       if (current.hidden || ['hidden', 'collapse'].includes(style.visibility) || style.display === 'none' || style.opacity === '0') return false;

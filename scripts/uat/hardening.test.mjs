@@ -129,7 +129,7 @@ test('a denial requires exact Problem Details media type, forbidden code and mat
 });
 
 test('visible readiness and LPS results exclude a lone control, hidden table, pending total or missing empty state', () => {
-  const node = (text = '', shown = true) => ({ textContent: text, getClientRects: () => shown ? [1] : [], parentElement: null });
+  const node = (text = '', shown = true) => ({ textContent: text, getClientRects: () => shown ? [{ width: 10, height: 10 }] : [], parentElement: null });
   const state = { readyVisible: true, statuses: [], rows: [], empty: [], path: '/catalog' };
   const main = { querySelectorAll: selector => {
     if (selector === 'table') return [node('', state.readyVisible)];
