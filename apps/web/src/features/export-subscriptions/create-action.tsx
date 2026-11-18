@@ -22,7 +22,6 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   scope: ExportSubscriptionIdentity; currentSearch: string; refresh: () => Promise<unknown>; authorityCurrent: boolean;
 }) {
   const t = useTranslations("exportSubscriptions");
-  const common = useTranslations("common");
   const navigate = useNavigate();
   const nameId = useId();
   const draft = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(currentSearch)));
@@ -97,7 +96,7 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
           </div>
         </div>}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setSnapshot(null)}>{common("cancel")}</Button>
+          <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setSnapshot(null)}>{t("cancel")}</Button>
           <Button type="submit" disabled={mutation.isPending || denied || conflict || !name.trim()}>
             {t(mutation.isPending ? "saving" : "create")}
           </Button>

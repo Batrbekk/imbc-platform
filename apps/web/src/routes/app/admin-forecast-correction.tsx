@@ -21,7 +21,8 @@ type Line = z.infer<typeof forecastCanonicalResolutionLineSchema>;
 export type ForecastCorrectionDraft = {
   sourceId: string; kpvedName: string; tnVed: string; quantity: string; description: string; reason: string;
   commodity: ForecastCorrectionOption | null; subcommodity: ForecastCorrectionOption | null;
-  unit: ForecastCorrectionOption | null; kpved: ForecastCorrectionOption | null; confirmedClearKpved: boolean;
+  unit: ForecastCorrectionOption | null; kpved: ForecastCorrectionOption | null;
+  confirmedClearKpved: boolean; lostKpved?: boolean;
 };
 type Props = {
   endpoint: string; scope: ForecastAdminScope; versionId: string; row: number; busy: boolean;
@@ -93,13 +94,16 @@ function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, bus
     unit: expired(start.unit) ? null : start.unit,
     kpved: expired(start.kpved) ? null : start.kpved,
   };
-  const mappingsChanged = [start.commodity, start.subcommodity, start.unit, start.kpved].some(expired);
+  const lostKpved = (start.lostKpved ?? false) || (!values.kpved && (expired(start.kpved)
+    || (selection.some(item => item.dictionary === "kpved") && !evidence.retained.includes("kpved"))));
+  const mappingsChanged = [start.commodity, start.subcommodity, start.unit].some(expired) || (lostKpved && !values.confirmedClearKpved);
   const { sourceId, kpvedName, tnVed, quantity, description, reason, commodity, subcommodity, unit, kpved, confirmedClearKpved } = values;
-  const update = (changes: Partial<ForecastCorrectionDraft>) => updateDraft(operationKey, { ...values, ...changes });
+  // A text edit must not silently discard a mapping that became invalid while this row was open.
+  const update = (changes: Partial<ForecastCorrectionDraft>) => updateDraft(operationKey, { ...start, lostKpved, ...changes });
   const [invalid, setInvalid] = useState(false);
   const [revoked, setRevoked] = useState(false);
   const usedChild = commodity?.id === subcommodity?.parent ? subcommodity : null;
-  const needsKpvedDecision = Boolean(source?.kpvedCode && !kpved?.approvedSource);
+  const needsKpvedDecision = !kpved?.approvedSource && (Boolean(source?.kpvedCode) || lostKpved);
   const optionsScope = { endpoint, scope, versionId, disabled: busy, onDeny: () => {
     updateDraft(operationKey, undefined); setRevoked(true); void refreshIdentity();
   } };
@@ -119,7 +123,7 @@ function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, bus
         return;
       }
       setInvalid(false);
-      save(parsed.data, reason.trim(), needsKpvedDecision && confirmedClearKpved ? true : undefined);
+      save(parsed.data, reason.trim(), needsKpvedDecision && confirmedClearKpved && source?.kpvedCode ? true : undefined);
     }}>
       <p className="text-sm text-muted-foreground">{t(source ? "correctionHelp" : "correctionNoDefaults")}</p>
       {mappingsChanged && <Alert><AlertDescription>{t("selectedMappingsChanged")}</AlertDescription></Alert>}
@@ -133,14 +137,14 @@ function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, bus
         <MappingChoice {...optionsScope} kind="unit" value={unit} select={value => update({ unit: value })} />
         <TextInput id={`${ids}-quantity`} label={t("fields.total_quantity")} value={quantity} update={value => update({ quantity: value })} disabled={busy} max={1000} required />
         <div className="min-w-0 space-y-2">
-          <MappingChoice {...optionsScope} kind="kpved" value={kpved} select={value => update({ kpved: value, confirmedClearKpved: false })} />
+          <MappingChoice {...optionsScope} kind="kpved" value={kpved} select={value => update({ kpved: value, lostKpved: false, confirmedClearKpved: false })} />
           {source?.kpvedCode && <p className="text-sm text-muted-foreground wrap-anywhere">{t("originalKpved", { code: source.kpvedCode })}</p>}
           {needsKpvedDecision && <div className="space-y-2">
-            <p className="text-sm">{t("confirmOriginalKpved")}</p>
+            <p className="text-sm">{t(source?.kpvedCode ? "confirmOriginalKpved" : "confirmLostKpved")}</p>
             <div className="flex items-start gap-2">
               <Checkbox id={`${ids}-clear-kpved`} checked={confirmedClearKpved} disabled={busy}
-                onCheckedChange={checked => update({ confirmedClearKpved: checked })} />
-              <Label htmlFor={`${ids}-clear-kpved`} className="leading-normal">{t("removeOriginalKpved")}</Label>
+                onCheckedChange={checked => update({ ...(checked ? { kpved: null } : {}), confirmedClearKpved: checked })} />
+              <Label htmlFor={`${ids}-clear-kpved`} className="leading-normal">{t(source?.kpvedCode ? "removeOriginalKpved" : "continueWithoutKpved")}</Label>
             </div>
           </div>}
         </div>
@@ -222,7 +226,10 @@ function MappingChoice({ endpoint, scope, versionId, kind, parent, value, select
         onClick={findOptions}>{t("search")}</Button>
     </div>
     <div className="flex min-w-0 gap-2">
-      <Select items={choices} value={value ? optionKey(value) : null} onValueChange={key => select(key ? items.get(key) ?? null : null)}
+      <Select items={choices} value={value ? optionKey(value) : null} onValueChange={key => {
+        const picked = key ? items.get(key) : undefined;
+        if (picked) select(picked);
+      }}
         disabled={disabled || !available || checking || options.isError}>
         <SelectTrigger id={`${ids}-choice`} className="w-full min-w-0"><SelectValue placeholder={t("selectMapping")} /></SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>{choices.map(entry => <SelectItem key={entry.value} value={entry.value}>{entry.label}</SelectItem>)}</SelectContent>

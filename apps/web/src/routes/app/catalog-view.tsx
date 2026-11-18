@@ -59,7 +59,7 @@ export function CatalogView() {
   const common = useTranslations("common");
   const format = useFormat();
   const tSubscriptions = useTranslations("exportSubscriptions");
-  const me = useMe({ sensitive: true });
+  const me = useMe({ revalidateSensitiveView: true });
   const subscriptionOwner = ownerScope(me.isError ? undefined : me.data);
   const subscriptionAuthorityCurrent = me.isSuccess && me.fetchStatus === "idle";
   // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.

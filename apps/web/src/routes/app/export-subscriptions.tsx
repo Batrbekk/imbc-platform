@@ -66,7 +66,6 @@ export function ExportSubscriptionsPage() {
 
 function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
   const t = useTranslations("exportSubscriptions");
-  const common = useTranslations("common");
   const format = useFormat();
   const client = useQueryClient();
   const [archive, setArchive] = useState(false);
@@ -143,7 +142,7 @@ function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
                     <AlertDialogHeader><AlertDialogTitle>{t("confirmRemove")}</AlertDialogTitle>
                       <AlertDialogDescription>{t("removeDescription", { name: item.name })}</AlertDialogDescription></AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>{common("cancel")}</AlertDialogCancel>
+                      <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
                       <AlertDialogAction variant="destructive" disabled={disabled} onClick={() => {
                         setConfirmation(null);
                         mutation.mutate({ id: item.id, state: "deleted" });

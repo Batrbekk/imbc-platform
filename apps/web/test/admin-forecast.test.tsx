@@ -325,36 +325,41 @@ describe("IMBC forecast administration", () => {
     }
   });
 
-  it.each(["replace", "remove"] as const)("requires an explicit choice to %s a retired original KP VED code", async action => {
+  it.each(["replace", "remove", "continue without"] as const)("requires an explicit choice to %s a retired KP VED selection", async action => {
     const commodity = { id: id(11), dictionary: "forecast_commodity", code: "cat", parent: null, names: {}, approvedSource: null };
     const subcommodity = { id: id(12), dictionary: "forecast_subcommodity", code: "sub", parent: commodity.id, names: {}, approvedSource: null };
     const unit = { id: id(13), dictionary: "unit", code: "each", parent: null, names: {}, approvedSource: null };
     const selected = [commodity, subcommodity, unit];
     const replacement = { id: id(14), dictionary: "kpved", code: "0041", parent: null, names: {}, approvedSource: "Exact replacement" };
-    const original = { sourceId: null, kpvedCode: "Retired source", kpvedName: null,
-      kpvedEntryId: id(15), tnVedCode: "008319", commodityId: commodity.id, subcommodityId: subcommodity.id,
+    const sourceCode = "Retired source";
+    const sourceId = id(15);
+    const sourcePresent = action !== "continue without";
+    const original = { sourceId: null, kpvedCode: sourcePresent ? sourceCode : null, kpvedName: null,
+      kpvedEntryId: sourcePresent ? sourceId : null, tnVedCode: "008319", commodityId: commodity.id, subcommodityId: subcommodity.id,
       unitId: unit.id, description: "Synthetic pump", totalQuantity: "15.0001" };
-    const originalOption = { ...replacement, id: original.kpvedEntryId, approvedSource: original.kpvedCode };
+    const originalOption = { ...replacement, id: sourceId, approvedSource: sourceCode };
     let retired = false;
     const continuation = "a".repeat(64);
     const writes: unknown[] = [];
+    const rechecks: unknown[][] = [];
     stubApi({
       "GET /api/auth/me": { body: session },
       [`GET ${versionPath}/preview`]: { body: preview },
       [`GET ${versionPath}/rows`]: () => Response.json({ ...issuePage, rows: [{ rowNumber: 3, decision: writes.length ? "correct" : null,
         issues: [{ field: "description", problem: "invalid_text", sourceCell: null, resolvedAt: null }], negativeAcceptanceLine: null }] }),
       [`GET ${versionPath}/rows/3/correction`]: () => Response.json({ versionId, rowNumber: 3, reviewer: scope, defaults: original,
-        selected: retired ? selected : [...selected, originalOption], retained: [] }),
+        selected: retired || !sourcePresent ? selected : [...selected, originalOption], retained: [] }),
       [`POST ${versionPath}/rows/3/correction/recheck`]: (_url, init) => {
-        expect(JSON.parse(String(init?.body)).selection).toContainEqual({ id: originalOption.id, dictionary: "kpved",
-          parent: null, approvedSource: originalOption.approvedSource });
+        const requested = JSON.parse(String(init?.body)).selection as Array<{ dictionary: string }>;
+        rechecks.push(requested);
         return Response.json({ versionId, rowNumber: 3, reviewer: scope, defaults: original, selected,
-          retained: selected.map(item => item.dictionary) });
+          retained: requested.map(item => item.dictionary).filter(dictionary => dictionary !== "kpved" || !retired) });
       },
       [`GET ${versionPath}/correction-options`]: url => {
         const kind = url.searchParams.get("kind");
         const after = url.searchParams.get("after");
-        const items = kind === "kpved" ? [after === continuation ? replacement : { ...replacement, approvedSource: "First page value" }]
+        const items = kind === "kpved" ? [after === continuation ? replacement
+          : retired ? { ...replacement, approvedSource: "First page value" } : originalOption]
           : selected.filter(option => option.dictionary === kind);
         return Response.json({ versionId, kind, parent: url.searchParams.get("parent"), reviewer: scope, items,
           nextAfter: kind === "kpved" && !after ? continuation : null });
@@ -367,17 +372,27 @@ describe("IMBC forecast administration", () => {
     });
     const { user } = renderRoute(`${route}/${versionId}`, { locale: "en" });
     await user.click(await screen.findByRole("button", { name: label.correct }));
-    await screen.findByText(label.originalKpved.replace("{code}", original.kpvedCode));
+    if (sourcePresent) await screen.findByText(label.originalKpved.replace("{code}", sourceCode));
+    else {
+      const choices = await screen.findByRole<HTMLButtonElement>("combobox", { name: label.fields.kpved_code });
+      await waitFor(() => expect(choices.disabled).toBe(false));
+      await user.click(choices);
+      await user.click(await screen.findByRole("option", { name: sourceCode }));
+      expect(choices.textContent).toContain(sourceCode);
+    }
     await user.type(screen.getByLabelText(label.decisionReason), "Checked against workbook");
     expect(screen.queryByText(label.confirmOriginalKpved)).toBeNull();
     retired = true;
     try {
       await refocus();
-      await screen.findByText(label.selectedMappingsChanged);
+      const pickedValue = { id: originalOption.id, dictionary: "kpved", parent: null, approvedSource: originalOption.approvedSource };
+      await waitFor(() => expect(rechecks.at(-1)).toContainEqual(pickedValue));
       expect((await screen.findByLabelText<HTMLInputElement>(label.decisionReason)).value).toBe("Checked against workbook");
+      await screen.findByText(label.selectedMappingsChanged);
     } finally {
       focusManager.setFocused(undefined);
     }
+    if (!sourcePresent) await user.type(screen.getByLabelText(label.fields.description), " updated");
     const submit = screen.getByRole<HTMLButtonElement>("button", { name: label.saveDecision });
     expect(submit.disabled).toBe(true);
     await user.click(submit);
@@ -390,13 +405,27 @@ describe("IMBC forecast administration", () => {
       await user.click(choices);
       await user.click(await screen.findByRole("option", { name: replacement.approvedSource }));
     } else {
-      await user.click(screen.getByRole("checkbox", { name: label.removeOriginalKpved }));
+      await user.click(screen.getByRole("checkbox", { name: sourcePresent ? label.removeOriginalKpved : label.continueWithoutKpved }));
+      if (!sourcePresent) {
+        retired = false;
+        const priorRechecks = rechecks.length;
+        try {
+          await refocus();
+          await waitFor(() => expect(rechecks.length).toBeGreaterThan(priorRechecks));
+          expect(rechecks.at(-1)).not.toContainEqual(expect.objectContaining({ dictionary: "kpved" }));
+          const removal = await screen.findByRole("checkbox", { name: label.continueWithoutKpved });
+          expect(removal.getAttribute("aria-checked")).toBe("true");
+        } finally {
+          focusManager.setFocused(undefined);
+        }
+      }
     }
-    await user.click(submit);
+    await user.click(screen.getByRole("button", { name: label.saveDecision }));
     await screen.findByText(label.decisions.correct);
     expect(writes).toEqual([{ ...scope, rowNumber: 3, kind: "correct", operationKey: expect.any(String),
       reason: "Checked against workbook", statement: forecastResolutionStatement,
       ...(action === "remove" ? { confirmedClearKpved: true } : {}), line: { ...original,
+        description: sourcePresent ? original.description : `${original.description} updated`,
         kpvedCode: action === "replace" ? replacement.approvedSource : null, kpvedEntryId: action === "replace" ? replacement.id : null } }]);
   });
 
