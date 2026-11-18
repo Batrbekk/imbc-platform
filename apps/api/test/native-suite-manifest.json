@@ -107,6 +107,7 @@
     ],
     "unit_only": [
       "test/accounts.http.test.ts",
+      "test/activity-audit-denial.test.ts",
       "test/adata-allowance.test.ts",
       "test/adata-boundary.test.ts",
       "test/adata-client.test.ts",
