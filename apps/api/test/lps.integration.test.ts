@@ -24,11 +24,10 @@ import * as readGraph from '../src/modules/lps/lps-read.js';
 import { DictionariesService } from '../src/modules/dictionaries/dictionaries.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { startHttp, type HttpStand } from './support/http.js';
+import { archiveLpsFixtureRows } from './support/lps-fixture.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 
 const ROOT = '/api/v1/lps';
-const TABLES =
-  'lps_contact_email,lps_contact_phone,lps_contact,lps_location,lps_entry_commodity,lps_entry,lps_company_country,lps_company';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and HTTP', () => {
   let pool: pg.Pool, db: Database, http: HttpStand, service: LpsService;
   let orgId: string, accounts: Record<Role, string>, references: Record<string, string>;
@@ -98,7 +97,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     service = new LpsService(pool, new AuditService(db));
   }, 60000);
   beforeEach(async () => {
-    await pool.query(`truncate ${TABLES}`);
+    await archiveLpsFixtureRows(pool, accounts.expert, Object.values(accounts));
     http = await startHttp({
       controllers: [LpsController],
       providers: [{ provide: LpsService, useValue: service }],

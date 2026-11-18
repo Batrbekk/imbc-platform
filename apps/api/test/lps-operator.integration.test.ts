@@ -12,6 +12,7 @@ import { LpsOperatorService } from '../src/modules/lps/lps-operator.service.js';
 import { LpsOperatorController } from '../src/modules/lps/lps-operator.controller.js';
 import { migrateThrough,openTestPool,resetDatabase } from './support/database.js';
 import { startHttp,type HttpStand } from './support/http.js';
+import { archiveLpsFixtureRows } from './support/lps-fixture.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 const root='/api/v1/lps/operator';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actual PostgreSQL/HTTP',()=>{
@@ -41,7 +42,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     staff=await startHttp({controllers:[LpsController],providers:[{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:imbc,accountIds:accounts});
   },60000);
   beforeEach(async()=>{
-    await pool.query('truncate lps_contact_email,lps_contact_phone,lps_contact,lps_location,lps_entry_commodity,lps_entry,lps_company_country,lps_company');
+    await archiveLpsFixtureRows(pool,accounts.expert,Object.values(accounts));
     const company=lpsCompanyReadSchema.parse(await body(await staff.send('POST','/api/v1/lps/companies','expert',{name:'Same display company',countryIds:[refs.KZ]})));
     const other=lpsCompanyReadSchema.parse(await body(await staff.send('POST','/api/v1/lps/companies','expert',{name:'Same display company'})));
     first=await create({companyId:company.id,scopeDescription:'Fixture pump',statusId:refs.planning,plannedLaunch:'Q4 2027 / Q1 2028',lastUpdatedOn:'2026-11-01',commodityTypeIds:[refs.A1,refs.A2,refs.B1],locations:[{city:'HIDDEN_CITY_ONE',regionId:refs.R2},{city:'HIDDEN_CITY_TWO',regionId:refs.R1},{city:'HIDDEN_CITY_NULL',regionId:null}],comment:'HIDDEN_COMMENT',investmentUsd:'9007199254740993.0012',newJobs:700,contacts:[{fullName:'HIDDEN_PERSON',roleTitle:'HIDDEN_TITLE',emails:['hidden@fixture.local'],phones:['+77010000001']}]});
