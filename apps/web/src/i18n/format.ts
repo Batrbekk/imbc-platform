@@ -50,6 +50,17 @@ function withDate(value: DateInput, render: (date: Date) => string): string {
   return Number.isNaN(date.getTime()) ? NO_DATE : render(date);
 }
 
+/** Almaty calendar filters include the entire last day, including PostgreSQL's microseconds. */
+const almatyOffset = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, timeZoneName: "longOffset" });
+
+export function almatyDateBoundary(date: string, end: boolean): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const noon = new Date(date + "T12:00:00Z");
+  if (Number.isNaN(noon.getTime())) return date;
+  const offset = almatyOffset.formatToParts(noon).find(part => part.type === "timeZoneName")?.value.match(/^GMT([+-]\d{2}:\d{2})$/)?.[1];
+  return offset ? date + (end ? "T23:59:59.999999" : "T00:00:00.000") + offset : date;
+}
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 let almaty: Intl.DateTimeFormat | undefined;

@@ -98,6 +98,17 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor(role, '/admin/reviews-more')).toBe('/admin/reviews-more');
   });
 
+  it('opens only the audit surfaces allowed by each role (AUD-03)', () => {
+    for (const role of ROLES) {
+      const allowed = [
+        ['/admin/audit?focus=current', role === 'director' || role === 'administrator'],
+        ['/admin/%61udit/snapshots/', role === 'director'],
+        ['/lps/%61udit?focus=current', role === 'director' || role === 'administrator' || role === 'expert'],
+      ] as const;
+      for (const [saved, access] of allowed) expect(destinationFor(role, saved)).toBe(access ? saved : roleHome(role));
+    }
+  });
+
   it('/profile только у производителя: у остальных ролей — стартовая страница', () => {
     for (const role of ROLES)
       expect(destinationFor(role, '/profile?tab=main'), role).toBe(

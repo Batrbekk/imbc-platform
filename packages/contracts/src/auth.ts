@@ -54,6 +54,7 @@ const GUARDED_PAGES = new Map<string, Action>([
   ['/reviews', 'review.take'],
   ['/admin/accounts', 'accounts.manage'],
   ['/admin/reviews', 'review.assign'],
+  ['/admin/audit', 'audit.read'],
   ['/references', 'reference.read'],
   ['/lps', 'lps.read'],
   ['/imbc', 'imbc_records.read'],
@@ -95,6 +96,8 @@ export function destinationFor(role: Role, saved: unknown): string {
     return home;
   const requestClassPages=[['/operator/requests/manufacturer','operator_request.read','d_operator'],['/operator/requests','imbc_request.read','d_operator'],['/manufacturer/requests','operator_request.read','b_manufacturer']]as const;
   for(const [page,action,dataClass]of requestClassPages)if((pathname===page||pathname.startsWith(page+'/'))&&!can(role,action,dataClass))return home;
+  if ((pathname === '/admin/audit/snapshots' || pathname.startsWith('/admin/audit/snapshots/')) && role !== 'director') return home;
+  if ((pathname === '/lps/audit' || pathname.startsWith('/lps/audit/')) && (role === 'operator' || !can(role, 'lps.read', 'g_lps'))) return home;
   for (const [page, action] of GUARDED_PAGES)
     if ((pathname === page || pathname.startsWith(`${page}/`)) && !can(role, action)) return home;
   return target;

@@ -3,6 +3,7 @@ import {
   BookOpenIcon,
   BuildingIcon,
   ClipboardListIcon,
+  HistoryIcon,
   LayoutDashboardIcon,
   LogOutIcon,
   SearchIcon,
@@ -125,6 +126,8 @@ export function AppShell() {
     },
     { href: "/admin/reviews", label: t("nav.reviewAssignments"), icon: ClipboardListIcon, show: !!can(role, "review.assign") },
     { href: "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role === "administrator" && !!can(role, "lps.read") },
+    { href: "/admin/audit", label: t("audit.title"), icon: HistoryIcon, show: me.data.user.organizationType === "imbc" && !!can(role, "audit.read", "e_administration") },
+    { href: "/lps/audit", label: t("audit.lpsTitle"), icon: HistoryIcon, show: me.data.user.organizationType === "imbc" && role === "expert" && !!can(role, "lps.read", "g_lps") },
     { href: "/references", label: t("nav.references"), icon: BookOpenIcon, show: !!can(role, "reference.read") },
     {href:"/operator/requests",label:t("nav.operatorRequests"),icon:ClipboardListIcon,show:!!can(role,"imbc_request.read","d_operator")},
     {href:"/imbc/requests",label:t("nav.operatorRequests"),icon:ClipboardListIcon,show:!!can(role,"imbc_request.read","c_imbc")},
@@ -151,7 +154,7 @@ export function AppShell() {
                 <SidebarMenuItem key={i.href}>
                   <SidebarMenuButton
                     render={<Link to={i.href} />}
-                    isActive={(i.active ?? [i.href]).some((prefix) => pathname.startsWith(prefix))}
+                    isActive={(i.href !== "/lps" || !pathname.startsWith("/lps/audit")) && (i.active ?? [i.href]).some((prefix) => pathname.startsWith(prefix))}
                     tooltip={i.label}
                   >
                     <i.icon />
