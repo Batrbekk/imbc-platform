@@ -23,6 +23,7 @@ import { assertNativeMailpit, assertNativeTestUrl } from "./support/native-cohor
 import {
   prepareOperatorRequestsDatabase,
   migrateOperatorRequests,
+  REQUESTS_RELEASE_ONE_BOUND,
 } from "./support/operator-requests-database.js";
 import { seedSubmissionProfile } from "./support/profile-submit.js";
 import { createVerifiedFixtureWorkflow } from "./support/verified-fixture.js";
@@ -42,7 +43,7 @@ function nativeRequestError(error: unknown): unknown {
 }
 const uuid = () => randomUUID();
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
-  "OPR25–30 IMBC17/18 Requests on the cumulative Release 1 journal",
+  "OPR25–30 IMBC17/18 Requests across the historical Release 1 boundary on the current journal",
   () => {
     vi.setConfig({ hookTimeout: 120000, testTimeout: 30000 });
     let smtpUrl: string, mailpitUrl: string;
@@ -62,6 +63,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const legacy: Record<string, unknown>[] = [];
     let originalPolicies: unknown;
     let firstRelease: unknown;
+    let accountTruncateDenial = "NDA evidence and links are append-only";
     const counts = async () =>
       (
         await pool.query(
@@ -110,6 +112,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const migrations = async () => (await pool.query<{ hash: string; created_at: string }>(
       'select hash,created_at from drizzle.__drizzle_migrations order by id',
     )).rows;
+    const policies = async () => (await pool.query<{ value: unknown }>(
+      'select jsonb_agg(to_jsonb(p) order by role,data_class,action,condition) value from policy_rule p',
+    )).rows[0]!.value;
+    const legacyEvidence = async () => (await pool.query(`select
+      (select jsonb_agg(to_jsonb(c) order by source_table,source_id) from request_legacy_capture c) captures,
+      (select jsonb_agg(to_jsonb(m) order by source_table,source_id) from request_legacy_mapping m) mappings`
+    )).rows[0];
     beforeAll(async () => {
       const u = new URL(assertNativeTestUrl(process.env.TEST_DATABASE_URL));
       smtpUrl = assertNativeMailpit(process.env.SURVEY_NOTICE_TEST_SMTP_URL, 'smtp');
@@ -207,7 +216,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       legacy.push((await pool.query("insert into imbc_requests(sender_id,operator_org_id,subject,message,state,created_at)values($1,$2,'Infinite legacy','Original unresolved body','open','infinity')returning to_jsonb(imbc_requests)r",[actors.operator.id,actors.operator.organizationId])).rows[0].r);
       // The historical prefix installs its exact policy without manual repair.
       const historical = JSON.parse(await readFile(new URL("./fixtures/operator-requests/policy80.json", import.meta.url), "utf8")) as {rows: unknown[]};
-      originalPolicies=(await pool.query("select jsonb_agg(to_jsonb(p)order by role,data_class,action,condition)value from policy_rule p")).rows[0].value;
+      originalPolicies = await policies();
       const ordered = (rows: unknown[]) => rows.map(row => JSON.stringify(Object.entries(row as Record<string,unknown>).filter(([key])=>key!=="id").sort(([a],[b])=>a.localeCompare(b)))).sort();
       expect(ordered(originalPolicies as unknown[])).toEqual(ordered(historical.rows));
       expect((originalPolicies as unknown[]).length).toBe(80);
@@ -216,24 +225,52 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const journal = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8')) as {
         entries: { idx: number; tag: string; when: number }[];
       };
-      expect(journal.entries).toHaveLength(44);
-      expect(journal.entries.at(-1)?.tag).toBe('0043_file_publication_pending');
+      expect(journal.entries[37]?.tag).toBe('0037_operator_cooperation');
+      const releaseOneLength = journal.entries.findIndex(({ tag }) => tag === REQUESTS_RELEASE_ONE_BOUND.untilTag) + 1;
+      expect(releaseOneLength).toBe(44);
       expect(journal.entries.map(entry => entry.idx)).toEqual(Array.from({ length: journal.entries.length }, (_, idx) => idx));
       const expectedJournal = await Promise.all(journal.entries.map(async ({ tag, when }) => ({
         hash: createHash('sha256').update(await readFile(new URL(`../drizzle/${tag}.sql`, import.meta.url))).digest('hex'),
         created_at: String(when),
       })));
-      await migrateOperatorRequests(pool);
-      const joinedJournal = await migrations();
-      expect(joinedJournal).toEqual(expectedJournal);
-      expect(joinedJournal.slice(0, oldJournal.length)).toEqual(oldJournal);
-      firstRelease=(await pool.query("select jsonb_agg(to_jsonb(p)order by role,data_class,action,condition)value from policy_rule p")).rows[0].value;
-      await migrateOperatorRequests(pool);
-      expect(await migrations()).toEqual(joinedJournal);
+      await migrateOperatorRequests(pool, REQUESTS_RELEASE_ONE_BOUND);
+      const releaseOneJournal = await migrations();
+      expect(releaseOneJournal).toEqual(expectedJournal.slice(0, releaseOneLength));
+      expect(releaseOneJournal.slice(0, oldJournal.length)).toEqual(oldJournal);
+      firstRelease = await policies();
+      expect(firstRelease).toHaveLength(83);
+      const releaseOneEvidence = await legacyEvidence();
+      expect(releaseOneEvidence.captures).toHaveLength(legacy.length);
+      expect(releaseOneEvidence.mappings).toHaveLength(legacy.length);
+      await migrateOperatorRequests(pool, REQUESTS_RELEASE_ONE_BOUND);
+      expect(await migrations()).toEqual(releaseOneJournal);
+      expect(await policies()).toEqual(firstRelease);
+      expect(await legacyEvidence()).toEqual(releaseOneEvidence);
       writeNativeArtifact('requests-release1-journal.json', JSON.stringify({
-        before: oldJournal.length, after: joinedJournal.length, exactOriginalPrefix: true, exactReplay: true,
-        appliedSuffix: journal.entries.slice(oldJournal.length).map(entry => entry.tag),
+        before: oldJournal.length, after: releaseOneJournal.length, exactOriginalPrefix: true, exactReplay: true,
+        appliedSuffix: journal.entries.slice(oldJournal.length, releaseOneLength).map(entry => entry.tag),
       }, null, 2) + '\n');
+      // Only after sealing the historical proof, run the current runtime over the complete actual journal.
+      if (journal.entries.length > releaseOneLength) {
+        await migrateOperatorRequests(pool);
+        const currentJournal = await migrations();
+        expect(currentJournal).toEqual(expectedJournal);
+        expect(currentJournal.slice(0, releaseOneLength)).toEqual(releaseOneJournal);
+        expect(await policies()).toEqual(firstRelease);
+        expect(await legacyEvidence()).toEqual(releaseOneEvidence);
+        await migrateOperatorRequests(pool);
+        expect(await migrations()).toEqual(currentJournal);
+        expect(await policies()).toEqual(firstRelease);
+        expect(await legacyEvidence()).toEqual(releaseOneEvidence);
+        // Release 2 adds a published NDA guard to this same truncate cascade.
+        if (journal.entries.some(({ tag }) => tag === "0045_nda_publication"))
+          accountTruncateDenial = "Published NDA versions cannot be changed or deleted";
+        writeNativeArtifact('requests-current-journal.json', JSON.stringify({
+          before: releaseOneJournal.length, after: currentJournal.length,
+          exactReleaseOnePrefix: true, exactReplay: true, policyAndLegacyEvidenceUnchanged: true,
+          appliedSuffix: journal.entries.slice(releaseOneLength).map(entry => entry.tag),
+        }, null, 2) + '\n');
+      }
       workflow = await createVerifiedFixtureWorkflow(pool);
       await workflow.verify(g);
       await workflow.green(g);
@@ -958,7 +995,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       if(!error){
         const replay=await s.create(actors.operator,'imbc_request',body,key)as Record<string,unknown>,current=await s.read(actors.operator,'imbc_request','operator',requestId)as Record<string,unknown>;
         const audit=(await pool.query("select diff->'afterView' view from audit_entries where object_id=$1 and action='imbc_request.sent'",[requestId])).rows[0].view;
-        writeNativeArtifact('seal-'+alteration+'.json',JSON.stringify({alteration,committed:true,replay,current,auditView:audit},null,2)+'\n');
+        writeNativeArtifact(`seal-${alteration}.json`.toLowerCase(),JSON.stringify({alteration,committed:true,replay,current,auditView:audit},null,2)+'\n');
         if(alteration==='none'){expect(replay).toEqual(current);return;}
       }
       expect(error,'mismatched full immutable projection must be refused before commit').toMatchObject({code:'23514'});
@@ -967,7 +1004,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         message: alteration === 'staffSender' ? 'Request audit correlation differs' : 'Request full audience receipt differs',
       });
       expect(await counts()).toEqual(beforeCounts);
-      writeNativeArtifact('seal-refusal-'+alteration+'.json',JSON.stringify({alteration,code:'23514',constraint:(error as {constraint:string}).constraint,rolledBack:true,beforeCounts,afterCounts:await counts()},null,2)+'\n');
+      writeNativeArtifact(`seal-refusal-${alteration}.json`.toLowerCase(),JSON.stringify({alteration,code:'23514',constraint:(error as {constraint:string}).constraint,rolledBack:true,beforeCounts,afterCounts:await counts()},null,2)+'\n');
 
     });
     it.each(['before-resolution','after-render'] as const)('Astra request notification uses current recipient locale at guarded delivery: %s',async when=>{
@@ -1034,7 +1071,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ['imbc_request.answered','receipt','canAnswer',false],
     ] as const)('corrected native seal refuses complete audience/audit mismatch: %s %s %s',async(action,target,field,value)=>{
       const result=await exactAnswerControl(action,{target,field,value});
-      writeNativeArtifact('full-seal-'+action+'-'+target+'-'+field+'.json',JSON.stringify(result,null,2)+'\n');
+      writeNativeArtifact(`full-seal-${action}-${target}-${field}.json`.toLowerCase(),JSON.stringify(result,null,2)+'\n');
     });
     it('corrected historical create/answer receipts and mail audit preserve original metadata after later renames',async()=>{
       const body={subject:'Original historic subject',message:'Original historic body',profileId:null},key=uuid(),created=await sendImbc(body,key)as {id:string;updatedAt:string},answerKey=uuid(),answerBody={reply:'Original historic answer',expectedUpdatedAt:created.updatedAt},answer=await s.answer(actors.expert,'imbc_request',created.id,answerBody,answerKey);
@@ -1346,7 +1383,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await reader.query('begin');await reader.query('select request_identity_snapshot_lock()');await writer.query("set statement_timeout='10s'");await writer.query('begin');
         pending=writer.query(query,query.includes('$1')?[deleteId??id]:[]);void pending.catch(()=>{});
         await waitForRequestLock(async()=>!!(await pool.query("select wait_event='advisory'and cardinality(pg_blocking_pids(pid))>0 waiting from pg_stat_activity where pid=$1",[pid])).rows[0]?.waiting);
-        await reader.query('commit');if(label==='account-truncate')await expect(pending).rejects.toMatchObject({message:'NDA evidence and links are append-only'});else await pending;await writer.query('rollback');
+        await reader.query('commit');
+        if (label === 'account-truncate')
+          await expect(pending).rejects.toMatchObject({code:'23514',message:accountTruncateDenial});
+        else await pending;
+        await writer.query('rollback');
       }finally{await reader.query('rollback');await pending?.catch(()=>{});await writer.query('rollback');reader.release();writer.release();if(deleteId)await pool.query('delete from user_accounts where id=$1',[deleteId]);}
     });
     it('v2 fence lock timeout abort releases locks and leaves account unchanged',async()=>{

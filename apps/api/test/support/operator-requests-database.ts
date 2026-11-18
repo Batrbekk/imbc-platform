@@ -1,12 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
-import { applyMigrations } from '../../src/database/migrator.js';
+import { applyMigrations, type MigrationBound } from '../../src/database/migrator.js';
 import { retireLegacyFileQueues } from '../../src/modules/files/legacy-file-queues.js';
 import { reconcileLegacyFileStorage } from '../../src/modules/files/file-storage-reconciliation.js';
 import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './absent-file-cutover-fixture.js';
 import { verifyNativeCohort } from './native-cohort.js';
 
 const folder = fileURLToPath(new URL('../../drizzle/', import.meta.url));
+export const REQUESTS_RELEASE_ONE_BOUND = { untilTag: '0043_file_publication_pending' } as const;
 
 export async function prepareOperatorRequestsDatabase(pool: pg.Pool) {
   await verifyNativeCohort(pool);
@@ -26,8 +27,8 @@ export async function prepareOperatorRequestsDatabase(pool: pg.Pool) {
   });
 }
 
-/** Keep the pre-Requests rows and run the same cumulative journal as the release migrator. */
-export async function migrateOperatorRequests(pool: pg.Pool) {
+/** Keep the pre-Requests rows and use the release migrator, optionally to prove a historical boundary. */
+export async function migrateOperatorRequests(pool: pg.Pool, bound?: MigrationBound) {
   await verifyNativeCohort(pool);
-  await applyMigrations(pool, folder);
+  await applyMigrations(pool, folder, undefined, bound);
 }
