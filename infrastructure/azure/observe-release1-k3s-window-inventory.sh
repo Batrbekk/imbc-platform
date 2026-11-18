@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Read-only catalog of the IMBC dev K3s objects that a planned stop would affect.
-# Never prints pod, image, token, or backing-directory identities.
+# Optionally records selected identities in a new root-only file. No guest services are changed.
 set +x
 set -Eeuo pipefail
 [[ "$EUID" == 0 && "$(hostname -s)" == imbc-dev ]]
-exec /usr/bin/python3 -I -B - <<'PY'
+exec /usr/bin/python3 -I -B - "$@" <<'PY'
 from collections import Counter
+from contextlib import ExitStack
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
+import sys
 import tempfile
 
 NS = 'imbc-dev'
@@ -31,6 +35,10 @@ SYSTEM = {'metrics-server','coredns','local-path-provisioner'}
 STORAGE = {'imbc-postgres':'/var/lib/postgresql','imbc-rustfs':'/data','imbc-clamav':'/var/lib/clamav'}
 JOBS = {(NS,'imbc-migrate'),(NS,'imbc-buckets'),(SYS,'helm-install-gateway-api-crd')}
 DOCKER = ('docker','--host','unix:///run/docker.sock')
+UNIT_FILE = Path('/etc/systemd/system/k3s.service')
+UNIT_SHA = '612e88c109b681f49896b1a049774c6d7b5ffba01c4c704d64d9bb228b9cf89d'
+PRIVATE_ROOT = Path('/var/lib/imbc-release-gates')
+DIRECTORY = os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
 stage = 'host'
 
 def require(ok):
@@ -45,6 +53,85 @@ def read(args):
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+def private_target(args):
+    if not args:
+        return None,None
+    require(len(args)==2 and args[0] in ('--record-baseline','--verify-baseline')
+            and UID.fullmatch(args[1]))
+    return args[0], 'k3s-prewindow-baseline-'+args[1]+'.json'
+
+def open_private_root(stack):
+    fd=os.open('/',DIRECTORY)
+    stack.callback(os.close,fd)
+    def mount_id(number):
+        with open('/proc/self/fdinfo/'+str(number),encoding='ascii') as source:
+            line,=[line for line in source if line.startswith('mnt_id:')]
+        return int(line.split()[1])
+    root_mount=mount_id(fd)
+    for part in PRIVATE_ROOT.parts[1:]:
+        fd=os.open(part,DIRECTORY,dir_fd=fd)
+        stack.callback(os.close,fd)
+        s=os.fstat(fd)
+        require(s.st_uid==0 and not s.st_mode&0o022 and mount_id(fd)==root_mount)
+    require(stat.S_IMODE(os.fstat(fd).st_mode)==0o700)
+    return fd
+
+class PublicationUncertain(RuntimeError):
+    pass
+
+def verify_private(name):
+    def signature(s):
+        return s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_size,s.st_mtime_ns,s.st_ctime_ns
+
+    with ExitStack() as stack:
+        directory=open_private_root(stack)
+        fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+        with os.fdopen(fd,'rb') as entry:
+            info=os.fstat(entry.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid==0
+                    and stat.S_IMODE(info.st_mode)==0o600 and 0<info.st_size<=512*1024)
+            data=entry.read(512*1024+1)
+            current=os.stat(name,dir_fd=directory,follow_symlinks=False)
+            require(signature(info)==signature(os.fstat(entry.fileno()))==signature(current)
+                    and len(data)==info.st_size)
+            report=json.loads(data)
+            require(report['schemaVersion']==1 and report['azureDevGuest']=='imbc-dev'
+                    and report['scope']=='observation_only_no_scale_authority'
+                    and private_target(['--verify-baseline',report['operationId']])[1]==name)
+        return {'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}
+
+def save_private(name, report):
+    data=(json.dumps(report,sort_keys=True,indent=2)+'\n').encode()
+    require(0<len(data)<=512*1024)
+    with ExitStack() as stack:
+        directory=open_private_root(stack)
+        # Publish without replacing an earlier baseline under the same operation ID.
+        part='.k3s-inventory.part-'+secrets.token_hex(12)
+        fd=os.open(part,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=directory)
+        published_or_exists=False
+        try:
+            try:
+                with os.fdopen(fd,'wb') as out:
+                    os.fchmod(out.fileno(),0o600)
+                    out.write(data)
+                    out.flush()
+                    os.fsync(out.fileno())
+                try:
+                    os.link(part,name,src_dir_fd=directory,dst_dir_fd=directory,follow_symlinks=False)
+                except FileExistsError as error:
+                    published_or_exists=True
+                    raise PublicationUncertain from error
+                published_or_exists=True
+                os.fsync(directory)
+            finally:
+                os.unlink(part,dir_fd=directory)
+                os.fsync(directory)
+        except OSError as error:
+            if published_or_exists:
+                raise PublicationUncertain from error
+            raise
+    return {'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}
 
 def config_identity():
     info = CONFIG.lstat()
@@ -73,6 +160,39 @@ def meta(obj):
     require(NAME.fullmatch(m['name']) and UID.fullmatch(m['uid']) and not m.get('deletionTimestamp'))
     require(m['resourceVersion'].isdecimal())
     return m
+
+def identity(obj):
+    m=meta(obj)
+    result={key:m[key] for key in ('name','uid','resourceVersion')}
+    result.update(apiVersion=obj['apiVersion'],kind=obj['kind'],namespace=m.get('namespace'))
+    return result
+
+def stable_private(value):
+    # Versions may move even when the selected fields agree. Compare the selected values
+    # only and preserve the second pass' versions without treating them as mutation preconditions.
+    if isinstance(value,dict):
+        return {k:stable_private(v) for k,v in value.items() if k!='resourceVersion'}
+    if isinstance(value,(list,tuple)):
+        return [stable_private(v) for v in value]
+    return value
+
+def unit_identity():
+    require(UNIT_FILE.resolve(strict=True)==UNIT_FILE)
+    fd=os.open(UNIT_FILE,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as f:
+        s=os.fstat(f.fileno())
+        require(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022 and 0<s.st_size<=65536)
+        raw=f.read(65537)
+        e=os.fstat(f.fileno())
+        require((s.st_size,s.st_mtime_ns,s.st_ctime_ns)==(e.st_size,e.st_mtime_ns,e.st_ctime_ns)
+                and len(raw)==s.st_size and hashlib.sha256(raw).hexdigest()==UNIT_SHA)
+    fields=('MainPID','InvocationID','ActiveState','UnitFileState','KillMode','Restart','DropInPaths','FragmentPath')
+    props=dict(line.split('=',1) for line in read(('systemctl','show','--all','--no-pager','-p',','.join(fields),'k3s.service')).decode().splitlines())
+    require(set(props)==set(fields) and props['ActiveState']=='active' and props['UnitFileState']=='enabled'
+            and props['KillMode']=='process' and props['Restart']=='always' and not props['DropInPaths']
+            and props['FragmentPath']==str(UNIT_FILE) and props['MainPID'].isdecimal() and int(props['MainPID'])>1
+            and re.fullmatch('[a-f0-9]{32}',props['InvocationID']))
+    return {'fragmentSha256':UNIT_SHA,'properties':props}
 
 def controller_ref(obj):
     ref, = (r for r in meta(obj).get('ownerReferences',[]) if r.get('controller') is True)
@@ -124,6 +244,7 @@ def volume_inventory(k,pods,index,docker_mounts):
     require(meta(storage_class)['name'] == 'local-path' and provisioner == 'rancher.io/local-path')
     roles = {}
     values = []
+    private_volumes = []
     for claim in claims:
         m = meta(claim)
         require(m['namespace'] == NS and not m.get('ownerReferences') and claim['status']['phase'] == 'Bound'
@@ -164,10 +285,18 @@ def volume_inventory(k,pods,index,docker_mounts):
                 and not term.get('matchFields'))
         roles[role] = kind
         values.append((m['uid'],pm['uid'],pod['metadata']['uid'],str(path),info.st_dev,info.st_ino))
+        private_volumes.append({'role':role,'statefulSet':identity(statefulset),'pod':identity(pod),
+            'claim':identity(claim),'volume':identity(pv),'claimRef':{key:ref[key] for key in ('namespace','name','uid')},
+            'provisioner':provisioner,'storageClass':meta(storage_class)['name'],
+            'reclaimPolicy':spec['persistentVolumeReclaimPolicy'],'statefulSetClaimRetention':
+            {'whenScaled':'Retain','whenDeleted':'Retain',
+             **statefulset['spec'].get('persistentVolumeClaimRetentionPolicy',{})},
+            'backing':{'kind':kind,'path':str(path),'device':info.st_dev,'inode':info.st_ino,
+                       'containerMountPath':mount['mountPath']}})
     require(len({item[-2:] for item in values}) == len(values))
     paths = [Path(value[3]) for value in values]
     require(all(not p.is_relative_to(q) for i,p in enumerate(paths) for j,q in enumerate(paths) if i != j))
-    return roles, sorted(values)
+    return roles, sorted(values),sorted(private_volumes,key=lambda row:row['role'])
 
 def temporary_entries(pod, name):
     require(NAME.fullmatch(name))
@@ -214,6 +343,7 @@ def snapshot(k):
     workload = Counter()
     fingerprints = []
     running_pods = {}
+    private_pods = []
     for pod in pods:
         m = meta(pod)
         spec = pod['spec']
@@ -250,6 +380,9 @@ def snapshot(k):
                 entry['tmpMounts'] += 1
                 entry.update(temporary_entries(pod, name) for name in empty)
         fingerprints.append((m['uid'], controller_ref(pod), actual, mounts))
+        private_pods.append({'ref':identity(pod),'controllerRef':controller_ref(pod),'ultimateOwner':identity(owner),
+             'phase':phase,'containers':[dict(zip(('name','imageId','containerId'),v)) for v in actual],
+             'emptyDirMountPaths':mounts})
     scale = {}
     for item in deps+sets:
         m = meta(item)
@@ -283,32 +416,63 @@ def snapshot(k):
                           digest(meta(o).get('ownerReferences',[]))) for o in deps+sets+jobs+replicasets+pdbs)
     write_hooks = sorted((meta(o)['uid'], meta(o)['resourceVersion']) for o in auto+policies)
     mounts, running = docker_volumes()
-    roles, bindings = volume_inventory(k,pods,by_uid,mounts)
-    return {'nodeUid':n['uid'],'replicas':scale,'emptyDirUses':ephemeral,'pdb':budgets,'volumeKinds':roles,
+    roles, bindings, private_volumes = volume_inventory(k,pods,by_uid,mounts)
+    summary = {'nodeUid':n['uid'],'replicas':scale,'emptyDirUses':ephemeral,'pdb':budgets,'volumeKinds':roles,
             'webhookConfigurations':len(auto),'admissionPolicies':len(policies),
             'trackedReadyPods':sum(workload.values()), 'completedJobs':len(jobs),
             'containerImageIdReferences':sum(len(p[-2]) for p in fingerprints),
             'composeRunningContainerCount':len(running),'composeBindAndVolumeMounts':len(mounts),
             'digest':digest((n['uid'],controllers,sorted(fingerprints),bindings,mounts,running,write_hooks))}
+    private = {'node':identity(node),'nodeUnschedulable':node['spec'].get('unschedulable',False),
+        'controllers':[], 'pods':sorted(private_pods,key=lambda row:row['ref']['uid']), 'volumes':private_volumes,
+        'compose':{'runningContainers':running,'mountSourceIdentities':mounts}}
+    ordered=sorted(deps+sets+replicasets+jobs+pdbs+auto+policies,key=lambda obj:meta(obj)['uid'])
+    for row in ordered:
+        spec=({'webhooks':row['webhooks']} if row['kind'] in
+              ('MutatingWebhookConfiguration','ValidatingWebhookConfiguration') else row['spec'])
+        m=meta(row)
+        v={'ref':identity(row),'generation':m.get('generation'),'originalReplicas':spec.get('replicas'),
+            'specSha256':digest(spec),'specWithoutReplicasSha256':digest({k:v for k,v in spec.items() if k!='replicas'})}
+        if row['kind']=='ReplicaSet':
+            v['controllerRef']=controller_ref(row)
+        private['controllers'].append(v)
+    return summary,private
 
 try:
+    mode,name=private_target(sys.argv[1:])
+    if mode=='--verify-baseline':
+        stage='verify_private_report'
+        print(json.dumps({'scope':'k3s_window_baseline_metadata_only',
+                          'privateBaseline':verify_private(name)},sort_keys=True,separators=(',', ':')))
+        raise SystemExit(0)
     boot = BOOT.read_text().strip()
     require(UID.fullmatch(boot) and MARKER.read_text().strip() == OLD)
     config = config_identity()
-    unit = ('systemctl','show','-p','MainPID,InvocationID,ActiveState','k3s.service')
-    service = read(unit)
-    require(b'ActiveState=active' in service)
+    service=unit_identity()
     with tempfile.TemporaryDirectory(prefix='imbc-k3s-inventory-') as cache:
         k = kube(cache)
-        observed = snapshot(k)
-        repeated = snapshot(k)
+        earlier,private_earlier=snapshot(k)
+        observation_started=datetime.now(timezone.utc).isoformat()
+        observed,private=snapshot(k)
+        observation_ended=datetime.now(timezone.utc).isoformat()
     stage = 'recheck'
-    require(observed == repeated and BOOT.read_text().strip() == boot and config_identity()==config
-            and MARKER.read_text().strip()==OLD and read(unit)==service)
+    require(observed==earlier and stable_private(private)==stable_private(private_earlier)
+            and BOOT.read_text().strip()==boot and config_identity()==config
+            and MARKER.read_text().strip()==OLD and unit_identity()==service)
     observed.pop('nodeUid')
     observed.update(scope='k3s_window_inventory_read_only', servingCompose=OLD,
                     scaleAuthorized=False, storageContentsAssessed=False)
+    if mode=='--record-baseline':
+        stage='private_report'
+        private.update(schemaVersion=1,scope='observation_only_no_scale_authority',
+                       observedFromUtc=observation_started,observedUntilUtc=observation_ended,
+                       azureDevGuest='imbc-dev',bootId=boot,
+                       servingCompose=OLD,k3sUnit=service,operationId=sys.argv[2])
+        observed['privateBaseline']=save_private(name,private)
     print(json.dumps(observed,sort_keys=True,separators=(',', ':')))
+except PublicationUncertain:
+    print('IMBC_K3S_WINDOW_INVENTORY=publication_unconfirmed verify_same_operation_id')
+    raise SystemExit(1)
 except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError):
     print('IMBC_K3S_WINDOW_INVENTORY=refused stage=' + stage)
     raise SystemExit(1)
