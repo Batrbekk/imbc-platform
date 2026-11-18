@@ -996,7 +996,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const original = await db
         .select()
         .from(s.sectionRevision)
-        .where(eq(s.sectionRevision.organizationId, fixture.org));
+        .where(eq(s.sectionRevision.organizationId, fixture.org))
+        .orderBy(s.sectionRevision.id);
       const originalMap = (
         await pool.query(
           'select to_jsonb(m) as value from review_assignment_section m where review_assignment_id=$1 order by profile_section_id',
@@ -1027,7 +1028,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             s.sectionRevision.id,
             original.map((revision) => revision.id),
           ),
-        );
+        )
+        .orderBy(s.sectionRevision.id);
       expect(old).toEqual(original);
       expect(
         (

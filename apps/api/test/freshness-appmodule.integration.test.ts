@@ -58,7 +58,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
   const vars={NODE_ENV:'test',DEPLOYMENT_ENV:'development',PROCESS_ROLE:'api',LOG_LEVEL:'fatal',DATABASE_URL:restricted.href,PGBOSS_SCHEMA:'pgboss_auth_test',PUBLIC_URL:'http://127.0.0.1:3000',VALKEY_URL:'redis://127.0.0.1:1',S3_ENDPOINT:'http://127.0.0.1:'+(s3.address() as {port:number}).port,S3_REGION:'us-east-1',S3_ACCESS_KEY:'synthetic-local',S3_SECRET_KEY:'synthetic-local',OIDC_ISSUER:'http://127.0.0.1:1/realms/local',OIDC_CLIENT_SECRET:'synthetic-local',KEYCLOAK_ADMIN_CLIENT_SECRET:'synthetic-local',SESSION_SECRET:'synthetic-only-local-secret-32-characters',SMTP_URL:'smtp://127.0.0.1:1',COOKIE_SECURE:'false',DEV_FIXED_OTP_ENABLED:'false',DEV_FIXED_OTP_USER_ID:'',DEV_FIXED_OTP_ACCOUNTS:'[]'};
   for(const [k,v] of Object.entries(vars)){prior[k]=process.env[k];process.env[k]=v;}
   spies.push(vi.spyOn(Redis.prototype,'connect').mockResolvedValue(undefined),vi.spyOn(Redis.prototype,'ping').mockResolvedValue('PONG'),vi.spyOn(Redis.prototype,'get').mockResolvedValue(null),vi.spyOn(Redis.prototype,'set').mockResolvedValue('OK'),vi.spyOn(Redis.prototype,'del').mockResolvedValue(0),vi.spyOn(nodemailer,'createTransport').mockReturnValue({verify:async()=>true,sendMail,close:()=>undefined} as never));
-  app=await NestFactory.create<NestExpressApplication>(AppModule,{logger:false,abortOnError:false});spies.push(vi.spyOn(app.get(SessionService),'resolve').mockImplementation(async(token:string|undefined):Promise<AuthContext|null>=>{
+  app=await NestFactory.create<NestExpressApplication>(AppModule,{logger:false,abortOnError:false});
+  const sessions=app.select(AppModule).get(SessionService,{strict:true});
+  spies.push(vi.spyOn(sessions,'resolve').mockImplementation(async(token:string|undefined):Promise<AuthContext|null>=>{
    const user=token==='colleague'?colleague:token&&(ROLES as readonly string[]).includes(token)?actors[token as Role]:undefined;
    return user?{sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true,user}:null;
   }));configureHttp(app);await app.init();await app.listen(0,'127.0.0.1');url=await app.getUrl();
