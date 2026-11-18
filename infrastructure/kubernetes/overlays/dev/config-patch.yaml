@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: imbc-config
+data:
+  DEPLOYMENT_ENV: development
+  PUBLIC_URL: https://imbc-dev.configuration-required.invalid
+  OIDC_ISSUER: https://imbc-dev.configuration-required.invalid/kc/realms/imbc
+  OIDC_INTERNAL_URL: http://keycloak:8080/kc/realms/imbc
+  S3_ENDPOINT: http://rustfs:9000
+  ADATA_MONTHLY_LIMIT: '0'
+  DEV_FIXED_OTP_ENABLED: 'false'
+  COOKIE_SECURE: 'true'

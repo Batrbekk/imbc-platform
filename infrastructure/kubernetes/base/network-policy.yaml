@@ -1,0 +1,35 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: imbc-default-deny-ingress
+  annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: imbc-namespace-internal
+  annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: imbc-edge-and-monitoring
+  annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [imbc-api, imbc-web, imbc-worker, imbc-keycloak]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {imbc.platform/edge: 'true'}}
+        - namespaceSelector: {matchLabels: {imbc.platform/monitoring: 'true'}}
+      ports: [{protocol: TCP, port: 3000}, {protocol: TCP, port: 3001}, {protocol: TCP, port: 3002}, {protocol: TCP, port: 8080}]

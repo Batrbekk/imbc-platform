@@ -1,0 +1,131 @@
+alloy:
+  enableReporting: false
+  resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+  mounts: {varlog: true}
+  extraPorts:
+    - {name: otlp-grpc, port: 4317, targetPort: 4317, protocol: TCP}
+    - {name: otlp-http, port: 4318, targetPort: 4318, protocol: TCP}
+  configMap:
+    create: true
+    content: |
+      discovery.kubernetes "pods" { role = "pod" }
+      discovery.relabel "imbc" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex = "imbc-dev"
+          action = "keep"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex = "imbc-(api|worker|web)"
+          action = "keep"
+        }
+      }
+      loki.source.kubernetes "imbc" {
+        targets = discovery.relabel.imbc.output
+        forward_to = [loki.process.imbc.receiver]
+      }
+      loki.process "imbc" {
+        stage.json { expressions = { request_path = "req.url" } }
+        stage.drop {
+          source = "request_path"
+          expression = "^/api/auth/"
+          drop_counter_reason = "auth_request"
+        }
+        forward_to = [loki.write.default.receiver]
+      }
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.imbc-monitoring.svc:3100/loki/api/v1/push"
+          tenant_id = "imbc-dev"
+        }
+      }
+      otelcol.receiver.otlp "default" {
+        grpc { endpoint = "0.0.0.0:4317" }
+        http { endpoint = "0.0.0.0:4318" }
+        output {
+          metrics = [otelcol.processor.transform.scrub.input]
+          logs = [otelcol.processor.transform.scrub.input]
+          traces = [otelcol.processor.transform.scrub.input]
+        }
+      }
+      // All OTLP signals cross the same privacy boundary before any exporter.
+      // Structured log bodies are withheld until an explicit safe-field schema
+      // exists; Pino stdout already has a pre-emission sanitizer in the app.
+      otelcol.processor.transform "scrub" {
+        error_mode = "propagate"
+        trace_statements {
+          context = "resource"
+          statements = [
+            `delete_matching_keys(attributes, "(?i)(authorization|cookie|referer|referrer|password|secret|token|nonce|query|fragment|email|client.?ip|remote.?address|api.?key|code.?verifier|code.?challenge|session.?state|connection.?string)|^(code|state)$|(oauth|oidc|auth)[._-]?(code|state)")`,
+            `replace_all_patterns(attributes, "value", "([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@", "$1[Redacted]@")`,
+            `replace_all_patterns(attributes, "value", "[?#].*$", "[Redacted]")`,
+          ]
+        }
+        trace_statements {
+          context = "span"
+          statements = [
+            `delete_matching_keys(attributes, "(?i)(authorization|cookie|referer|referrer|password|secret|token|nonce|query|fragment|email|client.?ip|remote.?address|api.?key|code.?verifier|code.?challenge|session.?state|connection.?string)|^(code|state)$|(oauth|oidc|auth)[._-]?(code|state)")`,
+            `replace_all_patterns(attributes, "value", "([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@", "$1[Redacted]@")`,
+            `delete_key(attributes, "db.statement")`,
+            `delete_key(attributes, "db.query.text")`,
+            `replace_all_patterns(attributes, "value", "[?#].*$", "[Redacted]")`,
+          ]
+        }
+        log_statements {
+          context = "resource"
+          statements = [
+            `delete_matching_keys(attributes, "(?i)(authorization|cookie|referer|referrer|password|secret|token|nonce|query|fragment|email|client.?ip|remote.?address|api.?key|code.?verifier|code.?challenge|session.?state|connection.?string)|^(code|state)$|(oauth|oidc|auth)[._-]?(code|state)")`,
+            `replace_all_patterns(attributes, "value", "([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@", "$1[Redacted]@")`,
+            `replace_all_patterns(attributes, "value", "[?#].*$", "[Redacted]")`,
+          ]
+        }
+        log_statements {
+          context = "log"
+          statements = [
+            `delete_matching_keys(attributes, "(?i)(authorization|cookie|referer|referrer|password|secret|token|nonce|query|fragment|email|client.?ip|remote.?address|api.?key|code.?verifier|code.?challenge|session.?state|connection.?string)|^(code|state)$|(oauth|oidc|auth)[._-]?(code|state)")`,
+            `replace_all_patterns(attributes, "value", "([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@", "$1[Redacted]@")`,
+            `delete_key(attributes, "db.statement")`,
+            `delete_key(attributes, "db.query.text")`,
+            `replace_all_patterns(attributes, "value", "[?#].*$", "[Redacted]")`,
+            `set(body, "[Structured OTLP body withheld]") where not IsString(body)`,
+            `set(body, "[Sensitive OTLP body withheld]") where IsString(body) and IsMatch(body, "(?i)(/api/auth/|[?&][^\\s]*=|authorization|cookie|referer|referrer|bearer\\s|[a-zA-Z][a-zA-Z0-9+.-]*://[^/\\s]*@|(?:code|state|nonce|access_token|refresh_token|password|client_secret|token)=)")`,
+          ]
+        }
+        metric_statements {
+          context = "resource"
+          statements = [
+            `delete_matching_keys(attributes, "(?i)(authorization|cookie|referer|referrer|password|secret|token|nonce|query|fragment|email|client.?ip|remote.?address|api.?key|code.?verifier|code.?challenge|session.?state|connection.?string)|^(code|state)$|(oauth|oidc|auth)[._-]?(code|state)")`,
+            `replace_all_patterns(attributes, "value", "([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@", "$1[Redacted]@")`,
+            `replace_all_patterns(attributes, "value", "[?#].*$", "[Redacted]")`,
+          ]
+        }
+        metric_statements {
+          context = "datapoint"
+          statements = [
+            `delete_matching_keys(attributes, "(?i)(authorization|cookie|referer|referrer|password|secret|token|nonce|query|fragment|email|client.?ip|remote.?address|api.?key|code.?verifier|code.?challenge|session.?state|connection.?string)|^(code|state)$|(oauth|oidc|auth)[._-]?(code|state)")`,
+            `replace_all_patterns(attributes, "value", "([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@", "$1[Redacted]@")`,
+            `replace_all_patterns(attributes, "value", "[?#].*$", "[Redacted]")`,
+          ]
+        }
+        output {
+          metrics = [otelcol.exporter.prometheus.default.input]
+          logs = [otelcol.exporter.loki.default.input]
+          // No trace backend is configured on this resource-limited dev VM.
+          traces = []
+        }
+      }
+      otelcol.exporter.prometheus "default" { forward_to = [prometheus.remote_write.default.receiver] }
+      otelcol.exporter.loki "default" { forward_to = [loki.process.imbc.receiver] }
+      prometheus.remote_write "default" {
+        endpoint { url = "http://monitoring-kube-prometheus-prometheus.imbc-monitoring.svc:9090/api/v1/write" }
+      }
+controller: {type: daemonset}
+configReloader:
+  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 64Mi}}
+serviceMonitor: {enabled: true}
+image:
+  repository: grafana/alloy
+  tag: v1.22.0
+  digest: sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189

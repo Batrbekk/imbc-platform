@@ -1,0 +1,27 @@
+deploymentMode: SingleBinary
+loki:
+  auth_enabled: true
+  commonConfig: {replication_factor: 1}
+  storage: {type: filesystem}
+  schemaConfig:
+    configs:
+      - from: '2024-04-01'
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: {prefix: index_, period: 24h}
+  limits_config: {retention_period: 48h}
+  compactor: {retention_enabled: true, delete_request_store: filesystem}
+singleBinary:
+  replicas: 1
+  resources: {requests: {cpu: 25m, memory: 96Mi}, limits: {cpu: 500m, memory: 384Mi}}
+  persistence: {enabled: true, size: 2Gi, storageClass: local-path}
+read: {replicas: 0}
+write: {replicas: 0}
+backend: {replicas: 0}
+gateway: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+minio: {enabled: false}

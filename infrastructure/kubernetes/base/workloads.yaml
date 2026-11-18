@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imbc-api
+  annotations: {argocd.argoproj.io/sync-wave: '0', imbc.platform/deployment-phase: workloads}
+spec:
+  replicas: 0
+  revisionHistoryLimit: 3
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-api}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-api}}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: imbc-workload
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: registry.configuration-required.invalid/imbc/api:preview
+          imagePullPolicy: Never
+          envFrom: [{configMapRef: {name: imbc-config}}, {secretRef: {name: imbc-runtime}}]
+          env: [{name: PROCESS_ROLE, value: api}, {name: PORT, value: '3001'}]
+          ports: [{name: http, containerPort: 3001}]
+          resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {cpu: '2', memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          startupProbe: {httpGet: {path: /api/health/live, port: http}, failureThreshold: 30, periodSeconds: 2, timeoutSeconds: 2}
+          livenessProbe: {httpGet: {path: /api/health/live, port: http}, periodSeconds: 15, timeoutSeconds: 3}
+          readinessProbe: {httpGet: {path: /api/health/ready, port: http}, periodSeconds: 5, timeoutSeconds: 4}
+          volumeMounts: [{name: temp, mountPath: /tmp}]
+      volumes: [{name: temp, emptyDir: {sizeLimit: 256Mi}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imbc-worker
+  annotations: {argocd.argoproj.io/sync-wave: '0', imbc.platform/deployment-phase: workloads}
+spec:
+  replicas: 0
+  revisionHistoryLimit: 3
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-worker}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-worker}}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: imbc-workload
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: worker
+          image: registry.configuration-required.invalid/imbc/api:preview
+          imagePullPolicy: Never
+          # Keep the image's tini entrypoint, replacing its API-only CMD.
+          args: [node, dist/worker.js]
+          envFrom: [{configMapRef: {name: imbc-config}}, {secretRef: {name: imbc-runtime}}]
+          env:
+            - {name: PROCESS_ROLE, value: worker}
+            - {name: WORKER_HEALTH_PORT, value: '3002'}
+            - name: ADATA_API_TOKEN
+              valueFrom: {secretKeyRef: {name: imbc-worker-sources, key: ADATA_API_TOKEN, optional: true}}
+          ports: [{name: health, containerPort: 3002}]
+          resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {cpu: '2', memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          startupProbe: {httpGet: {path: /health/live, port: health}, failureThreshold: 60, periodSeconds: 2, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /health/live, port: health}, periodSeconds: 15, timeoutSeconds: 3}
+          volumeMounts: [{name: temp, mountPath: /tmp}]
+      volumes: [{name: temp, emptyDir: {sizeLimit: 512Mi}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imbc-web
+  annotations: {argocd.argoproj.io/sync-wave: '0', imbc.platform/deployment-phase: workloads}
+spec:
+  replicas: 0
+  revisionHistoryLimit: 3
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-web}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-web}}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: imbc-workload
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: web
+          image: registry.configuration-required.invalid/imbc/web:preview
+          imagePullPolicy: Never
+          ports: [{name: http, containerPort: 3000}]
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          startupProbe: {httpGet: {path: /, port: http}, failureThreshold: 20, periodSeconds: 2}
+          livenessProbe: {httpGet: {path: /, port: http}, periodSeconds: 15}
+          readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 5}
+          volumeMounts: [{name: temp, mountPath: /tmp}]
+      volumes: [{name: temp, emptyDir: {sizeLimit: 64Mi}}]

@@ -1,0 +1,20 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: imbc-api
+  annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
+spec: {minAvailable: 1, selector: {matchLabels: {app.kubernetes.io/name: imbc-api}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: imbc-web
+  annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
+spec: {minAvailable: 1, selector: {matchLabels: {app.kubernetes.io/name: imbc-web}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: imbc-worker
+  annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
+spec: {minAvailable: 1, selector: {matchLabels: {app.kubernetes.io/name: imbc-worker}}}

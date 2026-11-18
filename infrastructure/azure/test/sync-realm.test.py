@@ -109,12 +109,17 @@ class ManagedUserProfile(unittest.TestCase):
 
     def test_desired_realm_profile_already_satisfies_the_sync_step(self) -> None:
         profile = desired_profile()
-        _, admin_only, optional = managed(profile)
+        unchanged, admin_only, optional = managed(profile)
         self.assertEqual((admin_only, optional), ([], []))
+        self.assertEqual(unchanged, profile)
         attributes = by_name(profile)
-        self.assertEqual(list(attributes), ["username", "email", "firstName", "lastName"])
+        migration = ("imbcMigrationProvisioning", "imbcMigratedInvitation")
+        self.assertEqual(list(attributes), ["username", "email", "firstName", "lastName", *migration])
         for name in ("firstName", "lastName"):
             self.assertEqual(attributes[name]["permissions"], {"view": BOTH, "edit": BOTH})
+            self.assertNotIn("required", attributes[name])
+        for name in migration:
+            self.assertEqual(attributes[name]["permissions"], {"view": ["admin"], "edit": ["admin"]})
             self.assertNotIn("required", attributes[name])
         self.assertEqual(attributes["email"]["required"], {"roles": ["user"]})
         self.assertEqual([g["name"] for g in profile["groups"]], ["user-metadata"])

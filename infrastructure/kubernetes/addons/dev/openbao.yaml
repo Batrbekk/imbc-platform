@@ -1,0 +1,37 @@
+global: {tlsDisable: false}
+injector: {enabled: false}
+server:
+  image:
+    repository: openbao/openbao
+    tag: 2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f
+  resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {cpu: 500m, memory: 256Mi}}
+  extraEnvironmentVars:
+    BAO_CACERT: /openbao/userconfig/openbao-server-tls/ca.crt
+  extraVolumes: [{type: secret, name: openbao-server-tls}]
+  dataStorage: {enabled: true, size: 2Gi, storageClass: local-path}
+  auditStorage: {enabled: true, size: 1Gi, storageClass: local-path}
+  dev: {enabled: false}
+  ha: {enabled: false}
+  standalone:
+    enabled: true
+    config: |
+      ui = true
+      disable_mlock = true
+      api_addr = "https://openbao.imbc-system.svc:8200"
+      listener "tcp" {
+        address = "[::]:8200"
+        cluster_address = "[::]:8201"
+        tls_cert_file = "/openbao/userconfig/openbao-server-tls/tls.crt"
+        tls_key_file = "/openbao/userconfig/openbao-server-tls/tls.key"
+      }
+      storage "raft" {
+        path = "/openbao/data"
+      }
+  readinessProbe:
+    enabled: true
+    path: /v1/sys/health?standbyok=true
+  livenessProbe:
+    enabled: true
+    path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
+    initialDelaySeconds: 60
+ui: {enabled: false}
