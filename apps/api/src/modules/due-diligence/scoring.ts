@@ -116,6 +116,7 @@ function score(
   line: DiligenceEvidence,
   definition: DiligenceDefinition | undefined,
   latestTaxYear: number | undefined,
+  legacyCourtScoring: boolean,
 ): ScoredValue {
   if (line.kind === 'no_answer') return noAnswer();
   if (line.kind === 'boolean') {
@@ -162,9 +163,11 @@ function score(
       return invalid('court_count_catalog_mismatch');
     const counts = { civil: line.civil, criminal: line.criminal, administrative: line.administrative, appk: line.appk };
     const values = Object.values(counts).filter((value): value is string => value !== null);
-    if (!values.length) return noAnswer();
     const positives = values.map(count);
-    return attentionValue(JSON.stringify(counts), positives.some(Boolean));
+    const positive = positives.some(Boolean);
+    // One positive is enough for attention; an unknown category cannot prove a clear result.
+    if (!positive && (values.length === 0 || (!legacyCourtScoring && values.length !== 4))) return noAnswer();
+    return attentionValue(JSON.stringify(counts), positive);
   }
   if (line.kind === 'contracts') {
     if (definition?.title !== 'Concluded contracts' && line.checkName !== 'Concluded contracts')
@@ -180,6 +183,15 @@ function score(
 
 /** Only already normalized check evidence. No network, raw report traversal, database or provider secret. */
 export function evaluateReceivedDiligence(evidence: readonly DiligenceEvidence[]): DiligenceEvaluation {
+  return evaluateDiligence(evidence, false);
+}
+
+/** Verify a sealed pre-correction Adata evaluation. Never use this result for a business write. */
+export function evaluateLegacyAdataDiligence(evidence: readonly DiligenceEvidence[]): DiligenceEvaluation {
+  return evaluateDiligence(evidence, true);
+}
+
+function evaluateDiligence(evidence: readonly DiligenceEvidence[], legacyCourtScoring: boolean): DiligenceEvaluation {
   if (!Array.isArray(evidence)) return invalid('invalid_evidence_list');
   const latestYears = new Map<number, number>();
   const observedTaxYears = new Set<string>();
@@ -234,7 +246,7 @@ export function evaluateReceivedDiligence(evidence: readonly DiligenceEvidence[]
     subjectName: line.subjectName,
     checkName: line.checkName,
     catalogId: definition?.id ?? null,
-    ...score(line, definition, latestYears.get(line.subjectIndex)),
+    ...score(line, definition, latestYears.get(line.subjectIndex), legacyCourtScoring),
     position,
   }));
   const groups = DILIGENCE_GROUPS.flatMap((group): DiligenceGroupSummary[] => {

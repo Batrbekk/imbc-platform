@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import {
   diligenceReadSchema,
   diligenceOverrideWriteSchema,
@@ -22,8 +21,10 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits } from '../../database/lock-waits.js';
 import { withQueueTransaction } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { ADATA_DILIGENCE_SCHEMA_SHA256 } from './adata-normalizer.js';
 import { captureDiligenceReport, diligenceFileDescriptor } from './report-files.js';
-import { evaluateReceivedDiligence, type DiligenceEvidence, type DiligenceEvaluation } from './scoring.js';
+import type { DiligenceEvidence, DiligenceEvaluation } from './scoring.js';
+import { replayDiligenceSourceEvaluation } from './source-receipt.js';
 import {
   diligenceOperationClock,
   replaceDiligenceState,
@@ -40,6 +41,7 @@ type Scope = { profileId: string; organizationId: string };
 type Snapshot = {
   id: string;
   normalizedState: string;
+  schemaSha256: string;
   evidence: DiligenceEvidence[];
   evaluation: DiligenceEvaluation | null;
   checkedOn: string;
@@ -304,7 +306,7 @@ export class DiligenceService {
       if (!profile) return false;
       const snapshot = (
         await tx.execute<Snapshot>(sql`
-        select s.id,s.normalized_state as "normalizedState",s.evidence,s.evaluation,
+        select s.id,s.normalized_state as "normalizedState",s.schema_sha256 as "schemaSha256",s.evidence,s.evaluation,
           (s.completed_at at time zone 'Asia/Almaty')::date::text as "checkedOn"
         from diligence_source_snapshot s join external_check c on c.profile_id=s.profile_id and c.organization_id=s.organization_id and c.connector='adata'
         join external_check_attempt a on a.id=c.latest_attempt_id and a.external_check_id=c.id
@@ -327,11 +329,12 @@ export class DiligenceService {
         and a.id=s.attempt_id and a.completed_at=s.completed_at and a.state::text=s.terminal_state where s.id=${snapshot.id}`)
         ).rows.length === 1;
       if (!latest) return false;
-      if (snapshot.normalizedState === 'received' && snapshot.evaluation !== null) {
-        const evaluated = evaluateReceivedDiligence(snapshot.evidence);
-        if (!evaluated.checks.some((check) => check.mark !== 'no_answer'))
-          throw new Error('Received diligence snapshot has no answered checks');
-        if (!isDeepStrictEqual(evaluated, snapshot.evaluation)) throw new Error('Stored diligence evaluation mismatch');
+      const replay = snapshot.normalizedState === 'received' && snapshot.evaluation !== null
+        ? replayDiligenceSourceEvaluation(snapshot.schemaSha256, snapshot.evidence, snapshot.evaluation)
+        : null;
+      const evaluated = replay?.evaluation;
+      let operationId: string | null = null;
+      if (evaluated) {
         const scope = { profileId, organizationId };
         const before = await storedDiligenceState(tx, profileId, organizationId);
         const clock = await diligenceOperationClock(tx, before.record);
@@ -363,7 +366,7 @@ export class DiligenceService {
             position: c.position,
           })),
         };
-        await replaceDiligenceState(tx, {
+        operationId = await replaceDiligenceState(tx, {
           ...scope,
           before,
           after,
@@ -372,7 +375,23 @@ export class DiligenceService {
           hook,
         });
       }
-      // Unavailable/all-no-answer changes only the technical cursor, preserving the prior business result.
+      if (replay?.reclassified) {
+        // The immutable snapshot keeps its original evaluation; the sealed operation keeps the corrected business state.
+        await this.audit.record({
+          organizationId,
+          action: 'due_diligence.source_replayed',
+          objectType: 'diligence_source_snapshot',
+          objectId: snapshot.id,
+          diff: {
+            profileId,
+            operationId,
+            sourceSchemaSha256: snapshot.schemaSha256,
+            scoringSchemaSha256: ADATA_DILIGENCE_SCHEMA_SHA256,
+            automaticResult: evaluated?.automaticResult ?? null,
+          },
+        }, tx);
+      }
+      // Unavailable or all-no-answer receipts advance only the technical cursor.
       await tx.execute(sql`update diligence_refresh_outbox set applied_snapshot_id=${snapshot.id},state='applied',
         attempt_count=attempt_count+1,last_attempt_at=clock_timestamp() where profile_id=${profileId}
           and organization_id=${organizationId} and requested_snapshot_id=${snapshot.id}`);
