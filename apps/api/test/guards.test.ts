@@ -1,10 +1,11 @@
 import 'reflect-metadata';
-import type { ExecutionContext } from '@nestjs/common';
+import { Logger, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import { ProblemException } from '../src/common/problem.js';
 import type { AuthContext } from '../src/modules/auth/auth.types.js';
-import { Can, Public, SessionGuard } from '../src/modules/auth/guards.js';
+import { AllowInitialNdaPending, AllowMfaPending, AllowResponsibilityPending, Can, Public, SessionGuard, SignedBackchannel } from '../src/modules/auth/guards.js';
+import * as sessionModule from '../src/modules/auth/session.service.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 import { TEST_POLICY } from './support/policy.js';
 
@@ -14,6 +15,10 @@ class Routes {
   @Can('accounts.manage') manageUsers() {}
   @Can('catalog.export') exportResults() {}
   @Can('dashboard.read') board() {}
+  @AllowMfaPending() beforeMfa() {}
+  @AllowResponsibilityPending() beforeResponsibility() {}
+  @AllowInitialNdaPending() beforeInitialNda() {}
+  @SignedBackchannel() @Public() backchannel() {}
   me() {}
 }
 
@@ -49,7 +54,7 @@ function auth(role: AuthContext['user']['role'], over: Partial<AuthContext> = {}
 function guard(resolved: AuthContext | null) {
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const sessions = { resolve: vi.fn().mockResolvedValue(resolved) };
-  return { g: new SessionGuard(new Reflector(), sessions as never, audit as never, env, TEST_POLICY), audit };
+  return { g: new SessionGuard(new Reflector(), sessions as never, audit as never, env, TEST_POLICY), audit, sessions };
 }
 
 async function code(p: Promise<unknown>): Promise<string> {
@@ -63,18 +68,65 @@ async function code(p: Promise<unknown>): Promise<string> {
 
 describe('SessionGuard', () => {
   it('пропускает публичный маршрут без сеанса', async () => {
-    expect(await code(guard(null).g.canActivate(ctx('open', {})))).toBe('ok');
+    const { g, audit, sessions } = guard(null);
+    expect(await code(g.canActivate(ctx('open', {})))).toBe('ok');
+    expect(await code(g.canActivate(ctx('backchannel', { method: 'POST' })))).toBe('ok');
+    expect(sessions.resolve).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('требует сеанс', async () => {
-    expect(await code(guard(null).g.canActivate(ctx('me', {})))).toBe('unauthenticated');
+    const { g, audit } = guard(null);
+    await expect(g.canActivate(ctx('me', {}))).rejects.toMatchObject({ status: 401, code: 'unauthenticated' });
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('требует второй фактор и принятие ответственности', async () => {
-    expect(await code(guard(auth('operator', { mfaPassed: false })).g.canActivate(ctx('me', {})))).toBe('mfa_required');
-    expect(await code(guard(auth('operator', { responsibilityAccepted: false })).g.canActivate(ctx('me', {})))).toBe(
-      'responsibility_required',
-    );
+  it.each([
+    { status: 401, reason: 'mfa_required', pending: { mfaPassed: false, responsibilityAccepted: false }, bypass: 'beforeMfa' },
+    { status: 403, reason: 'responsibility_required', pending: { responsibilityAccepted: false }, bypass: 'beforeResponsibility' },
+    { status: 403, reason: 'initial_nda_required', pending: {}, bypass: 'beforeInitialNda' },
+  ] as const)('audits $reason exactly once with only the registered route and permits its pre-gate route', async ({ status, reason, pending, bypass }) => {
+    const nda = vi.spyOn(sessionModule, 'isInitialNdaPending').mockReturnValue(reason === 'initial_nda_required');
+    try {
+      // Neither observer nor manufacturer can export. The earlier gate is the only audited rejection.
+      const role = reason === 'initial_nda_required' ? 'manufacturer' : 'observer';
+      const { g, audit } = guard(auth(role, pending));
+      const req = {
+        route: { path: '/api/v1/catalog/exports/:id' },
+        path: '/api/v1/catalog/exports/private-account',
+        originalUrl: '/api/v1/catalog/exports/private-account?private-query',
+        headers: { authorization: 'secret-header' }, cookies: { 'imbc-session': 'secret-cookie' },
+        body: { name: 'private-body' }, ip: '192.0.2.5',
+      };
+      await expect(g.canActivate(ctx('exportResults', req))).rejects.toMatchObject({ status, code: reason });
+      expect(audit.record).toHaveBeenCalledExactlyOnceWith({
+        userId: 'u', organizationId: 'o', action: 'auth.gate_denied', objectType: 'route',
+        objectId: '/api/v1/catalog/exports/:id', outcome: 'denied', diff: { reason },
+      });
+      const allowed = guard(auth(role, reason === 'mfa_required' ? { mfaPassed: false } : pending));
+      await expect(allowed.g.canActivate(ctx(bypass, req))).resolves.toBe(true);
+      expect(allowed.audit.record).not.toHaveBeenCalled();
+    } finally {
+      nda.mockRestore();
+    }
+  });
+
+  it('preserves the original denial if its audit fails and omits raw path without a route template', async () => {
+    const warning = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const { g, audit } = guard(auth('operator', { responsibilityAccepted: false }));
+      audit.record.mockRejectedValueOnce(new Error('private DB parameters'));
+      await expect(g.canActivate(ctx('me', { path: '/private-path' }))).rejects.toMatchObject({
+        status: 403, code: 'responsibility_required',
+      });
+      expect(audit.record).toHaveBeenCalledExactlyOnceWith({
+        userId: 'u', organizationId: 'o', action: 'auth.gate_denied', objectType: 'route',
+        objectId: null, outcome: 'denied', diff: { reason: 'responsibility_required' },
+      });
+      expect(warning).toHaveBeenCalledExactlyOnceWith('Session gate denial audit unavailable');
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it('проставляет scope из PolicyMatrix', async () => {
@@ -88,7 +140,7 @@ describe('SessionGuard', () => {
   it('отказ по PolicyMatrix пишется в аудит', async () => {
     const { g, audit } = guard(auth('manufacturer'));
     expect(await code(g.canActivate(ctx('manageUsers', {})))).toBe('forbidden');
-    expect(audit.record).toHaveBeenCalledWith(
+    expect(audit.record).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ outcome: 'denied', action: 'accounts.manage' }),
     );
   });
@@ -109,7 +161,10 @@ describe('SessionGuard', () => {
 
   it('отклоняет изменяющий запрос с чужого Origin', async () => {
     const req = { method: 'POST', get: (h: string) => (h === 'origin' ? 'https://evil.example' : undefined) };
-    expect(await code(guard(auth('operator')).g.canActivate(ctx('open', req)))).toBe('bad_origin');
+    const { g, audit, sessions } = guard(auth('operator', { mfaPassed: false }));
+    await expect(g.canActivate(ctx('open', req))).rejects.toMatchObject({ status: 403, code: 'bad_origin' });
+    expect(sessions.resolve).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it.each([undefined, 'null', 'invalid-url', 'https://evil.example'])(

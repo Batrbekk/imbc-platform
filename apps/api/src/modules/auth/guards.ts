@@ -6,6 +6,7 @@ import {
   type ExecutionContext,
   Inject,
   Injectable,
+  Logger,
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -47,6 +48,11 @@ export const Auth = createParamDecorator((_: unknown, ctx: ExecutionContext): Au
 });
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const SESSION_GATE_PROBLEMS = {
+  mfa_required: [401, 'Введите код из письма'],
+  responsibility_required: [403, 'Примите ответственность за учётные данные'],
+  initial_nda_required: [403, 'Примите текущую версию NDA.'],
+} as const;
 
 /**
  * Глобальный guard: сеанс, CSRF по Origin, второй фактор и диалог ответственности,
@@ -54,6 +60,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  */
 @Injectable()
 export class SessionGuard implements CanActivate {
+  private readonly logger = new Logger(SessionGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly sessions: SessionService,
@@ -75,14 +83,14 @@ export class SessionGuard implements CanActivate {
     req.auth = auth;
 
     if (!auth.mfaPassed && !meta<boolean>(ALLOW_MFA_PENDING)) {
-      throw new ProblemException(401, 'mfa_required', 'Введите код из письма');
+      return this.rejectGate(req, auth, 'mfa_required');
     }
     if (!auth.responsibilityAccepted && !meta<boolean>(ALLOW_RESPONSIBILITY_PENDING)) {
-      throw new ProblemException(403, 'responsibility_required', 'Примите ответственность за учётные данные');
+      return this.rejectGate(req, auth, 'responsibility_required');
     }
 
     if (isInitialNdaPending(auth) && !meta<boolean>(ALLOW_INITIAL_NDA_PENDING)) {
-      throw new ProblemException(403, 'initial_nda_required', 'Примите текущую версию NDA.');
+      return this.rejectGate(req, auth, 'initial_nda_required');
     }
 
     const action = meta<Action>(ACTION);
@@ -103,6 +111,26 @@ export class SessionGuard implements CanActivate {
       auth.scope = scope;
     }
     return true;
+  }
+
+  private async rejectGate(req: Request, auth: AuthContext, reason: keyof typeof SESSION_GATE_PROBLEMS): Promise<never> {
+    const route: unknown = req.route?.path;
+    try {
+      await this.audit.record({
+        userId: auth.user.id,
+        organizationId: auth.user.organizationId,
+        action: 'auth.gate_denied',
+        objectType: 'route',
+        // Only the registered template, never a URL containing request path/query values.
+        objectId: typeof route === 'string' ? route : null,
+        outcome: 'denied',
+        diff: { reason },
+      });
+    } catch {
+      this.logger.warn('Session gate denial audit unavailable');
+    }
+    const [status, title] = SESSION_GATE_PROBLEMS[reason];
+    throw new ProblemException(status, reason, title);
   }
 
   /** CSRF: изменяющие запросы принимаются только со своего origin (архитектура §9). */
