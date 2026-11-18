@@ -80,7 +80,7 @@ function PickerTrigger({ label, count }: { label: string; count: number }) {
 }
 
 /** Search dictionary choices in their current language while preserving exact codes in the URL. */
-export function CatalogDictionaryPick(props: PickerProps & { kind: "commodity_type" | "certificate_type" | "oked" }) {
+export function CatalogDictionaryPick(props: PickerProps & { identity: string; kind: "commodity_type" | "certificate_type" | "oked" }) {
   const t = useTranslations("catalog.filters");
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -91,8 +91,9 @@ export function CatalogDictionaryPick(props: PickerProps & { kind: "commodity_ty
     return () => window.clearTimeout(id);
   }, [search]);
   const choices = useQuery({
-    queryKey: ["catalog", "dictionary", props.kind, locale, term],
+    queryKey: ["catalog", props.identity, "dictionary", props.kind, locale, term],
     enabled: open,
+    gcTime: 0,
     queryFn: ({ signal }) =>
       api<DictionaryChoicesPage>(
         "/v1/dictionaries/" +
@@ -102,6 +103,7 @@ export function CatalogDictionaryPick(props: PickerProps & { kind: "commodity_ty
         { signal },
       ),
   });
+  const items = choices.isError ? undefined : choices.data;
   const empty = choices.isError ? t("choicesError") : choices.isFetching ? t("choicesLoading") : t("choicesEmpty");
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -109,14 +111,14 @@ export function CatalogDictionaryPick(props: PickerProps & { kind: "commodity_ty
       <PopoverContent className="w-72 p-0" align="start">
         <Picker
           {...props}
-          options={(choices.data?.items ?? []).map((choice) => ({
+          options={(items?.items ?? []).map((choice) => ({
             value: choice.code,
             label: choice.name,
           }))}
           empty={empty}
           search={{ value: search, set: setSearch }}
         />
-        {choices.data && choices.data.total > choices.data.items.length && (
+        {items && items.total > items.items.length && (
           <p className="border-t p-2 text-xs text-muted-foreground">{t("choicesMore")}</p>
         )}
       </PopoverContent>

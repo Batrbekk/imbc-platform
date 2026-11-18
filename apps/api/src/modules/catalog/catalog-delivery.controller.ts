@@ -1,6 +1,6 @@
 import {Controller,Get,Post,Delete,Param,Query,Body,Headers,Req,Res,StreamableFile} from '@nestjs/common';
 import {Readable} from 'node:stream';
-import {catalogFilterSchema,fileContentQuerySchema} from '@imbc/contracts';
+import {CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogFilterSchema,fileContentQuerySchema} from '@imbc/contracts';
 import {z} from 'zod';
 import type {Request,Response} from 'express';
 import {Auth,Can,Public} from '../auth/guards.js';
@@ -9,17 +9,20 @@ import {parseOrThrow} from '../../common/problem.js';
 import {contentDisposition} from '../files/files.controller.js';
 import {CatalogDeliveryService} from './catalog-delivery.service.js';
 import {CatalogPullService} from './catalog-pull.service.js';
+import {requireCatalogContext} from './catalog-context.js';
 const exportInput=z.strictObject({format:z.enum(['csv','xlsx']),filters:catalogFilterSchema});
 @Controller('v1/catalog')
 export class CatalogDeliveryController{
  constructor(private readonly delivery:CatalogDeliveryService){}
  @Get('companies/:profileId/pdf') @Can('catalog.search')
- async pdf(@Auth()auth:AuthContext,@Param('profileId')id:string){const f=await this.delivery.pdf(auth.user,parseOrThrow(z.uuid(),id));
+ async pdf(@Auth()auth:AuthContext,@Param('profileId')id:string,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
+  requireCatalogContext(auth,expected);const f=await this.delivery.pdf(auth.user,parseOrThrow(z.uuid(),id));
   return new StreamableFile(f.body,{type:f.mediaType,length:f.body.length,disposition:contentDisposition(f.filename)});}
  @Post('exports/preview') @Can('catalog.export')
  preview(@Auth()auth:AuthContext,@Body()input:unknown){const f=parseOrThrow(catalogFilterSchema,input);return this.delivery.preview(auth.user,f);}
  @Post('exports') @Can('catalog.export')
- async export(@Auth()auth:AuthContext,@Body()input:unknown,@Req()req:Request,@Res({passthrough:true})res:Response){
+ async export(@Auth()auth:AuthContext,@Body()input:unknown,@Req()req:Request,@Res({passthrough:true})res:Response,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
+  requireCatalogContext(auth,expected);
   const f=parseOrThrow(exportInput,input),abort=new AbortController(),aborted=()=>abort.abort();req.once('aborted',aborted);res.once('close',aborted);
   try{const out=await this.delivery.export(auth.user,f.filters,f.format,abort.signal);const cleanup=()=>{req.removeListener('aborted',aborted);res.removeListener('close',aborted);};out.stream.once('end',cleanup);out.stream.once('close',cleanup);
    res.setHeader('X-Export-Contract-Version',String(out.contractVersion));res.setHeader('X-Export-Row-Count',String(out.rowCount));res.setHeader('X-Export-Snapshot-Time',out.snapshotTime);

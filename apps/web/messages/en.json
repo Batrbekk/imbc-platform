@@ -592,6 +592,31 @@
       "title": "Non-disclosure agreement (NDA), version {version}"
     }
   },
+  "catalogCompany": {
+    "registry": "Unified Register inclusion",
+    "registryDate": "First inclusion in the Unified Register",
+    "commodityGroup": "Commodity group",
+    "validity": "Validity",
+    "verified": "Verified",
+    "certificateValidity": {
+      "valid": "Valid",
+      "expired": "Expired",
+      "absence": "Declared absent",
+      "unverified": "Unverified"
+    },
+    "lastDiligence": "Last due diligence check",
+    "enhancedDiligence": "Enhanced due diligence completed",
+    "noPublishedCard": "This profile has no visible verified company card."
+  },
+  "catalogDownload": {
+    "catalog": "Export search results",
+    "csv": "Download CSV",
+    "xlsx": "Download XLSX",
+    "pdf": "Download company PDF",
+    "preparing": "Preparing download…",
+    "notAvailable": "This download is no longer available. Reload the page to check access.",
+    "failed": "The download failed. Please try again."
+  },
   "catalog": {
     "filters": {
       "advanced": "Advanced filters",

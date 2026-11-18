@@ -171,7 +171,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: "catalog",
-            handle: { title: "catalog.title" } satisfies AppRouteHandle,
+            handle: { title: "catalog.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(
               () => import("@/routes/app/catalog"),
               (m) => m.CatalogPage,

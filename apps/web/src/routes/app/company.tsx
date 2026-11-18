@@ -1,4 +1,8 @@
-import { can, type CompanyPage as Company } from "@imbc/contracts";
+import {
+  can, CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, catalogInternalCompanySchema,
+  catalogObserverCompanySchema, catalogPublicCompanySchema, companyPageSchema, PROFILE_STATUSES,
+  type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage as Company,
+} from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ArrowLeftIcon } from "lucide-react";
@@ -16,6 +20,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
 import { OperatorTier3Products } from "@/features/agar-cdp/public";
+import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
+import { CatalogCompanySections } from "@/features/catalog-downloads/company-sections";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -31,30 +37,51 @@ export function CompanyPage() {
   const common = useTranslations("common");
   const locale = useLocale();
   const { profileId = "" } = useParams();
+  const me = useMe({ revalidateSensitiveView: true });
+  const role = me.isSuccess ? me.data.user.role : undefined;
+  const identity = me.isSuccess ? catalogDownloadContext(me.data.user) : null;
   const { state } = useLocation();
   const from: unknown = (state as { from?: unknown } | null)?.from;
   const back = `/catalog${typeof from === "string" && from.startsWith("?") ? from : ""}`;
 
   const result = useQuery({
-    queryKey: ["company", profileId],
-    queryFn: () => api<Company>(`/v1/catalog/companies/${encodeURIComponent(profileId)}`),
+    queryKey: ["company", profileId, identity],
+    enabled: identity !== null,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const data = await api<unknown>(`/v1/catalog/companies/${encodeURIComponent(profileId)}`, {
+        headers: identity === null ? undefined : { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal,
+      });
+      if (!data || typeof data !== "object" || !("contractVersion" in data)) return companyPageSchema.parse(data);
+      if (role === "observer") return catalogObserverCompanySchema.parse(data);
+      if (role === "operator") return catalogPublicCompanySchema.parse(data);
+      return catalogInternalCompanySchema.parse(data);
+    },
   });
-  const company = result.data;
+  const read = result.isSuccess && me.fetchStatus === "idle" ? result.data : undefined;
+  const internal = read && "view" in read && read.view === "internal" ? read : undefined;
+  const company = read && "view" in read && read.view === "internal" ? read.published : read;
   // 400 — id в адресе не uuid: для пользователя это тоже «не найдено», повтор не поможет.
   const notFound = result.error instanceof ApiError && (result.error.status === 404 || result.error.status === 400);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <PageTitle title={company ? names(company, locale)[0] : t("title")} />
-      <div>
+      <PageTitle title={company ? names(company, locale)[0] : internal ? internalName(internal) ?? t("title") : t("title")} />
+      <div className="flex flex-wrap items-start gap-2">
         <Link className={cn(buttonVariants({ variant: "ghost", size: "sm" }))} to={back}>
           <ArrowLeftIcon />
           {t("back")}
         </Link>
+        {company && !internal && company.profileId === profileId.toLowerCase() && (
+          <CatalogDownloadAction kind="company" me={me.isError ? undefined : me.data} target={profileId}
+            ready={me.isSuccess && me.fetchStatus === "idle" && result.isSuccess && result.fetchStatus === "idle"} />
+        )}
       </div>
 
       {company ? (
         <CompanyView company={company} />
+      ) : internal ? (
+        <InternalCompanyOverview company={internal} />
       ) : notFound ? (
         <Empty className="border">
           <EmptyHeader>
@@ -94,13 +121,43 @@ function names(company: Company, locale: string): [string, string] {
   return locale === "en" ? [company.nameEn, company.nameRu] : [company.nameRu, company.nameEn];
 }
 
-function CompanyView({ company }: { company: Company }) {
+function internalName(company: CatalogInternalCompany) {
+  return company.selectedSections.find(section => section.kind === "main_information")?.data?.legalInformation.legalName;
+}
+
+function InternalCompanyOverview({ company }: { company: CatalogInternalCompany }) {
+  const t = useTranslations("company");
+  const profile = useTranslations("profile");
+  const records = useTranslations("imbcRecords");
+  const catalog = useTranslations("catalogCompany");
+  const format = useFormat();
+  const status = PROFILE_STATUSES.find(value => value === company.profileStatus);
+  return <div className="space-y-3">
+    <h1 className="text-2xl font-semibold">{internalName(company) ?? t("title")}</h1>
+    <p className="text-sm text-muted-foreground">{catalog("noPublishedCard")}</p>
+    <dl className="grid gap-3 text-sm">
+      <Field label={t("bin")}>{company.bin}</Field>
+      <Field label={profile("status")}>{status ? profile(`statusValue.${status}`) : "—"}</Field>
+      <Field label={profile("registeredAt")}>{format.date(company.profileRegisteredAt)}</Field>
+      <Field label={t("verifiedAt")}>{format.date(company.verifiedAt)}</Field>
+    </dl>
+    <Link className={cn(buttonVariants({ variant: "outline" }))}
+      to={`/imbc/profiles/${company.profileId}/records`} state={{ from: `/companies/${company.profileId}` }}>
+      {records("open")}
+    </Link>
+  </div>;
+}
+
+function CompanyView({ company }: { company: Company | CatalogPublicCompany }) {
   const t = useTranslations("company");
   const [name, otherName] = names(company, useLocale());
   const catalog = useTranslations("catalog");
   const common = useTranslations("common");
   const format = useFormat();
   const role = useMe().data?.user.role;
+  const verified = "verifiedSections" in company ? company : null;
+  const profile = useTranslations("profile");
+  const card = useTranslations("catalogCompany");
   const diligence = useTranslations("diligence");
   const survey = useTranslations("siteSurvey");
   const records = useTranslations("imbcRecords");
@@ -152,7 +209,7 @@ function CompanyView({ company }: { company: Company }) {
       </div>
 
       {showDiligence && <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/agar-cdp`} state={{from:`/companies/${company.profileId}`}}>{agar("open")}</Link>}
-      <OperatorTier3Products value={"tier3Products" in company ? company.tier3Products : undefined}/>
+      <OperatorTier3Products value={role && can(role, "tier.read_products", "a_register") ? company.tier3Products : undefined}/>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
@@ -179,6 +236,7 @@ function CompanyView({ company }: { company: Company }) {
               <Field label={t("tnved")}>{tnved.join(", ") || t("notProvided")}</Field>
               <Field label={t("unifiedRegister")}>{yesNo(company.unifiedRegister)}</Field>
               <Field label={t("verifiedAt")}>{format.date(company.verifiedAt)}</Field>
+              {verified && <Field label={profile("registeredAt")}>{format.date(verified.profileRegisteredAt)}</Field>}
             </dl>
           </CardContent>
         </Card>
@@ -222,6 +280,10 @@ function CompanyView({ company }: { company: Company }) {
               <Field label={t("worksWith")}>
                 {t("worksWithValue", { count: format.number(company.worksWithCount) })}
               </Field>
+              {company.diligence && <>
+                <Field label={card("lastDiligence")}>{format.date(company.diligence.checkedOn)}</Field>
+                <Field label={card("enhancedDiligence")}>{yesNo(company.diligence.enhancedDone)}</Field>
+              </>}
             </dl>
           </CardContent>
         </Card>
@@ -253,6 +315,7 @@ function CompanyView({ company }: { company: Company }) {
         </Card>
       </div>
       {role !== undefined && can(role, "catalog.search") !== null && <SurveyCompanyReport current={company.siteSurvey ?? null} />}
+      {verified && <CatalogCompanySections sections={verified.verifiedSections} />}
     </>
   );
 }

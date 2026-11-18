@@ -17,10 +17,12 @@ type Filters = inferParserType<typeof catalogParsers>;
 type Patch = Partial<Filters>;
 
 export function CatalogAdvancedFilters({
+  identity,
   filters,
   set,
   setText,
 }: {
+  identity: string;
   filters: Filters;
   set: (patch: Patch) => unknown;
   setText: (patch: Patch) => unknown;
@@ -94,6 +96,7 @@ export function CatalogAdvancedFilters({
             />
             <div className="self-end">
               <CatalogDictionaryPick
+                identity={identity}
                 kind="oked"
                 label={t("oked")}
                 value={filters.oked}

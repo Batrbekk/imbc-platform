@@ -1,8 +1,8 @@
 import { catalogFilterSchema, createExportSubscriptionSchema, type ExportSubscription, type ExportSubscriptionIdentity } from "@imbc/contracts";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FilePlusIcon } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useContext, useId, useState, type FormEvent } from "react";
+import { UNSAFE_DataRouterContext, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -12,8 +12,9 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError } from "@/lib/api";
+import { meKey, type Me } from "@/lib/session";
 
-import { createExport, scopeDenied, subscriptionsPath } from "./api";
+import { createExport, ownerScope, scopeDenied, subscriptionsPath } from "./api";
 
 const formats = ["xlsx", "csv"] as const;
 const periods = ["daily", "weekly", "monthly"] as const;
@@ -22,6 +23,8 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   scope: ExportSubscriptionIdentity; currentSearch: string; refresh: () => Promise<unknown>; authorityCurrent: boolean;
 }) {
   const t = useTranslations("exportSubscriptions");
+  const client = useQueryClient();
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
   const navigate = useNavigate();
   const nameId = useId();
   const draft = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(currentSearch)));
@@ -33,8 +36,6 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   const frozen = snapshot ? catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(snapshot.url))) : null;
   const mutation = useMutation({
     mutationFn: (body: Parameters<typeof createExport>[1]) => createExport(scope, body),
-    onSuccess: () => { setSnapshot(null); void navigate(subscriptionsPath); },
-    onError: error => { if (scopeDenied(error)) void refresh(); },
   });
   const denied = scopeDenied(mutation.error);
   const conflict = mutation.error instanceof ApiError && mutation.error.code === "subscription_operation_conflict";
@@ -48,8 +49,28 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
     if (!snapshot || !frozen?.success || mutation.isPending || denied || conflict) return;
     const values = { name, format, period, filters: frozen.data, operationId: snapshot.operationId };
     if (!createExportSubscriptionSchema.safeParse({ ...scope, ...values }).success) { setInvalid(true); return; }
+    const cache = client.getQueryCache();
+    const authority = cache.find<Me>({ queryKey: meKey, exact: true });
+    const catalogLocation = router?.state.location.key;
+    // Read live state at completion: a new actor or lazy navigation can publish before React renders it.
+    const current = () => {
+      if (router && (router.state.navigation.state !== "idle" || router.state.location.key !== catalogLocation)) return false;
+      if (!authority || cache.find({ queryKey: meKey, exact: true }) !== authority ||
+        authority.state.status !== "success" || authority.state.fetchStatus !== "idle" ||
+        authority.state.data?.gates.initialNdaRequired) return false;
+      const actor = ownerScope(authority.state.data);
+      return actor?.expectedAccountId === scope.expectedAccountId && actor.expectedOrganizationId === scope.expectedOrganizationId;
+    };
+    if (!current()) return;
     setInvalid(false);
-    mutation.mutate(values);
+    mutation.mutate(values, {
+      // Per-submit callbacks are tied to the live observer. A completed write cannot affect a replacement dialog.
+      onSuccess: () => {
+        setSnapshot(draft => draft?.operationId === values.operationId ? null : draft);
+        if (current()) void navigate(subscriptionsPath);
+      },
+      onError: error => { if (scopeDenied(error) && current()) void refresh(); },
+    });
   }
 
   return <Dialog open={snapshot !== null} onOpenChange={open => {
