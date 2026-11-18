@@ -8,13 +8,15 @@ import { startMigrationIdp } from './support/migration-idp.js';
 import { completeMigrationIdpSignIn } from './support/migration-idp-browser.js';
 import { assertNativeMailpit } from './support/native-cohort.js';
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
-import { ROLES, type Role } from '@imbc/contracts';
+import { migrationInvitationReportSchema, ROLES, type Role } from '@imbc/contracts';
 import { AuditService } from '../src/common/audit.service.js';
 import * as schema from '../src/database/schema/index.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Env } from '../src/config/env.js';
 import { MailService } from '../src/mail/mail.service.js';
 import { QUEUES } from '../src/jobs/queues.js';
+import { sha256 } from '../src/modules/auth/crypto.js';
+import { SessionService } from '../src/modules/auth/session.service.js';
 import { IdentityProvisioningService } from '../src/modules/auth/identity-provisioning.service.js';
 import type { KeycloakAdminService } from '../src/modules/auth/keycloak-admin.service.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
@@ -30,6 +32,7 @@ import { migrateThrough,openTestPool,resetDatabase } from './support/database.js
 import { JobHandlers } from '../src/worker/handlers.service.js';
 
 const EXISTING_EMAIL='adopted@migration.local';
+const inviteEndpoint='/api/v1/admin/migration-invitations';
 // Real accepted synthetic batch from native 41 semantics; no fabricated apply/seal/acceptance rows.
 for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TEST_DATABASE_URL)(`NOT25 actual0–37 + immutable41 + own42 PostgreSQL/HTTP provider=${provider}`,()=>{
   let pool:pg.Pool,appPool:pg.Pool,boss:PgBoss,service:MigrationInvitesService,http:HttpStand,batch:string;
@@ -72,16 +75,31 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
     for(const q of [QUEUES.migrationProvision,QUEUES.migrationDeliver,QUEUES.cleanupIdentity])await boss.createQueue(q);
     await pool.query(`grant usage on schema pgboss_auth_test to "${appRole}";grant select,insert,update,delete on all tables in schema pgboss_auth_test to "${appRole}"`);
     const appDb=drizzle(appPool,{schema,casing:'snake_case'}),mailer={sendMail:async(m:{to:string;text:string;subject:string})=>{expect(m.to.endsWith('.local')).toBe(true);if(transport)await transport.sendMail({from:'sender@migration.local',...m});sent.push(m);}};
-    const env={PUBLIC_URL:'http://imbc.local',MAIL_FROM:'IMBC <sender@imbc.local>'} as Env;
-    service=new MigrationInvitesService(appPool,boss,new IdentityProvisioningService(appPool,boss,keycloak as unknown as KeycloakAdminService),keycloak as unknown as KeycloakAdminService,new MailService(mailer as never,env,appDb),env);
-    http=await startHttp({controllers:[MigrationInvitesController],providers:[{provide:MigrationInvitesService,useValue:service}],actors});
+    const env={PUBLIC_URL:'http://imbc.local',MAIL_FROM:'IMBC <sender@imbc.local>',SESSION_SECRET:'synthetic migration fixture '+randomUUID()} as Env;
+    const sessions=new SessionService(appDb,env);
+    await pool.query("insert into responsibility_acceptances(user_id,text_version) values($1,'1')",[actors.administrator.id]);
+    for (const cookie of ['administrator','second-admin-session'])
+      await pool.query(`insert into sessions(token_hash,user_id,auth_version,idp_session_id,idp_auth_time,mfa_passed,expires_at)
+        select $1,id,auth_version,$2,now(),true,now()+interval '1 hour' from user_accounts where id=$3`,
+      [sha256(cookie),randomUUID(),actors.administrator.id]);
+    service=new MigrationInvitesService(appPool,boss,new IdentityProvisioningService(appPool,boss,keycloak as unknown as KeycloakAdminService),keycloak as unknown as KeycloakAdminService,new MailService(mailer as never,env,appDb),env,sessions);
+    http=await startHttp({controllers:[MigrationInvitesController],providers:[{provide:MigrationInvitesService,useValue:service}],actors,
+      sessions:{resolve:async token=>{
+        if (token==='administrator'||token==='second-admin-session') return sessions.resolve(token);
+        if (!token||!(ROLES as readonly string[]).includes(token)) return null;
+        return {sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true,user:actors[token as Role]};
+      }},
+    });
   },120000);
   afterAll(async()=>{await http?.close();transport?.close();await local?.close();await boss?.stop();await appPool?.end();if(pool){if((await pool.query('select to_regrole($1) present',[appRole])).rows[0].present)await pool.query(`drop owned by "${appRole}";drop role "${appRole}"`);await pool.end();}});
   it.each(ROLES)('authorizes actual %s current account/IMBC tenant/narrow policy at HTTP and database boundary',async role=>{
-    const r=await http.get('/api/v1/admin/migration-invitations/'+batch,role);expect(r.status).toBe(role==='administrator'?200:403);
-    if(role==='administrator'){const text=await r.text();expect(text).not.toMatch(/columnDecisions|business|evidenceCells|identityDecision|raw|Approved explicit/);expect(text).toContain('loginEmailDecisionSha256');}
+    const r=await http.get(inviteEndpoint+'/'+batch,role);expect(r.status).toBe(role==='administrator'?200:403);
+    if(role==='administrator'){
+      const text=await r.text();
+      expect(text).not.toMatch(/@|columnDecisions|loginEmail|companyEmail|manifestSha256|business|evidenceCells|identityDecision|raw|Approved explicit/);
+      expect(migrationInvitationReportSchema.safeParse(JSON.parse(text)).success).toBe(true);
+    }
   });
-  it('refuses trial/unaccepted/unrelated batch before IdP creation',async()=>{await expect(service.plan(actors.administrator,randomUUID())).rejects.toThrow();expect(created).not.toHaveBeenCalled();});
   it('discovers only the accepted manufacturer batch and returns a typed unavailable-batch response',async()=>{
     const root='/api/v1/admin/migration-invitations';
     const allowed=await http.get(root,'administrator');
@@ -92,20 +110,59 @@ for(const provider of ['fake','local'] as const) describe.skipIf(!process.env.TE
     expect(unavailable.status).toBe(409);
     expect(await unavailable.json()).toMatchObject({code:'migration_invitation_accepted_batch_required'});
   });
-  it('returns exact accepted plan and reports missing approved login without guessing from live profile',async()=>{
-    const plan=await service.plan(actors.administrator,batch);expect(plan).toHaveLength(3);expect(plan[0]).toMatchObject({loginEmail:'company@migration.local',eligible:true});expect(plan[1]).toMatchObject({eligible:false,reason:'missing_approved_login_email'});expect(plan[2]).toMatchObject({loginEmail:EXISTING_EMAIL,eligible:true});
+  async function readReport() {
+    const response=await http.get(inviteEndpoint+'/'+batch,'administrator');
+    expect(response.status).toBe(200);
+    return migrationInvitationReportSchema.parse(await response.json());
+  }
+  async function sendPlan(reviewToken: string, cookie='administrator', expectedAccount=actors.administrator.id) {
+    return fetch(http.base+inviteEndpoint+'/'+batch,{
+      method:'POST',
+      headers:{origin:'https://imbc.example.kz',cookie:'imbc-session='+cookie,'content-type':'application/json',
+        'x-imbc-migration-account':expectedAccount},
+      body:JSON.stringify({reviewToken}),
+    });
+  }
+  it('reports the exact accepted accounts and refuses stale plan, a replaced session, and a changed browser actor without writing',async()=>{
+    const report=await readReport();
+    expect(report.companies.map(c=>c.status)).toEqual(['ready','excluded','ready']);
+    expect(report.companies[1]).toMatchObject({status:'excluded',reason:'missing_approved_login_email'});
+    expect((await http.send('POST',inviteEndpoint+'/'+batch,'administrator')).status).toBe(400);
+    expect((await sendPlan(report.reviewToken,'second-admin-session')).status).toBe(409);
+    const switched=await sendPlan(report.reviewToken,'administrator',randomUUID());
+    expect(switched.status).toBe(409);
+    expect(await switched.json()).toMatchObject({code:'migration_invitation_session_changed'});
+    await pool.query("update user_accounts set state='active' where id=$1",[existing.id]);
+    try {
+      const changed=await sendPlan(report.reviewToken);
+      expect(changed.status).toBe(409);
+      expect(await changed.json()).toMatchObject({code:'migration_invitation_plan_changed'});
+      expect((await readReport()).companies[2]).toMatchObject({status:'excluded',reason:'migration_identity_conflict'});
+    } finally {
+      await pool.query("update user_accounts set state='invited' where id=$1",[existing.id]);
+    }
     expect((await pool.query('select count(*)::int n from migration_invitation_run')).rows[0].n).toBe(0);
+    expect(created).not.toHaveBeenCalled();
   });
-  it('appends one receipt/outbox per accepted company and deduplicates company/contact addresses',async()=>{
-    const result=await service.start(actors.administrator,batch);
+  it('appends one receipt/outbox per reviewed company and reuses existing receipts after a lost response',async()=>{
+    const report=await readReport();
+    const response=await sendPlan(report.reviewToken);
+    expect(response.status).toBe(200);
+    // Ignore the first response body as a browser losing its HTTP response would.
+    const replay=await sendPlan(report.reviewToken);
+    expect(replay.status).toBe(200);
+    const result=migrationInvitationReportSchema.parse(await replay.json());
     const runs=(await pool.query('select id,login_email from migration_invitation_run where batch_id=$1',[batch])).rows;
     runId=runs.find(r=>r.login_email==='company@migration.local')!.id;
     adoptionRunId=runs.find(r=>r.login_email===EXISTING_EMAIL)!.id;
-    expect(result.companies.filter(c=>c.runId)).toHaveLength(2);expect(result.companies.filter(c=>c.reason==='missing_approved_login_email')).toHaveLength(1);
+    expect(runs).toHaveLength(2);
+    expect(result.companies.map(c=>c.status)).toEqual(['requested','excluded','requested']);
+    expect(result.reviewToken).toBe(report.reviewToken);
     const recipients=(await pool.query('select email,kind from migration_invitation_recipient where run_id=$1 order by email',[runId])).rows;
     expect(recipients).toEqual([{email:'company@migration.local',kind:'password'},{email:'contact@migration.local',kind:'notice'}]);
+    expect((await pool.query('select id from pgboss_auth_test.job where name=$1',[QUEUES.migrationProvision])).rows).toHaveLength(2);
     expect(created).not.toHaveBeenCalled();expect(password).not.toHaveBeenCalled();expect(sent).toHaveLength(0);
-    expect(await service.start(actors.administrator,batch)).toEqual(result);
+    expect(await readReport()).toEqual(result);
   });
   it('current actor block before worker prevents IdP side effect',async()=>{
     await pool.query("update user_accounts set state='blocked' where id=$1",[actors.administrator.id]);await expect(service.provision({runId})).rejects.toThrow();expect(created).not.toHaveBeenCalled();await pool.query("update user_accounts set state='active' where id=$1",[actors.administrator.id]);

@@ -210,6 +210,11 @@ export const routes: RouteObject[] = [
             lazy: lazyPage(() => import("@/routes/app/audit"), (m) => m.LpsAuditPage),
           },
           {
+            path: "admin/migration-invitations",
+            handle: { title: "migrationInvitations.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/admin-migration-invitations"), (m) => m.Component),
+          },
+          {
             path: "admin/nda",
             handle: { title: "ndaAdmin.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/admin-nda"), (m) => m.Component),

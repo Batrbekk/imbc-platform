@@ -133,6 +133,12 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor('operator', '/%72eviews')).toBe('/dashboard');
   });
 
+  it('opens the accepted migration invitation report only for an administrator (ADM-04)', () => {
+    const page = '/admin/migration-invitations';
+    for (const role of ROLES)
+      expect(destinationFor(role, page)).toBe(role === 'administrator' ? page : roleHome(role));
+  });
+
   it('/admin/accounts — только администратор', () => {
     for (const role of ROLES)
       for (const saved of ['/admin/accounts', '/admin/accounts/', '/admin/accounts/x?y'])
