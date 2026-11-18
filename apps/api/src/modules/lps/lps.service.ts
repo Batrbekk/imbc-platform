@@ -32,6 +32,7 @@ const invalidReference = () => new ProblemException(400, 'lps_reference', 'Не�
 const childScope = () => new ProblemException(400, 'lps_child_scope', 'Дочерняя запись не принадлежит этой записи LPS');
 const companyInUse = () =>
   new ProblemException(409, 'lps_company_in_use', 'Компания используется в активных записях LPS');
+const sourceResolutionWriteRoute = '/api/v1/lps/entries/:id/source-evidence/:rowId/resolutions';
 class LpsScopeDenied extends ProblemException {
   constructor(code = 'forbidden', title = 'Нет прав на полный реестр LPS') {
     super(403, code, title);
@@ -191,7 +192,7 @@ export class LpsService {
     const id = lpsUuidSchema.parse(rawId);
     const rowId = lpsUuidSchema.parse(rawRowId);
     const body = lpsSourceResolutionWriteSchema.parse(rawBody);
-    return this.run(context, 'lps.edit', '/v1/lps/entries/:id/source-evidence/:rowId/resolutions', (tx) => {
+    return this.run(context, 'lps.edit', sourceResolutionWriteRoute, (tx) => {
       // run() already verified the cookie actor against the locked account, organisation and live matrix.
       // Check the editor's expected actor before either replay lookup or append.
       const actor = context.actor;
