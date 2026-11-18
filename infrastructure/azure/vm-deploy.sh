@@ -598,11 +598,20 @@ preview_sync() {
 
 docker_on_vm() {
   if [[ "$MODE" == verified ]]; then
-    local -a environment=(env -i "PATH=$PATH" "HOME=$HOME" LC_ALL=C)
-    [[ -z "$TEST_ROOT" ]] || environment+=("IMBC_DEPLOY_ROOT=$TEST_ROOT")
-    "${environment[@]}" docker --host=unix:///run/docker.sock "$@"
+    verified_command docker --host=unix:///run/docker.sock "$@"
   else
     docker "$@"
+  fi
+}
+
+verified_command() {
+  local -a environment=(env -i "PATH=$PATH" LC_ALL=C)
+  [[ -z "$TEST_ROOT" ]] || environment+=("IMBC_DEPLOY_ROOT=$TEST_ROOT")
+  if [[ "$1" == --as-app ]]; then
+    shift
+    as_app "${environment[@]}" "HOME=$APP_HOME" "$@"
+  else
+    "${environment[@]}" "HOME=$HOME" "$@"
   fi
 }
 
@@ -623,10 +632,14 @@ compose() {
   )
 }
 
-check_verified_tree() {
-  local drift line
+assert_verified_env() {
   [[ -f "$APP_DIR/.env" && ! -L "$APP_DIR/.env" ]] || die 'Серверная .env заменилась'
   [[ "$(as_app sha256sum < "$APP_DIR/.env")" == "$VERIFIED_ENV_DIGEST" ]] || die 'Серверная .env изменилась'
+}
+
+check_verified_tree() {
+  local drift line
+  assert_verified_env
   drift="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" 2>/dev/null)" \
     || die 'Сверка дерева приложения не завершена'
   while IFS= read -r line; do
@@ -640,9 +653,13 @@ check_verified_tree() {
 # process stop, implicit owner/API privilege or marker can substitute for finalized native state.
 file_cutover_check() {
   local -a interpreter=(python3)
-  [[ "$PROTECTED_STAGE" == false ]] || interpreter+=(-I)
+  if [[ "$MODE" == verified ]]; then
+    assert_verified_env
+    interpreter=(verified_command python3 -I)
+  fi
   reported "${interpreter[@]}" "$STAGE/src/infrastructure/azure/check-file-deploy-state.py" "$STAGE/src" "$APP_DIR" \
     || die 'Обычная поставка остановлена: требуется согласованное состояние БД/очередей/runtime и контролируемый файловый cutover'
+  [[ "$MODE" != verified ]] || assert_verified_env
 }
 
 compose_config() { compose config --quiet; }
@@ -650,7 +667,7 @@ compose_start() {
   if [[ "$MODE" == verified ]]; then
     verified_compose "$STAGE/src" build --builder default
     check_verified_tree
-    compose up -d --no-build --remove-orphans --wait --wait-timeout 600
+    compose up -d --no-build --pull never --remove-orphans --wait --wait-timeout 600
   else
     compose up -d --build --remove-orphans --wait --wait-timeout 600
   fi
@@ -659,7 +676,7 @@ caddy_reload() { compose exec -T caddy caddy reload --config /etc/caddy/Caddyfil
 realm_sync() {
   if [[ "$MODE" == verified ]]; then
     check_verified_tree
-    reported as_app python3 -I "$STAGE/src/infrastructure/azure/sync-realm.py" --root "$APP_DIR" --theme imbc
+    reported verified_command --as-app python3 -I "$STAGE/src/infrastructure/azure/sync-realm.py" --root "$APP_DIR" --theme imbc
   else
     (cd "$APP_DIR" && reported as_app python3 infrastructure/azure/sync-realm.py --theme imbc)
   fi
@@ -743,8 +760,13 @@ elif [[ "$MODE" == verified ]]; then
 else
   step source check_staging
 fi
-step file-cutover-check file_cutover_check
-step env check_env
+if [[ "$MODE" == verified ]]; then
+  step env check_env
+  step file-cutover-check file_cutover_check
+else
+  step file-cutover-check file_cutover_check
+  step env check_env
+fi
 step sync sync_tree
 if [[ "$MODE" == verified ]]; then step source-recheck check_verified_tree; fi
 # Миграции применяет сервис migrate стека Compose (expand → migrate → contract, NFR-06).

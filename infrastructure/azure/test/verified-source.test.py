@@ -94,7 +94,8 @@ exit 9''')
 
     def accept_guard(self):
         for name in ("check-file-deploy-state.py", "sync-realm.py"):
-            (self.repo / "infrastructure/azure" / name).write_text("raise SystemExit(0)\n")
+            (self.repo / "infrastructure/azure" / name).write_text(
+                "import os\nassert 'PGBOSS_SCHEMA' not in os.environ\n")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "accept guard")
         self.stage_fixture()
 
@@ -103,7 +104,8 @@ exit 9''')
         if mode == "verified":
             args.append("dev.example.test")
         result = subprocess.run(args, env=dict(os.environ, IMBC_DEPLOY_ROOT=str(self.root), COMPOSE_PROFILES="file-cutover",
-                                              BUILDX_BUILDER="fixture-remote", BUILDKIT_HOST="fixture-remote"),
+                                              BUILDX_BUILDER="fixture-remote", BUILDKIT_HOST="fixture-remote",
+                                              PGBOSS_SCHEMA="fixture_shell_namespace"),
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(list(self.stage.iterdir()), [], result.stdout + result.stderr)
         return result
@@ -152,7 +154,8 @@ exit 9''')
                 self.assertIn("failed step=source", result.stdout)
 
     def test_verified_mode_stops_at_file_transition_guard(self):
-        result = self.run_mode("verified")
+        (self.app / ".env").write_text(SERVER_ENV)
+        result = self.run_mode("verified", expected_env=SERVER_ENV)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("synthetic guarded refusal", result.stdout)
         self.assertIn("IMBC_DEPLOY_RESULT=failed step=file-cutover-check", result.stdout)
@@ -177,7 +180,7 @@ exit 9''')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = (self.root / "docker").read_text().splitlines()
         build = next(x for x in calls if x.endswith(" build --builder default"))
-        up = next(x for x in calls if " up -d --no-build " in x)
+        up = next(x for x in calls if " up -d --no-build --pull never " in x)
         self.assertLess(calls.index(build), calls.index(up))
         self.assertRegex(build, r"--project-directory \S+/imbc-release-source/\.stage\.[^/ ]+/src ")
         self.assertIn(f"--project-directory {self.app} ", up)
