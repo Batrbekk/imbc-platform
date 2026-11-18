@@ -10,6 +10,10 @@
 #   vm-deploy.sh preview <sha> <репозиторий>
 #       только показать, что синхронизация конвейера для <sha> удалит и изменит; без Compose,
 #       журнала и изменений каталога приложения (deploy.sh preview <sha>)
+#   vm-deploy.sh verified-preview <sha> <sha256>
+#   vm-deploy.sh verified <sha> <sha256> <хост>
+#       сверенный архив /var/lib/imbc-release-gates/<sha>.tar.gz без GitHub;
+#       preview не обращается к Compose, verified сохраняет штатный gate файлового перехода.
 #
 # Далее одинаково: блокировка flock, readonly проверка файлового cutover, проверка серверной .env,
 # синхронизация, Compose build/up
@@ -46,6 +50,7 @@ SYNC_FILTERS=(
 
 MODE=''
 REVISION=''
+ARCHIVE_DIGEST=''
 REPOSITORY=''
 HOST=''
 APP_USER=''
@@ -53,6 +58,7 @@ STAGE=''
 SSH_ALLOW=''
 ADMIN_OVERRIDE=''
 CLEAN_STAGE=false
+PROTECTED_STAGE=false
 CURRENT_STEP='arguments'
 RESULT_PREFIX='IMBC_DEPLOY_RESULT'
 FINISHED=false
@@ -129,6 +135,18 @@ parse_args() {
       [[ "$3" == "$EXPECTED_REPOSITORY" ]] || die "Разрешён только репозиторий $EXPECTED_REPOSITORY"
       REVISION="$2"; REPOSITORY="$3"
       APP_USER="$PIPELINE_APP_USER" ;;
+    verified|verified-preview)
+      if [[ "$MODE" == verified-preview ]]; then
+        RESULT_PREFIX='IMBC_PREVIEW_RESULT'
+        [[ $# -eq 3 ]] || die 'Ожидаются аргументы: verified-preview <sha> <sha256>'
+      else
+        [[ $# -eq 4 ]] || die 'Ожидаются аргументы: verified <sha> <sha256> <хост>'
+        valid_host "$4" || die 'Некорректное DNS-имя стенда'
+        HOST="$4"
+      fi
+      valid_sha "$2" || die 'Некорректный SHA коммита'
+      [[ "$3" =~ ^[0-9a-f]{64}$ ]] || die 'Некорректный SHA-256 архива'
+      REVISION="$2"; ARCHIVE_DIGEST="$3"; APP_USER="$PIPELINE_APP_USER" ;;
     local)
       [[ $# -eq 7 ]] || die 'Ожидаются аргументы: local <пользователь> <каталог> <хост> <sha> <SSH allowlist> <ADMIN_ALLOWED_IPS>'
       [[ "$2" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$2" != root ]] || die 'Недопустимый пользователь приложения'
@@ -137,7 +155,7 @@ parse_args() {
       valid_networks "$6" || die 'Некорректный SSH allowlist'
       [[ -z "$7" ]] || valid_networks "$7" || die 'Некорректный ADMIN_ALLOWED_IPS'
       APP_USER="$2"; STAGE="$3"; HOST="$4"; REVISION="$5"; SSH_ALLOW="$6"; ADMIN_OVERRIDE="$7" ;;
-    *) die 'Режим: pipeline, local или preview' ;;
+    *) die 'Режим: pipeline, local, preview, verified или verified-preview' ;;
   esac
 }
 
@@ -162,6 +180,8 @@ set_paths() {
   APP_DIR="$APP_HOME/imbc-platform"
   LOG_DIR="$TEST_ROOT/var/log/imbc-deploy"
   LOCK_FILE="$TEST_ROOT/run/imbc-deploy.lock"
+  RELEASE_GATES="$TEST_ROOT/var/lib/imbc-release-gates"
+  RELEASE_SOURCE="$TEST_ROOT/var/lib/imbc-release-source"
   if [[ -n "$TEST_ROOT" ]]; then
     [[ "$APP_USER" == "$(id -un)" ]] || die 'В самопроверке пользователь приложения — текущий пользователь'
   fi
@@ -177,7 +197,7 @@ open_log() {
   fi
   LOG_FILE="$LOG_DIR/deploy-$(date -u +%Y%m%dT%H%M%SZ)-$MODE-${REVISION:0:12}-$$.log"
   (umask 077; set -o noclobber; : > "$LOG_FILE")
-  if [[ "$MODE" == pipeline ]]; then
+  if [[ "$MODE" == pipeline || "$MODE" == verified ]]; then
     # run-command возвращает только хвост вывода: подробности — в журнал, наружу — сводка.
     exec 3>&1 >>"$LOG_FILE" 2>&1
     SUMMARY_FD=3
@@ -209,17 +229,20 @@ acquire_lock() {
 preflight() {
   local command
   local -a commands=(rsync python3 curl flock tar find)
-  [[ "$MODE" == preview ]] || commands+=(docker pgrep)
+  is_preview || commands+=(docker pgrep)
   for command in "${commands[@]}"; do
     command -v "$command" >/dev/null || die "На VM не найдена команда $command"
   done
   if is_root; then
     command -v runuser >/dev/null || die 'На VM не найдена команда runuser'
     id -u "$APP_USER" >/dev/null 2>&1 || die "Пользователь $APP_USER не существует"
+    if [[ "$MODE" == verified || "$MODE" == verified-preview ]]; then
+      [[ "$(hostname -s)" == imbc-dev ]] || die 'Проверенный архив допускается только на VM imbc-dev'
+    fi
   fi
-  [[ "$MODE" == preview ]] || docker compose version >/dev/null || die 'Docker Compose недоступен'
-  # Архив распаковывают только pipeline и preview.
-  if [[ "$MODE" != local ]]; then
+  is_preview || docker_on_vm compose version >/dev/null || die 'Docker Compose недоступен'
+  # Только загружаемый архив GitHub использует встроенный tarfile extraction filter.
+  if [[ "$MODE" == pipeline || "$MODE" == preview ]]; then
     python3 -c 'import sys, tarfile; sys.exit(0 if hasattr(tarfile, "data_filter") else 1)' \
       || die 'Python 3 на VM не поддерживает безопасную распаковку tarfile (data_filter)'
   fi
@@ -232,11 +255,97 @@ preflight() {
   [[ ! -L "$APP_DIR" && "$(stat -c %U "$APP_DIR")" == "$APP_USER" ]] || die "$APP_DIR должен быть каталогом пользователя $APP_USER"
 }
 
+is_preview() { [[ "$MODE" == preview || "$MODE" == verified-preview ]]; }
+
 cleanup_stage() {
   if [[ "$CLEAN_STAGE" == true && -n "$STAGE" ]]; then
-    as_app rm -rf -- "$STAGE" || true
+    if [[ "$PROTECTED_STAGE" == true ]]; then
+      rm -rf -- "$STAGE" || true
+    else
+      as_app rm -rf -- "$STAGE" || true
+    fi
     CLEAN_STAGE=false
   fi
+}
+
+fetch_verified_source() {
+  # No app-owned path is traversed while interpreting the archive or executing its guard.
+  STAGE="$(python3 - "$RELEASE_GATES" "$RELEASE_SOURCE" <<'PY'
+from pathlib import Path
+import os, stat, sys, tempfile
+
+try:
+    gates, dest = (Path(v) for v in sys.argv[1:3])
+    for path, mode in ((gates, 0o700), (dest, 0o711)):
+        facts = path.lstat()
+        if (path.resolve(strict=True) != path or not stat.S_ISDIR(facts.st_mode)
+                or facts.st_uid != os.geteuid() or stat.S_IMODE(facts.st_mode) != mode):
+            raise ValueError
+        for parent in path.parents:
+            if not os.environ.get('IMBC_DEPLOY_ROOT') or parent.is_relative_to(os.environ['IMBC_DEPLOY_ROOT']):
+                facts = parent.lstat()
+                if facts.st_uid != os.geteuid() or facts.st_mode & 0o022:
+                    raise ValueError
+    print(tempfile.mkdtemp(prefix='.stage.', dir=dest))
+except (OSError, ValueError):
+    raise SystemExit('Пути защищённого staging не прошли проверку')
+PY
+)" || die 'Нет защищённого staging исходников'
+  PROTECTED_STAGE=true
+  CLEAN_STAGE=true
+  reported python3 - "$RELEASE_GATES/$REVISION.tar.gz" "$STAGE/src" "$REVISION" "$ARCHIVE_DIGEST" <<'PY'
+import hashlib, os, shutil, stat, sys, tarfile, zlib
+from pathlib import Path
+
+path, dest = (Path(p) for p in sys.argv[1:3])
+revision, digest = sys.argv[3:5]
+try:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        facts = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(facts.st_mode) or facts.st_uid != os.geteuid() or facts.st_nlink != 1
+                or stat.S_IMODE(facts.st_mode) != 0o600 or not 0 < facts.st_size <= 128 * 1024**2):
+            raise ValueError
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+            raise ValueError
+        stream.seek(0)
+        with tarfile.open(fileobj=stream, mode='r:gz') as source:
+            if source.pax_headers.get('comment') != revision:
+                raise ValueError
+            dest.mkdir(mode=0o755)
+            seen, size, regular = set(), 0, 0
+            for member in source:
+                parts = member.name.split('/')
+                if (len(seen) >= 10000 or parts[0] != 'imbc' or member.name in seen
+                        or any(not part or part in ('.', '..', '.git')
+                               or any(ord(char) < 32 or ord(char) == 127 for char in part) for part in parts)):
+                    raise ValueError
+                seen.add(member.name)
+                entry = dest.joinpath(*parts[1:])
+                if member.isdir() and member.size == 0:
+                    entry.mkdir(parents=True, exist_ok=True, mode=0o755)
+                elif len(parts) > 1 and member.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and member.mode in (0o644, 0o755):
+                    size += member.size
+                    if not 0 <= member.size <= 64 * 1024**2 or size > 512 * 1024**2:
+                        raise ValueError
+                    regular += 1
+                    entry.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+                    with entry.open('xb') as output, source.extractfile(member) as payload:
+                        shutil.copyfileobj(payload, output, 1024**2)
+                        os.fchmod(output.fileno(), member.mode)
+                else:
+                    raise ValueError
+            if regular == 0:
+                raise ValueError
+        after = os.fstat(stream.fileno())
+        if (facts.st_size, facts.st_mtime_ns, facts.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise ValueError
+    print(f'Сверены SHA-256 и коммит; файлов распаковано: {regular}')
+except (OSError, ValueError, EOFError, OverflowError, tarfile.TarError, zlib.error):
+    raise SystemExit('Архив не прошёл проверку типа, структуры, коммита или SHA-256')
+PY
+  verify_tree
+  chmod 0755 "$STAGE"
 }
 
 fetch_source() {
@@ -417,8 +526,8 @@ write_marker() {
 sync_tree() {
   local -a options=("${SYNC_OPTIONS[@]}")
   # Конвейер приводит каталог к коммиту; deploy.sh, как и прежде, только дополняет файлы.
-  [[ "$MODE" != pipeline ]] || options+=(--delete)
-  as_app chmod 0755 "$STAGE/src"
+  if [[ "$MODE" == pipeline || "$MODE" == verified ]]; then options+=(--delete); fi
+  [[ "$PROTECTED_STAGE" == true ]] || as_app chmod 0755 "$STAGE/src"
   as_app rsync "${options[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/"
   # Синхронизирован — ещё не значит запущен: маркер развёртывания пишет шаг marker.
   write_marker .synced-revision "$REVISION $MODE"
@@ -427,7 +536,7 @@ sync_tree() {
 
 # Только после успешной проверки состояния: маркер называет то, что действительно запущено.
 deployed_marker() {
-  if [[ "$MODE" == pipeline ]]; then
+  if [[ "$MODE" == pipeline || "$MODE" == verified ]]; then
     write_marker .deployed-revision "$REVISION"
     as_app rm -f -- "$APP_DIR/.deployed-source-commit"
   else
@@ -440,7 +549,7 @@ deployed_marker() {
 # Предпросмотр: те же параметры и правила, что у sync_tree в конвейере, плюс -n (ничего не пишет).
 preview_sync() {
   local output line deletions=0 changes=0
-  as_app chmod 0755 "$STAGE/src"
+  [[ "$PROTECTED_STAGE" == true ]] || as_app chmod 0755 "$STAGE/src"
   output="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/")"
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
@@ -448,6 +557,7 @@ preview_sync() {
     elif [[ "$line" =~ ^[\<\>ch.][fdLDS] ]]; then changes=$((changes + 1)); fi
   done <<< "$output"
   say "  будет удалено: $deletions; будет создано или изменено: $changes"
+  [[ "$PROTECTED_STAGE" == false ]] || return 0
   say "  (*deleting — удаление; >f+++ — новый файл; >fc — другое содержимое; .f...p — права;"
   say "   «cannot delete non-empty directory» — каталог останется: в нём есть защищённые серверные файлы)"
   while IFS= read -r line; do
@@ -455,12 +565,32 @@ preview_sync() {
   done <<< "$output"
 }
 
-compose() { (cd "$APP_DIR" && docker compose "${COMPOSE_FILES[@]}" "$@"); }
+docker_on_vm() {
+  if [[ "$MODE" == verified ]]; then
+    env -u DOCKER_CONTEXT docker --host=unix:///run/docker.sock "$@"
+  else
+    docker "$@"
+  fi
+}
+
+compose() {
+  (
+    cd "$APP_DIR"
+    if [[ "$MODE" == verified ]]; then
+      unset COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
+      docker_on_vm compose --project-name imbc "${COMPOSE_FILES[@]}" "$@"
+    else
+      docker_on_vm compose "${COMPOSE_FILES[@]}" "$@"
+    fi
+  )
+}
 
 # Host/admin only: reads actual DB/queue/runtime before .env or source changes. No transition,
 # process stop, implicit owner/API privilege or marker can substitute for finalized native state.
 file_cutover_check() {
-  reported python3 "$STAGE/src/infrastructure/azure/check-file-deploy-state.py" "$STAGE/src" "$APP_DIR" \
+  local -a interpreter=(python3)
+  [[ "$PROTECTED_STAGE" == false ]] || interpreter+=(-I)
+  reported "${interpreter[@]}" "$STAGE/src/infrastructure/azure/check-file-deploy-state.py" "$STAGE/src" "$APP_DIR" \
     || die 'Обычная поставка остановлена: требуется согласованное состояние БД/очередей/runtime и контролируемый файловый cutover'
 }
 
@@ -520,11 +650,11 @@ status() {
 init_paths
 parse_args "$@"
 set_paths
-if [[ "$MODE" == preview ]]; then
+if is_preview; then
   # Без журнала и блокировки: временный каталог загрузки удаляется при выходе.
   say "IMBC: предпросмотр синхронизации конвейера для коммита $REVISION; каталог приложения не меняется"
   step preflight preflight
-  step source fetch_source
+  if [[ "$MODE" == verified-preview ]]; then step source fetch_verified_source; else step source fetch_source; fi
   step preview preview_sync
   FINISHED=true
   exit 0
@@ -535,6 +665,8 @@ step lock acquire_lock
 step preflight preflight
 if [[ "$MODE" == pipeline ]]; then
   step source fetch_source
+elif [[ "$MODE" == verified ]]; then
+  step source fetch_verified_source
 else
   step source check_staging
 fi

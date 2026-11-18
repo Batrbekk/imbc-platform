@@ -53,6 +53,7 @@ jobs:
       - name: Deployment script self-test
         run: |
           bash infrastructure/azure/test/vm-deploy.test.sh
+          python3 infrastructure/azure/test/verified-source.test.py
           bash infrastructure/azure/test/setup-github-deploy.test.sh
           python3 infrastructure/azure/test/sync-realm.test.py
       # Синтаксис web.conf — nginx из того же образа, что в web.Dockerfile: ошибка в файле

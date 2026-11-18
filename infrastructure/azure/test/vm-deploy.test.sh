@@ -63,6 +63,7 @@ ENV
   echo 'services: {}' > "$repo/compose.yaml"
   echo 'services: {}' > "$repo/compose.azure.yaml"
   printf 'print("realm stub ok")\n' > "$repo/infrastructure/azure/sync-realm.py"
+  printf 'print("cutover guard stub ok")\n' > "$repo/infrastructure/azure/check-file-deploy-state.py"
   : > "$repo/infrastructure/azure/Caddyfile"
   : > "$repo/infrastructure/azure/vm-deploy.sh"
   printf '#!/bin/sh\necho tool\n' > "$repo/bin/tool.sh"
