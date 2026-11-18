@@ -40,6 +40,7 @@ export * from './legacy-file-contracts.js';
 export * from './legacy-site-survey-receipt.js';
 export * from './site-survey-receipt.js';
 export * from './agar-cdp.js';
+export * from './agar-requests.js';
 export * from './agar-cdp-products.js';
 export * from './operator-notes.js';
 
