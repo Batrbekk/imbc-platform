@@ -194,6 +194,11 @@ export const routes: RouteObject[] = [
             ),
           },
           {
+            path: "admin/migration-invitations",
+            handle: { title: "migrationInvitations.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/admin-migration-invitations"), (m) => m.Component),
+          },
+          {
             // Справочники и образец оргструктуры: администратор правит, директор читает (ADM-08, GEN-04).
             path: "references",
             handle: { title: "references.title" } satisfies AppRouteHandle,

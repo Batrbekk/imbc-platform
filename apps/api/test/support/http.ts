@@ -54,6 +54,8 @@ export async function startHttp(options: {
   accountIds?: Partial<Record<Role, string>>;
   /** Optional actual persisted accounts for services which revalidate full role/org/type scope. */
   actors?: Partial<Record<Role, AuthUser>>;
+  /** Optional actual session resolver for tests that lock current authorization in the database. */
+  sessions?: Pick<SessionService, 'resolve'>;
 }): Promise<HttpStand> {
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const organizationId = options.organizationId ?? '00000000-0000-4000-8000-0000000000aa';
@@ -84,7 +86,7 @@ export async function startHttp(options: {
       { provide: UPLOAD_SLOTS, useValue: new UploadSlots({ process: 4, account: 2 }) },
       { provide: POLICY, useValue: TEST_POLICY },
       ...(options.providers ?? []),
-      { provide: SessionService, useValue: { resolve } },
+      { provide: SessionService, useValue: options.sessions ?? { resolve } },
       { provide: AuditService, useValue: audit },
       { provide: ENV, useValue: { SESSION_COOKIE_NAME: COOKIE, PUBLIC_URL: ORIGIN } },
       { provide: APP_GUARD, useClass: SessionGuard },

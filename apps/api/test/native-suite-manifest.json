@@ -138,6 +138,7 @@
       "test/mail-messages.test.ts",
       "test/mail.test.ts",
       "test/main-source-ownership.test.ts",
+      "test/migration-invitation-review.test.ts",
       "test/nda-placeholder.test.ts",
       "test/no-store.http.test.ts",
       "test/notification-links.test.ts",
