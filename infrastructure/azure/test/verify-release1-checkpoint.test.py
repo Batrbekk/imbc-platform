@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parent.parent / "verify-release1-checkpoint.py"
@@ -102,6 +104,35 @@ class ArchiveTests(unittest.TestCase):
                               for _, data in [("manifest.json", manifest_bytes), *self.members])
         self.accept(body[:end], manifest_bytes)
 
+    @unittest.skipUnless(shutil.which("gtar") or shutil.which("tar"), "tar not installed")
+    def test_real_tar_for_every_blocking_record_position(self):
+        tar = shutil.which("gtar") or shutil.which("tar")
+        residues = set()
+        with tempfile.TemporaryDirectory(prefix="imbc-checkpoint-tar-") as tmp:
+            root = Path(tmp)
+            for blocks in range(1, 21):
+                name = self.members[-1][0]
+                payload = b"i" * (BLOCK * blocks)
+                self.members[-1] = (name, payload)
+                self.manifest["parts"][-1] = {"name": name, "bytes": len(payload), "sha256": digest(payload)}
+                raw = json.dumps(self.manifest).encode()
+                members = [("manifest.json", raw), *self.members]
+                occupied = sum(1 + (len(data) + BLOCK - 1) // BLOCK for _, data in members)
+                residues.add(occupied % 20)
+                for member, data in members:
+                    (root / member).write_bytes(data)
+                produced = subprocess.run(
+                    [tar, "--format=ustar", "--blocking-factor=20", "--create", "--file=-",
+                     f"--directory={root}", "--", *(member for member, _ in members)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=10,
+                ).stdout
+                self.accept(produced, raw)
+                if occupied % 20 == 19:
+                    # GNU tar writes 21 zero blocks here; BSD variants may use less blocking padding.
+                    exact_gnu_length = (occupied + 21) * BLOCK
+                    self.accept(produced[:occupied * BLOCK].ljust(exact_gnu_length, b"\0"), raw)
+        self.assertEqual(residues, set(range(20)))
+
     def test_explicit_optional_members(self):
         for key, name in CHECKPOINT.OPTIONAL.items():
             sample = archive([("synthetic", b"data")])
@@ -126,6 +157,17 @@ class ArchiveTests(unittest.TestCase):
                 self.assertEqual(refused.returncode, 1)
                 self.assertEqual(refused.stdout, b"")
                 self.assertEqual(refused.stderr, f"IMBC_CHECKPOINT_ENVELOPE=refused reason={error}\n".encode())
+
+    def test_stdin_refuses_encrypted_mode_pins(self):
+        body, manifest_bytes = bundled(self.manifest, self.members)
+        for option, value in [("--ciphertext-bytes", "123"), ("--ciphertext-sha256", "a" * 64),
+                              ("--recipient-primary-fingerprint", "a" * 40)]:
+            with self.subTest(option=option):
+                refused = subprocess.run([*cli_pins(manifest_bytes), option, value], input=body,
+                                         capture_output=True, timeout=10)
+                self.assertEqual(refused.returncode, 1)
+                self.assertEqual(refused.stdout, b"")
+                self.assertEqual(refused.stderr, b"IMBC_CHECKPOINT_ENVELOPE=refused reason=incomplete_ciphertext_mode\n")
 
     def test_payload_swap_wrong_length_and_changed_byte(self):
         for lst, reason in [
@@ -209,6 +251,36 @@ class ArchiveTests(unittest.TestCase):
         self.reject(*bundled(b"x" * (CHECKPOINT.MAX_MANIFEST + 1), self.members), "invalid_manifest_size")
 
 
+class CiphertextTransferTests(unittest.TestCase):
+    def test_partial_kernel_writes_make_one_exact_stream(self):
+        body = b"synthetic buffered input"
+        transfer = CHECKPOINT.CiphertextTransfer(len(body), digest(body))
+        reader, writer = os.pipe()
+        write = os.write
+        with os.fdopen(reader, "rb") as output:
+            with patch.object(os, "write", side_effect=lambda fd, data: write(fd, data[:3])):
+                transfer.write(io.BytesIO(body), os.fdopen(writer, "wb"))
+            self.assertEqual(output.read(), body)
+        transfer.check()
+
+    def test_premature_or_excess_source_bytes_and_broken_pipe_are_never_verified(self):
+        body = b"exact"
+        for producer in (b"tiny", b"exact with a tail"):
+            with self.subTest(size=len(producer)):
+                reader, writer = os.pipe()
+                transfer = CHECKPOINT.CiphertextTransfer(len(body), digest(body))
+                with os.fdopen(reader, "rb"):
+                    transfer.write(io.BytesIO(producer), os.fdopen(writer, "wb"))
+                with self.assertRaisesRegex(CHECKPOINT.Refused, "^ciphertext_size_mismatch$"):
+                    transfer.check()
+        reader, writer = os.pipe()
+        os.close(reader)
+        transfer = CHECKPOINT.CiphertextTransfer(len(body), digest(body))
+        transfer.write(io.BytesIO(body), os.fdopen(writer, "wb"))
+        with self.assertRaisesRegex(CHECKPOINT.Refused, "^ciphertext_input_not_verified$"):
+            transfer.check()
+
+
 @unittest.skipUnless(shutil.which("gpg") and shutil.which("gpgconf"), "GnuPG not installed")
 class EncryptedTests(unittest.TestCase):
     @classmethod
@@ -219,59 +291,96 @@ class EncryptedTests(unittest.TestCase):
         cls.addClassCleanup(subprocess.run, ["gpgconf", "--homedir", home.name, "--kill", "gpg-agent"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         cls.gpg = ["gpg", "--no-options", "--batch", "--homedir", home.name]
-        cls.identity = "IMBC envelope synthetic key"
-        subprocess.run([*cls.gpg, "--pinentry-mode", "loopback", "--passphrase", "",
-                        "--quick-generate-key", cls.identity, "rsa2048", "encr", "1d"],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
+        cls.primary, cls.subkey = cls.key("IMBC envelope approved synthetic key")
+        cls.other_primary, _ = cls.key("IMBC envelope other synthetic key")
         manifest, parts = fixture()
         body, cls.manifest_bytes = bundled(manifest, parts)
-        cls.cipher = subprocess.run([*cls.gpg, "--trust-model", "always", "--compress-algo", "none",
-                                     "--recipient", cls.identity, "--encrypt"],
-                                    input=body, check=True, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, timeout=25).stdout
+        cls.cipher = cls.encrypt(body, cls.primary)
+        cls.other_cipher = cls.encrypt(body, cls.other_primary)
 
-    def verify(self, encrypted, manifest_bytes=None):
+    @classmethod
+    def key(cls, identity):
+        generation = [*cls.gpg, "--pinentry-mode", "loopback", "--passphrase", ""]
+        subprocess.run([*generation, "--quick-generate-key", identity, "rsa2048", "cert", "1d"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
+        primary, = cls.fingerprints(identity)
+        subprocess.run([*generation, "--quick-add-key", primary, "rsa2048", "encr", "1d"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
+        return cls.fingerprints(identity)
+
+    @classmethod
+    def fingerprints(cls, identity):
+        output = subprocess.run([*cls.gpg, "--with-colons", "--with-subkey-fingerprint", "--list-keys", identity],
+                                check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout
+        return [line.split(b":")[9].decode("ascii") for line in output.splitlines() if line.startswith(b"fpr:")]
+
+    @classmethod
+    def encrypt(cls, body, recipient):
+        return subprocess.run([*cls.gpg, "--trust-model", "always", "--compress-algo", "none",
+                               "--recipient", recipient, "--encrypt"],
+                              input=body, check=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=25).stdout
+
+    def verify(self, encrypted, manifest_bytes=None, *, recipient=None, expected_bytes=None, expected_sha=None,
+               link=False):
         encrypted_path = self.home / "synthetic.gpg"
         encrypted_path.write_bytes(encrypted)
-        return subprocess.run([*cli_pins(manifest_bytes or self.manifest_bytes),
-                               "--ciphertext", str(encrypted_path), "--gpg-home", str(self.home)],
-                              capture_output=True, timeout=25)
+        if link:
+            real = encrypted_path
+            encrypted_path = self.home / "link.gpg"
+            encrypted_path.symlink_to(real)
+        return subprocess.run(
+            [*cli_pins(manifest_bytes if manifest_bytes is not None else self.manifest_bytes),
+             "--ciphertext", str(encrypted_path), "--gpg-home", str(self.home),
+             "--ciphertext-bytes", str(expected_bytes if expected_bytes is not None else len(encrypted)),
+             "--ciphertext-sha256", expected_sha if expected_sha is not None else digest(encrypted),
+             "--recipient-primary-fingerprint", recipient if recipient is not None else self.primary],
+            capture_output=True, timeout=25,
+        )
 
-    def test_verified_ciphertext_releases_only_generic_receipt(self):
-        result = self.verify(self.cipher)
+    def accept(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, b"IMBC_CHECKPOINT_ENVELOPE=verified mode=openpgp_integrity_verified parts=8\n")
         self.assertEqual(result.stderr, b"")
 
+    def reject(self, result, reason=None):
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        if reason is not None:
+            self.assertEqual(result.stderr, f"IMBC_CHECKPOINT_ENVELOPE=refused reason={reason}\n".encode())
+        self.assertNotIn(PRIVATE.encode(), result.stderr)
+        for fingerprint in (self.primary, self.subkey, self.other_primary):
+            self.assertNotIn(fingerprint.encode(), result.stderr)
+
+    def test_verified_ciphertext_releases_only_generic_receipt(self):
+        self.accept(self.verify(self.cipher, recipient=self.primary.lower()))
+        self.accept(self.verify(self.other_cipher, recipient=self.other_primary))
+
+    def test_both_secret_keys_available_but_only_matching_primary_is_accepted(self):
+        self.reject(self.verify(self.other_cipher), "ciphertext_recipient_mismatch")
+        self.reject(self.verify(self.cipher, recipient=self.other_primary), "ciphertext_recipient_mismatch")
+        self.reject(self.verify(self.cipher, recipient=self.subkey), "ciphertext_recipient_mismatch")
+
+    def test_exact_ciphertext_hash_and_length_pins_even_when_decryption_would_succeed(self):
+        self.reject(self.verify(self.cipher, expected_sha=digest(self.other_cipher)), "ciphertext_digest_mismatch")
+        self.reject(self.verify(self.cipher, expected_bytes=len(self.cipher) - 1), "ciphertext_size_mismatch")
+        self.reject(self.verify(self.cipher, expected_bytes=len(self.cipher) + 1), "ciphertext_size_mismatch")
+        self.reject(self.verify(self.cipher, expected_bytes=PRIVATE), "invalid_ciphertext_receipt_pins")
+
     def test_ciphertext_rejects_nonbinary_or_symlink_input(self):
         armored = subprocess.run([*self.gpg, "--enarmor"], input=self.cipher, check=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
-        result = self.verify(armored)
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, b"")
-        self.assertEqual(result.stderr, b"IMBC_CHECKPOINT_ENVELOPE=refused reason=invalid_ciphertext_format\n")
-        real = self.home / "actual-synthetic.gpg"
-        real.write_bytes(self.cipher)
-        link = self.home / "link.gpg"
-        link.symlink_to(real)
-        result = subprocess.run([*cli_pins(self.manifest_bytes), "--ciphertext", str(link),
-                                 "--gpg-home", str(self.home)], capture_output=True, timeout=25)
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, b"")
-        self.assertEqual(result.stderr, b"IMBC_CHECKPOINT_ENVELOPE=refused reason=checkpoint_io_failed\n")
+        self.reject(self.verify(armored), "invalid_ciphertext_format")
+        self.reject(self.verify(self.cipher, link=True), "checkpoint_io_failed")
 
-    def test_ciphertext_tail_after_full_plaintext_truncation_concatenation_and_wrong_pin(self):
+    def test_ciphertext_tampering_truncation_and_concatenation_even_with_matching_ciphertext_pins(self):
         for tampered in (self.cipher[:-1], self.cipher[:-1] + bytes([self.cipher[-1] ^ 1]),
                          self.cipher + b"malformed-tail", self.cipher + self.cipher):
             with self.subTest(size=len(tampered)):
-                result = self.verify(tampered)
-                self.assertEqual(result.returncode, 1)
-                self.assertEqual(result.stdout, b"")
-                self.assertNotIn(PRIVATE.encode(), result.stderr)
-        changed = self.verify(self.cipher, b"manifest from a different checkpoint")
-        self.assertEqual(changed.returncode, 1)
-        self.assertEqual(changed.stdout, b"")
-        self.assertEqual(changed.stderr, b"IMBC_CHECKPOINT_ENVELOPE=refused reason=manifest_pin_mismatch\n")
+                self.reject(self.verify(tampered))
+
+    def test_wrong_manifest_with_large_ciphertext_aborts_feeder_without_success(self):
+        self.reject(self.verify(self.cipher, b"manifest from a different checkpoint"), "manifest_pin_mismatch")
 
 
 if __name__ == "__main__":
