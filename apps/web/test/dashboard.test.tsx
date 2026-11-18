@@ -1,6 +1,6 @@
 // Дашборд (OPR-31…35): тип ответа — Dashboard из @imbc/contracts; каждый счётчик ведёт в каталог
 // с тем же фильтром (OPR-35).
-import { type Dashboard, dashboardSchema } from "@imbc/contracts";
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, type Dashboard, dashboardSchema } from "@imbc/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -25,7 +25,7 @@ const OBSERVER: Me = {
     fullName: null,
     role: "observer",
     organizationId: "00000000-0000-4000-8000-000000000002",
-    organizationType: "imbc",
+    organizationType: "observer",
     locale: "kk",
   },
   gates: { mfa: true, responsibility: true },
@@ -76,6 +76,8 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.location.search).toBe("?tier=tier_2");
     await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2"]));
+    const search = api.mock.calls.find(([url]) => String(url).startsWith("/api/v1/catalog/search"));
+    expect(new Headers(search?.[1]?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(catalogDownloadContext(OBSERVER.user));
     const tier = screen.getByRole("button", { name: new RegExp(`^${en.catalog.tier}`) });
     expect(within(tier).getByText("1")).toBeTruthy();
   });
