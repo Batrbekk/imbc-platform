@@ -1,6 +1,6 @@
 import {
   forecastCanonicalResolutionLineSchema, forecastCorrectionEvidenceSchema, forecastCorrectionOptionsSchema,
-  type ForecastCorrectionEvidence, type ForecastCorrectionOption, type ForecastCorrectionOptionKind,
+  type ForecastCorrectionChoice, type ForecastCorrectionEvidence, type ForecastCorrectionOption, type ForecastCorrectionOptionKind,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -29,7 +29,7 @@ type Props = {
   updateDraft: (operationKey: string, draft: ForecastCorrectionDraft | undefined) => void;
   refreshIdentity: () => Promise<unknown>; save: (line: Line, reason: string, confirmedClearKpved?: true) => void; cancel: () => void;
 };
-const privateRead = { retry: false, gcTime: 0, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
+const privateRead = { retry: false, gcTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 const scopeKey = (scope: ForecastAdminScope) => [scope.expectedAccountId, scope.expectedOrganizationId];
 function assertScope(expected: ForecastAdminScope, actual: ForecastAdminScope) {
   if (scopeKey(expected).some((id, index) => id !== scopeKey(actual)[index])) throw new Error("scope");
@@ -42,13 +42,20 @@ export function ForecastCorrection(props: Props) {
   const t = useTranslations("forecastAdmin");
   const evidence = useQuery({
     ...privateRead,
-    queryKey: ["forecast-correction", ...scopeKey(scope), versionId, row],
+    queryKey: ["forecast-correction", ...scopeKey(scope), versionId, row, operationKey],
     queryFn: async ({ signal }) => {
+      // Bind each result to the exact selections captured when this read begins;
+      // a fast focus round trip need not unmount this component.
+      const selection = [props.draft?.commodity, props.draft?.subcommodity, props.draft?.unit, props.draft?.kpved]
+        .flatMap(item => item ? [{ id: item.id, dictionary: item.dictionary, parent: item.parent, approvedSource: item.approvedSource }] : []);
       const args = new URLSearchParams(scope);
-      const result = forecastCorrectionEvidenceSchema.parse(await api<unknown>(`${endpoint}/rows/${row}/correction?${args}`, { signal }));
+      const path = `${endpoint}/rows/${row}/correction`;
+      const result = forecastCorrectionEvidenceSchema.parse(await (selection.length
+        ? api<unknown>(`${path}/recheck`, { method: "POST", json: { ...scope, selection }, signal })
+        : api<unknown>(`${path}?${args}`, { signal })));
       assertScope(scope, result.reviewer);
       if (result.versionId !== versionId || result.rowNumber !== row) throw new Error("scope");
-      return result;
+      return { result, selection };
     },
   });
   const blocked = denied(evidence.error);
@@ -57,26 +64,36 @@ export function ForecastCorrection(props: Props) {
     if (blocked || gone) updateDraft(operationKey, undefined);
     if (blocked) void refreshIdentity();
   }, [blocked, gone, operationKey, updateDraft, refreshIdentity]);
-  if (evidence.isFetching) return <p role="status">{t("loading")}</p>;
+  if (evidence.fetchStatus !== "idle") return <p role="status">{t("loading")}</p>;
   if (blocked || !evidence.data || evidence.isError) return <Alert><AlertDescription className="space-y-2">
     <p>{t(blocked ? "forbidden" : "correctionUnavailable")}</p><Button variant="outline" onClick={props.cancel}>{t("cancel")}</Button>
   </AlertDescription></Alert>;
-  return <CorrectionInputs {...props} evidence={evidence.data} />;
+  return <CorrectionInputs {...props} evidence={evidence.data.result} selection={evidence.data.selection} />;
 }
 
-function CorrectionInputs({ evidence, endpoint, scope, versionId, busy, operationKey, draft, updateDraft, refreshIdentity, save, cancel }: Props & {
-  evidence: ForecastCorrectionEvidence;
+function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, busy, operationKey, draft, updateDraft, refreshIdentity, save, cancel }: Props & {
+  evidence: ForecastCorrectionEvidence; selection: ForecastCorrectionChoice[];
 }) {
   const t = useTranslations("forecastAdmin");
   const ids = useId();
   const source = evidence.defaults;
   const initial = (kind: ForecastCorrectionOptionKind) => evidence.selected.find(item => item.dictionary === kind) ?? null;
-  const values: ForecastCorrectionDraft = draft ?? {
+  const start: ForecastCorrectionDraft = draft ?? {
     sourceId: source?.sourceId ?? "", kpvedName: source?.kpvedName ?? "", tnVed: source?.tnVedCode ?? "",
     quantity: source?.totalQuantity ?? "", description: source?.description ?? "", reason: "",
     commodity: initial("forecast_commodity"), subcommodity: initial("forecast_subcommodity"),
     unit: initial("unit"), kpved: initial("kpved"), confirmedClearKpved: false,
   };
+  const expired = (value: ForecastCorrectionOption | null) => value !== null && !evidence.retained.includes(value.dictionary)
+    && selection.some(item => item.dictionary === value.dictionary && item.id === value.id && item.parent === value.parent
+      && item.approvedSource === value.approvedSource);
+  const values: ForecastCorrectionDraft = { ...start,
+    commodity: expired(start.commodity) ? null : start.commodity,
+    subcommodity: expired(start.subcommodity) ? null : start.subcommodity,
+    unit: expired(start.unit) ? null : start.unit,
+    kpved: expired(start.kpved) ? null : start.kpved,
+  };
+  const mappingsChanged = [start.commodity, start.subcommodity, start.unit, start.kpved].some(expired);
   const { sourceId, kpvedName, tnVed, quantity, description, reason, commodity, subcommodity, unit, kpved, confirmedClearKpved } = values;
   const update = (changes: Partial<ForecastCorrectionDraft>) => updateDraft(operationKey, { ...values, ...changes });
   const [invalid, setInvalid] = useState(false);
@@ -105,6 +122,7 @@ function CorrectionInputs({ evidence, endpoint, scope, versionId, busy, operatio
       save(parsed.data, reason.trim(), needsKpvedDecision && confirmedClearKpved ? true : undefined);
     }}>
       <p className="text-sm text-muted-foreground">{t(source ? "correctionHelp" : "correctionNoDefaults")}</p>
+      {mappingsChanged && <Alert><AlertDescription>{t("selectedMappingsChanged")}</AlertDescription></Alert>}
       <div className="grid gap-3 md:grid-cols-2">
         <TextInput id={`${ids}-source`} label={t("fields.source_id")} value={sourceId} update={value => update({ sourceId: value })} disabled={busy} max={32767} />
         <TextInput id={`${ids}-tnved`} label={t("fields.tn_ved_code")} value={tnVed} update={value => update({ tnVed: value })} disabled={busy} max={10} required />
@@ -177,6 +195,7 @@ function MappingChoice({ endpoint, scope, versionId, kind, parent, value, select
   });
   const blocked = denied(options.error);
   const stale = options.error instanceof ApiError && options.error.code === "forecast_correction_cursor_changed";
+  const checking = options.fetchStatus !== "idle";
   useEffect(() => { if (blocked) onDeny(); }, [blocked, onDeny]);
   function findOptions() {
     if (search.trim() === q && !after) void options.refetch();
@@ -204,22 +223,22 @@ function MappingChoice({ endpoint, scope, versionId, kind, parent, value, select
     </div>
     <div className="flex min-w-0 gap-2">
       <Select items={choices} value={value ? optionKey(value) : null} onValueChange={key => select(key ? items.get(key) ?? null : null)}
-        disabled={disabled || !available || options.isFetching || options.isError}>
+        disabled={disabled || !available || checking || options.isError}>
         <SelectTrigger id={`${ids}-choice`} className="w-full min-w-0"><SelectValue placeholder={t("selectMapping")} /></SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>{choices.map(entry => <SelectItem key={entry.value} value={entry.value}>{entry.label}</SelectItem>)}</SelectContent>
       </Select>
       {kind === "kpved" && value && <Button type="button" variant="outline" disabled={disabled} onClick={() => select(null)}>{t("clearMapping")}</Button>}
     </div>
     {!available ? <p className="text-sm text-muted-foreground">{t("selectCommodityFirst")}</p>
-      : options.isFetching ? <p role="status" className="text-sm">{t("loading")}</p>
+      : checking ? <p role="status" className="text-sm">{t("loading")}</p>
       : stale ? <p role="status" className="text-sm">{t("restartMappingSearch")}</p>
       : options.isError ? <p role="status" className="text-sm">{t("failed")}</p>
       : choices.length === 0 ? <p className="text-sm text-muted-foreground">{t("noMappings")}</p> : null}
     {available && !blocked && (cursors.length > 0 || options.data?.nextAfter) && (
       <nav className="flex flex-wrap gap-2" aria-label={t("mappingPages", { field: label })}>
-        <Button type="button" size="sm" variant="outline" disabled={disabled || options.isFetching || cursors.length === 0}
+        <Button type="button" size="sm" variant="outline" disabled={disabled || checking || cursors.length === 0}
           onClick={() => setPage({ q, cursors: stale ? [] : cursors.slice(0, -1) })}>{t(stale ? "firstMappingPage" : "previous")}</Button>
-        <Button type="button" size="sm" variant="outline" disabled={disabled || options.isFetching || options.isError || !options.data?.nextAfter}
+        <Button type="button" size="sm" variant="outline" disabled={disabled || checking || options.isError || !options.data?.nextAfter}
           onClick={() => { if (options.data?.nextAfter) setPage({ q, cursors: [...cursors, options.data.nextAfter] }); }}>{t("next")}</Button>
       </nav>
     )}

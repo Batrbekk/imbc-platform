@@ -12,6 +12,7 @@ import {
   forecastCorrectionEvidenceSchema,
   forecastCorrectionOptionsSchema,
   forecastCorrectionOptionQuerySchema,
+  forecastCorrectionRecheckInputSchema,
   forecastCorrectionRowNumberSchema,
   forecastSourceIssueFieldSchema,
   forecastVersionIdSchema,
@@ -139,6 +140,18 @@ export class ForecastAdministrationController {
     const rowNumber = parseOrThrow(forecastCorrectionRowNumberSchema, row);
     bindReview(auth.user, parseOrThrow(forecastAdminReviewerSchema, query));
     const material = await this.editions.correctionEvidence(auth.user, versionId, rowNumber, auditIp(req));
+    return response(forecastCorrectionEvidenceSchema, { ...material, rowNumber, versionId, reviewer: reviewer(auth.user) });
+  }
+
+  @Post(':versionId/rows/:rowNumber/correction/recheck')
+  @HttpCode(200)
+  async recheckCorrection(@Auth() auth: AuthContext, @Param('versionId') id: string,
+    @Param('rowNumber') row: string, @Body() body: unknown, @Req() req: Request) {
+    const versionId = parseOrThrow(forecastVersionIdSchema, id);
+    const rowNumber = parseOrThrow(forecastCorrectionRowNumberSchema, row);
+    const input = parseOrThrow(forecastCorrectionRecheckInputSchema, body);
+    bindReview(auth.user, input);
+    const material = await this.editions.correctionEvidence(auth.user, versionId, rowNumber, auditIp(req), input.selection);
     return response(forecastCorrectionEvidenceSchema, { ...material, rowNumber, versionId, reviewer: reviewer(auth.user) });
   }
 

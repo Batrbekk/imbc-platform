@@ -40,7 +40,7 @@ const forbidden = (error: unknown) => (error instanceof Error && error.message =
 export function AdminForecastVersionPage() {
   const t = useTranslations("forecastAdmin");
   const versionId = forecastVersionIdSchema.safeParse(useParams().versionId);
-  const me = useMe();
+  const me = useMe({ revalidateSensitiveView: true });
   const user = !me.isError ? me.data?.user : undefined;
   return (
     <section className="min-w-0 space-y-4 print:hidden">
@@ -52,15 +52,15 @@ export function AdminForecastVersionPage() {
       {user?.role === "administrator" && user.organizationType === "imbc" && versionId.success ? (
         <VersionReview key={JSON.stringify([user.id, user.organizationId, versionId.data])}
           scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
-          versionId={versionId.data} refreshIdentity={me.refetch} />
+          versionId={versionId.data} refreshIdentity={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
       ) : me.isPending ? <p role="status">{t("loading")}</p>
         : <Status>{t(versionId.success ? "forbidden" : "invalidVersion")}</Status>}
     </section>
   );
 }
 
-function VersionReview({ versionId, scope, refreshIdentity }: {
-  versionId: string; scope: ForecastAdminScope; refreshIdentity: () => Promise<unknown>;
+function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: {
+  versionId: string; scope: ForecastAdminScope; refreshIdentity: () => Promise<unknown>; checkingIdentity: boolean;
 }) {
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
@@ -79,6 +79,7 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   } | null>(null);
   const preview = useQuery({
     ...privateRead,
+    enabled: !checkingIdentity,
     queryKey: [...queryKey, "preview"],
     queryFn: async ({ signal }) => {
       const data = forecastAdminPreviewSchema.parse(await api<unknown>(`${endpoint}/preview?${new URLSearchParams(scope)}`, { signal }));
@@ -89,7 +90,7 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   const args = new URLSearchParams({ ...scope, kind, afterRow: String(cursors.at(-1) ?? 1), size: String(pageSize) });
   const rows = useQuery({
     ...privateRead,
-    enabled: preview.isSuccess && !preview.isFetching,
+    enabled: !checkingIdentity && preview.isSuccess && preview.fetchStatus === "idle",
     queryKey: [...queryKey, "rows", args.toString()],
     queryFn: async ({ signal }) => {
       const data = forecastAdminReviewRowsSchema.parse(await api<unknown>(`${endpoint}/rows?${args}`, { signal }));
@@ -119,6 +120,8 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
         setAttest(null);
         await Promise.all([preview.refetch(), rows.refetch()]);
       }
+      if (error instanceof ApiError && ["forecast_resolution_invalid", "forecast_correction_kpved_confirmation_required"].includes(error.code))
+        await preview.refetch();
     },
   });
   const publish = useMutation({
@@ -141,14 +144,14 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
   const blocked = [preview.error, rows.error, decide.error, publish.error].some(forbidden);
   useEffect(() => { if (blocked) void refreshIdentity(); }, [blocked, refreshIdentity]);
 
-  const decisionVisible = choice && rows.isSuccess && rows.data.kind === "issues" && !rows.isFetching &&
+  const decisionVisible = choice && rows.isSuccess && rows.data.kind === "issues" && rows.fetchStatus === "idle" &&
     rows.data.rows.some(row => row.rowNumber === choice.row.rowNumber && row.decision === null);
   // Keep typed values in memory during revalidation, but never carry them to a different or resolved row.
-  if (choice && (blocked || (!preview.isFetching && preview.isSuccess && (
-    preview.data.state !== "draft" || (rows.isSuccess && !rows.isFetching && !decisionVisible))))) setChoice(undefined);
+  if (choice && (blocked || (!checkingIdentity && preview.fetchStatus === "idle" && preview.isSuccess && (
+    preview.data.state !== "draft" || (rows.isSuccess && rows.fetchStatus === "idle" && !decisionVisible))))) setChoice(undefined);
 
   if (blocked) return <Status>{t("forbidden")}</Status>;
-  if (preview.isFetching) return <p role="status">{t("loading")}</p>;
+  if (checkingIdentity || preview.fetchStatus !== "idle" || preview.isPending) return <p role="status">{t("loading")}</p>;
   if (preview.error instanceof ApiError && preview.error.code === "forecast_version_not_found")
     return <Status>{t("invalidVersion")}</Status>;
   if (!preview.data || preview.isError) return <Status>{t("failed")} <Button variant="outline" onClick={() => void preview.refetch()}>{t("retry")}</Button></Status>;
@@ -186,12 +189,12 @@ function VersionReview({ versionId, scope, refreshIdentity }: {
             onClick={() => { setKind(tab); setCursors([1]); setChoice(undefined); decide.reset(); }}>{t(tab)}</Button>
         ))}
       </div>
-      {rows.isFetching ? <p role="status">{t("loading")}</p>
+      {rows.fetchStatus !== "idle" ? <p role="status">{t("loading")}</p>
         : rows.isError ? <Status>{t("failed")} <Button variant="outline" onClick={() => void rows.refetch()}>{t("retry")}</Button></Status>
         : rows.data?.kind === "eligible" ? <EligiblePage data={rows.data} edition={edition} />
         : rows.data?.kind === "issues" ? <IssuePage data={rows.data} disabled={isPublished || busy}
           choose={(row, action) => { setChoice({ row, kind: action, operationKey: crypto.randomUUID() }); setReason(""); decide.reset(); }} /> : null}
-      {rows.data && !rows.isFetching && (cursors.length > 1 || rows.data.nextAfterRow !== null) && (
+      {rows.data && rows.fetchStatus === "idle" && (cursors.length > 1 || rows.data.nextAfterRow !== null) && (
         <nav className="flex flex-wrap gap-2" aria-label={t("rowPages")}>
           <Button variant="outline" disabled={busy || cursors.length === 1} onClick={() => {
             setCursors(values => values.slice(0, -1)); setChoice(undefined);

@@ -451,6 +451,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       const outOfScope = forecastCorrectionOptionsSchema.parse(await (await expectHttp(await api.get(
         `${optionsUrl}&kind=forecast_subcommodity&parent=${randomUUID()}`, 'administrator'), 200)).json());
       expect(outOfScope.items).toEqual([]);
+      const recheckUrl = `${nextEditionPath}/rows/4/correction/recheck`;
+      const selectedValues = { ...browser, selection: [
+        { dictionary: 'forecast_commodity', id: commodityId, parent: null, approvedSource: null },
+        { dictionary: 'forecast_subcommodity', id: subcommodityId, parent: commodityId, approvedSource: null },
+        { dictionary: 'unit', id: unitId, parent: null, approvedSource: null },
+        { dictionary: 'kpved', id: retiredKpvedId, parent: null, approvedSource: originalKpved },
+      ] };
+      await expectHttp(await api.send('POST', recheckUrl, 'administrator', { ...selectedValues, expectedAccountId: director.id }),
+        409, 'forecast_reviewer_changed');
+      const recheck = forecastCorrectionEvidenceSchema.parse(await (await expectHttp(await api.send('POST', recheckUrl,
+        'administrator', selectedValues), 200)).json());
+      expect(recheck.retained).toEqual(['forecast_commodity', 'forecast_subcommodity', 'unit']);
+      const lateAliasRecheck = forecastCorrectionEvidenceSchema.parse(await (await expectHttp(await api.send('POST', recheckUrl,
+        'administrator', { ...browser, selection: [{ dictionary: 'kpved', id: liveKpvedId, parent: null, approvedSource: availableAliases[25] }] }),
+        200)).json());
+      expect(lateAliasRecheck.retained).toEqual(['kpved']);
       const correction = { ...browser, operationKey: randomUUID(), kind: 'correct', rowNumber: 4,
         statement: forecastResolutionStatement, reason: 'Confirmed equivalent unit against the approved source.',
         line: { ...evidence.defaults, unitId, kpvedCode: remaining.items[0]!.approvedSource, kpvedEntryId: liveKpvedId },
@@ -506,6 +522,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
             approvedManualCorrectionPreservesExactQuantity: true,
             boundedOptionsReachLastApprovedAliasAndRejectWrongSearchCursor: true,
             retiredKpvedRequiresExplicitReplacementOrConfirmedRemoval: true,
+            reopenedSelectionsRecheckedExactlyIncludingLateAliases: true,
             reviewCellAllowlist: true,
             syntheticWorkbookOnly: true,
           },

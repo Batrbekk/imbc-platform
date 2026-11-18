@@ -134,6 +134,13 @@ const label = z.strictObject({
 });
 const optionKind = z.enum(['forecast_commodity', 'forecast_subcommodity', 'unit', 'kpved']);
 const correctionOption = label.extend({ id: z.uuid(), approvedSource: z.string().min(1).max(32767).nullable() });
+const correctionChoice = correctionOption.pick({ dictionary: true, id: true, parent: true, approvedSource: true });
+export const forecastCorrectionRecheckInputSchema = forecastAdminReviewerSchema.extend({
+  selection: z.array(correctionChoice).min(1).max(4).refine(
+    values => new Set(values.map(item => item.dictionary)).size === values.length,
+  ),
+});
+export type ForecastCorrectionChoice = z.infer<typeof correctionChoice>;
 const correctionOptionsPage = z.strictObject({ items: z.array(correctionOption).max(25), nextAfter: sha256.nullable() });
 export const forecastCorrectionOptionQuerySchema = z.strictObject({
   ...reviewer,
@@ -149,6 +156,7 @@ export const forecastCorrectionRowNumberSchema = digits.pipe(sourceRow);
 export const forecastCorrectionEvidenceMaterialSchema = z.strictObject({
   defaults: forecastCorrectionDefaultsSchema.nullable(),
   selected: z.array(correctionOption).max(4),
+  retained: z.array(optionKind).max(4),
 });
 export const forecastCorrectionEvidenceSchema = forecastCorrectionEvidenceMaterialSchema.extend({
   versionId: forecastVersionIdSchema, rowNumber: sourceRow, reviewer: forecastAdminReviewerSchema,

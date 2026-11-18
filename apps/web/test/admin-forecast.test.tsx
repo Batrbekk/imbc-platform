@@ -1,5 +1,5 @@
 import { forecastPreparationStatement, forecastPublicationStatement, forecastResolutionStatement } from "@imbc/contracts";
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -232,7 +232,7 @@ describe("IMBC forecast administration", () => {
     let corrected = false;
     let holdEvidence: ReturnType<typeof deferResponse> | undefined;
     let evidenceReads = 0;
-    const evidence = { versionId, rowNumber: 3, reviewer: scope, defaults: original, selected: [commodity, subcommodity] };
+    const evidence = { versionId, rowNumber: 3, reviewer: scope, defaults: original, selected: [commodity, subcommodity], retained: [] };
     stubApi({
       "GET /api/auth/me": { body: session },
       [`GET ${versionPath}/preview`]: { body: preview },
@@ -240,6 +240,12 @@ describe("IMBC forecast administration", () => {
         issues: [{ field: "unit", problem: "unmapped_alias", sourceCell: { kind: "text", value: "unknown unit" }, resolvedAt: null }],
         negativeAcceptanceLine: null }] }),
       [`GET ${versionPath}/rows/3/correction`]: () => { evidenceReads++; return holdEvidence?.promise ?? Response.json(evidence); },
+      [`POST ${versionPath}/rows/3/correction/recheck`]: (_url, init) => {
+        const request = JSON.parse(String(init?.body));
+        expect(request.selection).toContainEqual({ id: unit.id, dictionary: unit.dictionary, parent: null, approvedSource: null });
+        evidenceReads++;
+        return holdEvidence?.promise ?? Response.json({ ...evidence, retained: [commodity.dictionary, subcommodity.dictionary, unit.dictionary] });
+      },
       [`GET ${versionPath}/correction-options`]: url => {
         options.push(url);
         const kind = url.searchParams.get("kind");
@@ -271,7 +277,7 @@ describe("IMBC forecast administration", () => {
     } finally {
       const pending = holdEvidence;
       holdEvidence = undefined;
-      await act(async () => { pending.resolve(Response.json(evidence)); });
+      await act(async () => { pending.resolve(Response.json({ ...evidence, retained: [commodity.dictionary, subcommodity.dictionary, unit.dictionary] })); });
       focusManager.setFocused(undefined);
     }
     expect((await screen.findByLabelText<HTMLInputElement>(label.decisionReason)).value).toBe("Approved equivalent unit");
@@ -284,7 +290,7 @@ describe("IMBC forecast administration", () => {
       request.searchParams.get("parent") === commodity.id)).toBe(true);
   });
 
-  it("discards unsaved correction fields when another administrator takes over the session", async () => {
+  it("hides correction fields while the identity check is offline and discards them after a switch", async () => {
     let active = session;
     const currentScope = () => ({ ...scope, expectedAccountId: active.user!.id });
     const bound = (url: URL, data: unknown) => url.searchParams.get("expectedAccountId") === active.user!.id
@@ -295,7 +301,7 @@ describe("IMBC forecast administration", () => {
       "GET /api/auth/me": () => Response.json(active),
       [`GET ${versionPath}/preview`]: url => bound(url, { ...preview, reviewer: currentScope() }),
       [`GET ${versionPath}/rows`]: url => bound(url, { ...issuePage, reviewer: currentScope(), rows: [issue] }),
-      [`GET ${versionPath}/rows/3/correction`]: url => bound(url, { versionId, rowNumber: 3, reviewer: currentScope(), defaults: null, selected: [] }),
+      [`GET ${versionPath}/rows/3/correction`]: url => bound(url, { versionId, rowNumber: 3, reviewer: currentScope(), defaults: null, selected: [], retained: [] }),
       [`GET ${versionPath}/correction-options`]: url => bound(url, { versionId, reviewer: currentScope(), kind: url.searchParams.get("kind"),
         parent: url.searchParams.get("parent"), items: [], nextAfter: null }),
     });
@@ -306,11 +312,15 @@ describe("IMBC forecast administration", () => {
     expect(reason.value).toBe("First reviewer only");
     active = { ...session, user: { ...session.user!, id: id(8) } };
     try {
+      await act(async () => { onlineManager.setOnline(false); });
       await refocus();
       await waitFor(() => expect(screen.queryByLabelText(label.decisionReason)).toBeNull());
+      expect(screen.queryByRole("button", { name: label.publishVersion })).toBeNull();
+      await act(async () => { onlineManager.setOnline(true); });
       await user.click(await screen.findByRole("button", { name: label.correct }));
       expect((await screen.findByLabelText<HTMLInputElement>(label.decisionReason)).value).toBe("");
     } finally {
+      onlineManager.setOnline(true);
       focusManager.setFocused(undefined);
     }
   });
@@ -324,6 +334,8 @@ describe("IMBC forecast administration", () => {
     const original = { sourceId: null, kpvedCode: "Retired source", kpvedName: null,
       kpvedEntryId: id(15), tnVedCode: "008319", commodityId: commodity.id, subcommodityId: subcommodity.id,
       unitId: unit.id, description: "Synthetic pump", totalQuantity: "15.0001" };
+    const originalOption = { ...replacement, id: original.kpvedEntryId, approvedSource: original.kpvedCode };
+    let retired = false;
     const continuation = "a".repeat(64);
     const writes: unknown[] = [];
     stubApi({
@@ -331,7 +343,14 @@ describe("IMBC forecast administration", () => {
       [`GET ${versionPath}/preview`]: { body: preview },
       [`GET ${versionPath}/rows`]: () => Response.json({ ...issuePage, rows: [{ rowNumber: 3, decision: writes.length ? "correct" : null,
         issues: [{ field: "description", problem: "invalid_text", sourceCell: null, resolvedAt: null }], negativeAcceptanceLine: null }] }),
-      [`GET ${versionPath}/rows/3/correction`]: { body: { versionId, rowNumber: 3, reviewer: scope, defaults: original, selected } },
+      [`GET ${versionPath}/rows/3/correction`]: () => Response.json({ versionId, rowNumber: 3, reviewer: scope, defaults: original,
+        selected: retired ? selected : [...selected, originalOption], retained: [] }),
+      [`POST ${versionPath}/rows/3/correction/recheck`]: (_url, init) => {
+        expect(JSON.parse(String(init?.body)).selection).toContainEqual({ id: originalOption.id, dictionary: "kpved",
+          parent: null, approvedSource: originalOption.approvedSource });
+        return Response.json({ versionId, rowNumber: 3, reviewer: scope, defaults: original, selected,
+          retained: selected.map(item => item.dictionary) });
+      },
       [`GET ${versionPath}/correction-options`]: url => {
         const kind = url.searchParams.get("kind");
         const after = url.searchParams.get("after");
@@ -350,6 +369,15 @@ describe("IMBC forecast administration", () => {
     await user.click(await screen.findByRole("button", { name: label.correct }));
     await screen.findByText(label.originalKpved.replace("{code}", original.kpvedCode));
     await user.type(screen.getByLabelText(label.decisionReason), "Checked against workbook");
+    expect(screen.queryByText(label.confirmOriginalKpved)).toBeNull();
+    retired = true;
+    try {
+      await refocus();
+      await screen.findByText(label.selectedMappingsChanged);
+      expect((await screen.findByLabelText<HTMLInputElement>(label.decisionReason)).value).toBe("Checked against workbook");
+    } finally {
+      focusManager.setFocused(undefined);
+    }
     const submit = screen.getByRole<HTMLButtonElement>("button", { name: label.saveDecision });
     expect(submit.disabled).toBe(true);
     await user.click(submit);

@@ -11,6 +11,7 @@ import {
   forecastRowDecisionReceiptSchema,
   forecastRowDecisionSchema,
   forecastVersionIdSchema,
+  type ForecastCorrectionChoice,
   type ForecastCorrectionOptionKind,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -202,11 +203,12 @@ export class ForecastPublicationService {
     );
   }
 
-  async correctionEvidence(actor: AuthUser, versionId: string, rowNumber: number, ip: string | null = null) {
+  async correctionEvidence(actor: AuthUser, versionId: string, rowNumber: number, ip: string | null = null,
+    selection?: readonly ForecastCorrectionChoice[]) {
     return nativeResult(forecastCorrectionEvidenceMaterialSchema,
       await this.run(actor, 'correction.evidence', ip, sql`
         select public.forecast_admin_correction_evidence(${actor.id}::uuid, ${actor.organizationId}::uuid,
-          ${versionId}::uuid, ${rowNumber}::integer) as value
+          ${versionId}::uuid, ${rowNumber}::integer, ${selection ? JSON.stringify(selection) : null}::jsonb) as value
       `));
   }
 

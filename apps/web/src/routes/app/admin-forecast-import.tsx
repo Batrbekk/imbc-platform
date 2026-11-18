@@ -31,7 +31,7 @@ const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", s
 
 export function AdminForecastImportPage() {
   const t = useTranslations("forecastAdmin");
-  const me = useMe();
+  const me = useMe({ revalidateSensitiveView: true });
   const user = me.isError ? null : me.data?.user;
   const scope = user?.role === "administrator" && user.organizationType === "imbc"
     ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
@@ -44,8 +44,8 @@ export function AdminForecastImportPage() {
       </header>
       {scope ? (
         <div key={JSON.stringify(scope)} className="space-y-5">
-          <ImportForm scope={scope} refresh={me.refetch} />
-          <VersionsList scope={scope} refresh={me.refetch} />
+          <ImportForm scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
+          <VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
         </div>
       ) : me.isPending ? <p role="status">{t("loading")}</p> : <Status>{t("forbidden")}</Status>}
     </section>
@@ -59,7 +59,7 @@ function multipart(source: Source, scope: ForecastAdminScope, extra: Record<stri
   return form;
 }
 
-function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: () => Promise<unknown> }) {
+function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
   const t = useTranslations("forecastAdmin");
   const queryClient = useQueryClient();
   const ids = useId();
@@ -150,7 +150,7 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
 
   async function requestReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current) return;
+    if (checkingIdentity || pending.current) return;
     clearReview();
     const horizonEndYear = Number(horizon);
     if (!workbook || workbook.size === 0 || workbook.size > MAX_FILE_BYTES || !/^[0-9]{4}$/.test(horizon) ||
@@ -194,7 +194,7 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
   }
 
   async function submitDraft() {
-    if (!review || !acknowledged || pending.current) return;
+    if (checkingIdentity || !review || !acknowledged || pending.current) return;
     const operation = new AbortController();
     pending.current = operation;
     setProblem("");
@@ -216,6 +216,7 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
   }
 
   if (forbidden) return <Status>{t("forbidden")}</Status>;
+  if (checkingIdentity) return null;
   return staged ? (
     <Card>
       <CardHeader><CardTitle>{t("draftSaved")}</CardTitle><CardDescription>{t("draftNotPublished")}</CardDescription></CardHeader>
@@ -233,15 +234,19 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-book`}>{t("book")}</Label>
-                <Input id={`${ids}-book`} type="file" accept=".xlsx" required disabled={busy} onChange={event => {
+                <Input id={`${ids}-book`} type="file" accept=".xlsx" required={!workbook} disabled={busy}
+                  className={workbook ? "text-transparent" : undefined} onChange={event => {
                   clearReview(); setWorkbook(event.target.files?.[0]);
                 }} />
+                {workbook && <p className="text-sm text-muted-foreground wrap-anywhere">{workbook.name}</p>}
               </div>
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-mappings`}>{t("mapping")}</Label>
-                <Input id={`${ids}-mappings`} type="file" accept="application/json,.json" required disabled={busy} onChange={event => {
+                <Input id={`${ids}-mappings`} type="file" accept="application/json,.json" required={!mapping} disabled={busy}
+                  className={mapping ? "text-transparent" : undefined} onChange={event => {
                   clearReview(); setMapping(event.target.files?.[0]);
                 }} />
+                {mapping && <p className="text-sm text-muted-foreground wrap-anywhere">{mapping.name}</p>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-horizon`}>{t("horizon")}</Label>
@@ -272,13 +277,14 @@ function ImportForm({ scope, refresh }: { scope: ForecastAdminScope; refresh: ()
   );
 }
 
-function VersionsList({ scope, refresh }: { scope: ForecastAdminScope; refresh: () => Promise<unknown> }) {
+function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
   const [pages, setPages] = useState<string[]>([]);
   const before = pages.at(-1);
   const versions = useQuery({
     queryKey: [...versionsKey(scope), before], retry: false, gcTime: 0,
+    enabled: !checkingIdentity,
     refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
     queryFn: async ({ signal }) => {
       const search = new URLSearchParams({ ...scope, ...(before ? { before } : {}) });
@@ -295,7 +301,7 @@ function VersionsList({ scope, refresh }: { scope: ForecastAdminScope; refresh: 
     <Card>
       <CardHeader><CardTitle>{t("savedEditions")}</CardTitle></CardHeader>
       <CardContent className="space-y-4">
-        {versions.isFetching ? <p role="status">{t("loading")}</p>
+        {checkingIdentity || versions.fetchStatus !== "idle" || versions.isPending ? <p role="status">{t("loading")}</p>
           : unauthorized ? <Status>{t("forbidden")}</Status>
           : versions.isError || !versions.data ? <Status>{t("failed")} <Button variant="outline" onClick={() => void versions.refetch()}>{t("retry")}</Button></Status>
           : <>

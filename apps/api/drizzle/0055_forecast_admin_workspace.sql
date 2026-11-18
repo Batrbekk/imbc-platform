@@ -48,14 +48,18 @@ BEGIN
     'state',CASE WHEN version.is_current THEN 'current' ELSE 'superseded' END,'publishedAt',version.published_at);
 END $$;
 --> statement-breakpoint
-CREATE FUNCTION public.forecast_admin_correction_evidence(p_actor uuid,p_org uuid,p_version uuid,p_row integer)
+CREATE FUNCTION public.forecast_admin_correction_evidence(p_actor uuid,p_org uuid,p_version uuid,p_row integer,p_selection jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE approval public.forecast_preparation_approval%ROWTYPE; defaults jsonb; selected jsonb;
+DECLARE approval public.forecast_preparation_approval%ROWTYPE; defaults jsonb; selected jsonb; retained jsonb;
 BEGIN
   PERFORM public.forecast_require_read_committed();
   PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
-  IF p_row IS NULL OR p_row NOT BETWEEN 2 AND 1048576 THEN
+  IF p_row IS NULL OR p_row NOT BETWEEN 2 AND 1048576 OR (p_selection IS NOT NULL AND
+    (jsonb_typeof(p_selection)<>'array' OR pg_column_size(p_selection)>140000)) THEN
     RAISE EXCEPTION 'Invalid Forecast correction row' USING ERRCODE='PFP04';
+  END IF;
+  IF jsonb_array_length(p_selection)>4 THEN
+    RAISE EXCEPTION 'Invalid Forecast correction selection' USING ERRCODE='PFP04';
   END IF;
   PERFORM public.forecast_require_draft(p_version);
   approval=public.forecast_edition_preparation(p_version);
@@ -79,7 +83,18 @@ BEGIN
     AND (c->>'dictionary'<>'forecast_subcommodity' OR (
       c->>'parent'=defaults->>'commodityId' AND d.parent_entry_id::text=defaults->>'commodityId' AND EXISTS (
         SELECT 1 FROM public.dictionary_entry parent WHERE parent.id=d.parent_entry_id AND parent.retired_at IS NULL)));
-  RETURN jsonb_build_object('defaults',defaults,'selected',selected);
+  SELECT coalesce(jsonb_agg(DISTINCT s.dictionary ORDER BY s.dictionary),'[]'::jsonb) INTO retained
+  FROM jsonb_to_recordset(coalesce(p_selection,'[]'::jsonb)) s(id uuid,dictionary text,parent uuid,"approvedSource" text)
+  JOIN jsonb_array_elements(approval.classification_labels) c ON (c->>'id')::uuid=s.id AND c->>'dictionary'=s.dictionary
+    AND (c->>'parent')::uuid IS NOT DISTINCT FROM s.parent
+  JOIN public.dictionary_entry d ON d.id=s.id AND d.retired_at IS NULL
+  WHERE (s.dictionary<>'forecast_subcommodity' OR (d.parent_entry_id=s.parent AND EXISTS (
+      SELECT 1 FROM public.dictionary_entry parent WHERE parent.id=s.parent AND parent.retired_at IS NULL)))
+    AND CASE WHEN s.dictionary='kpved' THEN EXISTS (
+      SELECT 1 FROM jsonb_array_elements(approval.approved_aliases->'kpved') x
+      WHERE x->>'dictionaryEntryId'=s.id::text AND x->>'source'=s."approvedSource")
+    ELSE s."approvedSource" IS NULL END;
+  RETURN jsonb_build_object('defaults',defaults,'selected',selected,'retained',retained);
 END $$;
 --> statement-breakpoint
 CREATE FUNCTION public.forecast_admin_correction_options(p_actor uuid,p_org uuid,p_version uuid,p_kind text,p_parent uuid,p_query text,p_after text)
@@ -148,6 +163,6 @@ BEGIN
 END $$;
 --> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION public.forecast_admin_versions(uuid,uuid,uuid,integer),
-  public.forecast_admin_version_detail(uuid,uuid,uuid),public.forecast_admin_correction_evidence(uuid,uuid,uuid,integer),
+  public.forecast_admin_version_detail(uuid,uuid,uuid),public.forecast_admin_correction_evidence(uuid,uuid,uuid,integer,jsonb),
   public.forecast_admin_correction_options(uuid,uuid,uuid,text,uuid,text,text),
   public.forecast_admin_decide_correction(uuid,uuid,uuid,integer,uuid,text,text,jsonb,boolean,inet) FROM PUBLIC;

@@ -138,6 +138,7 @@
     "selectCommodityFirst": "Choose a category first.",
     "mappingPages": "Approved options for {field}",
     "restartMappingSearch": "The approved options changed. Start again from the first page.",
+    "selectedMappingsChanged": "Some selected values are no longer approved. Choose their replacements before saving.",
     "firstMappingPage": "First page",
     "noMappings": "No approved options match.",
     "originalKpved": "Original KP VED code: {code}",
