@@ -210,6 +210,11 @@ export const routes: RouteObject[] = [
             lazy: lazyPage(() => import("@/routes/app/audit"), (m) => m.LpsAuditPage),
           },
           {
+            path: "admin/technical-requirements/:productId?",
+            handle: { title: "technicalRequirementsAdmin.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/admin-technical-requirements"), (m) => m.Component),
+          },
+          {
             // Организации и аккаунты для администратора (ADM-02, ADM-06).
             path: "admin/accounts",
             handle: { title: "adminAccounts.title" } satisfies AppRouteHandle,

@@ -51,6 +51,7 @@ export const technicalRequirementsRemoveInputSchema = z.strictObject({
   expectedCurrentFileId: technicalRequirementsIdSchema,
 });
 export const technicalRequirementsAdminPageQuerySchema = z.strictObject({
+  ...reviewer,
   after: technicalRequirementsIdSchema.optional(),
   size: z
     .string()
@@ -59,6 +60,7 @@ export const technicalRequirementsAdminPageQuerySchema = z.strictObject({
     .pipe(z.number().int().max(100))
     .optional(),
 });
+export type TechnicalRequirementsAdminPageQuery = z.infer<typeof technicalRequirementsAdminPageQuerySchema>;
 export const technicalRequirementsFileSchema = z.strictObject({
   id: technicalRequirementsIdSchema,
   kind: technicalRequirementsKindSchema,

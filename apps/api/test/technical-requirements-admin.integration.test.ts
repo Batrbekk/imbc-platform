@@ -72,8 +72,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       const prefix = await journal();
       expect(prefix).toHaveLength(51);
       const org = (await owner.query<{ id: string }>("select id from organizations where type='imbc'")).rows[0]!.id;
-      async function actor(role: 'administrator' | 'director'): Promise<AuthUser> {
-        const email = role + '@technical-fixture.local';
+      async function actor(role: 'administrator' | 'director', name: string = role): Promise<AuthUser> {
+        const email = name + '@technical-fixture.local';
         const id = (
           await owner.query<{ id: string }>(
             "insert into user_accounts(organization_id,role,state,email) values($1,$2,'active',$3) returning id",
@@ -82,7 +82,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
         ).rows[0]!.id;
         return { id, organizationId: org, organizationType: 'imbc', role, email, fullName: null, locale: 'ru' };
       }
-      const [admin, director] = await Promise.all([actor('administrator'), actor('director')]);
+      const [admin, director, peer] = await Promise.all([actor('administrator'), actor('director'), actor('administrator', 'peer')]);
       const manufacturer = (
         await owner.query<{ id: string }>(
           "insert into organizations(type,name) values('manufacturer','Synthetic independent company') returning id",
@@ -173,7 +173,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
           { provide: FilesService, useValue: files },
           TechnicalRequirementsUploadGuard,
         ],
-        actors: { administrator: admin, director },
+        actors: { administrator: admin, director, observer: peer },
       });
       const stand = http;
       async function check(res: Response, status: number, code?: string) {
@@ -187,11 +187,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       }
       await check(await stand.get(api), 401, 'unauthenticated');
       await check(await stand.get(api, 'director'), 403, 'forbidden');
+      await check(await stand.get(api, 'administrator'), 400, 'validation');
+      const reviewer = { expectedAccountId: admin.id, expectedOrganizationId: org };
+      const query = new URLSearchParams(reviewer).toString();
+      await check(await stand.get(`${api}?${query}`, 'observer'), 409, 'technical_requirements_reviewer_changed');
       const empty = technicalRequirementsAdminListSchema.parse(
-        await (await check(await stand.get(api, 'administrator'), 200)).json(),
+        await (await check(await stand.get(`${api}?${query}`, 'administrator'), 200)).json(),
       );
       expect(empty.items).toEqual([]);
-      const reviewer = empty.reviewer;
+      expect(empty.reviewer).toEqual(reviewer);
       const create = { ...reviewer, productLabel: 'Synthetic valve', commodityGroupId };
       await send(
         api,
@@ -251,7 +255,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       const policy =
         "update policy_rule set effect=$1 where role='administrator' and data_class='f_forecast' and action='forecast.manage' and condition='none'";
       expect((await owner.query(policy, ['deny'])).rowCount).toBe(1);
-      await check(await stand.get(path, 'administrator'), 403, 'forbidden');
+      await check(await stand.get(`${path}?${query}`, 'administrator'), 403, 'forbidden');
       await check(await stand.upload(str + '/upload', 'administrator', form(null)), 403, 'forbidden');
       expect((await owner.query(policy, ['allow'])).rowCount).toBe(1);
       await check(
@@ -374,13 +378,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       expect(reads).toHaveBeenCalledTimes(3);
       await check(await stand.get(str + '/download', 'administrator'), 404, 'http_404');
 
+      const wrongSession = await stand.get(`${path}?${query}&size=2`, 'observer');
+      await check(wrongSession.clone(), 409, 'technical_requirements_reviewer_changed');
+      expect(await wrongSession.text()).not.toMatch(/Synthetic valve|history|uploadedAt/i);
       const page = technicalRequirementsAdminDetailSchema.parse(
-        await (await check(await stand.get(path + '?size=2', 'administrator'), 200)).json(),
+        await (await check(await stand.get(`${path}?${query}&size=2`, 'administrator'), 200)).json(),
       );
       expect(page.history).toHaveLength(2);
       expect(page.nextAfter).not.toBeNull();
       const older = technicalRequirementsAdminDetailSchema.parse(
-        await (await check(await stand.get(path + '?size=2&after=' + page.nextAfter, 'administrator'), 200)).json(),
+        await (await check(await stand.get(`${path}?${query}&size=2&after=${page.nextAfter}`, 'administrator'), 200)).json(),
       );
       expect(older.history).toMatchObject([{ id: strOriginal, removedAt: expect.any(String) }]);
       await send(ktre + '/remove', { ...reviewer, expectedCurrentFileId: ktreOriginal }, 200);
