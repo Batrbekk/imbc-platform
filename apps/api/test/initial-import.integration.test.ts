@@ -24,6 +24,8 @@ import { LpsController } from '../src/modules/lps/lps.controller.js';
 import { LpsService } from '../src/modules/lps/lps.service.js';
 import { LpsOperatorController } from '../src/modules/lps/lps-operator.controller.js';
 import { LpsOperatorService } from '../src/modules/lps/lps-operator.service.js';
+import { ActivityAuditController, LpsAuditController } from '../src/modules/audit/activity-audit.controller.js';
+import { ActivityAuditService } from '../src/modules/audit/activity-audit.service.js';
 import { AgarCdpService } from '../src/modules/agar-cdp/agar-cdp.service.js';
 import { AgarCdpPublicationService } from '../src/modules/agar-cdp/agar-cdp-publication.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
@@ -285,12 +287,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const staffAudit = new AuditService(drizzle(runtime, { schema, casing: 'snake_case' }));
       service = new InitialImportService(runtime, staffAudit);
       http = await startHttp({
-        controllers: [InitialImportController, LpsController, LpsOperatorController],
+        controllers: [InitialImportController, LpsController, LpsOperatorController, LpsAuditController, ActivityAuditController],
         providers: [
           { provide: InitialImportService, useValue: service },
           { provide: PdfMappingService, useValue: new PdfMappingService(service) },
           { provide: LpsService, useValue: new LpsService(runtime, staffAudit) },
           { provide: LpsOperatorService, useValue: new LpsOperatorService(runtime, staffAudit) },
+          { provide: ActivityAuditService, useValue: new ActivityAuditService(runtime, staffAudit) },
         ],
         actors,
         actorsBySession: { 'other-lps-expert': otherExpert },
@@ -914,19 +917,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await response(await http.send('POST', target, 'expert', draft))).toEqual(receipt);
       expect((await response(await http.get(target, 'expert'))).items).toEqual([receipt]);
 
-      const audit = await pool.query(
-        `select user_id, object_type, outcome, diff from audit_entries
-         where action='lps.edit' and ((object_id=$1 and outcome='ok')
-         or (user_id=$2 and object_id='/v1/lps/entries/:id/source-evidence/:rowId/resolutions'))`,
-        [lps.splitEntryId, otherExpert.id],
+      const auditRoute = '/api/v1/lps/entries/:id/source-evidence/:rowId/resolutions';
+      // Filter by the actual cookie actor; the editor's account and draft are absent from these events.
+      const query = new URLSearchParams({ userId: otherExpert.id, action: 'lps.edit', outcome: 'denied' });
+      for (const [path, role] of [['/api/v1/lps/audit', 'expert'], ['/api/v1/audit', 'administrator']] as const) {
+        const page = await response(await http.get(`${path}?${query}`, role));
+        expect(page.total).toBe(2);
+        expect(page.items).toHaveLength(2);
+        for (const item of page.items) {
+          expect(item).toMatchObject({
+            userId: otherExpert.id,
+            organizationId: otherExpert.organizationId,
+            objectType: 'route',
+            objectId: auditRoute,
+            outcome: 'denied',
+            diff: null,
+          });
+        }
+      }
+      const successful = await pool.query(
+        `select user_id from audit_entries where action='lps.edit' and object_id=$1 and outcome='ok'
+         and diff->>'operation'='source_resolution'`,
+        [lps.splitEntryId],
       );
-      expect(audit.rows.filter(row => row.user_id === otherExpert.id)).toEqual([
-        { user_id: otherExpert.id, object_type: 'route', outcome: 'denied', diff: null },
-        { user_id: otherExpert.id, object_type: 'route', outcome: 'denied', diff: null },
-      ]);
-      expect(audit.rows.filter(row => row.outcome === 'ok' && row.diff?.operation === 'source_resolution')).toEqual([
-        expect.objectContaining({ user_id: actors.expert.id }),
-      ]);
+      expect(successful.rows).toEqual([{ user_id: actors.expert.id }]);
     });
     it('preserves migration identity trace through genuine producer submit/SME verification and deduplicates runtime plus imported cooperation', async () => {
       const p = (
