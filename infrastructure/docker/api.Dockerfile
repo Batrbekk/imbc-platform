@@ -24,6 +24,8 @@ RUN pnpm --filter @imbc/contracts build && pnpm --filter @imbc/api build
 # Только production-зависимости api и собранный @imbc/contracts.
 RUN --mount=type=cache,id=pnpm,target=/pnpm-store \
     pnpm --filter @imbc/api deploy --legacy --prod /out
+COPY infrastructure/docker/prune-api-exceljs-browser.cjs /tmp/prune-api-exceljs-browser.cjs
+RUN node /tmp/prune-api-exceljs-browser.cjs /out
 
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
