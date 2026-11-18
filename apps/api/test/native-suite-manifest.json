@@ -29,10 +29,12 @@
     "release2_pull_admin": [
       "test/catalog-pull-admin.integration.test.ts"
     ],
+    "release2_account_nda": [
+      "test/account-nda.integration.test.ts"
+    ],
     "current_native": [
       "test/account-inactivity.integration.test.ts",
       "test/account-lifecycle.integration.test.ts",
-      "test/account-nda.integration.test.ts",
       "test/accounts.integration.test.ts",
       "test/adata-allowance.integration.test.ts",
       "test/adata-dispatcher.integration.test.ts",
