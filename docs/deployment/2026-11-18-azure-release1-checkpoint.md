@@ -554,6 +554,18 @@ Preview проверяет байты и SHA коммита в архиве, з�
 [Квитанция передачи](/private/tmp/imbc-azure-release-stage.LHxTGpaw/receipt.json),
 [счётчики предпросмотра](/private/tmp/imbc-azure-release-stage.LHxTGpaw/preview.json).
 
+Кандидат `bb967a1` меняет только `compose.yaml`: готовность Keycloak
+определяется по HTTP 200. Astra сверила файлы и права обоих архивов.
+[Локальный предпросмотр Ubuntu 24.04](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-compose-readiness-bb967a1-local-preview.json)
+на дереве `85a1fc2` показал одно изменение и ноль удалений; хеш дерева,
+`.env` и маркер остались прежними. Этот кандидат не проходил предпросмотр
+на Azure. Перед окном нужно поставить его точный архив, повторить
+`verified-preview` и `verified-audit` на переходе `335ef02 → bb967a1`,
+сверить покрытие восстановления исходников и проверить холодный запуск
+Keycloak и вход на точной ревизии. Единый холодный T0 PostgreSQL, Keycloak
+и RustFS с проверкой восстановления вне VM по-прежнему обязателен:
+возврат одного `compose.yaml` не откатывает миграции SQL `0010 → 0043`.
+
 Для сверки по путям используйте `verified-audit` из проверенного ops-пакета,
 в котором рядом с `vm-deploy.sh` установлен `audit-release-deletions.py`.
 [Пакет `cccf499` и его квитанция](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-deletion-audit-cccf499/provenance.json)
