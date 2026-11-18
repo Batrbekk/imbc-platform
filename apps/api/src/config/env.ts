@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { ROLES } from '@imbc/contracts';
 import { z } from 'zod';
 
+export const DEFAULT_SESSION_COOKIE_NAME = '__Host-imbc-session';
+
 const developmentOtpAccounts = z
   .string()
   .default('[]')
@@ -75,7 +77,7 @@ const envSchema = z
     KEYCLOAK_ADMIN_CLIENT_SECRET: z.string().min(1),
     KEYCLOAK_REALM: z.string().default('imbc'),
 
-    SESSION_COOKIE_NAME: z.string().default('__Host-imbc-session'),
+    SESSION_COOKIE_NAME: z.string().default(DEFAULT_SESSION_COOKIE_NAME),
     DEVICE_COOKIE_NAME: z.string().default('__Host-imbc-device'),
     COOKIE_SECURE: z
       .enum(['true', 'false'])
