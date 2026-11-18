@@ -9,10 +9,10 @@ export function createOpenApiDocument(app: INestApplication, sessionCookie: stri
     .setDescription('REST /api/v1 — errors use RFC 9457 (application/problem+json).')
     .setVersion('0.1.0')
     .addCookieAuth(sessionCookie)
-    .addBearerAuth({
-      type: 'http', scheme: 'bearer',
+    .addSecurity(PULL_BEARER_SCHEME, {
+      type: 'http', scheme: 'bearer', bearerFormat: 'opaque',
       description: 'The organization API key issued to an operator by an IMBC administrator. A web session is not accepted.',
-    }, PULL_BEARER_SCHEME)
+    })
     .setOpenAPIVersion('3.1.0')
     .build(),
   );

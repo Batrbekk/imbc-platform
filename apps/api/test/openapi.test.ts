@@ -26,7 +26,7 @@ describe('OpenAPI 3.1: Operator Pull API', () => {
     expect(document.openapi).toBe('3.1.0');
     expect(document.components?.securitySchemes).toMatchObject({
       cookie: { type: 'apiKey', in: 'cookie', name: 'custom-session' },
-      operatorPullKey: { type: 'http', scheme: 'bearer' },
+      operatorPullKey: { type: 'http', scheme: 'bearer', bearerFormat: 'opaque' },
     });
     const file = document.paths[`${pull}/files/{id}/content`];
     const operations = [document.paths[pull]?.get, document.paths[`${pull}/{id}`]?.get, file?.get, file?.head];
