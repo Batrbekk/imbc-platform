@@ -500,7 +500,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Published technical requirement
       const director = await createReader('director');
       const administrator = await authenticated(admin);
       const operator = await createReader('operator', 'operator');
-      const observer = await createReader('observer', 'spectator');
+      const observer = await createReader('observer', 'observer');
       const published = await pin(otherGroup, 'str');
       await populateStorage(published.version);
       const staffList = (reader: typeof expert, overrides: Record<string, string> = {}) =>
