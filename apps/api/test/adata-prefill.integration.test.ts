@@ -613,6 +613,13 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
 
   it('preserves a previous answered SME check after a later failed manual rerun without moving its timestamp', async () => {
     const m = await manufacturer();
+    stub.scenario(m.bin, {
+      kind: 'ready', afterPolls: 0,
+      body: { success: true, message: 'ready', data: {
+        basic: { biin: m.bin, name_ru: 'Synthetic legal name' },
+        riskFactor: { company: { bankrupt: false } },
+      } },
+    });
     const first = (await runs.request(expert, m.profileId, {}, null)).lastRun!.attemptId;
     await throughQueue(prefillJob());
     const snapshots = () =>
