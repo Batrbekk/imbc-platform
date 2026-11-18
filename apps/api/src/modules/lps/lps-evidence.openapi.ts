@@ -48,8 +48,9 @@ const writeRequest: SchemaObject = {
     operationKey: { ...uuid, description: 'Reuse this UUID only when retrying the identical request.' },
     supersedesId: { ...write.properties?.supersedesId, description: 'Current resolution ID, or null if there is no resolution.' },
     decision: {
-      ...write.properties?.decision,
-      description: 'Plain text. The server trims surrounding whitespace, checks the resulting length, and rejects NUL.',
+      // JSON Schema length applies before normalization; the runtime checks the trimmed string.
+      type: 'string',
+      description: 'Plain text. After trimming surrounding whitespace, the decision must contain 1 to 10,000 UTF-16 code units and no NUL.',
     },
   },
 };

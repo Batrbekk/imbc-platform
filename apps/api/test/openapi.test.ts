@@ -1,4 +1,4 @@
-import { ALLOWED_FILE_TYPES, catalogFilterSchema } from '@imbc/contracts';
+import { ALLOWED_FILE_TYPES, catalogFilterSchema, lpsSourceResolutionWriteSchema } from '@imbc/contracts';
 import { NestFactory } from '@nestjs/core';
 import type { OpenAPIObject, OperationObject, ParameterObject, ResponseObject } from '@nestjs/swagger';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -79,7 +79,10 @@ describe('OpenAPI 3.1: staff LPS source evidence', () => {
     expect(receipt).toMatchObject({
       required: ['id', 'revision', 'supersedesId', 'decision', 'recordedBy', 'recordedAt'],
       additionalProperties: false,
-      properties: { recordedBy: { format: 'uuid' }, recordedAt: { format: 'date-time' } },
+      properties: {
+        recordedBy: { format: 'uuid' }, recordedAt: { format: 'date-time' },
+        decision: { type: 'string', minLength: 1, maxLength: 10_000 },
+      },
     });
     expect(response(historyOperation, 200).content?.['application/json']?.schema).toMatchObject({
       required: expect.arrayContaining(['entryId', 'rowId', 'offset', 'limit', 'total', 'items']),
@@ -100,7 +103,7 @@ describe('OpenAPI 3.1: staff LPS source evidence', () => {
         expectedRole: { enum: ['expert', 'administrator', 'director'] },
         operationKey: { type: 'string', format: 'uuid' },
         supersedesId: { anyOf: [expect.objectContaining({ type: 'string', format: 'uuid' }), { type: 'null' }] },
-        decision: { type: 'string', minLength: 1, maxLength: 10_000 },
+        decision: { type: 'string' },
       },
     });
     for (const name of ['Origin', 'Referer']) expect(append?.parameters).toContainEqual(expect.objectContaining({
@@ -114,6 +117,25 @@ describe('OpenAPI 3.1: staff LPS source evidence', () => {
       required: expect.arrayContaining(['code']),
       properties: { code: { type: 'string', const: 'request_too_large' } },
     });
+  });
+
+  it('does not apply stored-decision length to a padded request accepted by the live contract', () => {
+    const decision = 'a'.repeat(10_000);
+    const padded = ` ${decision} \n`;
+    expect(padded.length).toBeGreaterThan(10_000);
+    expect(lpsSourceResolutionWriteSchema.parse({
+      expectedAccountId: '00000000-0000-4000-8000-000000000001',
+      expectedOrganizationId: '00000000-0000-4000-8000-000000000002',
+      operationKey: '00000000-0000-4000-8000-000000000003',
+      expectedRole: 'expert', supersedesId: null, decision: padded,
+    }).decision).toBe(decision);
+
+    const body = document.paths[history]?.post?.requestBody;
+    const schema = body && !('$ref' in body) && body.content['application/json']?.schema;
+    const input = schema && !('$ref' in schema) && schema.properties?.decision;
+    expect(input).toMatchObject({ type: 'string', description: expect.stringMatching(/After trimming.*10,000 UTF-16 code units/) });
+    expect(input).not.toHaveProperty('minLength');
+    expect(input).not.toHaveProperty('maxLength');
   });
 });
 
