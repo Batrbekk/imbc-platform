@@ -75,7 +75,8 @@ export function CompanyPage() {
   const internal = read && "view" in read && read.view === "internal" ? read : undefined;
   const company = read && "view" in read && read.view === "internal" ? read.published : read;
   // 400 — id в адресе не uuid: для пользователя это тоже «не найдено», повтор не поможет.
-  const notFound = result.error instanceof ApiError && (result.error.status === 404 || result.error.status === 400);
+  const notFound = (session !== undefined && identity === null) ||
+    (result.error instanceof ApiError && (result.error.status === 404 || result.error.status === 400));
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
