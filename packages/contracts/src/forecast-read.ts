@@ -66,10 +66,12 @@ export const manufacturerForecastOptionsQuerySchema = z
     q: optionalText(160),
     commodityId: optionalId,
     groupId: optionalId,
-    page: queryNumber(
-      z.number().int().min(1).max(10_000),
-      /^[0-9]{1,5}$/,
-    ).default(1),
+    cursor: z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional(),
     size: querySize.default(25),
   })
   .superRefine((value, context) => {
@@ -89,7 +91,7 @@ export const manufacturerForecastOptionsQuerySchema = z
 
 export const manufacturerForecastOptionsSchema = z.strictObject({
   items: z.array(forecastLabel).max(100),
-  nextPage: z.number().int().positive().nullable(),
+  nextCursor: z.string().nullable(),
 });
 export type ManufacturerForecastOptions = z.infer<
   typeof manufacturerForecastOptionsSchema

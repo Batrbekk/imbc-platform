@@ -51,7 +51,11 @@ const authoritySchema = z.discriminatedUnion('status', [
 
 const optionsAuthoritySchema = z.discriminatedUnion('status', [
   ...gate,
-  manufacturerForecastOptionsSchema.extend({ status: z.literal('ok') }),
+  z.strictObject({
+    status: z.literal('ok'),
+    items: manufacturerForecastOptionsSchema.shape.items,
+    next: cursorSchema.nullable(),
+  }),
 ]);
 type ForecastOutcome =
   z.infer<typeof authoritySchema> | z.infer<typeof optionsAuthoritySchema>;
@@ -193,6 +197,7 @@ export class ManufacturerForecastService {
   ): Promise<ManufacturerForecastOptions> {
     const query = parseOrThrow(manufacturerForecastOptionsQuerySchema, input);
     const locale = query.locale ?? accountLocale.parse(actor.locale);
+    const cursor = readCursor(query.cursor, locale);
     const result = await this.read(
       actor,
       ip,
@@ -204,11 +209,17 @@ export class ManufacturerForecastService {
         ${actor.id}::uuid,${actor.organizationId}::uuid,
         ${query.expectedAccountId}::uuid,${query.expectedOrganizationId}::uuid,
         ${locale}::text,${query.editionId ?? null}::uuid,${query.dimension}::text,${query.q ?? null}::text,
-        ${query.commodityId ?? null}::uuid,${query.groupId ?? null}::uuid,${query.page}::int,${query.size}::int
+        ${query.commodityId ?? null}::uuid,${query.groupId ?? null}::uuid,${query.size}::int,
+        ${cursor?.after ?? null}::uuid,${cursor?.context ?? null}::text
       ) as response
     `,
     );
-    return { items: result.items, nextPage: result.nextPage };
+    return {
+      items: result.items,
+      nextCursor: result.next
+        ? Buffer.from(JSON.stringify(result.next)).toString('base64url')
+        : null,
+    };
   }
 
   private async read<T extends ForecastOutcome>(

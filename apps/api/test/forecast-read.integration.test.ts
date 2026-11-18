@@ -385,7 +385,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ...optionsIdentity,
             dimension: 'commodity',
           }),
-        ).toEqual({ items: [], nextPage: null });
+        ).toEqual({ items: [], nextCursor: null });
 
         expect(await forecast.list(maker.actor, {})).toEqual({
           edition: null,
@@ -493,16 +493,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         });
         expect(commodityOptions).toEqual({
           items: [{ id: pumps, name: 'read-pumps' }],
-          nextPage: 2,
+          nextCursor: expect.any(String),
         });
         expect(
           await forecast.options(maker.actor, {
             ...pinnedOptions,
             dimension: 'commodity',
             size: '1',
-            page: '2',
+            cursor: commodityOptions.nextCursor,
           }),
-        ).toEqual({ items: [{ id: valves, name: 'Valves' }], nextPage: null });
+        ).toEqual({
+          items: [{ id: valves, name: 'Valves' }],
+          nextCursor: null,
+        });
+        await expect(
+          forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'commodity',
+            locale: 'ru',
+            size: '1',
+            cursor: commodityOptions.nextCursor,
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_page_changed' });
         expect(
           await forecast.options(maker.actor, {
             ...pinnedOptions,
@@ -510,7 +522,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             locale: 'ru',
             q: 'КЛАПАН',
           }),
-        ).toEqual({ items: [{ id: valves, name: 'Клапаны' }], nextPage: null });
+        ).toEqual({
+          items: [{ id: valves, name: 'Клапаны' }],
+          nextCursor: null,
+        });
         expect(
           await forecast.options(maker.actor, {
             ...pinnedOptions,
@@ -519,7 +534,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           }),
         ).toEqual({
           items: [{ id: casings, name: 'read-casings' }],
-          nextPage: null,
+          nextCursor: null,
         });
         expect(
           (
@@ -698,6 +713,63 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           },
         ]);
 
+        // A translation update retains the same approved ID and edition but changes the
+        // displayed order. A mapping removal changes the available options without a new edition.
+        const extraTypeInA = await dictionary(
+          'commodity_type',
+          'read-type-a-2',
+          groupA,
+        );
+        await owner.query(
+          'insert into forecast_classification(subcommodity_id,commodity_type_id,approved_by) values($1,$2,$3)',
+          [fittings, extraTypeInA, admin.id],
+        );
+        const liveFilter = {
+          ...pinnedOptions,
+          dimension: 'type',
+          groupId: groupA,
+          size: '1',
+        };
+        const beforeRename = await forecast.options(maker.actor, liveFilter);
+        expect(beforeRename).toEqual({
+          items: [{ id: typeA, name: 'read-type-a' }],
+          nextCursor: expect.any(String),
+        });
+        await owner.query(
+          "insert into dictionary_entry_translation(dictionary_entry_id,language,name) values($1,'en','Z renamed approved type')",
+          [typeA],
+        );
+        await expect(
+          forecast.options(maker.actor, {
+            ...liveFilter,
+            cursor: beforeRename.nextCursor,
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_page_changed' });
+        const afterRename = await forecast.options(maker.actor, liveFilter);
+        expect(afterRename).toEqual({
+          items: [{ id: extraTypeInA, name: 'read-type-a-2' }],
+          nextCursor: expect.any(String),
+        });
+        expect(
+          await forecast.options(maker.actor, {
+            ...liveFilter,
+            cursor: afterRename.nextCursor,
+          }),
+        ).toEqual({
+          items: [{ id: typeA, name: 'Z renamed approved type' }],
+          nextCursor: null,
+        });
+        await owner.query(
+          'delete from forecast_classification where subcommodity_id=$1 and commodity_type_id=$2',
+          [fittings, extraTypeInA],
+        );
+        await expect(
+          forecast.options(maker.actor, {
+            ...liveFilter,
+            cursor: afterRename.nextCursor,
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_page_changed' });
+
         // The legitimate NDA writer is already holding its publication key. A reader that began
         // during replacement waits and learns about the newly committed version before seeing rows.
         const ndaWriter = await runtime.connect();
@@ -774,6 +846,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           code: 'nda_acceptance_required',
         });
 
+        await expect(
+          forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'commodity',
+            size: '1',
+            cursor: commodityOptions.nextCursor,
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_page_changed' });
+
         const oldPage = await forecast.list(maker.actor, { size: '1' });
         await publish(next.versionId);
         await expect(
@@ -807,6 +888,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             })
           ).items.map((x) => x.id),
         ).toEqual([groupC]);
+        // Verify traversal beyond the old 10,000-page boundary with only normal
+        // approved dictionary rows and mappings in the owned database.
+        const bulkCount = 10_001;
+        await owner.query(
+          `
+          insert into dictionary_entry(dictionary_id,code,parent_entry_id)
+          select d.id,'read-large-type-'||lpad(n::text,5,'0'),$1
+          from dictionary d cross join generate_series(1,$2::int) n where d.code='commodity_type'
+        `,
+          [groupC, bulkCount],
+        );
+        await owner.query(
+          `
+          insert into forecast_classification(subcommodity_id,commodity_type_id,approved_by)
+          select $1,e.id,$2 from dictionary_entry e
+          where e.parent_entry_id=$3 and starts_with(e.code,'read-large-type-')
+        `,
+          [futureSubcommodity, admin.id, groupC],
+        );
+        const largeChoices: string[] = [];
+        let largeCursor: string | null = null;
+        for (let i = 0; i < Math.ceil((bulkCount + 1) / 100); i++) {
+          const options = await forecast.options(maker.actor, {
+            ...nextOptions,
+            dimension: 'type',
+            groupId: groupC,
+            size: '100',
+            cursor: largeCursor ?? undefined,
+          });
+          largeChoices.push(...options.items.map((option) => option.id));
+          largeCursor = options.nextCursor;
+          if (!largeCursor) break;
+        }
+        expect(largeCursor).toBeNull();
+        expect(largeChoices).toHaveLength(bulkCount + 1);
+        expect(new Set(largeChoices).size).toBe(bulkCount + 1);
+
         await owner.query(`
         update policy_rule set effect='deny' where role='manufacturer' and data_class='f_forecast'
           and action='forecast.read' and condition='nda_accepted'
@@ -840,6 +958,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               excludesDraftApprovedLabelsAndMappings: true,
               boundedPageSearchAndLocale: true,
               parentIdsValidateAgainstCurrentSealedOptions: true,
+              staleFilterLocaleLegalVersionMappingAndDisplayedNameRefused: true,
+              volumeOptionsTraversedExactly: largeChoices.length,
             },
             null,
             2,
