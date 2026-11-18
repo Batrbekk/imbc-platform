@@ -59,4 +59,5 @@ GitLab пока отсутствует.
 [Предложение к приёмке мер безопасности](../deployment/2026-11-18-nfr11-asvs-acceptance.md) ·
 [Объединённые проверки Release 2](2026-11-18-release2-joined-status.md) ·
 [Спецификация v1.4](../analyst/2026-11-16/specification-v1.4.ru.md) ·
+[Словарь данных миграции для согласования](2026-11-18-migration-data-dictionary.md) ·
 [Модель данных DBML](../analyst/2026-11-16/imbc-platform.dbml)
