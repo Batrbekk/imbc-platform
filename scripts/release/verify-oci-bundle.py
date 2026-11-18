@@ -32,6 +32,11 @@ API_PROOFS = (
     "app/dist/tools/file-cutover.js", "app/dist/tools/reconcile-file-publications.js",
 )
 EXECUTABLE_PROOFS = {"sbin/tini", "usr/bin/docker", "app/renderer-with-lock.sh"}
+# Base workload manifests also pin the API and renderer to 1000:1000.
+RUNTIME_IDS = {"api": (1000, 1000), "file-cutover": (0, 0), "renderer": (1000, 1000)}
+RUNTIME_ACCOUNT = {"api": b"node", "file-cutover": b"root"}
+PASSWD = "etc/passwd"
+IMPLIED_DIRECTORY = ("dir", None, (0o755, 0, 0))
 SCRIPT = {
     "api": API_PROOFS,
     "web": ("usr/share/nginx/html/index.html",),
@@ -260,9 +265,7 @@ def member_names(archive):
     seen = set()
     for member in archive:
         name = archive_name(member.name)
-        if name in ("", "."):
-            check(member.isdir(), "unsafe-member")
-            continue
+        check(name or member.isdir(), "unsafe-member")
         check(name not in seen and len(seen) < 500_000, "layer-inventory")
         seen.add(name)
         basename = name.rsplit("/", 1)[-1]
@@ -290,17 +293,26 @@ def scan_layer(raw, layer, diff_id, watched):
     return changes
 
 
-def proof_mode(name, member):
-    if name not in EXECUTABLE_PROOFS:
-        return True
-    if name == "usr/bin/docker":
-        # The cutover container runs root, which still needs an execute bit.
-        return bool(member.mode & 0o111)
-    # The Node user and Kubernetes renderer both execute as 1000:1000.
-    # The wrapper is a script and its interpreter also needs read permission.
-    shift = 6 if member.uid == 1000 else 3 if member.gid == 1000 else 0
-    mask = (0o5 if name == "app/renderer-with-lock.sh" else 0o1) << shift
-    return member.mode & mask == mask
+def access_metadata(member):
+    check(member.mode >= 0 and 0 <= member.uid < 0xffffffff and 0 <= member.gid < 0xffffffff,
+          "invalid-layer-access")
+    return member.mode & 0o777, member.uid, member.gid
+
+
+def permitted(access, principal, bits):
+    mode, owner, group = access
+    uid, gid = principal
+    # Select one POSIX permission class. Even uid 0 needs that class with
+    # cap_drop: ALL on file-cutover; do not assume DAC_OVERRIDE or extra groups.
+    shift = 6 if owner == uid else 3 if group == gid else 0
+    mask = bits << shift
+    return mode & mask == mask
+
+
+def passwd_matches(rows, identity, principal):
+    expected = [str(number).encode("ascii") for number in principal]
+    matches = [row for row in rows if row[0] == identity]
+    return len(matches) == 1 and len(matches[0]) == 7 and matches[0][2:4] == expected
 
 
 def layer_changes(raw, diff_id, watched):
@@ -308,6 +320,11 @@ def layer_changes(raw, diff_id, watched):
     definitions, drops = {}, []
     with tarfile.open(fileobj=stream, mode="r|", bufsize=64 * 1024, tarinfo=StrictTarInfo) as archive:
         for name, basename, member in member_names(archive):
+            needed = watched(name)
+            if needed:
+                # Extra ACLs can change the permissions described by the three mode classes.
+                check(not any(".acl." in key or ".posix_acl_" in key for key in member.pax_headers),
+                      "unsupported-proof-acl")
             if basename.startswith(".wh."):
                 check(regular(member) and member.size == 0, "invalid-whiteout")
                 folder = name[:-len(basename)]
@@ -318,22 +335,27 @@ def layer_changes(raw, diff_id, watched):
                     check(target and target not in (".", ".."), "invalid-whiteout")
                     drops.append((name, folder + target, False))
             elif member.isdir():
-                definitions[name] = ("dir", None)
+                definitions[name] = ("dir", None, access_metadata(member))
             elif regular(member):
-                if watched(name) and name.startswith(SQLROOT) and (name.endswith(".sql") or name == JOURNAL):
-                    check(member.size <= MAX_JSON, "sql-file-limit")
+                sql = needed and name.startswith(SQLROOT) and (name.endswith(".sql") or name == JOURNAL)
+                passwd = needed and name == PASSWD
+                payload = None
+                if sql or passwd:
+                    check(member.size <= (MAX_JSON if sql else 64 * 1024),
+                          "sql-file-limit" if sql else "runtime-account-mismatch")
                     with archive.extractfile(member) as stream_file:
                         data = stream_file.read(member.size + 1)
                     check(len(data) == member.size, "truncated-layer-member")
-                    definitions[name] = ("file", hashbytes(data))
-                else:
-                    usable = member.size > 0 and proof_mode(name, member)
-                    definitions[name] = ("file" if usable else "unusable", None)
+                    payload = hashbytes(data) if sql else [line.split(b":") for line in data.splitlines()
+                                                          if line.partition(b":")[0] in RUNTIME_ACCOUNT.values()]
+                definitions[name] = ("file" if sql or member.size > 0 else "unusable", payload,
+                                     access_metadata(member) if needed else None)
             elif member.islnk():
                 # A link must name an earlier regular member in this changeset, never
                 # an inherited file, a named link or another link in a chain.
                 target = archive_name(member.linkname)
-                check(member.size == 0 and definitions.get(target, (None,))[0] in ("file", "unusable"),
+                check(member.size == 0 and not watched(target)
+                      and definitions.get(target, (None,))[0] in ("file", "unusable"),
                       "ambiguous-hardlink")
                 # Ordinary same-layer hardlinks are allowed but cannot be a proof file.
                 definitions[name] = ("hardlink", None)
@@ -361,14 +383,14 @@ def merge_layer(tree, drops, definitions):
     for _, target, opaque in drops:
         for name in tuple(tree):
             if (not opaque and (name == target or name.startswith(target + "/"))) or (
-                opaque and name.startswith(target)
+                opaque and name and name.startswith(target)
             ):
                 tree.pop(name)
     for name in definitions:
         direct_parents(name, tree, definitions)
     for name, value in definitions.items():
         for parent in parent_names(name):
-            tree.setdefault(parent, ("dir", None))
+            tree.setdefault(parent, IMPLIED_DIRECTORY)
         if value[0] != "dir" and tree.get(name, (None,))[0] == "dir":
             for child in tuple(tree):
                 if child.startswith(name + "/"):
@@ -377,8 +399,25 @@ def merge_layer(tree, drops, definitions):
         check(len(tree) <= MAX_EFFECTIVE_ENTRIES, "image-entry-limit")
 
 
-def verify_image(path, expected, source, platform, files, proofs):
+def verify_access(tree, role, proofs, files, ancestors):
+    principal = RUNTIME_IDS.get(role)
+    if principal is None:
+        return
+    identity = RUNTIME_ACCOUNT.get(role)
+    if identity:
+        passwd = tree.get(PASSWD, (None,))
+        check(passwd[0] == "file" and passwd_matches(passwd[1], identity, principal), "runtime-account-mismatch")
+    check(permitted(tree.get("", IMPLIED_DIRECTORY)[2], principal, 0o1) and
+          all(permitted(tree[p][2], principal, 0o1) for p in ancestors), "image-content-mismatch")
+    for name in (*proofs, *files):
+        # Node reads its JS and SQL; a directly executed shell script needs both bits.
+        bits = 0o5 if name == "app/renderer-with-lock.sh" else 0o1 if name in EXECUTABLE_PROOFS else 0o4
+        check(permitted(tree[name][2], principal, bits), "image-content-mismatch")
+
+
+def verify_image(path, expected, source, platform, files, role):
     digest = expected["digest"]
+    proofs = SCRIPT[role]
     with Layout(path).open() as layout:
         check(parse_json(layout.data("oci-layout")) == {"imageLayoutVersion": "1.0.0"}, "invalid-layout-version")
         index_bytes = layout.data("index.json")
@@ -414,7 +453,9 @@ def verify_image(path, expected, source, platform, files, proofs):
               "blob-inventory")
         ancestors = {p for f in (*proofs, *files) for p in parent_names(f)}
         def watched(name):
-            return name in ancestors or name in proofs or name in files or (
+            return name in ancestors or name in proofs or name in files or (not name and role in RUNTIME_IDS) or (
+                name == PASSWD and role in RUNTIME_ACCOUNT
+            ) or (
                 files and name.startswith(SQLROOT) and name.count("/") == 2 and name.endswith(".sql")
             )
         tree, total = {}, 0
@@ -425,11 +466,12 @@ def verify_image(path, expected, source, platform, files, proofs):
                 check(layer_size == layer[1], "blob-size-mismatch")
                 merge_layer(tree, *scan_layer(handle, layer, diff_id, watched))
         check(all(tree.get(f, (None,))[0] == "file" for f in proofs) and
-              all(tree.get(p, ("dir",))[0] == "dir" for p in ancestors), "image-content-mismatch")
+              all(tree.get(p, (None,))[0] == "dir" for p in ancestors), "image-content-mismatch")
         if files:
             check({p: v[1] for p, v in tree.items() if p.startswith(SQLROOT) and
                    (p == JOURNAL or p.count("/") == 2 and p.endswith(".sql"))} == files and
                   all(tree.get(p, (None,))[0] == "file" for p in files), "image-migration-chain-mismatch")
+        verify_access(tree, role, proofs, files, ancestors)
         result = {"manifestDigest": root, "configDigest": config_id, "indexSha256": hashbytes(index_bytes)}
         return result, parts, runtime
 
@@ -473,7 +515,7 @@ def run(args):
         expected = approved_roles[role]
         result, layers, runtime = verify_image(args.artifacts / expected["artifact"], expected, pins["sourceSha"],
                                                args.platform, files if role in ("api", "file-cutover") else {},
-                                               SCRIPT[role])
+                                               role)
         receipt[role], verified[role] = result, layers
         if role == "api":
             check(runtime.get("User") == "node" and runtime.get("WorkingDir") == "/app" and

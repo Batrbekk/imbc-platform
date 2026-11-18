@@ -31,7 +31,14 @@ def tar_content(files, modes=None):
     with tarfile.open(fileobj=content, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for filename, data in files.items():
             member = tarfile.TarInfo(filename)
-            member.mode = (modes or {}).get(filename, 0o755 if filename in EXECUTABLE else 0o644)
+            directory = isinstance(data, tuple) and data[0] == tarfile.DIRTYPE
+            access = (modes or {}).get(filename, 0o755 if directory or filename in EXECUTABLE else 0o644)
+            if isinstance(access, tuple):
+                member.mode, member.uid, member.gid = access[:3]
+                if len(access) == 4:
+                    member.pax_headers = access[3]
+            else:
+                member.mode = access
             if isinstance(data, tuple):
                 member.type, member.linkname = data
                 tar.addfile(member)
@@ -72,6 +79,7 @@ class Verify(unittest.TestCase):
         self.source = self.git("rev-parse", "HEAD")
         self.main = {
             **self.sql,
+            "etc/passwd": b"root:x:0:0:root:/root:/bin/sh\nnode:x:1000:1000::/home/node:/bin/sh\n",
             "sbin/tini": b"fixture init",
             "app/dist/main.js": b"beep",
             "app/dist/worker.js": b"boop",
@@ -305,6 +313,47 @@ class Verify(unittest.TestCase):
                        modes={"app/renderer-with-lock.sh": mode})
             self.refusal("image-content-mismatch")
 
+    def test_renderer_preserves_effective_directory_access_across_layers(self):
+        assets = {"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}
+        directory = {"app/": (tarfile.DIRTYPE, "")}
+        self.image("renderer", [assets, directory], modes={"app/": 0o700})
+        self.refusal("image-content-mismatch")
+        self.image("renderer", [{"./": (tarfile.DIRTYPE, ""), **assets}], modes={"./": 0o700})
+        self.refusal("image-content-mismatch")
+        self.image("renderer", [assets, directory], modes={"app/": (0o755, 0, 0, {"SCHILY.acl.access": "fixture"})})
+        self.refusal("unsupported-proof-acl")
+        # PAX applies effective gid 1000; group search alone is enough on /app.
+        self.image("renderer", [assets, directory], modes={"app/": (0o710, 0, 0, {"gid": "1000"})})
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_cutover_root_without_caps_needs_its_own_permission_class(self):
+        cli = {"usr/bin/docker": b"synthetic cli"}
+        for mode in (0o001, (0o710, 1000, 1000)):
+            with self.subTest(mode=mode):
+                self.image("file-cutover", [self.main, cli], modes={"usr/bin/docker": mode})
+                self.refusal("image-content-mismatch")
+        self.image("file-cutover", [self.main, {**cli, "usr/bin/": (tarfile.DIRTYPE, "")}],
+                   modes={"usr/bin/": (0o701, 1000, 0)})
+        self.refusal("image-content-mismatch")
+        self.image("file-cutover", [self.main, cli], modes={"usr/bin/docker": 0o700})
+        result = self.call()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_api_requires_searchable_command_and_sql_ancestors(self):
+        for ancestor in ("app/dist/tools/", "app/drizzle/meta/"):
+            with self.subTest(ancestor=ancestor):
+                self.image("api", [self.main, {ancestor: (tarfile.DIRTYPE, "")}], modes={ancestor: 0o700})
+                self.refusal("image-content-mismatch")
+
+    def test_named_runtime_users_must_resolve_to_the_checked_principal(self):
+        self.image("api", [self.main, {"etc/passwd": b"node:x:999:1000::/home/node:/bin/sh\n"}])
+        self.refusal("runtime-account-mismatch")
+        self.image("api", [self.main])
+        self.image("file-cutover", [self.main, {"usr/bin/docker": b"synthetic cli",
+                                              "etc/passwd": b"root:x:0:50:root:/root:/bin/sh\n"}])
+        self.refusal("runtime-account-mismatch")
+
     def test_layers_allow_ordinary_links_without_traversing_them(self):
         renderer = {"app/renderer.mjs": b"renderer", "app/renderer-with-lock.sh": b"lock"}
         link = {"scratch": (tarfile.SYMTYPE, "/app")}
@@ -324,6 +373,8 @@ class Verify(unittest.TestCase):
         self.refusal("ambiguous-hardlink")
         self.image("renderer", [{**renderer, "link": (tarfile.SYMTYPE, "app/renderer.mjs"),
                                  "clone": (tarfile.LNKTYPE, "link")}])
+        self.refusal("ambiguous-hardlink")
+        self.image("renderer", [{**renderer, "clone": (tarfile.LNKTYPE, "app/renderer-with-lock.sh")}])
         self.refusal("ambiguous-hardlink")
 
     def test_refuses_dotenv_and_a_second_tar_without_reporting_content(self):
