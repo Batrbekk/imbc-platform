@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
+import { pilotCount, readSeedPlan } from "./nfr07/seed-plan.mjs";
 const ROOT = realpathSync(fileURLToPath(new URL("../", import.meta.url))),
   API = join(ROOT, "apps/api");
 const require = createRequire(join(API, "package.json")),
@@ -30,6 +31,8 @@ const safeError = (message) => new Error(message);
 const SMTP_PHASES = new Set([
   "local_smtp", "migration_invites", "release2_subscription_execution", "release2_subscription_warning",
 ]);
+const NFR07_PILOT_PHASE = "nfr07_seed_pilot";
+const NFR07_PILOT_FILES = ["test/nfr07-seed-pilot.native.ts"];
 export function validateSuiteManifest(manifest, files) {
   if (
     manifest.version !== 1 ||
@@ -111,7 +114,7 @@ function cleanEnvironment() {
   const env = { ...process.env };
   for (const key of Object.keys(env))
     if (
-      /^(TEST_|IMBC_NATIVE|EONDIRIS_|ADATA_|AWS_|AZURE_|S3_|OIDC_|REDIS_|SMTP_|SURVEY_NOTICE_|DATABASE_URL|PGBOSS_|KEYCLOAK_|DB_)/.test(
+      /^(TEST_|IMBC_NATIVE|IMBC_NFR07|EONDIRIS_|ADATA_|AWS_|AZURE_|S3_|OIDC_|REDIS_|SMTP_|SURVEY_NOTICE_|DATABASE_URL|PGBOSS_|KEYCLOAK_|DB_)/.test(
         key,
       )
     )
@@ -161,6 +164,9 @@ function captureSources() {
     "scripts/run-api-native.test.mjs",
     "apps/api/package.json",
     "apps/api/vitest.config.ts",
+    "apps/api/vitest.nfr07-pilot.config.ts",
+    "scripts/nfr07/contract.mjs",
+    "scripts/nfr07/seed-plan.mjs",
     ".github/workflows/ci.yml",
     ".nvmrc",
   ])
@@ -358,6 +364,7 @@ async function phaseRun(name, selected, env, dir) {
   const args = [
     vitest,
     "run",
+    ...(name === NFR07_PILOT_PHASE ? ["--config", "vitest.nfr07-pilot.config.ts"] : []),
     ...selected,
     "--reporter=default",
     "--reporter=json",
@@ -533,6 +540,7 @@ async function extractLegacy(dir, manifest, c, env) {
 export async function runNative(options = {}) {
   if (!/^v26\./.test(process.version))
     throw safeError("Node26 is required for native CI");
+  const pilot = nfr07PilotOptions(options);
   const manifest = JSON.parse(
     readFileSync(join(API, "test/native-suite-manifest.json")),
   );
@@ -543,6 +551,9 @@ export async function runNative(options = {}) {
       .map((x) => "test/" + x),
   );
   const archive = verifyFixtureBundle(); // Before any reset/container side effect.
+  const selected = pilot ? [NFR07_PILOT_PHASE] : options.phase ? [options.phase] : Object.keys(manifest.groups);
+  if (!pilot && selected.some((x) => !manifest.groups[x]))
+    throw safeError("Unknown native phase");
   if (options.phase !== "unit_only") {
     if (
       process.env.DOCKER_HOST &&
@@ -553,9 +564,6 @@ export async function runNative(options = {}) {
     if (!dockerContext?.Endpoints?.docker?.Host?.startsWith("unix://"))
       throw safeError("Native CI requires a verified local Docker context");
   }
-  const selected = options.phase
-    ? [options.phase]
-    : Object.keys(manifest.groups);
   let planned;
   if (options.plan) {
     const s = lstatSync(options.plan);
@@ -564,8 +572,6 @@ export async function runNative(options = {}) {
     planned = JSON.parse(readFileSync(options.plan));
     if (planned.version !== 1) throw safeError("Native plan invalid");
   }
-  if (selected.some((x) => !manifest.groups[x]))
-    throw safeError("Unknown native phase");
   const before = captureSources(),
     run = mkdtempSync(join(tmpdir(), "imbc-api-native-")),
     runDir = realpathSync(run);
@@ -671,6 +677,7 @@ export async function runNative(options = {}) {
           await pool.end();
         }
         const mode = SMTP_PHASES.has(name) ? "smtp" : {
+          [NFR07_PILOT_PHASE]: "nfr07-seed",
           current_native: "current",
           release1_runtime_readiness: "current",
           initial_import: "current",
@@ -714,6 +721,15 @@ export async function runNative(options = {}) {
             ? "EONDIRIS_TEST_DATABASE_URL"
             : "TEST_DATABASE_URL"]: connectionString,
         };
+        if (pilot) {
+          env = {
+            ...env,
+            IMBC_NFR07_SEED_PLAN: pilot.path,
+            IMBC_NFR07_SEED_PLAN_SHA256: pilot.sha256,
+            IMBC_NFR07_SEED_BUILD_SHA: pilot.buildSha,
+            IMBC_NFR07_SEED_COUNT: String(pilot.count),
+          };
+        }
         if (SMTP_PHASES.has(name)) {
           const mi = JSON.parse(
             exec(["image", "inspect", "axllent/mailpit:latest"]),
@@ -777,7 +793,7 @@ export async function runNative(options = {}) {
           }
           env = { ...env, ...saveContext(c, privateDir) };
         }
-        const result = await phaseRun(name, manifest.groups[name], env, dir);
+        const result = await phaseRun(name, pilot ? NFR07_PILOT_FILES : manifest.groups[name], env, dir);
         all.push({ name, mode: c.mode, ...result });
       } finally {
         // Captured identity and label both must match. Never use container names for removal.
@@ -851,6 +867,25 @@ export async function runNative(options = {}) {
     process.removeListener("SIGTERM", onSignal);
   }
 }
+
+function nfr07PilotOptions(options) {
+  if (options.nfr07SeedPilot === undefined && options.pilotCount === undefined) return null;
+  if (!options.nfr07SeedPilot || options.phase || options.plan)
+    throw safeError("NFR-07 pilot must run alone in a new native cohort.");
+  const count = pilotCount(options.pilotCount);
+  const { plan, sha256 } = readSeedPlan(options.nfr07SeedPilot);
+  const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  function git(...args) {
+    try {
+      return execFileSync('git', ['-C', ROOT, ...args], { env: gitEnv, encoding: 'utf8', timeout: 10000,
+        stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    } catch { throw safeError('NFR-07 pilot source checkout could not be verified.'); }
+  }
+  if (git('status', '--porcelain') || git('rev-parse', 'HEAD') !== plan.buildSha)
+    throw safeError('NFR-07 pilot requires clean source at the seed plan Git SHA.');
+  return { path: options.nfr07SeedPilot, sha256, buildSha: plan.buildSha, count };
+}
+
 if (
   process.argv[1] &&
   realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
@@ -858,17 +893,21 @@ if (
   const args = process.argv.slice(2);
   let phase,
     plan,
+    nfr07SeedPilot,
+    pilotCount,
     prepare = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--phase" && !phase && args[i + 1]) phase = args[++i];
     else if (args[i] === "--plan" && !plan && args[i + 1]) plan = args[++i];
+    else if (args[i] === "--nfr07-seed-pilot" && !nfr07SeedPilot && args[i + 1]) nfr07SeedPilot = args[++i];
+    else if (args[i] === "--pilot-count" && pilotCount === undefined && args[i + 1]) pilotCount = args[++i];
     else if (args[i] === "--prepare" && args.length === 1) prepare = true;
     else
       throw safeError(
-        "Usage: run-api-native.mjs [--phase NAME] [--plan PATH] | --prepare",
+        "Usage: run-api-native.mjs [--phase NAME] [--plan PATH] | --prepare | --nfr07-seed-pilot PATH [--pilot-count 10..20]",
       );
   }
-  (prepare ? prepareNativePlan() : runNative({ phase, plan }))
+  (prepare ? prepareNativePlan() : runNative({ phase, plan, nfr07SeedPilot, pilotCount }))
     .then((r) => console.log(JSON.stringify(r)))
     .catch((e) => {
       console.error(e.message);

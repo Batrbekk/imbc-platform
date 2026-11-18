@@ -29,7 +29,7 @@ export const submissionHandlers = () => [
 let fixtureBin = 0;
 
 /** Complete producer-entered graph, while legal source fields and optional equipment details remain unknown. */
-export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: string; org: string }, options: { createdAt?: Date } = {}) {
+export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: string; org: string }, options: { createdAt?: Date; ownerEmail?: string } = {}) {
   const db = drizzle(pool, { schema: s, casing: 'snake_case' });
   const graph = await seedProfileGraph(pool, base, false, options);
   // Existing query fixtures keep their original BIN/identity; the default isolated fixture is unchanged.
@@ -44,7 +44,7 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
       organizationId: graph.org,
       role: 'manufacturer',
       state: 'active',
-      email: `${randomUUID()}@submit.local`,
+      email: options.ownerEmail ?? `${randomUUID()}@submit.local`,
       locale: 'en',
     })
     .returning();

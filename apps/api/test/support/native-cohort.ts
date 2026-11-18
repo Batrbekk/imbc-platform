@@ -12,7 +12,8 @@ export type NativeMode =
   | "no-reset31"
   | "eondiris"
   | "smtp"
-  | "process";
+  | "process"
+  | "nfr07-seed";
 export interface NativeContext {
   version: 1;
   nonce: string;
@@ -48,6 +49,7 @@ const modes: readonly string[] = [
   "eondiris",
   "smtp",
   "process",
+  "nfr07-seed",
 ];
 export function nativeContext(): NativeContext {
   const path = process.env.IMBC_NATIVE_CONTEXT,
@@ -179,7 +181,7 @@ export async function verifyNativeCohort(
   reset = false,
 ): Promise<NativeContext> {
   const c = nativeContext();
-  if (reset && c.mode === "no-reset31") return fail();
+  if (reset && (c.mode === "no-reset31" || c.mode === "nfr07-seed")) return fail();
   let row: Record<string, any>;
   try {
     const rows = JSON.parse(
