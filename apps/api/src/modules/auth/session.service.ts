@@ -165,6 +165,20 @@ export class SessionService {
     return token ? (await this.resolveByHash(this.db, sha256(token)))?.auth ?? null : null;
   }
 
+  /** Hold the existing R1 session lock across a database-only operation and finish its transaction before returning. */
+  async withCurrentSession<T>(
+    token: string | undefined,
+    original: AuthContext,
+    use: (current: AuthContext, tx: Database, unexpired: () => boolean) => Promise<T>,
+  ): Promise<T | null> {
+    if (!token) return null;
+    return this.db.transaction(async tx => {
+      await boundLockWaits(tx);
+      const current = await this.lockCurrentSession(tx, token, original);
+      return current ? use(current.auth, tx, current.unexpired) : null;
+    }, { isolationLevel: 'read committed' });
+  }
+
   /** Revalidate and stabilize the original cookie and account inside an existing database-only transaction. */
   async lockCurrentSession(
     tx: Database, token: string | undefined, original: AuthContext,

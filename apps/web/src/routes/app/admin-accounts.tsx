@@ -19,6 +19,7 @@ import {
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AdminPullAccess } from "@/features/admin-pull-access/panel";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -106,6 +107,7 @@ export function AdminAccountsPage() {
         ) : (
           <>
             <MailboxCard mailbox={result.data.imbcMailbox} />
+            <AdminPullAccess organizations={organizations} />
             {organizations.length === 0 ? (
               <Empty className="border">
                 <EmptyHeader>
