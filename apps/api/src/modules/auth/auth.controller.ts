@@ -12,10 +12,10 @@ import type { AuthContext } from './auth.types.js';
 import { sign, unsign } from './crypto.js';
 import { otpDeliveryFor } from './development-otp.js';
 import { postLoginPath } from './post-login.js';
-import { AllowMfaPending, AllowResponsibilityPending, Auth, Public, SignedBackchannel } from './guards.js';
+import { AllowInitialNdaPending, AllowMfaPending, AllowResponsibilityPending, Auth, Public, SignedBackchannel } from './guards.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { OidcService } from './oidc.service.js';
-import { ABSOLUTE_TIMEOUT_MS, OTP_TTL_MS, SessionService, TRUSTED_DEVICE_MS } from './session.service.js';
+import { ABSOLUTE_TIMEOUT_MS, OTP_TTL_MS, isInitialNdaPending, SessionService, TRUSTED_DEVICE_MS } from './session.service.js';
 import { AuthRateLimitService } from './rate-limit.service.js';
 import { ManufacturerOnboardingService } from '../registration/onboarding.service.js';
 
@@ -194,11 +194,15 @@ export class AuthController {
 
   @AllowMfaPending()
   @AllowResponsibilityPending()
+  @AllowInitialNdaPending()
   @Get('me')
   me(@Auth() auth: AuthContext) {
     return {
       user: auth.user,
-      gates: { mfa: auth.mfaPassed, responsibility: auth.responsibilityAccepted },
+      gates: {
+        mfa: auth.mfaPassed, responsibility: auth.responsibilityAccepted,
+        ...(isInitialNdaPending(auth) ? { initialNdaRequired: true } : {}),
+      },
       homePath: roleHome(auth.user.role),
       otpDelivery: otpDeliveryFor(this.env, auth.user),
     };
@@ -207,6 +211,7 @@ export class AuthController {
   /** NOT-02: код отправляется только когда вход его требует, не чаще раза в минуту. */
   @AllowMfaPending()
   @AllowResponsibilityPending()
+  @AllowInitialNdaPending()
   @Post('otp/send')
   @HttpCode(202)
   async sendOtp(@Auth() auth: AuthContext, @Req() req: Request) {
@@ -246,6 +251,7 @@ export class AuthController {
 
   @AllowMfaPending()
   @AllowResponsibilityPending()
+  @AllowInitialNdaPending()
   @Post('otp/verify')
   @HttpCode(200)
   async verifyOtp(
@@ -279,6 +285,7 @@ export class AuthController {
 
   /** AUTH-10: без принятия ответственности ни один другой маршрут не отвечает. */
   @AllowResponsibilityPending()
+  @AllowInitialNdaPending()
   @Post('responsibility')
   @HttpCode(204)
   async acceptResponsibility(@Auth() auth: AuthContext, @Req() req: Request) {
@@ -297,6 +304,7 @@ export class AuthController {
 
   @AllowMfaPending()
   @AllowResponsibilityPending()
+  @AllowInitialNdaPending()
   @Post('logout')
   @HttpCode(200)
   async logout(@Auth() auth: AuthContext, @Req() req: Request, @Res({ passthrough: true }) res: Response) {

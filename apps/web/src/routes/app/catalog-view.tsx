@@ -1,7 +1,14 @@
-import { type CatalogPage, COMMODITY_GROUPS, type Dashboard, PROFILE_TIERS } from "@imbc/contracts";
+import {
+  catalogFilterSchema,
+  type CatalogPage,
+  COMMODITY_GROUPS,
+  type Dashboard,
+  type InternalCatalogPage,
+  PROFILE_TIERS,
+} from "@imbc/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { CheckIcon, ChevronsUpDownIcon, LinkIcon, SearchIcon, XIcon } from "lucide-react";
+import { LinkIcon, SearchIcon, XIcon } from "lucide-react";
 import { createLoader, debounce, useQueryStates } from "nuqs";
 import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
@@ -9,10 +16,8 @@ import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -20,13 +25,26 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
 
+import { CatalogAdvancedFilters } from "./catalog-advanced-filters";
+import { CatalogDictionaryPick, MultiPick } from "./catalog-pickers";
 import { FilterSelectContent } from "./filter-select";
 
 /** Фильтры из записанного адреса страницы — теми же парсерами, что у полей. */
 const loadCatalog = createLoader(catalogParsers);
 
 /** Колонки результата (OPR-06); скелет загрузки занимает их все. */
-const COLUMNS = ["name", "bin", "region", "groups", "certificates", "tier", "verifiedAt", "status"] as const;
+const COLUMNS = [
+  "name",
+  "bin",
+  "region",
+  "groups",
+  "mainTnved",
+  "certificates",
+  "surveyed",
+  "tier",
+  "verifiedAt",
+  "status",
+] as const;
 
 type Tri = "any" | "true" | "false";
 const tri = (v: boolean | null): Tri => (v === null ? "any" : v ? "true" : "false");
@@ -34,6 +52,7 @@ const fromTri = (v: string): boolean | null => (v === "any" ? null : v === "true
 
 export function CatalogView() {
   const t = useTranslations("catalog");
+  const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
   const format = useFormat();
   // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.
@@ -44,11 +63,13 @@ export function CatalogView() {
   // 350 мс даёт один запрос, и он совпадает с адресом, который вернёт returnTo (OPR-05).
   const { pathname, search } = useLocation();
   const query = serializeCatalog(loadCatalog(search));
+  const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
 
   const result = useQuery({
     queryKey: ["catalog", query],
-    queryFn: () => api<CatalogPage>(`/v1/catalog/search${query}`),
+    queryFn: ({ signal }) => api<CatalogPage | InternalCatalogPage>(`/v1/catalog/search${query}`, { signal }),
     placeholderData: keepPreviousData,
+    enabled: valid,
   });
   // Список регионов — из дашборда до появления справочника регионов (ADM-08).
   const regions = useQuery({
@@ -58,6 +79,8 @@ export function CatalogView() {
   });
 
   const set = (patch: Partial<typeof filters>) => setFilters({ ...patch, page: patch.page ?? 1 });
+  const setText = (patch: Partial<typeof filters>) =>
+    setFilters({ ...patch, page: 1 }, { limitUrlUpdates: debounce(350) });
   const total = result.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / (result.data?.pageSize ?? 25)));
   // То, что пользователь видит в фильтрах, включая текст, набранный меньше 350 мс назад.
@@ -95,6 +118,7 @@ export function CatalogView() {
           {/* Поля следуют адресу: «Сбросить» и «Назад» меняют и их текст (OPR-05). */}
           <Input
             className="pl-8"
+            maxLength={200}
             placeholder={t("query")}
             value={filters.q}
             onChange={(e) => setFilters({ q: e.target.value, page: 1 }, { limitUrlUpdates: debounce(350) })}
@@ -119,7 +143,18 @@ export function CatalogView() {
           value={filters.tier}
           onChange={(tier) => set({ tier: tier as typeof filters.tier })}
         />
-
+        <CatalogDictionaryPick
+          kind="commodity_type"
+          label={filterText("type")}
+          value={filters.type}
+          onChange={(type) => set({ type })}
+        />
+        <CatalogDictionaryPick
+          kind="certificate_type"
+          label={filterText("cert")}
+          value={filters.cert}
+          onChange={(cert) => set({ cert })}
+        />
         <Select
           items={triItems}
           value={tri(filters.surveyed)}
@@ -193,149 +228,130 @@ export function CatalogView() {
             {common("reset")}
           </Button>
         )}
-        <Button variant="outline" onClick={copyLink}>
+        <Button variant="outline" onClick={copyLink} disabled={!valid}>
           <LinkIcon />
           {t("copyLink")}
         </Button>
       </div>
 
-      <div className="text-sm text-muted-foreground">
-        {result.data && t("found", { count: total, total: format.number(total) })}
-      </div>
+      <CatalogAdvancedFilters filters={filters} set={set} setText={setText} />
+      {!valid && (
+        <p role="alert" className="text-sm text-destructive">
+          {filterText("invalid")}
+        </p>
+      )}
 
-      <div className={cn("rounded-lg border", result.isFetching && "opacity-70 transition-opacity")}>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {COLUMNS.map((column) => (
-                <TableHead key={column}>{t(`columns.${column}`)}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {result.isPending &&
-              Array.from({ length: 6 }, (_, i) => (
-                <TableRow key={i}>
-                  <TableCell colSpan={COLUMNS.length}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              ))}
-            {result.data?.items.map((c) => (
-              <TableRow key={c.profileId}>
-                <TableCell>
-                  {/* Строка открывает страницу компании; «Назад» на ней вернёт эти фильтры (OPR-06). */}
-                  <Link
-                    to={`/companies/${c.profileId}`}
-                    state={{ from: search }}
-                    className="font-medium underline-offset-4 hover:underline"
-                  >
-                    {c.nameRu}
-                  </Link>
-                  <div className="text-xs text-muted-foreground">{c.nameEn}</div>
-                </TableCell>
-                <TableCell className="font-mono text-xs">{c.bin}</TableCell>
-                <TableCell>{c.region}</TableCell>
-                <TableCell className="space-x-1">
-                  {c.commodityGroups.map((g) => (
-                    <Badge key={g} variant="secondary">
-                      {g}
-                    </Badge>
-                  ))}
-                </TableCell>
-                <TableCell className="text-xs">{c.certificateTypes.join(", ") || "—"}</TableCell>
-                {/* Тир — у каждой строки, и у unresponsive тоже (OPR-06, IMBC-22). Короткая подпись не
-                    расширяет таблицу; полная — в фильтре. */}
-                <TableCell>
-                  <Badge variant="secondary">{t(`tierShort.${c.tier}`)}</Badge>
-                </TableCell>
-                <TableCell className="text-xs">{format.date(c.verifiedAt)}</TableCell>
-                <TableCell>
-                  <Badge variant={c.updateStatus === "active" ? "default" : "outline"}>
-                    {t(`status.${c.updateStatus}`)}
-                  </Badge>
-                  {c.pendingChanges && <div className="mt-1 text-xs text-muted-foreground">{t("pending")}</div>}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {result.data && result.data.items.length === 0 && (
-          <Empty>
-            <EmptyHeader>
-              <EmptyDescription>{t("empty")}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-        {result.isError && (
-          <div className="flex items-center justify-between p-4 text-sm text-destructive">
-            {common("error")}
-            <Button size="sm" variant="outline" onClick={() => result.refetch()}>
-              {common("retry")}
-            </Button>
+      {valid && (
+        <>
+          <div className="text-sm text-muted-foreground">
+            {result.data && t("found", { count: total, total: format.number(total) })}
           </div>
-        )}
-      </div>
 
-      {pages > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
-          <span className="text-muted-foreground">
-            {t("page", { page: format.number(filters.page), pages: format.number(pages) })}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={filters.page <= 1}
-            onClick={() => set({ page: filters.page - 1 })}
-          >
-            {t("prev")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={filters.page >= pages}
-            onClick={() => set({ page: filters.page + 1 })}
-          >
-            {t("next")}
-          </Button>
-        </div>
+          <div className={cn("rounded-lg border", result.isFetching && "opacity-70 transition-opacity")}>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {COLUMNS.map((column) => (
+                    <TableHead key={column}>{t(`columns.${column}`)}</TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {result.isPending &&
+                  Array.from({ length: 6 }, (_, i) => (
+                    <TableRow key={i}>
+                      <TableCell colSpan={COLUMNS.length}>
+                        <Skeleton className="h-5 w-full" />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                {result.data?.items.map((c) => (
+                  <TableRow key={c.profileId}>
+                    <TableCell>
+                      {/* Строка открывает страницу компании; «Назад» на ней вернёт эти фильтры (OPR-06). */}
+                      <Link
+                        to={`/companies/${c.profileId}`}
+                        state={{ from: search }}
+                        className="font-medium underline-offset-4 hover:underline"
+                      >
+                        {c.nameRu}
+                      </Link>
+                      <div className="text-xs text-muted-foreground">{c.nameEn}</div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{c.bin}</TableCell>
+                    <TableCell>{c.regions?.length ? c.regions.join(", ") : c.region || "—"}</TableCell>
+                    <TableCell className="space-x-1">
+                      {c.commodityGroups.map((g) => (
+                        <Badge key={g} variant="secondary">
+                          {g}
+                        </Badge>
+                      ))}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{c.mainTnved ?? "—"}</TableCell>
+                    <TableCell className="text-xs">{c.certificateTypes.join(", ") || "—"}</TableCell>
+                    <TableCell>{c.siteSurveyed === null ? "—" : common(c.siteSurveyed ? "yes" : "no")}</TableCell>
+                    {/* Тир — у каждой строки, и у unresponsive тоже (OPR-06, IMBC-22). Короткая подпись не
+                    расширяет таблицу; полная — в фильтре. */}
+                    <TableCell>
+                      {c.tier ? <Badge variant="secondary">{t(`tierShort.${c.tier}`)}</Badge> : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs">{format.date(c.verifiedAt)}</TableCell>
+                    <TableCell>
+                      {c.updateStatus ? (
+                        <Badge variant={c.updateStatus === "active" ? "default" : "outline"}>
+                          {t(`status.${c.updateStatus}`)}
+                        </Badge>
+                      ) : (
+                        "—"
+                      )}
+                      {c.pendingChanges && <div className="mt-1 text-xs text-muted-foreground">{t("pending")}</div>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {result.data && result.data.items.length === 0 && (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyDescription>{t("empty")}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+            {result.isError && (
+              <div className="flex items-center justify-between p-4 text-sm text-destructive">
+                {common("error")}
+                <Button size="sm" variant="outline" onClick={() => result.refetch()}>
+                  {common("retry")}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {pages > 1 && (
+            <div className="flex items-center justify-end gap-2 text-sm">
+              <span className="text-muted-foreground">
+                {t("page", { page: format.number(filters.page), pages: format.number(pages) })}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={filters.page <= 1}
+                onClick={() => set({ page: filters.page - 1 })}
+              >
+                {t("prev")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={filters.page >= pages}
+                onClick={() => set({ page: filters.page + 1 })}
+              >
+                {t("next")}
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
-  );
-}
-
-/** Множественный выбор внутри одного фильтра — OR (OPR-04). */
-function MultiPick(props: {
-  label: string;
-  options: { value: string; label: string }[];
-  value: string[];
-  onChange: (value: string[]) => void;
-}) {
-  const toggle = (v: string) =>
-    props.onChange(props.value.includes(v) ? props.value.filter((x) => x !== v) : [...props.value, v]);
-  return (
-    <Popover>
-      <PopoverTrigger render={<Button variant="outline" className="justify-between" />}>
-        {props.label}
-        {props.value.length > 0 && <Badge variant="secondary">{props.value.length}</Badge>}
-        <ChevronsUpDownIcon className="opacity-50" />
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-0" align="start">
-        <Command>
-          <CommandInput placeholder={props.label} />
-          <CommandList>
-            <CommandEmpty>—</CommandEmpty>
-            <CommandGroup>
-              {props.options.map((o) => (
-                <CommandItem key={o.value} value={o.label} onSelect={() => toggle(o.value)}>
-                  <CheckIcon className={cn(props.value.includes(o.value) ? "opacity-100" : "opacity-0")} />
-                  {o.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
   );
 }

@@ -18,3 +18,16 @@ export const currentNdaStateSchema = registrationTermsSchema
       context.addIssue({ code: 'custom', path: ['accepted'], message: 'invalid_nda_evidence' });
   });
 export type CurrentNdaState = z.infer<typeof currentNdaStateSchema>;
+
+const initialNdaScope = {
+  accountId: z.uuid(),
+  organizationId: z.uuid(),
+};
+export const initialNdaStateSchema = currentNdaStateSchema.safeExtend(initialNdaScope);
+export const initialNdaDecisionSchema = z.discriminatedUnion('intent', [
+  z.strictObject({ ...initialNdaScope, versionNumber: z.number().int().positive(),
+    intent: z.literal('accept'), accepted: z.literal(true) }),
+  z.strictObject({ ...initialNdaScope, versionNumber: z.number().int().positive(),
+    intent: z.literal('link_existing') }),
+]);
+export type InitialNdaDecision = z.infer<typeof initialNdaDecisionSchema>;

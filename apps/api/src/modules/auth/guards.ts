@@ -15,11 +15,12 @@ import { ProblemException } from '../../common/problem.js';
 import { POLICY, PolicyEngine } from '../../common/policy.js';
 import { ENV, type Env } from '../../config/env.js';
 import type { AuthContext } from './auth.types.js';
-import { SessionService } from './session.service.js';
+import { isInitialNdaPending, SessionService } from './session.service.js';
 
 const PUBLIC = 'imbc:public';
 const ALLOW_MFA_PENDING = 'imbc:allow-mfa-pending';
 const ALLOW_RESPONSIBILITY_PENDING = 'imbc:allow-responsibility-pending';
+const ALLOW_INITIAL_NDA_PENDING = 'imbc:allow-initial-nda-pending';
 const ACTION = 'imbc:action';
 const ACTION_CLASS = 'imbc:action-class';
 const SIGNED_BACKCHANNEL = 'imbc:signed-backchannel';
@@ -32,6 +33,8 @@ export const SignedBackchannel = () => SetMetadata(SIGNED_BACKCHANNEL, true);
 export const AllowMfaPending = () => SetMetadata(ALLOW_MFA_PENDING, true);
 /** Маршрут доступен до принятия ответственности (сам диалог, /me, выход). */
 export const AllowResponsibilityPending = () => SetMetadata(ALLOW_RESPONSIBILITY_PENDING, true);
+/** The initial NDA dialog, session probe and existing sign-in controls remain reachable (FC-02). */
+export const AllowInitialNdaPending = () => SetMetadata(ALLOW_INITIAL_NDA_PENDING, true);
 /** Действие из PolicyMatrix, которое проверяет PolicyGuard (GEN-10, ADR-03). */
 export const Can = (action: Action) => SetMetadata(ACTION, action);
 /** Typed class grants keep existing primary-action guards unchanged. */
@@ -76,6 +79,10 @@ export class SessionGuard implements CanActivate {
     }
     if (!auth.responsibilityAccepted && !meta<boolean>(ALLOW_RESPONSIBILITY_PENDING)) {
       throw new ProblemException(403, 'responsibility_required', 'Примите ответственность за учётные данные');
+    }
+
+    if (isInitialNdaPending(auth) && !meta<boolean>(ALLOW_INITIAL_NDA_PENDING)) {
+      throw new ProblemException(403, 'initial_nda_required', 'Примите текущую версию NDA.');
     }
 
     const action = meta<Action>(ACTION);

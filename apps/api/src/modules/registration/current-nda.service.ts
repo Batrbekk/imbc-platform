@@ -2,6 +2,8 @@ import { isIP } from 'node:net';
 import {
   acceptCurrentNdaInputSchema,
   currentNdaStateSchema,
+  initialNdaStateSchema,
+  type InitialNdaDecision,
   type AcceptCurrentNdaInput,
   type CurrentNdaState,
 } from '@imbc/contracts';
@@ -30,13 +32,15 @@ export class CurrentNdaService {
     @Inject(PG_POOL) private readonly pool: pg.Pool,
     private readonly audit: AuditService,
   ) {}
-  private async run<T>(actor: AuthUser, ip: string | null, run: (tx: Database) => Promise<T>) {
+  private async run<T>(
+    actor: AuthUser, ip: string | null, run: (tx: Database) => Promise<T>, route = '/api/v1/nda/current',
+  ) {
     try {
       return await actorTransaction(
         this.pool,
         this.audit,
         actor,
-        { action: 'profile.read', route: '/api/v1/nda/current', ip },
+        { action: 'profile.read', route, ip },
         async (tx) => {
           const [account] = await tx
             .select({ org: userAccounts.organizationId, role: userAccounts.role, type: organizations.type })
@@ -61,7 +65,7 @@ export class CurrentNdaService {
             organizationId: error.trustedOrganizationId ?? actor.organizationId,
             action: 'profile.read',
             objectType: 'route',
-            objectId: '/api/v1/nda/current',
+            objectId: route,
             outcome: 'denied',
             ip,
           });
@@ -102,21 +106,40 @@ export class CurrentNdaService {
   async read(actor: AuthUser, ip: string | null = null) {
     return this.run(actor, ip, async (tx) => this.dto(tx, actor, await this.current(tx)));
   }
+  private initialState(actor: AuthUser, state: CurrentNdaState) {
+    return parseResponse(initialNdaStateSchema, {
+      ...state, accountId: actor.id, organizationId: actor.organizationId,
+    }, 'первое согласие с NDA');
+  }
+  async readInitial(actor: AuthUser, ip: string | null) {
+    return this.run(actor, ip,
+      async (tx) => this.initialState(actor, await this.dto(tx, actor, await this.current(tx))), '/api/v1/nda/initial');
+  }
+  async acceptInitial(actor: AuthUser, decision: InitialNdaDecision, ip: string | null) {
+    return this.initialState(actor, await this.acceptConsent(actor, decision.versionNumber, ip, decision));
+  }
   async accept(actor: AuthUser, input: AcceptCurrentNdaInput, ip: string | null): Promise<CurrentNdaState> {
     const normalized = acceptCurrentNdaInputSchema.parse(input);
+    return this.acceptConsent(actor, normalized.versionNumber, ip);
+  }
+  private async acceptConsent(actor: AuthUser, versionNumber: number, ip: string | null, decision?: InitialNdaDecision) {
     if (!ip || !isIP(ip) || ip.includes('%'))
       throw new ProblemException(400, 'nda_evidence_invalid', 'Адрес принятия согласия недоступен.');
     return this.run(actor, ip, async (tx) => {
+      if (decision && (decision.accountId !== actor.id || decision.organizationId !== actor.organizationId))
+        throw new ProblemException(409, 'nda_account_changed', 'Сеанс изменился. Обновите данные соглашения.');
       const current = await this.current(tx);
-      if (current.versionNumber !== normalized.versionNumber)
+      if (current.versionNumber !== versionNumber)
         throw new ProblemException(409, 'nda_version_changed', 'Прочитайте новую версию NDA.');
-      const saved = await recordAccountNdaAcceptance(tx, {
+      const evidenceScope = {
         accountId: actor.id,
         organizationId: actor.organizationId,
         ndaVersionId: current.id,
-        acceptedAt: new Date(),
-        ip,
-      });
+      };
+      const linkExisting = decision?.intent === 'link_existing';
+      if (linkExisting && !(await currentAccountNdaEvidence(tx, evidenceScope)))
+        throw new ProblemException(409, 'nda_acceptance_required', 'Подтвердите согласие с текущей версией NDA.');
+      const saved = linkExisting ? null : await recordAccountNdaAcceptance(tx, { ...evidenceScope, acceptedAt: new Date(), ip });
       const [profile] = await tx
         .select({ id: manufacturerProfile.id })
         .from(manufacturerProfile)
@@ -136,7 +159,7 @@ export class CurrentNdaService {
             tx,
           );
       }
-      if (saved.created)
+      if (saved?.created)
         await this.audit.record(
           {
             userId: actor.id,
@@ -151,6 +174,6 @@ export class CurrentNdaService {
           tx,
         );
       return this.dto(tx, actor, current);
-    });
+    }, decision ? '/api/v1/nda/initial' : '/api/v1/nda/current');
   }
 }

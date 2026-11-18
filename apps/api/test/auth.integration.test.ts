@@ -2,24 +2,36 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import type pg from 'pg';
+import { Controller, Get, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { computeBinCheckDigit, ROLES, type Role } from '@imbc/contracts';
 import { AuditService } from '../src/common/audit.service.js';
-import { ProblemException } from '../src/common/problem.js';
-import type { Env } from '../src/config/env.js';
+import { configureHttp } from '../src/common/http.js';
+import { loadDatabasePolicy, POLICY } from '../src/common/policy.js';
+import { ProblemDetailsFilter, ProblemException } from '../src/common/problem.js';
+import { ENV, type Env } from '../src/config/env.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { NOTIFY_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { MailService } from '../src/mail/mail.service.js';
 import { AuthController } from '../src/modules/auth/auth.controller.js';
+import { SessionGuard } from '../src/modules/auth/guards.js';
 import { randomToken, sha256 } from '../src/modules/auth/crypto.js';
 import * as crypto from '../src/modules/auth/crypto.js';
 import { DEVELOPMENT_OTP_HASH_PREFIX } from '../src/modules/auth/development-otp.js';
 import { IdentityProvisioningService } from '../src/modules/auth/identity-provisioning.service.js';
 import { KeycloakAdminService, KeycloakRequestError } from '../src/modules/auth/keycloak-admin.service.js';
+import { OidcService } from '../src/modules/auth/oidc.service.js';
 import { AuthRateLimitService } from '../src/modules/auth/rate-limit.service.js';
 import { SessionService } from '../src/modules/auth/session.service.js';
+import { CurrentNdaController } from '../src/modules/registration/current-nda.controller.js';
+import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
+import { ManufacturerOnboardingService } from '../src/modules/registration/onboarding.service.js';
 import { RegistrationController } from '../src/modules/registration/registration.controller.js';
 import { JobHandlers } from '../src/worker/handlers.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
@@ -103,6 +115,98 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
     await db.update(schema.sessions).set({ mfaPassed: true }).where(eq(schema.sessions.id, sessionId));
     return (await sessions.trustDevice(userId, sessionId))!;
   }
+
+  it('FC-02 guides an imported manufacturer after OTP and responsibility and opens their session only after the exact NDA tick', async () => {
+    const actor = await account('active', true, 'manufacturer');
+    const [profile] = await db.insert(schema.manufacturerProfile).values({
+      organizationId: actor.organizationId, migrated: true, source: 'migration', status: 'draft',
+    }).returning();
+    const other = await account('active', true, 'manufacturer');
+    await db.insert(schema.manufacturerProfile).values({ organizationId: other.organizationId });
+    const role = `nda_first_${randomUUID().replaceAll('-', '')}`;
+    await pool.query(`create role ${pg.escapeIdentifier(role)} nologin`);
+    const restricted = new pg.Pool({ connectionString: databaseUrl, options: `-c role=${role}` });
+    let app: NestExpressApplication | undefined;
+    try {
+      await applyAppRoleGrants(pool, role);
+      const runtimeDb = drizzle(restricted, { schema, casing: 'snake_case' });
+      expect((await restricted.query('select current_user as role')).rows[0].role).toBe(role);
+      const runtimeSessions = new SessionService(runtimeDb, env);
+      const audit = new AuditService(runtimeDb);
+      @Controller('v1/probe')
+      class ProtectedResource {
+        @Get()
+        read() { return { ok: true }; }
+      }
+      @Module({ controllers: [AuthController, CurrentNdaController, ProtectedResource], providers: [
+        { provide: ENV, useValue: env }, { provide: POLICY, useValue: await loadDatabasePolicy(runtimeDb) },
+        { provide: SessionService, useValue: runtimeSessions }, { provide: AuditService, useValue: audit },
+        // No external identity exchange or email: the real DB-backed session is created below.
+        { provide: OidcService, useValue: {} }, { provide: KeycloakAdminService, useValue: {} },
+        { provide: MailService, useValue: {} }, { provide: ManufacturerOnboardingService, useValue: {} },
+        { provide: AuthRateLimitService, useValue: new AuthRateLimitService(runtimeDb) },
+        { provide: CurrentNdaService, useValue: new CurrentNdaService(restricted, audit) },
+        { provide: APP_GUARD, useClass: SessionGuard }, { provide: APP_FILTER, useClass: ProblemDetailsFilter },
+      ] })
+      class FirstNdaStand {}
+      app = await NestFactory.create<NestExpressApplication>(FirstNdaStand, { logger: false, abortOnError: false });
+      configureHttp(app);
+      await app.listen(0, '127.0.0.1');
+      const base = await app.getUrl();
+      const issued = await session(actor);
+      const req = (path: string, body?: unknown, token = issued.token) => fetch(`${base}/api${path}`, {
+        ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+        headers: { cookie: `${env.SESSION_COOKIE_NAME}=${token}`, 'content-type': 'application/json', origin: env.PUBLIC_URL },
+      });
+      const current = '/v1/nda/initial';
+      const scope = { accountId: actor.id, organizationId: actor.organizationId };
+      const decision = (versionNumber: number) => ({ ...scope, versionNumber, intent: 'accept', accepted: true });
+      expect(await (await req(current)).json()).toMatchObject({ code: 'mfa_required' });
+      await trust(actor.id, issued.id);
+      expect(await (await req(current)).json()).toMatchObject({ code: 'responsibility_required' });
+      expect((await req('/auth/responsibility', {})).status).toBe(204);
+      expect(await (await req('/auth/me')).json()).toMatchObject({
+        gates: { mfa: true, responsibility: true, initialNdaRequired: true },
+      });
+      expect(await (await req('/v1/probe')).json()).toMatchObject({ code: 'initial_nda_required' });
+      expect(await (await req('/v1/nda/current', { versionNumber: 1, accepted: true })).json())
+        .toMatchObject({ code: 'initial_nda_required' });
+      const state = await (await req(current)).json();
+      expect(state).toMatchObject({ ...scope, nda: { version: 1, body: 'NDA (тест)' }, accepted: false, profileLinked: false });
+      expect(await (await req(current, decision(2))).json())
+        .toMatchObject({ code: 'nda_version_changed' });
+      const linkOnly = { ...scope, versionNumber: 1, intent: 'link_existing' };
+      expect(await (await req(current, linkOnly)).json()).toMatchObject({ code: 'nda_acceptance_required' });
+      const ordinary = await session(other);
+      await trust(other.id, ordinary.id);
+      await runtimeSessions.acceptResponsibility(other.id, null);
+      expect(await (await req(current, linkOnly, ordinary.token)).json()).toMatchObject({ code: 'nda_account_changed' });
+      expect(await (await req(current, decision(1), ordinary.token)).json()).toMatchObject({ code: 'nda_account_changed' });
+      expect(await db.select().from(schema.accountNdaAcceptance).where(eq(schema.accountNdaAcceptance.userAccountId, other.id)))
+        .toHaveLength(0);
+      const facts = () => db.select().from(schema.accountNdaAcceptance).where(eq(schema.accountNdaAcceptance.userAccountId, actor.id));
+      expect(await facts()).toHaveLength(0);
+      const accepted = await (await req(current, decision(1))).json();
+      expect(accepted).toMatchObject({ accepted: true, profileLinked: true, nda: { version: 1 } });
+      expect(await (await req(current, decision(1))).json()).toEqual(accepted);
+      expect(await (await req(current, linkOnly)).json()).toEqual(accepted);
+      const evidence = await facts();
+      expect(evidence).toHaveLength(1);
+      expect(await db.select().from(schema.ndaAcceptance).where(eq(schema.ndaAcceptance.profileId, profile!.id)))
+        .toEqual([expect.objectContaining({ accountNdaAcceptanceId: evidence[0]!.id, acceptedAt: evidence[0]!.acceptedAt, ipAddress: evidence[0]!.ipAddress })]);
+      expect(await (await req('/v1/probe')).json()).toEqual({ ok: true });
+      expect(await db.select().from(schema.manufacturerProfile).where(eq(schema.manufacturerProfile.id, profile!.id))).toEqual([profile]);
+      const later = await session(actor);
+      await trust(actor.id, later.id);
+      const gates = async (token: string) => ((await (await req('/auth/me', undefined, token)).json()) as { gates: unknown }).gates;
+      expect(await gates(later.token)).toEqual({ mfa: true, responsibility: true });
+      expect(await gates(ordinary.token)).toEqual({ mfa: true, responsibility: true });
+    } finally {
+      await app?.close();
+      await restricted.end();
+      await pool.query(`drop owned by ${pg.escapeIdentifier(role)}; drop role ${pg.escapeIdentifier(role)}`);
+    }
+  });
 
   function developmentEnv(userId: string): Env {
     return {

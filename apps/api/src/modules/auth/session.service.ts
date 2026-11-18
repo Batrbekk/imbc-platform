@@ -34,6 +34,10 @@ export const RESPONSIBILITY_TEXT_VERSION = '1';
  */
 export const REACTIVATION_CLOCK_SKEW_MS = 60_000;
 
+// This decision belongs to this resolved request, never to a cookie or cached session.
+const initialNdaPending = new WeakSet<AuthContext>();
+export const isInitialNdaPending = (auth: AuthContext): boolean => initialNdaPending.has(auth);
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -217,7 +221,7 @@ export class SessionService {
       ),
     });
 
-    return {
+    const auth: AuthContext = {
       sessionId: row.sessionId,
       mfaPassed: row.mfaPassed,
       responsibilityAccepted: Boolean(accepted),
@@ -231,6 +235,25 @@ export class SessionService {
         organizationType: row.organizationType,
       },
     };
+    if (auth.mfaPassed && auth.responsibilityAccepted && row.role === 'manufacturer' &&
+        row.organizationType === 'manufacturer' && await this.requiresInitialNda(row.userId, row.organizationId))
+      initialNdaPending.add(auth);
+    return auth;
+  }
+
+  /** An older linked NDA satisfies first sign-in; later-version gates belong only to Forecast/STR. */
+  private async requiresInitialNda(accountId: string, organizationId: string): Promise<boolean> {
+    const [fact] = (await this.db.execute<{ required: boolean }>(sql`
+      select exists(select 1 from manufacturer_profile p where p.organization_id=${organizationId} and p.migrated
+        and not exists(select 1 from account_nda_acceptance a
+          where a.user_account_id=${accountId} and a.organization_id=p.organization_id and (
+            exists(select 1 from nda_acceptance n where n.account_nda_acceptance_id=a.id
+              and n.profile_id=p.id and n.organization_id=p.organization_id and n.nda_version_id=a.nda_version_id)
+            or exists(select 1 from nda_acceptance_bridge b where b.account_nda_acceptance_id=a.id
+              and b.profile_id=p.id and b.organization_id=p.organization_id and b.nda_version_id=a.nda_version_id)
+          ))) as required
+    `)).rows;
+    return fact!.required;
   }
 
   async destroy(sessionId: string): Promise<string | null> {

@@ -143,7 +143,8 @@ describe("каталог (OPR-04, OPR-05)", () => {
     stubApi({
       "GET /api/auth/me": () => (expired ? unauthorized() : Response.json(OPERATOR)),
       "GET /api/v1/catalog/search": (url) => {
-        if (!url.searchParams.has("unifiedRegister")) return Response.json({ items: [], total: 0, page: 1, pageSize: 25 });
+        if (!url.searchParams.has("unifiedRegister"))
+          return Response.json({ items: [], total: 0, page: 1, pageSize: 25 });
         expired = true;
         return unauthorized();
       },
@@ -290,7 +291,8 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     const row = (await screen.findByText("ТОО Сталь")).closest("tr")!;
     const cells = within(row).getAllByRole("cell");
-    expect(cells[6]?.textContent).toBe("Nov 12, 2026");
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(cells[headers.indexOf(en.catalog.columns.verifiedAt)]?.textContent).toBe("Nov 12, 2026");
     expect(within(row).getByText("Steel LLP")).toBeTruthy();
     expect(within(row).getByText("980540000384")).toBeTruthy();
     expect(within(row).getByText(en.catalog.status.active)).toBeTruthy();
@@ -476,19 +478,6 @@ describe("каталог (OPR-04, OPR-05)", () => {
  * в catalogParsers (src/lib/catalog-params.ts) и в SAMPLES ниже.
  */
 const KEYS_WITHOUT_CONTROL = [
-  // Общие фильтры OPR-02 без поля: тип продукции и тип сертификата (ждут справочников, ADM-08).
-  "type",
-  "cert",
-  // Расширенные фильтры OPR-03 без поля.
-  "kpved",
-  "oked",
-  "worksWith",
-  "headcountMin",
-  "headcountMax",
-  "certValidUntil",
-  "certAnyStatus",
-  "verifiedFrom",
-  "verifiedTo",
   // Размер страницы не выбирается: сервер отдаёт 25 по умолчанию схемы.
   "pageSize",
 ];
@@ -498,10 +487,22 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   q: "металл",
   region: "KZ-ATY,KZ-MAN",
   group: "A,B",
+  type: "A-01,A-02",
+  cert: "ST-KZ,ISO",
   surveyed: "true",
   tier: "tier_1,tier_2",
   unifiedRegister: "false",
   tnved: "7308",
+  kpved: "25.1",
+  oked: "25.11,25.12",
+  worksWith: "0,2",
+  headcountMin: "0",
+  headcountMax: "120",
+  certValidUntil: "2026-12-30",
+  certAnyStatus: "true",
+  verifiedFrom: "2026-01-01",
+  verifiedTo: "2026-12-31",
+  updateStatus: "active,outdated",
   sort: "verified_at",
   page: "2",
 };
@@ -529,8 +530,53 @@ describe("контракт адреса каталога и catalogFilterSchema 
 
   it("ключи без поля в интерфейсе в запрос не попадают", async () => {
     const api = stubCatalog();
-    renderRoute("/catalog?region=KZ-ATY&kpved=25.1&pageSize=100");
+    renderRoute("/catalog?region=KZ-ATY&pageSize=100&unknown=25.1");
 
     await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY"]));
+  });
+
+  it("selects multiple translated commodity types while sending stable dictionary codes and resetting the page", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": { body: { items: [ITEM], total: 1, page: 1, pageSize: 25 } },
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      "GET /api/v1/dictionaries/commodity_type/choices": {
+        body: {
+          items: [
+            { id: "00000000-0000-4000-8000-000000000021", code: "A-01", name: "Pipes", parentCode: "A" },
+            { id: "00000000-0000-4000-8000-000000000022", code: "A-02", name: "Fittings", parentCode: "A" },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 100,
+        },
+      },
+    });
+    const { router, user } = renderRoute("/catalog?page=3", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.catalog.filters.type }));
+    await user.click(await screen.findByRole("option", { name: "Pipes" }));
+    await user.click(await screen.findByRole("option", { name: "Fittings" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?type=A-01,A-02"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?type=A-01,A-02"));
+  });
+
+  it("keeps an invalid copied range visible, then searches after correction", async () => {
+    const api = stubCatalog();
+    const { user } = renderRoute("/catalog?headcountMin=80&headcountMax=20", { locale: "en" });
+    expect((await screen.findByRole("alert")).textContent).toContain(en.catalog.filters.invalid);
+    expect(searches(api)).toEqual([]);
+    const bound = screen.getByRole("spinbutton", { name: en.catalog.filters.headcountMin });
+    await user.clear(bound);
+    await user.type(bound, "8");
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?headcountMin=8&headcountMax=20"));
+    expect(screen.queryByText(en.catalog.filters.invalid)).toBeNull();
+  });
+
+  it("shows the main product code and site survey in the company result", async () => {
+    stubCatalog();
+    renderRoute("/catalog", { locale: "en" });
+    const row = (await screen.findByRole("link", { name: ITEM.nameRu })).closest("tr")!;
+    expect(within(row).getByText("7208")).toBeTruthy();
+    expect(within(row).getByText(en.common.yes)).toBeTruthy();
   });
 });

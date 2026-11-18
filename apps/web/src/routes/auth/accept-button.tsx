@@ -9,7 +9,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api, ApiError } from "@/lib/api";
-import { authDestination, meKey, useMe } from "@/lib/session";
+import { signInDestination } from "@/lib/auth-navigation";
+import { authDestination, meKey, useMe, type Me } from "@/lib/session";
 
 export function AcceptButton({ returnTo }: { returnTo: string }) {
   const t = useTranslations("responsibility");
@@ -20,7 +21,11 @@ export function AcceptButton({ returnTo }: { returnTo: string }) {
     mutationFn: () => api("/auth/responsibility", { method: "POST" }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: meKey });
-      void navigate(me.data ? authDestination(me.data, returnTo) : returnTo, { replace: true });
+      const latest = qc.getQueryData<Me>(meKey);
+      const next = latest?.gates.responsibility
+        ? signInDestination(latest, returnTo)
+        : me.data ? authDestination(me.data, returnTo) : returnTo;
+      void navigate(next, { replace: true });
     },
     onError: async (error) => {
       if (!(error instanceof ApiError && error.status === 401)) return;
@@ -39,7 +44,7 @@ export function AcceptButton({ returnTo }: { returnTo: string }) {
     } else if (me.data && !me.data.gates.mfa) {
       void navigate(`/auth/verify?returnTo=${encodeURIComponent(returnTo)}`, { replace: true });
     } else if (me.data?.gates.responsibility) {
-      void navigate(authDestination(me.data, returnTo), { replace: true });
+      void navigate(signInDestination(me.data, returnTo), { replace: true });
     }
   }, [me.error, me.data, returnTo, navigate]);
 

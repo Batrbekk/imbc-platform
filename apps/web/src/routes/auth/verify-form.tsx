@@ -13,7 +13,8 @@ import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/comp
 import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
-import { authDestination, meKey, useMe } from "@/lib/session";
+import { signInDestination } from "@/lib/auth-navigation";
+import { authDestination, meKey, useMe, type Me } from "@/lib/session";
 import { useCooldown } from "@/lib/use-cooldown";
 
 type SendResult = { sent: boolean; reason?: string; retryAfter?: number; expiresAt?: string };
@@ -33,10 +34,12 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
       api<{ ok: boolean; responsibility: boolean }>("/auth/otp/verify", { method: "POST", json: { code } }),
     onSuccess: async (result) => {
       await qc.invalidateQueries({ queryKey: meKey });
-      const target = me.data ? authDestination(me.data, returnTo) : returnTo;
-      void navigate(result.responsibility ? target : `/auth/responsibility?returnTo=${encodeURIComponent(target)}`, {
-        replace: true,
-      });
+      const latest = qc.getQueryData<Me>(meKey);
+      const target = latest ? authDestination(latest, returnTo) : returnTo;
+      const next = latest?.gates.mfa
+        ? signInDestination(latest, returnTo)
+        : result.responsibility ? target : `/auth/responsibility?returnTo=${encodeURIComponent(target)}`;
+      void navigate(next, { replace: true });
     },
   });
   const send = useMutation({
@@ -62,11 +65,7 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
     if (me.error instanceof ApiError && me.error.status === 401) {
       void navigate(`/login?error=session_expired&returnTo=${encodeURIComponent(returnTo)}`, { replace: true });
     } else if (me.data?.gates.mfa) {
-      const target = authDestination(me.data, returnTo);
-      void navigate(
-        me.data.gates.responsibility ? target : `/auth/responsibility?returnTo=${encodeURIComponent(target)}`,
-        { replace: true },
-      );
+      void navigate(signInDestination(me.data, returnTo), { replace: true });
     } else if (me.data && sentFor.current !== me.data.user.id) {
       sentFor.current = me.data.user.id;
       sendCode();

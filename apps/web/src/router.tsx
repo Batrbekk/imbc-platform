@@ -4,6 +4,7 @@ import { createBrowserRouter, type DataRouter, type RouteObject } from "react-ro
 import type { AppRouteHandle } from "@/components/app/app-shell";
 import { AuthLayout } from "@/routes/auth/layout";
 import { LoginPage } from "@/routes/auth/login";
+import { InitialNdaPage } from "@/routes/auth/initial-nda";
 import { RegisterPage } from "@/routes/auth/register";
 import { ResponsibilityPage } from "@/routes/auth/responsibility";
 import { VerifyPage } from "@/routes/auth/verify";
@@ -48,6 +49,7 @@ export const routes: RouteObject[] = [
           { path: "register", element: <RegisterPage /> },
           { path: "auth/verify", element: <VerifyPage /> },
           { path: "auth/responsibility", element: <ResponsibilityPage /> },
+          { path: "auth/nda", element: <InitialNdaPage /> },
         ],
       },
       {

@@ -1116,7 +1116,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     });
     it('corrected rule lock bridge grants EXECUTE while keeping runtime rule DML denied',async()=>{
       const row=(await app.query("select has_table_privilege(current_user,'notification_rule','UPDATE') can_update,has_table_privilege(current_user,'notification_rule','INSERT') can_insert,has_function_privilege(current_user,'request_lock_notice_rule(text)','EXECUTE') can_lock")).rows[0];expect(row).toEqual({can_update:false,can_insert:false,can_lock:true});
-      expect((await app.query("select request_lock_notice_rule('NOT-99') allowed")).rows[0].allowed).toBe(false);
+      // The permission is scoped to request mail, even when a distinct review rule exists.
+      expect((await app.query("select request_lock_notice_rule('NOT-05') allowed")).rows[0].allowed).toBe(false);
     });
 
     async function waitForRequestLock(predicate:()=>Promise<boolean>) {

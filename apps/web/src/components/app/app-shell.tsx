@@ -33,7 +33,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ApiError } from "@/lib/api";
-import { authDestination, useLogout, useMe } from "@/lib/session";
+import { signInDestination } from "@/lib/auth-navigation";
+import { useLogout, useMe } from "@/lib/session";
 
 /** `handle` рабочего маршрута: ключ заголовка вкладки, пока страница ещё не показана. */
 export interface AppRouteHandle {
@@ -48,23 +49,23 @@ export interface AppRouteHandle {
  */
 export function AppShell() {
   const t = useTranslations();
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
+  const here = pathname + search + hash;
   const navigate = useNavigate();
   const me = useMe();
   const logout = useLogout();
 
+  const next = me.data ? signInDestination(me.data, here) : null;
   useEffect(() => {
-    const back = encodeURIComponent(pathname + search);
     if (me.error instanceof ApiError) {
-      if (me.error.status === 401) void navigate(`/login?error=session_expired&returnTo=${back}`, { replace: true });
-    } else if (me.data && !me.data.gates.mfa) {
-      void navigate(`/auth/verify?returnTo=${back}`, { replace: true });
-    } else if (me.data && !me.data.gates.responsibility) {
-      void navigate(`/auth/responsibility?returnTo=${back}`, { replace: true });
-    } else if (me.data && authDestination(me.data, pathname) !== pathname) {
-      void navigate(authDestination(me.data, pathname), { replace: true });
+      if (me.error.status === 401) {
+        const back = encodeURIComponent(here);
+        void navigate(`/login?error=session_expired&returnTo=${back}`, { replace: true });
+      }
+    } else if (!me.isError && next && next !== here) {
+      void navigate(next, { replace: true });
     }
-  }, [me.error, me.data, pathname, search, navigate]);
+  }, [here, me.error, me.isError, navigate, next]);
 
   // Пока страница не показана (проверка сеанса, переход по шлюзу), во вкладке уже её заголовок
   // из handle маршрута. Когда страница на экране, заголовок ставит она: оболочка свой не рендерит.
@@ -72,7 +73,7 @@ export function AppShell() {
   const gateTitle = <PageTitle title={handle?.title ? t(handle.title) : undefined} />;
   const transientSession = me.isError && (!(me.error instanceof ApiError) || me.error.status >= 500);
   const retainOutlet = transientSession && handle?.preserveTransientSession === true && !!me.data &&
-    me.data.gates.mfa && me.data.gates.responsibility && authDestination(me.data, pathname) === pathname;
+    next === here;
 
   if (me.isError && !retainOutlet && !(me.error instanceof ApiError && me.error.status === 401)) {
     return (
@@ -85,9 +86,7 @@ export function AppShell() {
   if (
     (me.isError && !retainOutlet) ||
     !me.data ||
-    !me.data.gates.mfa ||
-    !me.data.gates.responsibility ||
-    authDestination(me.data, pathname) !== pathname
+    next !== here
   ) {
     return (
       <div className="flex min-h-svh items-center justify-center">

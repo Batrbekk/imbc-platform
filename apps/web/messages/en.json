@@ -82,6 +82,21 @@
     "developmentResend": "Refresh code",
     "developmentResendIn": "Refresh code in {seconds}s"
   },
+  "initialNda": {
+    "title": "Non-disclosure agreement",
+    "description": "Read and accept the current agreement to continue.",
+    "loading": "Loading the agreement…",
+    "checkbox": "I accept this version of the non-disclosure agreement.",
+    "accept": "Accept and continue",
+    "continue": "Continue",
+    "changed": "A new version is available. Read it and tick the box again.",
+    "accountChanged": "The signed-in account changed. Reload the agreement for the current account.",
+    "acceptanceRequired": "The current account has no agreement on file. Read and accept this version.",
+    "unavailable": "The current agreement is unavailable. Try again.",
+    "saveError": "We could not save your agreement. Try again.",
+    "retry": "Try again",
+    "alreadyAccepted": "You’ve already accepted this version."
+  },
   "responsibility": {
     "title": "Responsibility for credentials",
     "text": "I confirm that this account was issued to me personally. I do not share my password or sign-in codes with third parties and I am responsible for actions taken under my account.",
@@ -147,6 +162,27 @@
     }
   },
   "catalog": {
+    "filters": {
+      "advanced": "Advanced filters",
+      "type": "Commodity type",
+      "cert": "Certificate type",
+      "kpved": "KPVED prefix",
+      "oked": "OKED code",
+      "worksWith": "Major operator cooperation",
+      "worksWithValue": "{count} of 3",
+      "headcountMin": "Minimum headcount",
+      "headcountMax": "Maximum headcount",
+      "certValidUntil": "Certificate valid through",
+      "verifiedFrom": "Verified from",
+      "verifiedTo": "Verified through",
+      "updateStatus": "Data freshness",
+      "certAnyStatus": "Include expired certificates",
+      "invalid": "Check the filter values. The lower bound must not exceed the upper bound.",
+      "choicesLoading": "Loading choices…",
+      "choicesError": "Could not load choices.",
+      "choicesEmpty": "No matching choices.",
+      "choicesMore": "Search by name or code to find more choices."
+    },
     "title": "Manufacturer catalog",
     "query": "Name or BIN",
     "region": "Region",
@@ -175,6 +211,8 @@
     "linkCopied": "Link with filters copied",
     "linkCopyFailed": "Could not copy the link. Copy it from the address bar.",
     "columns": {
+      "mainTnved": "Main HS code",
+      "surveyed": "Site survey",
       "name": "Company",
       "bin": "BIN",
       "region": "Region",

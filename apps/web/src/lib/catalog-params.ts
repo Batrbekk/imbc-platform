@@ -1,4 +1,4 @@
-import { COMMODITY_GROUPS, PROFILE_TIERS } from "@imbc/contracts";
+import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   parseAsArrayOf,
@@ -12,18 +12,29 @@ import {
  * Фильтры каталога в адресе страницы (OPR-05, D-21). Формат совпадает с catalogFilterSchema
  * из @imbc/contracts: списки через запятую, логические — true/false. Запрос в
  * GET /api/v1/catalog/search строится из этих ключей, поэтому известный ключ уходит в API в том
- * же виде, что и в адресе, а ссылку можно переслать. Ключи схемы без поля в интерфейсе в запрос
- * не попадают; их список — в test/catalog.test.tsx (KEYS_WITHOUT_CONTROL).
+ * же виде, что и в адресе, а ссылку можно переслать. Размер страницы остаётся серверным.
  */
 export const catalogParsers = {
   q: parseAsString.withDefault(""),
   region: parseAsArrayOf(parseAsString).withDefault([]),
   group: parseAsArrayOf(parseAsStringLiteral(COMMODITY_GROUPS)).withDefault([]),
+  type: parseAsArrayOf(parseAsString).withDefault([]),
+  cert: parseAsArrayOf(parseAsString).withDefault([]),
   // Тир профиля (OPR-02); неизвестное значение (tier_3) парсер отбрасывает, и в API оно не уходит.
   tier: parseAsArrayOf(parseAsStringLiteral(PROFILE_TIERS)).withDefault([]),
   surveyed: parseAsBoolean,
   unifiedRegister: parseAsBoolean,
   tnved: parseAsString.withDefault(""),
+  kpved: parseAsString.withDefault(""),
+  oked: parseAsArrayOf(parseAsString).withDefault([]),
+  worksWith: parseAsArrayOf(parseAsStringLiteral(["0", "1", "2", "3"] as const)).withDefault([]),
+  headcountMin: parseAsInteger,
+  headcountMax: parseAsInteger,
+  certValidUntil: parseAsString.withDefault(""),
+  certAnyStatus: parseAsBoolean,
+  verifiedFrom: parseAsString.withDefault(""),
+  verifiedTo: parseAsString.withDefault(""),
+  updateStatus: parseAsArrayOf(parseAsStringLiteral(UPDATE_STATUSES)).withDefault([]),
   sort: parseAsStringLiteral(["name", "verified_at", "region"] as const).withDefault("name"),
   page: parseAsInteger.withDefault(1),
 };

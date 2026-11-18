@@ -17,7 +17,7 @@ export interface Me {
     organizationType: OrganizationType;
     locale: string;
   };
-  gates: { mfa: boolean; responsibility: boolean };
+  gates: { mfa: boolean; responsibility: boolean; initialNdaRequired?: boolean };
   /** Только для сведения: web его не читает, правило страницы после входа — `destinationFor` из @imbc/contracts. */
   homePath: string;
   otpDelivery?: "email" | "development_code";
