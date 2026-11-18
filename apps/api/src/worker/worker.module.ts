@@ -14,6 +14,7 @@ import { redactDatabaseError } from '../database/pg-errors.js';
 import { InfraModule, QUEUE } from '../infra/infra.module.js';
 import { MailService } from '../mail/mail.service.js';
 import { ADATA_DEFAULT_TIMING } from '../modules/adata/adata.client.js';
+import { AdataDispatcher } from '../modules/adata/adata-dispatcher.js';
 import { AdataScheduler } from '../modules/adata/adata.scheduler.js';
 import { KeycloakAdminService } from '../modules/auth/keycloak-admin.service.js';
 import { SessionService } from '../modules/auth/session.service.js';
@@ -75,6 +76,7 @@ import { JobHandlers } from './handlers.service.js';
     KeycloakAdminService,
     SessionService,
     AdataScheduler,
+    AdataDispatcher,
     ProfilesService,
     ManufacturerOnboardingService,
     AdataPrefillJob,
@@ -101,6 +103,7 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly freshness: FreshnessWorker,
     private readonly migrationInvites: MigrationInvitesService,
     private readonly adataPrefill: AdataPrefillJob,
+    private readonly adataDispatch: AdataDispatcher,
     private readonly inactivity: AccountInactivityJob,
     private readonly notifications: NotificationDispatcher,
     private readonly fileCleanup: FileCleanupJob,
@@ -155,6 +158,7 @@ export class WorkerModule implements OnApplicationBootstrap {
       [QUEUES.activitySnapshotMonthly]: () => this.freshness.snapshot('month'),
       [QUEUES.runSubscriptions]: () => h.todo(QUEUES.runSubscriptions),
       [QUEUES.adataPrefill]: (d) => this.adataPrefill.run(d),
+      [QUEUES.adataDispatch]: () => this.adataDispatch.run(),
       [QUEUES.identitySync]: (d) => h.syncIdentity(d),
       [QUEUES.eOndirisDaily]: () => this.eOndiris.daily(),
       [QUEUES.eOndirisProfileRefresh]: () => this.eOndiris.refreshPending(),

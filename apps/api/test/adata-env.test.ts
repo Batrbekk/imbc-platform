@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadEnv } from '../src/config/env.js';
+import { AdataDispatcher } from '../src/modules/adata/adata-dispatcher.js';
 
 const source: NodeJS.ProcessEnv = {
   NODE_ENV: 'production',
@@ -16,6 +17,30 @@ const source: NodeJS.ProcessEnv = {
 };
 
 describe('Конфигурация коннектора Adata (EXT-02, NFR-10)', () => {
+  it('automatic dispatch is off by default and needs an explicit true', () => {
+    expect(loadEnv(source).ADATA_AUTOMATIC_DISPATCH_ENABLED).toBe(false);
+    expect(loadEnv({ ...source, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'true' }).ADATA_AUTOMATIC_DISPATCH_ENABLED).toBe(true);
+    expect(() => loadEnv({ ...source, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'yes' })).toThrow(/ADATA_AUTOMATIC_DISPATCH_ENABLED/);
+  });
+  it('keeps dispatch inert without the worker role, explicit flag, token, or positive allowance', async () => {
+    const connect = vi.fn();
+    const send = vi.fn();
+    const record = vi.fn();
+    const worker = { ...source, PROCESS_ROLE: 'worker', ADATA_API_TOKEN: 'synthetic-fixture', ADATA_MONTHLY_LIMIT: '1' };
+    const enabled = { ...worker, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'true' };
+    for (const inputs of [
+      worker,
+      { ...enabled, PROCESS_ROLE: 'api' },
+      { ...enabled, ADATA_API_TOKEN: '' },
+      { ...enabled, ADATA_MONTHLY_LIMIT: '0' },
+    ]) {
+      const service = new AdataDispatcher({ connect } as never, { send } as never, loadEnv(inputs), { record } as never);
+      await expect(service.run()).resolves.toBe(0);
+    }
+    expect(connect).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
   it('пустой токен — коннектор выключен, лимит по умолчанию 3000', () => {
     for (const token of [undefined, '']) {
       const env = loadEnv({ ...source, ADATA_API_TOKEN: token });

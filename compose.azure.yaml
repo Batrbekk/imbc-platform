@@ -60,6 +60,7 @@ services:
   worker:
     environment:
       ADATA_MONTHLY_LIMIT: ${ADATA_MONTHLY_LIMIT:-0}
+      ADATA_AUTOMATIC_DISPATCH_ENABLED: ${ADATA_AUTOMATIC_DISPATCH_ENABLED:-false}
 
 volumes:
   caddy-data:
