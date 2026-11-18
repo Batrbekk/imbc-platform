@@ -4,7 +4,7 @@ metadata:
   name: imbc-api
   annotations: {argocd.argoproj.io/sync-wave: '0', imbc.platform/deployment-phase: workloads}
 spec:
-  replicas: 2
+  replicas: 0
   revisionHistoryLimit: 3
   strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
   selector: {matchLabels: {app.kubernetes.io/name: imbc-api}}
@@ -18,8 +18,8 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: api
-          image: imbc-api:configuration-required
-          imagePullPolicy: IfNotPresent
+          image: registry.configuration-required.invalid/imbc/api:preview
+          imagePullPolicy: Never
           envFrom: [{configMapRef: {name: imbc-config}}, {secretRef: {name: imbc-runtime}}]
           env: [{name: PROCESS_ROLE, value: api}, {name: PORT, value: '3001'}]
           ports: [{name: http, containerPort: 3001}]
@@ -37,7 +37,7 @@ metadata:
   name: imbc-worker
   annotations: {argocd.argoproj.io/sync-wave: '0', imbc.platform/deployment-phase: workloads}
 spec:
-  replicas: 2
+  replicas: 0
   revisionHistoryLimit: 3
   strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
   selector: {matchLabels: {app.kubernetes.io/name: imbc-worker}}
@@ -51,8 +51,8 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: worker
-          image: imbc-api:configuration-required
-          imagePullPolicy: IfNotPresent
+          image: registry.configuration-required.invalid/imbc/api:preview
+          imagePullPolicy: Never
           # Keep the image's tini entrypoint, replacing its API-only CMD.
           args: [node, dist/worker.js]
           envFrom: [{configMapRef: {name: imbc-config}}, {secretRef: {name: imbc-runtime}}]
@@ -75,7 +75,7 @@ metadata:
   name: imbc-web
   annotations: {argocd.argoproj.io/sync-wave: '0', imbc.platform/deployment-phase: workloads}
 spec:
-  replicas: 2
+  replicas: 0
   revisionHistoryLimit: 3
   strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
   selector: {matchLabels: {app.kubernetes.io/name: imbc-web}}
@@ -88,8 +88,8 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: web
-          image: imbc-web:configuration-required
-          imagePullPolicy: IfNotPresent
+          image: registry.configuration-required.invalid/imbc/web:preview
+          imagePullPolicy: Never
           ports: [{name: http, containerPort: 3000}]
           resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

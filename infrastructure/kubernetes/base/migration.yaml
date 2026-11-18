@@ -3,11 +3,10 @@ kind: Job
 metadata:
   name: imbc-migrate
   annotations:
-    argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/sync-wave: '-1'
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     imbc.platform/deployment-phase: migrate
 spec:
+  suspend: true
   backoffLimit: 0
   activeDeadlineSeconds: 600
   template:
@@ -20,8 +19,8 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: migrate
-          image: imbc-api:configuration-required
-          imagePullPolicy: IfNotPresent
+          image: registry.configuration-required.invalid/imbc/api:preview
+          imagePullPolicy: Never
           command: [node, dist/database/migrate.js]
           env:
             - name: DATABASE_URL

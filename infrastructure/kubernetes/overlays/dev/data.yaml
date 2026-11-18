@@ -14,7 +14,7 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
 spec:
   serviceName: postgres
-  replicas: 1
+  replicas: 0
   selector: {matchLabels: {app.kubernetes.io/name: imbc-postgres}}
   template:
     metadata: {labels: {app.kubernetes.io/name: imbc-postgres}}
@@ -61,7 +61,7 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
 spec:
   serviceName: rustfs
-  replicas: 1
+  replicas: 0
   selector: {matchLabels: {app.kubernetes.io/name: imbc-rustfs}}
   template:
     metadata: {labels: {app.kubernetes.io/name: imbc-rustfs}}
@@ -103,7 +103,7 @@ metadata:
   name: imbc-valkey
   annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
 spec:
-  replicas: 1
+  replicas: 0
   selector: {matchLabels: {app.kubernetes.io/name: imbc-valkey}}
   template:
     metadata: {labels: {app.kubernetes.io/name: imbc-valkey}}
@@ -134,7 +134,7 @@ metadata:
   name: imbc-keycloak
   annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
 spec:
-  replicas: 1
+  replicas: 0
   strategy: {type: Recreate}
   selector: {matchLabels: {app.kubernetes.io/name: imbc-keycloak}}
   template:
@@ -144,7 +144,8 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: keycloak
-          image: imbc-keycloak:configuration-required
+          image: registry.configuration-required.invalid/imbc/keycloak:preview
+          imagePullPolicy: Never
           command: [/opt/keycloak/bin/kc.sh, start, --import-realm]
           envFrom: [{secretRef: {name: imbc-keycloak}}]
           env:
@@ -194,7 +195,7 @@ metadata:
   name: imbc-mailpit
   annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
 spec:
-  replicas: 1
+  replicas: 0
   selector: {matchLabels: {app.kubernetes.io/name: imbc-mailpit}}
   template:
     metadata: {labels: {app.kubernetes.io/name: imbc-mailpit}}
@@ -215,8 +216,9 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: imbc-buckets
-  annotations: {argocd.argoproj.io/hook: Sync, argocd.argoproj.io/sync-wave: '-2', argocd.argoproj.io/hook-delete-policy: BeforeHookCreation, imbc.platform/deployment-phase: buckets}
+  annotations: {argocd.argoproj.io/sync-wave: '-2', imbc.platform/deployment-phase: buckets}
 spec:
+  suspend: true
   backoffLimit: 0
   activeDeadlineSeconds: 180
   template:
