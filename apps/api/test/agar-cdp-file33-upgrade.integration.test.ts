@@ -10,7 +10,7 @@ import type pg from 'pg';
 import { beforeAll,afterAll,describe,expect,it,vi } from 'vitest';
 import { openTestPool,resetDatabase } from './support/database.js';
 import { migrateAgarDraft } from './support/agar-database.js';
-import { RELEASE_POLICY_RULES } from '@imbc/contracts';
+import { PRE_REQUESTS_POLICY_RULES } from '@imbc/contracts';
 
 const DUMP_HASH='beabaa194f41e95fe4ba77246a17ae2fc6a4a887dd0cdd8ce66ca5e723582171';
 /** Exact c517 post33 synthetic dump; preserve original archives/audit/receipts and schema dependencies byte-for-byte. */
@@ -49,7 +49,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AGAR actual34 additive upgrade 
   for(const [name,fact]of Object.entries(before))if(name!=='public.policy_rule')expect(after[name],name).toEqual(fact);
   expect(oldPolicy).toHaveLength(76);expect(currentPolicy).toHaveLength(80);
   expect(ordered(currentPolicy)).toEqual(ordered([...oldPolicy,...lpsAdditions]));
-  expect(ordered(currentPolicy)).toEqual(ordered(RELEASE_POLICY_RULES));
+  expect(ordered(currentPolicy)).toEqual(ordered(PRE_REQUESTS_POLICY_RULES));
   for(const name of ['file_scan_migration_archive','file_scan_queue_archive','file_storage_reconciliation','file_cutover_state','site_survey_operation','diligence_operation','audit_entries','file_version','review_decision','notification','site_survey_notice_outbox'])expect(before['public.'+name]!.count,name).toBeGreaterThan(0);
   for(const name of ['agar_cdp_record','agar_cdp_operation','catalog_tier3_product'])expect(after['public.'+name]!.count).toBe(0);
   writeNativeArtifact('agar33-to34.json',JSON.stringify({dumpSHA256:DUMP_HASH,before,after,oldTables:Object.keys(before).length,oldRows:322,policyMigration:{before:oldPolicy,after:currentPolicy,approvedAdditions:lpsAdditions},behavior:'Actual applyMigrations33→34; non-policy cohort facts exact; GEN10 applies only four approved LPS additions; no raw-source backfill or publication bootstrap claim'},null,2)+'\n');
