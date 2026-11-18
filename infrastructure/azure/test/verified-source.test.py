@@ -14,6 +14,15 @@ import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[1] / "vm-deploy.sh"
+SERVER_ENV = """PUBLIC_URL=https://dev.example.test
+PUBLIC_HOST=dev.example.test
+COOKIE_SECURE=true
+SESSION_COOKIE_NAME=__Host-imbc-session
+DEVICE_COOKIE_NAME=__Host-imbc-device
+KEYCLOAK_SSL_REQUIRED=external
+MAILPIT_UI_AUTH=fixture-only
+ADMIN_ALLOWED_IPS=203.0.113.7/32
+"""
 REQUIRED = (
     "compose.yaml", "compose.azure.yaml", ".env.example", "infrastructure/azure/Caddyfile",
     "infrastructure/azure/sync-realm.py", "infrastructure/azure/check-file-deploy-state.py",
@@ -41,9 +50,18 @@ class VerifiedSource(unittest.TestCase):
         (bin_dir / "python3").symlink_to(sys.executable)
         (bin_dir / "rsync").symlink_to(shutil.which("rsync"))
         self.stub("stat", 'exec python3 -c \'import os, pwd, sys; print(pwd.getpwuid(os.stat(sys.argv[1]).st_uid).pw_name)\' "$3"')
+        self.stub("sha256sum", 'exec python3 -c \'import hashlib, sys; print(hashlib.file_digest(sys.stdin.buffer, "sha256").hexdigest(), " -")\'')
         self.stub("flock", '[[ "$1/$2" == -n/9 ]]')
         self.stub("curl", ': >"$IMBC_DEPLOY_ROOT/unexpected-curl"; exit 9')
-        self.stub("docker", 'printf "%s\\n" "$*" >>"$IMBC_DEPLOY_ROOT/docker"; [[ "$*" == "--host=unix:///run/docker.sock compose version" ]]')
+        self.stub("docker", '''printf "%s\\n" "$*" >>"$IMBC_DEPLOY_ROOT/docker"
+[[ -z "${COMPOSE_PROFILES-}${BUILDX_BUILDER-}${BUILDKIT_HOST-}" ]] || exit 12
+case "$*" in
+  '--host=unix:///run/docker.sock compose version') exit 0 ;;
+  '--host=unix:///run/docker.sock buildx inspect default')
+    printf 'Driver: docker\\nEndpoint: default\\n'; exit 0 ;;
+  '--host=unix:///run/docker.sock compose --project-name imbc '* ) exit 0 ;;
+esac
+exit 9''')
         self.repo = self.root / "repo"
         self.repo.mkdir()
         for name in REQUIRED + ("new-file",):
@@ -54,9 +72,7 @@ class VerifiedSource(unittest.TestCase):
         self.git("init", "-q")
         self.git("add", "--", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "fixture")
-        self.revision = self.git("rev-parse", "HEAD").decode().strip()
-        self.archive = self.gates / (self.revision + ".tar.gz")
-        self.store(self.git("-c", "tar.umask=0022", "archive", "--format=tar.gz", "--prefix=imbc/", self.revision))
+        self.stage_fixture()
 
     def stub(self, name, source):
         executable = self.root / "bin" / name
@@ -71,14 +87,30 @@ class VerifiedSource(unittest.TestCase):
         self.archive.chmod(0o600)
         self.digest = hashlib.sha256(value).hexdigest()
 
-    def run_mode(self, mode="verified-preview", digest=None):
+    def stage_fixture(self):
+        self.revision = self.git("rev-parse", "HEAD").decode().strip()
+        self.archive = self.gates / (self.revision + ".tar.gz")
+        self.store(self.git("-c", "tar.umask=0022", "archive", "--format=tar.gz", "--prefix=imbc/", self.revision))
+
+    def accept_guard(self):
+        for name in ("check-file-deploy-state.py", "sync-realm.py"):
+            (self.repo / "infrastructure/azure" / name).write_text("raise SystemExit(0)\n")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "accept guard")
+        self.stage_fixture()
+
+    def invoke(self, mode, digest=None):
         args = ["bash", str(DEPLOY), mode, self.revision, digest or self.digest]
         if mode == "verified":
             args.append("dev.example.test")
-        result = subprocess.run(args, env=dict(os.environ, IMBC_DEPLOY_ROOT=str(self.root)),
+        result = subprocess.run(args, env=dict(os.environ, IMBC_DEPLOY_ROOT=str(self.root), COMPOSE_PROFILES="file-cutover",
+                                              BUILDX_BUILDER="fixture-remote", BUILDKIT_HOST="fixture-remote"),
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(list(self.stage.iterdir()), [], result.stdout + result.stderr)
-        self.assertEqual((self.app / ".env").read_text(), "FIXTURE_ONLY\n")
+        return result
+
+    def run_mode(self, mode="verified-preview", digest=None, expected_env="FIXTURE_ONLY\n"):
+        result = self.invoke(mode, digest)
+        self.assertEqual((self.app / ".env").read_text(), expected_env)
         self.assertEqual((self.app / "old-file").read_text(), "untouched\n")
         self.assertEqual((self.app / ".deployed-source-commit").read_text(), "previous\n")
         self.assertFalse((self.app / "new-file").exists())
@@ -124,7 +156,36 @@ class VerifiedSource(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("synthetic guarded refusal", result.stdout)
         self.assertIn("IMBC_DEPLOY_RESULT=failed step=file-cutover-check", result.stdout)
-        self.assertEqual((self.root / "docker").read_text(), "--host=unix:///run/docker.sock compose version\n")
+        self.assertEqual((self.root / "docker").read_text(), "--host=unix:///run/docker.sock compose version\n"
+                         "--host=unix:///run/docker.sock buildx inspect default\n")
+
+    def test_server_env_cannot_enable_maintenance_profile(self):
+        self.accept_guard()
+        env = SERVER_ENV + "  export COMPOSE_PROFILES =file-cutover\n"
+        (self.app / ".env").write_text(env)
+        result = self.run_mode("verified", expected_env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("failed step=env", result.stdout)
+        self.assertNotIn("export COMPOSE_PROFILES", result.stdout)
+        self.assertNotIn(" --project-name ", (self.root / "docker").read_text())
+
+    def test_verified_build_uses_protected_source_and_up_uses_serving_binds(self):
+        self.accept_guard()
+        (self.app / ".env").write_text(SERVER_ENV)
+        self.stub("curl", '[[ "$*" == *"/api/health/ready" ]]')
+        result = self.invoke("verified")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = (self.root / "docker").read_text().splitlines()
+        build = next(x for x in calls if x.endswith(" build --builder default"))
+        up = next(x for x in calls if " up -d --no-build " in x)
+        self.assertLess(calls.index(build), calls.index(up))
+        self.assertRegex(build, r"--project-directory \S+/imbc-release-source/\.stage\.[^/ ]+/src ")
+        self.assertIn(f"--project-directory {self.app} ", up)
+        for call in (build, up):
+            self.assertRegex(call, r"--env-file \S+/server\.env -f \S+/src/compose\.yaml -f \S+/src/compose\.azure\.yaml ")
+        self.assertEqual((self.app / ".deployed-revision").read_text(), self.revision + "\n")
+        self.assertEqual((self.app / ".env").read_text(), SERVER_ENV)
+        self.assertFalse((self.app / "old-file").exists())
 
 
 if __name__ == "__main__":

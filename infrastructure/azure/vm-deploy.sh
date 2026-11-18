@@ -51,6 +51,7 @@ SYNC_FILTERS=(
 MODE=''
 REVISION=''
 ARCHIVE_DIGEST=''
+VERIFIED_ENV_DIGEST=''
 REPOSITORY=''
 HOST=''
 APP_USER=''
@@ -230,17 +231,22 @@ preflight() {
   local command
   local -a commands=(rsync python3 curl flock tar find)
   is_preview || commands+=(docker pgrep)
+  [[ "$MODE" != verified ]] || commands+=(awk sha256sum)
   for command in "${commands[@]}"; do
     command -v "$command" >/dev/null || die "На VM не найдена команда $command"
   done
   if is_root; then
     command -v runuser >/dev/null || die 'На VM не найдена команда runuser'
     id -u "$APP_USER" >/dev/null 2>&1 || die "Пользователь $APP_USER не существует"
-    if [[ "$MODE" == verified || "$MODE" == verified-preview ]]; then
-      [[ "$(hostname -s)" == imbc-dev ]] || die 'Проверенный архив допускается только на VM imbc-dev'
-    fi
   fi
   is_preview || docker_on_vm compose version >/dev/null || die 'Docker Compose недоступен'
+  if [[ "$MODE" == verified ]]; then
+    docker_on_vm buildx inspect default 2>/dev/null | awk '
+      $1 == "Driver:" { drivers++; if ($2 == "docker") local_driver++ }
+      $1 == "Endpoint:" { endpoints++; if ($2 == "default" || $2 == "unix:///run/docker.sock") local_endpoint++ }
+      END { exit !(drivers == 1 && local_driver == 1 && endpoints == 1 && local_endpoint == 1) }
+    ' || die 'Не подтверждён один локальный Buildx builder default'
+  fi
   # Только загружаемый архив GitHub использует встроенный tarfile extraction filter.
   if [[ "$MODE" == pipeline || "$MODE" == preview ]]; then
     python3 -c 'import sys, tarfile; sys.exit(0 if hasattr(tarfile, "data_filter") else 1)' \
@@ -270,7 +276,7 @@ cleanup_stage() {
 
 fetch_verified_source() {
   # No app-owned path is traversed while interpreting the archive or executing its guard.
-  STAGE="$(python3 - "$RELEASE_GATES" "$RELEASE_SOURCE" <<'PY'
+  STAGE="$(python3 -I - "$RELEASE_GATES" "$RELEASE_SOURCE" <<'PY'
 from pathlib import Path
 import os, stat, sys, tempfile
 
@@ -293,7 +299,7 @@ PY
 )" || die 'Нет защищённого staging исходников'
   PROTECTED_STAGE=true
   CLEAN_STAGE=true
-  reported python3 - "$RELEASE_GATES/$REVISION.tar.gz" "$STAGE/src" "$REVISION" "$ARCHIVE_DIGEST" <<'PY'
+  reported python3 -I - "$RELEASE_GATES/$REVISION.tar.gz" "$STAGE/src" "$REVISION" "$ARCHIVE_DIGEST" <<'PY'
 import hashlib, os, shutil, stat, sys, tarfile, zlib
 from pathlib import Path
 
@@ -418,8 +424,20 @@ check_staging() {
 
 # Тот же код, что configure_env в deploy.sh до выделения общего скрипта; добавлены только
 # понятные отказы, когда нужен IP разработчика, которого у конвейера нет.
+env_check_python() {
+  if [[ "$MODE" == verified ]]; then python3 -I "$@"; else as_app python3 "$@"; fi
+}
+
 check_env() {
-  reported as_app python3 - "$APP_DIR" "$HOST" "$SSH_ALLOW" "$ADMIN_OVERRIDE" "$STAGE/src/.env.example" <<'PY'
+  local env_source="$APP_DIR/.env"
+  if [[ "$MODE" == verified ]]; then
+    [[ -f "$env_source" && ! -L "$env_source" ]] || die 'Нужна обычная действующая серверная .env'
+    env_source="$STAGE/server.env"
+    (umask 077; set -o noclobber; as_app cat -- "$APP_DIR/.env" > "$env_source")
+    VERIFIED_ENV_DIGEST="$(sha256sum < "$env_source")"
+    [[ "$(as_app sha256sum < "$APP_DIR/.env")" == "$VERIFIED_ENV_DIGEST" ]] || die 'Серверная .env изменилась'
+  fi
+  reported env_check_python - "$APP_DIR" "$HOST" "$SSH_ALLOW" "$ADMIN_OVERRIDE" "$STAGE/src/.env.example" "$MODE" "$env_source" <<'PY'
 import ipaddress
 import os
 import re
@@ -431,6 +449,7 @@ from pathlib import Path
 root, host = Path(sys.argv[1]), sys.argv[2]
 ssh_allow, admin_override = sys.argv[3:5]
 template = Path(sys.argv[5])
+mode = sys.argv[6]
 
 def admin_networks(value):
     value = value.strip()
@@ -446,9 +465,15 @@ def admin_networks(value):
 
 if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', host):
     raise SystemExit('Некорректное DNS-имя')
-env_path = root / '.env'
+env_path = Path(sys.argv[7])
+if mode == 'verified' and (not env_path.is_file() or env_path.is_symlink()):
+    raise SystemExit('Нужна обычная действующая серверная .env')
 if env_path.exists():
     raw = env_path.read_text()
+    if mode == 'verified':
+        keys = re.findall(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*[:=]', raw, flags=re.M)
+        if any(key.startswith(('COMPOSE_', 'DOCKER_', 'BUILDX_', 'BUILDKIT_')) for key in keys):
+            raise SystemExit('Серверная .env управляет режимом Compose/BuildKit; поставка остановлена')
     values = dict(line.split('=', 1) for line in raw.splitlines() if line and not line.startswith('#') and '=' in line)
     required = {
         'PUBLIC_URL': 'https://' + host,
@@ -482,7 +507,8 @@ if env_path.exists():
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
-    os.chmod(env_path, 0o600)
+    if mode != 'verified':
+        os.chmod(env_path, 0o600)
     print('HTTPS-конфигурация и секреты сохранены; IP-доступ администратора проверен')
 else:
     if not (admin_override or ssh_allow):
@@ -550,7 +576,12 @@ deployed_marker() {
 preview_sync() {
   local output line deletions=0 changes=0
   [[ "$PROTECTED_STAGE" == true ]] || as_app chmod 0755 "$STAGE/src"
-  output="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/")"
+  if [[ "$PROTECTED_STAGE" == true ]]; then
+    output="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" 2>/dev/null)" \
+      || die 'Предпросмотр защищённого дерева не завершён'
+  else
+    output="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/")"
+  fi
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
     if [[ "$line" == '*deleting '* ]]; then deletions=$((deletions + 1))
@@ -567,22 +598,42 @@ preview_sync() {
 
 docker_on_vm() {
   if [[ "$MODE" == verified ]]; then
-    env -u DOCKER_CONTEXT docker --host=unix:///run/docker.sock "$@"
+    local -a environment=(env -i "PATH=$PATH" "HOME=$HOME" LC_ALL=C)
+    [[ -z "$TEST_ROOT" ]] || environment+=("IMBC_DEPLOY_ROOT=$TEST_ROOT")
+    "${environment[@]}" docker --host=unix:///run/docker.sock "$@"
   else
     docker "$@"
   fi
+}
+
+verified_compose() {
+  local project_dir="$1"; shift
+  docker_on_vm compose --project-name imbc --project-directory "$project_dir" --env-file "$STAGE/server.env" \
+    -f "$STAGE/src/compose.yaml" -f "$STAGE/src/compose.azure.yaml" "$@"
 }
 
 compose() {
   (
     cd "$APP_DIR"
     if [[ "$MODE" == verified ]]; then
-      unset COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
-      docker_on_vm compose --project-name imbc "${COMPOSE_FILES[@]}" "$@"
+      verified_compose "$APP_DIR" "$@"
     else
       docker_on_vm compose "${COMPOSE_FILES[@]}" "$@"
     fi
   )
+}
+
+check_verified_tree() {
+  local drift line
+  [[ -f "$APP_DIR/.env" && ! -L "$APP_DIR/.env" ]] || die 'Серверная .env заменилась'
+  [[ "$(as_app sha256sum < "$APP_DIR/.env")" == "$VERIFIED_ENV_DIGEST" ]] || die 'Серверная .env изменилась'
+  drift="$(as_app rsync -n -i --delete "${SYNC_OPTIONS[@]}" "${SYNC_FILTERS[@]}" "$STAGE/src/" "$APP_DIR/" 2>/dev/null)" \
+    || die 'Сверка дерева приложения не завершена'
+  while IFS= read -r line; do
+    # The source mtime is not a deployment input. openrsync itemizes T even without -t.
+    [[ -z "$line" || "$line" =~ ^\.[fdLDS]\.\.[tT]\.{4,6}\  ]] \
+      || die 'Дерево приложения отличается от сверенного архива'
+  done <<< "$drift"
 }
 
 # Host/admin only: reads actual DB/queue/runtime before .env or source changes. No transition,
@@ -595,9 +646,24 @@ file_cutover_check() {
 }
 
 compose_config() { compose config --quiet; }
-compose_start() { compose up -d --build --remove-orphans --wait --wait-timeout 600; }
+compose_start() {
+  if [[ "$MODE" == verified ]]; then
+    verified_compose "$STAGE/src" build --builder default
+    check_verified_tree
+    compose up -d --no-build --remove-orphans --wait --wait-timeout 600
+  else
+    compose up -d --build --remove-orphans --wait --wait-timeout 600
+  fi
+}
 caddy_reload() { compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; }
-realm_sync() { (cd "$APP_DIR" && reported as_app python3 infrastructure/azure/sync-realm.py --theme imbc); }
+realm_sync() {
+  if [[ "$MODE" == verified ]]; then
+    check_verified_tree
+    reported as_app python3 -I "$STAGE/src/infrastructure/azure/sync-realm.py" --root "$APP_DIR" --theme imbc
+  else
+    (cd "$APP_DIR" && reported as_app python3 infrastructure/azure/sync-realm.py --theme imbc)
+  fi
+}
 
 readiness() {
   local attempt
@@ -650,6 +716,13 @@ status() {
 init_paths
 parse_args "$@"
 set_paths
+if [[ "$MODE" == verified || "$MODE" == verified-preview ]]; then
+  if is_root; then
+    [[ "$(hostname -s)" == imbc-dev ]] || die 'Проверенный архив допускается только на VM imbc-dev'
+    HOME=/root
+  fi
+  cd /
+fi
 if is_preview; then
   # Без журнала и блокировки: временный каталог загрузки удаляется при выходе.
   say "IMBC: предпросмотр синхронизации конвейера для коммита $REVISION; каталог приложения не меняется"
@@ -673,6 +746,7 @@ fi
 step file-cutover-check file_cutover_check
 step env check_env
 step sync sync_tree
+if [[ "$MODE" == verified ]]; then step source-recheck check_verified_tree; fi
 # Миграции применяет сервис migrate стека Compose (expand → migrate → contract, NFR-06).
 step compose-config compose_config
 step compose-up compose_start
@@ -681,5 +755,6 @@ step realm-sync realm_sync
 step readiness readiness
 step route-check route_check
 step status status
+if [[ "$MODE" == verified ]]; then step final-source-recheck check_verified_tree; fi
 step marker deployed_marker
 FINISHED=true
