@@ -1,33 +1,29 @@
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LIMITS_MS, percentile95, PROFILE_COUNT, USER_COUNT } from './contract.mjs';
+import { LIMITS_MS, percentile95 } from './contract.mjs';
+import { assert, fields, sameAcceptanceContext, validateCompletedReport } from './evidence.mjs';
 
 const DEMONSTRATION_MIN = 20;
-const shape = (value, keys) => value && typeof value === 'object' && Object.keys(value).length === keys.length &&
-  keys.every(k => Object.hasOwn(value, k));
-function assert(value, message) { if (!value) throw new Error(message); }
 
 export function checkSamples(windows, samples) {
   assert(Array.isArray(windows) && windows.length > 0 && windows.length <= 50, 'Supply successful companion run summaries.');
-  for (const w of windows) {
-    assert(w?.kind === 'imbc-nfr07-http-leg' && w.mode === 'browser-companion' &&
-      /^[a-f0-9]{12}$/.test(w.cohort) && w.profiles === PROFILE_COUNT && w.configuredVus === USER_COUNT - 1 &&
-      w.measuredUsers === USER_COUNT - 1 && w.invalidResponseRate === 0 &&
-      Number.isSafeInteger(w.steadyWindow?.fromUnixMs) && Number.isSafeInteger(w.steadyWindow?.untilUnixMs) &&
-      w.steadyWindow.fromUnixMs < w.steadyWindow.untilUnixMs &&
-      ['imbc_invalid_response', 'imbc_active_users_measured', 'imbc_search_samples', 'imbc_company_samples']
-        .every(name => w.thresholdsPassed?.[name] === true), 'A companion summary is incomplete or failed.');
-  }
+  const runs = windows.map(w => validateCompletedReport(w, 'browser-companion'))
+    .sort((a, b) => a.completion.runWindow.fromUnixMs - b.completion.runWindow.fromUnixMs);
+  const [reference] = runs;
+  assert(runs.every(run => sameAcceptanceContext(run, reference)),
+    'Companion runs must share the same cohort, target, build and configuration.');
+  assert(runs.every((run, i) => !i || runs[i - 1].completion.runWindow.untilUnixMs <= run.completion.runWindow.fromUnixMs),
+    'Companion runs overlap, including setup and shutdown, or were duplicated.');
   assert(Array.isArray(samples) && samples.length <= 250, 'Supply sanitized browser samples.');
   const result = {};
   for (const row of samples) {
-    assert(shape(row, ['cohort', 'phase', 'startedAtUnixMs', 'elapsedMs', 'outcome']) &&
+    assert(fields(row, ['cohort', 'phase', 'startedAtUnixMs', 'elapsedMs', 'outcome']) &&
       ['remembered-device', 'first-device'].includes(row.phase) &&
       Number.isSafeInteger(row.startedAtUnixMs) && Number.isSafeInteger(row.elapsedMs) &&
       row.elapsedMs > 0 && row.elapsedMs <= 120_000 && ['ok', 'failed'].includes(row.outcome),
     'Invalid browser sample; include only numeric timings and a declared phase/outcome.');
-    assert(windows.some(w => w.cohort === row.cohort && w.steadyWindow.fromUnixMs <= row.startedAtUnixMs &&
+    assert(runs.some(w => w.cohort === row.cohort && w.steadyWindow.fromUnixMs <= row.startedAtUnixMs &&
       w.steadyWindow.untilUnixMs >= row.startedAtUnixMs + row.elapsedMs),
     'A browser sample is outside the verified 199-user companion window.');
   }
@@ -42,7 +38,9 @@ export function checkSamples(windows, samples) {
     result[phase] = { samples: group.length, p95Ms, serviceFailures,
       qualifiesSampleThreshold: group.length >= DEMONSTRATION_MIN && serviceFailures === 0 && p95Ms <= LIMITS_MS.login };
   }
-  return { kind: 'imbc-nfr07-browser-evidence', limitMs: LIMITS_MS.login, result };
+  const { cohort, target, buildSha, configSha256 } = reference;
+  return { kind: 'imbc-nfr07-browser-evidence', cohort, target, buildSha, configSha256, companionRuns: runs.length,
+    limitMs: LIMITS_MS.login, result };
 }
 
 async function readJson(path) {

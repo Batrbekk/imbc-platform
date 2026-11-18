@@ -4,7 +4,8 @@ import { access, lstat, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateFixture } from './contract.mjs';
+import { RUN_TIMEOUT_MS, validateFixture } from './contract.mjs';
+import { completedReport } from './evidence.mjs';
 import { writeFixturePdf } from './fixture-pdf.mjs';
 
 const usage = 'node scripts/nfr07/run.mjs --confirm-disposable --fixture /private/.../fixture.json --k6 /absolute/k6 [--mode browser-companion]';
@@ -25,6 +26,16 @@ async function privateFixture(path) {
     try { input = JSON.parse(await file.readFile('utf8')); }
     catch { throw new Error('Could not parse private fixture JSON.'); }
     return validateFixture(input);
+  } finally { await file.close(); }
+}
+
+async function readMeasurement(path) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 16 * 1024) throw new Error('Missing or oversized load summary.');
+    try { return JSON.parse(await file.readFile('utf8')); }
+    catch { throw new Error('Invalid load summary JSON.'); }
   } finally { await file.close(); }
 }
 
@@ -54,30 +65,42 @@ async function run() {
     const fixtureCopy = join(temporary, 'fixture.json');
     const pdfPath = join(temporary, 'synthetic.pdf');
     const configPath = join(temporary, 'k6.json');
+    const measurementPath = join(temporary, 'measurement.json');
     await writeFile(fixtureCopy, JSON.stringify(fixture), { mode: 0o600, flag: 'wx' });
     await writeFile(configPath, '{}', { mode: 0o600, flag: 'wx' });
     if (mode === 'http') await writeFixturePdf(pdfPath);
     const entry = fileURLToPath(new URL('./load.k6.js', import.meta.url));
     // No caller-provided flags, proxy variables, connection secrets, exporters, or k6 cloud telemetry.
+    const fromUnixMs = Date.now();
     const child = spawn(binary, ['run', '--quiet', '--config', configPath, entry], {
-      stdio: ['ignore', 'inherit', 'inherit'],
+      stdio: ['ignore', 'ignore', 'inherit'],
       env: {
         PATH: '/usr/bin:/bin', NO_PROXY: '*', K6_NO_USAGE_REPORT: 'true',
-        IMBC_NFR07_CONFIRMED: 'synthetic-disposable-v1', IMBC_NFR07_MODE: mode,
-        IMBC_NFR07_FIXTURE: fixtureCopy, IMBC_NFR07_PDF: pdfPath,
+        IMBC_NFR07_CONFIRMED: 'synthetic-disposable-v2', IMBC_NFR07_MODE: mode,
+        IMBC_NFR07_FIXTURE: fixtureCopy, IMBC_NFR07_PDF: pdfPath, IMBC_NFR07_RESULT: measurementPath,
       },
     });
-    const interrupt = () => child.kill('SIGINT');
-    const terminate = () => child.kill('SIGTERM');
-    const deadline = setTimeout(() => child.kill('SIGKILL'), 9 * 60_000);
+    let stopped = false;
+    const stop = signal => { stopped = true; child.kill(signal); };
+    const interrupt = () => stop('SIGINT');
+    const terminate = () => stop('SIGTERM');
+    const deadline = setTimeout(() => stop('SIGKILL'), RUN_TIMEOUT_MS);
     process.on('SIGINT', interrupt);
     process.on('SIGTERM', terminate);
     try {
       const status = await new Promise(resolve => {
-        child.once('error', () => resolve(1));
-        child.once('close', code => resolve(code ?? 1));
+        child.once('error', () => resolve({ code: 1 }));
+        child.once('close', (code, signal) => resolve({ code, signal }));
       });
-      process.exitCode = status;
+      const untilUnixMs = Date.now();
+      if (stopped || status.code !== 0 || status.signal) {
+        console.error('Local k6 run did not complete successfully. No measurement report was published.');
+        process.exitCode = status.code || 1;
+        return;
+      }
+      const report = completedReport(await readMeasurement(measurementPath), { ...fixture, mode }, { fromUnixMs, untilUnixMs });
+      // Publish only after successful k6 exit and proof that the measurements reached the required boundary.
+      console.log(JSON.stringify(report, null, 2));
     } finally {
       clearTimeout(deadline);
       process.off('SIGINT', interrupt);

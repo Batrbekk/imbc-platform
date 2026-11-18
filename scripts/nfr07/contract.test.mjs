@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { access, chmod, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { catalogRoster, loopbackOrigin, MARKER_KIND, markerMatches, meMatches, profilePrefix, UPLOAD_BYTES, validRoster, validateFixture } from './contract.mjs';
 import { checkSamples } from './check-login-evidence.mjs';
+import { completedReport } from './evidence.mjs';
 import { writeFixturePdf } from './fixture-pdf.mjs';
 
-const cohort = 'deadbeef0001';
+const context = { cohort: 'deadbeef0001', target: 'http://127.0.0.1:8080', buildSha: 'a'.repeat(40), configSha256: 'b'.repeat(64) };
+const { cohort } = context;
 const uuid = i => '00000000-0000-4000-8000-' + String(i).padStart(12, '0');
 const testUsers = () => Array.from({ length: 200 }, (_, i) => {
   const role = i < 196 ? 'operator' : 'manufacturer';
@@ -19,7 +21,7 @@ const testUsers = () => Array.from({ length: 200 }, (_, i) => {
     session: 'A'.repeat(40) + String(i + 1).padStart(3, '0'),
   };
 });
-const fixture = () => ({ schemaVersion: 1, purpose: MARKER_KIND, target: 'http://127.0.0.1:8080', cohort,
+const fixture = () => ({ schemaVersion: 2, purpose: MARKER_KIND, ...context,
   cookieName: 'imbc-session', sessions: testUsers() });
 
 test('target is an exact bounded loopback origin, without DNS, userinfo, URL paths or spoofing syntax', () => {
@@ -31,8 +33,12 @@ test('target is an exact bounded loopback origin, without DNS, userinfo, URL pat
 
 test('preflight requires exact cohort markers and unique, role-correct live session grants', () => {
   assert.equal(validateFixture(fixture()).sessions.length, 200);
-  assert.equal(markerMatches({ kind: MARKER_KIND, cohort, profiles: 2000, users: 200 }, cohort), true);
-  assert.equal(markerMatches({ kind: MARKER_KIND, cohort, profiles: 1999, users: 200 }, cohort), false);
+  const { target, ...markerContext } = context;
+  const marker = { kind: MARKER_KIND, ...markerContext, profiles: 2000, users: 200 };
+  assert.equal(markerMatches(marker, context), true);
+  assert.equal(markerMatches({ ...marker, profiles: 1999 }, context), false);
+  assert.equal(markerMatches({ ...marker, buildSha: 'f'.repeat(40) }, context), false);
+  assert.equal(markerMatches({ ...marker, configSha256: 'c'.repeat(64) }, context), false);
   const user = fixture().sessions[0];
   const gates = { mfa: true, responsibility: true };
   assert.equal(meMatches({ user: { ...user, id: user.accountId }, gates }, user), true);
@@ -44,6 +50,8 @@ test('preflight requires exact cohort markers and unique, role-correct live sess
     f => { f.sessions[196].role = 'operator'; },
     f => { f.sessions[199].organizationId = f.sessions[198].organizationId; },
     f => { f.cookieName = '__Host-imbc-session'; },
+    f => { delete f.buildSha; },
+    f => { f.configSha256 = 'not-a-digest'; },
   ]) { const f = fixture(); mutate(f); assert.throws(() => validateFixture(f)); }
 });
 
@@ -61,13 +69,26 @@ test('catalog paging must prove 2,000 distinct published cohort cards, not only 
   assert.throws(() => catalogRoster({ ...pages[0], view: 'internal' }, 1, cohort));
 });
 
+const rawCompanion = (scenario, identity = context) => ({
+  kind: 'imbc-nfr07-http-leg', mode: 'browser-companion', ...identity, configuredVus: 199, measuredUsers: 199,
+  profiles: 2000, invalidResponseRate: 0,
+  steadyWindow: { fromUnixMs: scenario + 32_000, untilUnixMs: scenario + 286_000 },
+  observations: { scenarioStartedAtUnixMs: scenario, finishedUsers: 199, fullVusRate: 1, largestGapMs: 5000 },
+  search: { samples: 196, p95Ms: 250 }, company: { samples: 196, p95Ms: 790 },
+  upload: { bytes: UPLOAD_BYTES, samples: 0, maxMs: null },
+  login: 'not-measured-by-k6-http', browserRendering: 'not-measured-by-k6-http',
+  thresholdsPassed: { imbc_invalid_response: true, imbc_active_users_measured: true, imbc_search_samples: true, imbc_company_samples: true },
+});
+const companion = (scenario, identity = context) => completedReport(rawCompanion(scenario, identity),
+  { ...identity, mode: 'browser-companion' }, { fromUnixMs: scenario - 9000, untilUnixMs: scenario + 320_000 });
+const sampleRows = (window, count = 40, phaseSize = 20) => Array.from({ length: count }, (_, i) => ({
+  cohort: window.cohort, phase: i < phaseSize ? 'remembered-device' : 'first-device',
+  startedAtUnixMs: window.steadyWindow.fromUnixMs + i * 3000, elapsedMs: i === 0 ? 700 : 1900, outcome: 'ok',
+}));
+
 test('browser evidence gates success by phase and rejects missing or nonconcurrent companions and double counts', () => {
-  const window = { kind: 'imbc-nfr07-http-leg', mode: 'browser-companion', cohort, configuredVus: 199, measuredUsers: 199,
-    profiles: 2000, invalidResponseRate: 0, steadyWindow: { fromUnixMs: 1000, untilUnixMs: 200_000 },
-    thresholdsPassed: { imbc_invalid_response: true, imbc_active_users_measured: true, imbc_search_samples: true, imbc_company_samples: true },
-  };
-  const samples = count => Array.from({ length: count }, (_, i) => ({ cohort, phase: i < 20 ? 'remembered-device' : 'first-device',
-    startedAtUnixMs: 2000 + i * 3000, elapsedMs: i === 0 ? 700 : 1900, outcome: 'ok' }));
+  const window = companion(100_000);
+  const samples = count => sampleRows(window, count);
   const valid = checkSamples([window], samples(40)).result;
   assert.equal(valid['remembered-device'].p95Ms, 1900);
   assert.equal(valid['first-device'].qualifiesSampleThreshold, true);
@@ -77,6 +98,43 @@ test('browser evidence gates success by phase and rejects missing or nonconcurre
   assert.throws(() => checkSamples([{ ...window, measuredUsers: 198 }], samples(40)));
   assert.throws(() => checkSamples([window], [...samples(40), samples(1)[0]]));
   assert.throws(() => checkSamples([window], [{ ...samples(1)[0], startedAtUnixMs: 1 }]));
+});
+
+test('first observations, a scheduled end, a short process or incomplete final participation cannot substantiate completion', () => {
+  const window = companion(100_000);
+  const reject = changes => assert.throws(() => checkSamples([{ ...window, ...changes }], sampleRows(window)));
+  const noCompletion = { ...window }; delete noCompletion.completion;
+  assert.throws(() => checkSamples([noCompletion], sampleRows(window)));
+  reject({ completion: { ...window.completion, exitCode: 7 } });
+  reject({ completion: { ...window.completion, runWindow: { ...window.completion.runWindow, untilUnixMs: 399_999 } } });
+  reject({ steadyWindow: { ...window.steadyWindow, untilUnixMs: 400_000 } });
+  reject({ steadyWindow: { ...window.steadyWindow, untilUnixMs: 220_000 } });
+  reject({ observations: { ...window.observations, finishedUsers: 198 } });
+  reject({ observations: { ...window.observations, fullVusRate: 0.99 } });
+  reject({ observations: { ...window.observations, largestGapMs: 20_001 } });
+});
+
+test('companion runs may not overlap even if their measured windows and browser samples do not overlap', () => {
+  const a = companion(100_000), b = companion(410_000);
+  assert.ok(a.steadyWindow.untilUnixMs < b.steadyWindow.fromUnixMs);
+  assert.ok(a.completion.runWindow.untilUnixMs > b.completion.runWindow.fromUnixMs);
+  assert.throws(() => checkSamples([b, a], sampleRows(a)), /Companion runs overlap/);
+  assert.throws(() => checkSamples([a, a], sampleRows(a)), /Companion runs overlap/);
+});
+
+test('sequential samples may pool only the same cohort, target, build and configuration', () => {
+  const a = companion(100_000), b = companion(450_000);
+  const rows = run => sampleRows(run, 20, 10);
+  assert.equal(checkSamples([a], rows(a)).result['first-device'].qualifiesSampleThreshold, false);
+  assert.equal(checkSamples([b], rows(b)).result['remembered-device'].qualifiesSampleThreshold, false);
+  const pooled = checkSamples([b, a], [...rows(a), ...rows(b)]);
+  assert.equal(pooled.companionRuns, 2);
+  assert.ok(Object.values(pooled.result).every(phase => phase.qualifiesSampleThreshold));
+  for (const changes of [{ cohort: 'deadbeef0002' }, { target: 'http://127.0.0.1:8090' }, { buildSha: 'd'.repeat(40) },
+    { configSha256: 'e'.repeat(64) }]) {
+    const different = companion(450_000, { ...context, ...changes });
+    assert.throws(() => checkSamples([a, different], [...rows(a), ...rows(different)]), /same cohort, target, build and configuration/);
+  }
 });
 
 test('generated fixture has exactly the checked upload size, with valid root/xref boundary', async () => {
@@ -123,16 +181,56 @@ test "$K6_NO_USAGE_REPORT" = true
 test "$NO_PROXY" = '*'
 test -f "$IMBC_NFR07_PDF"
 test -f "$IMBC_NFR07_FIXTURE"
-printf '%s\\n' "$IMBC_NFR07_FIXTURE"
+printf '%s\\n' "$IMBC_NFR07_FIXTURE" > "$0.observed-fixture"
+exit 17
 `, { mode: 0o700 });
     assert.equal(start(false).status, 1);
     assert.equal(start(true).status, 1);
     await chmod(input, 0o600);
     const { status, stdout } = start(true);
-    assert.equal(status, 0);
-    const copied = stdout.trim();
+    assert.equal(status, 17);
+    assert.equal(stdout, '');
+    const copied = (await readFile(fake + '.observed-fixture', 'utf8')).trim();
     assert.notEqual(copied, input);
     await assert.rejects(() => access(copied), { code: 'ENOENT' });
     await access(input);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('runner only publishes validated file evidence after the load binary exits successfully', async () => {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'imbc-nfr07-completion-test-'));
+  const input = join(dir, 'fixture.json'), fake = join(dir, 'fake-k6'), clock = join(dir, 'clock.mjs');
+  const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
+  const run = () => spawnSync(process.execPath, ['--import', clock, runner, '--confirm-disposable', '--mode', 'browser-companion',
+    '--fixture', input, '--k6', fake], { encoding: 'utf8', timeout: 10_000 });
+  const fakeOutput = async (report, code) => {
+    await writeFile(fake + '.stub-summary', JSON.stringify(report), { mode: 0o600 });
+    await writeFile(fake, `#!/bin/sh
+set -eu
+test "$IMBC_NFR07_MODE" = browser-companion
+test ! -e "$IMBC_NFR07_PDF"
+cat "$0.stub-summary" > "$IMBC_NFR07_RESULT"
+cat "$0.stub-summary"
+exit ${code}
+`, { mode: 0o700 });
+    return run();
+  };
+  try {
+    await writeFile(input, JSON.stringify(fixture()), { mode: 0o600 });
+    // The fake binary makes no requests. Synthetic parent clock lets the exit and report gate run offline.
+    await writeFile(clock, 'const points = [91000, 420000]; Date.now = () => points.shift();', { mode: 0o600 });
+    const complete = rawCompanion(100_000);
+    const ready = await fakeOutput(complete, 0);
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.deepEqual(JSON.parse(ready.stdout), companion(100_000));
+    const failed = await fakeOutput(complete, 99);
+    assert.equal(failed.status, 99);
+    assert.equal(failed.stdout, '');
+    const truncated = await fakeOutput({ ...complete, observations: { ...complete.observations, finishedUsers: 198 } }, 0);
+    assert.equal(truncated.status, 1);
+    assert.equal(truncated.stdout, '');
+    const otherTarget = await fakeOutput({ ...complete, target: 'http://127.0.0.1:8090' }, 0);
+    assert.equal(otherTarget.status, 1);
+    assert.equal(otherTarget.stdout, '');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

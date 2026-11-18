@@ -3,20 +3,22 @@ import http from 'k6/http';
 import { SharedArray } from 'k6/data';
 import { b64decode, b64encode } from 'k6/encoding';
 import exec from 'k6/execution';
-import { Counter, Gauge, Rate, Trend } from 'k6/metrics';
+import { Counter, Rate, Trend } from 'k6/metrics';
 import {
-  catalogRoster, LIMITS_MS, LOAD_DURATION_MS, markerMatches, markerPath, meMatches, OPERATOR_COUNT,
+  catalogRoster, LIMITS_MS, LOAD_DURATION_MS, markerMatches, markerPath, meMatches, OBSERVATION_GAP_MS, OPERATOR_COUNT,
   PROFILE_COUNT, UPLOAD_BYTES, UPLOAD_COUNT, USER_COUNT, UUID, validRoster, validateFixture, WARMUP_MS,
 } from './contract.mjs';
 
-if (__ENV.IMBC_NFR07_CONFIRMED !== 'synthetic-disposable-v1') throw new Error('Use the explicit disposable NFR-07 runner.');
+if (__ENV.IMBC_NFR07_CONFIRMED !== 'synthetic-disposable-v2' || !__ENV.IMBC_NFR07_RESULT)
+  throw new Error('Use the explicit disposable NFR-07 runner.');
 const companion = __ENV.IMBC_NFR07_MODE === 'browser-companion';
 if (!companion && __ENV.IMBC_NFR07_MODE !== 'http') throw new Error('Unknown NFR-07 workload.');
 
 // In k6 every VU initializes its own JS VM. Share cookies and the PDF once; only four VUs decode the file.
 const bundle = new SharedArray('imbc_nfr07_bundle', () => {
   const input = validateFixture(JSON.parse(open(__ENV.IMBC_NFR07_FIXTURE)));
-  return [{ target: input.target, cohort: input.cohort, cookieName: input.cookieName }, ...input.sessions];
+  const { target, cohort, buildSha, configSha256, cookieName } = input;
+  return [{ target, cohort, buildSha, configSha256, cookieName }, ...input.sessions];
 });
 const cfg = bundle[0];
 const pdf = new SharedArray('imbc_nfr07_upload', () => {
@@ -34,8 +36,12 @@ const searchCount = new Counter('imbc_search_samples');
 const companyCount = new Counter('imbc_company_samples');
 const uploadCount = new Counter('imbc_upload_samples');
 const participants = new Counter('imbc_active_users_measured');
+const finalParticipants = new Counter('imbc_users_observed_in_final_band');
+const measuredScenario = new Trend('imbc_scenario_start_unix_ms');
 const measuredStart = new Trend('imbc_measured_start_unix_ms');
-const measuredEnd = new Gauge('imbc_measured_end_unix_ms');
+const measuredEnd = new Trend('imbc_measured_end_unix_ms');
+const observedFullVus = new Rate('imbc_full_vus_observed');
+const observationGap = new Trend('imbc_vu_observation_gap_ms');
 
 export const options = {
   scenarios: { imbc: { executor: 'constant-vus', vus: expectedVus, duration: `${LOAD_DURATION_MS / 1000}s`, gracefulStop: '35s' } },
@@ -46,7 +52,7 @@ export const options = {
   insecureSkipTLSVerify: false,
   userAgent: 'IMBC-NFR07/synthetic-local',
   systemTags: ['scenario', 'status', 'method', 'name', 'expected_response'],
-  summaryTrendStats: ['p(95)', 'max'],
+  summaryTrendStats: ['p(95)', 'min', 'max'],
   thresholds: {
     imbc_invalid_response: ['rate==0'],
     imbc_active_users_measured: [`count==${expectedVus}`],
@@ -82,7 +88,7 @@ const uploadPath = ownPath + '/sections/documents/files/document_file';
 
 export function setup() {
   const marker = http.get(cfg.target + markerPath(cfg.cohort), params('fixture-marker'));
-  if (!markerMatches(json(marker), cfg.cohort)) throw new Error('Disposable marker missing or invalid; no session sent.');
+  if (!markerMatches(json(marker), cfg)) throw new Error('Disposable marker or acceptance context does not match; no session sent.');
   const accountIds = new Set();
   const ownProfiles = {};
   for (let offset = 1; offset <= USER_COUNT; offset += 8) {
@@ -110,15 +116,38 @@ export function setup() {
   return { roster, ownProfiles };
 }
 
-let participated = false;
+let lastObservedAt = null;
+let finalObservation = false;
 let uploaded = false;
-const isSteady = (now) => now >= exec.scenario.startTime + WARMUP_MS &&
-  now < exec.scenario.startTime + LOAD_DURATION_MS && exec.instance.vusActive === expectedVus;
+function isSteady(now) {
+  if (now < exec.scenario.startTime + WARMUP_MS || now >= exec.scenario.startTime + LOAD_DURATION_MS) return false;
+  const full = exec.instance.vusActive === expectedVus;
+  observedFullVus.add(full);
+  return full;
+}
+function observeCompletedWork(now) {
+  if (lastObservedAt === null) {
+    participants.add(1);
+    measuredScenario.add(exec.scenario.startTime);
+    measuredStart.add(now);
+  } else {
+    observationGap.add(now - lastObservedAt);
+  }
+  lastObservedAt = now;
+  if (!finalObservation && now >= exec.scenario.startTime + LOAD_DURATION_MS - OBSERVATION_GAP_MS) {
+    // Each VU contributes an actual completed observation. Use the earliest of those final observations.
+    finalParticipants.add(1);
+    measuredEnd.add(now);
+    finalObservation = true;
+  }
+}
 function measure(metric, count, response, started, isValid, measured) {
-  if (!measured) return;
+  if (!measured) return false;
   count.add(1);
   metric.add(Date.now() - started);
-  invalid.add(!isValid(response));
+  const ok = isValid(response);
+  invalid.add(!ok);
+  return ok;
 }
 
 export default function ({ roster, ownProfiles }) {
@@ -128,19 +157,14 @@ export default function ({ roster, ownProfiles }) {
   const now = Date.now();
   const elapsed = now - exec.scenario.startTime;
   const measured = isSteady(now);
-  if (measured && !participated) {
-    participants.add(1);
-    measuredStart.add(Date.now());
-    measuredEnd.add(exec.scenario.startTime + LOAD_DURATION_MS);
-    participated = true;
-  }
+  let completedMeasuredWork = false;
   if (user.role === 'operator') {
     const i = (slot * 997 + exec.vu.iterationInScenario * 193) % roster.length;
     const card = roster[i];
     const query = '?q=' + encodeURIComponent(card.name) + '&sort=name&page=1&pageSize=25';
     const started = Date.now();
     const page = http.get(cfg.target + searchRoot + query, params('search', user));
-    measure(search, searchCount, page, started, r => {
+    const searchOk = measure(search, searchCount, page, started, r => {
       const body = json(r);
       return body?.contractVersion === 2 && body.view === 'public' && Array.isArray(body.items) &&
         body.items.some(row => row?.profileId === card.profileId);
@@ -148,11 +172,12 @@ export default function ({ roster, ownProfiles }) {
     const openedAt = Date.now();
     const companyMeasured = isSteady(openedAt);
     const detail = http.get(cfg.target + '/api/v1/catalog/companies/' + card.profileId, params('company', user));
-    measure(company, companyCount, detail, openedAt, r => {
+    const companyOk = measure(company, companyCount, detail, openedAt, r => {
       const body = json(r);
       return body?.contractVersion === 2 && body.view === 'public' && body.profileId === card.profileId &&
         body.verifiedSections && typeof body.verifiedSections === 'object';
     }, companyMeasured);
+    completedMeasuredWork = searchOk && companyOk;
   } else {
     // One private candidate per account, staggered; no section mutation or repeated upload loop.
     if (!companion && measured && !uploaded && elapsed >= 60_000 + (slot - OPERATOR_COUNT - 1) * 10_000) {
@@ -160,7 +185,7 @@ export default function ({ roster, ownProfiles }) {
       const payload = { file: http.file(b64decode(pdf[0]), 'nfr07-synthetic.pdf', 'application/pdf') };
       const started = Date.now();
       const result = http.post(cfg.target + uploadPath, payload, params('upload', user, '35s'));
-      measure(upload, uploadCount, result, started, r => {
+      completedMeasuredWork = measure(upload, uploadCount, result, started, r => {
         const file = json(r, 201)?.upload;
         return typeof file?.fileId === 'string' && UUID.test(file.fileId) &&
           typeof file.versionId === 'string' && UUID.test(file.versionId) && file.versionNumber === 1 &&
@@ -168,9 +193,14 @@ export default function ({ roster, ownProfiles }) {
       }, true);
     } else {
       const own = json(http.get(cfg.target + ownPath, params('own-profile', user)));
-      if (measured) invalid.add(own?.profileId !== ownProfiles[slot]);
+      if (measured) {
+        completedMeasuredWork = own?.profileId === ownProfiles[slot];
+        invalid.add(!completedMeasuredWork);
+      }
     }
   }
+  const finishedAt = Date.now();
+  if (isSteady(finishedAt) && completedMeasuredWork) observeCompletedWork(finishedAt);
   sleep(2 + (slot % 8) / 4);
 }
 
@@ -180,13 +210,22 @@ export function handleSummary(data) {
     kind: 'imbc-nfr07-http-leg',
     mode: companion ? 'browser-companion' : 'http',
     cohort: cfg.cohort,
+    target: cfg.target,
+    buildSha: cfg.buildSha,
+    configSha256: cfg.configSha256,
     profiles: PROFILE_COUNT,
     configuredVus: expectedVus,
     measuredUsers: metric('imbc_active_users_measured').count ?? 0,
     invalidResponseRate: metric('imbc_invalid_response').rate ?? null,
     steadyWindow: {
       fromUnixMs: metric('imbc_measured_start_unix_ms').max ?? null,
-      untilUnixMs: metric('imbc_measured_end_unix_ms').value ?? null,
+      untilUnixMs: metric('imbc_measured_end_unix_ms').min ?? null,
+    },
+    observations: {
+      scenarioStartedAtUnixMs: metric('imbc_scenario_start_unix_ms').min ?? null,
+      finishedUsers: metric('imbc_users_observed_in_final_band').count ?? 0,
+      fullVusRate: metric('imbc_full_vus_observed').rate ?? null,
+      largestGapMs: metric('imbc_vu_observation_gap_ms').max ?? null,
     },
     search: { samples: metric('imbc_search_samples').count ?? 0, p95Ms: metric('imbc_search_ms')['p(95)'] ?? null },
     company: { samples: metric('imbc_company_samples').count ?? 0, p95Ms: metric('imbc_company_ms')['p(95)'] ?? null },
@@ -197,5 +236,5 @@ export function handleSummary(data) {
       .filter(([name, value]) => name.startsWith('imbc_') && value.thresholds)
       .map(([name, value]) => [name, Object.values(value.thresholds).every(result => result.ok === true)])),
   };
-  return { stdout: JSON.stringify(summary, null, 2) + '\n' };
+  return { [__ENV.IMBC_NFR07_RESULT]: JSON.stringify(summary) + '\n' };
 }

@@ -6,6 +6,8 @@ export const UPLOAD_BYTES = 25 * 1024 * 1024;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const WARMUP_MS = 30_000;
 export const LOAD_DURATION_MS = 300_000;
+export const OBSERVATION_GAP_MS = 20_000;
+export const RUN_TIMEOUT_MS = 9 * 60_000;
 export const LIMITS_MS = Object.freeze({ login: 2000, search: 1000, company: 1500, upload: 30000 });
 export const MARKER_KIND = 'imbc-nfr07-disposable';
 
@@ -23,15 +25,22 @@ export function loopbackOrigin(value) {
 
 export const profilePrefix = (cohort) => 'NFR07' + cohort;
 export const markerPath = (cohort) => '/__imbc_nfr07/' + cohort;
-export const markerMatches = (body, cohort) => fields(body, ['kind', 'cohort', 'profiles', 'users']) &&
-  body.kind === MARKER_KIND && body.cohort === cohort && body.profiles === PROFILE_COUNT && body.users === USER_COUNT;
+export const validBuildConfig = (buildSha, configSha256) =>
+  typeof buildSha === 'string' && /^[0-9a-f]{40}$/.test(buildSha) &&
+  typeof configSha256 === 'string' && /^[0-9a-f]{64}$/.test(configSha256);
+export const markerMatches = (body, context) =>
+  fields(body, ['kind', 'cohort', 'buildSha', 'configSha256', 'profiles', 'users']) &&
+  body.kind === MARKER_KIND && body.cohort === context.cohort &&
+  body.buildSha === context.buildSha && body.configSha256 === context.configSha256 &&
+  body.profiles === PROFILE_COUNT && body.users === USER_COUNT;
 
 export function validateFixture(value) {
-  require(fields(value, ['schemaVersion', 'purpose', 'target', 'cohort', 'cookieName', 'sessions']),
+  require(fields(value, ['schemaVersion', 'purpose', 'target', 'cohort', 'buildSha', 'configSha256', 'cookieName', 'sessions']),
     'Fixture keys do not match the NFR-07 contract.');
-  require(value.schemaVersion === 1 && value.purpose === MARKER_KIND, 'Synthetic disposable fixture is required.');
+  require(value.schemaVersion === 2 && value.purpose === MARKER_KIND, 'Synthetic disposable fixture is required.');
   loopbackOrigin(value.target);
   require(typeof value.cohort === 'string' && /^[a-f0-9]{12}$/.test(value.cohort), 'Invalid synthetic cohort label.');
+  require(validBuildConfig(value.buildSha, value.configSha256), 'A build SHA and configuration SHA-256 are required.');
   require(value.cookieName === 'imbc-session' || value.cookieName === '__Host-imbc-session', 'Unsupported session cookie name.');
   require(value.cookieName !== '__Host-imbc-session' || value.target.startsWith('https://'), 'Host session cookie requires HTTPS.');
   require(Array.isArray(value.sessions) && value.sessions.length === USER_COUNT, 'Exactly 200 distinct sessions are required.');

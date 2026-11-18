@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { MARKER_KIND, markerPath, OPERATOR_COUNT, PROFILE_COUNT, profilePrefix, USER_COUNT } from './contract.mjs';
+import { MARKER_KIND, markerPath, OPERATOR_COUNT, PROFILE_COUNT, profilePrefix, USER_COUNT, validBuildConfig } from './contract.mjs';
 
 function syntheticBin(row) {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -15,10 +15,11 @@ function syntheticBin(row) {
 }
 
 try {
-  const destination = process.argv[2];
-  if (process.argv.length !== 3 || !destination || !isAbsolute(destination) || resolve(destination) !== destination ||
+  const [destination, buildSha, configSha256] = process.argv.slice(2);
+  if (process.argv.length !== 5 || !validBuildConfig(buildSha, configSha256) ||
+    !destination || !isAbsolute(destination) || resolve(destination) !== destination ||
     await realpath(dirname(destination)) !== dirname(destination))
-    throw new Error('Supply a new absolute private directory with a real parent path.');
+    throw new Error('Supply a new absolute private directory, the build Git SHA and configuration SHA-256.');
   await mkdir(destination, { mode: 0o700 });
   const cohort = randomBytes(6).toString('hex');
   const profiles = Array.from({ length: PROFILE_COUNT }, (_, i) => ({
@@ -33,8 +34,8 @@ try {
     };
   });
   const write = (name, value) => writeFile(join(destination, name), JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  await write('seed-plan.json', { cohort, profiles, accounts });
-  await write('marker.json', { kind: MARKER_KIND, cohort, profiles: PROFILE_COUNT, users: USER_COUNT });
+  await write('seed-plan.json', { cohort, buildSha, configSha256, profiles, accounts });
+  await write('marker.json', { kind: MARKER_KIND, cohort, buildSha, configSha256, profiles: PROFILE_COUNT, users: USER_COUNT });
   console.log('Wrote the synthetic seed plan and marker. Serve the marker only at ' + markerPath(cohort) + '.');
 } catch (error) {
   console.error(error?.code ? 'Could not create a new private fixture directory.' : error.message);
