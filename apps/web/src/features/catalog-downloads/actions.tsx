@@ -12,7 +12,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { meKey, type Me } from "@/lib/session";
+import type { Me } from "@/lib/session";
+
+import { catalogSessionProof, staleCatalogSession } from "./session-proof";
 
 type Format = "pdf" | "csv" | "xlsx";
 type Kind = "catalog" | "company";
@@ -76,7 +78,7 @@ function saveFile(response: Response, blob: Blob, kind: Kind, format: Format) {
 
 type Operation = { key: string; controller: AbortController };
 
-function useDownload(me: Me | undefined, kind: Kind, target: string, ready: boolean) {
+function useDownload(me: Me | undefined, kind: Kind, target: string, ready: boolean, onCardUnavailable?: () => void) {
   const client = useQueryClient();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const navigation = useNavigation();
@@ -105,18 +107,8 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
       !router || (router.state.navigation.state === "idle" && router.state.location.key === locationKey);
     if (!routeCurrent()) return;
     const cache = client.getQueryCache();
-    const query = cache.find({ queryKey: meKey, exact: true });
-    if (!query) return;
-    const count = query.state.dataUpdateCount,
-      errors = query.state.errorUpdateCount;
-    const identityCurrent = () =>
-      cache.find({ queryKey: meKey, exact: true }) === query &&
-      query.state.status === "success" &&
-      query.state.fetchStatus === "idle" &&
-      query.state.dataUpdateCount === count &&
-      query.state.errorUpdateCount === errors &&
-      scopeFor(query.state.data as Me | undefined, kind) === scope;
-    if (!identityCurrent()) return;
+    const proof = catalogSessionProof(client, scope);
+    if (!proof) return;
 
     const operation = { key, controller: new AbortController() };
     running.current = operation;
@@ -124,9 +116,9 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
     setError(null);
     const signal = operation.controller.signal;
     const current = () =>
-      live.current === key && running.current === operation && !signal.aborted && routeCurrent() && identityCurrent();
+      live.current === key && running.current === operation && !signal.aborted && routeCurrent() && proof.current();
     const unsubscribe = cache.subscribe((event) => {
-      if (event.query === query && !identityCurrent()) operation.controller.abort();
+      if (event.query === proof.query && !proof.current()) operation.controller.abort();
     });
     const unsubscribeRoute = router?.subscribe(() => {
       if (!routeCurrent()) operation.controller.abort();
@@ -147,6 +139,20 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
               }),
             });
       if (!current()) return;
+      if (response.status === 401 || response.status === 409) {
+        const problem = response.status === 409
+          ? (await response.json().catch(() => null)) as { code?: unknown } | null
+          : null;
+        if (!current()) return;
+        if (staleCatalogSession(response.status, problem?.code)) {
+          proof.refuse(true);
+          return;
+        }
+      }
+      if (kind === "company" && (response.status === 403 || response.status === 404) && onCardUnavailable) {
+        onCardUnavailable();
+        return;
+      }
       if ([401, 403, 404, 409].includes(response.status)) {
         setError({ key, failure: "notAvailable" });
         return;
@@ -183,14 +189,16 @@ export function CatalogDownloadAction({
   ready,
   target,
   kind,
+  onCardUnavailable,
 }: {
   me?: Me;
   ready: boolean;
   target: string;
   kind: Kind;
+  onCardUnavailable?: () => void;
 }) {
   const t = useTranslations("catalogDownload");
-  const download = useDownload(me, kind, target, ready);
+  const download = useDownload(me, kind, target, ready, onCardUnavailable);
   if (!download.visible) return null;
   const disabled = download.disabled || download.busy;
   return (
