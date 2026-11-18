@@ -22,6 +22,8 @@ Before using a GitLab runner, the infrastructure owner must set its protected/ex
 
 The separate [GitLab OCI candidate build](gitlab-oci-candidate-build.md) describes the five build-only images, the independently approved source/platform and the dedicated BuildKit runner still to provision. Its artifacts require independent offline verification before deployment review.
 
+The [manual Argo CD handoff](kubernetes-manual-argo-handoff.md) generates a private review package for a separately approved rendered release. The control-plane binding and its platform-admin admission bootstrap are separate; the generator does not install either or authorize sync. Namespace/bootstrap, external secrets, the migration and matched restore, and the ingress/STR qualification remain operator-owned gates.
+
 Before constructing the first deployable bundle:
 
 1. Record one reviewed full source SHA, ordered migration journal and per-platform OCI digests for API, worker (same binary as API), web, Keycloak or verified external IMBC realm, migration/cutover tooling and the STR renderer. The previous image exporter omitted the last two. Freeze the builder and base images plus the complete parser/font packages of the renderer, or qualify the actual immutable renderer image for the target nodes. A version lock records candidate references; production claims require the actual resolved digests and a target-platform test.
