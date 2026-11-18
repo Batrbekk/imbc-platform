@@ -1,5 +1,5 @@
 import {
-  can, CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, catalogInternalCompanySchema,
+  can, catalogDownloadContext, catalogInternalCompanySchema,
   catalogObserverCompanySchema, catalogPublicCompanySchema, companyPageSchema, PROFILE_STATUSES,
   type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage as Company,
 } from "@imbc/contracts";
@@ -22,8 +22,9 @@ import { useFormat } from "@/i18n/format";
 import { OperatorTier3Products } from "@/features/agar-cdp/public";
 import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { CatalogCompanySections } from "@/features/catalog-downloads/company-sections";
+import { readCatalog } from "@/features/catalog-downloads/session-proof";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { meKey, useMe } from "@/lib/session";
 
 /**
@@ -50,21 +51,27 @@ export function CompanyPage() {
   const from: unknown = (state as { from?: unknown } | null)?.from;
   const back = `/catalog${typeof from === "string" && from.startsWith("?") ? from : ""}`;
 
+  const cardKey = ["company", profileId, identity, proof] as const;
   const result = useQuery({
-    queryKey: ["company", profileId, identity, proof],
+    queryKey: cardKey,
     enabled: identity !== null,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      const data = await api<unknown>(`/v1/catalog/companies/${encodeURIComponent(profileId)}`, {
-        headers: identity === null ? undefined : { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal,
-      });
-      if (!data || typeof data !== "object" || !("contractVersion" in data)) return companyPageSchema.parse(data);
-      if (role === "observer") return catalogObserverCompanySchema.parse(data);
-      if (role === "operator") return catalogPublicCompanySchema.parse(data);
-      return catalogInternalCompanySchema.parse(data);
+      if (identity === null) throw new DOMException("Catalog session is not current", "AbortError");
+      const data = await readCatalog<unknown>(client, { identity, proof }, `/v1/catalog/companies/${encodeURIComponent(profileId)}`, signal);
+      const card = !data || typeof data !== "object" || !("contractVersion" in data)
+        ? companyPageSchema.parse(data)
+        : role === "observer" ? catalogObserverCompanySchema.parse(data)
+        : role === "operator" ? catalogPublicCompanySchema.parse(data)
+        : catalogInternalCompanySchema.parse(data);
+      const expected = profileId.toLowerCase();
+      if (card.profileId.toLowerCase() !== expected ||
+          ("published" in card && card.published && card.published.profileId.toLowerCase() !== expected))
+        throw new ApiError(404, "not_found", "Company does not match the requested profile");
+      return card;
     },
   });
-  const read = identity !== null && result.isSuccess ? result.data : undefined;
+  const read = identity !== null && result.isSuccess && result.fetchStatus === "idle" ? result.data : undefined;
   const internal = read && "view" in read && read.view === "internal" ? read : undefined;
   const company = read && "view" in read && read.view === "internal" ? read.published : read;
   // 400 — id в адресе не uuid: для пользователя это тоже «не найдено», повтор не поможет.
@@ -78,8 +85,9 @@ export function CompanyPage() {
           <ArrowLeftIcon />
           {t("back")}
         </Link>
-        {company && !internal && company.profileId === profileId.toLowerCase() && (
-          <CatalogDownloadAction kind="company" me={session} target={profileId} ready={result.fetchStatus === "idle"} />
+        {company && !internal && (
+          <CatalogDownloadAction kind="company" me={session} target={profileId} ready
+            onCardUnavailable={() => void client.resetQueries({ queryKey: cardKey, exact: true })} />
         )}
       </div>
 

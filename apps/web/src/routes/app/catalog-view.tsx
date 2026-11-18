@@ -1,6 +1,5 @@
 import {
   can,
-  CATALOG_DOWNLOAD_CONTEXT_HEADER,
   catalogDownloadContext,
   catalogFilterSchema,
   type CatalogPage,
@@ -25,8 +24,8 @@ import { Select, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
+import { readCatalog } from "@/features/catalog-downloads/session-proof";
 import { useFormat } from "@/i18n/format";
-import { api } from "@/lib/api";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
 import { meKey, useMe, type Me } from "@/lib/session";
 
@@ -76,6 +75,7 @@ function CatalogResults({ identity, proof, session }: { identity: string; proof:
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
   const format = useFormat();
+  const client = useQueryClient();
   // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.
   // shallow: false — адаптер nuqs сообщает адрес и роутеру: иначе useLocation() в AppShell не видел бы
   // новых фильтров, и возврат после истёкшего сеанса потерял бы их.
@@ -85,13 +85,11 @@ function CatalogResults({ identity, proof, session }: { identity: string; proof:
   const { pathname, search } = useLocation();
   const query = serializeCatalog(loadCatalog(search));
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
-  const facetIdentity = JSON.stringify([identity, proof]);
+  const authority = { identity, proof };
 
   const result = useQuery({
     queryKey: ["catalog", identity, proof, query],
-    queryFn: ({ signal }) => api<CatalogPage | InternalCatalogPage>(`/v1/catalog/search${query}`, {
-      headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal,
-    }),
+    queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, authority, `/v1/catalog/search${query}`, signal),
     placeholderData: keepPreviousData,
     enabled: valid,
     gcTime: 0,
@@ -99,7 +97,7 @@ function CatalogResults({ identity, proof, session }: { identity: string; proof:
   // Список регионов — из дашборда до появления справочника регионов (ADM-08).
   const regions = useQuery({
     queryKey: ["catalog", identity, proof, "regions"],
-    queryFn: ({ signal }) => api<Dashboard>("/v1/dashboard", { headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity }, signal }),
+    queryFn: ({ signal }) => readCatalog<Dashboard>(client, authority, "/v1/dashboard", signal),
     select: (d) => d.byRegion.map((r) => r.region).sort(),
     enabled: Boolean(can(session.user.role, "dashboard.read")),
     gcTime: 0,
@@ -172,14 +170,14 @@ function CatalogResults({ identity, proof, session }: { identity: string; proof:
           onChange={(tier) => set({ tier: tier as typeof filters.tier })}
         />
         <CatalogDictionaryPick
-          identity={facetIdentity}
+          authority={authority}
           kind="commodity_type"
           label={filterText("type")}
           value={filters.type}
           onChange={(type) => set({ type })}
         />
         <CatalogDictionaryPick
-          identity={facetIdentity}
+          authority={authority}
           kind="certificate_type"
           label={filterText("cert")}
           value={filters.cert}
@@ -267,7 +265,7 @@ function CatalogResults({ identity, proof, session }: { identity: string; proof:
             result.fetchStatus === "idle" && !result.isPlaceholderData} />
       </div>
 
-      <CatalogAdvancedFilters identity={facetIdentity} filters={filters} set={set} setText={setText} />
+      <CatalogAdvancedFilters authority={authority} filters={filters} set={set} setText={setText} />
       {!valid && (
         <p role="alert" className="text-sm text-destructive">
           {filterText("invalid")}
