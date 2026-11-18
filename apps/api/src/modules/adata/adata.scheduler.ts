@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { AuditService } from '../../common/audit.service.js';
@@ -23,6 +23,29 @@ export type QueueDb = { executeSql(text: string, values?: unknown[]): Promise<{ 
 
 /** Конечные состояния, в которых запроса к Adata не было: попытку можно поставить снова. */
 const NOT_SENT = ['not_configured', 'quota_exhausted'] as const;
+
+/** Called with the profile lock held by every producer. Check both facts in one snapshot: a worker
+ * atomically replaces an active attempt with its terminal receipt. Never infer a check from dispatch
+ * timestamps or from a raw received response with no answered diligence checks. */
+async function hasActiveOrVerifiedAdataRun(
+  tx: Database,
+  { profileId, organizationId }: { profileId: string; organizationId: string },
+): Promise<boolean> {
+  const { rows } = await tx.execute<{ found: boolean }>(sql`
+    select exists (
+      select 1
+      from external_check c
+      join external_check_attempt a on a.external_check_id=c.id
+      where c.profile_id=${profileId} and c.organization_id=${organizationId} and c.connector='adata'
+        and (a.state in ('queued','polling') or exists (
+          select 1 from diligence_source_snapshot s
+          where s.attempt_id=a.id and s.profile_id=c.profile_id and s.organization_id=c.organization_id
+            and s.completed_at=a.completed_at and s.terminal_state='received'
+            and s.normalized_state='received' and not s.is_test_data
+        ))
+    ) as found`);
+  return rows[0]!.found;
+}
 
 /**
  * Одно чтение Adata, когда профиль производителя появился: пароль установлен (MAN-03, NOT-23) или,
@@ -89,20 +112,33 @@ export class AdataScheduler {
     if (!target?.bin) return 'skipped';
 
     const [existing] = await tx
-      .select({ id: externalCheckAttempt.id, state: externalCheckAttempt.state })
+      .select({
+        id: externalCheckAttempt.id,
+        checkId: externalCheck.id,
+        state: externalCheckAttempt.state,
+        requestSentAt: externalCheckAttempt.requestSentAt,
+      })
       .from(externalCheckAttempt)
       .innerJoin(externalCheck, eq(externalCheck.id, externalCheckAttempt.externalCheckId))
       .where(
         and(
           eq(externalCheck.profileId, target.profileId),
+          eq(externalCheck.organizationId, target.organizationId),
           eq(externalCheck.connector, 'adata'),
           eq(externalCheckAttempt.trigger, 'profile_created'),
         ),
       );
 
+    // Only a Draft can start its initial check; only the same unsent initial attempt can be retried.
+    if (existing) {
+      if (!(NOT_SENT as readonly string[]).includes(existing.state) || existing.requestSentAt !== null)
+        return 'skipped';
+    } else if (target.status !== 'draft') {
+      return 'skipped';
+    }
+    if (await hasActiveOrVerifiedAdataRun(tx, target)) return 'skipped';
+
     if (!existing) {
-      // MAN-03: профиль при установке пароля — Draft. Так отсекаются seed-профили (демо Verified).
-      if (target.status !== 'draft') return 'skipped';
       await tx
         .insert(externalCheck)
         .values({ profileId: target.profileId, organizationId: target.organizationId, connector: 'adata' })
@@ -120,18 +156,21 @@ export class AdataScheduler {
       return 'scheduled';
     }
 
-    if ((NOT_SENT as readonly string[]).includes(existing.state)) {
-      const [requeued] = await tx
-        .update(externalCheckAttempt)
-        .set({ state: 'queued', requestedAt: sql`now()`, completedAt: null })
-        .where(and(eq(externalCheckAttempt.id, existing.id), inArray(externalCheckAttempt.state, [...NOT_SENT])))
-        .returning({ id: externalCheckAttempt.id });
-      if (!requeued) return 'skipped';
-      await this.enqueue(tx, queueDb, existing.id, accountId, target.organizationId, origin);
-      return 'requeued';
-    }
-    // queued, polling, received, unavailable: запрос в пути или результат есть (IMBC-07).
-    return 'skipped';
+    const [requeued] = await tx
+      .update(externalCheckAttempt)
+      .set({ state: 'queued', requestedAt: sql`now()`, completedAt: null })
+      .where(
+        and(
+          eq(externalCheckAttempt.id, existing.id),
+          inArray(externalCheckAttempt.state, [...NOT_SENT]),
+          isNull(externalCheckAttempt.requestSentAt),
+        ),
+      )
+      .returning({ id: externalCheckAttempt.id });
+    if (!requeued) return 'skipped';
+    await tx.update(externalCheck).set({ latestAttemptId: existing.id }).where(eq(externalCheck.id, existing.checkId));
+    await this.enqueue(tx, queueDb, existing.id, accountId, target.organizationId, origin);
+    return 'requeued';
   }
 
   private async enqueue(
