@@ -37,6 +37,7 @@ BASES = {
     "rendererAlpine": ("docker.io/library/alpine", "3.22"),
 }
 LAYOUT_TYPE = "application/vnd.oci.image."
+OCI_COMPRESSION = "gzip"
 REVISION = "org.opencontainers.image.revision"
 BASE_DIGEST = "org.opencontainers.image.base.digest"
 
@@ -189,12 +190,13 @@ def materialize_git(repo, sha, source, env):
     listing = private_subprocess([*git, "ls-tree", "-rz", "--full-tree", sha],
                                  env=env, cwd=repo, result=True, error="source-tree")
     check(listing.endswith(b"\0") and len(listing) <= 16 * MIB, "invalid-source-tree")
+    records = listing[:-1].split(b"\0")
     source.mkdir(mode=0o700)
     command = [*git, "cat-file", "--batch"]
     with subprocess.Popen(command, cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as proc:
         try:
-            for record in listing[:-1].split(b"\0"):
+            for record in records:
                 info, sep, raw_name = record.partition(b"\t")
                 match = re.fullmatch(rb"(100644|100755) blob ([a-f0-9]{40})", info)
                 check(sep and match, "nonregular-tracked-source")
@@ -226,6 +228,7 @@ def materialize_git(repo, sha, source, env):
         except BaseException:
             proc.kill()
             raise
+    return len(records)
 
 
 def descriptor(obj, allowed):
@@ -288,8 +291,7 @@ def check_layout(path, image, plan, base):
     labels = execution_config.get("Labels") if isinstance(execution_config, dict) else None
     check(platform_matches(config, plan["platform"]) and isinstance(labels, dict)
           and labels.get(REVISION) == plan["sourceSha"], "oci-revision-or-platform")
-    layers = [blob(item, (LAYOUT_TYPE + "layer.v1.tar", LAYOUT_TYPE + "layer.v1.tar+gzip"))[0]
-              for item in manifest["layers"]]
+    layers = [blob(item, (LAYOUT_TYPE + "layer.v1.tar+" + OCI_COMPRESSION,))[0] for item in manifest["layers"]]
     check({p.name for p in (blobs / "sha256").iterdir()} == {key[7:] for key in contents}, "oci-blob-inventory")
     if image == "file-cutover":
         check(labels.get(BASE_DIGEST) == base["digest"] and layers[:len(base["layers"])] == base["layers"]
@@ -313,11 +315,12 @@ def archive_layout(layout, target):
 def output_option(layout):
     line = io.StringIO()
     csv.writer(line, lineterminator="\n").writerow(("type=oci", f"dest={layout}", "tar=false",
-                                                 "oci-mediatypes=true", "compression=gzip"))
+                                                 "oci-mediatypes=true", f"compression={OCI_COMPRESSION}",
+                                                 "force-compression=true"))
     return line.getvalue().rstrip("\n")
 
 
-def build_images(plan, client, source, temp, candidate, env, approval_sha):
+def build_images(plan, client, source, temp, candidate, env, approval_sha, tracked_files):
     bases = plan["baseImages"]
     images = (
         ("api", "infrastructure/docker/api.Dockerfile", "", {"NODE_IMAGE": bases["node"]}),
@@ -358,6 +361,7 @@ def build_images(plan, client, source, temp, candidate, env, approval_sha):
     receipt = {
         "version": 1, "kind": "oci-build-candidate", "sourceSha": plan["sourceSha"], "platform": plan["platform"],
         "sourceTag": plan["releaseTag"], "approvalSha256": approval_sha, "baseImages": bases,
+        "trackedFiles": tracked_files, "compression": {"type": OCI_COMPRESSION, "force": True},
         "buildctlSha256": plan["toolchain"]["buildctlSha256"], "buildkitdSha256": plan["toolchain"]["buildkitdSha256"],
         "buildkitVersion": plan["toolchain"]["buildkitVersion"], "buildkitRevision": plan["toolchain"]["buildkitRevision"],
         "images": artifacts, "roleImages": {"api": "api", "worker": "api", "migrator": "api", "web": "web",
@@ -393,9 +397,9 @@ def run(ci):
         expected_server = f"{plan['toolchain']['buildkitVersion']} {plan['toolchain']['buildkitRevision']}\n".encode("ascii")
         check(hmac.compare_digest(reported, expected_server), "buildkit-server-mismatch")
         source = temp / "source"
-        materialize_git(repo, identity["sourceSha"], source, env)
+        tracked_files = materialize_git(repo, identity["sourceSha"], source, env)
         candidate = temp / "candidate"
-        build_images(plan, client, source, temp, candidate, env, expected)
+        build_images(plan, client, source, temp, candidate, env, expected, tracked_files)
         candidate.rename(artifact)
 
 

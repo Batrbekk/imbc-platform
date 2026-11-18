@@ -32,6 +32,7 @@ PLAN = {"version": 1, **IDENTITY,
                        for i, (key, (repo, tag)) in enumerate(LANE.BASES.items(), 1)}}
 FAKE_TOOL = r'''
 import csv
+import gzip
 import hashlib
 import json
 import os
@@ -47,9 +48,9 @@ options = {name: [args[i+1] for i, value in enumerate(args) if value == name] fo
 opts = dict(item.split("=", 1) for item in options["--opt"])
 locals_ = dict(item.split("=", 1) for item in options["--local"])
 output = dict(item.split("=", 1) for item in next(csv.reader(options["--output"])))
-assert set(output) == {"type", "dest", "tar", "oci-mediatypes", "compression"}
+assert set(output) == {"type", "dest", "tar", "oci-mediatypes", "compression", "force-compression"}
 assert output["type"] == "oci" and output["tar"] == "false" and output["oci-mediatypes"] == "true"
-assert output["compression"] == "gzip"
+assert output["compression"] == "gzip" and output["force-compression"] == "true"
 assert not {"--allow", "--secret", "--ssh", "--export-cache", "--import-cache"} & set(args)
 expected = json.loads(Path(expected_path).read_text())
 assert opts["platform"] == expected["platform"]
@@ -108,10 +109,16 @@ def obj(raw, kind):
 for item in previous:
     name = item["digest"][7:]
     (files / name).write_bytes((api / "blobs" / "sha256" / name).read_bytes())
-layers = previous + [blob(("synthetic layer " + kind).encode(), "layer.v1.tar+gzip")]
+media = "layer.v1.tar+zstd" if kind == "api" and mode == "non-gzip-layer" else "layer.v1.tar+gzip"
+layers = previous + [blob(gzip.compress(("synthetic layer " + kind).encode(), mtime=0), media)]
 if kind == "file-cutover" and mode == "wrong-api-base":
     (files / previous[0]["digest"][7:]).unlink()
     layers = layers[len(previous):]
+if kind == "file-cutover" and mode == "recompressed-api-base":
+    old_blob = files / previous[0]["digest"][7:]
+    payload = gzip.decompress(old_blob.read_bytes())
+    old_blob.unlink()
+    layers[0] = blob(gzip.compress(payload, mtime=123), "layer.v1.tar+gzip")
 labels = {revision: expected["sourceSha"]}
 if mode == "bad-revision" and kind == "web":
     labels[revision] = "d" * 40
@@ -195,7 +202,8 @@ class GitOnlyTests(unittest.TestCase):
             sha = self.git(repo, "rev-parse", "HEAD").decode().strip()
             source.write_bytes(b"working tree mutation")
             (repo / "private").write_bytes(b"untracked fixture")
-            LANE.materialize_git(repo, sha, t / "stage", LANE.clean_env(t))
+            count = LANE.materialize_git(repo, sha, t / "stage", LANE.clean_env(t))
+            self.assertEqual(count, 1)
             self.assertEqual({p.name for p in (t / "stage").iterdir()}, {"tracked"})
             self.assertEqual((t / "stage" / "tracked").read_bytes(), b"committed bytes\n")
 
@@ -237,7 +245,8 @@ class FakeBuilderTests(unittest.TestCase):
         approval.write_bytes(raw)
         fake = [sys.executable, str(tool), mode, str(approval), "--addr", "unix:///nonexistent/mock"]
         candidate = temp / "candidate"
-        LANE.build_images(PLAN, fake, source, temp, candidate, LANE.clean_env(home), digest)
+        tracked_files = sum(path.is_file() for path in source.rglob("*"))
+        LANE.build_images(PLAN, fake, source, temp, candidate, LANE.clean_env(home), digest, tracked_files)
         return candidate
 
     def test_five_local_archives_hashes_role_aliases_and_derived_cutover(self):
@@ -246,6 +255,8 @@ class FakeBuilderTests(unittest.TestCase):
             receipt = json.loads((candidate / "build-receipt.json").read_bytes())
             self.assertFalse(receipt["registryPublished"] or receipt["deploymentAuthorized"])
             self.assertFalse(receipt["dependencyClosureQualified"])
+            self.assertEqual(receipt["trackedFiles"], 6)
+            self.assertEqual(receipt["compression"], {"type": "gzip", "force": True})
             self.assertEqual(receipt["roleImages"]["worker"], "api")
             self.assertEqual(receipt["roleImages"]["migrator"], "api")
             self.assertEqual(receipt["fileCutoverBaseDigest"], receipt["images"]["api"]["digest"])
@@ -275,7 +286,8 @@ class FakeBuilderTests(unittest.TestCase):
                 self.assertFalse((t / "candidate" / "build-receipt.json").exists())
 
     def test_failed_build_never_produces_candidate_receipt(self):
-        bad = {"wrong-api-base": "oci-cutover-base", "bad-revision": "oci-revision-or-platform",
+        bad = {"wrong-api-base": "oci-cutover-base", "recompressed-api-base": "oci-cutover-base",
+               "non-gzip-layer": "oci-descriptor", "bad-revision": "oci-revision-or-platform",
                "extra-blob": "oci-blob-inventory", "builder-with-private-diagnostics": "build-identity-failed"}
         for mode, refusal in bad.items():
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as root:
