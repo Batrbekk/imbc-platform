@@ -62,6 +62,15 @@ export class DiligenceRunService {
             ).rows[0]
           : undefined;
         if (previous && ['queued', 'polling'].includes(previous.state)) return readDiligence(tx, scope);
+        // Older writers could leave an earlier attempt active even though the pointer
+        // moved. Do not spend a second allowance while any scoped attempt is live.
+        if (
+          (
+            await tx.execute(sql`select 1 from external_check_attempt
+              where external_check_id=${check.id} and state in ('queued','polling') limit 1`)
+          ).rows.length > 0
+        )
+          return readDiligence(tx, scope);
         // The terminal attempt and its receipt/outbox commit together. After waiting on
         // the attempt lock, a fresh statement must see a real result that the refresh
         // worker has not yet applied. Never supersede it with a new provider request.

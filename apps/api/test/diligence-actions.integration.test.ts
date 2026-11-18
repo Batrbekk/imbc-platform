@@ -408,6 +408,39 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await counts(g)).toEqual(before);
       expect((await pool.query('select used from adata_allowance')).rows).toEqual([]);
     });
+    it('does not enqueue a new SME request while an older non-latest attempt is still active', async () => {
+      const g = await seedSubmissionProfile(pool);
+      const first = await runs.request(expert, g.profile, {}, null);
+      const activeId = first.lastRun!.attemptId;
+      // Recreate a pointer overlap from the previous initial scheduler.
+      const latestId = await appDb.transaction(async (raw) => {
+        const tx = raw as unknown as Database;
+        const previous = (
+          await tx.execute<{ checkId: string; bin: string }>(sql`
+            select external_check_id as "checkId", bin from external_check_attempt where id=${activeId}`)
+        ).rows[0]!;
+        const later = (
+          await tx.execute<{ id: string }>(sql`
+            insert into external_check_attempt(external_check_id,trigger,state,bin,completed_at)
+            values(${previous.checkId},'profile_created','unavailable',${previous.bin},clock_timestamp()) returning id`)
+        ).rows[0]!.id;
+        await tx.execute(sql`update external_check set latest_attempt_id=${later} where id=${previous.checkId}`);
+        return later;
+      });
+      const before = await counts(g);
+      const refused = await Promise.all([
+        runs.request(expert, g.profile, {}, null),
+        runs.request(expert, g.profile, {}, null),
+      ]);
+      for (const result of refused) expect(result.lastRun).toMatchObject({ attemptId: latestId, state: 'unavailable' });
+      expect(await counts(g)).toEqual(before);
+      await appDb.execute(sql`update external_check_attempt set state='unavailable',completed_at=clock_timestamp()
+        where id=${activeId}`);
+      const next = await runs.request(expert, g.profile, {}, null);
+      expect(next.lastRun).toMatchObject({ state: 'waiting' });
+      expect(next.lastRun?.attemptId).not.toBe(latestId);
+      expect((await counts(g)).attempts).toBe(3);
+    });
     it('does not supersede a completed red Adata receipt before its decision is published', async () => {
       const g = await seedSubmissionProfile(pool);
       const first = await runs.request(expert, g.profile, {}, null);
