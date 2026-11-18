@@ -56,3 +56,4 @@ export * from './catalog-company.js';
 
 export * from './forecast-read.js';
 export * from './forecast-administration.js';
+export * from './forecast-intake.js';

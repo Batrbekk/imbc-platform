@@ -12,8 +12,13 @@
 		-Server
 	}
 
-	# 25 MB files plus multipart overhead, matching the existing nginx ingress.
-	request_body {
+	# A forecast request carries one 25 MiB workbook plus a bounded dictionary mapping.
+	@forecastIntake path /api/v1/admin/forecast/intake/review /api/v1/admin/forecast/intake/approve /api/v1/admin/forecast/intake/stage
+	request_body @forecastIntake {
+		max_size 45MB
+	}
+	@ordinaryRequest not path /api/v1/admin/forecast/intake/review /api/v1/admin/forecast/intake/approve /api/v1/admin/forecast/intake/stage
+	request_body @ordinaryRequest {
 		max_size 30MB
 	}
 

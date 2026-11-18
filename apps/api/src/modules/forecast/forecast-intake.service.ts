@@ -1,8 +1,14 @@
 import { createHash } from 'node:crypto';
+import {
+  forecastIntakeAliasBytes,
+  forecastIntakeApprovalSchema,
+  forecastIntakeStageSchema,
+  forecastIntakeSubmissionSchema,
+  type ForecastIntakeAliases,
+} from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { z } from 'zod';
 import { busy } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
 import { policyForTransaction } from '../../common/policy.js';
@@ -21,39 +27,8 @@ import {
 } from './forecast-workbook.js';
 import { InvalidForecastWorkbook } from './workbook-xml.js';
 
-const approvedAlias = z.strictObject({
-  source: z.string().trim().min(1).max(32767),
-  dictionaryEntryId: z.uuid().transform((id) => id.toLowerCase()),
-});
-const submission = z.strictObject({
-  horizonEndYear: z.number().int().min(1000).max(9999),
-  approvedAliases: z.strictObject({
-    commodities: z.array(approvedAlias).max(5000),
-    subcommodities: z
-      .array(
-        approvedAlias.extend({
-          parentCommodityId: z.uuid().transform((id) => id.toLowerCase()),
-        }),
-      )
-      .max(50000),
-    units: z.array(approvedAlias).max(5000),
-    kpved: z.array(approvedAlias).max(50000),
-  }),
-});
-
-// The administrator explicitly confirms all retained workbook text and referenced labels were
-// prepared by IMBC and contain no operator, project or brand names (FC-05, FC-10).
-export const forecastPreparationStatement =
-  'imbc_retained_forecast_prepared_v1' as const;
-const digest = z.string().regex(/^[0-9a-f]{64}$/);
-const preparation = submission.extend({
-  reviewedSourceSha256: digest,
-  reviewedReferenceSha256: digest,
-  statement: z.literal(forecastPreparationStatement),
-});
-const intake = submission.extend({
-  preparationApprovalId: z.uuid().optional(),
-});
+export { forecastPreparationStatement } from '@imbc/contracts';
+const stageIntake = forecastIntakeStageSchema.partial({ preparationApprovalId: true });
 
 type NativeReference = {
   tn_ved_codes: string[];
@@ -143,9 +118,7 @@ function sourceInput(bytes: Buffer) {
   return { source, sha: createHash('sha256').update(source).digest('hex') };
 }
 
-function referenceInput(
-  approvedAliases: z.infer<typeof submission>['approvedAliases'],
-) {
+function referenceInput(approvedAliases: ForecastIntakeAliases) {
   const aliases = {
     commodities: canonical(approvedAliases.commodities),
     subcommodities: canonical(approvedAliases.subcommodities),
@@ -153,7 +126,7 @@ function referenceInput(
     kpved: canonical(approvedAliases.kpved),
   };
   const aliasJson = JSON.stringify(aliases);
-  if (Buffer.byteLength(aliasJson) > 16 * 1024 * 1024)
+  if (Buffer.byteLength(aliasJson) > forecastIntakeAliasBytes)
     throw new ProblemException(
       400,
       'forecast_reference_invalid',
@@ -297,7 +270,7 @@ export class ForecastIntakeService {
     input: unknown,
     ip: string | null = null,
   ) {
-    const { horizonEndYear, approvedAliases } = parseOrThrow(submission, input);
+    const { horizonEndYear, approvedAliases } = parseOrThrow(forecastIntakeSubmissionSchema, input);
     const { source, sha } = sourceInput(bytes);
     const { aliases, aliasJson } = referenceInput(approvedAliases);
     try {
@@ -345,7 +318,7 @@ export class ForecastIntakeService {
       reviewedSourceSha256,
       reviewedReferenceSha256,
       statement,
-    } = parseOrThrow(preparation, input);
+    } = parseOrThrow(forecastIntakeApprovalSchema, input);
     const { source, sha } = sourceInput(bytes);
     if (sha !== reviewedSourceSha256)
       throw new ProblemException(
@@ -381,7 +354,7 @@ export class ForecastIntakeService {
     }
   }
 
-  /** Internal admin intake operation. No browser, publication, issue resolution, or workbook storage. */
+  /** Stage the reviewed data without publishing or storing the workbook. */
   async stage(
     actor: AuthUser,
     bytes: Buffer,
@@ -389,7 +362,7 @@ export class ForecastIntakeService {
     ip: string | null = null,
   ) {
     const { horizonEndYear, approvedAliases, preparationApprovalId } =
-      parseOrThrow(intake, input);
+      parseOrThrow(stageIntake, input);
     if (!preparationApprovalId)
       throw new ProblemException(
         409,

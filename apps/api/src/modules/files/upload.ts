@@ -94,10 +94,17 @@ export function uploadFailure(error: unknown, clientAborted = false): Error {
  * его; после чтения место держится до завершения обработчика, который может ещё удерживать файл в памяти,
  * даже если клиент уже отключился. Лишний запрос получает 503/429 с Retry-After, его тело не читается.
  */
-export function uploadInterceptor(): Type<NestInterceptor> {
+export function uploadInterceptor(options: {
+  fields?: number;
+  fieldSize?: number;
+  processingSlots?: UploadSlots;
+} = {}): Type<NestInterceptor> {
   const Multer = FileInterceptor('file', {
     storage: memoryStorage(),
-    limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 4 },
+    limits: {
+      fileSize: MAX_FILE_BYTES, files: 1, fields: options.fields ?? 4,
+      ...(options.fieldSize !== undefined ? { fieldSize: options.fieldSize } : {}),
+    },
     defParamCharset: 'utf8',
   });
 
@@ -121,11 +128,18 @@ export function uploadInterceptor(): Type<NestInterceptor> {
         res.setHeader('Retry-After', '5');
         throw slot === 'account_limit' ? uploadParallelLimit() : uploadBusy();
       }
+      const processingSlot = options.processingSlots?.tryAcquire(accountId);
+      if (typeof processingSlot === 'string') {
+        slot.release();
+        res.setHeader('Retry-After', '5');
+        throw processingSlot === 'account_limit' ? uploadParallelLimit() : uploadBusy();
+      }
       let parsing = true;
       const release = () => {
         req.off('aborted', onDisconnect);
         req.off('error', onDisconnect);
         res.off('close', onDisconnect);
+        processingSlot?.release();
         slot.release();
       };
       const onDisconnect = () => {

@@ -5,6 +5,9 @@ import {
   forecastAdminPreviewSchema,
   forecastAdminReviewRowsSchema,
   forecastEditionPublicationReceiptSchema,
+  forecastIntakeApprovalReceiptSchema,
+  forecastIntakeReviewSchema,
+  forecastIntakeStageReceiptSchema,
   forecastPublicationStatement,
   forecastResolutionStatement,
   forecastRowDecisionReceiptSchema,
@@ -21,6 +24,7 @@ import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
 import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
 import { ForecastAdministrationController } from '../src/modules/forecast/forecast-administration.controller.js';
+import { ForecastIntakeController } from '../src/modules/forecast/forecast-intake.controller.js';
 import {
   ForecastIntakeService,
   forecastPreparationStatement,
@@ -37,7 +41,7 @@ const rawFpal = 'synthetic-fpal-never-expose';
 const rawEligibleId = 'synthetic-eligible-source-id';
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted against restricted PostgreSQL', () => {
-  it('binds the browser decision and edition to an active administrator, exposes only the review shape, and publishes exactly once', async () => {
+  it('uploads, stages and publishes a verified workbook under fresh administrator authority and exact review receipts', async () => {
     expect(nativeContext().mode).toBe('current');
     const owner = openTestPool();
     let runtime: pg.Pool | undefined;
@@ -138,32 +142,73 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       ]);
       const bytes = Buffer.from(await book.xlsx.writeBuffer());
       const input = { horizonEndYear: 2031, approvedAliases };
-      const reviewed = await intake.reviewPreparation(admin, bytes, input);
-      const approval = await intake.approvePreparation(admin, bytes, {
-        ...input,
-        reviewedSourceSha256: reviewed.sourceSha256,
-        reviewedReferenceSha256: reviewed.referenceSha256,
-        statement: forecastPreparationStatement,
-      });
-      const { versionId } = await intake.stage(admin, bytes, { ...input, preparationApprovalId: approval.approvalId });
-
       http = await startHttp({
-        controllers: [ForecastAdministrationController],
-        providers: [{ provide: ForecastPublicationService, useValue: editions }],
+        controllers: [ForecastAdministrationController, ForecastIntakeController],
+        providers: [
+          { provide: ForecastPublicationService, useValue: editions },
+          { provide: ForecastIntakeService, useValue: intake },
+        ],
         actors: { administrator: admin, director },
       });
       const api = http;
-      const base = '/api/v1/admin/forecast/versions/' + versionId;
-      const previewUrl = base + '/preview';
-      const issuesUrl = base + '/rows?kind=issues&afterRow=2&size=10';
-      const decisionsUrl = base + '/decisions';
-      const publishUrl = base + '/publish';
       async function expectHttp(res: Response, status: number, code?: string) {
         expect(res.status).toBe(status);
         expect(res.headers.get('cache-control')).toBe('no-store');
         if (code) expect(await res.json()).toMatchObject({ code });
         return res;
       }
+      const browser = { expectedAccountId: admin.id, expectedOrganizationId: organizationId };
+      const reviewInput = { ...input, ...browser };
+      function upload(
+        phase: 'review' | 'approve' | 'stage',
+        parameters: unknown = reviewInput,
+        source = bytes,
+        role: 'administrator' | 'director' | 'anonymous' = 'administrator',
+      ) {
+        const form = new FormData();
+        form.set('file', new Blob([new Uint8Array(source)], { type: 'application/octet-stream' }), 'synthetic.xlsx');
+        form.set('input', JSON.stringify(parameters));
+        return api.upload('/api/v1/admin/forecast/intake/' + phase, role === 'anonymous' ? undefined : role, form);
+      }
+
+      await expectHttp(await upload('review', reviewInput, bytes, 'anonymous'), 401, 'unauthenticated');
+      await expectHttp(await upload('review', reviewInput, bytes, 'director'), 403, 'forbidden');
+      await expectHttp(await upload('review', { ...reviewInput, expectedOrganizationId: randomUUID() }), 409, 'forecast_reviewer_changed');
+      await expectHttp(await upload('review', { ...reviewInput, publishedBy: admin.id }), 400, 'validation');
+      await expectHttp(await upload('stage'), 400, 'validation');
+      await expectHttp(await upload('review', reviewInput, Buffer.from('not a workbook')), 415, 'file_type_not_allowed');
+      const reviewedRes = await expectHttp(await upload('review'), 200);
+      const reviewText = await reviewedRes.text();
+      for (const absent of [rawFpal, rawEligibleId, 'synthetic.xlsx', 'approvedAliases', 'Synthetic valve'])
+        expect(reviewText).not.toContain(absent);
+      const reviewed = forecastIntakeReviewSchema.parse(JSON.parse(reviewText));
+      expect(reviewed).toMatchObject({ reviewer: browser, sourceRows: 2, draftRows: 1, withheldRows: 1, issueCount: 1 });
+      expect(reviewed.classificationLabels.map(row => row.id).sort()).toEqual([commodityId, subcommodityId, unitId].sort());
+      expect((await owner.query('select count(*)::int as n from forecast_version')).rows[0]).toEqual({ n: 0 });
+      const approvalInput = {
+        ...reviewInput, reviewedSourceSha256: reviewed.sourceSha256, reviewedReferenceSha256: reviewed.referenceSha256,
+        statement: forecastPreparationStatement,
+      };
+      await expectHttp(await upload('approve', { ...approvalInput, reviewedSourceSha256: 'a'.repeat(64) }), 409, 'forecast_preparation_mismatch');
+      const approvalRes = await expectHttp(await upload('approve', approvalInput), 200);
+      const approval = forecastIntakeApprovalReceiptSchema.parse(await approvalRes.json());
+      expect(approval).toMatchObject({ reviewer: browser, approvedBy: admin.id, sourceSha256: reviewed.sourceSha256, replayed: false });
+      expect((await owner.query('select count(*)::int as n from forecast_version')).rows[0]).toEqual({ n: 0 });
+
+      const stageInput = { ...reviewInput, preparationApprovalId: approval.approvalId };
+      const stagedRes = await expectHttp(await upload('stage', stageInput), 200);
+      const staged = forecastIntakeStageReceiptSchema.parse(await stagedRes.json());
+      const { versionId } = staged;
+      expect(staged).toMatchObject({ reviewer: browser, sourceSha256: reviewed.sourceSha256, draftRows: 1, withheldRows: 1, replayed: false });
+      const replayRes = await expectHttp(await upload('stage', stageInput), 200);
+      expect(forecastIntakeStageReceiptSchema.parse(await replayRes.json())).toEqual({ ...staged, replayed: true });
+      expect((await owner.query('select id, is_current from forecast_version')).rows).toEqual([{ id: versionId, is_current: false }]);
+
+      const base = '/api/v1/admin/forecast/versions/' + versionId;
+      const previewUrl = base + '/preview';
+      const issuesUrl = base + '/rows?kind=issues&afterRow=2&size=10';
+      const decisionsUrl = base + '/decisions';
+      const publishUrl = base + '/publish';
       async function preview() {
         const res = await expectHttp(await api.get(previewUrl, 'administrator'), 200);
         return forecastAdminPreviewSchema.parse(await res.json());
@@ -271,6 +316,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
 
       // The mounted cookie seam stays intentionally stale while PostgreSQL removes the authority.
       const expectAllDenied = async () => {
+        await expectHttp(await upload('review'), 403, 'forbidden');
+        await expectHttp(await upload('approve', approvalInput), 403, 'forbidden');
+        await expectHttp(await upload('stage', stageInput), 403, 'forbidden');
         await expectHttp(await api.get(previewUrl, 'administrator'), 403, 'forbidden');
         await expectHttp(await api.get(issuesUrl, 'administrator'), 403, 'forbidden');
         await expectHttp(await api.send('POST', decisionsUrl, 'administrator', decision), 403, 'forbidden');
@@ -331,6 +379,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
         JSON.stringify(
           {
             activeAdminAndCurrentClassFRequiredForAllFourRoutes: true,
+            boundMultipartIntakeAndIdempotentDraftWithoutPublication: true,
             httpCacheControl: 'no-store',
             staleBrowserAndStaleEditionRejected: true,
             isolatedNegativeQuantity: negative,
