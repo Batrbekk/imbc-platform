@@ -147,30 +147,32 @@ function result(evidence: DiligenceEvidence[], options: AdataDiligenceContext, o
 function optionalAnnualTaxEvidence(data: Record<string, unknown>, options: AdataDiligenceContext, sourceOffset: number): DiligenceEvidence[] {
   const details = at(data, 'taxDeductions.details');
   if (!Array.isArray(details) || details.length > 1000) return [];
-  const evidence: DiligenceEvidence[] = [];
-  const seenYears = new Set<number>();
+  const totalsByYear = new Map<number, string | null>();
   for (const raw of details) {
-    // An unreadable or repeated year makes it unsafe to identify and score the latest row.
+    // An unreadable year makes it unsafe to identify the latest year.
     if (!object(raw)) return [];
     let yearString: string | null;
     try { yearString = counter(at(raw, 'year')); }
     catch (error) { if (error instanceof InvalidAdataDiligenceData) return []; throw error; }
     if (yearString === null || !/^\d{1,4}$/.test(yearString) || Number(yearString) < 1) return [];
     const year = Number(yearString);
-    if (seenYears.has(year)) return [];
-    seenYears.add(year);
+    if (totalsByYear.has(year)) {
+      // Do not choose between multiple totals for this year; preserve other years.
+      totalsByYear.set(year, null);
+      continue;
+    }
 
     // Rate 76 returns an annual total only. Keep the year even if its amount is unusable,
     // so a zero from an earlier year cannot become a finding.
     let total: string | null = null;
     try { total = exactAdataDecimal(at(raw, 'amount')); }
     catch (error) { if (!(error instanceof InvalidAdataDiligenceData)) throw error; }
-    evidence.push({
-      ...checkContext(data, options, null, 'company_tax', `Tax payments — ${year}`, sourceOffset + evidence.length),
-      kind: 'tax_payment', year, tax: null, payroll: null, total,
-    });
+    totalsByYear.set(year, total);
   }
-  return evidence;
+  return Array.from(totalsByYear, ([year, total], index) => ({
+    ...checkContext(data, options, null, 'company_tax', `Tax payments — ${year}`, sourceOffset + index),
+    kind: 'tax_payment', year, tax: null, payroll: null, total,
+  }));
 }
 
 /** Rate76 full company info. A missing module is absent; an explicit null check is no-answer. */

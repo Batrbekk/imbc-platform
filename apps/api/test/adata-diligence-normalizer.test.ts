@@ -207,13 +207,41 @@ describe('documented Adata diligence operation normalization', () => {
     ]);
   });
 
+  it('scores the unique latest rate76 zero when an older year repeats', () => {
+    const normalized = normalizeAdataCompanyInfo({ ...basic(), taxDeductions: {
+      details: [{ year: 2024, amount: 1 }, { year: 2026, amount: 0 }, { year: '2024', amount: 2 }, { year: 2024, amount: 3 }, { year: 2025, amount: 4 }],
+    } }, options);
+    expect(normalized.evidence).toMatchObject([
+      { year: 2024, total: null }, { year: 2026, total: '0' }, { year: 2025, total: '4' },
+    ]);
+    expect(normalized.evaluation).toMatchObject({ automaticResult: 'red', checks: [
+      { checkName: 'Tax payments — 2024', mark: 'no_answer' },
+      { checkName: 'Tax payments — 2026', mark: 'finding' },
+      { checkName: 'Tax payments — 2025', mark: 'shown_only' },
+    ] });
+  });
+
+  it('marks a repeated latest rate76 year no-answer without promoting an older zero', () => {
+    const normalized = normalizeAdataCompanyInfo({ ...basic(), taxDeductions: {
+      details: [{ year: 2026, amount: 0 }, { year: 2024, amount: 4 }, { year: 2025, amount: 0 }, { year: '2026.0', amount: 2 }],
+    } }, options);
+    expect(normalized.evidence).toMatchObject([
+      { year: 2026, total: null }, { year: 2024, total: '4' }, { year: 2025, total: '0' },
+    ]);
+    expect(normalized.evaluation).toMatchObject({ checks: [
+      { checkName: 'Tax payments — 2026', mark: 'no_answer', attention: false },
+      { checkName: 'Tax payments — 2024', mark: 'shown_only', attention: false },
+      { checkName: 'Tax payments — 2025', mark: 'shown_only', attention: false },
+    ] });
+  });
+
   it.each([
     undefined,
     null,
     { sum: 0 },
     { details: {} },
     { details: [{ year: 2025, amount: 0 }, { year: null, amount: 1 }] },
-    { details: [{ year: 2025, amount: 0 }, { year: '2025.0', amount: 1 }] },
+    { details: [{ year: 2025, amount: 0 }, { year: '2025.5', amount: 1 }] },
   ])('keeps unrelated evidence when the optional rate76 year list is absent or ambiguous (%j)', taxDeductions => {
     const normalized = normalizeAdataCompanyInfo({ ...basic(), riskFactor: { company: { bankrupt: false } }, taxDeductions }, options);
     expect(normalized.evidence).toMatchObject([{ catalogId: 'company_enterprise.08', kind: 'boolean', value: false }]);
