@@ -780,24 +780,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           [6, 'commodity', 'unmapped_alias', null],
           [6, 'unit', 'ambiguous_alias', null],
         ]);
+        const expectedNegativeLine = {
+          sourceId: null,
+          kpvedCode: null,
+          kpvedName: null,
+          kpvedEntryId: null,
+          tnVedCode: '0848199',
+          commodityId: commodity,
+          subcommodityId: subcommodity,
+          description: 'Synthetic description',
+          unitId: unit,
+          totalQuantity: '-0.2345',
+        };
         expect(issues.rows[0]!.source_values).toEqual({
           total_quantity: {
             kind: 'text',
             value: '-0.2345',
-            canonicalLine: {
+            canonicalLine: { version: 1, line: expectedNegativeLine },
+            correctionDefaults: {
               version: 1,
-              line: {
-                sourceId: null,
-                kpvedCode: null,
-                kpvedName: null,
-                kpvedEntryId: null,
-                tnVedCode: '0848199',
-                commodityId: commodity,
-                subcommodityId: subcommodity,
-                description: 'Synthetic description',
-                unitId: unit,
-                totalQuantity: '-0.2345',
-              },
+              values: expectedNegativeLine,
+              blank: false,
             },
           },
         });
