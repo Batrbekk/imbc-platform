@@ -288,8 +288,18 @@ export async function seedDemo(pool: pg.Pool): Promise<ReferenceLoadResult[]> {
                 },
         } satisfies CompanyCardData,
       };
-      // set: row — и card: на стенде строки уже есть с card прежней формы ({ demo: true }).
-      await tx.insert(catalogVisible).values(row).onConflictDoUpdate({ target: catalogVisible.profileId, set: row });
+      // Use only v1 columns here: the current schema's insert builder also lists projection_version.
+      // Keep replacing old prototype cards on the historical demo stand.
+      const fields = Object.entries(row).map(([key, value]) => {
+        const column = catalogVisible[key as keyof typeof row];
+        return { name: sql.identifier(column.name), value: sql.param(value, column) };
+      });
+      await tx.execute(sql`
+        insert into ${catalogVisible} (${sql.join(fields.map((field) => field.name), sql`, `)})
+        values (${sql.join(fields.map((field) => field.value), sql`, `)})
+        on conflict (profile_id) do update
+        set ${sql.join(fields.map(({ name }) => sql`${name} = excluded.${name}`), sql`, `)}
+      `);
     }
 
     for (const p of PEOPLE) {
