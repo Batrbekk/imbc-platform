@@ -1,13 +1,16 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { useQueryClient } from "@tanstack/react-query";
-import type { Role } from "@imbc/contracts";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
+import { activityAuditViewer, type Role } from "@imbc/contracts";
 import { describe, expect, it } from "vitest";
 
+import { almatyDateBoundary } from "@/i18n/format";
 import type { Me } from "@/lib/session";
 import { meKey } from "@/lib/session";
 import { ActivitySnapshotsPage, AuditPage, LpsAuditPage } from "@/routes/app/audit";
 
 import en from "../messages/en.json";
+import kk from "../messages/kk.json";
+import ru from "../messages/ru.json";
 import { problem, stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 
@@ -55,8 +58,8 @@ describe("AUD-03 / AUD-04 read-only audit", () => {
     const getAudit = calls.mock.calls.filter(([url]) => String(url).includes("/api/v1/audit?"));
     const url = new URL(String(getAudit.at(-1)?.[0]), "https://fixture.imbc.local");
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      offset: "0", limit: "25", userId, organizationId, action: event.action, objectType: event.objectType, objectId: event.objectId,
-      from: "2026-11-15T00:00:00.000+05:00", to: "2026-11-16T23:59:59.999999+05:00",
+      offset: "0", limit: "25", viewer: activityAuditViewer(actor("director").user), userId, organizationId, action: event.action, objectType: event.objectType, objectId: event.objectId,
+      from: "2026-11-14T19:00:00.000Z", to: "2026-11-16T18:59:59.999999Z",
     });
     fireEvent.change(screen.getByLabelText(t.to), { target: { value: "2026-11-14" } });
     await user.click(screen.getByRole("button", { name: t.apply }));
@@ -87,6 +90,62 @@ describe("AUD-03 / AUD-04 read-only audit", () => {
     renderRoute(path, { routes, locale: "en" });
     await screen.findByText(t.forbidden);
     expect(calls.mock.calls.every(([url]) => String(url) === "/api/auth/me")).toBe(true);
+  });
+
+  it("includes the second 23:00 hour when Almaty moved back on 29 February", () => {
+    expect(almatyDateBoundary("2024-02-29", false)).toBe("2024-02-28T18:00:00.000Z");
+    expect(almatyDateBoundary("2024-02-29", true)).toBe("2024-02-29T18:59:59.999999Z");
+  });
+
+  it("binds requests to the administrator shown in the browser, when the cookie has become a director", async () => {
+    const cached = actor("administrator");
+    const live = { ...actor("director").user, id: eventId };
+    let changed = false;
+    const requests: (string | null)[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: cached },
+      "GET /api/v1/audit": url => {
+        const expected = url.searchParams.get("viewer");
+        requests.push(expected);
+        if (changed && expected !== activityAuditViewer(live)) {
+          return Response.json({ code: "forbidden", title: "Changed session" }, { status: 403 });
+        }
+        return Response.json({ total: 26, items: [event] });
+      },
+    });
+    const { user } = renderRoute("/admin/audit", { routes, locale: "en" });
+    await screen.findByText(event.objectId);
+    changed = true;
+    await user.click(screen.getByRole("button", { name: t.next }));
+    await screen.findByText(t.forbidden);
+    expect(requests).toEqual([activityAuditViewer(cached.user), activityAuditViewer(cached.user)]);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("rechecks a fresh audit list on foreground after a session changed in another tab", async () => {
+    let changed = false;
+    let pending: ((value: Response) => void) | undefined;
+    focusManager.setFocused(true);
+    try {
+      stubApi({
+        "GET /api/auth/me": { body: actor("director") },
+        "GET /api/v1/audit": () => changed
+          ? new Promise<Response>(resolve => { pending = resolve; })
+          : Response.json({ total: 1, items: [event] }),
+      });
+      renderRoute("/admin/audit", { routes, locale: "en" });
+      await screen.findByText(event.objectId);
+      await act(async () => focusManager.setFocused(false));
+      changed = true;
+      await act(async () => focusManager.setFocused(true));
+      await waitFor(() => expect(pending).toBeDefined());
+      expect(screen.queryByRole("table")).toBeNull();
+      await act(async () => pending!(Response.json({ code: "forbidden", title: "Changed session" }, { status: 403 })));
+      await screen.findByText(t.forbidden);
+      expect(screen.queryByText(event.objectId)).toBeNull();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it("hides previously rendered data on refusal and checks the session", async () => {
@@ -125,6 +184,27 @@ describe("AUD-03 / AUD-04 read-only audit", () => {
     expect(screen.queryByRole("table")).toBeNull();
     await act(async () => complete!(Response.json({ total: 0, items: [] })));
     await screen.findByText(t.empty);
+  });
+
+  it.each([["kk", kk], ["ru", ru]] as const)("localizes recorded snapshot statuses in %s", async (locale, messages) => {
+    stubApi({
+      "GET /api/auth/me": { body: actor("director") },
+      "GET /api/v1/audit/snapshots": { body: {
+        total: 1, items: [{
+          id: eventId, period: "week", periodStart: "2026-11-09", periodEnd: "2026-11-15",
+          newRegistrations: 7, takenAt: "2026-11-16T00:00:00Z",
+          counts: [
+            { dimension: "profile_status", dimensionKey: "under_review", manufacturerCount: 3 },
+            { dimension: "update_status", dimensionKey: "unresponsive", manufacturerCount: 2 },
+          ],
+        }],
+      } },
+    });
+    renderRoute("/admin/audit/snapshots", { routes, locale });
+    await screen.findByText(messages.profile.statusValue.under_review);
+    expect(screen.getByText(messages.catalog.status.unresponsive)).toBeTruthy();
+    expect(screen.queryByText("under_review")).toBeNull();
+    expect(screen.queryByText("unresponsive")).toBeNull();
   });
 
   it("switches to the monthly server snapshot and displays recorded manufacturer counts", async () => {

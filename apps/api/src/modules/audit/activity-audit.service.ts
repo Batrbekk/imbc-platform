@@ -1,4 +1,4 @@
-import {auditPageSchema,activitySnapshotPageSchema,type AuditQuery,type SnapshotQuery} from '@imbc/contracts';
+import {activityAuditViewer,auditPageSchema,activitySnapshotPageSchema,type AuditQuery,type SnapshotQuery} from '@imbc/contracts';
 import {Inject,Injectable} from '@nestjs/common';
 import {sql,type SQL} from 'drizzle-orm';
 import type pg from 'pg';
@@ -19,13 +19,17 @@ export class ActivityAuditService {
   if(lpsOnly&&policy.can(actor.role,'lps.read','g_lps')===null) throw new ProblemException(403,'forbidden','Нет доступа к журналу.');
   return a.role;
  }
- private async run<T>(actor:AuthUser,lpsOnly:boolean,ip:string|null,work:(tx:Database,role:string)=>Promise<T>) {
+ private async run<T>(actor:AuthUser,lpsOnly:boolean,ip:string|null,viewer:string|undefined,work:(tx:Database,role:string)=>Promise<T>) {
   const action=lpsOnly?'lps.read':'audit.read';
-  try{return await actorTransaction(this.pool,this.audit,actor,{action,route:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',ip},async tx=>work(tx,await this.scope(tx,actor,lpsOnly)));}
+  try{return await actorTransaction(this.pool,this.audit,actor,{action,route:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',ip},async tx=>{
+   const role=await this.scope(tx,actor,lpsOnly);
+   if(viewer!==undefined&&viewer!==activityAuditViewer(actor)) throw new ProblemException(403,'forbidden','Изменился активный сеанс.');
+   return work(tx,role);
+  });}
   catch(error){if(error instanceof ProblemException&&error.getStatus()===403) await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action,objectType:'route',objectId:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',outcome:'denied',ip});throw error;}
  }
  async list(actor:AuthUser,q:AuditQuery,lpsOnly=false,ip:string|null=null){
-  return this.run(actor,lpsOnly,ip,async(tx,role)=>{
+  return this.run(actor,lpsOnly,ip,q.viewer,async(tx,role)=>{
    const lps=sql`(a.action like 'lps.%' and (a.object_type in('lps_company','lps_entry','lps_contact','lps_location') or (a.object_type='route' and (a.object_id='/api/v1/lps' or a.object_id like '/api/v1/lps/%'))))`;
    const where:SQL[]=[lpsOnly?lps:role==='administrator'?sql`(a.is_account_event or ${lps})`:sql`true`];
    if(q.action)where.push(sql`a.action=${q.action}`);if(q.objectType)where.push(sql`a.object_type=${q.objectType}`);if(q.objectId)where.push(sql`a.object_id=${q.objectId}`);
@@ -37,7 +41,7 @@ export class ActivityAuditService {
   });
  }
  async snapshots(actor:AuthUser,q:SnapshotQuery,ip:string|null=null){
-  return this.run(actor,false,ip,async(tx,role)=>{
+  return this.run(actor,false,ip,q.viewer,async(tx,role)=>{
    if(role!=='director') throw new ProblemException(403,'forbidden','Нет доступа к снимкам реестра.');
    const {rows}=await tx.execute<{value:unknown}>(sql`with scoped as(select * from activity_snapshot where ${q.period?sql`period=${q.period}::snapshot_period`:sql`true`}),page as(select * from scoped order by period_start desc,id offset ${q.offset} limit ${q.limit})
     select jsonb_build_object('total',(select count(*) from scoped),'items',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'period',p.period,'periodStart',p.period_start,'periodEnd',p.period_end,'newRegistrations',p.new_registrations,'takenAt',p.taken_at,

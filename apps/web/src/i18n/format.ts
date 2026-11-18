@@ -50,15 +50,38 @@ function withDate(value: DateInput, render: (date: Date) => string): string {
   return Number.isNaN(date.getTime()) ? NO_DATE : render(date);
 }
 
-/** Almaty calendar filters include the entire last day, including PostgreSQL's microseconds. */
-const almatyOffset = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, timeZoneName: "longOffset" });
+const DAY_MS = 86_400_000;
+const almatyCalendar = new Intl.DateTimeFormat("en-US", {
+  timeZone: TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
+function almatyIsoDate(instant: number): string {
+  const parts = almatyCalendar.formatToParts(instant);
+  const year = parts.find(part => part.type === "year")?.value.padStart(4, "0");
+  const month = parts.find(part => part.type === "month")?.value;
+  const day = parts.find(part => part.type === "day")?.value;
+  return `${year}-${month}-${day}`;
+}
+
+/** Use the next local midnight for a through date. A day can include a repeated local hour. */
 export function almatyDateBoundary(date: string, end: boolean): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
-  const noon = new Date(date + "T12:00:00Z");
-  if (Number.isNaN(noon.getTime())) return date;
-  const offset = almatyOffset.formatToParts(noon).find(part => part.type === "timeZoneName")?.value.match(/^GMT([+-]\d{2}:\d{2})$/)?.[1];
-  return offset ? date + (end ? "T23:59:59.999999" : "T00:00:00.000") + offset : date;
+  const utc = new Date(date + "T00:00:00Z");
+  if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== date) return date;
+  const target = utc.getTime() + (end ? DAY_MS : 0);
+  const localDate = new Date(target).toISOString().slice(0, 10);
+  let low = target - DAY_MS, high = target + DAY_MS;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (almatyIsoDate(middle) < localDate) low = middle + 1;
+    else high = middle;
+  }
+  if (!end) return new Date(low).toISOString();
+  // ISO has milliseconds; add the final three digits for PostgreSQL's last microsecond.
+  return new Date(low - 1).toISOString().replace(/Z$/, "999Z");
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");

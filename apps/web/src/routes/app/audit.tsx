@@ -1,4 +1,4 @@
-import { activitySnapshotPageSchema, auditPageSchema, auditQuerySchema, can } from "@imbc/contracts";
+import { activityAuditViewer, activitySnapshotPageSchema, auditPageSchema, auditQuerySchema, can, PROFILE_STATUSES, UPDATE_STATUSES } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
@@ -57,12 +57,14 @@ function AuditScreen({ view }: { view: View }) {
 
 function AuditContent({ user, view, refetchSession }: { user: Me["user"]; view: View; refetchSession: () => Promise<unknown> }) {
   const t = useTranslations("audit");
+  const profileStatus = useTranslations("profile.statusValue");
+  const freshness = useTranslations("catalog.status");
   const format = useFormat();
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState<Filters>(new URLSearchParams());
   const [period, setPeriod] = useState<Period>("week");
   const [invalid, setInvalid] = useState(false);
-  const queryParams = new URLSearchParams({ offset: String(offset), limit: String(pageSize) });
+  const queryParams = new URLSearchParams({ offset: String(offset), limit: String(pageSize), viewer: activityAuditViewer(user) });
   const snapshots = view === "snapshots";
   if (snapshots) queryParams.set("period", period);
   else filters.forEach((value, name) => queryParams.set(name, value));
@@ -77,6 +79,8 @@ function AuditContent({ user, view, refetchSession }: { user: Me["user"]; view: 
     gcTime: 0,
     retry: false,
     refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   });
   const denied = results.error instanceof ApiError && [401, 403].includes(results.error.status);
   useEffect(() => {
@@ -99,6 +103,12 @@ function AuditContent({ user, view, refetchSession }: { user: Me["user"]; view: 
       setOffset(0);
       setFilters(selected);
     }
+  }
+
+  function snapshotValue(dimension: string, value: string) {
+    if (dimension === "profile_status" && PROFILE_STATUSES.some(status => status === value)) return profileStatus(value);
+    if (dimension === "update_status" && UPDATE_STATUSES.some(status => status === value)) return freshness(value);
+    return value;
   }
 
   const total = results.data?.events?.total ?? results.data?.snapshots?.total ?? 0;
@@ -198,7 +208,7 @@ function AuditContent({ user, view, refetchSession }: { user: Me["user"]; view: 
                             {item.counts.map(row => (
                               <TableRow key={JSON.stringify([row.dimension, row.dimensionKey])}>
                                 <TableCell>{t(row.dimension)}</TableCell>
-                                <TableCell className="whitespace-normal break-all">{row.dimensionKey}</TableCell>
+                                <TableCell className="whitespace-normal break-all">{snapshotValue(row.dimension, row.dimensionKey)}</TableCell>
                                 <TableCell className="text-right">{format.number(row.manufacturerCount)}</TableCell>
                               </TableRow>
                             ))}
