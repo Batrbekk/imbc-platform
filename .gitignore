@@ -13,3 +13,7 @@ coverage/
 .synced-revision
 __pycache__/
 *.py[cod]
+
+# Private BuildKit OCI job output and ephemeral workspace
+/imbc-oci-candidate/
+/.imbc-oci-*/

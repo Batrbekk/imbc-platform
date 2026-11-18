@@ -2,9 +2,10 @@
 # Образ backend: один артефакт, три роли — api (HTTP), worker (очередь) и migrate (Job).
 # Роль выбирается командой запуска, см. compose.yaml (архитектура §6, ADR-02).
 ARG NODE_VERSION=26
+ARG NODE_IMAGE=node:${NODE_VERSION}-alpine
 ARG PNPM_VERSION=10.28.0
 
-FROM node:${NODE_VERSION}-alpine AS base
+FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION
 # В Node 25+ corepack не входит в поставку — ставим pnpm явно.
 RUN npm install -g pnpm@${PNPM_VERSION} && pnpm config set store-dir /pnpm-store
@@ -24,7 +25,7 @@ RUN pnpm --filter @imbc/contracts build && pnpm --filter @imbc/api build
 RUN --mount=type=cache,id=pnpm,target=/pnpm-store \
     pnpm --filter @imbc/api deploy --legacy --prod /out
 
-FROM node:${NODE_VERSION}-alpine AS runtime
+FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 RUN apk add --no-cache tini
