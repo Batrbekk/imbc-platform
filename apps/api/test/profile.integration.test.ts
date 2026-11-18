@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   catalogFilterSchema,
@@ -12,14 +13,23 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
+import { AuditService } from '../src/common/audit.service.js';
 import { ProblemException } from '../src/common/problem.js';
+import type { Env } from '../src/config/env.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { extractPrefill } from '../src/modules/adata/company-info.js';
 import { AccountsService } from '../src/modules/admin/accounts.service.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
+import { FilesService } from '../src/modules/files/files.service.js';
+import { acceptUpload } from '../src/modules/files/upload.js';
 import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
+import { SiteSurveyPublicationService } from '../src/modules/site-survey/site-survey-publication.service.js';
+import { SiteSurveyUploadService } from '../src/modules/site-survey/site-survey-upload.service.js';
+import { SiteSurveyService } from '../src/modules/site-survey/site-survey.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { MemoryObjectStorage } from './support/memory-storage.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
@@ -284,14 +294,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('свой профиль про�
   });
 
   it('организация без БИН — ответ не проходит схему: обычный Error, не ZodError (сбой сервера, 500)', async () => {
-    const [org] = await db.insert(schema.organizations).values({ type: 'manufacturer', name: 'Без БИН' }).returning();
-    await db.insert(schema.manufacturerProfiles).values({ organizationId: org!.id });
-
-    const error = await profiles.own(org!.id).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(ZodError);
-    expect(error).not.toBeInstanceOf(ProblemException);
-    expect((error as Error).cause).toBeInstanceOf(ZodError);
+    const rollback = new Error('Rollback the deliberately invalid fixture');
+    await expect(db.transaction(async (raw) => {
+      const tx = raw as unknown as Database;
+      const [org] = await tx.insert(schema.organizations).values({ type: 'manufacturer', name: 'Без БИН' }).returning();
+      await tx.insert(schema.manufacturerProfiles).values({ organizationId: org!.id });
+      const error = await new ProfilesService(tx).own(org!.id).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(ZodError);
+      expect(error).not.toBeInstanceOf(ProblemException);
+      expect((error as Error).cause).toBeInstanceOf(ZodError);
+      throw rollback;
+    })).rejects.toBe(rollback);
   });
 
   describe('чтение Adata своего профиля (MAN-06, MAN-07, GEN-11)', () => {
@@ -414,36 +428,73 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('свой профиль про�
     });
 
     it('каталог, страница компании и аккаунты без значений Adata', async () => {
-      const m = await manufacturer('Адата Видимый', {
-        status: 'draft',
-        updateStatus: 'active',
-        verifiedAt: new Date('2026-11-03T10:00:00Z'),
-        completenessPct: 100,
-      });
+      const m = await manufacturer('Адата Видимый', { status: 'draft' });
       const graph = await seedSubmissionProfile(pool, { profile: m.profile.id, org: m.org.id });
       await workflow.verify(graph);
       await workflow.green(graph);
-      await project(m.org, m.profile.id, false, graph.revisions);
+
+      const audit = new AuditService(db);
+      const files = new FilesService(db, workflow.boss, new MemoryObjectStorage(), {
+        S3_BUCKET_FILES: 'adata-privacy-fixture',
+      } as Env, audit);
+      const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url));
+      const signed = await acceptUpload({
+        buffer: bytes, originalname: 'survey.pdf', mimetype: 'application/pdf',
+      } as Express.Multer.File);
+      const { upload: report } = await new SiteSurveyUploadService(pool, files, audit).upload(
+        workflow.expert, m.profile.id, signed, null,
+      );
+      await new SiteSurveyService(pool, audit, new SiteSurveyPublicationService()).create(workflow.expert, m.profile.id, {
+        visitStartedOn: '2020-01-01', visitEndedOn: null, result: 'yes', expiresOn: null,
+        comment: null, reportFileId: report.fileId,
+      }, randomUUID());
       const projected = () =>
         db.select().from(schema.catalogVisible).where(eq(schema.catalogVisible.profileId, m.profile.id));
       const before = await projected();
+      expect(before).toEqual([expect.objectContaining({ projectionVersion: 2, siteSurveyed: true })]);
 
       await adataRead(m, 'received');
       // Значения действительно есть — их видит только сам производитель.
       const own = JSON.stringify(await profiles.ownAdata(m.org.id));
       for (const value of PERSONAL) expect(own).toContain(value);
 
-      const catalog = new CatalogService(db, { get: vi.fn(), set: vi.fn() } as never);
-      const answers: [string, unknown][] = [
-        ['поиск', await catalog.search(catalogFilterSchema.parse({}), 'visible')],
-        ['поиск по БИН', await catalog.search(catalogFilterSchema.parse({ q: m.org.bin! }), 'visible')],
-        ['поиск по названию', await catalog.search(catalogFilterSchema.parse({ q: m.org.name }), 'visible')],
-        ['аккаунты', await new AccountsService(db).list()],
-      ];
-      for (const role of ['operator', 'observer', 'director'] as const)
-        answers.push([`страница компании, ${role}`, await catalog.company(m.profile.id, role)]);
-      // Профиль действительно в выдаче — иначе проверка ничего не значит.
-      expect(JSON.stringify(answers[1]![1])).toContain(m.profile.id);
+      const catalog = new CatalogService(db, { get: vi.fn(), set: vi.fn() } as never, audit);
+      const accounts = await new AccountsService(db).list();
+      expect(accounts.organizations).toContainEqual(expect.objectContaining({
+        id: m.org.id, accounts: [expect.objectContaining({ id: graph.actor.id })],
+      }));
+      const answers: [string, unknown][] = [['аккаунты', accounts]];
+      for (const role of ['operator', 'observer', 'director'] as const) {
+        const organizationType = role === 'director' ? 'imbc' : role;
+        const organizationId = role === 'director' ? workflow.expert.organizationId : (
+          await db.insert(schema.organizations).values({ type: organizationType, name: 'Adata privacy ' + role })
+            .returning({ id: schema.organizations.id })
+        )[0]!.id;
+        const email = role + '@adata-privacy.local';
+        const [account] = await db.insert(schema.userAccounts).values({ organizationId, role, state: 'active', email })
+          .returning({ id: schema.userAccounts.id });
+        const actor: AuthUser = { id: account!.id, organizationId, organizationType, role, email, fullName: null, locale: 'ru' };
+        for (const q of [undefined, m.org.bin!, before[0]!.nameRu]) {
+          const page = await catalog.search(catalogFilterSchema.parse(q ? { q } : {}), role === 'director' ? 'all' : 'visible', actor);
+          expect(page.items, role).toContainEqual(expect.objectContaining({ profileId: m.profile.id }));
+          answers.push([`поиск ${role}: ${q ?? 'все'}`, page]);
+        }
+
+        const company = await catalog.company(m.profile.id, role, actor);
+        const published = 'published' in company ? company.published : company;
+        expect(published?.siteSurvey?.report, role).toMatchObject({
+          fileId: report.fileId, versionId: report.versionId, versionNumber: 1, canDownload: true,
+        });
+        answers.push([`страница компании, ${role}`, company]);
+
+        const content = await files.describe({
+          sessionId: randomUUID(), user: actor, mfaPassed: true, responsibilityAccepted: true,
+        }, report.fileId, 1, null);
+        expect(content, role).toEqual({
+          originalName: 'survey.pdf', mediaType: 'application/pdf', byteSize: bytes.length, versionNumber: 1,
+        });
+        answers.push([`файл отчёта, ${role}`, content]);
+      }
 
       for (const [what, answer] of answers) {
         const text = JSON.stringify(answer);
