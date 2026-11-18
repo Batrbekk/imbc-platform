@@ -57,6 +57,12 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
 ещё не проверяет Kubernetes объекты и не утверждает его на выкат. Зафиксировать
 хеш в закрытом согласовании независимо от процесса генерации пакета.
 
+Оба режима отклоняют любую запись `.gitattributes` в утверждённом коммите
+в корне GitOps-репозитория, в каждом предке каталога манифестов и в самом
+каталоге. Манифесты должны лежать в одном плоском каталоге без подкаталогов.
+Так правила `ident`, переводы строк, перекодировка или checkout-фильтры,
+заданные в этом дереве, не смогут изменить байты после измерения Git blob.
+
 Шаблон утверждаемого файла; значения в угловых скобках намеренно не проходят
 проверку:
 
@@ -140,8 +146,10 @@ python3 -I infrastructure/kubernetes/scripts/prepare-manual-argo-handoff.py prep
   AppProject, и Applications, пытающихся воспользоваться этим проектом
   в Argo namespace. AppProject сам по себе не умеет ограничить путь и
   Git revision операции. Эти правила фиксируют source/destination/project,
-  исключают alternative source, другой commit, автоматический sync, prune,
-  force, выбор ресурсов и удаление защищённых control-plane объектов.
+  запрещают sourceHydrator, подмену источника/commit и прямую передачу
+  манифестов в sync operation, а также автоматический sync, prune, force,
+  выбор ресурсов, делегирование destination service accounts через проект
+  и удаление защищённых control-plane объектов.
   Это cluster-scoped bootstrap вне разрешений Workload Application.
 - `handoff-receipt.json`: пины входов и хеши двух отдельных файлов,
   без приватных значений профилей, документов или секретов.
@@ -153,10 +161,24 @@ admission/type-checking CEL и отсутствие ошибок типов; н�
 контуре подтверждает, что точный Application/Project создаются, а штатная
 ручная полная операция на закреплённом SHA принимается. Отдельно отвергаются
 подмена repo/path/commit/destination (включая sync API override), другая
-Application с тем же проектом, prune/force/local override и прямой доступ
-без роли. Проверить, что Argo CD/operator не обходит admission и не
-переводит runtime на broad destination credentials. Сам этот офлайн
-генератор не выдаёт доказательство такой проверки.
+Application с тем же проектом, `operation.sync.manifests` с хотя бы одним
+манифестом, любой `spec.sourceHydrator`, непустой
+`AppProject.spec.destinationServiceAccounts`, prune/force и прямой доступ
+без роли. Для положительного теста использовать полную ручную операцию
+с `operation.sync.revision`, равным точному release SHA, `prune: false`
+и без inline manifests или смены источника.
+
+На том же контуре проверить применяемую конфигурацию выделенного
+repo-server: `.git/info/attributes`, системные и глобальные атрибуты,
+`core.attributesFile`, нормализацию через `core.autocrlf`, фильтры/LFS
+и расширения рендера. Они не должны менять содержимое. Для точных
+repo/commit/path сверить имена и хеши файлов реального checkout
+с `bundleSha256` по описанному выше формату, затем сверить инвентарь
+и содержимое реально отрендеренных Argo объектов с утверждёнными JSON
+(сравнивать содержимое объектов после разбора JSON/YAML). Проверить, что
+Argo CD/operator не обходит admission и не использует более широкие
+destination credentials. Локальная проверка Git blob не выдаёт
+доказательство ни одной из этих проверок целевого контура.
 
 Операторы выпуска получают отдельно утверждённый Argo RBAC `get/sync`
 только для точного Application; без `update`, `override`, `delete`,

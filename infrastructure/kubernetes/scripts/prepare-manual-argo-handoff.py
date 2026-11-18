@@ -215,7 +215,15 @@ def bundle_from_git(repo, config):
           and git(repo, "cat-file", "-t", commit) == b"commit\n", "release-not-a-commit")
     root = commit + ":" + config["bundlePath"]
     check(git(repo, "cat-file", "-t", root) == b"tree\n", "bundle-not-a-tree")
-    listing = git(repo, "ls-tree", "-z", root)
+    path = config["bundlePath"].split("/")
+    # Git can transform raw blobs on checkout through a .gitattributes in
+    # any containing directory. Refuse the entry itself, regardless of type
+    # or rules. The flat bundle inventory below rules out deeper attributes.
+    for depth in range(len(path) + 1):
+        tree = commit if depth == 0 else commit + ":" + "/".join(path[:depth])
+        check(not git(repo, "ls-tree", "-z", "--full-tree", tree, "--", ".gitattributes"),
+              "committed-git-attributes")
+    listing = git(repo, "ls-tree", "-z", "--full-tree", root)
     check(listing.endswith(b"\0") and len(listing) <= 16384, "bundle-git-tree")
     rows = listing[:-1].split(b"\0")
     check(0 < len(rows) <= MAX_MANIFESTS, "bundle-file-count")
@@ -423,6 +431,7 @@ def admission_bootstrap(config, allowed):
         f"has({s})", f'{s}.repoURL == {cel(config["repositoryUrl"])}',
         f'{s}.path == {cel(config["bundlePath"])}', f"{s}.targetRevision == {cel(sha_ref)}",
         same_destination(dest, config), list_empty("object.spec.sources"),
+        "!has(object.spec.sourceHydrator)",
         *(f"!has({s}.{field})" for field in ("helm", "kustomize", "plugin")),
         *(equal_or_unset(f"{s}.{field}", "") for field in ("chart", "ref")),
         f"has({s}.directory)", f'{s}.directory.include == "*.json"',
@@ -438,7 +447,7 @@ def admission_bootstrap(config, allowed):
         f"(!has({sync}.revisions) || (size({sync}.revisions) <= 1 && "
         f"{sync}.revisions.all(r, r == {cel(sha_ref)})))",
         equal_or_unset(sync + ".prune", False), f"!has({sync}.source)", list_empty(sync + ".sources"),
-        list_empty(sync + ".resources"), list_empty(sync + ".syncOptions"),
+        list_empty(sync + ".resources"), list_empty(sync + ".syncOptions"), list_empty(sync + ".manifests"),
         f"(!has({sync}.syncStrategy) || (" + " && ".join(
             f"(!has({sync}.syncStrategy.{name}) || {equal_or_unset(f'{sync}.syncStrategy.{name}.force', False)})"
             for name in ("apply", "hook")) + "))",
@@ -465,6 +474,7 @@ def admission_bootstrap(config, allowed):
         f"size({project}.namespaceResourceWhitelist) == {len(allowed)}",
         f"{project}.namespaceResourceWhitelist.all(k, {kinds})",
         list_empty(project + ".roles"), list_empty(project + ".sourceNamespaces"),
+        list_empty(project + ".destinationServiceAccounts"),
     )), "The IMBC project is restricted to the approved repository, destination and kinds."),)
     return kube_list(
         *admission_policy(config, "imbc-r2-application-boundary", "applications", app_scope, app_rules),

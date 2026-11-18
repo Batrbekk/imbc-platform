@@ -253,13 +253,13 @@ class LocalGitTests(unittest.TestCase):
         self.git("add", "--all")
         self.git("commit", "-m", "synthetic")
 
-    def run_prepare(self, config=None, oci=None, live=None, expected_sha=None):
+    def run_prepare(self, config=None, oci=None, live=None, expected_sha=None, repo=None):
         config_raw = raw(config or self.config)
         for name, content in (("approval.json", config_raw), ("oci.json", oci or self.oci),
                               ("acceptance.json", live or self.live)):
             (self.root / name).write_bytes(content)
         out = self.root / "result"
-        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "prepare", "--repo", str(self.repo), "--approval",
+        result = subprocess.run([sys.executable, "-I", str(SCRIPT), "prepare", "--repo", str(repo or self.repo), "--approval",
                                  str(self.root / "approval.json"), "--approval-sha256", expected_sha or HANDOFF.sha(config_raw),
                                  "--oci-receipt", str(self.root / "oci.json"), "--live-receipt",
                                  str(self.root / "acceptance.json"), "--output", str(out)],
@@ -298,6 +298,19 @@ class LocalGitTests(unittest.TestCase):
         for item in (GIT, BASE_PATH, SERVER, self.commit, "operation.sync.prune == false", "operation.sync.source",
                      "spec.syncPolicy.automated", "request.operation != \"DELETE\""):
             self.assertIn(item, spec_lock)
+        # The ordinary manual full sync can use the exact SHA and omit
+        # manifests (or supply an empty list). An inline manifest overrides Git
+        # in Argo; the operation guard must require an absent or empty list.
+        source_rule, _, operation_rule = [row["expression"] for row in application_policy["spec"]["validations"][1:]]
+        self.assertIn(f'(!has(object.operation.sync.revision) || object.operation.sync.revision in ["", "{self.commit}"])',
+                      operation_rule)
+        self.assertIn("(!has(object.operation.sync.manifests) || size(object.operation.sync.manifests) == 0)",
+                      operation_rule)
+        self.assertNotIn("sourceHydrator", app["spec"])
+        self.assertIn("!has(object.spec.sourceHydrator)", source_rule)
+        self.assertNotIn("destinationServiceAccounts", project["spec"])
+        self.assertIn("(!has(object.spec.destinationServiceAccounts) || size(object.spec.destinationServiceAccounts) == 0)",
+                      project_policy["spec"]["validations"][1]["expression"])
         # An existing result is refused without overwriting it.
         again, _ = self.run_prepare()
         self.assertIn(b"output-must-be-new", again.stderr)
@@ -325,6 +338,73 @@ class LocalGitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(b"non-rendered-bundle-entry", result.stderr)
         self.assertFalse(out.exists())
+
+    def test_checkout_ident_expands_a_pinned_blob_and_both_subcommands_refuse(self):
+        manifest = fixture_bundle()["config.json"]
+        manifest["data"]["MARKER"] = "$Id$"
+        path = self.directory / "config.json"
+        path.write_bytes(raw(manifest))
+        (self.repo / ".gitattributes").write_text("*.json ident\n")
+        self.publish_fixture()
+        relative = str(path.relative_to(self.repo))
+        original = self.git("cat-file", "blob", "HEAD:" + relative).encode("ascii")
+        path.unlink()
+        self.git("checkout-index", "--force", "--", relative)
+        self.assertIn(b'"$Id$"', original)
+        self.assertIn(b'"$Id: ', path.read_bytes())
+        self.assertNotEqual(path.read_bytes(), original)
+        head = self.git("rev-parse", "HEAD").strip()
+        bundle = {name: raw(resource) for name, resource in fixture_bundle().items()}
+        bundle[path.name] = original
+        config = {**self.config, "releaseCommit": head, "bundleSha256": HANDOFF.sha(HANDOFF.bundle_index(bundle))}
+        oci, live = pinned_receipts(config)
+        result, out = self.run_prepare(config, oci, live)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"committed-git-attributes", result.stderr)
+        self.assertFalse(out.exists())
+        measure = subprocess.run([sys.executable, str(SCRIPT), "bundle-pin", "--repo", str(self.repo),
+                                  "--repository-url", GIT, "--release-commit", head, "--bundle-path", BASE_PATH],
+                                 capture_output=True, timeout=20)
+        self.assertEqual(measure.returncode, 1)
+        self.assertIn(b"committed-git-attributes", measure.stderr)
+
+    def test_refuses_attributes_at_each_ancestor_and_within_the_flat_bundle(self):
+        ancestors = (self.repo, *reversed([path for path in self.directory.parents if self.repo in path.parents]),
+                     self.directory)
+        for prefix in ancestors:
+            with self.subTest(prefix=prefix.relative_to(self.repo)):
+                attr = prefix / ".gitattributes"
+                attr.write_text("# Even an inapplicable attributes file is refused.\n")
+                self.publish_fixture()
+                config = {**self.config, "releaseCommit": self.git("rev-parse", "HEAD").strip()}
+                oci, live = pinned_receipts(config)
+                result, out = self.run_prepare(config, oci, live, repo=self.directory)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"committed-git-attributes", result.stderr)
+                self.assertFalse(out.exists())
+                self.git("reset", "--hard", self.commit)
+        nested = self.directory / "nested"
+        nested.mkdir()
+        (nested / ".gitattributes").write_text("*.json ident\n")
+        self.publish_fixture()
+        config = {**self.config, "releaseCommit": self.git("rev-parse", "HEAD").strip()}
+        oci, live = pinned_receipts(config)
+        result, out = self.run_prepare(config, oci, live)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"non-rendered-bundle-entry", result.stderr)
+        self.assertFalse(out.exists())
+
+    def test_sibling_committed_attributes_and_uncommitted_root_attributes_do_not_affect_bundle(self):
+        sibling = self.directory.parent / "unrelated"
+        sibling.mkdir()
+        (sibling / ".gitattributes").write_text("*.json ident\n")
+        self.publish_fixture()
+        (self.repo / ".gitattributes").write_text("*.json ident\n")
+        config = {**self.config, "releaseCommit": self.git("rev-parse", "HEAD").strip()}
+        oci, live = pinned_receipts(config)
+        result, out = self.run_prepare(config, oci, live, repo=self.directory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(out.exists())
 
 
 if __name__ == "__main__":
