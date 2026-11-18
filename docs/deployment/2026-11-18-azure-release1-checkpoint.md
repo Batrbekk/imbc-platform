@@ -120,6 +120,9 @@ Mailpit). В проверенных ресурсах Ingress и Gateway API не
 ответили 200 до и после, службы и правила не меняли.
 [Скрипт наблюдения](../../infrastructure/azure/observe-release1-k3s-scope.sh)
 использует GET/LIST с локальным TLS для K3s и один GET Caddy по loopback.
+Отдельный [осмотр unit, CRI и привязок PVC/PV](2026-11-19-azure-dev-k3s-window.md)
+показал, почему требуется отдельно испытать остановку и возврат K3s
+перед окном Compose, и описывает подготовку этой репетиции.
 
 [Azure control plane](/private/tmp/imbc-azure-control-plane-observation-r2qudoe8/receipt.json)
 не показал постоянных Managed Run Command ресурсов для VM, но отдельная
