@@ -11,15 +11,19 @@ import { parseOrThrow } from '../../common/problem.js';
 import { ENV, type Env } from '../../config/env.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, CanInClass } from '../auth/guards.js';
-import { isInitialNdaPending, SessionService } from '../auth/session.service.js';
+import { SessionService } from '../auth/session.service.js';
+import { requirementsStaffForbidden } from './technical-requirements-manufacturer.service.js';
+import {
+  isTechnicalRequirementsStaff, sameTechnicalRequirementsSession, type TechnicalRequirementsReader,
+} from './technical-requirements-session.js';
 import {
   isViewerLockWait,
   requirementsViewerProblem,
   TechnicalRequirementsViewerService,
 } from './technical-requirements-viewer.service.js';
 
-@ApiTags('Manufacturer technical requirements')
-@Controller('v1/technical-requirements')
+@ApiTags('Published technical requirements viewer')
+@Controller('v1')
 export class TechnicalRequirementsViewerController {
   private readonly logger = new Logger(TechnicalRequirementsViewerController.name);
 
@@ -29,20 +33,7 @@ export class TechnicalRequirementsViewerController {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  private sameSession(original: AuthContext, current: AuthContext): boolean {
-    return !(
-      current.sessionId !== original.sessionId ||
-      current.user.id !== original.user.id ||
-      current.user.organizationId !== original.user.organizationId ||
-      current.user.role !== 'manufacturer' ||
-      current.user.organizationType !== 'manufacturer' ||
-      !current.mfaPassed ||
-      !current.responsibilityAccepted ||
-      isInitialNdaPending(current)
-    );
-  }
-
-  @Post(':productId/documents/:documentId/page')
+  @Post('technical-requirements/:productId/documents/:documentId/page')
   @HttpCode(200)
   @CanInClass('forecast.read', 'f_forecast')
   @ApiProduces('image/png', 'application/problem+json')
@@ -54,6 +45,34 @@ export class TechnicalRequirementsViewerController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    return this.servePage(auth, productId, documentId, body, req, res, 'manufacturer');
+  }
+
+  @Post('staff/technical-requirements/:productId/documents/:documentId/page')
+  @HttpCode(200)
+  @CanInClass('forecast.read', 'f_forecast')
+  @ApiProduces('image/png', 'application/problem+json')
+  async staffPage(
+    @Auth() auth: AuthContext,
+    @Param('productId') productId: string,
+    @Param('documentId') documentId: string,
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.servePage(auth, productId, documentId, body, req, res, 'staff');
+  }
+
+  private async servePage(
+    auth: AuthContext, productId: string, documentId: string, body: unknown,
+    req: Request, res: Response, reader: TechnicalRequirementsReader,
+  ): Promise<void> {
+    const ip = auditIp(req);
+    if (reader === 'staff' && !isTechnicalRequirementsStaff(auth.user)) {
+      const error = requirementsStaffForbidden(auth.user);
+      await this.viewer.auditDeniedHandoff(error, auth.user, ip, reader);
+      throw error;
+    }
     const request = {
       ...parseOrThrow(technicalRequirementsPageQuerySchema, body),
       productId: parseOrThrow(technicalRequirementsIdSchema, productId),
@@ -64,17 +83,16 @@ export class TechnicalRequirementsViewerController {
     req.once('aborted', cancel);
     res.once('close', cancel);
     if (req.aborted || res.destroyed) cancel();
-    const ip = auditIp(req);
     const changed = () => requirementsViewerProblem(auth.user, 'technical_requirements_session_changed', 401);
     let release: (() => void) | undefined;
     let committed = false;
     try {
-      const image = await this.viewer.render(auth.user, request, ip, abort.signal);
+      const image = await this.viewer.render(auth.user, request, ip, abort.signal, reader);
       release = image.release;
       const cookie: unknown = req.cookies?.[this.env.SESSION_COOKIE_NAME];
       const sent = await this.sessions.withCurrentSession(
         typeof cookie === 'string' ? cookie : undefined, auth, async (current, tx, unexpired) => {
-          if (!this.sameSession(auth, current)) throw changed();
+          if (!sameTechnicalRequirementsSession(auth, current, reader)) throw changed();
           await this.viewer.confirm(current.user, image, ip, tx);
           if (!unexpired()) throw changed();
           if (abort.signal.aborted || res.destroyed) {
@@ -112,7 +130,7 @@ export class TechnicalRequirementsViewerController {
         return;
       }
       if (isViewerLockWait(error)) throw requirementsViewerProblem(auth.user, 'technical_requirements_viewer_busy', 503);
-      if (release) await this.viewer.auditDeniedHandoff(error, auth.user, ip);
+      if (release) await this.viewer.auditDeniedHandoff(error, auth.user, ip, reader);
       throw error;
     } finally {
       if (!committed) release?.();
