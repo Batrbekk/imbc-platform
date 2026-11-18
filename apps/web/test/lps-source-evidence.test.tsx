@@ -91,7 +91,8 @@ describe("LPS import evidence and append-only resolutions", () => {
     await user.type(field, "  Confirmed in supplier review.  ");
     await user.click(panel.getByRole("button", { name: labels.recordDecision }));
     await panel.findByText(labels.saved);
-    expect(received).toMatchObject([{ supersedesId: null, decision: "Confirmed in supplier review." }]);
+    expect(received).toMatchObject([{ supersedesId: null, decision: "Confirmed in supplier review.",
+      expectedAccountId: lpsId(1), expectedOrganizationId: lpsId(2), expectedRole: role }]);
     expect(received[0]?.operationKey).toMatch(/^[a-f0-9-]{36}$/);
     expect(panel.getByText("Confirmed in supplier review.")).toBeTruthy();
     expect(panel.getByText("Accepted plan reason")).toBeTruthy();
@@ -166,6 +167,73 @@ describe("LPS import evidence and append-only resolutions", () => {
     expect(sent).toHaveLength(2);
     expect(sent[1]).toBe(sent[0]);
     expect(panel.getByText("Decision committed on first request")).toBeTruthy();
+  });
+
+  it.each(["before first send", "before replay"] as const)("fails closed when another tab replaces the live cookie %s while Me is stale", async timing => {
+    const originalAccount = lpsId(1), anotherStaffAccount = lpsId(999);
+    let cookieAccount = originalAccount;
+    const saved: LpsSourceResolution[] = [];
+    const sent: { body: string; actor: string }[] = [];
+    stubLps("expert", {
+      ["GET " + detailPath]: { body: entry },
+      ["GET " + evidencePath]: url => evidence(url, [source(firstRow, "Original account workbook.xlsx")]),
+      ["GET " + historyPath(firstRow)]: url => history(url, saved),
+      ["POST " + historyPath(firstRow)]: (_url, init) => {
+        sent.push({ body: String(init?.body), actor: cookieAccount });
+        const body = JSON.parse(String(init?.body)) as LpsSourceResolutionWrite;
+        if (body.expectedAccountId && body.expectedAccountId !== cookieAccount)
+          return response({ code: "lps_evidence_session_changed" }, 403);
+        const result = { ...stored(saved.length + 1, body.decision, body.supersedesId), recordedBy: cookieAccount };
+        saved.push(result);
+        if (timing === "before replay" && saved.length === 1) return Promise.reject(new TypeError("reply dropped after commit"));
+        return response(result, 201);
+      },
+    });
+    const { user, queryClient } = renderRoute("/lps", { routes, locale: "en" });
+    const dialog = await openCard(user);
+    const panel = await openEvidence(user, dialog);
+    const labels = en.lps.sourceEvidence, decision = "Only the original account prepared this";
+    await user.type(await panel.findByRole("textbox", { name: labels.decision }), decision);
+    if (timing === "before replay") {
+      await user.click(panel.getByRole("button", { name: labels.recordDecision }));
+      await panel.findByText(labels.uncertain);
+    }
+    cookieAccount = anotherStaffAccount; // HttpOnly cookie changed; this tab has not fetched Me again.
+    expect(queryClient.getQueryData(meKey)).toEqual(lpsMe("expert"));
+    await user.click(panel.getByRole("button", { name: timing === "before replay" ? labels.retrySame : labels.recordDecision }));
+    await waitFor(() => expect(dialog.getByRole("alert").textContent).toContain(en.lps.errors.sessionChanged));
+    expect(sent.map(call => call.actor)).toEqual(timing === "before replay" ? [originalAccount, anotherStaffAccount] : [anotherStaffAccount]);
+    expect(JSON.parse(sent.at(-1)!.body)).toMatchObject({
+      expectedAccountId: originalAccount, expectedOrganizationId: lpsId(2), expectedRole: "expert", decision,
+    });
+    if (timing === "before replay") expect(sent[1]?.body).toBe(sent[0]?.body);
+    expect(saved.map(result => result.recordedBy)).toEqual(timing === "before replay" ? [originalAccount] : []);
+    expect(screen.queryByText("Original account workbook.xlsx")).toBeNull();
+    expect(screen.queryByDisplayValue(decision)).toBeNull();
+    expect(screen.queryByText(labels.saved)).toBeNull();
+    expect(screen.queryByRole("button", { name: labels.retrySame })).toBeNull();
+  });
+
+  it("hides the editor instead of reporting success when an append receipt has a different author", async () => {
+    let historyReads = 0;
+    stubLps("expert", {
+      ["GET " + detailPath]: { body: entry },
+      ["GET " + evidencePath]: url => evidence(url, [source(firstRow, "Private source.xlsx")]),
+      ["GET " + historyPath(firstRow)]: url => { historyReads++; return history(url, []); },
+      ["POST " + historyPath(firstRow)]: () => response({ ...stored(1, "Private draft", null), recordedBy: lpsId(999) }, 201),
+    });
+    const { user } = renderRoute("/lps", { routes, locale: "en" });
+    const dialog = await openCard(user);
+    const panel = await openEvidence(user, dialog);
+    const labels = en.lps.sourceEvidence;
+    await user.type(await panel.findByRole("textbox", { name: labels.decision }), "Private draft");
+    await user.click(panel.getByRole("button", { name: labels.recordDecision }));
+    await waitFor(() => expect(dialog.getByRole("alert").textContent).toContain(en.lps.errors.sessionChanged));
+    expect(historyReads).toBe(1);
+    expect(screen.queryByText("Private source.xlsx")).toBeNull();
+    expect(screen.queryByDisplayValue("Private draft")).toBeNull();
+    expect(screen.queryByText(labels.saved)).toBeNull();
+    expect(screen.queryByRole("button", { name: labels.retrySame })).toBeNull();
   });
 
   it("forces a fresh history review after a 409 and waits for an explicit new append", async () => {

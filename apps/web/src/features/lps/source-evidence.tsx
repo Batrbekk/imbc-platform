@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { lpsApi } from "./api";
-import { useLpsAuthority } from "./authority";
+import { isLpsDenial, useLpsAuthority } from "./authority";
 import { LpsError } from "./feedback";
 
 type SourceRow = Awaited<ReturnType<typeof lpsApi.evidence>>["items"][number];
@@ -112,9 +112,11 @@ function SourceDecisions({ entryId, rowId, onBusy }: {
   }
 
   async function record() {
-    if (!editable || action.current || stage === "conflict" || offset !== 0 ||
+    const actor = authority.me?.user;
+    if (!actor || !editable || action.current || stage === "conflict" || offset !== 0 ||
       (!attempt && (!latest.isSuccess || latest.isFetching || !draft || draft.supersedesId !== current))) return;
     const body = attempt ?? lpsSourceResolutionWriteSchema.safeParse({
+      expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId, expectedRole: actor.role,
       decision: draft?.value, supersedesId: draft?.supersedesId, operationKey: crypto.randomUUID(),
     }).data;
     if (!body) return;
@@ -131,7 +133,7 @@ function SourceDecisions({ entryId, rowId, onBusy }: {
       await latest.refetch();
       if (!request.signal.aborted) setStage("saved");
     } catch (failure) {
-      if (request.signal.aborted) return;
+      if (request.signal.aborted || isLpsDenial(failure)) return;
       if (failure instanceof ApiError && failure.status === 409) {
         setAttempt(undefined);
         setStage("conflict");
