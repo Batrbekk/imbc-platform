@@ -569,10 +569,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const versionNumber = await publishNext(appPool, await currentNumber(), 'Synthetic pre-profile version');
       const accepted = await service.accept(user, { versionNumber, accepted: true }, '198.51.100.44');
       expect(accepted.profileLinked).toBe(false);
-      expect(await service.accept(user, { versionNumber, accepted: true }, '198.51.100.45')).toEqual(accepted);
-      expect(await profileRows(user)).toHaveLength(0);
       const both = await consentRows(user);
       expect(both).toHaveLength(2);
+      expect(both.find((source) => source.ndaVersionId !== currentId)?.ipAddress).toBe('198.51.100.44');
+      expect(await service.accept(user, { versionNumber, accepted: true }, '198.51.100.45')).toEqual(accepted);
+      const afterReplay = await consentRows(user);
+      expect(afterReplay).toHaveLength(2);
+      for (const source of both) expect(afterReplay.find((row) => row.id === source.id)).toEqual(source);
+      expect(await profileRows(user)).toHaveLength(0);
       await onboarding.onPasswordSet(user.id, 'password_set', new Date());
       expect(await consentRows(user)).toEqual(both);
       const links = await db
