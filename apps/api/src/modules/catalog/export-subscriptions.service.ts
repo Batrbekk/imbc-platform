@@ -1,0 +1,125 @@
+import {
+  createExportSubscriptionSchema,
+  exportSubscriptionPageQuerySchema,
+  exportSubscriptionPageSchema,
+  exportSubscriptionRunsSchema,
+  exportSubscriptionSchema,
+  exportSubscriptionStateSchema,
+} from '@imbc/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { AuditService } from '../../common/audit.service.js';
+import { parseOrThrow, ProblemException } from '../../common/problem.js';
+import { DB, type Database } from '../../database/database.module.js';
+import { boundLockWaits, lockWaitExceeded, sqlState } from '../../database/lock-waits.js';
+import type { AuthUser } from '../auth/auth.types.js';
+
+const mutationResult = z.strictObject({ item: exportSubscriptionSchema.nullable(), changed: z.boolean() });
+const objectType = 'export_subscription';
+const action = 'subscriptions.manage';
+
+@Injectable()
+export class ExportSubscriptionsService {
+  constructor(@Inject(DB) private readonly db: Database, private readonly audit: AuditService) {}
+
+  private async inScope<T>(
+    actor: AuthUser, ip: string | null, objectId: string | null, run: (tx: Database) => Promise<T>,
+  ): Promise<T> {
+    try {
+      if (actor.role !== 'operator' || actor.organizationType !== 'operator') {
+        throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
+      }
+      return await this.db.transaction(async raw => {
+        const tx = raw as unknown as Database;
+        await boundLockWaits(tx);
+        return run(tx);
+      }, { isolationLevel: 'read committed' });
+    } catch (error) {
+      const state = sqlState(error);
+      const audit = () => this.audit.record({
+        userId: actor.id, organizationId: actor.organizationId, action, objectType,
+        objectId, ip, outcome: 'denied',
+      }).catch(() => undefined);
+      if (state === 'PES02') {
+        await audit();
+        throw new ProblemException(404, 'subscription_not_available', 'Подписка или файл недоступны');
+      }
+      if (state === 'PES01') {
+        throw new ProblemException(409, 'subscription_operation_conflict', 'Операция уже использована');
+      }
+      if (state === '42501' || (error instanceof ProblemException && error.getStatus() === 403)) {
+        await audit();
+        throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
+      }
+      if (lockWaitExceeded(error) || state === '40001' || state === '40P01') {
+        throw new ProblemException(503, 'busy', 'Данные изменились. Повторите запрос.');
+      }
+      throw error;
+    }
+  }
+
+  list(actor: AuthUser, input: unknown, ip: string | null) {
+    const { after, size } = parseOrThrow(exportSubscriptionPageQuerySchema, input);
+    return this.inScope(actor, ip, null, async tx => {
+      const { rows } = await tx.execute<{ result: unknown }>(sql`
+        SELECT export_subscription_list(${actor.id}::uuid,${actor.organizationId}::uuid,${after ?? null}::uuid,${size}::int) AS result
+      `);
+      return exportSubscriptionPageSchema.parse(rows[0]?.result);
+    });
+  }
+
+  create(actor: AuthUser, input: unknown, ip: string | null) {
+    const data = parseOrThrow(createExportSubscriptionSchema, input);
+    return this.inScope(actor, ip, null, async tx => {
+      const { rows } = await tx.execute<{ result: unknown }>(sql`
+        SELECT export_subscription_create(${actor.id}::uuid,${actor.organizationId}::uuid,
+          ${data.operationId}::uuid,${data.name},${JSON.stringify(data.filters)}::jsonb,
+          ${data.format}::export_format,${data.period}::subscription_period) AS result
+      `);
+      const { item, changed } = mutationResult.parse(rows[0]?.result);
+      // A successful operation cannot be replayed to resurrect a deleted subscription.
+      if (!item) throw new ProblemException(409, 'subscription_operation_conflict', 'Операция уже использована');
+      if (changed) await this.audit.record({
+        userId: actor.id, organizationId: actor.organizationId, action, objectType, objectId: item.id, ip,
+        diff: { change: 'created', format: item.format, period: item.period },
+      }, tx);
+      return item;
+    });
+  }
+
+  async change(actor: AuthUser, id: string, input: unknown, ip: string | null) {
+    const { state } = parseOrThrow(exportSubscriptionStateSchema, input);
+    const item = await this.mutate(actor, id, state, ip);
+    return exportSubscriptionSchema.parse(item);
+  }
+
+  async delete(actor: AuthUser, id: string, ip: string | null): Promise<void> {
+    await this.mutate(actor, id, 'deleted', ip);
+  }
+
+  private mutate(actor: AuthUser, id: string, state: 'active' | 'paused' | 'deleted', ip: string | null) {
+    return this.inScope(actor, ip, id, async tx => {
+      const { rows } = await tx.execute<{ result: unknown }>(sql`
+        SELECT export_subscription_change(${actor.id}::uuid,${actor.organizationId}::uuid,${id}::uuid,${state}) AS result
+      `);
+      const { item, changed } = mutationResult.parse(rows[0]?.result);
+      if (changed) await this.audit.record({
+        userId: actor.id, organizationId: actor.organizationId, action, objectType, objectId: id, ip,
+        diff: { change: state },
+      }, tx);
+      return item;
+    });
+  }
+
+  runs(actor: AuthUser, id: string, input: unknown, ip: string | null) {
+    const { after, size } = parseOrThrow(exportSubscriptionPageQuerySchema, input);
+    return this.inScope(actor, ip, id, async tx => {
+      const { rows } = await tx.execute<{ result: unknown }>(sql`
+        SELECT export_subscription_runs(${actor.id}::uuid,${actor.organizationId}::uuid,
+          ${id}::uuid,${after ?? null}::uuid,${size}::int) AS result
+      `);
+      return exportSubscriptionRunsSchema.parse(rows[0]?.result);
+    });
+  }
+}

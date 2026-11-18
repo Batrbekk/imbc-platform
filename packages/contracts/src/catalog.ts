@@ -21,8 +21,7 @@ const boolish = z.preprocess((value) => {
   return value;
 }, z.boolean().optional());
 
-export const catalogFilterSchema = z
-  .object({
+export const catalogFilterFields = {
     // Обычные фильтры
     q: z.string().trim().max(200).optional(),
     region: csv(z.string().max(32)),
@@ -54,8 +53,13 @@ export const catalogFilterSchema = z
     sort: z.enum(['name', 'verified_at', 'region']).default('name'),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(25),
-  })
-  .superRefine((filter, context) => {
+};
+
+const catalogFilterObject = z.object(catalogFilterFields);
+export const validateCatalogRanges = (
+  filter: z.infer<typeof catalogFilterObject>,
+  context: z.RefinementCtx,
+) => {
     if (
       filter.headcountMin !== undefined &&
       filter.headcountMax !== undefined &&
@@ -68,7 +72,9 @@ export const catalogFilterSchema = z
       });
     if (filter.verifiedFrom && filter.verifiedTo && filter.verifiedFrom > filter.verifiedTo)
       context.addIssue({ code: 'custom', path: ['verifiedTo'], message: 'End date must not precede start date' });
-  });
+};
+
+export const catalogFilterSchema = catalogFilterObject.superRefine(validateCatalogRanges);
 
 export type CatalogFilter = z.infer<typeof catalogFilterSchema>;
 

@@ -365,6 +365,13 @@
       "when": 1794986029488,
       "tag": "0051_technical_requirements",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1794986790902,
+      "tag": "0052_export_subscription_foundation",
+      "breakpoints": true
     }
   ]
 }
