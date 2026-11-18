@@ -6,6 +6,7 @@ import { LOCALES, lpsFiltersSchema } from '@imbc/contracts';
 import { auditIp } from '../../common/audit-ip.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, Can } from '../auth/guards.js';
+import { lpsSourceAppendApi, lpsSourceReadApi } from './lps-evidence.openapi.js';
 import { LpsService } from './lps.service.js';
 
 const localeQuery = z.strictObject({ locale: z.enum(LOCALES).default('kk') });
@@ -56,12 +57,14 @@ export class LpsController {
     return this.lps.readEntry({ actor: auth.user, ip: auditIp(req) }, id, localeQuery.parse(query).locale);
   }
   @Get('entries/:id/source-evidence')
+  @lpsSourceReadApi()
   @Header('Cache-Control', 'no-store')
   @Can('lps.read')
   sourceEvidence(@Auth() auth: AuthContext, @Req() req: Request, @Param('id') id: string, @Query() query: unknown) {
     return this.lps.sourceEvidence({ actor: auth.user, ip: auditIp(req) }, id, query);
   }
   @Get('entries/:id/source-evidence/:rowId/resolutions')
+  @lpsSourceReadApi(true)
   @Header('Cache-Control', 'no-store')
   @Can('lps.read')
   sourceResolutions(
@@ -74,6 +77,7 @@ export class LpsController {
     return this.lps.sourceResolutions({ actor: auth.user, ip: auditIp(req) }, id, rowId, query);
   }
   @Post('entries/:id/source-evidence/:rowId/resolutions')
+  @lpsSourceAppendApi()
   @Header('Cache-Control', 'no-store')
   @Can('lps.edit')
   addSourceResolution(

@@ -21,6 +21,98 @@ function response(operation: OperationObject | undefined, code: number): Respons
   return value;
 }
 
+describe('OpenAPI 3.1: staff LPS source evidence', () => {
+  const evidence = '/api/v1/lps/entries/{id}/source-evidence';
+  const history = `${evidence}/{rowId}/resolutions`;
+
+  it('publishes precisely the three staff operations with cookie security, private caching, and real statuses', () => {
+    expect(document.openapi).toBe('3.1.0');
+    expect(Object.keys(document.paths).filter(path => path.startsWith('/api/v1/lps/') && path.includes('/source-evidence')).sort())
+      .toEqual([evidence, history]);
+    expect(Object.keys(document.paths[evidence] ?? {})).toEqual(['get']);
+    expect(Object.keys(document.paths[history] ?? {}).sort()).toEqual(['get', 'post']);
+    expect(document.components?.securitySchemes?.cookie).toMatchObject({ type: 'apiKey', in: 'cookie', name: 'custom-session' });
+
+    for (const [operation, paths, success] of [
+      [document.paths[evidence]?.get, ['id'], 200],
+      [document.paths[history]?.get, ['id', 'rowId'], 200],
+      [document.paths[history]?.post, ['id', 'rowId'], 201],
+    ] as const) {
+      expect(operation?.security).toEqual([{ cookie: [] }]);
+      expect(operation?.description).toContain('IMBC SME, administrator, or general director');
+      const params = operation?.parameters?.filter((parameter): parameter is ParameterObject => !('$ref' in parameter));
+      const pathParams = params?.filter(param => param.in === 'path');
+      expect(pathParams?.map(({ name }) => name).sort()).toEqual(paths);
+      for (const param of pathParams ?? []) expect(param).toMatchObject({ required: true, schema: { type: 'string', format: 'uuid' } });
+      const codes = [400, 401, 403, 404, ...(success === 201 ? [409, 413] : []), 503];
+      expect(Object.keys(operation?.responses ?? {}).map(Number).sort()).toEqual([success, ...codes]);
+      for (const code of [success, ...codes]) {
+        const reply = response(operation, code);
+        expect(reply.headers?.['Cache-Control']).toEqual({ schema: { type: 'string', enum: ['no-store'] } });
+        expect(reply.content?.[code === success ? 'application/json' : 'application/problem+json']?.schema).toBeDefined();
+      }
+    }
+  });
+
+  it('includes bounded paging and the original-cell, accepted-plan, and chronological receipt shapes', () => {
+    for (const path of [evidence, history]) {
+      const params = document.paths[path]?.get?.parameters?.filter((parameter): parameter is ParameterObject => !('$ref' in parameter));
+      const query = params?.filter(param => param.in === 'query').sort((a, b) => a.name.localeCompare(b.name));
+      expect(query).toEqual([
+        { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } },
+        { name: 'offset', in: 'query', required: false, schema: { type: 'integer', minimum: 0, maximum: 2_147_483_647, default: 0 } },
+      ]);
+    }
+    expect(response(document.paths[evidence]?.get, 200).content?.['application/json']?.schema).toMatchObject({
+      additionalProperties: false,
+      properties: { items: { items: { properties: {
+        raw: { properties: { cells: { items: { properties: {
+          formula: { type: ['string', 'null'] }, hyperlink: { type: ['string', 'null'] }, numericLexical: { type: ['string', 'null'] },
+        } } } } },
+        acceptedPlan: { properties: { outcome: { enum: ['imported', 'flagged'] } } },
+        currentResolution: { anyOf: [expect.objectContaining({ required: expect.arrayContaining(['recordedBy', 'supersedesId']) }), { type: 'null' }] },
+      } } } },
+    });
+    const historyOperation = document.paths[history]?.get;
+    expect(historyOperation?.description).toContain('newest revision first');
+    const receipt = response(document.paths[history]?.post, 201).content?.['application/json']?.schema;
+    expect(receipt).toMatchObject({
+      required: ['id', 'revision', 'supersedesId', 'decision', 'recordedBy', 'recordedAt'],
+      additionalProperties: false,
+      properties: { recordedBy: { format: 'uuid' }, recordedAt: { format: 'date-time' } },
+    });
+    expect(response(historyOperation, 200).content?.['application/json']?.schema).toMatchObject({
+      required: expect.arrayContaining(['entryId', 'rowId', 'offset', 'limit', 'total', 'items']),
+      properties: { items: { type: 'array', items: receipt } },
+    });
+  });
+
+  it('documents the required actor binding, same-origin checks, idempotent retry and conflicts', () => {
+    const append = document.paths[history]?.post;
+    const body = append?.requestBody;
+    if (!body || '$ref' in body) throw new Error('Missing source resolution request body');
+    expect(body.required).toBe(true);
+    expect(body.content['application/json']?.schema).toMatchObject({
+      additionalProperties: false,
+      required: ['expectedAccountId', 'expectedOrganizationId', 'expectedRole', 'operationKey', 'supersedesId', 'decision'],
+      properties: {
+        expectedAccountId: { type: 'string', format: 'uuid' }, expectedOrganizationId: { type: 'string', format: 'uuid' },
+        expectedRole: { enum: ['expert', 'administrator', 'director'] },
+        operationKey: { type: 'string', format: 'uuid' },
+        supersedesId: { anyOf: [expect.objectContaining({ type: 'string', format: 'uuid' }), { type: 'null' }] },
+        decision: { type: 'string', minLength: 1, maxLength: 10_000 },
+      },
+    });
+    for (const name of ['Origin', 'Referer']) expect(append?.parameters).toContainEqual(expect.objectContaining({
+      name, in: 'header', required: false,
+      description: expect.stringContaining('same-origin Origin or Referer'),
+    }));
+    expect(append?.description).toContain('same operationKey returns the original receipt');
+    expect(response(append, 403).description).toContain('lps_evidence_session_changed, bad_origin');
+    expect(response(append, 409).description).toContain('lps_evidence_conflict, lps_evidence_operation_reused');
+  });
+});
+
 describe('OpenAPI 3.1: Operator Pull API', () => {
   it('uses the issued Bearer credential on all Pull methods and keeps the browser cookie separate', () => {
     expect(document.openapi).toBe('3.1.0');
