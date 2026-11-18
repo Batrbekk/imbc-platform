@@ -787,6 +787,85 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       );
       expect((await http.send('POST', resolutionsPath(rowIds[0]), 'expert', body)).status).toBe(404);
     });
+    it('keeps staff and operator route denials in scoped audit and admits only exact legacy LPS pairs', async () => {
+      const getRoutes = [
+        ['operator', '/api/v1/lps/companies', '/api/v1/lps/companies', 'lps.read'],
+        ['operator', `/api/v1/lps/entries/${lps.entryId}?locale=en`, '/api/v1/lps/entries/:id', 'lps.read'],
+        ['operator', '/api/v1/lps/dashboard', '/api/v1/lps/dashboard', 'lps.dashboard'],
+        ['director', '/api/v1/lps/operator/entries', '/api/v1/lps/operator/entries', 'lps.read'],
+        ['director', `/api/v1/lps/operator/entries/${lps.entryId}`, '/api/v1/lps/operator/entries/:id', 'lps.read'],
+        ['director', '/api/v1/lps/operator/dashboard', '/api/v1/lps/operator/dashboard', 'lps.dashboard'],
+      ] as const;
+      for (const [role, request] of getRoutes) {
+        expect((await http.get(request, role)).status).toBe(403);
+      }
+
+      // The guard permits this staff cookie; the persisted policy denies the write inside actorTransaction.
+      const updated = await pool.query(`update policy_rule set effect='deny'
+        where role='director' and data_class='g_lps' and action='lps.edit' and condition='none'`);
+      expect(updated.rowCount).toBe(1);
+      const writePath = `/api/v1/lps/entries/${lps.entryId}`;
+      const write = { companyId: randomUUID(), statusId: refs.planning, scopeDescription: 'Synthetic refusal' };
+      try {
+        expect((await http.send('PUT', writePath, 'director', write)).status).toBe(403);
+      } finally {
+        await pool.query(`update policy_rule set effect='allow'
+          where role='director' and data_class='g_lps' and action='lps.edit' and condition='none'`);
+      }
+      expect((await http.send('PUT', writePath, 'operator', write)).status).toBe(403);
+      expect(http.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+        userId: actors.operator.id, action: 'lps.edit', objectType: 'route',
+        objectId: '/api/v1/lps/entries/:id', outcome: 'denied',
+      }));
+
+      const historical = [
+        ['lps.read', '/v1/lps/companies/:id'],
+        ['lps.edit', '/v1/lps/entries/:id'],
+        ['lps.read', '/v1/lps/entries/:id/source-evidence/:rowId/resolutions'],
+        ['lps.dashboard', '/v1/lps/operator/dashboard'],
+      ] as const;
+      const excluded = [
+        ['lps.read', `/v1/lps/entries/${lps.entryId}`],
+        ['lps.read', writePath],
+        ['lps.read', '/v1/lps/entries/:id/unregistered'],
+        ['lps.read', '/api/v1/lps/entries/:id/unregistered'],
+        ['lps.edit', '/v1/lps/operator/entries/:id'],
+        ['lps.dashboard', '/api/v1/lps/entries/:id'],
+        ['lps.read', '/v1/lps/audit'],
+        ['lps.read', '/v1/initial-migration/:batchId'],
+        ['lps.read', '/api/v1/initial-migration/:batchId/rows'],
+        ['imbc_records.read', '/api/v1/lps/companies'],
+        ['lps.read', '/v1/lps/companies', '{"foreign":"payload"}'],
+      ] as const;
+      const historicalActor = actors.observer;
+      for (const [action, path, diff] of [...historical, ...excluded]) {
+        await pool.query(`insert into audit_entries(user_id,organization_id,action,object_type,object_id,outcome,diff)
+          values ($1,$2,$3,'route',$4,'denied',$5::jsonb)`, [
+          historicalActor.id, historicalActor.organizationId, action, path, diff ?? null,
+        ]);
+      }
+
+      const filters = (userId: string) => new URLSearchParams({ userId, outcome: 'denied', objectType: 'route', limit: '100' });
+      const key = (action: string, route: string) => `${action} ${route}`;
+      const unscoped = await response(await http.get(`/api/v1/audit?${filters(historicalActor.id)}`, 'director'));
+      expect(unscoped.total).toBe(historical.length + excluded.length);
+      for (const [path, viewer] of [['/api/v1/lps/audit', 'expert'], ['/api/v1/audit', 'administrator']] as const) {
+        const historicalPage = await response(await http.get(`${path}?${filters(historicalActor.id)}`, viewer));
+        expect(historicalPage.total).toBe(historical.length);
+        expect(historicalPage.items.map((item: { action: string; objectId: string }) => key(item.action, item.objectId)).sort())
+          .toEqual(historical.map(([action, route]) => key(action, route)).sort());
+        for (const targetRole of ['operator', 'director'] as const) {
+          const denied = await response(await http.get(`${path}?${filters(actors[targetRole].id)}`, viewer));
+          const actual = denied.items.map((item: { action: string; objectId: string; diff: unknown }) => {
+            expect(item.diff).toBeNull();
+            return key(item.action, item.objectId);
+          });
+          const expected = getRoutes.filter(([role]) => role === targetRole).map(([, , route, action]) => key(action, route));
+          if (targetRole === 'director') expected.push(key('lps.edit', '/api/v1/lps/entries/:id'));
+          for (const event of expected) expect(actual.filter((value: string) => value === event)).toHaveLength(1);
+        }
+      }
+    });
     it('appends full expert, administrator and director chronology without changing accepted evidence, resolutions or business values', async () => {
       const frozen = async () =>
         (

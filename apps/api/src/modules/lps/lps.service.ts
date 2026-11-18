@@ -24,6 +24,7 @@ import { ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { auditEntries } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { LPS_AUDIT_ROUTES, type LpsAuditAction, type LpsAuditRoute } from './lps-audit-routes.js';
 import { appendLpsResolution, listLpsEvidence, listLpsResolutions } from './lps-evidence.js';
 import { escapeLpsLike, lpsDashboardCounts, lpsPageIds } from './lps-query.js';
 import { compareLpsReferences, readLpsCompanies, readLpsEntries, readLpsReferences } from './lps-read.js';
@@ -32,8 +33,6 @@ const invalidReference = () => new ProblemException(400, 'lps_reference', 'Не�
 const childScope = () => new ProblemException(400, 'lps_child_scope', 'Дочерняя запись не принадлежит этой записи LPS');
 const companyInUse = () =>
   new ProblemException(409, 'lps_company_in_use', 'Компания используется в активных записях LPS');
-const sourceEvidenceRoute = '/api/v1/lps/entries/:id/source-evidence';
-const sourceResolutionsRoute = `${sourceEvidenceRoute}/:rowId/resolutions`;
 class LpsScopeDenied extends ProblemException {
   constructor(code = 'forbidden', title = 'Нет прав на полный реестр LPS') {
     super(403, code, title);
@@ -54,8 +53,8 @@ export class LpsService {
   ) {}
   private async run<T>(
     context: Context,
-    action: 'lps.read' | 'lps.edit' | 'lps.dashboard',
-    route: string,
+    action: LpsAuditAction,
+    route: LpsAuditRoute,
     run: (tx: Database) => Promise<T>,
   ) {
     try {
@@ -159,7 +158,7 @@ export class LpsService {
   }
   list(context: Context, rawQuery: unknown) {
     const query = lpsQuerySchema.parse(rawQuery);
-    return this.run(context, 'lps.read', '/v1/lps/entries', async (tx) => {
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entries, async (tx) => {
       const page = await lpsPageIds(tx, query);
       const graph = await readLpsEntries(tx, page.ids, query.locale);
       return lpsListSchema.parse({
@@ -172,12 +171,12 @@ export class LpsService {
   }
   readEntry(context: Context, rawId: unknown, locale = 'kk') {
     const id = lpsUuidSchema.parse(rawId);
-    return this.run(context, 'lps.read', '/v1/lps/entries/:id', (tx) => this.entry(tx, id, locale));
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entry, (tx) => this.entry(tx, id, locale));
   }
   sourceEvidence(context: Context, rawId: unknown, rawQuery: unknown) {
     const id = lpsUuidSchema.parse(rawId);
     const query = lpsEvidenceQuerySchema.parse(rawQuery);
-    return this.run(context, 'lps.read', sourceEvidenceRoute, (tx) =>
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.sourceEvidence, (tx) =>
       listLpsEvidence(tx, this.audit, context, id, query),
     );
   }
@@ -185,7 +184,7 @@ export class LpsService {
     const id = lpsUuidSchema.parse(rawId);
     const rowId = lpsUuidSchema.parse(rawRowId);
     const query = lpsEvidenceQuerySchema.parse(rawQuery);
-    return this.run(context, 'lps.read', sourceResolutionsRoute, (tx) =>
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.sourceResolutions, (tx) =>
       listLpsResolutions(tx, this.audit, context, id, rowId, query),
     );
   }
@@ -193,7 +192,7 @@ export class LpsService {
     const id = lpsUuidSchema.parse(rawId);
     const rowId = lpsUuidSchema.parse(rawRowId);
     const body = lpsSourceResolutionWriteSchema.parse(rawBody);
-    return this.run(context, 'lps.edit', sourceResolutionsRoute, (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.sourceResolutions, (tx) => {
       // run() already verified the cookie actor against the locked account, organisation and live matrix.
       // Check the editor's expected actor before either replay lookup or append.
       const actor = context.actor;
@@ -210,7 +209,7 @@ export class LpsService {
   }
   listCompanies(context: Context, rawQuery: unknown) {
     const query = lpsCompanyQuerySchema.parse(rawQuery);
-    return this.run(context, 'lps.read', '/v1/lps/companies', async (tx) => {
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.companies, async (tx) => {
       const match = query.q ? sql`and name ilike ${`%${escapeLpsLike(query.q)}%`}` : sql``;
       const total = await tx.execute<{ count: number }>(
         sql`select count(*)::int count from lps_company where deleted_at is null ${match}`,
@@ -233,11 +232,11 @@ export class LpsService {
   }
   readCompany(context: Context, rawId: unknown, locale = 'kk') {
     const id = lpsUuidSchema.parse(rawId);
-    return this.run(context, 'lps.read', '/v1/lps/companies/:id', (tx) => this.company(tx, id, locale));
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.company, (tx) => this.company(tx, id, locale));
   }
   dashboard(context: Context, rawQuery: unknown, locale = 'kk') {
     const filters = lpsFiltersSchema.parse(rawQuery);
-    return this.run(context, 'lps.dashboard', '/v1/lps/dashboard', async (tx) => {
+    return this.run(context, 'lps.dashboard', LPS_AUDIT_ROUTES.dashboard, async (tx) => {
       const counts = await lpsDashboardCounts(tx, filters);
       const references = await readLpsReferences(
         tx,
@@ -269,7 +268,7 @@ export class LpsService {
   }
   createCompany(context: Context, raw: unknown) {
     const input = lpsCompanyWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', '/v1/lps/companies', async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.companies, async (tx) => {
       await this.choices(
         tx,
         input.countryIds.map((id) => ({ id, dictionary: 'country', prior: false })),
@@ -287,7 +286,7 @@ export class LpsService {
   updateCompany(context: Context, rawId: unknown, raw: unknown) {
     const id = lpsUuidSchema.parse(rawId),
       input = lpsCompanyWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', '/v1/lps/companies/:id', async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.company, async (tx) => {
       await tx.execute(sql`select id from lps_company where id=${id} for update`);
       const before = await this.company(tx, id);
       const affected = await tx.execute<{ id: string }>(
@@ -345,7 +344,7 @@ export class LpsService {
   }
   deleteCompany(context: Context, rawId: unknown) {
     const id = lpsUuidSchema.parse(rawId);
-    return this.run(context, 'lps.edit', '/v1/lps/companies/:id', async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.company, async (tx) => {
       await tx.execute(sql`select id from lps_company where id=${id} for update`);
       const before = await this.company(tx, id);
       const active = await tx.execute(
@@ -369,7 +368,7 @@ export class LpsService {
   }
   createEntry(context: Context, raw: unknown) {
     const input = lpsEntryWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', '/v1/lps/entries', async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entries, async (tx) => {
       await tx.execute(sql`select id from lps_company where id=${input.companyId} for update`);
       await this.company(tx, input.companyId);
       let sourceTypeId = input.sourceTypeId;
@@ -396,7 +395,7 @@ export class LpsService {
   updateEntry(context: Context, rawId: unknown, raw: unknown) {
     const id = lpsUuidSchema.parse(rawId),
       input = lpsEntryWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', '/v1/lps/entries/:id', async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx) => {
       // Advisory serialization makes the initial company-ID lookup stable; parent locks precede entry locks.
       const old = await tx.execute<{ companyId: string }>(
         sql`select lps_company_id "companyId" from lps_entry where id=${id} and deleted_at is null`,
@@ -506,7 +505,7 @@ export class LpsService {
   }
   deleteEntry(context: Context, rawId: unknown) {
     const id = lpsUuidSchema.parse(rawId);
-    return this.run(context, 'lps.edit', '/v1/lps/entries/:id', async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx) => {
       const raw = await tx.execute<{ companyId: string }>(
         sql`select lps_company_id "companyId" from lps_entry where id=${id} and deleted_at is null`,
       );

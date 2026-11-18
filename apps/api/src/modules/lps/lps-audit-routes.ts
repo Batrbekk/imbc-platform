@@ -1,0 +1,37 @@
+/** Audit records use registered route templates, never an individual request's path or query. */
+export const LPS_AUDIT_ROUTES = {
+  companies: '/api/v1/lps/companies',
+  company: '/api/v1/lps/companies/:id',
+  entries: '/api/v1/lps/entries',
+  entry: '/api/v1/lps/entries/:id',
+  sourceEvidence: '/api/v1/lps/entries/:id/source-evidence',
+  sourceResolutions: '/api/v1/lps/entries/:id/source-evidence/:rowId/resolutions',
+  dashboard: '/api/v1/lps/dashboard',
+  operatorEntries: '/api/v1/lps/operator/entries',
+  operatorEntry: '/api/v1/lps/operator/entries/:id',
+  operatorDashboard: '/api/v1/lps/operator/dashboard',
+  audit: '/api/v1/lps/audit',
+} as const;
+
+export type LpsAuditRoute = (typeof LPS_AUDIT_ROUTES)[keyof typeof LPS_AUDIT_ROUTES];
+export type LpsAuditAction = 'lps.read' | 'lps.edit' | 'lps.dashboard';
+
+const route = LPS_AUDIT_ROUTES;
+// Freeze the pairs actually emitted before the prefix fix. Adding a new route must not add legacy aliases.
+const legacyRead = [
+  route.companies,
+  route.company,
+  route.entries,
+  route.entry,
+  route.sourceEvidence,
+  route.sourceResolutions,
+  route.operatorEntries,
+  route.operatorEntry,
+] as const;
+const legacyEdit = [route.companies, route.company, route.entries, route.entry, route.sourceResolutions] as const;
+const legacyDashboard = [route.dashboard, route.operatorDashboard] as const;
+export const LPS_AUDIT_ROUTES_BY_ACTION = {
+  'lps.read': { current: [...legacyRead, route.audit], legacy: legacyRead },
+  'lps.edit': { current: legacyEdit, legacy: legacyEdit },
+  'lps.dashboard': { current: legacyDashboard, legacy: legacyDashboard },
+} as const satisfies Record<LpsAuditAction, { current: readonly LpsAuditRoute[]; legacy: readonly LpsAuditRoute[] }>;
