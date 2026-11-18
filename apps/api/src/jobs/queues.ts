@@ -26,6 +26,7 @@ export const QUEUES = {
   runSubscriptions: 'run-subscriptions',
   subscriptionWarnings: 'subscription-warnings',
   adataPrefill: 'adata-prefill',
+  adataDispatch: 'adata-dispatch',
   identitySync: 'identity-sync',
   inactivityReset: 'inactivity-reset',
   eOndirisDaily: 'eondiris-daily-copy',
@@ -108,6 +109,7 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
     note: 'три месяца без входа → inactive и ссылка сброса (AUTH-07, NOT-26)',
   },
   { queue: QUEUES.updateStatus, cron: '0 9 * * *', note: 'квартальный цикл актуализации (UPD-01…05)' },
+  { queue: QUEUES.adataDispatch, cron: '*/15 * * * *', note: 'accepted import and per-profile Adata renewals (IMBC-07)' },
   {
     queue: QUEUES.eOndirisDaily,
     cron: '0 4 * * *',

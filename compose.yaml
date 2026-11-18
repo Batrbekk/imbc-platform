@@ -318,6 +318,7 @@ services:
       # Adata (EXT-02, IMBC-07): токен только у worker, API его не получает. Пусто — чтение выключено.
       ADATA_API_TOKEN: ${ADATA_API_TOKEN:-}
       ADATA_MONTHLY_LIMIT: ${ADATA_MONTHLY_LIMIT:-3000}
+      ADATA_AUTOMATIC_DISPATCH_ENABLED: ${ADATA_AUTOMATIC_DISPATCH_ENABLED:-false}
     depends_on:
       migrate: { condition: service_completed_successfully }
       buckets: { condition: service_completed_successfully }

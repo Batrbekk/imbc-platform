@@ -16,6 +16,11 @@ const source: NodeJS.ProcessEnv = {
 };
 
 describe('Конфигурация коннектора Adata (EXT-02, NFR-10)', () => {
+  it('automatic dispatch is off by default and needs an explicit true', () => {
+    expect(loadEnv(source).ADATA_AUTOMATIC_DISPATCH_ENABLED).toBe(false);
+    expect(loadEnv({ ...source, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'true' }).ADATA_AUTOMATIC_DISPATCH_ENABLED).toBe(true);
+    expect(() => loadEnv({ ...source, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'yes' })).toThrow(/ADATA_AUTOMATIC_DISPATCH_ENABLED/);
+  });
   it('пустой токен — коннектор выключен, лимит по умолчанию 3000', () => {
     for (const token of [undefined, '']) {
       const env = loadEnv({ ...source, ADATA_API_TOKEN: token });

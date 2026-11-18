@@ -85,12 +85,14 @@ describe('worker: письма событий', () => {
       deliverNotices: vi.fn(async () => ({ sent: 1, failed: 0 })),
     };
     const warnings = { run: vi.fn(async () => ({ sent: 1, failed: 0 })) };
+    const adataDispatch = { run: vi.fn(async () => 0) };
     const worker = new WorkerModule(
       boss as never,
       jobs as never,
       {refresh:async()=>({checked:0,queued:0}),refreshCertificates:async()=>({checked:0,queued:0}),runJob:async()=>({state:"stale",sent:0}),snapshot:async()=>({})} as never,
       { provision: async () => undefined, deliver: async () => undefined } as never,
       {} as never,
+      adataDispatch as never,
       {} as never,
       { runJob } as never,
       cleanup as never,
@@ -107,6 +109,9 @@ describe('worker: письма событий', () => {
       warnings as never,
     );
     await worker.onApplicationBootstrap();
+    await handlers.get(QUEUES.adataDispatch)!([{ data: null }]);
+    expect(adataDispatch.run).toHaveBeenCalledOnce();
+    expect(boss.schedule).toHaveBeenCalledWith(QUEUES.adataDispatch, '*/15 * * * *', null, { tz: PLATFORM_TZ });
     expect(publication.initialize).toHaveBeenCalledOnce();
     await handlers.get(QUEUES.runSubscriptions)!([{ data: {} }]);
     expect(subscriptions.runDue).toHaveBeenCalledOnce();

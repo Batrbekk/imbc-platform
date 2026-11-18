@@ -111,6 +111,8 @@ const envSchema = z
       (v) => (v === '' ? undefined : v),
       z.coerce.number().int().min(0).max(3000).default(3000),
     ),
+    // Opt-in only for automatic imports and renewals; the existing interactive paths are independent.
+    ADATA_AUTOMATIC_DISPATCH_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   })
   .superRefine((env, context) => {
     const ids = new Set<string>();
