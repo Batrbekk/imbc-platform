@@ -31,9 +31,9 @@ ARCHES = {"linux/amd64": {"x86_64", "amd64"}, "linux/arm64": {"aarch64", "arm64"
 BASES = {
     "dockerfile": ("docker.io/docker/dockerfile", "1.7"),
     "node": ("docker.io/library/node", "26-alpine"),
-    "nginx": ("docker.io/nginxinc/nginx-unprivileged", "1.29-alpine"),
+    "nginx": ("docker.io/nginxinc/nginx-unprivileged", "1.30.6-alpine"),
     "identityNode": ("docker.io/library/node", "22-bookworm-slim"),
-    "keycloak": ("quay.io/keycloak/keycloak", "26.4"),
+    "keycloak": ("quay.io/keycloak/keycloak", "26.8.2"),
     "rendererAlpine": ("docker.io/library/alpine", "3.22"),
 }
 LAYOUT_TYPE = "application/vnd.oci.image."

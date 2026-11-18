@@ -130,7 +130,7 @@ services:
 
   # ── Платформенные сервисы ─────────────────────────────────────────────────
   keycloak:
-    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.4}
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.2}
     restart: unless-stopped
     command: ["start", "--import-realm"]
     depends_on:

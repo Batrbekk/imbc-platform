@@ -28,7 +28,11 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm-store \
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-RUN apk add --no-cache tini
+# Runtime starts with Node directly. npm and npx are only needed in the build stage.
+RUN apk upgrade --no-cache && \
+    apk add --no-cache tini 'zlib>=1.4-r0' && \
+    rm -rf /usr/local/lib/node_modules/npm && \
+    rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=build --chown=node:node /out ./
 COPY infrastructure/technical-requirements/check-bff-readiness.mjs /app/check-str-readiness.mjs
 USER node

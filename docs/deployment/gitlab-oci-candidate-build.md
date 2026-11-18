@@ -93,9 +93,9 @@ gzip; уже подходящий gzip сохраняет байты (прину
   "baseImages": {
     "dockerfile": "docker.io/docker/dockerfile:1.7@sha256:<approved digest>",
     "node": "docker.io/library/node:26-alpine@sha256:<approved digest>",
-    "nginx": "docker.io/nginxinc/nginx-unprivileged:1.29-alpine@sha256:<approved digest>",
+    "nginx": "docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:<approved digest>",
     "identityNode": "docker.io/library/node:22-bookworm-slim@sha256:<approved digest>",
-    "keycloak": "quay.io/keycloak/keycloak:26.4@sha256:<approved digest>",
+    "keycloak": "quay.io/keycloak/keycloak:26.8.2@sha256:<approved digest>",
     "rendererAlpine": "docker.io/library/alpine:3.22@sha256:<approved digest>"
   }
 }
