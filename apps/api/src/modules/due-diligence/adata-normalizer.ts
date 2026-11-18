@@ -2,15 +2,22 @@ import { diligenceDefinition, type DiligenceGroup } from './catalog.js';
 import { InvalidAdataJson, parseAdataJson } from '../adata/numeric-json.js';
 import { evaluateReceivedDiligence, InvalidDiligenceEvidence, type DiligenceEvaluation, type DiligenceEvidence } from './scoring.js';
 
-/** Reviewed operation schemas in Abay's pinned snapshot; no provider requests are made here. */
-export const ADATA_DILIGENCE_SCHEMA_SHA256 = '81d7dc7228398f4737b4ad1749c559f73a25f4ecd6aecbbcbc9ed22e28efb7ce';
+/**
+ * Selected schemas in AZhunis/imbc-prototype@81075d817fd1ced576d573aad9a3baed0df40c28,
+ * docs/adata/api.md (rates 14, 53, 76) and docs/adata/2026-11-18-recheck.md (inspection coverage).
+ * Business marks follow IMBC-10/14 at 073fe16 (docs/analyst/2026-11-16/specification-v1.4.md).
+ */
+export const ADATA_DILIGENCE_SCHEMA_SHA256 = '9575d7b278086749e8410c6ad272d330ba098c246f4d14b02ac1af8feea22a7c';
+export const PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256 = '81d7dc7228398f4737b4ad1749c559f73a25f4ecd6aecbbcbc9ed22e28efb7ce';
 export class InvalidAdataDiligenceData extends Error {
   constructor(readonly reason: string) { super(reason); this.name = 'InvalidAdataDiligenceData'; }
 }
 const invalid = (reason: string): never => { throw new InvalidAdataDiligenceData(reason); };
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const safeText = (value: unknown): value is string =>
+  typeof value === 'string' && !!value.trim() && value.length <= 10_000 && !/[\u0000\uD800-\uDFFF]/u.test(value);
 function text(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 10_000 || /[\u0000\uD800-\uDFFF]/u.test(value)) return invalid('invalid_text');
+  if (!safeText(value)) return invalid('invalid_text');
   return value;
 }
 function at(data: unknown, path: string): unknown {
@@ -57,16 +64,16 @@ function counter(value: unknown): string | null {
 }
 const positive = (value: string): boolean => /[1-9]/.test(value.replace(/^[+-]/, '').replace('.', ''));
 
-type Binding = readonly [path: string, catalogId: string, period?: string];
+type Binding = readonly [path: string, catalogId: string, unconfirmedPeriod?: string];
 /** Explicit allowlist. Summary flags, analytics scores, contacts and related-person lists are excluded. */
 export const ADATA_RATE76_BOOLEAN_BINDINGS: readonly Binding[] = [
-  ['kzCoTrustworthyPlus.first_half_custom_inspection', 'company_enterprise.02', 'first half of the source current year'],
-  ['kzCoTrustworthyPlus.second_half_custom_inspection', 'company_enterprise.02', 'second half of the source current year'],
-  ['kzCoTrustworthyPlus.first_half_control_supervision', 'company_enterprise.03', 'first half of the source current year'],
-  ['kzCoTrustworthyPlus.second_half_control_supervision', 'company_enterprise.03', 'second half of the source current year'],
+  ['kzCoTrustworthyPlus.first_half_custom_inspection', 'company_enterprise.02', 'first half (year unconfirmed)'],
+  ['kzCoTrustworthyPlus.second_half_custom_inspection', 'company_enterprise.02', 'second half (year unconfirmed)'],
+  ['kzCoTrustworthyPlus.first_half_control_supervision', 'company_enterprise.03', 'first half (year unconfirmed)'],
+  ['kzCoTrustworthyPlus.second_half_control_supervision', 'company_enterprise.03', 'second half (year unconfirmed)'],
   ['riskFactor.company.bankrupt', 'company_enterprise.08'],
   ['trustworthyExtended.wrong_address', 'company_enterprise.11'],
-  ['trustworthyExtended.esf_bounded', 'company_enterprise.14'],
+  // Rate 76 esf_bounded is restriction; suspension uses a distinct field at rate 14.
   ['trustworthyExtended.tax_arrears_150', 'company_enterprise.15'],
   ['trustworthyExtended.force_entered', 'company_enterprise.16'],
   ['trustworthyExtended.finished', 'company_enterprise.17'],
@@ -144,12 +151,13 @@ export function normalizeAdataCompanyInfo(data: unknown, options: AdataDiligence
   if (Object.values(data).every(value => value === null)) return result([], options, [76]);
   if (at(data, 'basic.biin') !== options.bin) return invalid('source_bin_mismatch');
   const evidence: DiligenceEvidence[] = [];
-  for (const [path, catalogId, period] of ADATA_RATE76_BOOLEAN_BINDINGS) {
+  for (const [path, catalogId, unconfirmedPeriod] of ADATA_RATE76_BOOLEAN_BINDINGS) {
     const value = at(data, path);
     if (value === undefined) continue;
     const definition = diligenceDefinition(catalogId)!;
-    const row = checkContext(data, options, catalogId, definition.group, definition.title + (period ? ` — ${period}` : ''), evidence.length, period);
-    if (value === null) evidence.push({ ...row, kind: 'no_answer' });
+    const checkName = unconfirmedPeriod ? `${definition.title} — ${unconfirmedPeriod}` : definition.title;
+    const row = checkContext(data, options, catalogId, definition.group, checkName, evidence.length, unconfirmedPeriod);
+    if (value === null || (unconfirmedPeriod !== undefined && value === false)) evidence.push({ ...row, kind: 'no_answer' });
     else if (typeof value === 'boolean') evidence.push({ ...row, kind: 'boolean', value });
     else return invalid('invalid_boolean');
   }
@@ -192,10 +200,16 @@ export function normalizeAdataCompanyInfo(data: unknown, options: AdataDiligence
   }
   for (const [path, id] of [['litigation', 'company_enterprise.36'], ['riskFactor.head.litigation', 'director.01']] as const) {
     const court = at(data, path);
-    if (court === undefined || court === null) continue;
-    if (!object(court)) return invalid('invalid_court_counts');
+    if (court === undefined) continue;
+    if (court !== null && !object(court)) return invalid('invalid_court_counts');
     const definition = diligenceDefinition(id)!;
+    // A null placeholder cannot create a check for an unidentified director.
+    if (court === null && definition.group === 'director' && !safeText(at(data, 'basic.fullname_director'))) continue;
     const row = checkContext(data, options, id, definition.group, definition.title, evidence.length);
+    if (court === null) {
+      evidence.push({ ...row, kind: 'no_answer' });
+      continue;
+    }
     // The nested court component follows documented rate12, including its APPK count.
     evidence.push({ ...row, kind: 'court_counts', civil: counter(court.total_civil_count), criminal: counter(court.total_criminal_count), administrative: counter(court.total_administrative_count), appk: counter(court.total_appk_count) });
   }

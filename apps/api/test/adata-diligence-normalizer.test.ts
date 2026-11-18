@@ -35,12 +35,37 @@ describe('documented Adata diligence operation normalization', () => {
     }
     const normalized = normalizeAdataCompanyInfo(data, options);
     expect(normalized.evidence).toHaveLength(ADATA_RATE76_BOOLEAN_BINDINGS.length);
-    expect(normalized.evaluation?.checks.every(check => check.mark === 'clear')).toBe(true);
+    expect(normalized.evaluation?.checks.filter(check => check.mark === 'no_answer')).toHaveLength(4);
+    expect(normalized.evaluation?.checks.filter(check => check.mark === 'clear')).toHaveLength(paths.size - 4);
     expect(normalized.evaluation?.automaticResult).toBe('green');
     const customs = normalized.evidence.filter(check => check.catalogId === 'company_enterprise.02');
-    expect(customs.map(check => check.period)).toEqual(['first half of the source current year', 'second half of the source current year']);
+    expect(customs.map(check => check.period)).toEqual(['first half (year unconfirmed)', 'second half (year unconfirmed)']);
     expect(customs[0]!.checkName).not.toBe(customs[1]!.checkName);
     expect(() => evaluateReceivedDiligence([...customs, customs[0]!])).toThrow('duplicate_check');
+  });
+
+  it.each([true, false])('does not use the rate 76 invoice restriction (%s) as suspension', esf_bounded => {
+    const result = normalizeAdataCompanyInfo({ ...basic(), trustworthyExtended: { esf_bounded } }, options);
+    expect(result.evidence).toEqual([]);
+    expect(result.evaluation).toBeNull();
+  });
+
+  it('retains unconfirmed inspection negatives as no answer without scoring a clear result', () => {
+    const result = normalizeAdataCompanyInfo({
+      ...basic(), kzCoTrustworthyPlus: { first_half_custom_inspection: false, second_half_control_supervision: false },
+    }, options);
+    expect(result.evidence).toMatchObject([
+      { catalogId: 'company_enterprise.02', kind: 'no_answer', period: 'first half (year unconfirmed)' },
+      { catalogId: 'company_enterprise.03', kind: 'no_answer', period: 'second half (year unconfirmed)' },
+    ]);
+    expect(result.evaluation).toBeNull();
+    const positive = normalizeAdataCompanyInfo({
+      ...basic(), kzCoTrustworthyPlus: { second_half_custom_inspection: true },
+    }, options);
+    expect(positive.evaluation).toMatchObject({
+      automaticResult: 'red',
+      checks: [{ checkName: expect.stringContaining('year unconfirmed'), mark: 'finding' }],
+    });
   });
 
   it('does not convert missing modules, all no-answer checks or unknown BIN into green', () => {
@@ -102,6 +127,23 @@ describe('documented Adata diligence operation normalization', () => {
     expect(JSON.parse(normalized.evaluation!.checks[0]!.adataValue!)).toEqual({ civil: '0', criminal: null, administrative: '0000', appk: '9007199254740993' });
     expect(normalized.evaluation!.checks[0]!).toMatchObject({ mark: 'shown_only', attention: true });
     expect(JSON.stringify(normalized)).not.toContain('synthetic-private');
+  });
+
+  it('keeps explicit null court checks for both named subjects while omitted checks stay absent', () => {
+    const result = normalizeAdataCompanyInfo({ ...basic(), litigation: null, riskFactor: { head: { litigation: null } } }, options);
+    expect(result.evaluation).toBeNull();
+    expect(result.evidence).toMatchObject([
+      { catalogId: 'company_enterprise.36', subjectName: options.companyName, kind: 'no_answer' },
+      { catalogId: 'director.01', subjectName: 'Synthetic director', kind: 'no_answer' },
+    ]);
+    expect(normalizeAdataCompanyInfo(basic(), options).evidence).toEqual([]);
+    const noDirector = normalizeAdataCompanyInfo({
+      basic: { biin: options.bin },
+      riskFactor: { company: { bankrupt: false }, head: { litigation: null } },
+    }, options);
+    expect(noDirector.evaluation).toMatchObject({
+      automaticResult: 'green', checks: [{ catalogId: 'company_enterprise.08', mark: 'clear' }],
+    });
   });
 
   it('preserves aggregate contract totals and partial missing count without inferring zero', () => {

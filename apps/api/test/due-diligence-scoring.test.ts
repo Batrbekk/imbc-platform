@@ -46,7 +46,7 @@ describe('IMBC-10/11/14 canonical diligence data and scoring', () => {
   });
   it('matches every ordered title and policy in the current canonical specification, including all founder checks', () => {
     const text = readFileSync(
-      new URL('../../../docs/analyst/2026-11-13/specification-v1.4.md', import.meta.url),
+      new URL('../../../docs/analyst/2026-11-16/specification-v1.4.md', import.meta.url),
       'utf8',
     )
       .split('### 6.5 Due diligence')[1]!
@@ -183,7 +183,9 @@ describe('IMBC-10/11/14 canonical diligence data and scoring', () => {
       administrative: '0',
       appk: '9007199254740993',
     });
-    expect(evaluateReceivedDiligence([{ ...line, appk: '000' }]).automaticResult).toBe('green');
+    expect(evaluateReceivedDiligence([{ ...line, appk: '000' }]).checks[0]).toMatchObject({
+      mark: 'no_answer', adataValue: null, attention: false,
+    });
   });
   it('scores a newly added boolean and applies known shown-only titles in any provider group', () => {
     const newCheck: DiligenceEvidence = { ...extra('New provider check'), kind: 'boolean', value: true };

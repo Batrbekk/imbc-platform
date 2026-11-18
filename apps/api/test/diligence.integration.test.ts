@@ -19,7 +19,10 @@ import { DiligenceWorker } from '../src/modules/due-diligence/diligence-worker.j
 import { diligenceReportReadRule } from '../src/modules/due-diligence/report-files.js';
 import { recordDiligenceSourceReceipt } from '../src/modules/due-diligence/source-snapshot-store.js';
 import type { DiligenceSourceReceipt } from '../src/modules/due-diligence/source-receipt.js';
-import { ADATA_DILIGENCE_SCHEMA_SHA256 } from '../src/modules/due-diligence/adata-normalizer.js';
+import {
+  ADATA_DILIGENCE_SCHEMA_SHA256,
+  PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256,
+} from '../src/modules/due-diligence/adata-normalizer.js';
 import { DILIGENCE_CATALOG, DILIGENCE_CATALOG_VERSION } from '../src/modules/due-diligence/catalog.js';
 import { evaluateReceivedDiligence, type DiligenceEvidence } from '../src/modules/due-diligence/scoring.js';
 import {
@@ -294,6 +297,60 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
     expect(history[0]!.diff.before.record!.source_snapshot_id).toBe(mock.snapshotId);
     expect(history[0]!.diff.after.record!.source_snapshot_id).toBe(real.snapshotId);
     expect(JSON.stringify(history)).not.toContain(unrelated.snapshotId);
+  });
+
+  it('replays a legacy receipt with independent bankruptcy, but leaves the published state on invalid-only and unavailable receipts', async () => {
+    const g = await seedSubmissionProfile(pool);
+    const legacy = PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256;
+    const customs: DiligenceEvidence = {
+      group: 'company_enterprise',
+      subjectIndex: 0,
+      subjectName: 'Synthetic company',
+      sourceOrder: 0,
+      catalogId: 'company_enterprise.02',
+      checkName: 'On the list of complex on-site customs inspections for the period Adata names — first half of the source current year',
+      period: 'first half of the source current year',
+      kind: 'boolean',
+      value: false,
+    };
+    const baseline = await receive(g, receipt('green'));
+    expect(await service.refresh(g.profile, g.org)).toBe(true);
+    expect((await storedDiligenceState(db, g.profile, g.org)).record?.source_snapshot_id).toBe(baseline.snapshotId);
+
+    const packet = { ...receipt('red'), schemaSha256: legacy, evidence: [customs, ...evidence('red')] };
+    const mixed = await receive(g, packet, { completedAt: '2026-11-17T00:00:00.123456Z' });
+    const raw = async () => (await db.select().from(s.diligenceSourceSnapshot).where(eq(s.diligenceSourceSnapshot.id, mixed.snapshotId)))[0]!;
+    const beforeReplay = await raw();
+    expect(await service.refresh(g.profile, g.org)).toBe(true);
+    const corrected = await storedDiligenceState(db, g.profile, g.org);
+    expect(corrected).toMatchObject({ record: { result: 'red', source_snapshot_id: mixed.snapshotId }, checks: [
+      { check_name: expect.stringContaining('first half (year unconfirmed)'), mark: 'no_answer' },
+      { check_name: 'Bankrupt', mark: 'finding' },
+    ] });
+    expect(await raw()).toEqual(beforeReplay);
+    const replayEvent = async (snapshotId: string) => (
+      await db.select({ diff: s.auditEntries.diff }).from(s.auditEntries)
+        .where(sql`${s.auditEntries.action}='due_diligence.source_replayed' and ${s.auditEntries.objectId}=${snapshotId}`)
+    )[0]?.diff;
+    const [history] = await service.history({ actor: expert }, g.profile);
+    expect(history!.diff.after).toEqual(corrected);
+    expect(await replayEvent(mixed.snapshotId)).toMatchObject({
+      operationId: history!.diff.operationId, sourceSchemaSha256: legacy,
+      scoringSchemaSha256: ADATA_DILIGENCE_SCHEMA_SHA256, automaticResult: 'red',
+    });
+
+    const onlyInvalid = await receive(g, {
+      ...receipt('green'), schemaSha256: legacy, evidence: [customs],
+    }, { completedAt: '2026-11-17T00:00:00.223456Z' });
+    expect(await service.refresh(g.profile, g.org)).toBe(true);
+    expect(await replayEvent(onlyInvalid.snapshotId)).toMatchObject({ operationId: null, automaticResult: null });
+    expect(await storedDiligenceState(db, g.profile, g.org)).toEqual(corrected);
+    await receive(g, {
+      ...receipt('green'), state: 'not_configured', automaticResult: null, evidence: [],
+    }, { completedAt: '2026-11-17T00:00:00.323456Z' });
+    expect(await service.refresh(g.profile, g.org)).toBe(true);
+    expect(await storedDiligenceState(db, g.profile, g.org)).toEqual(corrected);
+    expect(await service.history({ actor: expert }, g.profile)).toHaveLength(2);
   });
 
   it('persists attention separately from partial tax/contracts, preserving it in complete manual history', async () => {
