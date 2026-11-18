@@ -55,3 +55,4 @@ export * from './operator-requests.js';
 export * from './catalog-company.js';
 
 export * from './forecast-read.js';
+export * from './technical-requirements.js';
