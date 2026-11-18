@@ -4,6 +4,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { meKey, type Me } from "@/lib/session";
+import { routes } from "@/router";
 
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
@@ -259,6 +260,113 @@ describe("export subscription workspace", () => {
     const second = await screen.findByRole("dialog", { name: label.subscribe });
     expect((within(second).getByLabelText(label.name) as HTMLInputElement).value).toBe("");
     expect(calls.mock.calls.some(call => call[1]?.method === "POST")).toBe(false);
+  });
+
+  it("keeps the new owner's draft when the previous owner's create finishes", async () => {
+    let switched = false;
+    let completeFirst!: (response: Response) => void;
+    const firstResponse = new Promise<Response>(resolve => { completeFirst = resolve; });
+    const secondName = "New owner's current draft";
+    const attempts: ReturnType<typeof createExportSubscriptionSchema.parse>[] = [];
+    stubApi({
+      "GET /api/auth/me": () => Response.json(switched ? other : me),
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      [`POST ${root}`]: (_url, init) => {
+        attempts.push(createExportSubscriptionSchema.parse(JSON.parse(String(init?.body))));
+        return attempts.length === 1 ? firstResponse : Response.json({ ...item, name: secondName }, { status: 201 });
+      },
+      [`GET ${root}`]: { body: { items: [{ ...item, name: secondName }], next: null } },
+    });
+    const { user, router, queryClient } = renderRoute("/catalog?q=pipes", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.subscribe }));
+    const first = await screen.findByRole("dialog", { name: label.subscribe });
+    await user.type(within(first).getByLabelText(label.name), item.name);
+    await user.click(within(first).getByRole("button", { name: label.create }));
+    await waitFor(() => expect(attempts).toHaveLength(1));
+
+    await refocusOffline();
+    await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
+    switched = true;
+    await reconnect();
+    await user.click(await screen.findByRole("button", { name: label.subscribe }));
+    const second = await screen.findByRole("dialog", { name: label.subscribe });
+    await user.type(within(second).getByLabelText(label.name), secondName);
+    await act(async () => completeFirst(Response.json(item, { status: 201 })));
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.navigation.state).toBe("idle");
+    const current = screen.getByRole("dialog", { name: label.subscribe });
+    expect((within(current).getByLabelText(label.name) as HTMLInputElement).value).toBe(secondName);
+    expect(attempts).toHaveLength(1);
+
+    await user.click(within(current).getByRole("button", { name: label.create }));
+    await screen.findByRole("heading", { name: label.title });
+    await screen.findByText(secondName);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({ ...expected, name: item.name });
+    expect(attempts[1]).toMatchObject({ ...expected, expectedAccountId: other.user.id, name: secondName });
+    expect(attempts[0]?.operationId).not.toBe(attempts[1]?.operationId);
+  });
+
+  it("does not replace a lazy catalog destination when an already submitted create succeeds", async () => {
+    let complete!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { complete = resolve; });
+    let openRoute!: (value: { Component: () => null }) => void;
+    const lazy = new Promise<{ Component: () => null }>(resolve => { openRoute = resolve; });
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      [`POST ${root}`]: () => response,
+      [`GET ${root}`]: { body: { items: [item], next: null } },
+    });
+    const { user, router, queryClient } = renderRoute("/catalog", {
+      locale: "en",
+      routes: [{ ...routes[0], index: false, children: [...routes[0]!.children!, { path: "pending-card", lazy: () => lazy }] }],
+    });
+    await user.click(await screen.findByRole("button", { name: label.subscribe }));
+    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
+    await user.type(within(dialog).getByLabelText(label.name), item.name);
+    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    await screen.findByRole("button", { name: label.saving });
+    let navigation!: Promise<void>;
+    await act(async () => { navigation = router.navigate("/pending-card"); });
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.navigation.location?.pathname).toBe("/pending-card");
+    await act(async () => complete(Response.json(item, { status: 201 })));
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
+    expect(router.state.navigation.location?.pathname).toBe("/pending-card");
+    await act(async () => { openRoute({ Component: () => null }); await navigation; });
+    expect(router.state.location.pathname).toBe("/pending-card");
+  });
+
+  it("does not navigate on a successful create while the same owner's authority is unresolved", async () => {
+    let complete!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { complete = resolve; });
+    const calls = stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      [`POST ${root}`]: () => response,
+      [`GET ${root}`]: { body: { items: [item], next: null } },
+    });
+    const { user, router, queryClient } = renderRoute("/catalog", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: label.subscribe }));
+    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
+    await user.type(within(dialog).getByLabelText(label.name), item.name);
+    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    await screen.findByRole("button", { name: label.saving });
+    await refocusOffline();
+    await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
+    await act(async () => complete(Response.json(item, { status: 201 })));
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.navigation.state).toBe("idle");
+    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    await reconnect();
+    await screen.findByRole("button", { name: label.subscribe });
+    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    await user.click(within(screen.getByRole("main")).getByRole("link", { name: label.title }));
+    await screen.findByText(item.name);
+    expect(calls.mock.calls.filter(call => call[1]?.method === "POST")).toHaveLength(1);
   });
 
   it.each(["503", "lost response"] as const)("retains the same uncertain operation after the same owner reconnects (%s)", async outcome => {
