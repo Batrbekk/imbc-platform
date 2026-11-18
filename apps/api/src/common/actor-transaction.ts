@@ -23,10 +23,10 @@ export const isUuid = (value: string) => z.uuid().safeParse(value).success;
 // Имя прежнее (этап 1): контекст журнала отказов не меняется.
 const logger = new Logger('AdminActions');
 
-/** Исполнитель потерял право действия (заблокирован, сменил роль) между guard и транзакцией действия. */
+/** Отказ в транзакции авторизации: actorTransaction запишет его после отката. */
 export class ActorDenied extends ProblemException {
-  constructor() {
-    super(403, 'forbidden', 'Нет прав на это действие');
+  constructor(title = 'Нет прав на это действие') {
+    super(403, 'forbidden', title);
   }
 }
 
@@ -58,7 +58,7 @@ export async function lockActor(tx: Database, actorId: string, targetId?: string
 }
 
 /**
- * Отказ `lockActor` откатывается вместе с транзакцией действия; запрос без права пишется в аудит
+ * Отказ `ActorDenied` откатывается вместе с транзакцией действия; запрос без права пишется в аудит
  * (GEN-08, AUD-01) — здесь, после отката, той же записью, что у SessionGuard: `action`, объект — шаблон
  * пути маршрута. Сбой самой записи не подменяет 403 ошибкой 500: в журнал — сводка, наружу — исходный отказ.
  */
@@ -85,7 +85,7 @@ export async function auditActorDenial<T>(
           ip,
         });
       } catch (auditError) {
-        logger.error(databaseErrorSummary(auditError) ?? auditError, 'Denied action audit failed');
+        logger.error(databaseErrorSummary(auditError) ?? 'Audit sink unavailable', 'Denied action audit failed');
       }
     throw error;
   }
