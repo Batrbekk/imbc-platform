@@ -338,16 +338,18 @@ export class DiligenceService {
         const scope = { profileId, organizationId };
         const before = await storedDiligenceState(tx, profileId, organizationId);
         const clock = await diligenceOperationClock(tx, before.record);
+        // IMBC-11 / EXT-03: only an SME can lift effective red; still record the latest automatic evidence.
+        const held = before.record?.result === 'red' ? before.record : null;
         const record = {
           ...(before.record ?? initialRecord(scope, clock.at, snapshot.checkedOn, evaluated.automaticResult)),
           checked_on: snapshot.checkedOn,
           adata_result: evaluated.automaticResult,
-          result: evaluated.automaticResult,
-          comment: null,
-          report_file_id: null,
-          report_file_version_id: null,
-          overridden_by: null,
-          overridden_at: null,
+          result: held?.result ?? evaluated.automaticResult,
+          comment: held?.comment ?? null,
+          report_file_id: held?.report_file_id ?? null,
+          report_file_version_id: held?.report_file_version_id ?? null,
+          overridden_by: held?.overridden_by ?? null,
+          overridden_at: held?.overridden_at ?? null,
           source_snapshot_id: snapshot.id,
           updated_at: clock.at,
         };
