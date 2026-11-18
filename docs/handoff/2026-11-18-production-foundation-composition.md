@@ -16,8 +16,10 @@
 
 - Stage6: полный public/internal каталог, все verified регионы и коррелированные сертификаты, maps/dashboard, PDF/XLSX/CSV и authenticated pull API. Отдельный UI с полными22 URL-контролами имеет1031 web/527 contracts/38 targeted PASS, но пока не входит в этот backend срез.
 - Requests0039: отдельный owner-срез прошёл 25 native, 1049 web, 551 contracts и реальные browser-сценарии. Проверены сохранение идентификаторов старых 80 policy rows и добавление ровно трёх новых. Приёмка ещё открыта: исправляются авторитетные GET capabilities после 403/reload, затем нужны новый freeze и независимое ревью.
-- Stage7/0038: Astra независимо выполнил 36 native и 7 localSMTP сценариев исправленного NOT06 dispatch. Полная приёмка модуля пока не дана: NOT12 на EN/RU/KK не сообщал обязательное последствие отсутствия подтверждения за семь дней. Готовится отдельный correction-only срез; предыдущие источники и результаты сохраняются.
+- Stage7/0038: Astra независимо выполнил 36 native и 7 localSMTP сценариев исправленного NOT06 dispatch. Затем отдельный NOT12 correction-only срез прошёл 26 pure и 10 localSMTP проверок у Astra. [Backend Stage7 принят в своей локальной границе](2026-11-18-astra-quarterly-not12-v3-review.md); обе найденные ошибки закрыты, прежние источники и failures сохранены. Общая интеграция, UI/readiness и серверная приёмка впереди.
 - Import8 и весь Release2: реализация, reconciliation данных, приёмка и документация.
 - Поставка: hosted CI, контролируемый Azure/K3s cutover, реальные OIDC/storage/mail/source providers, backup/restore, нагрузка, security subset и UAT. Сейчас используется существующий dev, платные ресурсы не добавляются.
 
-Git index подготовлен по явному allowlist. Commit/push, обновление dev и production-выпуск этим переносом пока не выполнены. Цель остаётся полной v1.4: 288 текущих требований и оба релиза.
+После [независимого ревью переноса](2026-11-18-astra-production-foundation-git-review.md) точное дерево `ce662043d3f37c2d04a8feb6f43867898bafb8fe` зафиксировано в commit `6d66e7873ef25d024a2e856bf383aa268dfc8c9e`. После commit дерево совпало с принятым, рабочая ветка была чистой. Косметический `diff --check` exit 2 с 34 замечаниями в 12 frozen files явно сохранён в отчёте; проверка не объявляется зелёной.
+
+Push, обновление dev и production-выпуск пока не выполнены. Последующее обновление документов не меняет runtime принятого checkpoint. Цель остаётся полной v1.4: 288 текущих требований и оба релиза. [Текущее состояние backend](2026-11-18-backend-status.md).
