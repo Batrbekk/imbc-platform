@@ -17,7 +17,7 @@ from threading import Thread
 
 
 BLOCK = 512
-MAX_END = 20 * BLOCK
+MAX_END = 21 * BLOCK  # Two end blocks, plus up to 19 blocks of record padding.
 MAX_MANIFEST = 64 * 1024
 MAX_PART = 8**11 - 1  # POSIX USTAR size field: 11 octal digits and a NUL.
 MAX_TOTAL = 48 * 1024**3  # Limit combined payload bytes before reading them.
@@ -41,6 +41,8 @@ SHA = re.compile(r"[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 T0 = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 PG_SYSTEM_ID = re.compile(r"[1-9][0-9]{0,19}")
+CIPHER_BYTES = re.compile(r"[1-9][0-9]{0,10}")
+FINGERPRINT = re.compile(rb"(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})")
 
 
 class Refused(Exception):
@@ -185,31 +187,31 @@ class GpgStatus:
         self.events = []
         self.invalid = False
 
-    def read(self, fd):
+    def read(self, stream):
         expected = {b"BEGIN_DECRYPTION", b"DECRYPTION_INFO", b"DECRYPTION_OKAY", b"END_DECRYPTION"}
         failures = {b"BADMDC", b"ERRMDC", b"DECRYPTION_FAILED", b"ERROR", b"FAILURE", b"NODATA"}
         try:
-            with os.fdopen(fd, "rb") as stream:
-                while line := stream.readline(4097):
-                    if len(line) > 4096 or not line.endswith(b"\n") or not line.startswith(b"[GNUPG:] "):
+            while line := stream.readline(4097):
+                if len(line) > 4096 or not line.endswith(b"\n") or not line.startswith(b"[GNUPG:] "):
+                    self.invalid = True
+                    continue
+                tags = line[9:-1].split()
+                if not tags:
+                    self.invalid = True
+                    continue
+                label = tags[0]
+                if label in failures:
+                    self.invalid = True
+                if label in expected or label in (b"DECRYPTION_KEY", b"GOODMDC"):
+                    if len(self.events) < 8:
+                        values = tags[1:] if label in (b"DECRYPTION_INFO", b"DECRYPTION_KEY") else []
+                        self.events.append((label, values))
+                    else:
                         self.invalid = True
-                        continue
-                    tags = line[9:-1].split()
-                    if not tags:
-                        self.invalid = True
-                        continue
-                    label = tags[0]
-                    if label in failures:
-                        self.invalid = True
-                    if label in expected or label in (b"DECRYPTION_KEY", b"GOODMDC"):
-                        if len(self.events) < 8:
-                            self.events.append((label, tags[1:] if label == b"DECRYPTION_INFO" else []))
-                        else:
-                            self.invalid = True
         except OSError:
             self.invalid = True
 
-    def check(self, returncode):
+    def check(self, returncode, expected_recipient):
         tags = Counter(label for label, _ in self.events)
         required = {b"DECRYPTION_KEY", b"BEGIN_DECRYPTION", b"DECRYPTION_INFO",
                     b"DECRYPTION_OKAY", b"END_DECRYPTION"}
@@ -225,41 +227,102 @@ class GpgStatus:
         if cipher == 0 or not ((mdc == 2 and aead == 0 and tags[b"GOODMDC"] == 1)
                                or (mdc == 0 and aead in (1, 2, 3))):
             raise Refused("ciphertext_integrity_not_verified")
+        recipient = next(args for label, args in self.events if label == b"DECRYPTION_KEY")
+        if len(recipient) != 3 or any(FINGERPRINT.fullmatch(arg) is None for arg in recipient[:2]):
+            raise Refused("ciphertext_recipient_not_verified")
+        # The first fingerprint may identify an encryption subkey; bind the enclosing primary key.
+        if not hmac.compare_digest(recipient[1].upper(), expected_recipient):
+            raise Refused("ciphertext_recipient_mismatch")
 
 
-def verify_ciphertext(path, gpg_home, checkpoint_id, t0, manifest_sha):
+class CiphertextTransfer:
+    """Feed GnuPG without buffered writes, checking the exact sequence sent."""
+
+    def __init__(self, expected_bytes, expected_sha):
+        self.expected_bytes = expected_bytes
+        self.expected_sha = expected_sha
+        self.refusal = "ciphertext_input_not_verified"
+
+    def write(self, source, sink):
+        digest = hashlib.sha256()
+        remaining = self.expected_bytes
+        try:
+            with sink:
+                while remaining:
+                    pending = memoryview(source.read(min(remaining, CHUNK)))
+                    if not pending:
+                        self.refusal = "ciphertext_size_mismatch"
+                        return
+                    while pending:
+                        written = os.write(sink.fileno(), pending)
+                        if not written:
+                            return
+                        digest.update(pending[:written])
+                        remaining -= written
+                        pending = pending[written:]
+                if source.read(1):
+                    self.refusal = "ciphertext_size_mismatch"
+                    return
+        except OSError:
+            return
+        if not hmac.compare_digest(digest.hexdigest(), self.expected_sha):
+            self.refusal = "ciphertext_digest_mismatch"
+        else:
+            self.refusal = None
+
+    def check(self):
+        if self.refusal is not None:
+            raise Refused(self.refusal)
+
+
+def verify_ciphertext(path, gpg_home, expected_bytes, expected_sha, expected_recipient,
+                      checkpoint_id, t0, manifest_sha):
     encrypted = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(encrypted, "rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_CIPHERTEXT:
             raise Refused("invalid_ciphertext_file")
+        if info.st_size != expected_bytes:
+            raise Refused("ciphertext_size_mismatch")
         # The capture format starts with a public-key session packet (OpenPGP tag 1).
         if os.pread(source.fileno(), 1, 0) not in (b"\xc1", b"\x84", b"\x85", b"\x86"):
             raise Refused("invalid_ciphertext_format")
         status_fd, child_status_fd = os.pipe()
         try:
-            with subprocess.Popen(
+            status_stream = os.fdopen(status_fd, "rb")
+            status_fd = None
+            with status_stream, subprocess.Popen(
                 ["gpg", "--no-options", "--homedir", str(gpg_home), "--batch", "--no-tty",
                  "--no-auto-key-import", "--no-auto-key-retrieve", "--no-auto-check-trustdb",
                  "--disable-dirmngr", "--no-symkey-cache", "--pinentry-mode", "error",
                  "--status-fd", str(child_status_fd), "--decrypt"],
-                stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=(child_status_fd,),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                pass_fds=(child_status_fd,),
             ) as process:
                 os.close(child_status_fd)
                 child_status_fd = None
                 status = GpgStatus()
-                reader = Thread(target=status.read, args=(status_fd,))
-                reader.start()
-                status_fd = None
+                transfer = CiphertextTransfer(expected_bytes, expected_sha)
+                reader = Thread(target=status.read, args=(status_stream,))
+                writer = Thread(target=transfer.write, args=(source, process.stdin))
+                started = []
                 try:
+                    reader.start()
+                    started.append(reader)
+                    writer.start()
+                    started.append(writer)
                     archive_result = verify_archive(process.stdout, checkpoint_id, t0, manifest_sha)
+                    returncode = process.wait()
                 except BaseException:
+                    # Closing the only pipe reader breaks a blocked feeder; it then closes stdin.
                     process.kill()
+                    process.wait()
                     raise
                 finally:
-                    returncode = process.wait()
-                    reader.join()
-                status.check(returncode)
+                    for worker in started:
+                        worker.join()
+                transfer.check()
+                status.check(returncode, expected_recipient)
                 return archive_result
         finally:
             for fd in (status_fd, child_status_fd):
@@ -274,20 +337,35 @@ def main():
     parser.add_argument("--manifest-sha256", required=True, help="expected SHA-256 of exact manifest.json bytes")
     parser.add_argument("--ciphertext", type=Path, help="verify an OpenPGP encrypted regular file using a local key")
     parser.add_argument("--gpg-home", type=Path, help="dedicated recovery GnuPG home, required with --ciphertext")
+    parser.add_argument("--ciphertext-bytes", help="exact positive ciphertext length from the capture receipt")
+    parser.add_argument("--ciphertext-sha256", help="exact ciphertext SHA-256 from the capture receipt")
+    parser.add_argument("--recipient-primary-fingerprint", help="approved recovery primary key fingerprint")
     args = parser.parse_args()
-    if bool(args.ciphertext) != bool(args.gpg_home):
-        parser.error("--ciphertext and --gpg-home must be used together")
+    ciphertext_fields = (args.ciphertext, args.gpg_home, args.ciphertext_bytes, args.ciphertext_sha256,
+                         args.recipient_primary_fingerprint)
     try:
         if (not matches(UUID, args.checkpoint_id) or not valid_t0(args.t0)
                 or not matches(SHA, args.manifest_sha256)):
             raise Refused("invalid_capture_receipt_pins")
         pins = (args.checkpoint_id, args.t0, args.manifest_sha256)
-        if args.ciphertext:
-            count = verify_ciphertext(args.ciphertext, args.gpg_home, *pins)
+        if any(value is not None for value in ciphertext_fields):
+            if any(value is None for value in ciphertext_fields):
+                raise Refused("incomplete_ciphertext_mode")
+            recipient = args.recipient_primary_fingerprint.encode("ascii", "replace")
+            if (FINGERPRINT.fullmatch(recipient) is None
+                    or not matches(CIPHER_BYTES, args.ciphertext_bytes)
+                    or int(args.ciphertext_bytes) > MAX_CIPHERTEXT
+                    or not matches(SHA, args.ciphertext_sha256)):
+                raise Refused("invalid_ciphertext_receipt_pins")
+            count = verify_ciphertext(args.ciphertext, args.gpg_home, int(args.ciphertext_bytes),
+                                      args.ciphertext_sha256, recipient.upper(), *pins)
             protection = "openpgp_integrity_verified"
         else:
             count = verify_archive(sys.stdin.buffer, *pins)
             protection = "plaintext_stream_only"
+    except KeyboardInterrupt:
+        print("IMBC_CHECKPOINT_ENVELOPE=refused reason=verification_interrupted", file=sys.stderr)
+        return 130
     except (Refused, OSError) as error:
         reason = str(error) if isinstance(error, Refused) else "checkpoint_io_failed"
         print(f"IMBC_CHECKPOINT_ENVELOPE=refused reason={reason}", file=sys.stderr)
