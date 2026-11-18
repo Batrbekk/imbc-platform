@@ -958,7 +958,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       if(!error){
         const replay=await s.create(actors.operator,'imbc_request',body,key)as Record<string,unknown>,current=await s.read(actors.operator,'imbc_request','operator',requestId)as Record<string,unknown>;
         const audit=(await pool.query("select diff->'afterView' view from audit_entries where object_id=$1 and action='imbc_request.sent'",[requestId])).rows[0].view;
-        writeNativeArtifact('seal-'+alteration+'.json',JSON.stringify({alteration,committed:true,replay,current,auditView:audit},null,2)+'\n');
+        writeNativeArtifact(`seal-${alteration}.json`.toLowerCase(),JSON.stringify({alteration,committed:true,replay,current,auditView:audit},null,2)+'\n');
         if(alteration==='none'){expect(replay).toEqual(current);return;}
       }
       expect(error,'mismatched full immutable projection must be refused before commit').toMatchObject({code:'23514'});
@@ -967,7 +967,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         message: alteration === 'staffSender' ? 'Request audit correlation differs' : 'Request full audience receipt differs',
       });
       expect(await counts()).toEqual(beforeCounts);
-      writeNativeArtifact('seal-refusal-'+alteration+'.json',JSON.stringify({alteration,code:'23514',constraint:(error as {constraint:string}).constraint,rolledBack:true,beforeCounts,afterCounts:await counts()},null,2)+'\n');
+      writeNativeArtifact(`seal-refusal-${alteration}.json`.toLowerCase(),JSON.stringify({alteration,code:'23514',constraint:(error as {constraint:string}).constraint,rolledBack:true,beforeCounts,afterCounts:await counts()},null,2)+'\n');
 
     });
     it.each(['before-resolution','after-render'] as const)('Astra request notification uses current recipient locale at guarded delivery: %s',async when=>{
@@ -1034,7 +1034,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ['imbc_request.answered','receipt','canAnswer',false],
     ] as const)('corrected native seal refuses complete audience/audit mismatch: %s %s %s',async(action,target,field,value)=>{
       const result=await exactAnswerControl(action,{target,field,value});
-      writeNativeArtifact('full-seal-'+action+'-'+target+'-'+field+'.json',JSON.stringify(result,null,2)+'\n');
+      writeNativeArtifact(`full-seal-${action}-${target}-${field}.json`.toLowerCase(),JSON.stringify(result,null,2)+'\n');
     });
     it('corrected historical create/answer receipts and mail audit preserve original metadata after later renames',async()=>{
       const body={subject:'Original historic subject',message:'Original historic body',profileId:null},key=uuid(),created=await sendImbc(body,key)as {id:string;updatedAt:string},answerKey=uuid(),answerBody={reply:'Original historic answer',expectedUpdatedAt:created.updatedAt},answer=await s.answer(actors.expert,'imbc_request',created.id,answerBody,answerKey);
