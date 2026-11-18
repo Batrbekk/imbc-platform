@@ -24,7 +24,6 @@ import { LpsController } from '../src/modules/lps/lps.controller.js';
 import { LpsService } from '../src/modules/lps/lps.service.js';
 import { LpsOperatorController } from '../src/modules/lps/lps-operator.controller.js';
 import { LpsOperatorService } from '../src/modules/lps/lps-operator.service.js';
-import { applyInitialImportGrants } from '../src/database/initial-import-grants.js';
 import { AgarCdpService } from '../src/modules/agar-cdp/agar-cdp.service.js';
 import { AgarCdpPublicationService } from '../src/modules/agar-cdp/agar-cdp-publication.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
@@ -239,9 +238,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       pool = openTestPool();
       await resetDatabase(pool);
       await migrateThrough(pool);
-      const db = drizzle(pool, { schema, casing: 'snake_case' }),
-        audit = new AuditService(db);
-      service = new InitialImportService(pool, audit);
       const imbc = (await pool.query("select id from organizations where type='imbc' limit 1")).rows[0].id;
       actors = {} as Record<Role, AuthUser>;
       for (const role of ROLES) {
@@ -281,6 +277,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       url.password = password;
       runtime = new pg.Pool({ connectionString: url.href, max: 5 });
       const staffAudit = new AuditService(drizzle(runtime, { schema, casing: 'snake_case' }));
+      service = new InitialImportService(runtime, staffAudit);
       http = await startHttp({
         controllers: [InitialImportController, LpsController, LpsOperatorController],
         providers: [
@@ -1230,26 +1227,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
    audit_entry_id,before_record,after_record,response_receipt,after_record_hash,response_hash,recorded_at)
    select uuidv7(),record_id,profile_id,organization_id,actor_id,'agar_cdp.created',uuidv7(),request_fingerprint,audit_entry_id,before_record,after_record,response_receipt,'derive','derive',recorded_at from agar_cdp_operation where action='agar_cdp.migrated'limit 1`),
       ).rejects.toMatchObject({ code: '23514' });
-      const client = await pool.connect();
-      try {
-        await client.query('create role initial_import_test_app nologin');
-        await client.query('grant usage on schema public to initial_import_test_app');
-        await client.query(
-          'grant select,insert,update,delete,truncate on all tables in schema public to initial_import_test_app',
+      for (const source of ['import_batch', 'import_row', 'import_pdf_map_batch', 'import_pdf_map_row']) {
+        const table = pg.escapeIdentifier(source);
+        const permissions = await runtime!.query<{ can_update: boolean }>(
+          `select has_table_privilege(current_user, $1, 'UPDATE') as can_update`,
+          [source],
         );
-        await applyInitialImportGrants(client, 'initial_import_test_app');
-        await client.query('begin');
-        await client.query('set local role initial_import_test_app');
-        await expect(client.query('update import_row set raw=raw')).rejects.toMatchObject({ code: '42501' });
-        await client.query('rollback');
-        await client.query('begin');
-        await client.query('set local role initial_import_test_app');
-        await expect(client.query('truncate import_pdf_map_resolution')).rejects.toMatchObject({ code: '42501' });
-        await client.query('rollback');
-      } finally {
-        await client.query('rollback');
-        client.release();
+        expect(permissions.rows[0]!.can_update).toBe(false);
+        const { rows } = await runtime!.query<{ id: string }>(`select id from ${table} limit 1 for share`);
+        expect(rows).toHaveLength(1);
+        await expect(runtime!.query(`update ${table} set id=id where id=$1`, [rows[0]!.id])).rejects.toMatchObject({
+          code: '23514',
+        });
+        await expect(runtime!.query(`delete from ${table} where id=$1`, [rows[0]!.id])).rejects.toMatchObject({
+          code: '42501',
+        });
       }
+      await expect(runtime!.query('update import_row set raw=raw')).rejects.toMatchObject({ code: '42501' });
+      await expect(runtime!.query('truncate import_pdf_map_resolution')).rejects.toMatchObject({ code: '42501' });
     });
   },
 );
