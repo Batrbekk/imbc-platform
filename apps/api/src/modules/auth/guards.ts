@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { auditIp } from '../../common/audit-ip.js';
 import { AuditService } from '../../common/audit.service.js';
 import { ProblemException } from '../../common/problem.js';
 import { POLICY, PolicyEngine } from '../../common/policy.js';
@@ -97,15 +98,20 @@ export class SessionGuard implements CanActivate {
     if (action) {
       const scope = this.policy.can(auth.user.role, action, meta<PolicyDataClass>(ACTION_CLASS));
       if (!scope) {
-        await this.audit.record({
-          userId: auth.user.id,
-          organizationId: auth.user.organizationId,
-          action,
-          objectType: 'route',
-          objectId: req.route?.path ?? req.path,
-          outcome: 'denied',
-          ip: req.ip ?? null,
-        });
+        const route: unknown = req.route?.path;
+        try {
+          await this.audit.record({
+            userId: auth.user.id,
+            organizationId: auth.user.organizationId,
+            action,
+            objectType: 'route',
+            objectId: typeof route === 'string' ? route : null,
+            outcome: 'denied',
+            ip: auditIp(req),
+          });
+        } catch {
+          this.logger.warn('Policy denial audit unavailable');
+        }
         throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
       }
       auth.scope = scope;
