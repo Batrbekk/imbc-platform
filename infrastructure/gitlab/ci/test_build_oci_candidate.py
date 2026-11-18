@@ -85,6 +85,7 @@ if kind == "file-cutover":
     store, location = options["--oci-layout"][0].split("=", 1)
     assert store == "imbc-api-store"
     api = Path(location)
+    assert not (api / "ingest").exists()
     idx = json.loads((api / "index.json").read_text())
     digest = idx["manifests"][0]["digest"]
     assert opts["context:imbc-api-input"] == "oci-layout://imbc-api-store@" + digest
@@ -121,6 +122,14 @@ manifest = obj({"schemaVersion": 2, "config": config, "layers": layers}, "manife
 manifest["platform"] = {"architecture": arch, "os": system}
 (out / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
 (out / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [manifest]}))
+# BuildKit's containerd output store leaves this root dir after a successful write.
+ingest = out / "ingest"
+if mode == "ingest-symlink" and kind == "api":
+    ingest.symlink_to(out / "blobs", target_is_directory=True)
+else:
+    ingest.mkdir()
+if mode == "residual-ingest" and kind == "api":
+    (ingest / "pending").touch()
 if mode == "extra-blob" and kind == "api":
     (files / ("f" * 64)).touch()
 '''
@@ -248,6 +257,22 @@ class FakeBuilderTests(unittest.TestCase):
                 with tarfile.open(path) as tar:
                     index = json.load(tar.extractfile("index.json"))
                     self.assertEqual(index["manifests"][0]["digest"], item["digest"])
+                    self.assertTrue(all(name in {"oci-layout", "index.json"} or name.startswith("blobs/sha256/")
+                                        for name in tar.getnames()))
+
+    def test_refuses_residual_or_symlink_ingest_without_removing_it(self):
+        for mode in ("residual-ingest", "ingest-symlink"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as root:
+                t = Path(root)
+                with self.assertRaisesRegex(LANE.Refused, "^oci-export-ingest-residue$"):
+                    self.execute(t, mode)
+                ingest = t / "layouts" / "api" / "ingest"
+                if mode == "ingest-symlink":
+                    self.assertTrue(ingest.is_symlink())
+                    self.assertTrue((ingest.parent / "blobs" / "sha256").is_dir())
+                else:
+                    self.assertTrue((ingest / "pending").is_file())
+                self.assertFalse((t / "candidate" / "build-receipt.json").exists())
 
     def test_failed_build_never_produces_candidate_receipt(self):
         bad = {"wrong-api-base": "oci-cutover-base", "bad-revision": "oci-revision-or-platform",
