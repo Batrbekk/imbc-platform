@@ -269,15 +269,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(
           (
             await pool.query(
-              'select row_number,problem,source_values,resolved_at from forecast_import_issue',
+              'select row_number,field,problem,source_values,resolved_at from forecast_import_issue',
             )
           ).rows,
         ).toEqual([
           {
             row_number: 3,
+            field: 'total_quantity',
             problem: 'negative_quantity',
             source_values: {
-              total_quantity: { kind: 'text', value: '-0.2345' },
+              total_quantity: {
+                kind: 'text',
+                value: '-0.2345',
+                canonicalLine: {
+                  version: 1,
+                  line: {
+                    sourceId: null,
+                    kpvedCode: null,
+                    kpvedName: null,
+                    kpvedEntryId: null,
+                    tnVedCode: '08481',
+                    commodityId: commodity,
+                    subcommodityId: subcommodity,
+                    description: 'Approved fixture description',
+                    unitId: unit,
+                    totalQuantity: '-0.2345',
+                  },
+                },
+              },
             },
             resolved_at: null,
           },
