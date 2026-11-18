@@ -17,7 +17,7 @@ import { ObjectStorageError, OBJECT_STORAGE, type ObjectStorage } from '../files
 import { StoredContentCorrupt, verifyStoredContent } from '../files/file-content.js';
 import { CatalogDeliveryService } from './catalog-delivery.service.js';
 import { CatalogExportWorkLimit } from './catalog-export-facts.js';
-import { catalogCsv, catalogXlsx } from './catalog-export.js';
+import { catalogCsv, catalogXlsxBounded } from './catalog-export.js';
 import { catalogSnapshot } from './catalog-reader.js';
 
 const claimSchema = z.strictObject({
@@ -91,9 +91,9 @@ export class ExportSubscriptionExecutionService {
       if (!rendered) return false;
       let body: Buffer;
       try {
-        body = claim.format === 'csv' ? catalogCsv(rendered.prepared.rows) : await catalogXlsx(rendered.prepared.rows, {
+        body = claim.format === 'csv' ? catalogCsv(rendered.prepared.rows) : await catalogXlsxBounded(rendered.prepared.rows, {
           snapshotTime: rendered.prepared.snapshotTime, filters: claim.filters,
-        });
+        }, MAX_FILE_BYTES);
         if (body.length < 1 || body.length > MAX_FILE_BYTES) {
           await this.fail(owner, org, attempt, 'render_failed');
           return false;

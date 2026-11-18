@@ -1,3 +1,5 @@
+import { Writable } from 'node:stream';
+import { setImmediate as letZipDrain } from 'node:timers/promises';
 import ExcelJS from 'exceljs';
 export const CATALOG_EXPORT_COLUMNS = [
  'bin','company_name_en','company_legal_name','production_region','production_city','legal_address','production_address','website','company_contact_email','company_phone',
@@ -14,12 +16,73 @@ export function catalogCsv(rows:CatalogExportRow[]):Buffer{
  const cell=(v:CatalogExportCell,column:number)=>`"${(v===null?'':v instanceof Date?iso(v,column):typeof v==='string'?literalSpreadsheetText(v):String(v)).replaceAll('"','""')}"`;
  return Buffer.from('\uFEFF'+[CATALOG_EXPORT_COLUMNS.map(cell).join(';'),...rows.map(r=>r.map(cell).join(';'))].join('\r\n')+'\r\n','utf8');
 }
-export async function catalogXlsx(rows:CatalogExportRow[],metadata:{snapshotTime:string;filters:unknown}):Promise<Buffer>{
+type ExportMetadata = {snapshotTime:string;filters:unknown};
+const spreadsheetValues = (row: CatalogExportRow) => row.map(v => typeof v === 'string' ? literalSpreadsheetText(v) : v);
+const styleCatalogRow = (row: ExcelJS.Row) => row.eachCell(cell => {
+  if (cell.value instanceof Date) cell.numFmt=cell.address.replace(/[0-9]+$/,'')==='AG'?'yyyy-mm-dd hh:mm:ss':'yyyy-mm-dd';
+  else if (typeof cell.value === 'string') cell.numFmt='@';
+});
+const metadataRows = (count: number, metadata: ExportMetadata) => [
+  ['contract_version','2'], ['snapshot_time',metadata.snapshotTime], ['row_count',count],
+  ['filters',JSON.stringify(metadata.filters)],
+];
+export async function catalogXlsx(rows:CatalogExportRow[],metadata:ExportMetadata):Promise<Buffer>{
  const workbook=new ExcelJS.Workbook(),sheet=workbook.addWorksheet('Manufacturers');
  sheet.addRow([...CATALOG_EXPORT_COLUMNS]);
- for(const values of rows){const row=sheet.addRow(values.map(v=>typeof v==='string'?literalSpreadsheetText(v):v));
-   row.eachCell(cell=>{if(cell.value instanceof Date)cell.numFmt=cell.address.replace(/[0-9]+$/,'')==='AG'?'yyyy-mm-dd hh:mm:ss':'yyyy-mm-dd';else if(typeof cell.value==='string')cell.numFmt='@';});}
+ for(const values of rows)styleCatalogRow(sheet.addRow(spreadsheetValues(values)));
  sheet.getRow(1).font={bold:true};sheet.views=[{state:'frozen',ySplit:1}];
- const meta=workbook.addWorksheet('Metadata');meta.addRows([['contract_version','2'],['snapshot_time',metadata.snapshotTime],['row_count',rows.length],['filters',JSON.stringify(metadata.filters)]]);
+ const meta=workbook.addWorksheet('Metadata');meta.addRows(metadataRows(rows.length,metadata));
  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+export class CatalogWorkbookSizeLimit extends Error {
+  constructor() { super('Scheduled workbook exceeds the registration size limit'); }
+}
+
+/** Only registered-size compressed bytes stay in memory; oversized output is consumed and discarded. */
+class LimitedWorkbookSink extends Writable {
+  private chunks: Buffer[] = [];
+  private byteSize = 0;
+  private exceeded = false;
+  private readonly maxBytes: number;
+  constructor(maxBytes: number) { super(); this.maxBytes = maxBytes; }
+  override _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void): void {
+    if (!this.exceeded) {
+      this.byteSize += chunk.length;
+      if (this.byteSize > this.maxBytes) { this.exceeded = true; this.chunks = []; }
+      else this.chunks.push(chunk);
+    }
+    // Finish the ZIP normally so there is no dangling writer or unhandled error on an early cap.
+    done();
+  }
+  bytes(): Buffer {
+    if (this.exceeded) throw new CatalogWorkbookSizeLimit();
+    const output = Buffer.concat(this.chunks, this.byteSize);
+    this.chunks = [];
+    return output;
+  }
+}
+
+/** Scheduled export rows are already fenced by the SQL row/fact budget. Commit each worksheet row
+ * immediately and keep shared strings disabled so ExcelJS never retains a workbook-sized cell graph. */
+export async function catalogXlsxBounded(rows: CatalogExportRow[], metadata: ExportMetadata, maxBytes: number): Promise<Buffer> {
+  const sink = new LimitedWorkbookSink(maxBytes);
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: sink, useStyles: true, useSharedStrings: false });
+  const sheet = workbook.addWorksheet('Manufacturers', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const header = sheet.addRow([...CATALOG_EXPORT_COLUMNS]);
+  header.font = { bold: true };
+  header.commit();
+  for (const [index, values] of rows.entries()) {
+    const row = sheet.addRow(spreadsheetValues(values));
+    styleCatalogRow(row);
+    row.commit();
+    // Unblock the in-process ZIP stream during large synchronous row runs.
+    if ((index + 1) % 128 === 0) await letZipDrain();
+  }
+  sheet.commit();
+  const meta = workbook.addWorksheet('Metadata');
+  for (const values of metadataRows(rows.length, metadata)) meta.addRow(values).commit();
+  meta.commit();
+  await workbook.commit();
+  return sink.bytes();
 }
