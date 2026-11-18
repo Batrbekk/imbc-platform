@@ -1,5 +1,5 @@
 import { ndaAdminScopeHeaders, ndaAdminScopeSchema, ndaVersionListQuerySchema, ndaVersionNumberParam, publishNdaVersionInputSchema } from '@imbc/contracts';
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { auditIp } from '../../common/audit-ip.js';
@@ -24,18 +24,42 @@ export class NdaPublicationController {
   constructor(private readonly nda: NdaPublicationService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   list(@Auth() auth: AuthContext, @Query() query: unknown, @Req() req: Request) {
     return this.nda.list(auth.user, parseOrThrow(ndaVersionListQuerySchema, query).beforeVersion, auditIp(req), expectedScope(req));
   }
 
   @Get(':versionNumber')
+  @Header('Cache-Control', 'private, no-store')
   detail(@Auth() auth: AuthContext, @Param('versionNumber') version: string, @Req() req: Request) {
     return this.nda.detail(auth.user, parseOrThrow(ndaVersionNumberParam, version), auditIp(req), expectedScope(req));
   }
 
   @Post()
   @HttpCode(201)
+  @Header('Cache-Control', 'private, no-store')
   publish(@Auth() auth: AuthContext, @Body() body: unknown, @Req() req: Request) {
     return this.nda.publish(auth.user, parseOrThrow(publishNdaVersionInputSchema, body), auditIp(req), expectedScope(req));
+  }
+}
+
+@ApiTags('NDA')
+@ApiHeader({ name: ndaAdminScopeHeaders.account, required: false, description: 'Expected user ID. Send with the expected organization ID.' })
+@ApiHeader({ name: ndaAdminScopeHeaders.organization, required: false, description: 'Expected organization ID. Send with the expected user ID.' })
+@Controller('v1/imbc/nda/versions')
+@Can('forecast.read')
+export class NdaDirectorController {
+  constructor(private readonly nda: NdaPublicationService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  list(@Auth() auth: AuthContext, @Query() query: unknown, @Req() req: Request) {
+    return this.nda.list(auth.user, parseOrThrow(ndaVersionListQuerySchema, query).beforeVersion, auditIp(req), expectedScope(req), 'director');
+  }
+
+  @Get(':versionNumber')
+  @Header('Cache-Control', 'private, no-store')
+  detail(@Auth() auth: AuthContext, @Param('versionNumber') version: string, @Req() req: Request) {
+    return this.nda.detail(auth.user, parseOrThrow(ndaVersionNumberParam, version), auditIp(req), expectedScope(req), 'director');
   }
 }

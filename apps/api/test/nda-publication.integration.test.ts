@@ -14,7 +14,7 @@ import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
 import { withManufacturerNdaAccess } from '../src/modules/registration/manufacturer-nda-access.js';
-import { NdaPublicationController } from '../src/modules/registration/nda-publication.controller.js';
+import { NdaDirectorController, NdaPublicationController } from '../src/modules/registration/nda-publication.controller.js';
 import { NdaPublicationService } from '../src/modules/registration/nda-publication.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { startHttp } from './support/http.js';
@@ -28,7 +28,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
   const nextBody = '  Synthetic NDA text (preserve exact spaces and lines).\nSecond synthetic line.';
   const ip = '192.0.2.17';
   let owner: pg.Pool, appPool: pg.Pool, db: Database, service: NdaPublicationService, nda: CurrentNdaService;
-  let admin: AuthUser, otherAdmin: AuthUser, expert: AuthUser;
+  let admin: AuthUser, otherAdmin: AuthUser, expert: AuthUser, director: AuthUser;
   let manufacturer: Awaited<ReturnType<typeof seedSubmissionProfile>>;
   let draft: Awaited<ReturnType<typeof seedSubmissionProfile>>;
   let originalFacts: unknown[];
@@ -36,7 +36,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
   let v42: string;
   let createdRole = false;
 
-  async function actor(kind: 'administrator' | 'expert', organizationId: string): Promise<AuthUser> {
+  async function actor(kind: 'administrator' | 'expert' | 'director', organizationId: string): Promise<AuthUser> {
     const email = `${randomUUID()}@nda-publish.local`;
     const [account] = (await owner.query<{ id: string }>(
       'insert into user_accounts(organization_id,role,state,email) values($1,$2,\'active\',$3) returning id',
@@ -66,8 +66,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
       'insert into nda_version(version_number,body,is_current) values(42,$1,true) returning id', [originalBody],
     )).rows[0]!.id;
     const org = (await owner.query<{ id: string }>("select id from organizations where type='imbc'")).rows[0]!.id;
-    [admin, otherAdmin, expert] = await Promise.all(
-      [actor('administrator', org), actor('administrator', org), actor('expert', org)],
+    [admin, otherAdmin, expert, director] = await Promise.all(
+      [actor('administrator', org), actor('administrator', org), actor('expert', org), actor('director', org)],
     );
     await owner.query(`create role ${pg.escapeIdentifier(role)} nologin`);
     createdRole = true;
@@ -151,6 +151,37 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
       expect(deniedWrite.status).toBe(409);
       expect(await deniedWrite.json()).toMatchObject({ code: 'nda_admin_changed' });
       expect((await service.list(admin, undefined, null)).items).toMatchObject([{ versionNumber: 42, isCurrent: true }]);
+      expect((await service.list(admin, undefined, null)).items).toHaveLength(1);
+    } finally {
+      await http.close();
+    }
+  });
+
+  it('mounts NDA history for the director with read-only, role-scoped HTTP', async () => {
+    const http = await startHttp({
+      controllers: [NdaPublicationController, NdaDirectorController],
+      providers: [{ provide: NdaPublicationService, useValue: service }],
+      actors: { administrator: admin, expert, director },
+    });
+    const path = '/api/v1/imbc/nda/versions';
+    try {
+      const list = await http.get(path, 'director');
+      expect(list.status).toBe(200);
+      expect(list.headers.get('cache-control')).toBe('private, no-store');
+      expect(await list.json()).toMatchObject({ items: [{ versionNumber: 42, isCurrent: true }] });
+      const detail = await http.get(`${path}/42`, 'director');
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toMatchObject({ versionNumber: 42, body: originalBody });
+      const swapped = await fetch(`${http.base}${path}/42`, { headers: {
+        cookie: 'imbc-session=director',
+        [ndaAdminScopeHeaders.account]: otherAdmin.id,
+        [ndaAdminScopeHeaders.organization]: director.organizationId,
+      } });
+      expect(swapped.status).toBe(409);
+      expect((await http.get(`${path}/42`, 'expert')).status).toBe(403);
+      expect((await http.get(`${path}/42`)).status).toBe(401);
+      expect((await http.send('POST', path, 'director', draftPublication(42))).status).toBe(404);
+      expect((await http.send('POST', '/api/v1/admin/nda/versions', 'director', draftPublication(42))).status).toBe(403);
       expect((await service.list(admin, undefined, null)).items).toHaveLength(1);
     } finally {
       await http.close();

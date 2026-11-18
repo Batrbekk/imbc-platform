@@ -32,31 +32,40 @@ import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
-const endpoint = "/v1/admin/nda/versions";
 const privateRead = { retry: false, gcTime: 0, staleTime: 0, refetchOnMount: "always" } as const;
 const lostSession = (e: unknown) =>
   e instanceof ApiError && (e.status === 401 || e.status === 403 || e.code === "nda_admin_changed");
 
 export function Component() {
+  return <NdaPage role="administrator" />;
+}
+
+export function DirectorComponent() {
+  return <NdaPage role="director" />;
+}
+
+function NdaPage({ role }: { role: "administrator" | "director" }) {
   const t = useTranslations("ndaAdmin");
   const me = useMe({ revalidateSensitiveView: true });
   const account = me.data?.user;
+  const canPublish = role === "administrator";
   const allowed =
-    account?.role === "administrator" &&
+    account?.role === role &&
     account.organizationType === "imbc" &&
-    !!can(account.role, "forecast.manage", "f_forecast");
+    !!can(account.role, canPublish ? "forecast.manage" : "forecast.read", "f_forecast");
   const checking = me.fetchStatus !== "idle";
   return (
     <section className="mx-auto w-full max-w-5xl space-y-6 print:hidden">
       <PageTitle title={t("title")} />
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">{t("title")}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">{t("intro")}</p>
+        <p className="max-w-3xl text-sm text-muted-foreground">{t(canPublish ? "intro" : "directorIntro")}</p>
       </header>
       {allowed && (!me.isError || !(me.error instanceof ApiError && me.error.status === 401)) ? (
         <Workspace
-          key={`${account.id}:${account.organizationId}`}
+          key={`${role}:${account.id}:${account.organizationId}`}
           scope={{ accountId: account.id, organizationId: account.organizationId }}
+          canPublish={canPublish}
           checking={checking || me.isError}
           verify={async () => {
             const fresh = await me.refetch();
@@ -64,7 +73,7 @@ export function Component() {
               !fresh.isError &&
               fresh.data?.user.id === account.id &&
               fresh.data.user.organizationId === account.organizationId &&
-              fresh.data.user.role === "administrator" &&
+              fresh.data.user.role === role &&
               fresh.data.user.organizationType === "imbc"
             );
           }}
@@ -73,7 +82,7 @@ export function Component() {
         <p role="status">{t("checking")}</p>
       ) : (
         <Alert variant="destructive">
-          <AlertDescription>{t("notAllowed")}</AlertDescription>
+          <AlertDescription>{t(canPublish ? "notAllowed" : "directorNotAllowed")}</AlertDescription>
         </Alert>
       )}
     </section>
@@ -82,15 +91,18 @@ export function Component() {
 
 function Workspace({
   scope,
+  canPublish,
   checking,
   verify,
 }: {
   scope: NdaAdminScope;
+  canPublish: boolean;
   checking: boolean;
   verify: () => Promise<boolean>;
 }) {
   const t = useTranslations("ndaAdmin");
   const format = useFormat();
+  const endpoint = canPublish ? "/v1/admin/nda/versions" : "/v1/imbc/nda/versions";
   const editorId = useId();
   const [draft, setDraft] = useState("");
   const [proposal, setProposal] = useState<PublishNdaVersionInput>();
@@ -104,7 +116,7 @@ function Workspace({
     [ndaAdminScopeHeaders.account]: scope.accountId,
     [ndaAdminScopeHeaders.organization]: scope.organizationId,
   };
-  const key = ["admin-nda", scope.accountId, scope.organizationId] as const;
+  const key = ["nda-versions", endpoint, scope.accountId, scope.organizationId] as const;
 
   const head = useQuery({
     ...privateRead,
@@ -132,7 +144,8 @@ function Workspace({
   const publish = useMutation({
     retry: false,
     mutationFn: async (intent: PublishNdaVersionInput) => {
-      if (!(await verify())) throw new ApiError(409, "nda_admin_changed", "Administrator session changed");
+      if (!canPublish || !(await verify()))
+        throw new ApiError(409, "nda_admin_changed", "NDA publisher session changed");
       const receipt = ndaPublicationReceiptSchema.parse(
         await api<unknown>(endpoint, { method: "POST", json: intent, headers }),
       );
@@ -231,44 +244,49 @@ function Workspace({
           <AlertDescription>{t(rejected)}</AlertDescription>
         </Alert>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("newVersion")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {head.isError ? (
-            <Failure retry={() => void head.refetch()} />
-          ) : head.isPending ? (
-            <p role="status">{t("loading")}</p>
-          ) : (
-            <form onSubmit={preview} className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                {current === undefined
-                  ? t("noCurrent")
-                  : t("currentBasis", { version: format.number(current.versionNumber) })}
-              </p>
-              <div className="space-y-2">
-                <Label htmlFor={editorId}>{t("body")}</Label>
-                <Textarea
-                  id={editorId}
-                  className="min-h-40"
-                  value={draft}
-                  maxLength={50_000}
-                  disabled={!!proposal}
-                  onChange={(event) => setDraft(event.target.value)}
-                  aria-describedby={`${editorId}-hint`}
-                />
-                <p id={`${editorId}-hint`} className="text-sm text-muted-foreground">
-                  {t("bodyHint")}
+      {canPublish && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("newVersion")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {head.isError ? (
+              <Failure retry={() => void head.refetch()} />
+            ) : head.isPending ? (
+              <p role="status">{t("loading")}</p>
+            ) : (
+              <form onSubmit={preview} className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  {current === undefined
+                    ? t("noCurrent")
+                    : t("currentBasis", { version: format.number(current.versionNumber) })}
                 </p>
-              </div>
-              <Button type="submit" disabled={!basisReady || !draftValid || !!proposal || rejected === "versionLimit"}>
-                {t("review")}
-              </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+                <div className="space-y-2">
+                  <Label htmlFor={editorId}>{t("body")}</Label>
+                  <Textarea
+                    id={editorId}
+                    className="min-h-40"
+                    value={draft}
+                    maxLength={50_000}
+                    disabled={!!proposal}
+                    onChange={(event) => setDraft(event.target.value)}
+                    aria-describedby={`${editorId}-hint`}
+                  />
+                  <p id={`${editorId}-hint`} className="text-sm text-muted-foreground">
+                    {t("bodyHint")}
+                  </p>
+                </div>
+                <Button
+                  type="submit"
+                  disabled={!basisReady || !draftValid || !!proposal || rejected === "versionLimit"}
+                >
+                  {t("review")}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>{t("history")}</CardTitle>
@@ -347,38 +365,40 @@ function Workspace({
             ))}
         </CardContent>
       </Card>
-      <AlertDialog
-        open={!!proposal}
-        onOpenChange={(open) => {
-          if (!open && !publish.isPending && !publish.isError) setProposal(undefined);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("confirmDescription")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <p
-            className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border p-3 text-sm"
-            tabIndex={0}
-          >
-            {proposal?.body}
-          </p>
-          {publish.isError && (
-            <Alert variant="destructive">
-              <AlertDescription>{t("confirmFailed")}</AlertDescription>
-            </Alert>
-          )}
-          <AlertDialogFooter>
-            {!publish.isError ? (
-              <AlertDialogCancel disabled={publish.isPending}>{t("cancel")}</AlertDialogCancel>
-            ) : null}
-            <Button disabled={publish.isPending || !proposal} onClick={() => proposal && publish.mutate(proposal)}>
-              {t(publish.isPending ? "publishing" : publish.isError ? "retrySame" : "publish")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {canPublish && (
+        <AlertDialog
+          open={!!proposal}
+          onOpenChange={(open) => {
+            if (!open && !publish.isPending && !publish.isError) setProposal(undefined);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("confirmDescription")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <p
+              className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border p-3 text-sm"
+              tabIndex={0}
+            >
+              {proposal?.body}
+            </p>
+            {publish.isError && (
+              <Alert variant="destructive">
+                <AlertDescription>{t("confirmFailed")}</AlertDescription>
+              </Alert>
+            )}
+            <AlertDialogFooter>
+              {!publish.isError ? (
+                <AlertDialogCancel disabled={publish.isPending}>{t("cancel")}</AlertDialogCancel>
+              ) : null}
+              <Button disabled={publish.isPending || !proposal} onClick={() => proposal && publish.mutate(proposal)}>
+                {t(publish.isPending ? "publishing" : publish.isError ? "retrySame" : "publish")}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }

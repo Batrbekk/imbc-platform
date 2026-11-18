@@ -140,3 +140,26 @@ describe("administrator NDA", () => {
     expect(calls).toEqual([]);
   });
 });
+
+it("shows NDA history to the director without a publishing action", async () => {
+  const director = {
+    ...session,
+    user: { ...session.user, id: id(70), role: "director" },
+    homePath: "/dashboard",
+  } satisfies Me;
+  const directorPath = "/api/v1/imbc/nda/versions";
+  const requests = stubApi({
+    "GET /api/auth/me": { body: director },
+    [`GET ${directorPath}`]: { body: page(8) },
+    [`GET ${directorPath}/8`]: (_url, options) => {
+      expect(new Headers(options?.headers).get(ndaAdminScopeHeaders.account)).toBe(director.user.id);
+      return Response.json({ ...version(8), body: text });
+    },
+  });
+  const { user } = renderRoute("/imbc/nda", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: namedVersion(8) }));
+  await screen.findByText((_content, node) => node?.textContent === text);
+  expect(screen.queryByRole("textbox", { name: t.body })).toBeNull();
+  expect(screen.queryByRole("button", { name: t.review })).toBeNull();
+  expect(requests.mock.calls.some(([url]) => String(url).endsWith(path))).toBe(false);
+});

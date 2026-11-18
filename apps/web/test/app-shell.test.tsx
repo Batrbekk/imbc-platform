@@ -442,7 +442,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const expected: [Me["user"]["role"], string[]][] = [
       ["operator", ["/dashboard", "/catalog", "/catalog/subscriptions", "/lps/operator", "/operator/requests", "/account"]],
       ["observer", ["/dashboard", "/catalog", "/account"]],
-      ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit", "/references", "/imbc/requests", "/account"]],
+      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
       ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
       ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
@@ -462,6 +462,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role, "review.assign") && "/admin/reviews",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/nda",
+        role === "director" && can(role, "forecast.read", "f_forecast") && "/imbc/nda",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/technical-requirements",
         role === "administrator" && can(role, "lps.read") && "/lps",
         can(role, "audit.read", "e_administration") && "/admin/audit",
