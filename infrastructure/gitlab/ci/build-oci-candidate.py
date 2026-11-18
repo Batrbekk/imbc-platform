@@ -34,6 +34,7 @@ BASES = {
     "nginx": ("docker.io/nginxinc/nginx-unprivileged", "1.30.6-alpine"),
     "identityNode": ("docker.io/library/node", "22-bookworm-slim"),
     "keycloak": ("quay.io/keycloak/keycloak", "26.8.2"),
+    "identityRuntime": ("docker.io/library/amazoncorretto", "21.0.13-al2023-headless"),
     "rendererAlpine": ("docker.io/library/alpine", "3.22"),
 }
 LAYOUT_TYPE = "application/vnd.oci.image."
@@ -326,7 +327,8 @@ def build_images(plan, client, source, temp, candidate, env, approval_sha, track
         ("api", "infrastructure/docker/api.Dockerfile", "", {"NODE_IMAGE": bases["node"]}),
         ("web", "infrastructure/docker/web.Dockerfile", "", {"NODE_IMAGE": bases["node"], "NGINX_IMAGE": bases["nginx"]}),
         ("identity", "infrastructure/keycloak/identity/Dockerfile", "infrastructure/keycloak/identity",
-         {"IDENTITY_BUILD_IMAGE": bases["identityNode"], "KEYCLOAK_IMAGE": bases["keycloak"]}),
+         {"IDENTITY_BUILD_IMAGE": bases["identityNode"], "KEYCLOAK_IMAGE": bases["keycloak"],
+          "KEYCLOAK_RUNTIME_IMAGE": bases["identityRuntime"]}),
         ("renderer", "infrastructure/docker/technical-requirements-renderer.Dockerfile", "",
          {"RENDERER_BASE_IMAGE": bases["rendererAlpine"]}),
         ("file-cutover", "infrastructure/docker/file-cutover.Dockerfile", "", {"FILE_CUTOVER_BASE_IMAGE": "imbc-api-input"}),

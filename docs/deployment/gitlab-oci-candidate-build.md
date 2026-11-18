@@ -96,6 +96,7 @@ gzip; уже подходящий gzip сохраняет байты (прину
     "nginx": "docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:<approved digest>",
     "identityNode": "docker.io/library/node:22-bookworm-slim@sha256:<approved digest>",
     "keycloak": "quay.io/keycloak/keycloak:26.8.2@sha256:<approved digest>",
+    "identityRuntime": "docker.io/library/amazoncorretto:21.0.13-al2023-headless@sha256:<approved digest>",
     "rendererAlpine": "docker.io/library/alpine:3.22@sha256:<approved digest>"
   }
 }
@@ -104,6 +105,11 @@ gzip; уже подходящий gzip сохраняет байты (прину
 Для CI-сборки явным аргументом задаётся digest Dockerfile frontend, даже если
 `# syntax=` в Compose Dockerfile содержит тег. Одобрять для баз точные
 platform manifest digests и сверять их платформу независимо до запуска.
+Для Identity Keycloak 26.8.2 используется как источник дистрибутива, а
+Image runtime берётся из отдельного проверенного образа Corretto. Dockerfile
+проверяет точную установленную сборку headless RPM, поскольку тег Corretto
+не отражает номер исправляющего выпуска. При смене digest заново проверить
+SBOM, системное хранилище сертификатов, холодный старт и вход.
 Обычные apk, apt, Maven и транзитивные репозиторные зависимости пока
 не образуют замороженный/воспроизводимый supply chain. Квитанция намеренно
 содержит `dependencyClosureQualified: false`. Перед выпуском согласовать

@@ -66,7 +66,8 @@ assert dockerfile.is_file()
 kinds = {
   "api": ("api.Dockerfile", {"NODE_IMAGE": "node"}),
   "web": ("web.Dockerfile", {"NODE_IMAGE": "node", "NGINX_IMAGE": "nginx"}),
-  "identity": ("Dockerfile", {"IDENTITY_BUILD_IMAGE": "identityNode", "KEYCLOAK_IMAGE": "keycloak"}),
+  "identity": ("Dockerfile", {"IDENTITY_BUILD_IMAGE": "identityNode", "KEYCLOAK_IMAGE": "keycloak",
+                            "KEYCLOAK_RUNTIME_IMAGE": "identityRuntime"}),
   "renderer": ("technical-requirements-renderer.Dockerfile", {"RENDERER_BASE_IMAGE": "rendererAlpine"}),
   "file-cutover": ("file-cutover.Dockerfile", {}),
 }
