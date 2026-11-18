@@ -1,3 +1,4 @@
+import { isValidBin } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { AuditService } from '../common/audit.service.js';
@@ -41,6 +42,9 @@ interface Attempt {
   profileId: string;
   organizationId: string;
   profileOrganizationId: string;
+  manufacturer: boolean;
+  checkId: string;
+  latestAttemptId: string | null;
   currentBin: string | null;
   companyName: string;
   isMock: boolean;
@@ -48,8 +52,8 @@ interface Attempt {
 }
 
 const matchesScope = (a: Attempt, expected = a) =>
-  a.profileOrganizationId === a.organizationId && a.currentBin === a.bin && /^\d{12}$/u.test(a.bin) &&
-  !a.isMock && !a.isTestData && a.bin === expected.bin && a.profileId === expected.profileId &&
+  a.manufacturer && a.profileOrganizationId === a.organizationId && a.currentBin === a.bin && /^\d{12}$/u.test(a.bin) && isValidBin(a.bin) &&
+  a.id === a.latestAttemptId && !a.isMock && !a.isTestData && a.bin === expected.bin && a.profileId === expected.profileId &&
   a.organizationId === expected.organizationId;
 
 type Ready = { ready: true; data: Record<string, unknown> } | { ready: false; failure: AdataFailure };
@@ -121,31 +125,48 @@ export class AdataPrefillJob {
   }
 
   private async lockedAttempt(tx: Database, attemptId: string): Promise<Attempt | undefined> {
-    const { rows: [row] } = await tx.execute<Omit<Attempt, 'requestSentAt'> & { requestSentAt: string | null }>(sql`
-      select a.id,a.state,a.bin,a.request_sent_at::text as "requestSentAt",a.poll_token as "pollToken",
-        c.profile_id as "profileId",c.organization_id as "organizationId",p.organization_id as "profileOrganizationId",
-        o.bin as "currentBin",o.name as "companyName",c.is_mock as "isMock",a.is_test_data as "isTestData"
+    // Re-read after each lock. The optimizer of one joined SELECT need not lock rows in producer order.
+    const { rows: [organization] } = await tx.execute<Pick<Attempt, 'organizationId' | 'currentBin' | 'companyName' | 'manufacturer' | 'checkId'>>(sql`
+      select o.id as "organizationId",o.bin as "currentBin",o.name as "companyName",
+        o.type='manufacturer' as manufacturer,c.id as "checkId"
       from organizations o join external_check c on c.organization_id=o.id
-      join manufacturer_profile p on p.id=c.profile_id
       join external_check_attempt a on a.external_check_id=c.id
-      where a.id=${attemptId} and c.connector='adata' and o.type='manufacturer'
-      for share of o,c for update of a`);
-    return row && { ...row, requestSentAt: row.requestSentAt === null ? null : new Date(row.requestSentAt) };
+      where a.id=${attemptId} and c.connector='adata' for share of o`);
+    if (!organization) return;
+    const { rows: [check] } = await tx.execute<Pick<Attempt, 'profileId' | 'profileOrganizationId' | 'isMock' | 'latestAttemptId'>>(sql`
+      select c.profile_id as "profileId",p.organization_id as "profileOrganizationId",
+        c.is_mock as "isMock",c.latest_attempt_id as "latestAttemptId"
+      from external_check c join manufacturer_profile p on p.id=c.profile_id
+      where c.id=${organization.checkId} and c.organization_id=${organization.organizationId} and c.connector='adata'
+      for share of c`);
+    if (!check) return;
+    const { rows: [row] } = await tx.execute<Pick<Attempt, 'id' | 'state' | 'bin' | 'pollToken' | 'isTestData'> & { requestSentAt: string | null }>(sql`
+      select id,state,bin,request_sent_at::text as "requestSentAt",poll_token as "pollToken",is_test_data as "isTestData"
+      from external_check_attempt where id=${attemptId} and external_check_id=${organization.checkId} for update`);
+    return row && { ...organization, ...check, ...row, requestSentAt: row.requestSentAt === null ? null : new Date(row.requestSentAt) };
   }
 
   /** An invalid/restored scope is operational evidence, never Main or due-diligence source evidence. */
   private async quarantine(tx: Database, attempt: Attempt): Promise<'unavailable'> {
-    await tx.update(externalCheckAttempt)
-      .set({ state: 'unavailable', completedAt: sql`now()`, failure: 'scope_conflict', pollToken: null })
-      .where(eq(externalCheckAttempt.id, attempt.id));
-    await this.audit.record({
-      organizationId: attempt.profileOrganizationId,
-      action: 'adata.read_completed',
-      objectType: 'external_check_attempt',
-      objectId: attempt.id,
-      outcome: 'failed',
-      diff: { state: 'unavailable', failure: 'scope_conflict' },
-    }, tx);
+    const close = async (id: string, onlyUnsent: boolean) => {
+      const [closed] = await tx.update(externalCheckAttempt)
+        .set({ state: 'unavailable', completedAt: sql`now()`, failure: 'scope_conflict', pollToken: null })
+        .where(and(eq(externalCheckAttempt.id, id), eq(externalCheckAttempt.externalCheckId, attempt.checkId),
+          onlyUnsent ? sql`${externalCheckAttempt.state}='queued' and ${externalCheckAttempt.requestSentAt} is null` : undefined))
+        .returning({ id: externalCheckAttempt.id });
+      if (closed) await this.audit.record({
+        organizationId: attempt.profileOrganizationId,
+        action: 'adata.read_completed',
+        objectType: 'external_check_attempt',
+        objectId: closed.id,
+        outcome: 'failed',
+        diff: { state: 'unavailable', failure: 'scope_conflict' },
+      }, tx);
+    };
+    await close(attempt.id, false);
+    // A restored, paid in-flight predecessor invalidates an already queued successor, whichever job runs first.
+    if (attempt.state === 'polling' && attempt.requestSentAt && attempt.latestAttemptId && attempt.latestAttemptId !== attempt.id)
+      await close(attempt.latestAttemptId, true);
     return 'unavailable';
   }
 
@@ -161,6 +182,10 @@ export class AdataPrefillJob {
         return this.quarantine(tx, attempt);
       if (attempt.state === 'polling') return { attempt, start: false };
       if (attempt.state !== 'queued' || attempt.requestSentAt !== null) return null;
+      const { rows: [other] } = await tx.execute<{ active: boolean }>(sql`select exists (
+        select 1 from external_check_attempt where external_check_id=${attempt.checkId} and id<>${attempt.id}
+          and state='polling' and request_sent_at is not null) active`);
+      if (other?.active) return this.quarantine(tx, attempt);
 
       const closed = async (state: 'not_configured' | 'quota_exhausted') => {
         await tx

@@ -1,4 +1,4 @@
-import { type DiligenceRead } from '@imbc/contracts';
+import { isValidBin, type DiligenceRead } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -45,8 +45,9 @@ export class DiligenceRunService {
             sql`select bin from organizations where id=${scope.organizationId} for share`,
           )
         ).rows[0];
-        if (!target?.bin || !/^\d{12}$/u.test(target.bin))
+        if (!target?.bin)
           throw new ProblemException(409, 'bin_missing', 'Для проверки нужен БИН профиля');
+        if (!/^\d{12}$/u.test(target.bin) || !isValidBin(target.bin)) throw scopeConflict();
         await tx.execute(sql`insert into external_check(profile_id,organization_id,connector) values (${profileId},${scope.organizationId},'adata')
           on conflict(profile_id,connector) do nothing`);
         const check = (

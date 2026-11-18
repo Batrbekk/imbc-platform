@@ -2,7 +2,7 @@ import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { ROLES, profileUploadSchema, profileUploadStateSchema, type ProfileUpload } from '@imbc/contracts';
+import { ROLES, computeBinCheckDigit, profileUploadSchema, profileUploadStateSchema, type ProfileUpload } from '@imbc/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -34,8 +34,20 @@ import { evaluateReceivedDiligence } from '../src/modules/due-diligence/scoring.
 import { storedDiligenceState } from '../src/modules/due-diligence/diligence-operation.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
-import { seedSubmissionProfile } from './support/profile-submit.js';
+import { seedSubmissionProfile as seedProfileFixture } from './support/profile-submit.js';
 import { startHttp, type HttpStand } from './support/http.js';
+
+let nextBin = 0;
+async function seedSubmissionProfile(pool: pg.Pool) {
+  const fixture = await seedProfileFixture(pool);
+  for (;;) {
+    const stem = `2910${String(++nextBin).padStart(7, '0')}`;
+    const digit = computeBinCheckDigit(stem);
+    if (digit === null) continue;
+    await pool.query('update organizations set bin=$2 where id=$1', [fixture.org, stem + digit]);
+    return fixture;
+  }
+}
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
   'DD reports and explicit SME requests through actual HTTP/SQL/queue',
@@ -548,7 +560,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ).toContain('123456');
       },
     );
-    it.each(['different BIN', 'test attempt', 'mock connector'])('does not requeue an unsent %s', async (reason) => {
+    it.each(['different BIN', 'invalid checksum', 'test attempt', 'mock connector'])('does not requeue an unsent %s', async (reason) => {
       const g = await seedSubmissionProfile(pool);
       const { lastRun } = await runs.request(expert, g.profile, {}, null);
       await pool.query(`update external_check_attempt set state='not_configured',completed_at=now(),
@@ -556,6 +568,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         is_test_data=($2='test attempt') where id=$1`, [lastRun!.attemptId, reason]);
       if (reason === 'mock connector')
         await pool.query('update external_check set is_mock=true where profile_id=$1', [g.profile]);
+      if (reason === 'invalid checksum') {
+        const { rows: [org] } = await pool.query('update organizations set bin=left(bin,11)||((right(bin,1)::int+1)%10)::text where id=$1 returning bin', [g.org]);
+        await pool.query('update external_check_attempt set bin=$2 where id=$1', [lastRun!.attemptId, org.bin]);
+      }
       const before = await counts(g);
       const response = await http.send('POST', runPath(g), 'expert', {});
       expect(response.status).toBe(409);
