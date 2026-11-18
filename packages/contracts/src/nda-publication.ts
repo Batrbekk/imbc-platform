@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 const versionNumber = z.number().int().min(1).max(2_147_483_647);
 
+export const ndaAdminScopeHeaders = {
+  account: 'x-imbc-nda-account',
+  organization: 'x-imbc-nda-organization',
+} as const;
+export const ndaAdminScopeSchema = z.strictObject({ accountId: z.uuid(), organizationId: z.uuid() });
+export type NdaAdminScope = z.infer<typeof ndaAdminScopeSchema>;
+
 export const publishNdaVersionInputSchema = z.strictObject({
   operationKey: z.uuid(),
   previousVersionNumber: versionNumber.nullable(),

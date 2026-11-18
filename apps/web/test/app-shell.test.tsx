@@ -260,15 +260,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
     const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
-    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([true, false, false, false, false, false, false, false]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
+    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
+    expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts"]);
 
     // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
     await user.click(screen.getByRole("link", { name: en.nav.account }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
     expect(await screen.findByRole("heading", { name: en.account.title })).toBeTruthy();
-    expect(menu().map((link) => link.hasAttribute("data-active"))).toEqual([false, false, false, false, false, false, false, true]);
+    expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/account"]);
   });
 
   it("пункт «Справочники» — у администратора и директора (reference.read), у остальных ролей его нет; страница закрыта им шлюзом (ADM-08, GEN-08)", async () => {
@@ -445,7 +445,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit", "/references", "/imbc/requests", "/account"]],
       ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/account"]],
       ["manufacturer", ["/profile", "/technical-requirements", "/manufacturer/forecast", "/manufacturer/requests", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
+      ["administrator", ["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     for (const [role, hrefs] of expected) {
@@ -461,6 +461,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         can(role, "accounts.manage") && "/admin/accounts",
         can(role, "review.assign") && "/admin/reviews",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
+        role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/nda",
         role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/technical-requirements",
         role === "administrator" && can(role, "lps.read") && "/lps",
         can(role, "audit.read", "e_administration") && "/admin/audit",

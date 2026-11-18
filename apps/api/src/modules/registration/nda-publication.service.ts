@@ -3,6 +3,7 @@ import {
   ndaVersionDetailSchema,
   ndaVersionPageSchema,
   publishNdaVersionInputSchema,
+  type NdaAdminScope,
   type PublishNdaVersionInput,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
@@ -34,9 +35,11 @@ const summary = {
 export class NdaPublicationService {
   constructor(@Inject(PG_POOL) private readonly pool: pg.Pool, private readonly audit: AuditService) {}
 
-  private run<T>(actor: AuthUser, ip: string | null, work: (tx: Database) => Promise<T>) {
+  private run<T>(actor: AuthUser, ip: string | null, work: (tx: Database) => Promise<T>, expected?: NdaAdminScope) {
     return actorTransaction(this.pool, this.audit, actor, { action: 'forecast.manage', dataClass: 'f_forecast', route, ip }, async (tx) => {
       if (actor.role !== 'administrator' || actor.organizationType !== 'imbc') throw denied();
+      if (expected && (expected.accountId !== actor.id || expected.organizationId !== actor.organizationId))
+        throw new ProblemException(409, 'nda_admin_changed', 'Сеанс администратора изменился.');
       const allowed = (await tx.execute(sql`
         select 1 from user_accounts a join organizations o on o.id=a.organization_id
         where a.id=${actor.id} and a.organization_id=${actor.organizationId} and a.state='active'
@@ -51,7 +54,7 @@ export class NdaPublicationService {
     });
   }
 
-  list(actor: AuthUser, beforeVersion: number | undefined, ip: string | null) {
+  list(actor: AuthUser, beforeVersion: number | undefined, ip: string | null, expected?: NdaAdminScope) {
     return this.run(actor, ip, async (tx) => {
       const rows = await tx.select(summary).from(ndaVersion)
         .leftJoin(ndaPublicationOperation, eq(ndaPublicationOperation.ndaVersionId, ndaVersion.id))
@@ -61,20 +64,20 @@ export class NdaPublicationService {
       return parseResponse(ndaVersionPageSchema, {
         items, nextBeforeVersion: rows.length > pageSize ? items.at(-1)!.versionNumber : null,
       }, 'версии NDA');
-    });
+    }, expected);
   }
 
-  detail(actor: AuthUser, version: number, ip: string | null) {
+  detail(actor: AuthUser, version: number, ip: string | null, expected?: NdaAdminScope) {
     return this.run(actor, ip, async (tx) => {
       const [row] = await tx.select({ ...summary, body: ndaVersion.body }).from(ndaVersion)
         .leftJoin(ndaPublicationOperation, eq(ndaPublicationOperation.ndaVersionId, ndaVersion.id))
         .where(eq(ndaVersion.versionNumber, version));
       if (!row) throw new ProblemException(404, 'not_found', 'Версия NDA не найдена.');
       return parseResponse(ndaVersionDetailSchema, { ...row, publishedAt: row.publishedAt.toISOString() }, 'версия NDA');
-    });
+    }, expected);
   }
 
-  async publish(actor: AuthUser, input: PublishNdaVersionInput, ip: string | null) {
+  async publish(actor: AuthUser, input: PublishNdaVersionInput, ip: string | null, expected?: NdaAdminScope) {
     const { operationKey, previousVersionNumber, body } = publishNdaVersionInputSchema.parse(input);
     try {
       return await this.run(actor, ip, async (tx) => {
@@ -98,7 +101,7 @@ export class NdaPublicationService {
         return parseResponse(ndaPublicationReceiptSchema, {
           ...facts, publishedAt: new Date(facts.publishedAt).toISOString(),
         }, 'публикация NDA');
-      });
+      }, expected);
     } catch (error) {
       switch (sqlState(error)) {
         case 'PNA01': throw new ProblemException(409, 'nda_version_changed', 'Текущая версия NDA изменилась.');

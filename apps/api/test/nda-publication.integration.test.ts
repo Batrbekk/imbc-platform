@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { PublishNdaVersionInput } from '@imbc/contracts';
+import { ndaAdminScopeHeaders, type PublishNdaVersionInput } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -14,8 +14,10 @@ import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
 import { withManufacturerNdaAccess } from '../src/modules/registration/manufacturer-nda-access.js';
+import { NdaPublicationController } from '../src/modules/registration/nda-publication.controller.js';
 import { NdaPublicationService } from '../src/modules/registration/nda-publication.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { startHttp } from './support/http.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
@@ -115,6 +117,44 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-10 and FC-01–03 on the re
     await expect(readVersion(draft.actor)).rejects.toMatchObject({ code: 'profile_verification_required' });
     await expect(readVersion({ ...manufacturer.actor, organizationId: draft.org })).rejects.toMatchObject({ code: 'forbidden' });
     await expect(readVersion(expert)).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('rejects a browser scope from another authenticated admin on HTTP reads and writes', async () => {
+    const http = await startHttp({
+      controllers: [NdaPublicationController],
+      providers: [{ provide: NdaPublicationService, useValue: service }],
+      actors: { administrator: admin },
+      actorsBySession: { swapped: otherAdmin },
+    });
+    try {
+      const path = `${http.base}/api/v1/admin/nda/versions`;
+      const expectation = {
+        [ndaAdminScopeHeaders.account]: admin.id,
+        [ndaAdminScopeHeaders.organization]: admin.organizationId,
+      };
+      const mine = await fetch(`${path}/42`, { headers: { ...expectation, cookie: 'imbc-session=administrator' } });
+      expect(mine.status).toBe(200);
+      expect(await mine.json()).toMatchObject({ body: originalBody });
+      const partial = await fetch(path, { headers: { [ndaAdminScopeHeaders.account]: admin.id, cookie: 'imbc-session=administrator' } });
+      expect(partial.status).toBe(400);
+      const swapped = { ...expectation, cookie: 'imbc-session=swapped' };
+      for (const target of [path, `${path}/42`]) {
+        const denied = await fetch(target, { headers: swapped });
+        expect(denied.status).toBe(409);
+        expect(await denied.json()).toMatchObject({ code: 'nda_admin_changed' });
+      }
+      const deniedWrite = await fetch(path, {
+        method: 'POST',
+        headers: { ...swapped, origin: 'https://imbc.example.kz', 'content-type': 'application/json' },
+        body: JSON.stringify(draftPublication(42)),
+      });
+      expect(deniedWrite.status).toBe(409);
+      expect(await deniedWrite.json()).toMatchObject({ code: 'nda_admin_changed' });
+      expect((await service.list(admin, undefined, null)).items).toMatchObject([{ versionNumber: 42, isCurrent: true }]);
+      expect((await service.list(admin, undefined, null)).items).toHaveLength(1);
+    } finally {
+      await http.close();
+    }
   });
 
   it('allows only an active IMBC admin and prevents editing or deleting published legal history', async () => {

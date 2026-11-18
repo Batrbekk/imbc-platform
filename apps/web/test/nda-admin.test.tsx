@@ -1,0 +1,142 @@
+import { ndaAdminScopeHeaders, type PublishNdaVersionInput } from "@imbc/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Me } from "@/lib/session";
+import en from "../messages/en.json";
+import { problem, stubApi } from "./support/api";
+import { renderRoute } from "./support/render";
+
+const path = "/api/v1/admin/nda/versions";
+const route = "/admin/nda";
+const t = en.ndaAdmin;
+const id = (suffix: number) => `00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`;
+const session: Me = {
+  user: {
+    id: id(1),
+    organizationId: id(2),
+    role: "administrator",
+    organizationType: "imbc",
+    fullName: null,
+    email: "admin@nda.local",
+    locale: "en",
+  },
+  gates: { mfa: true, responsibility: true },
+  homePath: "/admin/accounts",
+};
+const receipt = (versionNumber: number, previousVersionNumber: number) => ({
+  id: id(versionNumber + 10),
+  versionNumber,
+  previousVersionNumber,
+  publishedAt: "2026-11-18T00:00:00Z",
+  publishedBy: session.user.id,
+});
+const version = (n: number, isCurrent = true) => ({ ...receipt(n, n - 1), isCurrent });
+const page = (n: number, nextBeforeVersion: number | null = null) => ({ items: [version(n)], nextBeforeVersion });
+const text = "  Agreement <strong>in literal text</strong>\nSecond line";
+const namedVersion = (n: number) => t.viewVersion.replace("{version}", String(n));
+
+function body(init: RequestInit | undefined): PublishNdaVersionInput {
+  const headers = new Headers(init?.headers);
+  expect(headers.get(ndaAdminScopeHeaders.account)).toBe(session.user.id);
+  expect(headers.get(ndaAdminScopeHeaders.organization)).toBe(session.user.organizationId);
+  return JSON.parse(String(init?.body));
+}
+
+describe("administrator NDA", () => {
+  it("browses older versions by cursor and renders the archived agreement as text", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${path}`]: { body: page(8, 8) },
+      [`GET ${path}?beforeVersion=8`]: { body: { items: [version(7, false)], nextBeforeVersion: null } },
+      [`GET ${path}/7`]: { body: { ...version(7, false), body: text } },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: t.older }));
+    await user.click(await screen.findByRole("button", { name: namedVersion(7) }));
+    const archived = await screen.findByText((_content, node) => node?.textContent === text);
+    expect(archived.querySelector("strong")).toBeNull();
+    await user.click(screen.getByRole("button", { name: t.newer }));
+    await screen.findByRole("button", { name: namedVersion(8) });
+  });
+
+  it("previews exact terms before sending and reuses the same operation after a lost response", async () => {
+    const calls: PublishNdaVersionInput[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${path}`]: () => Response.json(page(calls.length >= 2 ? 9 : 8)),
+      [`GET ${path}/9`]: { body: { ...version(9), body: text } },
+      [`POST ${path}`]: (_url, init) => {
+        calls.push(body(init));
+        if (calls.length === 1) throw new TypeError("Synthetic dropped response");
+        return Response.json(receipt(9, 8), { status: 201 });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.type(await screen.findByRole("textbox", { name: t.body }), text);
+    await user.click(screen.getByRole("button", { name: t.review }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(calls).toHaveLength(0);
+    expect(
+      within(dialog)
+        .getByText((_content, node) => node?.textContent === text)
+        .querySelector("strong"),
+    ).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: t.publish }));
+    await user.click(await screen.findByRole("button", { name: t.retrySame }));
+    await screen.findByText(t.published.replace("{version}", "9"));
+    expect(calls).toEqual([expect.objectContaining({ body: text, previousVersionNumber: 8 }), calls[0]]);
+  });
+
+  it("preserves draft but requires a new confirmation when the current version has changed", async () => {
+    const calls: PublishNdaVersionInput[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${path}`]: () => Response.json(page(8 + calls.length)),
+      [`GET ${path}/10`]: { body: { ...version(10), body: text } },
+      [`POST ${path}`]: (url, init) => {
+        calls.push(body(init));
+        const conflict = problem(409, "nda_version_changed");
+        return calls.length === 1 && typeof conflict === "function"
+          ? conflict(url, init)
+          : Response.json(receipt(10, 9), { status: 201 });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.type(await screen.findByRole("textbox", { name: t.body }), text);
+    await user.click(screen.getByRole("button", { name: t.review }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t.publish }));
+    await screen.findByText(t.versionChanged);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect((screen.getByRole("textbox", { name: t.body }) as HTMLTextAreaElement).value).toBe(text);
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: t.review }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    await user.click(screen.getByRole("button", { name: t.review }));
+    expect(calls).toHaveLength(1);
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t.publish }));
+    await screen.findByText(t.published.replace("{version}", "10"));
+    expect(calls.map((call) => call.previousVersionNumber)).toEqual([8, 9]);
+    expect(calls[0]?.operationKey).not.toBe(calls[1]?.operationKey);
+  });
+
+  it("discards old reviewer state and makes no write after switching to another administrator", async () => {
+    let current = session;
+    const calls: unknown[] = [];
+    stubApi({
+      "GET /api/auth/me": () => Response.json(current),
+      [`GET ${path}`]: { body: page(8) },
+      [`POST ${path}`]: () => {
+        calls.push("unexpected publish");
+        return Response.json(receipt(9, 8), { status: 201 });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await user.type(await screen.findByRole("textbox", { name: t.body }), text);
+    await user.click(screen.getByRole("button", { name: t.review }));
+    current = { ...session, user: { ...session.user, id: id(77) } };
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t.publish }));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: t.body }) as HTMLTextAreaElement).value).toBe(""));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(calls).toEqual([]);
+  });
+});
