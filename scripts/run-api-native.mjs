@@ -680,6 +680,7 @@ export async function runNative(options = {}) {
           release2_forecast_publication: "current",
           release2_forecast_read: "current",
           release2_nda: "current",
+          release2_account_nda: "current",
           release2_pull_admin: "current",
           release2_forecast_admin: "current",
           release2_technical_requirements: "current",
