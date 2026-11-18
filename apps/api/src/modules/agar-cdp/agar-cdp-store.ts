@@ -1,7 +1,7 @@
 import {
   ALLOWED_FILE_TYPES,
   MAX_FILE_BYTES,
-  agarCdpRecordViewSchema,
+  agarCdpCurrentRecordViewSchema,
   type AgarCdpRecordView,
   type AgarCdpStatus,
 } from '@imbc/contracts';
@@ -25,7 +25,7 @@ export type AgarNativeRow = {
   comment: string | null;
   requested_by_manufacturer: boolean;
   recorded_by: string | null;
-  source: 'expert' | 'migration';
+  source: 'expert' | 'migration' | 'manufacturer_request';
   created_at: string;
   updated_at: string;
 };
@@ -68,7 +68,7 @@ export async function agarViews(
   where value->>'profile_id'=${scope.profileId} and value->>'organization_id'=${scope.organizationId}`)
   ).rows[0]!.items;
   if (payload?.length !== rows.length) throw new Error('AGAR native scope mismatch');
-  return payload.map((row) => parseResponse(agarCdpRecordViewSchema, row, 'AGAR/CDP'));
+  return payload.map((row) => parseResponse(agarCdpCurrentRecordViewSchema, row, 'AGAR/CDP'));
 }
 const unavailable = () =>
   new ProblemException(400, 'agar_cdp_report_unavailable', 'Содержимое выбранной версии отчёта недоступно.');

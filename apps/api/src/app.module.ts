@@ -143,6 +143,8 @@ import {
 import { ImbcRecordsService } from './modules/imbc-records/imbc-records.service.js';
 import { FilePublicationReconciliationService } from './modules/site-survey/file-publication-reconciliation.service.js';
 import { AgarCdpController } from './modules/agar-cdp/agar-cdp.controller.js';
+import { AgarRequestsController } from './modules/agar-cdp/agar-requests.controller.js';
+import { AgarRequestsService } from './modules/agar-cdp/agar-requests.service.js';
 import { AgarCdpOwnStatusesController } from './modules/agar-cdp/agar-cdp-own.controller.js';
 import { AgarCdpUploadController, AgarCdpUploadGuard } from './modules/agar-cdp/agar-cdp-upload.controller.js';
 import { AgarCdpService, AGAR_CDP_PROJECTION } from './modules/agar-cdp/agar-cdp.service.js';
@@ -223,6 +225,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ImbcProductContextController,
     ImbcRecordsOptionsController,
     AgarCdpController,
+    AgarRequestsController,
     AgarCdpOwnStatusesController,
     AgarCdpUploadController,
     OperatorNotesController,
@@ -265,6 +268,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     SiteSurveyUploadGuard,
     ImbcRecordsService,
     AgarCdpService,
+    AgarRequestsService,
     AgarCdpUploadService,
     AgarCdpUploadGuard,
     AgarCdpPublicationService,

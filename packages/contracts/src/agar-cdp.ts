@@ -85,7 +85,7 @@ export const agarCdpRecordReadSchema = z
     reportFileVersionId: uuid.nullable(),
     reportFileVersionNumber: z.number().int().positive().nullable(),
     requestedByManufacturer: z.boolean(),
-    source: z.enum(["expert", "migration"]),
+    source: z.enum(["expert", "migration", "manufacturer_request"]),
     recordedBy: uuid.nullable(),
     createdAt: agarCdpTimestampSchema,
     updatedAt: agarCdpTimestampSchema,
@@ -104,6 +104,13 @@ export const agarCdpRecordReadSchema = z
         path: ["recordedBy"],
         message: "expert_author_required",
       });
+    if (record.source === "manufacturer_request" &&
+        (record.kind !== "agar" || !record.requestedByManufacturer || record.recordedBy !== null))
+      ctx.addIssue({
+        code: "custom",
+        path: ["source"],
+        message: "manufacturer_request_origin_mismatch",
+      });
     const version = record.reportFileVersionId !== null;
     if (
       version !== (record.reportFileVersionNumber !== null) ||
@@ -118,7 +125,7 @@ export const agarCdpRecordReadSchema = z
   });
 
 /** Only saved exact pins in Class C. Report absence is permitted even for tier3-qualifying statuses. */
-export const agarCdpRecordViewSchema = agarCdpRecordReadSchema
+export const agarCdpCurrentRecordViewSchema = agarCdpRecordReadSchema
   .safeExtend({
     report: profileFileSchema.nullable(),
     recordedByName: z.string().nullable(),
@@ -144,6 +151,11 @@ export const agarCdpListQuerySchema = z.strictObject({
   limit: z.coerce.number().int().positive().max(100).default(50),
   productLineIdentityId: uuid.optional(),
 });
+/** Retained parser used by the byte-pinned pre-Stage 7 API source. */
+export const agarCdpRecordViewSchema = agarCdpCurrentRecordViewSchema.safeExtend({
+  source: z.enum(["expert", "migration"]),
+});
+
 export const agarCdpHistoryQuerySchema = z.strictObject({
   beforeId: uuid.optional(),
   limit: z.coerce.number().int().positive().max(50).default(25),
@@ -153,7 +165,7 @@ export const agarCdpListSchema = z.strictObject({
   organizationId: uuid,
   organizationName: z.string(),
   canEdit: z.boolean(),
-  items: z.array(agarCdpRecordViewSchema).max(100),
+  items: z.array(agarCdpCurrentRecordViewSchema).max(100),
   total: z.number().int().nonnegative(),
   offset: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(100),
@@ -172,14 +184,14 @@ export const agarCdpHistoryEntrySchema = z
   .strictObject({
     id: uuid,
     at: agarCdpTimestampSchema,
-    action: z.enum(["agar_cdp.created", "agar_cdp.updated", "agar_cdp.migrated"]),
+    action: z.enum(["agar_cdp.created", "agar_cdp.updated", "agar_cdp.migrated", "agar_cdp.requested"]),
     actorId: uuid,
     actorName: z.string().nullable(),
-    before: agarCdpRecordViewSchema.nullable(),
-    after: agarCdpRecordViewSchema,
+    before: agarCdpCurrentRecordViewSchema.nullable(),
+    after: agarCdpCurrentRecordViewSchema,
   })
   .superRefine((entry, ctx) => {
-    if ((entry.action !== "agar_cdp.updated") !== (entry.before === null))
+    if (entry.action !== "agar_cdp.requested" && (entry.action !== "agar_cdp.updated") !== (entry.before === null))
       ctx.addIssue({
         code: "custom",
         path: ["before"],
@@ -195,7 +207,23 @@ export const agarCdpHistoryEntrySchema = z
           });
       }
     }
-    // A trusted Stage9 request can later establish provenance; do not invent a permanently immutable request boolean.
+    if (entry.action === "agar_cdp.requested") {
+      const savedKeys = ["status", "executionPercent", "comment", "reportFileId", "reportFileVersionId",
+        "reportFileVersionNumber", "updatedAt", "needsReconciliation"] as const;
+      const before = entry.before;
+      const after = entry.after;
+      if (!after.requestedByManufacturer || after.kind !== "agar" ||
+          (before === null
+            ? (after.source !== "manufacturer_request" || after.status !== "requested"
+                || after.createdAt !== entry.at || after.updatedAt !== entry.at || after.reportFileId !== null
+                || after.comment !== null || after.executionPercent !== null)
+            : before.requestedByManufacturer || savedKeys.some((key) => before[key] !== after[key])))
+        ctx.addIssue({
+          code: "custom",
+          path: ["after", "requestedByManufacturer"],
+          message: "manufacturer_request_must_preserve_record",
+        });
+    }
   });
 export const agarCdpHistorySchema = z
   .strictObject({
@@ -250,5 +278,5 @@ export const catalogTier3ProductsSchema = z
 export type AgarCdpExpertCreate = z.infer<typeof agarCdpExpertCreateSchema>;
 export type AgarCdpUpdate = z.infer<typeof agarCdpUpdateSchema>;
 export type AgarCdpRecordRead = z.infer<typeof agarCdpRecordReadSchema>;
-export type AgarCdpRecordView = z.infer<typeof agarCdpRecordViewSchema>;
+export type AgarCdpRecordView = z.infer<typeof agarCdpCurrentRecordViewSchema>;
 export type OwnAgarCdpStatus = z.infer<typeof ownAgarCdpStatusSchema>;
