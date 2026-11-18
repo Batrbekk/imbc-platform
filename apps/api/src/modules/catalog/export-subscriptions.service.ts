@@ -1,5 +1,7 @@
 import {
   createExportSubscriptionSchema,
+  exportSubscriptionIdentitySchema,
+  exportSubscriptionListQuerySchema,
   exportSubscriptionPageQuerySchema,
   exportSubscriptionPageSchema,
   exportSubscriptionRunsSchema,
@@ -45,6 +47,10 @@ export class ExportSubscriptionsService {
         await audit();
         throw new ProblemException(404, 'subscription_not_available', 'Подписка или файл недоступны');
       }
+      if (state === 'PES03') {
+        await audit();
+        throw new ProblemException(409, 'subscription_context_changed', 'Аккаунт изменился. Обновите страницу.');
+      }
       if (state === 'PES01') {
         throw new ProblemException(409, 'subscription_operation_conflict', 'Операция уже использована');
       }
@@ -60,10 +66,11 @@ export class ExportSubscriptionsService {
   }
 
   list(actor: AuthUser, input: unknown, ip: string | null) {
-    const { after, size } = parseOrThrow(exportSubscriptionPageQuerySchema, input);
+    const { after, size, archived, expectedAccountId, expectedOrganizationId } = parseOrThrow(exportSubscriptionListQuerySchema, input);
     return this.inScope(actor, ip, null, async tx => {
       const { rows } = await tx.execute<{ result: unknown }>(sql`
-        SELECT export_subscription_list(${actor.id}::uuid,${actor.organizationId}::uuid,${after ?? null}::uuid,${size}::int) AS result
+        SELECT export_subscription_list(${actor.id}::uuid,${actor.organizationId}::uuid,${after ?? null}::uuid,${size}::int,
+          ${archived},${expectedAccountId}::uuid,${expectedOrganizationId}::uuid) AS result
       `);
       return exportSubscriptionPageSchema.parse(rows[0]?.result);
     });
@@ -75,7 +82,8 @@ export class ExportSubscriptionsService {
       const { rows } = await tx.execute<{ result: unknown }>(sql`
         SELECT export_subscription_create(${actor.id}::uuid,${actor.organizationId}::uuid,
           ${data.operationId}::uuid,${data.name},${JSON.stringify(data.filters)}::jsonb,
-          ${data.format}::export_format,${data.period}::subscription_period) AS result
+          ${data.format}::export_format,${data.period}::subscription_period,
+          ${data.expectedAccountId}::uuid,${data.expectedOrganizationId}::uuid) AS result
       `);
       const { item, changed } = mutationResult.parse(rows[0]?.result);
       // A successful operation cannot be replayed to resurrect a deleted subscription.
@@ -89,19 +97,22 @@ export class ExportSubscriptionsService {
   }
 
   async change(actor: AuthUser, id: string, input: unknown, ip: string | null) {
-    const { state } = parseOrThrow(exportSubscriptionStateSchema, input);
-    const item = await this.mutate(actor, id, state, ip);
+    const { state, ...expected } = parseOrThrow(exportSubscriptionStateSchema, input);
+    const item = await this.mutate(actor, id, state, expected, ip);
     return exportSubscriptionSchema.parse(item);
   }
 
-  async delete(actor: AuthUser, id: string, ip: string | null): Promise<void> {
-    await this.mutate(actor, id, 'deleted', ip);
+  async delete(actor: AuthUser, id: string, input: unknown, ip: string | null): Promise<void> {
+    const expected = parseOrThrow(exportSubscriptionIdentitySchema, input);
+    await this.mutate(actor, id, 'deleted', expected, ip);
   }
 
-  private mutate(actor: AuthUser, id: string, state: 'active' | 'paused' | 'deleted', ip: string | null) {
+  private mutate(actor: AuthUser, id: string, state: 'active' | 'paused' | 'deleted',
+    expected: z.infer<typeof exportSubscriptionIdentitySchema>, ip: string | null) {
     return this.inScope(actor, ip, id, async tx => {
       const { rows } = await tx.execute<{ result: unknown }>(sql`
-        SELECT export_subscription_change(${actor.id}::uuid,${actor.organizationId}::uuid,${id}::uuid,${state}) AS result
+        SELECT export_subscription_change(${actor.id}::uuid,${actor.organizationId}::uuid,${id}::uuid,${state},
+          ${expected.expectedAccountId}::uuid,${expected.expectedOrganizationId}::uuid) AS result
       `);
       const { item, changed } = mutationResult.parse(rows[0]?.result);
       if (changed) await this.audit.record({
@@ -113,11 +124,11 @@ export class ExportSubscriptionsService {
   }
 
   runs(actor: AuthUser, id: string, input: unknown, ip: string | null) {
-    const { after, size } = parseOrThrow(exportSubscriptionPageQuerySchema, input);
+    const { after, size, expectedAccountId, expectedOrganizationId } = parseOrThrow(exportSubscriptionPageQuerySchema, input);
     return this.inScope(actor, ip, id, async tx => {
       const { rows } = await tx.execute<{ result: unknown }>(sql`
         SELECT export_subscription_runs(${actor.id}::uuid,${actor.organizationId}::uuid,
-          ${id}::uuid,${after ?? null}::uuid,${size}::int) AS result
+          ${id}::uuid,${after ?? null}::uuid,${size}::int,${expectedAccountId}::uuid,${expectedOrganizationId}::uuid) AS result
       `);
       return exportSubscriptionRunsSchema.parse(rows[0]?.result);
     });

@@ -28,6 +28,7 @@ const dir = fileURLToPath(new URL('../drizzle', import.meta.url));
 const previous = '0051_technical_requirements';
 const current = '0052_export_subscription_foundation';
 const route = '/api/v1/catalog/subscriptions';
+const scopeOf = (user: AuthUser) => ({ expectedAccountId: user.id, expectedOrganizationId: user.organizationId });
 const checksum = createHash('sha256').update('synthetic export').digest('hex');
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('subscriptions on the scoped production runtime role', () => {
@@ -88,13 +89,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('subscriptions on the scoped pro
       const subscription = new ExportSubscriptionsService(db, new AuditService(db));
       http = await startHttp({
         controllers: [ExportSubscriptionsController], actors: { operator: actor },
+        actorsBySession: { 'operator-next': colleague },
         providers: [{ provide: ExportSubscriptionsService, useValue: subscription }],
       });
 
       expect((await http.get(route)).status).toBe(401);
-      expect(await (await http.get(route, 'operator')).json()).toEqual({ items: [], next: null });
+      const scope = scopeOf(actor);
+      const otherScope = scopeOf(colleague);
+      const qs = new URLSearchParams(scope).toString();
+      expect((await http.get(route, 'operator')).status).toBe(400);
+      expect(await (await http.get(`${route}?${qs}`, 'operator')).json()).toEqual({ items: [], next: null });
       const body = {
-        operationId: randomUUID(), name: 'Factory search', format: 'csv', period: 'monthly',
+        ...scope, operationId: randomUUID(), name: 'Factory search', format: 'csv', period: 'monthly',
         filters: { q: '  Synthetic Widget ', region: ['02', '01', '01'], group: ['A'], headcountMin: 0, page: 4 },
       };
       expect((await http.send('POST', route, 'operator', { ...body, recipient: colleague.email })).status).toBe(400);
@@ -111,12 +117,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('subscriptions on the scoped pro
         filters: { q: 'Synthetic Widget', region: ['01', '02'], group: ['A'], headcountMin: 0, sort: 'name' },
       });
       expect(item.filters).not.toHaveProperty('page');
+      const browserSwitched = async (method: string, path: string, input?: unknown) => fetch(`${http!.base}${path}`, {
+        method,
+        headers: { cookie: 'imbc-session=operator-next', origin: 'https://imbc.example.kz', 'content-type': 'application/json' },
+        body: input === undefined ? undefined : JSON.stringify(input),
+      });
+      for (const refusal of [
+        await browserSwitched('POST', route, body),
+        await browserSwitched('GET', `${route}?${qs}`),
+        await browserSwitched('PATCH', `${route}/${item.id}`, { ...scope, state: 'paused' }),
+        await browserSwitched('DELETE', `${route}/${item.id}?${qs}`),
+        await browserSwitched('GET', `${route}/${item.id}/runs?${qs}`),
+      ]) {
+        expect(refusal.status).toBe(409);
+        expect(await refusal.json()).toMatchObject({ code: 'subscription_context_changed' });
+      }
+      expect((await owner.query("select count(*)::int n from export_subscriptions where owner_id=$1", [colleague.id])).rows[0]).toEqual({ n: 0 });
       expect((await http.send('POST', route, 'operator', { ...body, format: 'xlsx' })).status).toBe(409);
-      expect(await subscription.list(colleague, {}, null)).toEqual({ items: [], next: null });
-      await expect(subscription.change(colleague, item.id, { state: 'paused' }, null)).rejects.toMatchObject({ status: 404 });
-      await expect(subscription.runs(colleague, item.id, {}, null)).rejects.toMatchObject({ status: 404 });
-      expect((await subscription.change(actor, item.id, { state: 'paused' }, null)).nextRunAt).toBeNull();
-      expect(await subscription.change(actor, item.id, { state: 'active' }, null))
+      expect(await subscription.list(colleague, otherScope, null)).toEqual({ items: [], next: null });
+      await expect(subscription.change(colleague, item.id, { ...otherScope, state: 'paused' }, null)).rejects.toMatchObject({ status: 404 });
+      await expect(subscription.runs(colleague, item.id, otherScope, null)).rejects.toMatchObject({ status: 404 });
+      expect((await subscription.change(actor, item.id, { ...scope, state: 'paused' }, null)).nextRunAt).toBeNull();
+      expect(await subscription.change(actor, item.id, { ...scope, state: 'active' }, null))
         .toMatchObject({ state: 'active', pauseReason: null, nextRunAt: item.nextRunAt });
       await expect(app.query('select id from subscription_run')).rejects.toMatchObject({ code: '42501' });
       await expect(app.query('select owner_id,filters from export_files')).rejects.toMatchObject({ code: '42501' });
@@ -138,7 +160,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('subscriptions on the scoped pro
       const receipts = runs.map(r => r.rows[0]!.r);
       expect(receipts[0]!.id).toBe(receipts[1]!.id);
       expect(receipts.map(r => r.recorded).sort()).toEqual([false, true]);
-      expect((await subscription.runs(actor, item.id, {}, null)).items)
+      expect((await subscription.runs(actor, item.id, scope, null)).items)
         .toEqual([expect.objectContaining({ outcome: 'failure', error: 'storage_unavailable', file: null, rowCount: null })]);
 
       // Storage metadata belongs to the owned synthetic DB; no claim of an actual file delivery.
@@ -172,12 +194,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('subscriptions on the scoped pro
       expect((await deliver(actor.id, valid)).rows[0]).toMatchObject({ checksum, media_type: 'text/csv' });
       await expect(deliver(actor.id, expired)).rejects.toMatchObject({ code: 'PES02' });
       await expect(deliver(colleague.id, valid)).rejects.toMatchObject({ code: 'PES02' });
-      const first = await subscription.runs(actor, item.id, { size: '1' }, null);
+      const first = await subscription.runs(actor, item.id, { ...scope, size: '1' }, null);
       expect(first.items).toHaveLength(1);
       expect(first.next).not.toBeNull();
-      const second = await subscription.runs(actor, item.id, { size: '1', after: first.next }, null);
+      const second = await subscription.runs(actor, item.id, { ...scope, size: '1', after: first.next }, null);
       expect(second.items).toEqual([expect.objectContaining({ outcome: 'success', file: { id: valid, expiresAt: expect.any(String) } })]);
       expect(second.next).toBeNull();
+      await owner.query(`update file_version set storage_verified_at=null where id=(
+        select file_version_id from export_files where id=$1)`, [valid]);
+      await expect(deliver(actor.id, valid)).rejects.toMatchObject({ code: 'PES02' });
+      expect((await subscription.runs(actor, item.id, scope, null)).items[1]).toMatchObject({ outcome: 'success', rowCount: 10, file: null });
+      await owner.query(`update file_version set storage_verified_at=clock_timestamp() where id=(
+        select file_version_id from export_files where id=$1)`, [valid]);
 
       boss = new PgBoss({ connectionString: process.env.TEST_DATABASE_URL!, schema: 'pgboss_auth_test' });
       await boss.start();
@@ -191,16 +219,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('subscriptions on the scoped pro
       expect(paused.rows[0]).toEqual({ paused: true, paused_reason: 'inactive_account', next_due_at: null });
       expect((await owner.query('select 1 from pgboss_auth_test.job where name=$1', [QUEUES.inactivityReset])).rowCount).toBe(1);
       await owner.query("update user_accounts set state='active' where id=$1", [actor.id]);
-      expect((await subscription.list(actor, {}, null)).items[0]?.pauseReason).toBe('inactive_account');
-      await subscription.delete(actor, item.id, null);
-      await subscription.delete(actor, item.id, null);
-      expect((await subscription.list(actor, {}, null)).items).toEqual([]);
-      expect((await subscription.runs(actor, item.id, {}, null)).items).toHaveLength(2);
+      expect((await subscription.list(actor, scope, null)).items[0]?.pauseReason).toBe('inactive_account');
+      await subscription.delete(actor, item.id, scope, null);
+      await subscription.delete(actor, item.id, scope, null);
+      expect((await subscription.list(actor, scope, null)).items).toEqual([]);
+      const archive = await http.get(`${route}?${qs}&archived=true`, 'operator');
+      expect(archive.status).toBe(200);
+      expect(await archive.json()).toEqual({ items: [expect.objectContaining({
+        id: item.id, name: 'Factory search', state: 'deleted', pauseReason: null,
+      })], next: null });
+      expect(await subscription.list(colleague, { ...otherScope, archived: 'true' }, null)).toEqual({ items: [], next: null });
+      expect((await subscription.runs(actor, item.id, scope, null)).items).toHaveLength(2);
       expect((await owner.query("select 1 from notification where rule_code in ('NOT-09','NOT-17')")).rowCount).toBe(0);
       writeNativeArtifact('export-subscription-boundary.json', JSON.stringify({
         previousJournalCount: prefix.length, persistedJoined: true, historicUnboundScheduleDisabled: true,
         deduplicatedCreates: true, concurrentFailureReceipts: 1, protectedRuntimeTables: true, exactHours: 2160,
         activeAndExpiredFixtures: 2, sameOrganizationOtherOwnerDenied: true, accountLifecyclePause: true,
+        sameOrgCookieSwitchRefusedOperations: 5, archivedHistoryDiscoverable: true, unavailableFileLinkHidden: true,
         resetQueueJobs: 1, subscriptionNotificationsFromManagementOrFailure: 0,
         scopedBoundary: 'No generated file, delivery transport, NOT-09 success or NOT-17 warning job in this slice',
       }, null, 2) + '\n');

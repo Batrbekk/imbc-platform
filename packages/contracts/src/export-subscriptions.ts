@@ -11,7 +11,11 @@ const strictCatalogFilters = z.strictObject(catalogFilterFields).superRefine(val
 export const savedExportFilterSchema = z.strictObject(savedFilterFields)
   .superRefine((filter, context) => validateCatalogRanges({ ...filter, page: 1, pageSize: 25 }, context));
 
+const identityFields = { expectedAccountId: z.uuid(), expectedOrganizationId: z.uuid() };
+export const exportSubscriptionIdentitySchema = z.strictObject(identityFields);
+
 export const createExportSubscriptionSchema = z.strictObject({
+  ...identityFields,
   operationId: z.uuid(),
   name,
   filters: strictCatalogFilters,
@@ -35,16 +39,24 @@ export const createExportSubscriptionSchema = z.strictObject({
   return { ...data, filters: savedExportFilterSchema.parse(canonical) };
 });
 
-export const exportSubscriptionStateSchema = z.strictObject({ state: z.enum(['active', 'paused']) });
-export const exportSubscriptionPageQuerySchema = z.strictObject({
+export const exportSubscriptionStateSchema = z.strictObject({
+  ...identityFields, state: z.enum(['active', 'paused']),
+});
+const pageFields = {
+  ...identityFields,
   after: z.uuid().optional(),
   size: z.coerce.number().int().min(1).max(100).default(25),
+};
+export const exportSubscriptionPageQuerySchema = z.strictObject(pageFields);
+export const exportSubscriptionListQuerySchema = z.strictObject({
+  ...pageFields,
+  archived: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
 });
 
 const timestamp = z.iso.datetime();
 export const exportSubscriptionSchema = z.strictObject({
   id: z.uuid(), name, filters: savedExportFilterSchema, format, period,
-  state: z.enum(['active', 'paused']), pauseReason: pauseReason.nullable(),
+  state: z.enum(['active', 'paused', 'deleted']), pauseReason: pauseReason.nullable(),
   createdAt: timestamp, nextRunAt: timestamp.nullable(),
 });
 export const exportSubscriptionPageSchema = z.strictObject({
