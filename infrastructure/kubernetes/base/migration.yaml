@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: imbc-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: '-1'
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    imbc.platform/deployment-phase: migrate
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-migrate}}
+    spec:
+      enableServiceLinks: false
+      restartPolicy: Never
+      serviceAccountName: imbc-workload
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: migrate
+          image: imbc-api:configuration-required
+          imagePullPolicy: IfNotPresent
+          command: [node, dist/database/migrate.js]
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: imbc-migration, key: DATABASE_URL}}
+            - {name: DB_APP_ROLE, value: imbc_app}
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: '1', memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

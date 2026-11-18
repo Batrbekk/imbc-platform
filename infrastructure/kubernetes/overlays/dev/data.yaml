@@ -1,0 +1,250 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  selector: {app.kubernetes.io/name: imbc-postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: imbc-postgres
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-postgres}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-postgres}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 70, runAsGroup: 70, runAsNonRoot: true, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+          env:
+            - {name: POSTGRES_USER, value: imbc}
+            - {name: POSTGRES_DB, value: imbc}
+            - {name: PGDATA, value: /var/lib/postgresql/18/docker}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: imbc-postgres, key: DB_OWNER_PASSWORD}}}
+            - {name: DB_APP_PASSWORD, valueFrom: {secretKeyRef: {name: imbc-postgres, key: DB_APP_PASSWORD}}}
+            - {name: KEYCLOAK_DB_PASSWORD, valueFrom: {secretKeyRef: {name: imbc-postgres, key: KEYCLOAK_DB_PASSWORD}}}
+          ports: [{containerPort: 5432}]
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 750m, memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          startupProbe: {exec: {command: [pg_isready, -U, imbc, -d, imbc]}, failureThreshold: 60, periodSeconds: 2}
+          readinessProbe: {exec: {command: [pg_isready, -U, imbc, -d, imbc]}, periodSeconds: 5}
+          livenessProbe: {exec: {command: [pg_isready, -U, imbc, -d, imbc]}, periodSeconds: 15}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes: [{name: init, configMap: {name: imbc-postgres-init}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], storageClassName: local-path, resources: {requests: {storage: 8Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  selector: {app.kubernetes.io/name: imbc-rustfs}
+  ports: [{name: s3, port: 9000, targetPort: 9000}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: imbc-rustfs
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  serviceName: rustfs
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-rustfs}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-rustfs}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: rustfs
+          image: rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          env:
+            - {name: RUSTFS_VOLUMES, value: /data}
+            - {name: RUSTFS_ADDRESS, value: ':9000'}
+            - {name: RUSTFS_CONSOLE_ENABLE, value: 'false'}
+            - {name: RUSTFS_ACCESS_KEY, valueFrom: {secretKeyRef: {name: imbc-storage, key: S3_ACCESS_KEY}}}
+            - {name: RUSTFS_SECRET_KEY, valueFrom: {secretKeyRef: {name: imbc-storage, key: S3_SECRET_KEY}}}
+          ports: [{containerPort: 9000}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 750m, memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          startupProbe: {tcpSocket: {port: 9000}, failureThreshold: 60, periodSeconds: 2}
+          readinessProbe: {tcpSocket: {port: 9000}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: 9000}, periodSeconds: 15}
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], storageClassName: local-path, resources: {requests: {storage: 12Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  selector: {app.kubernetes.io/name: imbc-valkey}
+  ports: [{port: 6379, targetPort: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imbc-valkey
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-valkey}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-valkey}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: valkey
+          image: valkey/valkey:8-alpine@sha256:2602ace2be6569bc2bbb06f873776516ab9089821525be34f4305c67eb9db02a
+          command: [valkey-server, --save, '', --appendonly, 'no', --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
+          resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 250m, memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {exec: {command: [valkey-cli, ping]}, periodSeconds: 5}
+          livenessProbe: {exec: {command: [valkey-cli, ping]}, periodSeconds: 15}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  selector: {app.kubernetes.io/name: imbc-keycloak}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imbc-keycloak
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-keycloak}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-keycloak}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: keycloak
+          image: imbc-keycloak:configuration-required
+          command: [/opt/keycloak/bin/kc.sh, start, --import-realm]
+          envFrom: [{secretRef: {name: imbc-keycloak}}]
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: 'jdbc:postgresql://postgres:5432/keycloak'}
+            - {name: KC_DB_USERNAME, value: keycloak}
+            - {name: KC_HTTP_ENABLED, value: 'true'}
+            - {name: KC_HTTP_RELATIVE_PATH, value: /kc}
+            - {name: KC_HOSTNAME, value: 'https://imbc-dev.configuration-required.invalid/kc'}
+            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: 'true'}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            - {name: KC_HEALTH_ENABLED, value: 'true'}
+            - {name: KEYCLOAK_SSL_REQUIRED, value: external}
+            - {name: PUBLIC_URL, value: 'https://imbc-dev.configuration-required.invalid'}
+            - {name: KEYCLOAK_LOGIN_THEME, value: imbc}
+            - {name: KEYCLOAK_EMAIL_THEME, value: imbc}
+            - {name: KEYCLOAK_SMTP_HOST, value: mailpit}
+            - {name: KEYCLOAK_SMTP_PORT, value: '1025'}
+            - {name: KEYCLOAK_SMTP_FROM, value: no-reply@imbc.local}
+            - {name: KEYCLOAK_SMTP_REPLY_TO, value: ''}
+            - {name: KEYCLOAK_SMTP_AUTH, value: 'false'}
+            - {name: KEYCLOAK_SMTP_USER, value: ''}
+            - {name: KEYCLOAK_SMTP_PASSWORD, value: ''}
+            - {name: KEYCLOAK_SMTP_SSL, value: 'false'}
+            - {name: KEYCLOAK_SMTP_STARTTLS, value: 'false'}
+          ports: [{containerPort: 8080}, {name: management, containerPort: 9000}]
+          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: '1', memory: 1280Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          startupProbe: {httpGet: {path: /kc/health/ready, port: management}, failureThreshold: 120, periodSeconds: 2}
+          readinessProbe: {httpGet: {path: /kc/health/ready, port: management}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /kc/health/live, port: management}, periodSeconds: 15}
+          volumeMounts: [{name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}]
+      volumes: [{name: realm, configMap: {name: imbc-keycloak-realm}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  selector: {app.kubernetes.io/name: imbc-mailpit}
+  ports: [{name: smtp, port: 1025, targetPort: 1025}, {name: ui, port: 8025, targetPort: 8025}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imbc-mailpit
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: imbc-mailpit}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-mailpit}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+          env: [{name: MP_MAX_MESSAGES, value: '1000'}, {name: MP_SMTP_RELAY_ALL, value: 'false'}, {name: MP_SMTP_AUTH_ACCEPT_ANY, value: 'true'}, {name: MP_SMTP_AUTH_ALLOW_INSECURE, value: 'true'}]
+          ports: [{containerPort: 1025}, {containerPort: 8025}]
+          resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 250m, memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          startupProbe: {tcpSocket: {port: 1025}, failureThreshold: 30, periodSeconds: 2}
+          readinessProbe: {tcpSocket: {port: 1025}, periodSeconds: 5}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: imbc-buckets
+  annotations: {argocd.argoproj.io/hook: Sync, argocd.argoproj.io/sync-wave: '-2', argocd.argoproj.io/hook-delete-policy: BeforeHookCreation, imbc.platform/deployment-phase: buckets}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    metadata: {labels: {app.kubernetes.io/name: imbc-buckets}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: buckets
+          image: amazon/aws-cli@sha256:33a16c53ea442e918b58df67301ad76a8fb57082c39f7e78753b898c3f3e87c2
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              export AWS_MAX_ATTEMPTS=1
+              s3api() { aws --endpoint-url http://rustfs:9000 --cli-connect-timeout 3 --cli-read-timeout 5 s3api "$@"; }
+              for attempt in $(seq 1 60); do
+                if s3api list-buckets >/dev/null 2>&1; then break; fi
+                sleep 2
+              done
+              s3api list-buckets >/dev/null
+              for bucket in imbc-quarantine imbc-files imbc-exports; do
+                s3api head-bucket --bucket "$bucket" >/dev/null 2>&1 || s3api create-bucket --bucket "$bucket" >/dev/null
+              done
+              echo 'Private buckets ready'
+          env:
+            - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: imbc-storage, key: S3_ACCESS_KEY}}}
+            - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: imbc-storage, key: S3_SECRET_KEY}}}
+            - {name: AWS_DEFAULT_REGION, value: us-east-1}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

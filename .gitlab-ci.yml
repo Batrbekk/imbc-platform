@@ -1,0 +1,64 @@
+# Opt-in verification only. There is no deployment or registry publication job.
+stages: [check, test]
+
+workflow:
+  rules:
+    - if: '$IMBC_ENABLE_VERIFICATION != "true"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH || $CI_COMMIT_TAG'
+
+default:
+  image: node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+  tags: [imbc-unprivileged-checks]
+  interruptible: true
+  timeout: 35m
+  before_script:
+    - apk add --no-cache bash python3
+    - npm install --global pnpm@10.28.0
+    - pnpm install --frozen-lockfile
+
+variables:
+  TURBO_TELEMETRY_DISABLED: '1'
+
+static-and-web:
+  stage: check
+  script:
+    - node --test scripts/check-requirements.test.mjs scripts/run-api-native.test.mjs infrastructure/gitlab/ci/native-preflight.test.mjs scripts/technical-requirements-renderer.test.mjs
+    - pnpm check:requirements
+    - pnpm exec turbo run typecheck lint build --concurrency=1
+    - pnpm --filter @imbc/contracts test
+    - pnpm --filter @imbc/web test
+    - bash infrastructure/azure/test/vm-deploy.test.sh
+    - bash infrastructure/azure/test/setup-github-deploy.test.sh
+    - python3 infrastructure/azure/test/sync-realm.test.py
+    - python3 infrastructure/azure/test/catalog-cutover.test.py
+
+# Static rendering on a verifier with the tools from software.lock.json; no cluster context.
+kubernetes-preview:
+  inherit: {default: false}
+  stage: check
+  tags: [imbc-kubernetes-preview]
+  timeout: 10m
+  script:
+    - python3 infrastructure/kubernetes/scripts/check-previews.py
+
+# Protected, single-tenant runner; never share its daemon or worker with unverified code.
+# It must already have both pinned native dependencies from native-images.json and matching local aliases.
+api-native:
+  inherit: {default: false}
+  stage: test
+  tags: [imbc-protected-native]
+  timeout: 75m
+  allow_failure: false
+  resource_group: imbc-native-single-daemon
+  variables: {GIT_STRATEGY: clone}
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"'
+      when: manual
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm --filter @imbc/contracts build
+    - node infrastructure/gitlab/ci/native-preflight.mjs

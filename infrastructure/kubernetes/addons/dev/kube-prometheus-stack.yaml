@@ -1,0 +1,62 @@
+defaultRules: {create: true}
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeProxy: {enabled: false}
+prometheusOperator:
+  resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {cpu: 500m, memory: 192Mi}}
+prometheus:
+  prometheusSpec:
+    enableRemoteWriteReceiver: true
+    retention: 2d
+    retentionSize: 1GB
+    resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 750m, memory: 512Mi}}
+    storageSpec:
+      volumeClaimTemplate:
+        spec: {accessModes: [ReadWriteOnce], storageClassName: local-path, resources: {requests: {storage: 2Gi}}}
+    serviceMonitorSelectorNilUsesHelmValues: false
+alertmanager:
+  alertmanagerSpec:
+    resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 250m, memory: 128Mi}}
+  config:
+    route: {receiver: 'null', group_by: [alertname], group_wait: 30s, group_interval: 5m, repeat_interval: 12h}
+    receivers: [{name: 'null'}]
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {cpu: 500m, memory: 256Mi}}
+  service: {type: ClusterIP}
+  persistence: {enabled: false}
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      access: proxy
+      url: http://loki:3100
+      jsonData: {httpHeaderName1: X-Scope-OrgID}
+      secureJsonData: {httpHeaderValue1: imbc-dev}
+prometheus-node-exporter:
+  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 250m, memory: 64Mi}}
+kube-state-metrics:
+  resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {cpu: 250m, memory: 128Mi}}
+additionalPrometheusRulesMap:
+  imbc-runtime:
+    groups:
+      - name: imbc-runtime
+        rules:
+          - alert: ImbcPodNotReady
+            expr: 'kube_pod_status_ready{namespace="imbc-dev",condition="true"} == 0'
+            for: 5m
+            labels: {severity: warning}
+            annotations: {summary: IMBC development pod is not ready}
+          - alert: ImbcMemoryPressure
+            expr: 'node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1'
+            for: 2m
+            labels: {severity: warning}
+            annotations: {summary: Development VM available memory below ten percent}
+          - alert: ImbcDiskPressure
+            expr: 'node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.15'
+            for: 5m
+            labels: {severity: warning}
+            annotations: {summary: Development VM free disk below fifteen percent}

@@ -1,0 +1,4 @@
+.tools/
+.rendered/
+__pycache__/
+*.pyc

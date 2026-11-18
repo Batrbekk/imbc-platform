@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: imbc-dev
+resources:
+  - ../../base
+  - namespace.yaml
+  - data.yaml
+  - limits.yaml
+configMapGenerator:
+  - name: imbc-postgres-init
+    files: [init.sql=../../../postgres/init.sql]
+  - name: imbc-keycloak-realm
+    files: [imbc-realm.json=../../../keycloak/imbc-realm.json]
+generatorOptions:
+  annotations: {argocd.argoproj.io/sync-wave: '-3', imbc.platform/deployment-phase: foundation}
+patches:
+  - path: config-patch.yaml
+  - target: {kind: Deployment, name: imbc-api}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+      - {op: replace, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 750m, memory: 384Mi}}}
+  - target: {kind: Deployment, name: imbc-worker}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+      - {op: replace, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 750m, memory: 512Mi}}}
+  - target: {kind: Deployment, name: imbc-web}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+  - target: {kind: PodDisruptionBudget}
+    patch: |-
+      - {op: replace, path: /spec/minAvailable, value: 0}

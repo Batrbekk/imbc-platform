@@ -1,0 +1,30 @@
+{
+  "capturedOn": "2026-11-16",
+  "kubernetesVersion": "1.37.2",
+  "k3s": {"version": "v1.37.2+k3s1", "url": "https://github.com/k3s-io/k3s/releases/download/v1.37.2%2Bk3s1/k3s", "sha256": "265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda"},
+  "tools": {
+    "helm": {
+      "version": "v4.3.2",
+      "darwin-arm64": {"url": "https://get.helm.sh/helm-v4.3.2-darwin-arm64.tar.gz", "sha256": "6f3421de3a8cc2ac578c8cfb33b8edde290dde2871bc1bab12e24f2e5caeaa90", "member": "darwin-arm64/helm"},
+      "linux-amd64": {"url": "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz", "sha256": "d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983", "member": "linux-amd64/helm"}
+    },
+    "kubectl": {
+      "version": "v1.37.2",
+      "darwin-arm64": {"url": "https://dl.k8s.io/release/v1.37.2/bin/darwin/arm64/kubectl", "sha256": "55701af0d51815ee335f240e48acf0959c3c23017ed3fa816e880c4a92bae581"},
+      "linux-amd64": {"url": "https://dl.k8s.io/release/v1.37.2/bin/linux/amd64/kubectl", "sha256": "c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4"}
+    },
+    "kubeconform": {
+      "version": "v0.8.0",
+      "darwin-arm64": {"url": "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-arm64.tar.gz", "sha256": "f84f4dfbebf4a6b0b230385fa065a39ea35e02608c2b50d025dcf64775a69d67", "member": "kubeconform"},
+      "linux-amd64": {"url": "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz", "sha256": "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883", "member": "kubeconform"}
+    }
+  },
+  "charts": {
+    "argo-cd": {"version": "10.18.0", "namespace": "imbc-system", "url": "https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.18.0/argo-cd-10.18.0.tgz", "sha256": "9785aff67197402aab26d7ab3928ac8e611c292dacdee47f0e8ded16c2cd5a47"},
+    "openbao": {"version": "0.30.7", "namespace": "imbc-system", "url": "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.7/openbao-0.30.7.tgz", "sha256": "fa4e6f3c1bbe936dc7ba079f1303ea56810af2f8600f046d8d5809860a4f980f"},
+    "external-secrets": {"version": "2.15.0", "namespace": "imbc-system", "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz", "sha256": "ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d"},
+    "kube-prometheus-stack": {"version": "93.3.0", "namespace": "imbc-monitoring", "url": "https://github.com/prometheus-community/helm-charts/releases/download/kube-prometheus-stack-93.3.0/kube-prometheus-stack-93.3.0.tgz", "sha256": "2d40be0b19523cb4fed25b4db09e3ca35f471a06872baf7048b916a62c7af0eb"},
+    "loki": {"version": "7.6.0", "namespace": "imbc-monitoring", "url": "https://github.com/grafana/helm-charts/releases/download/helm-loki-7.6.0/loki-7.6.0.tgz", "sha256": "9a2d779cb749c2d5dab7bc900578c7288aacc198248687acc6de363ddef6e605"},
+    "alloy": {"version": "1.16.0", "namespace": "imbc-monitoring", "url": "https://github.com/grafana/helm-charts/releases/download/alloy-1.16.0/alloy-1.16.0.tgz", "sha256": "efb95c875245af3c73a93b50331dfcece7cd573d5f788d934748a741c9c1747a"}
+  }
+}

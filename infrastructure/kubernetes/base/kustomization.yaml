@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - service-account.yaml
+  - services.yaml
+  - workloads.yaml
+  - migration.yaml
+  - budgets.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: imbc-config
+    envs: [config.env]
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: '-3'
+        imbc.platform/deployment-phase: foundation
+generatorOptions:
+  disableNameSuffixHash: false
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: imbc-platform
+    includeSelectors: false
