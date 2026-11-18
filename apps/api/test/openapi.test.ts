@@ -1,6 +1,6 @@
 import { ALLOWED_FILE_TYPES, catalogFilterSchema } from '@imbc/contracts';
 import { NestFactory } from '@nestjs/core';
-import type { OpenAPIObject, OperationObject, ResponseObject } from '@nestjs/swagger';
+import type { OpenAPIObject, OperationObject, ParameterObject, ResponseObject } from '@nestjs/swagger';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { HTTP_PREFIX } from '../src/common/http.js';
@@ -37,7 +37,7 @@ describe('OpenAPI 3.1: Operator Pull API', () => {
 
   it('describes every search parameter, including CSV and boolish values, and returns complete company cards', () => {
     const search = document.paths[pull]?.get;
-    const parameters = search?.parameters?.filter((parameter) => !('$ref' in parameter));
+    const parameters = search?.parameters?.filter((parameter): parameter is ParameterObject => !('$ref' in parameter));
     expect(parameters?.map(({ name }) => name).sort()).toEqual(Object.keys(catalogFilterSchema.shape).sort());
     expect(parameters?.find(({ name }) => name === 'tier')).toMatchObject({
       in: 'query', style: 'form', explode: false, schema: { type: 'array', items: { enum: ['tier_1', 'tier_2'] } },
