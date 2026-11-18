@@ -169,7 +169,7 @@ describe('documented Adata diligence operation normalization', () => {
     expect(() => exactAdataDecimal('1e9999')).toThrow('decimal_exponent_limit');
   });
 
-  it('normalizes only rate120 years and exact tax/payroll/combined totals; latest zero is critical', () => {
+  it('normalizes rate120 years and exact tax/payroll/combined totals; latest zero is critical', () => {
     const raw = parseAdataDiligenceJson('{"details":[{"year":2025,"amount":0,"amount_other":0,"amount_fot":0},{"year":2023,"amount":0},{"year":2024,"amount":1e-20,"amount_fot":null,"amount_other":1e-20}]}');
     const normalized = normalizeAdataTaxPayments(raw, options);
     expect(normalized.operations).toEqual([120]);
@@ -181,8 +181,43 @@ describe('documented Adata diligence operation normalization', () => {
     const partial = normalizeAdataTaxPayments({ details: [{ year: 2025, amount_other: '1.00' }] }, options);
     expect(JSON.parse(partial.evaluation!.checks[0]!.adataValue!)).toEqual({ year: 2025, tax: '1.00', payroll: null, total: null });
     expect(partial.evaluation!.checks[0]!.mark).toBe('shown_only');
-    const company = normalizeAdataCompanyInfo({ ...basic(), taxDeductions: { details: [{ year: 2025, amount: 0 }] } }, options);
-    expect(company.evidence).toEqual([]);
+  });
+
+  it('uses only the exact returned rate76 annual amounts and scores zero in the latest year', () => {
+    const raw = parseAdataDiligenceJson(`{"basic":{"biin":"${options.bin}"},"taxDeductions":{"sum":99,"details":[{"year":2026,"amount":-0e-2,"amount_other":12,"amount_fot":34},{"year":2023,"amount":0},{"year":2025,"amount":9007199254740993.0010}]}}`);
+    const normalized = normalizeAdataCompanyInfo(raw, options);
+    expect(normalized.operations).toEqual([76]);
+    expect(normalized.evaluation?.automaticResult).toBe('red');
+    expect(normalized.evaluation?.checks.map(check => ({ ...JSON.parse(check.adataValue!), mark: check.mark }))).toEqual([
+      { year: 2026, tax: null, payroll: null, total: '-0.00', mark: 'finding' },
+      { year: 2023, tax: null, payroll: null, total: '0', mark: 'shown_only' },
+      { year: 2025, tax: null, payroll: null, total: '9007199254740993.0010', mark: 'shown_only' },
+    ]);
+  });
+
+  it.each([{}, { amount: null }, { amount: 'invalid' }, { amount: 0.1 }])('keeps a latest rate76 year without a usable amount from promoting an earlier zero (%j)', row => {
+    const normalized = normalizeAdataCompanyInfo({ ...basic(), taxDeductions: {
+      sum: 0, details: [{ year: 2025, amount: 0 }, { ...row, year: 2026, amount_other: 0, amount_fot: 0 }],
+    } }, options);
+    expect(normalized.evidence[1]).toMatchObject({ kind: 'tax_payment', year: 2026, tax: null, payroll: null, total: null });
+    expect(normalized.evaluation?.automaticResult).toBe('green');
+    expect(normalized.evaluation?.checks).toMatchObject([
+      { checkName: 'Tax payments — 2025', mark: 'shown_only', attention: false },
+      { checkName: 'Tax payments — 2026', mark: 'no_answer', attention: false },
+    ]);
+  });
+
+  it.each([
+    undefined,
+    null,
+    { sum: 0 },
+    { details: {} },
+    { details: [{ year: 2025, amount: 0 }, { year: null, amount: 1 }] },
+    { details: [{ year: 2025, amount: 0 }, { year: '2025.0', amount: 1 }] },
+  ])('keeps unrelated evidence when the optional rate76 year list is absent or ambiguous (%j)', taxDeductions => {
+    const normalized = normalizeAdataCompanyInfo({ ...basic(), riskFactor: { company: { bankrupt: false } }, taxDeductions }, options);
+    expect(normalized.evidence).toMatchObject([{ catalogId: 'company_enterprise.08', kind: 'boolean', value: false }]);
+    expect(normalized.evaluation?.automaticResult).toBe('green');
   });
 
   it('keeps rate119 tax regime separate from payroll/statistics and no-response', () => {

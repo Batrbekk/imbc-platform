@@ -144,6 +144,35 @@ function result(evidence: DiligenceEvidence[], options: AdataDiligenceContext, o
   return { evidence, evaluation: evaluated?.checks.some(check => check.mark !== 'no_answer') ? evaluated : null, isTestData: options.isTestData, schemaSha256: ADATA_DILIGENCE_SCHEMA_SHA256, operations };
 }
 
+function optionalAnnualTaxEvidence(data: Record<string, unknown>, options: AdataDiligenceContext, sourceOffset: number): DiligenceEvidence[] {
+  const details = at(data, 'taxDeductions.details');
+  if (!Array.isArray(details) || details.length > 1000) return [];
+  const evidence: DiligenceEvidence[] = [];
+  const seenYears = new Set<number>();
+  for (const raw of details) {
+    // An unreadable or repeated year makes it unsafe to identify and score the latest row.
+    if (!object(raw)) return [];
+    let yearString: string | null;
+    try { yearString = counter(at(raw, 'year')); }
+    catch (error) { if (error instanceof InvalidAdataDiligenceData) return []; throw error; }
+    if (yearString === null || !/^\d{1,4}$/.test(yearString) || Number(yearString) < 1) return [];
+    const year = Number(yearString);
+    if (seenYears.has(year)) return [];
+    seenYears.add(year);
+
+    // Rate 76 returns an annual total only. Keep the year even if its amount is unusable,
+    // so a zero from an earlier year cannot become a finding.
+    let total: string | null = null;
+    try { total = exactAdataDecimal(at(raw, 'amount')); }
+    catch (error) { if (!(error instanceof InvalidAdataDiligenceData)) throw error; }
+    evidence.push({
+      ...checkContext(data, options, null, 'company_tax', `Tax payments — ${year}`, sourceOffset + evidence.length),
+      kind: 'tax_payment', year, tax: null, payroll: null, total,
+    });
+  }
+  return evidence;
+}
+
 /** Rate76 full company info. A missing module is absent; an explicit null check is no-answer. */
 export function normalizeAdataCompanyInfo(data: unknown, options: AdataDiligenceContext): NormalizedAdataDiligence {
   context(options);
@@ -221,6 +250,7 @@ export function normalizeAdataCompanyInfo(data: unknown, options: AdataDiligence
       evidence.push({ ...checkContext(data, options, definition.id, definition.group, definition.title, evidence.length), kind: 'contracts', count: counter(contract.total_count), sum: exactAdataDecimal(contract.total_sum) });
     }
   }
+  evidence.push(...optionalAnnualTaxEvidence(data, options, evidence.length));
   return result(evidence, options, [76]);
 }
 

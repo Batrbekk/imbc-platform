@@ -49,6 +49,17 @@ describe('Normalized immutable DD packet', () => {
     expect(normalizedDiligenceReceipt({ ...data, litigation: { ...data.litigation, total_appk_count: '1' } }, options))
       .toMatchObject({ state: 'received', automaticResult: 'amber' });
   });
+  it('stores and replays the annual rate76 total under the pinned source schema', () => {
+    const data = parseAdataDiligenceJson(`{"basic":{"biin":"${options.bin}"},"taxDeductions":{"details":[{"year":2025,"amount":0},{"year":2026,"amount":0.00}]}}`);
+    const receipt = normalizedDiligenceReceipt(data, options);
+    expect(receipt).toMatchObject({ state: 'received', automaticResult: 'red', schemaSha256: ADATA_DILIGENCE_SCHEMA_SHA256 });
+    expect(receipt.evidence).toMatchObject([
+      { kind: 'tax_payment', year: 2025, total: '0', tax: null, payroll: null },
+      { kind: 'tax_payment', year: 2026, total: '0.00', tax: null, payroll: null },
+    ]);
+    const stored = evaluateReceivedDiligence(receipt.evidence);
+    expect(replayDiligenceSourceEvaluation(receipt.schemaSha256, receipt.evidence, stored)).toEqual({ evaluation: stored, reclassified: false });
+  });
 
   describe('replaying the pinned legacy rate-76 receipt', () => {
     const context = { group: 'company_enterprise', subjectIndex: 0, subjectName: options.companyName, sourceOrder: 0 } as const;
