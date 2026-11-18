@@ -154,9 +154,18 @@ Keycloak и API вышли в готовность, все шесть ролей
 `amazoncorretto:21.0.13-al2023-headless` по digest; Astra сверила точные
 версии RPM для AMD64 и ARM64. SHA-256 и подпись официального архива Corretto
 Linux x64 проверены отдельно; [доказательство происхождения](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-corretto-vendor-proof)
-сверено Astra. Это проверка поставщика и исходников сборки;
-для самого образа нужны проверка Java и хранилища сертификатов, холодный
-запуск с PostgreSQL, вход через IMBC и повторный скан.
+сверено Astra. [Готовый отдельный образ Identity](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-identity-corretto-amd64-ca7203d)
+прошёл [локальную проверку запуска](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-identity-corretto-amd64-ca7203d-runtime-receipt.json):
+UID 1000 прочитал тему и загрузил штатное хранилище сертификатов;
+подтверждены Keycloak 26.8.2, установленный Corretto 21.0.13.1.2 и
+отсутствие прежнего RPM OpenJDK. [Повторный скан только Identity](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-identity-corretto-security-amd64-ca7203d)
+на той же базе: 74 → 17 строк, 2 → 0 Critical, 9 → 4 High. Astra сверила
+слои OCI, RPM, штатное хранилище и результаты. Бюллетени подтверждают
+исправления в Corretto: `CVE-2026-114938` в 21.0.13.1.2, `CVE-2026-91403`
+в 21.0.13.0.10 и его последующее исправление `CVE-2026-114820` в 21.0.13.0.11.
+Оставшиеся High относятся к wheel setuptools из AL2023 и JAR Guava из
+Keycloak. До выпуска отдельно проверяем холодный запуск с PostgreSQL,
+вход через IMBC и единый набор образов из одной ревизии.
 
 В проверенном комплекте `169a903` остаются 47 строк High. Перед поставкой
 нужно разобрать устранимые находки, проверить Compose-прокси и остальные
