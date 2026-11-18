@@ -23,13 +23,15 @@
 
 LPS-03 и ACC-06 в канонической спецификации дают **SME, администратору и директору** полный доступ к бизнес-данным LPS. Здесь проверяется его часть для чтения: `/lps` и `GET /api/v1/lps/entries` разрешены всем трём. Оператор читает отдельную ограниченную проекцию `/lps/operator`; производитель и наблюдатель доступа не имеют. Это не исключение только для migration resolutions: staff также может сохранять решения по источникам через `lps.edit`, сохраняя неизменность исходных свидетельств. Старый английский текст от 13 ноября с отказом администратору не используется как текущая матрица.
 
-Каждой строке соответствует реальный браузерный `GET` основного API страницы: own profile, review queue, accounts, dashboard, catalog search, dictionary entries, LPS entries либо `/auth/me`. Разрешённому чтению нужны 200, JSON, `no-store` и основные признаки контракта; каталогу дополнительно нужны `contractVersion=2` и правильная internal/public проекция. Отказу нужны ровно 403 и Problem Details status=403. 401, 404, редирект, HTML и пустой 200 отказом не считаются. `/me` до и после связывает ответ с сохранёнными actor/org/role и пройденными gates. Это ограниченные проверки структуры, не замена полных contract/tenant/file-policy тестов.
+Каждой строке соответствует реальный браузерный `GET` основного API страницы: own profile, review queue, accounts, dashboard, catalog search, dictionary entries, LPS entries либо `/auth/me`. Разрешённому чтению нужны 200, `application/json`, `no-store` и основные признаки контракта; каталогу дополнительно нужны `contractVersion=2` и правильная internal/public проекция. Отказу нужны ровно 403, `application/problem+json`, `status=403`, `code=forbidden` и `instance`, точно равный запрошенному API-пути. Обычный JSON403, 401, 404, редирект, HTML и пустой 200 отказом не считаются. `/me` до и после связывает ответ с сохранёнными actor/org/role и пройденными gates. Это ограниченные проверки структуры, не замена полных contract/tenant/file-policy тестов.
+
+Готовый элемент должен быть видимым, включая CSS/hidden его предков. Для LPS недостаточно кнопки выбора таблицы: проверяется локализованный итог с числом записей и видимые строки таблицы, либо нулевой итог и видимый штатный empty state без строк. Loading, скрытая таблица и один управляющий элемент не дают ready.
 
 ## Подготовка владельцем стенда
 
 Runner ничего не разворачивает и не включает: ни Docker, Azure, БД, worker, SMTP/Adata, ни WebDriver-сервис. Владелец отдельно подготавливает изолированный loopback-стенд с настоящими AppModule, SessionService, политиками БД и built SPA. Производственные провайдеры выключены, workers остановлены, данные и получатели только синтетические `.local`. Браузер должен иметь сетевой доступ только к этому стенду. GET приложения может штатно обновить метаданные сеанса или записать аудит отказа; бизнес-мутации runner не отправляет.
 
-1. Зафиксировать чистый checkout на указанном `SOURCE`, build receipt и конфигурацию стенда. Production build должен находиться в его `apps/web/dist`. Владелец отвечает за происхождение build и реальный backend; сам marker не доказывает эти факты.
+1. Зафиксировать чистый checkout на указанном `SOURCE`, build receipt и конфигурацию стенда. Проверяются весь Git status без pathspec, все tracked bytes/modes относительно дерева коммита (включая root `pnpm-workspace.yaml`, `tsconfig.json`, `turbo.json`), непроигнорированные лишние файлы и отсутствие symlink в tracked source/его предках. `assume-unchanged` не обходит сравнение bytes. Игнорируемые dependency/build outputs не являются исходниками; конфигурацию backend подтверждает владелец отдельно. Production build должен находиться в `apps/web/dist`. Владелец отвечает за происхождение build и реальный backend; сам marker не доказывает эти факты.
 2. Сохранить шесть действующих **настоящих** сеансов после обычных gates. Каждый actor уникален, принадлежность организации корректна. Проверка читает подготовленный профиль производителя и данные разрешённых экранов; незавершённые gates или error states останавливают сценарий. Не использовать прежние role-name cookies и mocked `/me`.
 3. Создать приватный fixture: обычный файл 0600 в собственной директории 0700, абсолютный canonical path без symlink. Не коммитить и не выводить его в терминал.
 4. Стендовый wrapper публикует **только несекретный marker** на `GET /__imbc_uat/<cohort>.json`, вне исходников приложения. Он не перехватывает бизнес-API. Все остальные SPA-адреса должны отдавать точные bytes `dist/index.html`; dev Vite/HMR не подходит.
@@ -39,7 +41,7 @@ Fixture JSON имеет ровно следующие поля:
 
 | Поле | Значение |
 |---|---|
-| `schemaVersion`, `purpose` | `1`, `imbc-uat-readonly-disposable` |
+| `schemaVersion`, `purpose` | `2`, `imbc-uat-readonly-disposable` |
 | `cohort` | 12 lowercase hex, уникальная когорта стенда |
 | `target` | literal `http(s)://127.0.0.1:port` или `[::1]:port`, порт 1024–65535, без пути/userinfo |
 | `sourceRoot`, `sourceSha` | Canonical абсолютный checkout стенда; точный `SOURCE` выше |
@@ -49,15 +51,31 @@ Fixture JSON имеет ровно следующие поля:
 | `cookieName` | `imbc-session`; `__Host-imbc-session` только с HTTPS |
 | `sessions` | Ровно шесть объектов `{role, accountId, organizationId, email, session}`; роли из таблицы; email строго `<role>@uat-<cohort>.local`; сохранённый session token — 43 base64url символа. Не генерировать фиктивные значения для реального запуска |
 | `assets` | Массив `{path, sha256}` для `/index.html`, `/favicon.png` и **всех** built assets в `/assets/` (JS, CSS, WOFF2 и изображения, включая IMBC logo); lowercase SHA-256 точных bytes |
+| `browserPins` | От одного до четырёх уникальных browser pin объектов, описанных ниже. Выбранный канал без pin отклоняется до запуска automation-сеанса |
 
-Marker содержит ровно `{purpose, cohort, sourceSha, configSha256, window}` из fixture. Его подлинность подтверждает владелец отдельно. Runner наблюдает совпадение marker, чистого HEAD, полного набора локальных build-файлов, live bytes каждого asset и реальных SPA fallback до и после канала. Он также проверяет загруженные окном ресурсы: только эти assets и same-origin API. Это связывает наблюдения с предоставленным build; криптографическое доказательство происхождения backend/БД или build из исходников не заявляется.
+Marker содержит ровно `{purpose, cohort, sourceSha, configSha256, window}` из fixture. Его подлинность подтверждает владелец отдельно. Runner наблюдает совпадение marker, чистого HEAD, полного набора локальных build-файлов, live bytes каждого asset и реальных SPA fallback до и после канала. Рекурсия охватывает весь `dist`, а не только `assets`: лишние корневые/вложенные файлы, лишние пустые директории, symlink файлов/директорий и другие нерегулярные узлы отклоняются. Допустимы только index/favicon и перечисленные assets; вложенные assets разрешены. Он также проверяет загруженные окном ресурсы: только эти assets и same-origin API. Это связывает наблюдения с предоставленным build; криптографическое доказательство происхождения backend/БД или build из исходников не заявляется.
+
+## Подлинность браузера и headed-режим
+
+Проверка продукта реализована для **macOS**; другие платформы останавливаются с `browser-product-platform-unsupported`. Pin содержит ровно `{channel, product, version, appBundle, binarySha256, attestation}`. `appBundle` — абсолютный canonical путь к `.app`, без symlink; для Safari это resolved системный `/Applications/Safari.app`. `binarySha256` относится к `Contents/MacOS/<CFBundleExecutable>`. Проверяются Info.plist, точная версия, SHA-256 executable и `codesign --verify --strict` с закреплённым требованием подписи:
+
+| Канал | Product | Bundle ID / подписант |
+|---|---|---|
+| `chrome` | `Google Chrome` | `com.google.Chrome`, Apple generic anchor + Google Team `EQHXZ8M8AV` |
+| `edge` | `Microsoft Edge` | `com.microsoft.edgemac`, Apple generic anchor + Microsoft Team `UBF8T346G9` |
+| `firefox` | `Mozilla Firefox` | `org.mozilla.firefox`, Apple generic anchor + Mozilla Team `43AQ936H96` |
+| `safari` | `Apple Safari` | `com.apple.Safari`, Apple anchor; только системный Safari |
+
+UA и ChromeDriver сами по себе **не отличают Chromium от Google Chrome**. Для Chrome/Edge/Firefox runner дополнительно передаёт проверенный executable в vendor `binary` capability и точный `browserVersion`; SafariDriver использует проверенный системный Safari. Версия/UA/capabilities должны соответствовать pin. `moz:headless` должен быть явно false для Firefox; true, headless args и известные headless UA отклоняются.
+
+`attestation` каждого pin содержит ровно четыре true: `headed`, `dedicatedDriver`, `driverUsesPinnedBinary`, `noArgumentOverrides`. Их даёт владелец выделенного драйвера по реальной конфигурации/наблюдению; нельзя заполнять их предположением из UA или document focus. W3C не даёт общего независимого доказательства фактического executable/launch arguments для всех четырёх браузеров. Поэтому receipt разделяет **наблюдённые signed product/hash/requested binary** и **owner-attested фактический binary/headed/no-override**. Фокус и visibility относятся к DOM-окну и не доказывают headed. Без любого подтверждения запуск закрыт; этот предел доверия одинаково явен для каждого канала.
 
 ## Запуск и доказательства
 
 Сначала без браузеров и сети:
 
 ```sh
-node --test scripts/uat/contract.test.mjs
+node --test scripts/uat/contract.test.mjs scripts/uat/hardening.test.mjs
 node scripts/uat/inventory.mjs
 ```
 
@@ -71,8 +89,10 @@ node scripts/uat/run.mjs --confirm-disposable \
 
 Повторить с `edge`, `firefox`, `safari` и соответствующим выделенным драйвером/новым output. Сервис драйвера уже должен работать; runner создаёт и закрывает только принадлежащие ему automation-сеансы. По роли создаётся новое окно/контекст, прошлый закрывается; восстановленный серверный сеанс не отзывается. Во время сценария окно оставляют видимым и в фокусе. Никакие вкладки пользователя не используются.
 
-`browserName` и реальная UA/version должны соответствовать каналу. Headless, WebKit вместо Safari и Chrome вместо Edge отклоняются. Отсутствующий браузер/драйвер означает «не выполнено», а не пропуск с успехом. Inventory показывает установленную версию; актуальность релиза нужно сверить отдельно на дату приёмки.
+`browserName`, UA/version и подписанный продукт должны соответствовать каналу с указанной выше границей owner attestation. WebKit вместо Safari и Chrome/Chromium вместо Edge не засчитываются. Отсутствующий браузер/драйвер означает «не выполнено», а не пропуск с успехом. Inventory показывает установленную версию; актуальность релиза нужно сверить отдельно на дату приёмки.
 
 Receipt не содержит email, actor/org IDs, cookies, содержимое ответов, DOM, screenshots, HAR, login URLs или полные сообщения драйвера. Есть только фиксированные пути, роль/язык, статус и predicates, точная версия браузера, SHA-256 window handle, timestamps и digest привязки. Связь с живым окном наблюдается через WebDriver handle/current URL и document state до/после чтения. Ошибки выходят фиксированными кодами. Report пишется 0600 с `wx`; существующий файл не перезаписывается. `passed-readonly-smoke` возможен только для всех 87 различных строк и успешной повторной проверки привязки. Любой сбой даёт ненулевой exit code и incomplete/not-run. Не сливать удачные строки разных сборок в один «пройденный» канал.
+
+DELETE automation-сеанса считается подтверждённым только по штатному `value:null` либо явному `invalid session id`404. При неоднозначном ответе ID остаётся только в памяти для второго bounded DELETE (не более двух попыток по 20 с). Если подтверждения всё ещё нет, следующий сеанс не создаётся, результат incomplete, а stdout/stderr и receipt содержат действие владельца `destroy-dedicated-webdriver-and-owned-automation-windows`. **Владелец должен уничтожить выделенный драйвер и принадлежащие ему automation-окна**; session IDs не записываются. Та же обязанность действует при неоднозначном создании сеанса или аварийном прерывании runner. Серверные BFF-сеансы runner не отзывает.
 
 До полного ACC-01/02 и NFR-13 остаются четыре фактических прохода на актуальных браузерах и принятом стенде, человеко-проверка layout/accessibility/переводов, полный список сценариев каждой роли и требования за пределами чтения. В частности: auth/OTP/registration/logout/session changes; профиль/проверки и согласования; NDA publication/acceptance; STR/KTRE/forecast; AGAR; requests/notes/marks; uploads/downloads/scopes; subscriptions/Pull; LPS CRUD, отказ мутаций и counts/history; ошибки/восстановление, мобильный просмотр, performance и миграционная приёмка. Этот smoke не закрывает §13, ACC-06 или всю production-приёмку.

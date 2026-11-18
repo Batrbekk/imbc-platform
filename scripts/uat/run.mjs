@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { lstat, open, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SOURCE, ROLES, LOCALES, CHANNELS, MATRIX, PAGES, SmokeError, require, validateFixture, markerPath, markerMatches, browserMatches, channelResult } from './contract.mjs';
-import { WebDriver, browserGet, pageObservation } from './webdriver.mjs';
+import { WebDriver, browserGet, pageObservation, cleanupState } from './webdriver.mjs';
+import { verifyCheckout, verifyDist } from './source-proof.mjs';
+import { verifyBrowserPin } from './browser-proof.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -48,17 +50,8 @@ async function boundedGet(url) {
 }
 
 export async function verifySource(v) {
-  require(await realpath(v.sourceRoot) === v.sourceRoot, 'source-realpath');
-  require(git(v.sourceRoot, 'rev-parse', 'HEAD').trim() === SOURCE, 'source-head');
-  require(!git(v.sourceRoot, 'status', '--porcelain', '--untracked-files=normal', '--', 'apps', 'packages', 'infrastructure', 'pnpm-lock.yaml', 'package.json').trim(), 'source-dirty');
-  const dist = join(v.sourceRoot, 'apps/web/dist');
-  // Complete built asset set including the imported IMBC logo; no hand-picked matching chunks.
-  const files = [];
-  for (const name of await readdir(join(dist, 'assets'), { recursive: true }))
-    if ((await lstat(join(dist, 'assets', name))).isFile()) files.push('/assets/' + name);
-  const actual = ['/index.html', '/favicon.png', ...files].sort();
-  require(JSON.stringify(actual) === JSON.stringify(v.assets.map(a => a.path).sort()), 'source-asset-set');
-  for (const a of v.assets) require(hash(await readFile(join(dist, a.path))) === a.sha256, 'source-asset-hash');
+  await verifyCheckout(v.sourceRoot);
+  await verifyDist(join(v.sourceRoot, 'apps/web/dist'), v.assets);
   const messages = {};
   for (const locale of LOCALES) messages[locale] = JSON.parse(git(v.sourceRoot, 'show', `${SOURCE}:apps/web/messages/${locale}.json`));
   return messages;
@@ -79,8 +72,8 @@ export async function apiCheck(driver, path, kind, actor) {
   require(path === '/api/auth/me' || Object.values(PAGES).some(p => p.api === path), 'probe-path');
   const result = await driver.asyncScript(browserGet, [path, kind, actor]);
   require(result?.transport === true && result.json === true && result.noStore === true &&
-    result.matched === true && result.status === (kind === 'denied' ? 403 : 200), 'api-assertion');
-  return { status: result.status, noStore: true, contractMatched: true };
+    result.matched === true && (kind !== 'denied' || result.problem === true) && result.status === (kind === 'denied' ? 403 : 200), 'api-assertion');
+  return { status: result.status, noStore: true, contractMatched: true, problemDetails: kind === 'denied' };
 }
 
 async function observe(driver, v, path, locale, messages) {
@@ -88,12 +81,14 @@ async function observe(driver, v, path, locale, messages) {
   require(typeof title === 'string' && typeof messages.common.appName === 'string', 'translation-key');
   const loading = ['common.loading', 'lps.loading', 'lpsOperator.loading', 'catalog.loading'].map(k => messageAt(messages, k)).filter(Boolean);
   const errors = ['common.error', 'catalog.error', 'profile.loadError', 'adminAccounts.loadError', 'references.loadError'].map(k => messageAt(messages, k)).filter(Boolean);
+  const lpsMessages = path === '/lps/operator' ? messages.lpsOperator : messages.lps;
+  const lps = page.ready === 'lps-result' ? { suffixes: [...lpsMessages.found.matchAll(/\{\{total\} ([^{}]+)\}/g)].map(m => m[1]), empty: lpsMessages.empty } : null;
   const until = Date.now() + 12_000;
   do {
     require(Date.now() < v.window.until, 'stand-window-expired');
     const current = await driver.command('GET', '/url');
     require(typeof current === 'string' && current.startsWith(v.target + '/'), 'browser-left-origin');
-    const result = await driver.sync(`return (${pageObservation.toString()})(...arguments)`, [path, locale, title, messages.common.appName, page.ready, loading, errors, v.assets.map(a => a.path)]);
+    const result = await driver.sync(`return (${pageObservation.toString()})(...arguments)`, [path, locale, title, messages.common.appName, page.ready, loading, errors, v.assets.map(a => a.path), lps]);
     require(result?.resourcesBound === true, 'browser-unbound-resource');
     if (Object.values(result).every(value => value === true)) return result;
     await pause(150);
@@ -109,11 +104,15 @@ async function switchLocale(driver, current, next, messages) {
 }
 
 export async function runChannel(v, channel, driver, messages) {
-  const report = { schemaVersion: 1, kind: 'imbc-browser-readonly-smoke', sourceSha: SOURCE, channel,
+  const report = { schemaVersion: 2, kind: 'imbc-browser-readonly-smoke', sourceSha: SOURCE, channel,
     outcome: 'incomplete', ownerAttested: v.attestation, observed: { sourceAndAssetsBefore: false, sourceAndAssetsAfter: false },
     configSha256: v.configSha256, assetManifestSha256: hash(JSON.stringify(v.assets)),
-    from: Date.now(), until: null, rows: [], browsers: [], errorCode: null };
+    from: Date.now(), until: null, rows: [], browsers: [], browserProof: null,
+    cleanup: { confirmed: true, ownerAction: null, sessions: [] }, errorCode: null };
   try {
+    const pin = v.browserPins.find(p => p.channel === channel);
+    require(pin, 'browser-pin-unavailable');
+    const proof = await verifyBrowserPin(pin); report.browserProof = proof.receipt;
     await verifySource(v); await verifyStand(v); report.observed.sourceAndAssetsBefore = true;
     for (const role of ROLES) {
       const matrix = MATRIX[role], saved = v.sessions.find(s => s.role === role);
@@ -121,11 +120,11 @@ export async function runChannel(v, channel, driver, messages) {
       const { session: token, ...identity } = saved, actor = { ...identity, home: matrix.home };
       let active = null;
       try {
-        const capabilities = await driver.open(channel);
+        const capabilities = await driver.open(channel, pin, proof.binary);
         await driver.navigate(v.target + '/favicon.png');
         require(await driver.command('GET', '/url') === v.target + '/favicon.png', 'cookie-bootstrap-origin');
         const ua = await driver.sync('return navigator.userAgent');
-        require(browserMatches(channel, capabilities, ua), 'browser-identity');
+        require(browserMatches(channel, capabilities, ua, pin), 'browser-identity');
         const window = await driver.command('GET', '/window');
         require(typeof window === 'string' && window.length > 0, 'browser-window');
         const windowSha256 = hash(window);
@@ -165,11 +164,15 @@ export async function runChannel(v, channel, driver, messages) {
       } catch (error) {
         report.rows.push({ ...(active ?? { role, locale: null, kind: 'setup', path: null }), outcome: 'failed',
           errorCode: error instanceof SmokeError ? error.code : 'browser-run-failed', finishedAt: Date.now() });
-      } finally { await driver.close(); }
+      } finally { report.cleanup.sessions.push({ role, ...await driver.close() }); }
     }
+    await verifyBrowserPin(pin);
     await verifySource(v); await verifyStand(v); report.observed.sourceAndAssetsAfter = true;
     report.outcome = channelResult(report.rows);
-  } catch (error) { report.errorCode = error instanceof SmokeError ? error.code : 'smoke-precondition-failed'; }
+  } catch (error) {
+    report.errorCode = error instanceof SmokeError ? error.code : 'smoke-precondition-failed';
+    Object.assign(report.cleanup, cleanupState(driver));
+  }
   report.until = Date.now();
   return report;
 }
@@ -182,6 +185,7 @@ async function main() {
   const driver = new WebDriver(options.webdriver);
   const messages = await verifySource(v);
   const report = await runChannel(v, options.channel, driver, messages);
+  if (!report.cleanup.confirmed) console.error(JSON.stringify({ outcome: 'incomplete', ownerAction: report.cleanup.ownerAction }));
   await writeFile(options.output, JSON.stringify(report, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   console.log(JSON.stringify({ channel: report.channel, outcome: report.outcome, rows: report.rows.length, errorCode: report.errorCode }));
   if (report.outcome !== 'passed-readonly-smoke') process.exitCode = 1;

@@ -2,24 +2,28 @@
   "schemaVersion": 1,
   "kind": "offline-harness-checks-not-application-uat",
   "sourceSha": "f4091c7b597d28c98958e0a21da547947b37dba6",
-  "from": 1795006097326,
-  "until": 1795006097812,
+  "from": 1795009706187,
+  "until": 1795009707868,
   "node": "v25.2.1",
   "checks": {
-    "tests": 33,
-    "pass": 33,
+    "tests": 48,
+    "pass": 48,
     "fail": 0,
     "skipped": 0,
     "cancelled": 0,
     "syntax": true,
-    "diffWhitespace": true
+    "diffWhitespace": true,
+    "fullFrozenCheckoutBytesAndModes": true
   },
   "fileSha256": {
-    "scripts/uat/contract.mjs": "00336f30e40ccdb5ed71d87372071ab382b15987d48d3c0824387919508fe6eb",
-    "scripts/uat/webdriver.mjs": "c9412f3700379efbe00df14f68bbfc57a66756e1239b33c7104028ae7f45aba6",
-    "scripts/uat/run.mjs": "61d7e2e9067436f2874cca49c7dfa8226d1890850b6bebd61da9ce95ffa1207d",
+    "scripts/uat/contract.mjs": "3157f98f258194f5d2e53cef8867e4a1effcd5b5320a6b314d1cc3cb3d992dd2",
+    "scripts/uat/webdriver.mjs": "b638341aa75f7bffb19e803697737ff6ee0b67ac07173a8c86dddd3fade61986",
+    "scripts/uat/run.mjs": "cf889af3b6edabdbc81e5bd75c5a04453774bdabcfc5c789640f9a425c12699b",
     "scripts/uat/inventory.mjs": "86694d4fe1f88c55a4b05aa04e149411ad1b5e68d094db548d555bbe594375fa",
-    "scripts/uat/contract.test.mjs": "71765bba8208acd78759a22fb74a95b095ebf60b0dd7cad42839c5c2f5dea196"
+    "scripts/uat/contract.test.mjs": "640caedd292a1051d597514e06df756d4023f3bcb5e19da5abe972665ef9d532",
+    "scripts/uat/browser-proof.mjs": "6d8c4f897bdf8697f1cd4dc6a02c9f2c1e9d5421075d40ebbf1a00eea0161b40",
+    "scripts/uat/source-proof.mjs": "a6bc735590762d291c562b3d61b4614cd7c3bbe2f5bf0970b438cdf1e0c2fcb9",
+    "scripts/uat/hardening.test.mjs": "8f7feed4bfceb662921a9e607b744f0daca4058a8cddde4e718ac56b49d4a297"
   },
   "inventory": {
     "schemaVersion": 1,
@@ -99,5 +103,13 @@
       "observer": "denied"
     },
     "requirements": "canonical RU 2026-11-16 LPS-03 and ACC-06"
-  }
+  },
+  "harnessContractVersion": 2,
+  "hardeningRegressionCoverage": [
+    "signed-product-pin-and-headed-attestation-boundary",
+    "full-checkout-and-recursive-dist",
+    "exact-forbidden-problem-details",
+    "visible-result-readiness",
+    "bounded-confirmed-webdriver-cleanup"
+  ]
 }

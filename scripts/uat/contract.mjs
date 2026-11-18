@@ -11,6 +11,23 @@ export const fields = (v, keys) => v && typeof v === 'object' && !Array.isArray(
   Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v, key));
 export const sha256Pattern = /^[a-f0-9]{64}$/;
 
+// Product authentication is deliberately macOS-only. No UA-based Chromium -> Google Chrome promotion.
+export const PRODUCTS = {
+  chrome: { product: 'Google Chrome', id: 'com.google.Chrome', executable: 'Google Chrome', team: 'EQHXZ8M8AV' },
+  edge: { product: 'Microsoft Edge', id: 'com.microsoft.edgemac', executable: 'Microsoft Edge', team: 'UBF8T346G9' },
+  firefox: { product: 'Mozilla Firefox', id: 'org.mozilla.firefox', executable: 'firefox', team: '43AQ936H96' },
+  safari: { product: 'Apple Safari', id: 'com.apple.Safari', executable: 'Safari', team: null },
+};
+export function validateBrowserPin(pin) {
+  const product = PRODUCTS[pin?.channel];
+  require(product && fields(pin, ['channel', 'product', 'version', 'appBundle', 'binarySha256', 'attestation']), 'browser-pin-shape');
+  require(pin.product === product.product && typeof pin.version === 'string' && /^\d+(?:\.\d+){0,3}$/.test(pin.version) &&
+    typeof pin.appBundle === 'string' && /^\/(?:[^\u0000-\u001f\u007f]+)\.app$/.test(pin.appBundle) && sha256Pattern.test(pin.binarySha256), 'browser-pin-product');
+  require(fields(pin.attestation, ['headed', 'dedicatedDriver', 'driverUsesPinnedBinary', 'noArgumentOverrides']) &&
+    Object.values(pin.attestation).every(v => v === true), 'browser-owner-attestation');
+  return pin;
+}
+
 // Independent expectations: canonical 2026-11-16 RU v1.4 §4, LPS-03, OPR-31, GEN-08, ACC-02/06.
 // Do not derive expectations from destinationFor/can: a broken guard must fail this matrix.
 export const PAGES = {
@@ -21,8 +38,8 @@ export const PAGES = {
   '/catalog': { title: 'catalog.title', ready: 'table', api: '/api/v1/catalog/search', kind: 'catalog' },
   '/references': { title: 'references.title', ready: '[role="tablist"]', api: '/api/v1/dictionaries/certificate_type/entries?status=active&page=1', kind: 'list' },
   '/account': { title: 'account.title', ready: 'dl', api: '/api/auth/me', kind: 'me' },
-  '/lps': { title: 'lps.title', ready: 'button[aria-pressed="true"]', api: '/api/v1/lps/entries', kind: 'list' },
-  '/lps/operator': { title: 'lpsOperator.title', ready: 'button[aria-pressed="true"]', api: '/api/v1/lps/operator/entries', kind: 'list' },
+  '/lps': { title: 'lps.title', ready: 'lps-result', api: '/api/v1/lps/entries', kind: 'list' },
+  '/lps/operator': { title: 'lpsOperator.title', ready: 'lps-result', api: '/api/v1/lps/operator/entries', kind: 'list' },
 };
 export const MATRIX = {
   manufacturer: { home: '/profile', allowed: ['/account'], denied: ['/catalog', '/lps'] },
@@ -35,8 +52,8 @@ export const MATRIX = {
 
 export function validateFixture(v, now = Date.now()) {
   require(fields(v, ['schemaVersion', 'purpose', 'cohort', 'target', 'sourceRoot', 'sourceSha', 'configSha256',
-    'window', 'attestation', 'cookieName', 'sessions', 'assets']), 'fixture-shape');
-  require(v.schemaVersion === 1 && v.purpose === 'imbc-uat-readonly-disposable', 'fixture-purpose');
+    'window', 'attestation', 'cookieName', 'sessions', 'assets', 'browserPins']), 'fixture-shape');
+  require(v.schemaVersion === 2 && v.purpose === 'imbc-uat-readonly-disposable', 'fixture-purpose');
   try { loopbackOrigin(v.target); } catch { throw new SmokeError('target-not-loopback'); }
   require(typeof v.cohort === 'string' && /^[a-f0-9]{12}$/.test(v.cohort), 'fixture-cohort');
   require(v.sourceSha === SOURCE && sha256Pattern.test(v.configSha256), 'fixture-source');
@@ -45,6 +62,9 @@ export function validateFixture(v, now = Date.now()) {
     v.window.from <= now && now < v.window.until && v.window.until - v.window.from <= 24 * 60 * 60_000, 'fixture-window');
   require(fields(v.attestation, ['disposable', 'syntheticOnly', 'realAppModule', 'realSessionService', 'noResponseOverrides', 'providersDisabled', 'workersStopped']) &&
     Object.values(v.attestation).every(flag => flag === true), 'fixture-owner-attestation');
+  require(Array.isArray(v.browserPins) && v.browserPins.length > 0 && v.browserPins.length <= 4, 'fixture-browser-pins');
+  const channels = new Set();
+  for (const pin of v.browserPins) { validateBrowserPin(pin); require(!channels.has(pin.channel), 'fixture-duplicate-browser'); channels.add(pin.channel); }
   require(['imbc-session', '__Host-imbc-session'].includes(v.cookieName) &&
     (v.cookieName !== '__Host-imbc-session' || v.target.startsWith('https:')), 'fixture-cookie');
   require(Array.isArray(v.sessions) && v.sessions.length === 6, 'fixture-six-sessions');
@@ -60,7 +80,7 @@ export function validateFixture(v, now = Date.now()) {
   const paths = new Set();
   for (const asset of v.assets) {
     require(fields(asset, ['path', 'sha256']) && typeof asset.path === 'string' &&
-      (/^\/assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2|png|svg|jpg|jpeg|webp|ico)$/.test(asset.path) || ['/index.html', '/favicon.png'].includes(asset.path)) &&
+      (/^\/assets\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:js|css|woff2|png|svg|jpg|jpeg|webp|ico)$/.test(asset.path) || ['/index.html', '/favicon.png'].includes(asset.path)) &&
       sha256Pattern.test(asset.sha256) && !paths.has(asset.path), 'fixture-asset');
     paths.add(asset.path);
   }
@@ -76,10 +96,17 @@ export function markerMatches(m, v) {
     m.window.from === v.window.from && m.window.until === v.window.until;
 }
 
-export function browserMatches(channel, cap, userAgent) {
+export function browserMatches(channel, cap, userAgent, pin) {
+  try { validateBrowserPin(pin); } catch { return false; }
+  if (pin.channel !== channel || cap?.browserVersion !== pin.version) return false;
   if (!CHANNELS.includes(channel) || typeof cap?.browserVersion !== 'string' || !/^\d+(?:\.\d+){0,3}$/.test(cap.browserVersion)) return false;
   const name = { chrome: 'chrome', edge: 'MicrosoftEdge', firefox: 'firefox', safari: 'safari' }[channel];
   if (cap.browserName !== name || typeof userAgent !== 'string' || /Headless|Playwright|PhantomJS/i.test(userAgent)) return false;
+  if (cap.headless === true || cap['moz:headless'] === true || (channel === 'firefox' && cap['moz:headless'] !== false)) return false;
+  for (const key of ['goog:chromeOptions', 'ms:edgeOptions', 'moz:firefoxOptions']) {
+    const args = cap[key]?.args;
+    if (args !== undefined && (!Array.isArray(args) || args.some(arg => typeof arg !== 'string' || /headless/i.test(arg)))) return false;
+  }
   const major = cap.browserVersion.split('.')[0];
   if (channel === 'chrome') return new RegExp(`Chrome/${major}\\.`).test(userAgent) && !/Edg\//.test(userAgent);
   if (channel === 'edge') return new RegExp(`Edg/${major}\\.`).test(userAgent);

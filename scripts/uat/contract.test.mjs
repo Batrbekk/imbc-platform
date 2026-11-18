@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
-import { SOURCE, ROLES, LOCALES, CHANNELS, MATRIX, PAGES, validateFixture, markerMatches, browserMatches, channelResult } from './contract.mjs';
+import { SOURCE, ROLES, LOCALES, CHANNELS, MATRIX, PAGES, PRODUCTS, validateFixture, markerMatches, browserMatches, channelResult } from './contract.mjs';
 import { flags, privateFixture, apiCheck, verifyStand } from './run.mjs';
 import { WebDriver, browserGet, pageObservation } from './webdriver.mjs';
 
 const now = Date.now();
+const browserPin = (channel = 'chrome') => ({ channel, product: PRODUCTS[channel].product, version: ({chrome:'157.0.8103.79',edge:'157.0.1.0',firefox:'145.0',safari:'26.5'})[channel], appBundle: `/private/synthetic/${channel}.app`, binarySha256: 'b'.repeat(64), attestation: {headed:true,dedicatedDriver:true,driverUsesPinnedBinary:true,noArgumentOverrides:true} });
 function fixture() {
-  return { schemaVersion: 1, purpose: 'imbc-uat-readonly-disposable', cohort: 'a123456789ab', target: 'http://127.0.0.1:18080', sourceRoot: '/private/synthetic/source', sourceSha: SOURCE,
+  return { schemaVersion: 2, browserPins: [browserPin()], purpose: 'imbc-uat-readonly-disposable', cohort: 'a123456789ab', target: 'http://127.0.0.1:18080', sourceRoot: '/private/synthetic/source', sourceSha: SOURCE,
     configSha256: 'a'.repeat(64), window: { from: now - 1000, until: now + 60_000 },
     attestation: { disposable: true, syntheticOnly: true, realAppModule: true, realSessionService: true, noResponseOverrides: true, providersDisabled: true, workersStopped: true },
     cookieName: 'imbc-session', sessions: ROLES.map((role, i) => ({ role, accountId: `12345678-1234-4234-8234-${String(i).padStart(12, '0')}`,
@@ -69,17 +70,17 @@ test('live marker must bind the whole cohort, source, configuration and window',
 const identities = {
   chrome: [{ browserName: 'chrome', browserVersion: '157.0.8103.79' }, 'Mozilla/5.0 Chrome/157.0.0.0 Safari/537.36'],
   edge: [{ browserName: 'MicrosoftEdge', browserVersion: '157.0.1.0' }, 'Mozilla/5.0 Chrome/157.0.0.0 Safari/537.36 Edg/157.0.1.0'],
-  firefox: [{ browserName: 'firefox', browserVersion: '145.0' }, 'Mozilla/5.0 Gecko/20100101 Firefox/145.0'],
+  firefox: [{ browserName: 'firefox', browserVersion: '145.0', 'moz:headless': false }, 'Mozilla/5.0 Gecko/20100101 Firefox/145.0'],
   safari: [{ browserName: 'safari', browserVersion: '26.5' }, 'Mozilla/5.0 AppleWebKit/605.1.15 Version/26.5 Safari/605.1.15'],
 };
 test('all four actual browser identities are distinct; WebKit, headless and wrong versions fail', () => {
   for (const channel of CHANNELS) {
-    assert.equal(browserMatches(channel, ...identities[channel]), true);
-    for (const other of CHANNELS.filter(c => c !== channel)) assert.equal(browserMatches(channel, ...identities[other]), false);
-    assert.equal(browserMatches(channel, { ...identities[channel][0], browserVersion: '999' }, identities[channel][1]), false);
+    assert.equal(browserMatches(channel, ...identities[channel], browserPin(channel)), true);
+    for (const other of CHANNELS.filter(c => c !== channel)) assert.equal(browserMatches(channel, ...identities[other], browserPin(channel)), false);
+    assert.equal(browserMatches(channel, { ...identities[channel][0], browserVersion: '999' }, identities[channel][1], browserPin(channel)), false);
   }
-  assert.equal(browserMatches('safari', { browserName: 'webkit', browserVersion: '26.5' }, identities.safari[1]), false);
-  assert.equal(browserMatches('chrome', identities.chrome[0], identities.chrome[1].replace('Chrome', 'HeadlessChrome')), false);
+  assert.equal(browserMatches('safari', { browserName: 'webkit', browserVersion: '26.5' }, identities.safari[1], browserPin('safari')), false);
+  assert.equal(browserMatches('chrome', identities.chrome[0], identities.chrome[1].replace('Chrome', 'HeadlessChrome'), browserPin()), false);
 });
 
 test('no partial, duplicated, wrong-path or wrong-locale evidence graduates a channel', () => {
@@ -100,7 +101,7 @@ test('matrix page titles and readiness reflect exact committed UI in every local
     const messages = JSON.parse(readFileSync(new URL(`../../apps/web/messages/${locale}.json`, import.meta.url)));
     for (const page of Object.values(PAGES)) assert.equal(typeof page.title.split('.').reduce((v, k) => v?.[k], messages), 'string');
   }
-  assert.equal(PAGES['/lps'].ready, 'button[aria-pressed="true"]');
+  assert.equal(PAGES['/lps'].ready, 'lps-result');
 });
 
 test('private JSON errors, symlinks and permissive files never expose their contents', async () => {
@@ -129,11 +130,11 @@ test('explicit opt-in and one named real browser are required', () => {
 
 test('WebDriver vendor error text is discarded and credentials cannot reach error messages', async () => {
   const driver = new WebDriver('http://127.0.0.1:4444', async () => new Response(JSON.stringify({ value: { error: 'unknown error', message: 'synthetic-private-sentinel' } }), { status: 500 }));
-  await assert.rejects(driver.open('chrome'), { message: 'webdriver-command' });
+  await assert.rejects(driver.open('chrome', browserPin(), '/private/synthetic/chrome.app/Contents/MacOS/Google Chrome'), { message: 'webdriver-command' });
 });
 
 test('API evidence needs exact 403, JSON, no-store and body semantics; 401/404/200 never count as refusal', async () => {
-  const good = { transport: true, status: 403, matched: true, noStore: true, json: true };
+  const good = { transport: true, status: 403, matched: true, noStore: true, json: true, problem: true };
   const driver = value => ({ asyncScript: async () => value });
   assert.equal((await apiCheck(driver(good), '/api/v1/reviews/queue', 'denied', {})).status, 403);
   for (const value of [{ ...good, status: 401 }, { ...good, status: 404 }, { ...good, status: 200 }, { ...good, matched: false }, { ...good, noStore: false }, { ...good, json: false }])
@@ -194,7 +195,7 @@ test('live DOM rejects wrong locale/title/path, pending data, errors, external r
   const heading = element('Catalog');
   const state = { path: '/catalog', locale: 'en', title: 'Catalog · IMBC', visible: 'visible', focused: true,
     busy: false, error: false, resource: 'http://127.0.0.1:18080/assets/index-abc.js' };
-  const main = { querySelector: () => element(''), querySelectorAll: () => state.error ? [element('Load failed')] : [] };
+  const main = { querySelector: () => element(''), querySelectorAll: selector => selector === 'table' ? [element('')] : state.error ? [element('Load failed')] : [] };
   const context = {
     document: { get title() { return state.title; }, documentElement: { get lang() { return state.locale; } },
       get visibilityState() { return state.visible; }, hasFocus: () => state.focused, scripts: [],
