@@ -9,6 +9,7 @@ import type { Env } from '../config/env.js';
 export const REDACTED_LOG_PATHS = [
   'req.headers.cookie',
   'req.headers.authorization',
+  'req.headers["x-imbc-pull-admin-session"]',
   'req.headers.referer',
   'req.headers.referrer',
   'req.query',
@@ -23,6 +24,9 @@ export const REDACTED_LOG_PATHS = [
 const REDACTED = '[Redacted]';
 const PRIVATE_KEYS = new Set([
   'authorization',
+  'ximbcpulladminsession',
+  'adminsessionscope',
+  'sessionscope',
   'proxyauthorization',
   'cookie',
   'setcookie',

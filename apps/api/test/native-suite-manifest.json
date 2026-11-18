@@ -26,6 +26,9 @@
     "release2_nda": [
       "test/nda-publication.integration.test.ts"
     ],
+    "release2_pull_admin": [
+      "test/catalog-pull-admin.integration.test.ts"
+    ],
     "current_native": [
       "test/account-inactivity.integration.test.ts",
       "test/account-lifecycle.integration.test.ts",
@@ -121,6 +124,7 @@
       "test/agar-cdp-receipt.test.ts",
       "test/astra-file-upstream-cancel.test.ts",
       "test/catalog-download.http.test.ts",
+      "test/catalog-pull-admin.test.ts",
       "test/catalog-subscription-xlsx.test.ts",
       "test/catalog.http.test.ts",
       "test/catalog.test.ts",

@@ -9,6 +9,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { MailService } from '../../mail/mail.service.js';
 import { renderMail, toLocale } from '../../mail/templates.js';
 import type { AuthContext } from './auth.types.js';
+import { adminSessionScope } from './admin-session-scope.js';
 import { sign, unsign } from './crypto.js';
 import { otpDeliveryFor } from './development-otp.js';
 import { postLoginPath } from './post-login.js';
@@ -199,6 +200,8 @@ export class AuthController {
   me(@Auth() auth: AuthContext) {
     return {
       user: auth.user,
+      ...(auth.user.role === 'administrator' && auth.user.organizationType === 'imbc'
+        ? { adminSessionScope: adminSessionScope(auth.sessionId) } : {}),
       gates: {
         mfa: auth.mfaPassed, responsibility: auth.responsibilityAccepted,
         ...(isInitialNdaPending(auth) ? { initialNdaRequired: true } : {}),
