@@ -17,7 +17,7 @@ FROM ${KEYCLOAK_RUNTIME_IMAGE} AS runtime
 # Copy the distribution only. The former base's OpenJDK and RPM inventory
 # must not be present in the final AL2023 image.
 USER 0
-RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' java-21-amazon-corretto-headless)" = "21.0.13.1.2-1" \
+RUN test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' java-21-amazon-corretto-headless)" = "21.0.13.1.2-1.amzn2023.1" \
     && test -s "$JAVA_HOME/lib/security/cacerts" \
     && test -x /bin/bash \
     && ! grep -Eq '^(keycloak:|[^:]+:[^:]+:1000:)' /etc/passwd \
