@@ -1002,6 +1002,44 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     expect(allowance?.used).toBe(6);
   });
 
+  it.each(['different BIN', 'test attempt', 'mock connector'])('does not contact Adata for a queued %s', async (reason) => {
+    const m = await manufacturer();
+    const attemptId = await schedule(m);
+    const callsBefore = stub.requests.length;
+    const differentBin = reason === 'different BIN' ? (await manufacturer()).bin : m.bin;
+    await pool.query('update external_check_attempt set bin=$2,is_test_data=$3 where id=$1', [attemptId, differentBin, reason === 'test attempt']);
+    if (reason === 'mock connector')
+      await pool.query('update external_check set is_mock=true where profile_id=$1', [m.profileId]);
+
+    await throughQueue(prefillJob());
+    expect(stub.requests).toHaveLength(callsBefore);
+    expect(await attemptOf(m.profileId)).toMatchObject({ state: 'unavailable', failure: 'scope_conflict', requestSentAt: null, allowancePeriod: null });
+    expect(await db.select().from(schema.adataAllowance)).toEqual([]);
+    expect(await mainRefreshOf(m.profileId)).toEqual([]);
+    expect((await pool.query('select id from diligence_source_snapshot where attempt_id=$1', [attemptId])).rows).toEqual([]);
+    expect((await pool.query(`select outcome,diff from audit_entries where action='adata.read_completed' and object_id=$1`, [attemptId])).rows)
+      .toEqual([{ outcome: 'failed', diff: { state: 'unavailable', failure: 'scope_conflict' } }]);
+  });
+
+  it('does not materialize an Adata answer after the canonical BIN changes during a request', async () => {
+    const m = await manufacturer();
+    const newBin = validBin(); // Unclaimed, so the organization uniqueness guard is preserved.
+    const attemptId = await schedule(m, { kind: 'ready', afterPolls: 0 });
+    const fetchThenChange: typeof fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      if (startsFor(m.bin) === 1)
+        await pool.query('update organizations set bin=$2 where id=$1 and bin=$3', [m.organizationId, newBin, m.bin]);
+      return response;
+    };
+    await throughQueue(prefillJob({}, fetchThenChange));
+    expect(startsFor(m.bin)).toBe(1);
+    expect(startsFor(newBin)).toBe(0);
+    expect(await attemptOf(m.profileId)).toMatchObject({ state: 'unavailable', failure: 'scope_conflict' });
+    expect(await mainRefreshOf(m.profileId)).toEqual([]);
+    expect((await pool.query('select id from diligence_source_snapshot where attempt_id=$1', [attemptId])).rows).toEqual([]);
+    expect((await pool.query('select id from prefilled_value where attempt_id=$1', [attemptId])).rows).toEqual([]);
+  });
+
   it('нет токена — not_configured, ни одного запроса к заглушке, регистрация и вход проходят (EXT-02)', async () => {
     const subject = randomUUID();
     const bin = validBin();

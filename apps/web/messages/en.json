@@ -1371,6 +1371,7 @@
       "changed": "Another change was saved. Your draft has been kept. Reload the current version before saving again.",
       "missing": "Save a due-diligence result before recording the enhanced check.",
       "binMissing": "The profile has no BIN for an Adata check.",
+      "adataScopeConflict": "Verify the profile's BIN and the latest Adata attempt before retrying.",
       "fileInvalid": "The report is unavailable or does not belong to this record. Choose a valid report.",
       "validation": "Check the result, comment length and report before saving.",
       "fileTooLarge": "The file exceeds 25 MB.",

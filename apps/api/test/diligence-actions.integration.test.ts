@@ -526,7 +526,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await appDb.transaction(async (raw) => {
           const tx = raw as unknown as Database;
           await tx.execute(sql`update external_check_attempt set state=${state}::external_check_state,
-        completed_at='2026-11-16T00:00:00.123456Z',is_test_data=true where id=${id}`);
+        completed_at='2026-11-16T00:00:00.123456Z' where id=${id}`);
           await recordDiligenceSourceReceipt(tx, {
             profileId: g.profile,
             organizationId: g.org,
@@ -536,7 +536,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             automaticResult: null,
             schemaVersion: DILIGENCE_CATALOG_VERSION,
             schemaSha256: ADATA_DILIGENCE_SCHEMA_SHA256,
-            isTestData: true,
+            isTestData: false,
           });
         });
         const second = await runs.request(expert, g.profile, {}, null);
@@ -548,6 +548,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ).toContain('123456');
       },
     );
+    it.each(['different BIN', 'test attempt', 'mock connector'])('does not requeue an unsent %s', async (reason) => {
+      const g = await seedSubmissionProfile(pool);
+      const { lastRun } = await runs.request(expert, g.profile, {}, null);
+      await pool.query(`update external_check_attempt set state='not_configured',completed_at=now(),
+        bin=case when $2='different BIN' then (case when left(bin,1)='0' then '1' else '0' end)||substr(bin,2) else bin end,
+        is_test_data=($2='test attempt') where id=$1`, [lastRun!.attemptId, reason]);
+      if (reason === 'mock connector')
+        await pool.query('update external_check set is_mock=true where profile_id=$1', [g.profile]);
+      const before = await counts(g);
+      const response = await http.send('POST', runPath(g), 'expert', {});
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'adata_scope_conflict' });
+      expect(await counts(g)).toEqual(before);
+      expect((await pool.query('select state,request_sent_at from external_check_attempt where id=$1', [lastRun!.attemptId])).rows)
+        .toEqual([{ state: 'not_configured', request_sent_at: null }]);
+    });
     it('refuses stale persisted provider-run rights and rolls back attempt/pointer/job on enqueue failure', async () => {
       const g = await seedSubmissionProfile(pool),
         before = await counts(g);

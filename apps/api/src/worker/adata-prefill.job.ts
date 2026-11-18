@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { AuditService } from '../common/audit.service.js';
 import { ENV, type Env } from '../config/env.js';
 import { DB, type Database } from '../database/database.module.js';
-import { externalCheck, externalCheckAttempt, organizations, prefilledValue } from '../database/schema/index.js';
+import { externalCheckAttempt, prefilledValue } from '../database/schema/index.js';
 import type { AdataPrefillJob as AdataPrefillJobData } from '../jobs/queues.js';
 import {
   ADATA_BASE_URL,
@@ -40,9 +40,17 @@ interface Attempt {
   pollToken: string | null;
   profileId: string;
   organizationId: string;
+  profileOrganizationId: string;
+  currentBin: string | null;
   companyName: string;
+  isMock: boolean;
   isTestData: boolean;
 }
+
+const matchesScope = (a: Attempt, expected = a) =>
+  a.profileOrganizationId === a.organizationId && a.currentBin === a.bin && /^\d{12}$/u.test(a.bin) &&
+  !a.isMock && !a.isTestData && a.bin === expected.bin && a.profileId === expected.profileId &&
+  a.organizationId === expected.organizationId;
 
 type Ready = { ready: true; data: Record<string, unknown> } | { ready: false; failure: AdataFailure };
 
@@ -93,16 +101,12 @@ export class AdataPrefillJob {
   ) {}
 
   async run({ attemptId }: AdataPrefillJobData): Promise<void> {
-    const attempt = await this.guard(attemptId, 'read', () => this.load(attemptId));
-    if (!attempt || FINAL.has(attempt.state)) return;
     const token = this.env.ADATA_API_TOKEN;
-
-    if (attempt.state === 'queued') {
-      const claimed = await this.guard(attemptId, 'claim', () => this.claim(attempt, token));
-      if (claimed === null) return;
-      if (typeof claimed === 'string') return this.log(attemptId, claimed);
-      return this.request(claimed, token!);
-    }
+    const prepared = await this.guard(attemptId, 'claim', () => this.prepare(attemptId, token));
+    if (!prepared) return;
+    if (typeof prepared === 'string') return this.log(attemptId, prepared);
+    const { attempt, start } = prepared;
+    if (start) return this.request(attempt, token!);
 
     // polling: повтор задания после сбоя или рестарта worker.
     if (!attempt.pollToken) {
@@ -116,38 +120,47 @@ export class AdataPrefillJob {
     return this.poll(attempt, this.clientFor(token, this.timing), attempt.pollToken, token);
   }
 
-  private async load(attemptId: string): Promise<Attempt | undefined> {
-    const [row] = await this.db
-      .select({
-        id: externalCheckAttempt.id,
-        state: externalCheckAttempt.state,
-        bin: externalCheckAttempt.bin,
-        requestSentAt: externalCheckAttempt.requestSentAt,
-        pollToken: externalCheckAttempt.pollToken,
-        profileId: externalCheck.profileId,
-        organizationId: externalCheck.organizationId,
-        companyName: organizations.name,
-        isTestData: externalCheckAttempt.isTestData,
-      })
-      .from(externalCheckAttempt)
-      .innerJoin(externalCheck, eq(externalCheck.id, externalCheckAttempt.externalCheckId))
-      .innerJoin(organizations, eq(organizations.id, externalCheck.organizationId))
-      .where(eq(externalCheckAttempt.id, attemptId));
-    return row;
+  private async lockedAttempt(tx: Database, attemptId: string): Promise<Attempt | undefined> {
+    const { rows: [row] } = await tx.execute<Omit<Attempt, 'requestSentAt'> & { requestSentAt: string | null }>(sql`
+      select a.id,a.state,a.bin,a.request_sent_at::text as "requestSentAt",a.poll_token as "pollToken",
+        c.profile_id as "profileId",c.organization_id as "organizationId",p.organization_id as "profileOrganizationId",
+        o.bin as "currentBin",o.name as "companyName",c.is_mock as "isMock",a.is_test_data as "isTestData"
+      from organizations o join external_check c on c.organization_id=o.id
+      join manufacturer_profile p on p.id=c.profile_id
+      join external_check_attempt a on a.external_check_id=c.id
+      where a.id=${attemptId} and c.connector='adata' and o.type='manufacturer'
+      for share of o,c for update of a`);
+    return row && { ...row, requestSentAt: row.requestSentAt === null ? null : new Date(row.requestSentAt) };
+  }
+
+  /** An invalid/restored scope is operational evidence, never Main or due-diligence source evidence. */
+  private async quarantine(tx: Database, attempt: Attempt): Promise<'unavailable'> {
+    await tx.update(externalCheckAttempt)
+      .set({ state: 'unavailable', completedAt: sql`now()`, failure: 'scope_conflict', pollToken: null })
+      .where(eq(externalCheckAttempt.id, attempt.id));
+    await this.audit.record({
+      organizationId: attempt.profileOrganizationId,
+      action: 'adata.read_completed',
+      objectType: 'external_check_attempt',
+      objectId: attempt.id,
+      outcome: 'failed',
+      diff: { state: 'unavailable', failure: 'scope_conflict' },
+    }, tx);
+    return 'unavailable';
   }
 
   /**
    * queued → polling (квота взята, коммит до вызова), not_configured или quota_exhausted.
    * null — попытку уже взял другой исполнитель.
    */
-  private async claim(attempt: Attempt, token: string | undefined): Promise<Attempt | Final | null> {
+  private async prepare(attemptId: string, token: string | undefined): Promise<{ attempt: Attempt; start: boolean } | Final | null> {
     return this.db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({ state: externalCheckAttempt.state, requestSentAt: externalCheckAttempt.requestSentAt })
-        .from(externalCheckAttempt)
-        .where(eq(externalCheckAttempt.id, attempt.id))
-        .for('update');
-      if (!row || row.state !== 'queued' || row.requestSentAt !== null) return null;
+      const attempt = await this.lockedAttempt(tx, attemptId);
+      if (!attempt || FINAL.has(attempt.state)) return null;
+      if (!matchesScope(attempt) || (attempt.state === 'polling' && !attempt.requestSentAt))
+        return this.quarantine(tx, attempt);
+      if (attempt.state === 'polling') return { attempt, start: false };
+      if (attempt.state !== 'queued' || attempt.requestSentAt !== null) return null;
 
       const closed = async (state: 'not_configured' | 'quota_exhausted') => {
         await tx
@@ -181,7 +194,7 @@ export class AdataPrefillJob {
         .set({ state: 'polling', requestSentAt: sql`now()`, allowancePeriod: period })
         .where(eq(externalCheckAttempt.id, attempt.id))
         .returning({ requestSentAt: externalCheckAttempt.requestSentAt });
-      return { ...attempt, state: 'polling', requestSentAt: polling!.requestSentAt, pollToken: null };
+      return { attempt: { ...attempt, state: 'polling', requestSentAt: polling!.requestSentAt, pollToken: null }, start: true };
     });
   }
 
@@ -254,6 +267,12 @@ export class AdataPrefillJob {
     let done: boolean;
     try {
       done = await this.db.transaction(async (tx) => {
+        const current = await this.lockedAttempt(tx, attempt.id);
+        if (!current || current.state !== 'polling') return false;
+        if (!matchesScope(current, attempt)) {
+          await this.quarantine(tx, current);
+          return false;
+        }
         const [row] = await tx
           .update(externalCheckAttempt)
           .set({
@@ -311,6 +330,12 @@ export class AdataPrefillJob {
   private async unavailable(attempt: Attempt, failure: AdataFailure): Promise<void> {
     const done = await this.guard(attempt.id, 'unavailable', () =>
       this.db.transaction(async (tx) => {
+        const current = await this.lockedAttempt(tx, attempt.id);
+        if (!current || current.state !== 'polling') return false;
+        if (!matchesScope(current, attempt)) {
+          await this.quarantine(tx, current);
+          return false;
+        }
         const [row] = await tx
           .update(externalCheckAttempt)
           .set({ state: 'unavailable', failure, completedAt: sql`now()` })
