@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -26,6 +27,7 @@ PARTIAL_CIPHER = ".checkpoint.gpg.part"
 CIPHER = "checkpoint.gpg"
 PARTIAL_RECEIPT = ".transport-receipt.json.part"
 RECEIPT = "transport-receipt.json"
+MAX_SESSION_PACKET = 16 * 1024
 
 
 def check(condition, code):
@@ -112,16 +114,97 @@ def gpg_recipient(home, fingerprint):
            "--no-auto-check-trustdb", "--no-encrypt-to", "--no-default-recipient"]
     if any(row[0] in (b"sec", b"ssb") for row in quiet_gpg([*cmd, "--with-colons", "--list-secret-keys"])):
         raise Refused("gpg_keyring_contains_secret_key")
-    rows = quiet_gpg([*cmd, "--with-colons", "--fixed-list-mode", "--fingerprint", "--list-keys", fingerprint])
+    rows = quiet_gpg([*cmd, "--with-colons", "--fixed-list-mode", "--with-subkey-fingerprint",
+                      "--fingerprint", "--list-keys", fingerprint])
     primaries = [index for index, row in enumerate(rows) if row[0] == b"pub"]
     check(len(primaries) == 1 and primaries[0] + 1 < len(rows), "gpg_primary_recipient_not_found")
     fpr = rows[primaries[0] + 1]
     check(len(fpr) >= 10 and fpr[0] == b"fpr" and hmac.compare_digest(fpr[9], fingerprint.encode("ascii")),
           "gpg_primary_recipient_not_found")
+    recipients = set()
+    for index, row in enumerate(rows):
+        if row[0] not in (b"pub", b"sub"):
+            continue
+        check(len(row) >= 12 and index + 1 < len(rows), "gpg_recipient_inventory_invalid")
+        # Lower-case e is this key's ordinary encryption capability. Upper-case E
+        # on a primary means the whole cert can encrypt; r is an ADSK.
+        if b"e" not in row[11] or b"r" in row[11] or b"D" in row[11] or row[1] in (b"i", b"r", b"e", b"d"):
+            continue
+        fpr = rows[index + 1]
+        check(len(fpr) >= 10 and fpr[0] == b"fpr" and contract.FINGERPRINT.fullmatch(fpr[9])
+              and re.fullmatch(rb"[0-9A-F]{16}", row[4]) and re.fullmatch(rb"[1-9][0-9]{0,2}", row[3])
+              and int(row[3]) <= 255, "gpg_recipient_inventory_invalid")
+        recipients.add((bytes.fromhex(row[4].decode("ascii")), bytes.fromhex(fpr[9].decode("ascii")), int(row[3])))
+    check(recipients, "gpg_primary_recipient_no_encryption_key")
     check_gpg_home(home)
     # Trust is the externally approved full fingerprint, not a UID or network key lookup.
     return [*cmd, "--trust-model", "always", "--compress-algo", "none", "--force-mdc",
-            "--recipient", fingerprint, "--encrypt"]
+            "--recipient", fingerprint, "--encrypt"], recipients
+
+
+def packet_bytes(file, length):
+    data = file.read(length)
+    check(len(data) == length, "ciphertext_packet_framing")
+    return data
+
+
+def packet_length(file):
+    first = packet_bytes(file, 1)[0]
+    if first < 192:
+        return first, False
+    if first < 224:
+        return ((first - 192) << 8) + packet_bytes(file, 1)[0] + 192, False
+    if first < 255:
+        return 1 << (first & 31), True
+    return int.from_bytes(packet_bytes(file, 4), "big"), False
+
+
+def packet_header(file):
+    header = packet_bytes(file, 1)[0]
+    check(header & 0x80, "ciphertext_packet_framing")
+    if header & 0x40:
+        length, partial = packet_length(file)
+        return header & 63, length, partial
+    length_type = header & 3
+    check(length_type != 3, "ciphertext_packet_framing")
+    return (header >> 2) & 15, int.from_bytes(packet_bytes(file, 1 << length_type), "big"), False
+
+
+def verify_ciphertext_recipient(file, size, recipients):
+    file.seek(0)
+    tag, length, partial = packet_header(file)
+    check(tag == 1, "ciphertext_recipient_inventory_mismatch")
+    check(not partial and 11 <= length <= MAX_SESSION_PACKET, "ciphertext_packet_framing")
+    session = packet_bytes(file, length)
+    if session[0] == 3:
+        # RFC 4880 PKESK identifies the selected key by its non-hidden 64-bit ID.
+        approved = any(session[1:9] == key_id and session[9] == algo for key_id, _, algo in recipients)
+        approved = approved and any(session[1:9])
+    elif session[0] == 6:
+        # RFC 9580 PKESK includes the recipient's full v4 or v6 fingerprint.
+        key_version, recipient_size = session[2], session[1]
+        check(recipient_size in (21, 33) and {4: 21, 6: 33}.get(key_version) == recipient_size
+              and length > 3 + recipient_size, "ciphertext_recipient_mismatch")
+        end = 2 + recipient_size
+        approved = any(session[3:end] == fpr and session[end] == algo for _, fpr, algo in recipients)
+    else:
+        raise Refused("ciphertext_packet_framing")
+
+    # No second public or symmetric session key, clear payload, or trailing message.
+    tag, length, partial = packet_header(file)
+    check(tag in (18, 20), "ciphertext_recipient_inventory_mismatch")
+    check(approved, "ciphertext_recipient_mismatch")
+    check(length > 1 and (not partial or length >= 512), "ciphertext_packet_framing")
+    check(packet_bytes(file, 1) in ((b"\x01", b"\x02") if tag == 18 else (b"\x01",)),
+          "ciphertext_packet_framing")
+    length -= 1
+    while True:
+        check(length <= size - file.tell(), "ciphertext_packet_framing")
+        file.seek(length, os.SEEK_CUR)
+        if not partial:
+            break
+        length, partial = packet_length(file)
+    check(file.tell() == size, "ciphertext_recipient_inventory_mismatch")
 
 
 def tar_header(name, length):
@@ -168,7 +251,7 @@ def create_file(output, name):
     return os.fdopen(os.open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600, dir_fd=output), "w+b")
 
 
-def seal(output, command, manifest, opened):
+def seal(output, command, recipients, manifest, opened):
     with create_file(output, PARTIAL_CIPHER) as cipher:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=cipher, stderr=subprocess.DEVNULL, bufsize=0) as gpg:
             try:
@@ -181,8 +264,7 @@ def seal(output, command, manifest, opened):
         os.fsync(cipher.fileno())
         before = os.fstat(cipher.fileno())
         check(0 < before.st_size <= contract.MAX_CIPHERTEXT, "ciphertext_size")
-        cipher.seek(0)
-        check(cipher.read(1) in (b"\xc1", b"\x84", b"\x85", b"\x86"), "not_binary_public_key_ciphertext")
+        verify_ciphertext_recipient(cipher, before.st_size, recipients)
         cipher.seek(0)
         checksum = hashlib.sha256()
         left = before.st_size
@@ -212,7 +294,7 @@ def run(args):
             file, before = private_file(part["name"], stack, source)
             check(before.st_size == part["bytes"], "part_bytes_mismatch")
             opened.append((part, file, before))
-        command = gpg_recipient(args.gpg_home, receiver)
+        command, recipients = gpg_recipient(args.gpg_home, receiver)
         name = args.output.name
         check(name not in ("", ".", ".."), "invalid_output_path")
         parent = private_directory(args.output.parent, stack)
@@ -220,7 +302,7 @@ def run(args):
         out = None
         try:
             out = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-            size, cipher_sha = seal(out, command, manifest, opened)
+            size, cipher_sha = seal(out, command, recipients, manifest, opened)
             verify_part_inventory(source, opened)
             with create_file(out, PARTIAL_RECEIPT) as file:
                 file.write(json_bytes({

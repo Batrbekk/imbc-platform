@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,9 @@ VERIFY = HERE.parent / "verify-release1-checkpoint.py"
 SPEC = importlib.util.spec_from_file_location("fixtures", HERE / "verify-release1-checkpoint.test.py")
 FIXTURE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(FIXTURE)
+WRITER_SPEC = importlib.util.spec_from_file_location("checkpoint_writer", SEAL)
+WRITER = importlib.util.module_from_spec(WRITER_SPEC)
+WRITER_SPEC.loader.exec_module(WRITER)
 
 
 def sha(raw):
@@ -27,6 +31,51 @@ def sha(raw):
 
 def raw(value):
     return json.dumps(value).encode("utf-8")
+
+
+class PacketFramingTests(unittest.TestCase):
+    key_id = b"ABCDEFGH"
+    fingerprint = b"abcdefghijklmnopqrst"
+    allowed = {(key_id, fingerprint, 1)}
+
+    @staticmethod
+    def packet(tag, payload):
+        return bytes([0xc0 | tag, len(payload)]) + payload
+
+    def verify(self, encrypted):
+        WRITER.verify_ciphertext_recipient(io.BytesIO(encrypted), len(encrypted), self.allowed)
+
+    def test_packet_inventory_and_recipient_negatives(self):
+        session = self.packet(1, b"\x03" + self.key_id + b"\x01\x0a")
+        symmetric = self.packet(3, b"\x04\x0c")
+        data = self.packet(18, b"\x01opaque")
+        self.verify(session + data)
+        for name, message, reason in (
+            ("second public", session + session + data, "ciphertext_recipient_inventory_mismatch"),
+            ("symmetric first", symmetric + session + data, "ciphertext_recipient_inventory_mismatch"),
+            ("symmetric second", session + symmetric + data, "ciphertext_recipient_inventory_mismatch"),
+            ("trailing public", session + data + session, "ciphertext_recipient_inventory_mismatch"),
+            ("trailing symmetric", session + data + symmetric, "ciphertext_recipient_inventory_mismatch"),
+            ("unknown key", self.packet(1, b"\x03UNLISTED\x01\x0a") + data, "ciphertext_recipient_mismatch"),
+            ("hidden key", self.packet(1, b"\x03" + bytes(8) + b"\x01\x0a") + data, "ciphertext_recipient_mismatch"),
+            ("wrong algorithm", self.packet(1, b"\x03" + self.key_id + b"\x02\x0a") + data, "ciphertext_recipient_mismatch"),
+            ("truncated data", session + data[:-1], "ciphertext_packet_framing"),
+            ("unprotected data", session + self.packet(9, b"plaintext"), "ciphertext_recipient_inventory_mismatch"),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(WRITER.Refused, f"^{reason}$"):
+                self.verify(message)
+
+    def test_full_fingerprint_packet_and_partial_length_stream(self):
+        session = self.packet(1, b"\x06\x15\x04" + self.fingerprint + b"\x01\x0a")
+        data = b"\xd2\xe9\x02" + b"c" * 511
+        self.verify(session + data + b"\x01d")
+        for message, reason in (
+            (session + data, "ciphertext_packet_framing"),
+            (session + data + b"\x01d" + self.packet(3, b"\x01"), "ciphertext_recipient_inventory_mismatch"),
+            (self.packet(1, b"\x06\x15\x04" + bytes(20) + b"\x01\x0a") + data + b"\x01d", "ciphertext_recipient_mismatch"),
+        ):
+            with self.assertRaisesRegex(WRITER.Refused, f"^{reason}$"):
+                self.verify(message)
 
 
 @unittest.skipUnless(shutil.which("gpg") and shutil.which("gpgconf"), "GnuPG not installed")
@@ -43,9 +92,15 @@ class GpgWriterTests(unittest.TestCase):
             cls.addClassCleanup(subprocess.run, ["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         cls.recipient, cls.subkey = cls.key("IMBC synthetic approved recovery")
-        cls.other_recipient, _ = cls.key("IMBC synthetic second recovery")
+        cls.other_recipient, cls.other_subkey = cls.key("IMBC synthetic second recovery")
         cls.certification_only, = cls.key("IMBC synthetic certification only", encrypt=False)
-        public = cls.gpg(cls.receiver, "--export", cls.recipient, cls.other_recipient, cls.certification_only)
+        cls.primary_encryption, = cls.key("IMBC synthetic primary encryption", encrypt=False, primary_usage="encr")
+        cls.adsk_recipient = None
+        if b"--quick-add-adsk" in cls.gpg(cls.receiver, "--dump-options").splitlines():
+            cls.adsk_recipient, _ = cls.key("IMBC synthetic ADSK recovery")
+            cls.gpg(cls.receiver, "--quick-add-adsk", cls.adsk_recipient, cls.other_subkey)
+        public = cls.gpg(cls.receiver, "--export", cls.recipient, cls.other_recipient, cls.certification_only,
+                         cls.primary_encryption, *([cls.adsk_recipient] if cls.adsk_recipient else []))
         cls.gpg(cls.capture, "--import", payload=public)
 
     @classmethod
@@ -55,9 +110,9 @@ class GpgWriterTests(unittest.TestCase):
                               check=True, timeout=30).stdout
 
     @classmethod
-    def key(cls, name, *, encrypt=True):
+    def key(cls, name, *, encrypt=True, primary_usage="cert"):
         options = ("--pinentry-mode", "loopback", "--passphrase", "")
-        cls.gpg(cls.receiver, *options, "--quick-generate-key", name, "rsa2048", "cert", "1d")
+        cls.gpg(cls.receiver, *options, "--quick-generate-key", name, "rsa2048", primary_usage, "1d")
         if encrypt:
             primary, = cls.fingerprints(name)
             cls.gpg(cls.receiver, *options, "--quick-add-key", primary, "rsa2048", "encr", "1d")
@@ -116,7 +171,7 @@ class GpgWriterTests(unittest.TestCase):
         self.assertFalse((self.out / "transport-receipt.json").exists())
 
     def test_exact_round_trip_with_public_only_capture_home_and_single_approved_recipient(self):
-        part = FIXTURE.archive([("synthetic-caddy", b"synthetic config")])
+        part = FIXTURE.archive([("synthetic-caddy", b"synthetic config" * 65536)])
         extra = self.source / "edge-config.tar"
         extra.write_bytes(part)
         extra.chmod(0o400)
@@ -145,6 +200,26 @@ class GpgWriterTests(unittest.TestCase):
         self.assertEqual(alternate.returncode, 1)
         self.assertEqual(alternate.stdout, b"")
         self.assertIn(b"ciphertext_recipient_mismatch", alternate.stderr)
+
+    def test_approved_primary_that_itself_encrypts_is_accepted(self):
+        self.plan["recipient_primary_fingerprint"] = self.primary_encryption
+        result = self.write()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads((self.out / "transport-receipt.json").read_bytes())
+        self.assertEqual(self.receive(receipt).returncode, 0)
+
+    def test_real_adsk_emits_second_pkesk_but_writer_refuses_before_publication(self):
+        if not self.adsk_recipient:
+            self.skipTest("GnuPG does not support --quick-add-adsk")
+        encrypted = self.gpg(self.capture, "--trust-model", "always", "--compress-algo", "none", "--force-mdc",
+                             "--recipient", self.adsk_recipient, "--encrypt", payload=b"synthetic ADSK control")
+        packets = self.gpg(self.capture, "--list-only", "--list-packets", payload=encrypted)
+        self.assertEqual(packets.count(b":pubkey enc packet:"), 2, packets)
+        self.assertIn(self.other_subkey[-16:].encode("ascii"), packets)
+        self.plan["recipient_primary_fingerprint"] = self.adsk_recipient
+        self.refuse(self.write(), "ciphertext_recipient_inventory_mismatch")
+        self.assertFalse((self.out / "checkpoint.gpg").exists())
+        self.assertFalse(self.out.exists())
 
     def test_manual_approval_hash_and_exact_utc_are_required(self):
         self.refuse(self.write(pinned_sha="b" * 64), "approval_pin_mismatch")
@@ -190,12 +265,9 @@ class GpgWriterTests(unittest.TestCase):
         self.refuse(self.write())
         self.assertFalse(self.out.exists())
 
-    def test_failed_gpg_encryption_is_not_published(self):
+    def test_recipient_without_an_ordinary_encryption_key_is_not_published(self):
         self.plan["recipient_primary_fingerprint"] = self.certification_only
-        rejected = self.write()
-        self.refuse(rejected)
-        self.assertIn(rejected.stderr, (b"IMBC_CHECKPOINT_SEAL=refused reason=gpg_encrypt_failed\n",
-                                        b"IMBC_CHECKPOINT_SEAL=refused reason=private_io_or_gpg_failed\n"))
+        self.refuse(self.write(), "gpg_primary_recipient_no_encryption_key")
         self.assertFalse(self.out.exists())
 
     def test_existing_output_is_never_replaced(self):
