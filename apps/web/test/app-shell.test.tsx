@@ -260,8 +260,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
     const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.migrationInvitations.title, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.nav.account]);
+    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/account"]);
     expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts"]);
 
     // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
