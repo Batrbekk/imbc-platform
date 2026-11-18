@@ -184,6 +184,9 @@
       "test/notifications.integration.test.ts",
       "test/root-v5-mounted-full.integration.test.ts"
     ],
+    "release2_technical_requirements": [
+      "test/technical-requirements-admin.integration.test.ts"
+    ],
     "release1_join": [
       "test/release1-catalog-upgrade.integration.test.ts",
       "test/initial-import.integration.test.ts",

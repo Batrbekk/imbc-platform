@@ -89,6 +89,8 @@ import {
   DiligenceUploadGuard,
 } from './modules/due-diligence/diligence-upload.controller.js';
 import { DiligenceUploadService } from './modules/due-diligence/diligence-upload.service.js';
+import { TechnicalRequirementsController, TechnicalRequirementsUploadGuard } from './modules/technical-requirements/technical-requirements.controller.js';
+import { TechnicalRequirementsService } from './modules/technical-requirements/technical-requirements.service.js';
 import { DiligenceRunController } from './modules/due-diligence/diligence-run.controller.js';
 import { DiligenceRunService } from './modules/due-diligence/diligence-run.service.js';
 import { ManufacturerOnboardingService } from './modules/registration/onboarding.service.js';
@@ -198,6 +200,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     FilesController,
     OrgChartSampleController,
     DiligenceUploadController,
+    TechnicalRequirementsController,
     DiligenceRunController,
     SiteSurveyController,
     OwnSiteSurveyRequestsController,
@@ -236,6 +239,8 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ProfileUploadGuard,
     DiligenceUploadGuard,
     DiligenceUploadService,
+    TechnicalRequirementsService,
+    TechnicalRequirementsUploadGuard,
     DiligenceRunService,
     SiteSurveyService,
     SiteSurveyRequestsService,

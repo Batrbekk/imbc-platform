@@ -1,4 +1,5 @@
 import { applyForecastIntakeGrants } from './forecast-intake-grants.js';
+import { applyTechnicalRequirementsGrants } from './technical-requirements-grants.js';
 import { applyInitialImportGrants } from './initial-import-grants.js';
 import { applyCatalogGrants } from './catalog-grants.js';
 import { applyNdaPublicationGrants } from './nda-publication-grants.js';
@@ -137,6 +138,7 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     if (forecast.rows[0]?.exists)
       await client.query(`REVOKE ALL ON forecast_version, forecast_import_issue, forecast_line, forecast_classification FROM ${name}`);
     await applyForecastIntakeGrants(client, role);
+    await applyTechnicalRequirementsGrants(client, role);
     await client.query('COMMIT');
   } catch (error) {
     // Соединение, на котором не прошёл и ROLLBACK, в пул не возвращается.

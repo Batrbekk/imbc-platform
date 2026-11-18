@@ -42,3 +42,4 @@ export * from './forecast.js';
 export * from './forecast-intake.js';
 export * from './forecast-preparation.js';
 export * from './forecast-publication.js';
+export * from './technical-requirements.js';
