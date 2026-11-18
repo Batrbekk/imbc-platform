@@ -63,3 +63,9 @@ export const technicalRequirementsPageQuerySchema = z.strictObject({
   page: z.number().int().min(1).max(TECHNICAL_REQUIREMENTS_MAX_PAGES),
   zoom: z.enum(TECHNICAL_REQUIREMENTS_ZOOMS),
 });
+
+export const TECHNICAL_REQUIREMENTS_STAFF_ROLES = ['expert', 'administrator', 'director'] as const;
+export type TechnicalRequirementsStaffRole = (typeof TECHNICAL_REQUIREMENTS_STAFF_ROLES)[number];
+export function isTechnicalRequirementsStaffRole(role: unknown): role is TechnicalRequirementsStaffRole {
+  return (TECHNICAL_REQUIREMENTS_STAFF_ROLES as readonly unknown[]).includes(role);
+}

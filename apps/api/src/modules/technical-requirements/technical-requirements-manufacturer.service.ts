@@ -6,6 +6,7 @@ import {
   manufacturerTechnicalRequirementsQuerySchema,
   technicalRequirementsIdSchema,
   technicalRequirementsKindSchema,
+  TECHNICAL_REQUIREMENTS_STAFF_ROLES,
   type Locale,
   type ManufacturerTechnicalRequirementsPage,
 } from '@imbc/contracts';
@@ -21,9 +22,24 @@ import { boundLockWaits, lockWaitExceeded, sqlState } from '../../database/lock-
 import { databaseErrorSummary } from '../../database/pg-errors.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { sign, unsign } from '../auth/crypto.js';
+import type { TechnicalRequirementsReader } from './technical-requirements-session.js';
 
-const route = '/api/v1/technical-requirements';
-const bindingAction = 'technical_requirements.render_binding';
+const readers = {
+  manufacturer: {
+    list: sql`public.technical_requirements_manufacturer_list`,
+    render: sql`public.technical_requirements_manufacturer_render_binding`,
+    route: '/api/v1/technical-requirements',
+    bindingAction: 'technical_requirements.render_binding',
+    cursorPurpose: 'imbc:technical-requirements-cursor:v1',
+  },
+  staff: {
+    list: sql`public.technical_requirements_staff_list`,
+    render: sql`public.technical_requirements_staff_render_binding`,
+    route: '/api/v1/staff/technical-requirements',
+    bindingAction: 'technical_requirements.staff.render_binding',
+    cursorPurpose: 'imbc:technical-requirements-staff-cursor:v1',
+  },
+} as const;
 const accountLocale = z.enum(LOCALES).catch('kk');
 const digest = z.string().regex(/^[0-9a-f]{64}$/u);
 const id = technicalRequirementsIdSchema;
@@ -34,11 +50,9 @@ const renderInputSchema = z.strictObject({
   productId: id,
   documentId: id,
 });
-const bindingSchema = z.strictObject({
+const commonBindingSchema = z.strictObject({
   accountId: id,
   organizationId: id,
-  profileId: id,
-  ndaVersionId: id,
   productId: id,
   ownerId: id,
   documentId: id,
@@ -48,9 +62,21 @@ const bindingSchema = z.strictObject({
   byteSize: z.number().int().positive().max(MAX_FILE_BYTES),
   checksum: digest,
 });
+const manufacturerBindingSchema = commonBindingSchema.extend({ profileId: id, ndaVersionId: id });
+const staffBindingSchema = commonBindingSchema.extend({ staffRole: z.enum(TECHNICAL_REQUIREMENTS_STAFF_ROLES) });
+const bindingSchema = z.union([manufacturerBindingSchema, staffBindingSchema]);
 type RenderBindingInput = z.infer<typeof renderInputSchema>;
 /** Internal only. This is a pinned identity, not a URL or bearer permission. */
 export type TechnicalRequirementsRenderBinding = Readonly<z.infer<typeof bindingSchema>>;
+
+export function requirementsStaffForbidden(actor: AuthUser) {
+  const title = {
+    kk: 'Бөлім тиісті рұқсаты бар IMBC қызметкерлеріне ғана қолжетімді.',
+    ru: 'Раздел доступен только сотрудникам IMBC с соответствующим правом.',
+    en: 'This section is available only to authorized IMBC staff.',
+  };
+  return new ProblemException(403, 'forbidden', title[accountLocale.parse(actor.locale)]);
+}
 
 const gate = [
   z.strictObject({ status: z.literal('profile_verification_required') }),
@@ -133,7 +159,7 @@ function problem(code: keyof typeof message, status: number, locale: Locale, ext
 @Injectable()
 export class ManufacturerTechnicalRequirementsService {
   private readonly logger = new Logger(ManufacturerTechnicalRequirementsService.name);
-  private readonly cursorKey: string;
+  private readonly cursorKeys: Record<TechnicalRequirementsReader, string>;
 
   constructor(
     @Inject(DB) private readonly db: Database,
@@ -141,41 +167,52 @@ export class ManufacturerTechnicalRequirementsService {
     @Inject(ENV) env: Env,
   ) {
     // A separate purpose key allows the shared deployment secret to rotate without accepting auth cookies as cursors.
-    this.cursorKey = createHmac('sha256', env.SESSION_SECRET)
-      .update('imbc:technical-requirements-cursor:v1')
-      .digest('hex');
+    const key = (reader: TechnicalRequirementsReader) =>
+      createHmac('sha256', env.SESSION_SECRET).update(readers[reader].cursorPurpose).digest('hex');
+    this.cursorKeys = { manufacturer: key('manufacturer'), staff: key('staff') };
   }
 
-  async list(actor: AuthUser, input: unknown, ip: string | null): Promise<ManufacturerTechnicalRequirementsPage> {
+  async list(
+    actor: AuthUser, input: unknown, ip: string | null, reader: TechnicalRequirementsReader = 'manufacturer', tx?: Database,
+  ): Promise<ManufacturerTechnicalRequirementsPage> {
+    const surface = readers[reader], cursorKey = this.cursorKeys[reader];
     const validation = manufacturerTechnicalRequirementsQuerySchema.safeParse(input);
     const locale = validation.data?.locale ?? accountLocale.parse(actor.locale);
     if (!validation.success) throw problem('technical_requirements_query_invalid', 400, locale);
     const query = validation.data;
-    const cursor = query.cursor ? cursorSchema.safeParse(unsign<unknown>(query.cursor, this.cursorKey)) : null;
+    const cursor = query.cursor ? cursorSchema.safeParse(unsign<unknown>(query.cursor, cursorKey)) : null;
     if (cursor && !cursor.success) throw problem('technical_requirements_cursor_invalid', 400, locale);
     const page = await this.read(
       actor,
       ip,
       locale,
-      route,
+      surface.route,
+      reader,
       catalogResult,
       sql`
-      select public.technical_requirements_manufacturer_list(
+      select ${surface.list}(
         ${actor.id}::uuid,${actor.organizationId}::uuid,
         ${query.expectedAccountId}::uuid,${query.expectedOrganizationId}::uuid,
         ${locale}::text,${query.groupId ?? null}::uuid,${query.size}::int,
         ${cursor?.data.after ?? null}::uuid,${cursor?.data.context ?? null}::text
       ) as result`,
+      tx,
     );
-    return { groups: page.groups, nextCursor: page.next ? sign(page.next, this.cursorKey) : null };
+    return { groups: page.groups, nextCursor: page.next ? sign(page.next, cursorKey) : null };
   }
 
   /** No object-store work occurs here. The renderer service gets only this exact private binding. */
+  async authorizeRender(actor: AuthUser, input: RenderBindingInput, ip: string | null, tx?: Database):
+    Promise<Readonly<z.infer<typeof manufacturerBindingSchema>>>;
+  async authorizeRender(
+    actor: AuthUser, input: RenderBindingInput, ip: string | null, tx: Database | undefined, reader: TechnicalRequirementsReader,
+  ): Promise<TechnicalRequirementsRenderBinding>;
   async authorizeRender(
     actor: AuthUser,
     input: RenderBindingInput,
     ip: string | null,
     tx?: Database,
+    reader: TechnicalRequirementsReader = 'manufacturer',
   ): Promise<TechnicalRequirementsRenderBinding> {
     const locale = accountLocale.parse(actor.locale);
     const validation = renderInputSchema.safeParse(input);
@@ -185,16 +222,19 @@ export class ManufacturerTechnicalRequirementsService {
       actor,
       ip,
       locale,
-      bindingAction,
+      readers[reader].bindingAction,
+      reader,
       renderResult,
       sql`
-      select public.technical_requirements_manufacturer_render_binding(
+      select ${readers[reader].render}(
         ${actor.id}::uuid,${actor.organizationId}::uuid,
         ${target.expectedAccountId}::uuid,${target.expectedOrganizationId}::uuid,
         ${target.productId}::uuid,${target.documentId}::uuid
       ) as result`,
       tx,
     );
+    if ((reader === 'staff') !== ('staffRole' in result.binding))
+      throw problem('technical_requirements_busy', 503, locale);
     return Object.freeze(result.binding);
   }
 
@@ -205,6 +245,7 @@ export class ManufacturerTechnicalRequirementsService {
     ip: string | null,
     tx?: Database,
   ): Promise<void> {
+    const reader = 'staffRole' in prior ? 'staff' : 'manufacturer';
     const current = await this.authorizeRender(
       actor,
       {
@@ -215,19 +256,23 @@ export class ManufacturerTechnicalRequirementsService {
       },
       ip,
       tx,
+      reader,
     );
-    if (
-      Object.keys(bindingSchema.shape).some(
-        (key) => current[key as keyof typeof current] !== prior[key as keyof typeof prior],
-      )
-    ) {
+    const expected: Readonly<Record<string, unknown>> = prior;
+    if (Object.entries(current).some(([key, value]) => value !== expected[key])) {
       throw problem('technical_requirements_document_unavailable', 404, accountLocale.parse(actor.locale));
     }
   }
 
-  async auditDeniedHandoff(error: unknown, actor: AuthUser, ip: string | null) {
-    if (error instanceof ProblemException && error.getStatus() === 403) {
-      await this.recordDenial(actor, ip, bindingAction);
+  async auditDeniedHandoff(
+    error: unknown, actor: AuthUser, ip: string | null, reader: TechnicalRequirementsReader = 'manufacturer',
+    operation: 'render' | 'list' = 'render',
+  ) {
+    if (error instanceof ProblemException && (
+      error.getStatus() === 403 || (reader === 'staff' &&
+        (error.code === 'technical_requirements_session_changed' || error.code === 'technical_requirements_account_changed'))
+    )) {
+      await this.recordDenial(actor, ip, operation === 'list' ? readers[reader].route : readers[reader].bindingAction);
     }
   }
 
@@ -252,6 +297,7 @@ export class ManufacturerTechnicalRequirementsService {
     ip: string | null,
     locale: Locale,
     operation: string,
+    reader: TechnicalRequirementsReader,
     resultSchema: z.ZodType<T>,
     statement: SQL,
     tx?: Database,
@@ -259,7 +305,7 @@ export class ManufacturerTechnicalRequirementsService {
     try {
       const execute = async (connection: Database) => {
         const { rows } = await connection.execute<{ result: unknown }>(statement);
-        return parseResponse(resultSchema, rows[0]?.result, 'manufacturer technical requirements');
+        return parseResponse(resultSchema, rows[0]?.result, 'published technical requirements');
       };
       const result = tx ? await execute(tx) : await this.db.transaction(async (connection) => {
         await boundLockWaits(connection);
@@ -282,10 +328,13 @@ export class ManufacturerTechnicalRequirementsService {
       const state = sqlState(error);
       if (state === '42501') {
         if (!tx) await this.recordDenial(actor, ip, operation);
-        throw problem('forbidden', 403, locale);
+        throw reader === 'staff' ? requirementsStaffForbidden(actor) : problem('forbidden', 403, locale);
       }
       if (state === 'PTR05') throw problem('technical_requirements_page_changed', 409, locale);
-      if (state === 'PTR06') throw problem('technical_requirements_account_changed', 409, locale);
+      if (state === 'PTR06') {
+        if (!tx && reader === 'staff') await this.recordDenial(actor, ip, operation);
+        throw problem('technical_requirements_account_changed', 409, locale);
+      }
       if (lockWaitExceeded(error) || state === '42883') throw problem('technical_requirements_busy', 503, locale);
       throw error;
     }
