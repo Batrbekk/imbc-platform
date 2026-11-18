@@ -122,7 +122,7 @@ describe("ошибка маршрута (LANG-02)", () => {
     expect(alert.textContent).toContain(ru.routeError.title);
     expect(alert.textContent).toContain(ru.routeError.description);
     // В разработке ошибка не прячется за общим экраном.
-    expect(consoleError).toHaveBeenCalledWith(expect.objectContaining({ message: CHUNK_ERROR }));
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith(expect.objectContaining({ message: CHUNK_ERROR })));
     expect(document.title).toBe(`${ru.routeError.title} · ${ru.common.appName}`);
     expect(document.querySelectorAll("title")).toHaveLength(1);
     expect(reloadApp).not.toHaveBeenCalled();
