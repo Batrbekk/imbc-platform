@@ -351,6 +351,13 @@
       "when": 1794985115379,
       "tag": "0049_forecast_manufacturer_read",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1794985795956,
+      "tag": "0050_forecast_filter_options",
+      "breakpoints": true
     }
   ]
 }

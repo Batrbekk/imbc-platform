@@ -1,12 +1,15 @@
 import {
   LOCALES,
+  manufacturerForecastOptionsQuerySchema,
+  manufacturerForecastOptionsSchema,
   manufacturerForecastPageSchema,
   manufacturerForecastQuerySchema,
   type Locale,
+  type ManufacturerForecastOptions,
   type ManufacturerForecastPage,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuditService } from '../../common/audit.service.js';
 import { ProblemException, parseOrThrow } from '../../common/problem.js';
@@ -21,19 +24,23 @@ import { databaseErrorSummary } from '../../database/pg-errors.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 const route = '/api/v1/forecast';
+const optionsRoute = '/api/v1/forecast/options';
 const accountLocale = z.enum(LOCALES).catch('kk');
 const cursorSchema = z.strictObject({
   version: z.literal(1),
   after: z.uuid(),
   context: z.string().regex(/^[0-9a-f]{64}$/),
 });
-const authoritySchema = z.discriminatedUnion('status', [
+const gate = [
   z.strictObject({ status: z.literal('profile_verification_required') }),
   z.strictObject({ status: z.literal('nda_unavailable') }),
   z.strictObject({
     status: z.literal('nda_acceptance_required'),
     versionNumber: z.number().int().positive(),
   }),
+] as const;
+const authoritySchema = z.discriminatedUnion('status', [
+  ...gate,
   z.strictObject({
     status: z.literal('ok'),
     edition: manufacturerForecastPageSchema.shape.edition,
@@ -41,6 +48,13 @@ const authoritySchema = z.discriminatedUnion('status', [
     next: cursorSchema.nullable(),
   }),
 ]);
+
+const optionsAuthoritySchema = z.discriminatedUnion('status', [
+  ...gate,
+  manufacturerForecastOptionsSchema.extend({ status: z.literal('ok') }),
+]);
+type ForecastOutcome =
+  z.infer<typeof authoritySchema> | z.infer<typeof optionsAuthoritySchema>;
 
 const message = {
   forbidden: {
@@ -78,6 +92,11 @@ const message = {
     ru: 'Прогноз или фильтры изменились. Начните с первой страницы.',
     en: 'The forecast or filters changed. Start from the first page.',
   },
+  forecast_filter_parent_invalid: {
+    kk: 'Таңдалған санат бұл болжамда жоқ.',
+    ru: 'Выбранной категории нет в этом прогнозе.',
+    en: 'The selected category is not in this forecast.',
+  },
   forecast_busy: {
     kk: 'Болжам уақытша қолжетімсіз. Қайталап көріңіз.',
     ru: 'Прогноз временно недоступен. Повторите попытку.',
@@ -113,14 +132,14 @@ export class ManufacturerForecastService {
     private readonly audit: AuditService,
   ) {}
 
-  private async recordDenial(actor: AuthUser, ip: string | null) {
+  private async recordDenial(actor: AuthUser, ip: string | null, path: string) {
     try {
       await this.audit.record({
         userId: actor.id,
         organizationId: actor.organizationId,
         action: 'forecast.read',
         objectType: 'route',
-        objectId: route,
+        objectId: path,
         outcome: 'denied',
         ip,
       });
@@ -142,12 +161,13 @@ export class ManufacturerForecastService {
     const query = parseOrThrow(manufacturerForecastQuerySchema, input);
     const locale = query.locale ?? accountLocale.parse(actor.locale);
     const cursor = readCursor(query.cursor, locale);
-    try {
-      const result = await this.db.transaction(
-        async (transaction) => {
-          const tx = transaction as unknown as Database;
-          await boundLockWaits(tx);
-          const { rows } = await tx.execute<{ response: unknown }>(sql`
+    const result = await this.read(
+      actor,
+      ip,
+      locale,
+      route,
+      authoritySchema,
+      sql`
           select public.forecast_manufacturer_read(
             ${actor.id}::uuid,${actor.organizationId}::uuid,${locale}::text,${query.q ?? null}::text,
             ${query.commodityId ?? null}::uuid,${query.subcommodityId ?? null}::uuid,${query.unitId ?? null}::uuid,
@@ -155,9 +175,58 @@ export class ManufacturerForecastService {
             ${query.kpvedPrefix ?? null}::text,${query.size}::int,${cursor?.after ?? null}::uuid,${cursor?.context ?? null}::text,
             ${query.expectedAccountId ?? null}::uuid,${query.expectedOrganizationId ?? null}::uuid
           ) as response
-        `);
+        `,
+    );
+    return {
+      edition: result.edition,
+      items: result.items,
+      nextCursor: result.next
+        ? Buffer.from(JSON.stringify(result.next)).toString('base64url')
+        : null,
+    };
+  }
+
+  async options(
+    actor: AuthUser,
+    input: unknown,
+    ip: string | null = null,
+  ): Promise<ManufacturerForecastOptions> {
+    const query = parseOrThrow(manufacturerForecastOptionsQuerySchema, input);
+    const locale = query.locale ?? accountLocale.parse(actor.locale);
+    const result = await this.read(
+      actor,
+      ip,
+      locale,
+      optionsRoute,
+      optionsAuthoritySchema,
+      sql`
+      select public.forecast_manufacturer_options(
+        ${actor.id}::uuid,${actor.organizationId}::uuid,
+        ${query.expectedAccountId}::uuid,${query.expectedOrganizationId}::uuid,
+        ${locale}::text,${query.editionId ?? null}::uuid,${query.dimension}::text,${query.q ?? null}::text,
+        ${query.commodityId ?? null}::uuid,${query.groupId ?? null}::uuid,${query.page}::int,${query.size}::int
+      ) as response
+    `,
+    );
+    return { items: result.items, nextPage: result.nextPage };
+  }
+
+  private async read<T extends ForecastOutcome>(
+    actor: AuthUser,
+    ip: string | null,
+    locale: Locale,
+    path: string,
+    resultSchema: z.ZodType<T>,
+    statement: SQL,
+  ): Promise<Extract<T, { status: 'ok' }>> {
+    try {
+      const result = await this.db.transaction(
+        async (transaction) => {
+          const tx = transaction as unknown as Database;
+          await boundLockWaits(tx);
+          const { rows } = await tx.execute<{ response: unknown }>(statement);
           return parseResponse(
-            authoritySchema,
+            resultSchema,
             rows[0]?.response,
             'manufacturer forecast',
           );
@@ -171,7 +240,7 @@ export class ManufacturerForecastService {
         result.status === 'profile_verification_required' ||
         result.status === 'nda_acceptance_required'
       ) {
-        await this.recordDenial(actor, ip);
+        await this.recordDenial(actor, ip, path);
         throw problem(
           result.status,
           403,
@@ -181,23 +250,19 @@ export class ManufacturerForecastService {
             : undefined,
         );
       }
-      return {
-        edition: result.edition,
-        items: result.items,
-        nextCursor: result.next
-          ? Buffer.from(JSON.stringify(result.next)).toString('base64url')
-          : null,
-      };
+      return result as Extract<T, { status: 'ok' }>;
     } catch (error) {
       const state = sqlState(error);
       if (state === '42501') {
-        await this.recordDenial(actor, ip);
+        await this.recordDenial(actor, ip, path);
         throw problem('forbidden', 403, locale);
       }
       if (state === 'PFR04')
         throw problem('forecast_page_changed', 409, locale);
       if (state === 'PFR05')
         throw problem('forecast_account_changed', 409, locale);
+      if (state === 'PFR06')
+        throw problem('forecast_filter_parent_invalid', 400, locale);
       if (lockWaitExceeded(error) || state === '42883')
         throw problem('forecast_busy', 503, locale);
       throw error;
