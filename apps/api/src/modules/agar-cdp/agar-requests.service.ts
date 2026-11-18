@@ -42,7 +42,10 @@ const privateContextSchema = z.strictObject({
   facts: factsSchema.optional(),
 }).refine(({ facts, status }) => (status === 'eligible') === (facts !== undefined));
 type Facts = z.infer<typeof factsSchema>;
-const applicabilityDataSchema = agarApplicabilityReadSchema.omit({ reviewer: true, profileId: true, productLineIdentityId: true });
+const applicabilityDataSchema = agarApplicabilityReadSchema.omit({ reviewer: true, profileId: true, productLineIdentityId: true })
+  .extend({ candidates: z.array(agarApplicabilityReadSchema.shape.candidates.element.omit({
+    commodityGroupCode: true, commodityGroupNames: true,
+  })).max(100) });
 const decisionDataSchema = agarApplicabilityReceiptSchema.omit({ reviewer: true, profileId: true, productLineIdentityId: true });
 const inboxDataSchema = agarRequestInboxSchema.omit({ reviewer: true });
 
@@ -50,6 +53,7 @@ const messages = {
   agar_request_forbidden: ['Бұл әрекетке рұқсат жоқ.', 'Нет доступа к этому действию.', 'You do not have access to this action.'],
   agar_request_account_changed: ['Тіркелгі өзгерді. Бетті жаңартыңыз.', 'Учётная запись изменилась. Обновите страницу.', 'The account changed. Refresh the page.'],
   agar_request_evidence_changed: ['Өнім немесе СТТ сәйкестігі өзгерді. Бетті жаңартыңыз.', 'Позиция или соответствие СТТ изменились. Обновите страницу.', 'The product or STR match changed. Refresh the page.'],
+  agar_request_revision_changed: ['Расталған өнім тізімі өзгерді. Тізімді жаңартыңыз.', 'Список верифицированной продукции изменился. Обновите список.', 'The verified product list changed. Reload the list.'],
   agar_request_not_found: ['Өнім позициясы табылмады.', 'Позиция продукции не найдена.', 'This product line was not found.'],
   agar_request_already_recorded: ['Бұл позиция бойынша жазба бар.', 'По этой позиции уже есть запись.', 'There is already a record for this product line.'],
   agar_request_key_conflict: ['Сұрау кілті бұрын қолданылған.', 'Ключ запроса уже использован.', 'This request key has already been used.'],
@@ -111,10 +115,18 @@ export class AgarRequestsService {
 
   async eligibility(user: AuthUser, product: unknown, params: unknown, ip: string | null) {
     const stable = parseOrThrow(id, product);
-    const expected = parseOrThrow(agarRequestEligibilityQuerySchema, params);
+    const { expectedRevisionId, ...expected } = parseOrThrow(agarRequestEligibilityQuerySchema, params);
     return this.work(user, 'tier.request', ip, async (tx) => {
       const raw = await one(tx, sql`select public.agar_request_context(${scope(user, expected)},${stable}::uuid) as value`);
       const context = parseResponse(privateContextSchema, raw, 'AGAR internal eligibility');
+      if (context.status !== 'profile_not_verified') {
+        // The verified product pointer is still locked by 0056's own-authority check.
+        const current = context.facts?.sectionRevisionId ?? (await tx.execute<{ revision: string | null }>(sql`
+          select verified_revision_id as revision from profile_section where kind='products'
+            and profile_id=${context.profileId}::uuid and organization_id=${user.organizationId}::uuid
+        `)).rows[0]?.revision;
+        if (current !== expectedRevisionId) throw problem(user, 409, 'agar_request_revision_changed');
+      }
       return parseResponse(agarRequestEligibilitySchema, {
         reviewer: expected, profileId: context.profileId, productLineIdentityId: stable,
         status: context.status, eligibilityToken: context.facts === undefined ? null : this.token(context.facts),
@@ -152,7 +164,27 @@ export class AgarRequestsService {
       const data = parseResponse(applicabilityDataSchema, await one(tx, sql`select public.agar_applicability_read(
         ${scope(user, expected)},${profileId}::uuid,${productLineIdentityId}::uuid,${q ?? null}::text,${after ?? null}::uuid,${size ?? 30}::int) as value`),
       'AGAR applicability');
-      return { reviewer: expected, profileId, productLineIdentityId, ...data };
+      // The 0056 reader has already checked the expert's current Class F grant under the policy lock.
+      const groups = [...new Set(data.candidates.map((candidate) => candidate.commodityGroupId))];
+      const dictionary = groups.length === 0 ? [] : (await tx.execute<{
+        id: string; code: string; kk: string | null; ru: string | null; en: string | null;
+      }>(sql`
+        select e.id,e.code,kk.name as kk,ru.name as ru,en.name as en
+         from dictionary_entry e join dictionary d on d.id=e.dictionary_id and d.code='commodity_group'
+         left join dictionary_entry_translation kk on kk.dictionary_entry_id=e.id and kk.language='kk'
+         left join dictionary_entry_translation ru on ru.dictionary_entry_id=e.id and ru.language='ru'
+         left join dictionary_entry_translation en on en.dictionary_entry_id=e.id and en.language='en'
+         where e.id=any(${sql.param(groups)}::uuid[])
+      `)).rows;
+      const byId = new Map(dictionary.map((group) => [group.id, group]));
+      return parseResponse(agarApplicabilityReadSchema, {
+        reviewer: expected, profileId, productLineIdentityId, ...data,
+        candidates: data.candidates.map((candidate) => {
+          const group = byId.get(candidate.commodityGroupId);
+          return { ...candidate, commodityGroupCode: group?.code,
+            commodityGroupNames: group && { kk: group.kk, ru: group.ru, en: group.en } };
+        }),
+      }, 'SME AGAR applicability');
     });
   }
 

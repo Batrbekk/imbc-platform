@@ -74,9 +74,10 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
       organizationId: g.org,
     });
     const facts = await profileReviewEvidence(db, { profile, map });
-    for (const fact of facts.filter((f) => f.subject.kind !== 'file' && f.subject.kind !== 'section'))
+    const requiresReview = new Set(sent.sections.filter((section) => section.reviewRequired).map((section) => section.revisionId));
+    for (const fact of facts.filter((f) => requiresReview.has(f.revisionId) && f.subject.kind !== 'file' && f.subject.kind !== 'section'))
       await review.decide(expert, sent.assignmentId, { subject: fact.subject, outcome: 'verified', comment: null });
-    for (const fact of facts.filter((f) => f.subject.kind === 'section'))
+    for (const fact of facts.filter((f) => requiresReview.has(f.revisionId) && f.subject.kind === 'section'))
       await review.decide(expert, sent.assignmentId, { subject: fact.subject, outcome: 'verified', comment: null });
     await review.submitResult(expert, sent.assignmentId);
   }

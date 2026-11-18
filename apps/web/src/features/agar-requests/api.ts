@@ -9,7 +9,8 @@ import {
   agarRequestInboxSchema,
   agarRequestReceiptSchema,
   agarRequestSubmitSchema,
-  profileFreshnessReviewSchema,
+  agarVerifiedProductChoiceQuerySchema,
+  agarVerifiedProductChoicesSchema,
   type AgarApplicabilityDecision,
 } from "@imbc/contracts";
 import { z } from "zod";
@@ -56,13 +57,14 @@ export const inboxAgarKey = (scope: AgarScope) =>
   ["agar-request", "inbox", scope.expectedAccountId, scope.expectedOrganizationId] as const;
 
 export async function verifiedProducts(scope: AgarScope, profileId: string, signal: AbortSignal) {
-  const value = checked(profileFreshnessReviewSchema, await api("/v1/profiles/own/sections/products/verified", { signal }));
-  if (value.accountId !== scope.expectedAccountId || value.organizationId !== scope.expectedOrganizationId ||
-      value.profileId !== profileId || value.section.kind !== "products") throw changed();
-  return value.section.data.lines;
+  const query = new URLSearchParams(agarVerifiedProductChoiceQuerySchema.parse({ ...scope, expectedProfileId: profileId }));
+  const value = bound(scope, checked(agarVerifiedProductChoicesSchema,
+    await api(`/v1/profiles/own/sections/products/verified/agar-choices?${query}`, { signal })));
+  if (value.profileId !== profileId) throw changed();
+  return value;
 }
-export async function readEligibility(scope: AgarScope, profile: string, product: string, signal: AbortSignal) {
-  const query = new URLSearchParams(agarRequestEligibilityQuerySchema.parse(scope));
+export async function readEligibility(scope: AgarScope, profile: string, product: string, expectedRevisionId: string, signal: AbortSignal) {
+  const query = new URLSearchParams(agarRequestEligibilityQuerySchema.parse({ ...scope, expectedRevisionId }));
   const value = bound(scope, checked(agarRequestEligibilitySchema, await api(`${makerPath(product)}?${query}`, { signal })));
   if (value.productLineIdentityId !== product || (value.profileId !== null && value.profileId !== profile)) throw changed();
   return value;

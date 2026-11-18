@@ -18,7 +18,7 @@ import { currentAgarScope } from "./access";
 import { decideApplicability, freshAgar, lostAgarAuthority, readApplicability, setupAgarKey, type AgarScope } from "./api";
 
 type Candidate = AgarApplicabilityRead["candidates"][number];
-type Choice = Readonly<{ input: AgarApplicabilityDecision; stamp: number; label: string }>;
+type Choice = Readonly<{ input: AgarApplicabilityDecision; stamp: number; label: string; group: string }>;
 
 export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, close }: {
   scope: AgarScope; profileId: string; stable: string; stamp: number; active: boolean; close: () => void;
@@ -43,16 +43,21 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
   });
   const data = active && options.fetchStatus === "idle" && options.isSuccess ? options.data : undefined;
   const verified = data?.verifiedProduct;
+  function groupLabel({ commodityGroupCode: code, commodityGroupNames: names }: Candidate) {
+    const name = (locale === "en" || locale === "ru" || locale === "kk" ? names[locale] : null) ?? names.kk ?? names.ru ?? names.en;
+    return name ? t("commodityGroupDetail", { name, code }) : code;
+  }
   const currentChoice = active && verified && choice?.stamp === stamp &&
     choice.input.expectedProductLineId === verified.id && data.candidates.some((candidate) =>
       candidate.technicalProductId === choice.input.technicalProductId &&
-      (candidate.approval?.id ?? null) === choice.input.expectedApprovalId) ? choice : null;
+      (candidate.approval?.id ?? null) === choice.input.expectedApprovalId &&
+      candidate.productLabel === choice.label && groupLabel(candidate) === choice.group) ? choice : null;
 
   function choose(entry: Candidate, decision: "approve" | "revoke") {
     if (busy || !verified || !currentAgarScope(client, scope, "setup")) return;
     setNotice(null);
     setFailure(null);
-    setChoice({ stamp, label: entry.productLabel, input: {
+    setChoice({ stamp, label: entry.productLabel, group: groupLabel(entry), input: {
       ...scope, decision, expectedProductLineId: verified.id, technicalProductId: entry.technicalProductId,
       expectedApprovalId: entry.approval?.id ?? null,
     } });
@@ -112,6 +117,7 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
             return <li key={candidate.technicalProductId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
               <div className="min-w-0 space-y-1">
                 <p className="break-words font-medium">{candidate.productLabel}</p>
+                <p className="break-words text-sm text-muted-foreground">{groupLabel(candidate)}</p>
                 <div className="flex flex-wrap gap-2">
                   <Badge variant="outline">{t(candidate.hasLiveStr ? "strPresent" : "strAbsent")}</Badge>
                   {candidate.retired && <Badge variant="secondary">{t("retired")}</Badge>}
@@ -140,7 +146,7 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{t(currentChoice?.input.decision === "revoke" ? "confirmRevoke" : "confirmApprove")}</AlertDialogTitle>
-              <AlertDialogDescription>{t("setupConfirmDesc", { product: currentChoice?.label ?? "" })}</AlertDialogDescription>
+              <AlertDialogDescription>{t("setupConfirmDesc", { product: currentChoice?.label ?? "", group: currentChoice?.group ?? "" })}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>

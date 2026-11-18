@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  agarVerifiedProductChoicesSchema,
   displayCompleteness,
+  ownProductsSchema,
   ownSectionsOverviewSchema,
   type ProfileFileHistory,
   profileFreshnessReviewSchema,
@@ -9,6 +11,7 @@ import {
   SECTION_KINDS,
   sectionCompleteness,
   sectionReadSchema,
+  type AgarVerifiedProductChoiceQuery,
   type OwnSectionsOverview,
   type SectionKind,
   type SectionOverview,
@@ -97,6 +100,25 @@ export class ProfileSectionsService {
         generation: rows[0]?.generation, section,
       }, 'верифицированный раздел своего профиля');
     });
+  }
+
+  /** IMBC-25: show only the verified own product facts needed to choose which line to request. */
+  async readAgarProductChoices(actor: AuthUser, expected: AgarVerifiedProductChoiceQuery, ip: string | null = null) {
+    return this.run(actor, 'profile.read', '/api/v1/profiles/own/sections/products/verified/agar-choices', ip, async (tx, graph) => {
+      if (graph.profile.status !== 'verified') throw sectionUnavailable();
+      const section = parseResponse(ownProductsSchema, await this.readIn(tx, graph, 'products', 'verified'), 'own verified AGAR choices');
+      if (!section.available) throw sectionUnavailable();
+      const sites = new Map(section.data.relatedChoices?.sites.map((site) => [site.identityId, site]));
+      const { expectedProfileId, ...reviewer } = expected;
+      return parseResponse(agarVerifiedProductChoicesSchema, {
+        reviewer, profileId: expectedProfileId, revisionId: section.revisionId,
+        items: section.data.lines.map(({ identityId, nameEn, nameRu, tnVedCode, productionSiteIdentityId }) => {
+          const site = sites.get(productionSiteIdentityId ?? '');
+          return { productLineIdentityId: identityId, nameEn, nameRu, tnVedCode,
+            site: site ? { city: site.city, address: site.address } : null };
+        }),
+      }, 'own AGAR product choices');
+    }, expected);
   }
 
   async fileHistory(
@@ -438,10 +460,17 @@ export class ProfileSectionsService {
     route: string,
     ip: string | null,
     work: (tx: Database, graph: OwnGraph) => Promise<T>,
+    expected?: AgarVerifiedProductChoiceQuery,
   ): Promise<T> {
     try {
       return await actorTransaction(this.pool, this.audit, actor, { action, route, ip }, async (tx) => {
+        const changed = () => new ProblemException(409, 'agar_request_account_changed',
+          actor.locale === 'ru' ? 'Учётная запись или профиль изменились. Обновите страницу.' :
+            actor.locale === 'en' ? 'The account or profile changed. Refresh the page.' : 'Тіркелгі немесе бейін өзгерді. Бетті жаңартыңыз.');
+        if (expected && (expected.expectedAccountId !== actor.id || expected.expectedOrganizationId !== actor.organizationId))
+          throw changed();
         const profile = await ownProfile(tx, actor);
+        if (expected && expected.expectedProfileId !== profile.id) throw changed();
         const sections = await ownSections(tx, profile.id, profile.organizationId);
         const revisions = await ownRevisions(tx, sections, profile.organizationId);
         return work(tx, { profile, sections, revisions });

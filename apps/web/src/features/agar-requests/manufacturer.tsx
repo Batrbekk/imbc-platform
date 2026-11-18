@@ -31,7 +31,7 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
   const locale = useLocale();
   const client = useQueryClient();
   const [wanted, setWanted] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ token: string; stamp: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ token: string; stamp: number; revision: string; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState<RequestAttempt | null>(null);
   const [receipt, setReceipt] = useState<{ saved: AgarRequestReceipt; stamp: number } | null>(null);
@@ -45,15 +45,39 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
     queryFn: ({ signal }) => verifiedProducts(scope, profileId, signal),
   });
   const verified = active && products.isSuccess && products.fetchStatus === "idle" ? products.data : undefined;
-  const product = verified?.find(({ identityId }) => identityId === wanted);
-  const stable = product?.identityId;
-  const eligibility = useQuery({
-    ...freshAgar, queryKey: [...key, "eligibility", stable, stamp], enabled: !!stable && active,
-    queryFn: ({ signal }) => readEligibility(scope, profileId, stable!, signal),
+  const revision = verified?.revisionId;
+  const labels = verified?.items.map((line) => {
+    const site = [line.site?.city, line.site?.address].filter(Boolean).join(", ");
+    return { value: line.productLineIdentityId, label: [
+      productName(line, locale) ?? t("unnamedProduct"), line.tnVedCode ? t("tnVedDetail", { code: line.tnVedCode }) : null, site,
+    ].filter(Boolean).join(" · ") };
+  }) ?? [];
+  const sameLabels = new Map<string, string[]>();
+  for (const { label, value } of labels) {
+    const peers = sameLabels.get(label);
+    if (peers) peers.push(value);
+    else sameLabels.set(label, [value]);
+  }
+  const choices = labels.map((line) => {
+    const peers = sameLabels.get(line.label) ?? [];
+    if (peers.length < 2) return line;
+    let length = 8;
+    while (length < line.value.length && peers.some((value) => value !== line.value &&
+      value.slice(-length) === line.value.slice(-length))) length += 4;
+    return { ...line, label: `${line.label} · ${t("ownLineReference", { reference: line.value.slice(-length) })}` };
   });
-  const ready = !!stable && eligibility.isSuccess && eligibility.fetchStatus === "idle" && active;
+  const product = choices.find(({ value }) => value === wanted);
+  const stable = product?.value;
+  const eligibility = useQuery({
+    ...freshAgar, queryKey: [...key, "eligibility", stable, revision, stamp], enabled: !!stable && !!revision && active,
+    queryFn: ({ signal }) => readEligibility(scope, profileId, stable!, revision!, signal),
+  });
+  const ready = !!stable && !!revision && eligibility.isSuccess && eligibility.fetchStatus === "idle" && active;
   const current = ready ? eligibility.data : undefined;
   const eligible = current?.status === "eligible" && current.eligibilityToken !== null;
+  const revisionChanged = eligibility.error instanceof ApiError && eligibility.error.code === "agar_request_revision_changed";
+  const shownConfirmation = confirm?.stamp === stamp && confirm.revision === revision &&
+    confirm.label === product?.label && confirm.token === current?.eligibilityToken ? confirm : null;
 
   function select(value: string | null) {
     setWanted(value);
@@ -106,23 +130,27 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
           <Button size="sm" variant="outline" onClick={() => void products.refetch()}>{t("retry")}</Button></Alert>
       : !verified
         ? <p role="status">{t("checking")}</p>
-        : verified.length === 0
+        : choices.length === 0
           ? <p className="text-sm text-muted-foreground">{t("noVerifiedProducts")}</p>
           : <>
-            <Select items={[{ value: null, label: t("chooseVerifiedProduct") }, ...verified.map((line) => ({
-              value: line.identityId, label: productName(line, locale) ?? t("unnamedProduct"),
-            }))]} value={stable ?? null} onValueChange={select} disabled={attempt !== null || busy}>
+            <Select items={[{ value: null, label: t("chooseVerifiedProduct") }, ...choices]}
+              value={stable ?? null} onValueChange={select} disabled={attempt !== null || busy}>
               <SelectTrigger className="w-full sm:max-w-md" aria-label={t("chooseVerifiedProduct")}><SelectValue /></SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
-                {verified.map((line) => <SelectItem key={line.identityId} value={line.identityId}>
-                  {productName(line, locale) ?? t("unnamedProduct")}
+                {choices.map((line) => <SelectItem key={line.value} value={line.value}>
+                  {line.label}
                 </SelectItem>)}
               </SelectContent>
             </Select>
             {stable && eligibility.fetchStatus !== "idle" && <p role="status">{t("checking")}</p>}
             {stable && eligibility.isError && <Alert variant="destructive">
-              <AlertDescription>{t("eligibilityUnavailable")}</AlertDescription>
-              <Button size="sm" variant="outline" onClick={() => void eligibility.refetch()}>{t("retry")}</Button>
+              <AlertDescription>{t(revisionChanged ? "verifiedRevisionChanged" : "eligibilityUnavailable")}</AlertDescription>
+              <Button size="sm" variant="outline" onClick={() => {
+                if (revisionChanged) {
+                  select(null);
+                  void products.refetch();
+                } else void eligibility.refetch();
+              }}>{t(revisionChanged ? "reloadVerifiedProducts" : "retry")}</Button>
             </Alert>}
             {current && !saved && !attempt && current.status !== "eligible" &&
               <p role="status" className="text-sm text-muted-foreground">{t(`eligibility.${current.status}`)}</p>}
@@ -130,20 +158,22 @@ function RequestCard({ profileId, scope, stamp, active, sessionError, refreshSes
               <AlertDescription>{t(errorCode === "agar_request_evidence_changed" ? "choiceChanged"
                 : errorCode === "agar_request_already_recorded" ? "alreadyRecorded" : "cannotSend")}</AlertDescription>
             </Alert>}
-            {eligible && !attempt && !saved && <AlertDialog
-              open={confirm?.stamp === stamp && confirm.token === current.eligibilityToken}
-              onOpenChange={(open) => setConfirm(open ? { token: current.eligibilityToken!, stamp } : null)}>
+            {eligible && product && revision && !attempt && !saved && <AlertDialog
+              open={shownConfirmation !== null}
+              onOpenChange={(open) => setConfirm(open ?
+                { token: current.eligibilityToken!, stamp, revision, label: product.label } : null)}>
               <AlertDialogTrigger render={<Button size="sm" />}>{t("request")}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
-                  <AlertDialogDescription>{t("confirmDesc", { product: productName(product!, locale) ?? t("unnamedProduct") })}</AlertDialogDescription>
+                  <AlertDialogDescription>{t("confirmDesc", { product: product.label })}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
                   <AlertDialogAction onClick={() => {
-                    if (!stable || confirm?.stamp !== stamp || confirm.token !== current?.eligibilityToken) return;
-                    void send({ scope, profileId, productLineIdentityId: stable, eligibilityToken: confirm.token, key: crypto.randomUUID() });
+                    if (!stable || !shownConfirmation) return;
+                    void send({ scope, profileId, productLineIdentityId: stable,
+                      eligibilityToken: shownConfirmation.token, key: crypto.randomUUID() });
                   }}>{t("confirm")}</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>

@@ -9,11 +9,13 @@ import {
   agarRequestEligibilitySchema,
   agarRequestInboxSchema,
   agarRequestReceiptSchema,
+  agarVerifiedProductChoicesSchema,
+  ownProductsSchema,
   preparedTechnicalRequirementsStatement,
 } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../src/common/audit.service.js';
 import type { Env } from '../src/config/env.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -27,12 +29,16 @@ import { AgarRequestsService } from '../src/modules/agar-cdp/agar-requests.servi
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
 import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
+import { ProductsHandler } from '../src/modules/profiles/products.handler.js';
+import { ProfileSectionsController } from '../src/modules/profiles/profile-sections.controller.js';
+import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
+import { defineSectionHandler } from '../src/modules/profiles/section-handler.js';
 import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
 import { openTestPool, resetDatabase } from './support/database.js';
 import { startHttp, type HttpStand } from './support/http.js';
 import { writeNativeArtifact } from './support/native-artifacts.js';
 import { nativeContext } from './support/native-cohort.js';
-import { seedSubmissionProfile } from './support/profile-submit.js';
+import { seedSubmissionProfile, submissionHandlers } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
 const migrations = fileURLToPath(new URL('../drizzle', import.meta.url));
@@ -57,10 +63,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
   let a: Maker;
   let b: Maker;
   let draft: Maker;
+  let rollover: Maker;
   let advanced: HistoryCase;
+  let sections: ProfileSectionsService;
+  let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>;
+  const productHandler = new ProductsHandler();
 
   const makerPath = (m: Maker) => `/api/v1/profiles/own/agar-requests/${m.stable}`;
   const mappingPath = (m: Maker) => `/api/v1/profiles/${m.fixture.profile}/agar-applicability/${m.stable}`;
+  const legacyVerified = '/api/v1/profiles/own/sections/products/verified';
+  const choicesPath = `${legacyVerified}/agar-choices`;
+  const choiceHints = (m: Maker) => ({ ...hints(m.fixture.actor), expectedProfileId: m.fixture.profile });
+  const eligibilityHints = (m: Maker, expectedRevisionId = m.fixture.revisions.products!) => ({ ...hints(m.fixture.actor), expectedRevisionId });
   const inbox = '/api/v1/imbc/agar-requests';
   const fetchFor = (path: string, params: Record<string, string>, session?: string) =>
     fetch(`${http.base}${path}?${new URLSearchParams(params)}`, { headers: session ? { cookie: `imbc-session=${session}` } : {} });
@@ -69,7 +83,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     if (key !== undefined) headers.set('idempotency-key', key);
     return fetch(http.base + path, { method: 'POST', headers, body: JSON.stringify(body) });
   }
-  const makerGet = (m: Maker) => fetchFor(makerPath(m), hints(m.fixture.actor), m.session);
+  const makerGet = (m: Maker, revision?: string) => fetchFor(makerPath(m), eligibilityHints(m, revision), m.session);
   const submit = (m: Maker, eligibilityToken: string, key: string) =>
     post(makerPath(m), m.session, { ...hints(m.fixture.actor), eligibilityToken }, key);
   async function check(response: Response, status: number, code?: string) {
@@ -87,11 +101,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
       ...hints(expert), expectedProductLineId: m.exact, technicalProductId, expectedApprovalId, decision,
     }), 200));
   }
-  async function technical() {
+  async function technical(code: string = randomUUID(), name?: string) {
     const { id: group } = (await owner.query<{ id: string }>(
       "insert into dictionary_entry(dictionary_id,code,sort_order) select id,$1,10 from dictionary where code='commodity_group' returning id",
-      [randomUUID()],
+      [code],
     )).rows[0]!;
+    if (name) await owner.query(
+      "insert into dictionary_entry_translation(dictionary_entry_id,language,name) values($1,'en',$2),($1,'ru',$3),($1,'kk',$4)",
+      [group, name, `${name} RU`, `${name} KK`],
+    );
     return (await runtime.query<{ value: { id: string } }>(
       "select public.technical_requirements_admin_product($1,$2,null,'create',$3,$4,null,null,null,null) value",
       [admin.id, admin.organizationId, group, label],
@@ -136,7 +154,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     )).rows;
     const prior = await journal();
     expect(prior).toHaveLength(56);
-    const workflow = await createVerifiedFixtureWorkflow(owner);
+    workflow = await createVerifiedFixtureWorkflow(owner);
     expert = workflow.expert;
     async function manufacturer(session: string, verified: boolean): Promise<Maker> {
       const fixture = await seedSubmissionProfile(owner);
@@ -147,13 +165,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
       )).rows[0]!;
       return { fixture, stable: line.identity_id, exact: line.id, session };
     }
-    try {
-      a = await manufacturer('maker-a', true);
-      b = await manufacturer('maker-b', true);
-      draft = await manufacturer('maker-draft', false);
-    } finally {
-      await workflow.close();
-    }
+    a = await manufacturer('maker-a', true);
+    b = await manufacturer('maker-b', true);
+    draft = await manufacturer('maker-draft', false);
+    rollover = await manufacturer('maker-rollover', true);
     const { id } = (await owner.query<{ id: string }>(
       "insert into user_accounts(organization_id,role,state,email) values($1,'administrator','active','administrator@agar-request.local') returning id",
       [expert.organizationId],
@@ -180,13 +195,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     await migrate(tag);
     expect(await journal()).toEqual(complete);
     await applyAppRoleGrants(owner, role);
+    sections = new ProfileSectionsService(runtime, audit, submissionHandlers().map((handler) =>
+      handler.kind === 'products' ? defineSectionHandler(productHandler) : handler));
     http = await startHttp({
-      controllers: [AgarRequestsController, AgarCdpController],
+      controllers: [AgarRequestsController, AgarCdpController, ProfileSectionsController],
       actors: { expert, administrator: admin },
-      actorsBySession: { [a.session]: a.fixture.actor, [b.session]: b.fixture.actor, [draft.session]: draft.fixture.actor },
+      actorsBySession: { [a.session]: a.fixture.actor, [b.session]: b.fixture.actor, [draft.session]: draft.fixture.actor,
+        [rollover.session]: rollover.fixture.actor },
       providers: [
         { provide: AgarRequestsService, useValue: new AgarRequestsService(db, { SESSION_SECRET: randomUUID() } as Env, audit) },
         { provide: AgarCdpService, useValue: cdp },
+        { provide: ProfileSectionsService, useValue: sections },
       ],
     });
     writeNativeArtifact('agar-56-prefix.json', JSON.stringify({ prefix: prior.length, current: complete.length, latest: complete.at(-1)?.hash, retainedOperations: historyBefore.items.length, replayUnchanged: true }) + '\n');
@@ -194,6 +213,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
 
   afterAll(async () => {
     await http?.close();
+    await workflow?.close();
     await runtime?.end();
     if (rolePresent) {
       await owner.query(`drop owned by ${roleName}`);
@@ -203,11 +223,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
   });
 
   it('binds the browser to active own identity and refuses suggestions based on product names alone', async () => {
-    await check(await fetchFor(makerPath(a), hints(a.fixture.actor)), 401, 'unauthenticated');
-    await check(await fetchFor(makerPath(a), hints(b.fixture.actor), a.session), 409, 'agar_request_account_changed');
+    await check(await fetchFor(makerPath(a), eligibilityHints(a)), 401, 'unauthenticated');
+    await check(await fetchFor(makerPath(a), eligibilityHints(b), a.session), 409, 'agar_request_account_changed');
     await check(await fetchFor(mappingPath(a), hints(admin), 'administrator'), 403, 'forbidden');
     await check(await fetchFor(inbox, hints(a.fixture.actor), a.session), 403, 'forbidden');
-    expect(agarRequestEligibilitySchema.parse(await check(await fetchFor(makerPath(a), hints(b.fixture.actor), b.session), 200)))
+    expect(agarRequestEligibilitySchema.parse(await check(await fetchFor(makerPath(a), eligibilityHints(b), b.session), 200)))
       .toMatchObject({ status: 'product_not_current', profileId: b.fixture.profile, eligibilityToken: null });
     expect(await eligibility(draft)).toMatchObject({ status: 'profile_not_verified', eligibilityToken: null });
     expect(await eligibility(a)).toMatchObject({ status: 'no_current_match', eligibilityToken: null });
@@ -218,16 +238,76 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     expect(available).toEqual({ evidence: false, mapping: false, private_pin: false });
   });
 
-  it('requires live Class F read for SME setup without changing Class C history or the manufacturer evidence lane', async () => {
+  it('rejects a crossed browser session or profile before reading the verified product section', async () => {
+    const read = vi.spyOn(productHandler, 'read');
+    try {
+      const crossed = await check(await fetchFor(choicesPath, choiceHints(a), b.session), 409, 'agar_request_account_changed');
+      expect(JSON.stringify(crossed)).not.toContain(b.stable);
+      expect(JSON.stringify(crossed)).not.toContain(b.fixture.revisions.products);
+      expect(JSON.stringify(crossed)).not.toContain('Widget');
+      await check(await fetchFor(choicesPath, { ...choiceHints(a), expectedProfileId: b.fixture.profile }, a.session),
+        409, 'agar_request_account_changed');
+      await check(await fetchFor(choicesPath, hints(a.fixture.actor), a.session), 400, 'validation');
+      expect(read).not.toHaveBeenCalled();
+      const own = await check(await fetchFor(choicesPath, choiceHints(a), a.session), 200);
+      expect(agarVerifiedProductChoicesSchema.parse(own)).toMatchObject({
+        reviewer: hints(a.fixture.actor), profileId: a.fixture.profile, revisionId: a.fixture.revisions.products,
+        items: [{ productLineIdentityId: a.stable, nameEn: 'Widget', tnVedCode: '0012345678' }],
+      });
+      expect(JSON.stringify(own)).not.toContain('editable');
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(await check(await fetchFor(legacyVerified, {}, b.session), 200)).toMatchObject({
+        profileId: b.fixture.profile, section: { kind: 'products', revisionId: b.fixture.revisions.products },
+      });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('rejects the displayed prior revision after the same stable product is verified and matched again', async () => {
     const t = await technical();
+    const reviewedBefore = await decide(rollover, t, null);
+    await pin(t, null);
+    const before = agarVerifiedProductChoicesSchema.parse(await check(await fetchFor(choicesPath, choiceHints(rollover), rollover.session), 200));
+    expect(before.items[0]?.nameEn).toBe('Widget');
+    const existing = await eligibility(rollover);
+    expect(existing.status).toBe('eligible');
+    const current = ownProductsSchema.parse(await sections.read(rollover.fixture.actor, 'products'));
+    const editable = current.data!.editable;
+    await sections.save(rollover.fixture.actor, 'products', {
+      editVersion: current.editVersion,
+      data: { ...editable, products: editable.products.map((line) => ({ ...line, nameEn: 'Revised own Widget' })) },
+    });
+    // The draft does not invalidate either the visible verified label or the old exact match.
+    expect(await eligibility(rollover)).toEqual(existing);
+    await workflow.verify(rollover.fixture);
+    const refreshed = agarVerifiedProductChoicesSchema.parse(await check(await fetchFor(choicesPath, choiceHints(rollover), rollover.session), 200));
+    expect(refreshed.revisionId).not.toBe(before.revisionId);
+    expect(refreshed.items[0]).toMatchObject({ productLineIdentityId: rollover.stable, nameEn: 'Revised own Widget' });
+    const exact = (await owner.query<{ id: string }>('select id from product_line where identity_id=$1 and section_revision_id=$2',
+      [rollover.stable, refreshed.revisionId])).rows[0]!.id;
+    await decide({ ...rollover, exact }, t, reviewedBefore.approval.id);
+    const conflict = await check(await makerGet(rollover, before.revisionId), 409, 'agar_request_revision_changed');
+    expect(conflict).not.toHaveProperty('eligibilityToken');
+    expect(agarRequestEligibilitySchema.parse(await check(await makerGet(rollover, refreshed.revisionId), 200)))
+      .toMatchObject({ status: 'eligible', eligibilityToken: expect.any(String) });
+  });
+
+  it('requires live Class F read for SME setup without changing Class C history or the manufacturer evidence lane', async () => {
+    const t = await technical('AGAR-METAL', 'Synthetic metal group');
+    const other = await technical('AGAR-ENERGY', 'Synthetic energy group');
     const ownC = `/api/v1/profiles/${b.fixture.profile}/agar-cdp`;
     const chooser = () => fetchFor(mappingPath(a), hints(expert), 'expert');
     const permitted = agarApplicabilityReadSchema.parse(await check(await chooser(), 200));
-    expect(permitted.candidates.map((item) => item.technicalProductId)).toContain(t);
+    for (const [technicalProductId, code, name] of [[t, 'AGAR-METAL', 'Synthetic metal group'], [other, 'AGAR-ENERGY', 'Synthetic energy group']] as const)
+      expect(permitted.candidates.find((item) => item.technicalProductId === technicalProductId)).toMatchObject({
+        productLabel: label, commodityGroupCode: code, commodityGroupNames: { en: name, kk: `${name} KK`, ru: `${name} RU` },
+      });
     await owner.query("update policy_rule set effect='deny' where role='expert' and action='forecast.read' and data_class='f_forecast'");
     try {
       const denied = await check(await chooser(), 403, 'agar_request_forbidden');
       expect(JSON.stringify(denied)).not.toContain(label);
+      expect(JSON.stringify(denied)).not.toContain('AGAR-METAL');
       await check(await post(mappingPath(a), 'expert', {
         ...hints(expert), technicalProductId: t, expectedProductLineId: a.exact, expectedApprovalId: null, decision: 'approve',
       }), 403, 'agar_request_forbidden');
