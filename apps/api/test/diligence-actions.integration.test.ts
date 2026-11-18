@@ -408,6 +408,59 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await counts(g)).toEqual(before);
       expect((await pool.query('select used from adata_allowance')).rows).toEqual([]);
     });
+    it('does not supersede a completed red Adata receipt before its decision is published', async () => {
+      const g = await seedSubmissionProfile(pool);
+      const first = await runs.request(expert, g.profile, {}, null);
+      const attemptId = first.lastRun!.attemptId;
+      const bankrupt = DILIGENCE_CATALOG.find((check) => check.title === 'Bankrupt')!;
+      const snapshotId = await appDb.transaction(async (raw) => {
+        const tx = raw as unknown as Database;
+        await tx.execute(
+          sql`update external_check_attempt set state='received',completed_at=clock_timestamp(),
+            is_test_data=true where id=${attemptId}`,
+        );
+        return recordDiligenceSourceReceipt(tx, {
+          profileId: g.profile,
+          organizationId: g.org,
+          attemptId,
+          state: 'received',
+          schemaVersion: DILIGENCE_CATALOG_VERSION,
+          schemaSha256: ADATA_DILIGENCE_SCHEMA_SHA256,
+          isTestData: true,
+          automaticResult: 'red',
+          evidence: [{
+            group: bankrupt.group,
+            subjectIndex: 0,
+            subjectName: 'Synthetic company',
+            sourceOrder: 0,
+            catalogId: bankrupt.id,
+            checkName: bankrupt.title,
+            kind: 'boolean',
+            value: true,
+          }],
+        });
+      });
+      expect(snapshotId).toBeTruthy();
+      const before = await counts(g);
+      const pending = await Promise.all([
+        runs.request(expert, g.profile, {}, null),
+        runs.request(expert, g.profile, {}, null),
+      ]);
+      for (const result of pending) {
+        expect(result.lastRun).toMatchObject({ attemptId, snapshotId, state: 'received' });
+        expect(result.record).toBeNull();
+      }
+      expect(await counts(g)).toEqual(before);
+      expect(await diligence.refresh(g.profile, g.org)).toBe(true);
+      const red = await diligence.read({ actor: expert }, g.profile);
+      expect(red.record).toMatchObject({ result: 'red', sourceSnapshotId: snapshotId });
+
+      const next = await runs.request(expert, g.profile, {}, null);
+      expect(next.lastRun?.attemptId).not.toBe(attemptId);
+      expect(next.lastRun?.state).toBe('waiting');
+      expect(next.record).toMatchObject({ result: 'red', sourceSnapshotId: snapshotId });
+      expect((await counts(g)).attempts).toBe(2);
+    });
     it.each(['not_configured', 'quota_exhausted'])(
       'requeues the same unsent %s logical attempt and preserves historical immutable completion',
       async (state) => {

@@ -62,6 +62,21 @@ export class DiligenceRunService {
             ).rows[0]
           : undefined;
         if (previous && ['queued', 'polling'].includes(previous.state)) return readDiligence(tx, scope);
+        // The terminal attempt and its receipt/outbox commit together. After waiting on
+        // the attempt lock, a fresh statement must see a real result that the refresh
+        // worker has not yet applied. Never supersede it with a new provider request.
+        if (
+          previous?.state === 'received' &&
+          (
+            await tx.execute(sql`select 1 from diligence_refresh_outbox o
+              join diligence_source_snapshot s on s.id=o.requested_snapshot_id
+                and s.profile_id=o.profile_id and s.organization_id=o.organization_id
+              where o.profile_id=${scope.profileId} and o.organization_id=${scope.organizationId}
+                and o.state='pending' and o.applied_snapshot_id is distinct from o.requested_snapshot_id
+                and s.attempt_id=${previous.id} and s.terminal_state='received' and s.normalized_state='received'`)
+          ).rows.length > 0
+        )
+          return readDiligence(tx, scope);
         let attemptId: string,
           requeued = false;
         if (
