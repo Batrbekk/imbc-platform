@@ -375,6 +375,12 @@ done
         (self.app / ".env").write_text(SERVER_ENV)
         self.stub("curl", '[[ "$*" == *"/api/health/ready" ]]')
         notice, ack = self.root / "ready-to-release", self.root / "released"
+        realm_called = self.root / "realm-called"
+        if boundary in ("caddy-reload", "realm-sync"):
+            (self.repo / "infrastructure/azure/sync-realm.py").write_text(
+                f"from pathlib import Path\nPath({str(realm_called)!r}).touch()\n")
+            self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "record realm call")
+            self.stage_fixture()
         # Synchronize with the actual owner, not with a child that inherited its FD.
         signal = ("from pathlib import Path\nimport time\n"
                   f"Path({str(notice)!r}).touch()\n"
@@ -390,8 +396,9 @@ done
             hook = self.root / "rendezvous.py"
             hook.write_text(signal)
             docker = self.root / "bin/docker"
-            pattern = " build --builder default" if boundary == "compose-up" else " ps"
-            self.stub("docker", f'if [[ "$*" == *"{pattern}" ]]; then python3 -I "{hook}" || exit 31; fi\n'
+            pattern = {"compose-up": " build --builder default", "caddy-reload": " up -d --no-build --pull never ",
+                       "realm-sync": " exec -T caddy caddy reload ", "marker": " ps"}[boundary]
+            self.stub("docker", f'if [[ "$*" == *"{pattern}"* ]]; then python3 -I "{hook}" || exit 31; fi\n'
                       + docker.read_text())
         lock = self.root / "run/imbc-deploy.lock"
         lock.touch(mode=0o600)
@@ -421,6 +428,11 @@ done
             self.assertFalse((self.app / ".synced-revision").exists())
         if boundary in ("sync", "compose-up"):
             self.assertNotIn(" up -d ", (self.root / "docker").read_text())
+        if boundary in ("caddy-reload", "realm-sync"):
+            calls = (self.root / "docker").read_text()
+            self.assertIn(" up -d --no-build --pull never ", calls)
+            self.assertEqual(" exec -T caddy caddy reload " in calls, boundary == "realm-sync")
+            self.assertFalse(realm_called.exists())
 
     @LINUX_FDINFO
     def test_actual_lock_loss_stops_before_source_sync(self):
@@ -429,6 +441,14 @@ done
     @LINUX_FDINFO
     def test_actual_lock_loss_stops_before_compose_up(self):
         self.assert_loss_stops_at("compose-up")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_compose_up_stops_before_caddy_reload(self):
+        self.assert_loss_stops_at("caddy-reload")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_caddy_reload_stops_before_realm_sync(self):
+        self.assert_loss_stops_at("realm-sync")
 
     @LINUX_FDINFO
     def test_actual_lock_loss_stops_before_publication_of_deployed_marker(self):

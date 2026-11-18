@@ -803,10 +803,14 @@ compose_start() {
     compose up -d --build --remove-orphans --wait --wait-timeout 600
   fi
 }
-caddy_reload() { compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; }
+caddy_reload() {
+  check_deploy_lock
+  compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+}
 realm_sync() {
   if [[ "$MODE" == verified ]]; then
     check_verified_tree
+    check_deploy_lock
     reported verified_command --as-app python3 -I "$STAGE/src/infrastructure/azure/sync-realm.py" --root "$APP_DIR" --theme imbc
   else
     (cd "$APP_DIR" && reported as_app python3 infrastructure/azure/sync-realm.py --theme imbc)
