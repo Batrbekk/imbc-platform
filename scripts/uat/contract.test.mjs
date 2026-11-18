@@ -30,6 +30,14 @@ test('the imported IMBC PNG logo is part of the bound built asset set', () => {
   const logo = readFileSync(new URL('../../apps/web/src/components/app/logo.tsx', import.meta.url), 'utf8');
   assert.equal(logo.includes('imbc-logo.png'), true);
 });
+test('canonical LPS-03 permits all three IMBC staff roles; only manufacturer and observer are refused', () => {
+  for (const role of ['expert', 'administrator', 'director']) {
+    assert.equal(MATRIX[role].allowed.includes('/lps'), true);
+    assert.equal(MATRIX[role].denied.includes('/lps'), false);
+  }
+  for (const role of ['manufacturer', 'observer']) assert.equal(MATRIX[role].denied.includes('/lps'), true);
+  assert.equal(MATRIX.operator.allowed.includes('/lps/operator'), true);
+});
 for (const [label, change] of Object.entries({
   'external target': v => { v.target = 'https://example.com'; },
   'loopback lookalike': v => { v.target = 'http://127.0.0.1.evil.local:18080'; },

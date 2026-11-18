@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "kind": "offline-harness-checks-not-application-uat",
-  "sourceSha": "c3e47d8835861f285a4c98748281009d47cae72b",
-  "from": 1795005942234,
-  "until": 1795005942656,
+  "sourceSha": "f4091c7b597d28c98958e0a21da547947b37dba6",
+  "from": 1795006097326,
+  "until": 1795006097812,
   "node": "v25.2.1",
   "checks": {
-    "tests": 32,
-    "pass": 32,
+    "tests": 33,
+    "pass": 33,
     "fail": 0,
     "skipped": 0,
     "cancelled": 0,
@@ -15,11 +15,11 @@
     "diffWhitespace": true
   },
   "fileSha256": {
-    "scripts/uat/contract.mjs": "981e07bbe371ce335ed09fb9b2151d04f483f70802ad193295cc99be3717a8f1",
+    "scripts/uat/contract.mjs": "00336f30e40ccdb5ed71d87372071ab382b15987d48d3c0824387919508fe6eb",
     "scripts/uat/webdriver.mjs": "c9412f3700379efbe00df14f68bbfc57a66756e1239b33c7104028ae7f45aba6",
     "scripts/uat/run.mjs": "61d7e2e9067436f2874cca49c7dfa8226d1890850b6bebd61da9ce95ffa1207d",
     "scripts/uat/inventory.mjs": "86694d4fe1f88c55a4b05aa04e149411ad1b5e68d094db548d555bbe594375fa",
-    "scripts/uat/contract.test.mjs": "ea5e0c99963ed48153975350f818dda0c286c0df022d23a7efbbfc4bd6cf4828"
+    "scripts/uat/contract.test.mjs": "71765bba8208acd78759a22fb74a95b095ebf60b0dd7cad42839c5c2f5dea196"
   },
   "inventory": {
     "schemaVersion": 1,
@@ -67,5 +67,37 @@
     "passedChannels": 0,
     "requiredChannels": 4,
     "reason": "confirmed-current-stand-and-six-saved-synthetic-sessions-unavailable"
+  },
+  "matrixReview": {
+    "previousSourceSha": "c3e47d8835861f285a4c98748281009d47cae72b",
+    "sourceSha": "f4091c7b597d28c98958e0a21da547947b37dba6",
+    "changedFiles": [
+      "apps/api/test/freshness-appmodule.integration.test.ts",
+      "apps/api/test/profile-submit.integration.test.ts",
+      "apps/api/test/root-v5-mounted-full.integration.test.ts",
+      "apps/web/src/routes/app/manufacturer-forecast.tsx",
+      "apps/web/test/manufacturer-forecast.test.tsx"
+    ],
+    "unchangedContractAndNavigationPaths": [
+      "apps/web/src/router.tsx",
+      "apps/web/src/components/app",
+      "apps/web/src/routes/home.tsx",
+      "apps/web/messages",
+      "packages/contracts",
+      "apps/api/src/modules/catalog",
+      "apps/api/src/modules/lps",
+      "apps/api/src/modules/admin",
+      "apps/api/src/modules/reviews",
+      "apps/api/src/modules/profiles"
+    ],
+    "lpsExpectedRead": {
+      "expert": "allowed",
+      "administrator": "allowed",
+      "director": "allowed",
+      "operator": "restricted-projection",
+      "manufacturer": "denied",
+      "observer": "denied"
+    },
+    "requirements": "canonical RU 2026-11-16 LPS-03 and ACC-06"
   }
 }

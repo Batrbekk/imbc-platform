@@ -1,7 +1,7 @@
 import { loopbackOrigin, UUID, meMatches } from '../nfr07/contract.mjs';
 
 export { meMatches };
-export const SOURCE = 'c3e47d8835861f285a4c98748281009d47cae72b';
+export const SOURCE = 'f4091c7b597d28c98958e0a21da547947b37dba6';
 export const ROLES = ['manufacturer', 'expert', 'administrator', 'director', 'operator', 'observer'];
 export const LOCALES = ['en', 'ru', 'kk'];
 export const CHANNELS = ['chrome', 'edge', 'firefox', 'safari'];
@@ -11,7 +11,7 @@ export const fields = (v, keys) => v && typeof v === 'object' && !Array.isArray(
   Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v, key));
 export const sha256Pattern = /^[a-f0-9]{64}$/;
 
-// Independent expected access, reviewed against v1.4 §4, OPR-31, GEN-08, ACC-02/06.
+// Independent expectations: canonical 2026-11-16 RU v1.4 §4, LPS-03, OPR-31, GEN-08, ACC-02/06.
 // Do not derive expectations from destinationFor/can: a broken guard must fail this matrix.
 export const PAGES = {
   '/profile': { title: 'nav.profile', ready: 'a[href^="/profile/"]', api: '/api/v1/profiles/own', kind: 'profile' },
@@ -27,7 +27,7 @@ export const PAGES = {
 export const MATRIX = {
   manufacturer: { home: '/profile', allowed: ['/account'], denied: ['/catalog', '/lps'] },
   expert: { home: '/reviews', allowed: ['/catalog', '/lps', '/account'], denied: ['/admin/accounts'] },
-  administrator: { home: '/admin/accounts', allowed: ['/references', '/account'], denied: ['/catalog', '/lps'] },
+  administrator: { home: '/admin/accounts', allowed: ['/references', '/lps', '/account'], denied: ['/catalog'] },
   director: { home: '/dashboard', allowed: ['/catalog', '/lps', '/account'], denied: ['/admin/accounts'] },
   operator: { home: '/dashboard', allowed: ['/catalog', '/lps/operator', '/account'], denied: ['/reviews'] },
   observer: { home: '/dashboard', allowed: ['/catalog', '/account'], denied: ['/lps', '/admin/accounts'] },
