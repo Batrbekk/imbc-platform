@@ -68,15 +68,15 @@ function ScopedBoundary({ me, children }: { me: ReturnType<typeof useMe>; childr
       throw error;
     }
   }
-  async function write<T>(load: () => Promise<T>): Promise<T> {
-    if (!valid() || client.getQueryData(latchKey) !== null) throw aborted();
+  async function write<T>(load: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted || !valid() || client.getQueryData(latchKey) !== null) throw aborted();
     const revision = runtime.current.revision;
     try {
       const result = await load();
-      if (!valid() || revision !== runtime.current.revision) throw aborted();
+      if (signal?.aborted || !valid() || revision !== runtime.current.revision) throw aborted();
       return result;
     } catch (error) {
-      if (valid() && revision === runtime.current.revision) deny(error);
+      if (!signal?.aborted && valid() && revision === runtime.current.revision) deny(error);
       throw error;
     }
   }
