@@ -669,6 +669,7 @@ export async function runNative(options = {}) {
         }
         const mode = {
           current_native: "current",
+          release1_runtime_readiness: "current",
           initial_import: "current",
           release1_join: "current",
           release2_forecast: "current",

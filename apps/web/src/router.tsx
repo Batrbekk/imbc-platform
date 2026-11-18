@@ -170,6 +170,21 @@ export const routes: RouteObject[] = [
             ),
           },
           {
+            path: "admin/audit",
+            handle: { title: "audit.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/audit"), (m) => m.AuditPage),
+          },
+          {
+            path: "admin/audit/snapshots",
+            handle: { title: "audit.snapshots" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/audit"), (m) => m.ActivitySnapshotsPage),
+          },
+          {
+            path: "lps/audit",
+            handle: { title: "audit.lpsTitle" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/audit"), (m) => m.LpsAuditPage),
+          },
+          {
             // Организации и аккаунты для администратора (ADM-02, ADM-06).
             path: "admin/accounts",
             handle: { title: "adminAccounts.title" } satisfies AppRouteHandle,

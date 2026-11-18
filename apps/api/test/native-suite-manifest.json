@@ -62,7 +62,6 @@
       "test/migration-stage3.integration.test.ts",
       "test/migration-v13.integration.test.ts",
       "test/notification-recipients.integration.test.ts",
-      "test/notifications.integration.test.ts",
       "test/onboarding.integration.test.ts",
       "test/operator-notes-nonempty-upgrade.integration.test.ts",
       "test/operator-notes.integration.test.ts",
@@ -91,7 +90,6 @@
       "test/review-workflow.integration.test.ts",
       "test/reviews.integration.test.ts",
       "test/root-file-capability-policy.integration.test.ts",
-      "test/root-v5-mounted-full.integration.test.ts",
       "test/seed.integration.test.ts",
       "test/site-survey-api.integration.test.ts",
       "test/site-survey-files.integration.test.ts",
@@ -181,6 +179,10 @@
     ],
     "release2_forecast_admin": [
       "test/forecast-administration.integration.test.ts"
+    ],
+    "release1_runtime_readiness": [
+      "test/notifications.integration.test.ts",
+      "test/root-v5-mounted-full.integration.test.ts"
     ],
     "release1_join": [
       "test/release1-catalog-upgrade.integration.test.ts",
