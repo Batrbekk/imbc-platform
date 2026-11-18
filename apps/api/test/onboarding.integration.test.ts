@@ -46,6 +46,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
   let scheduler: AdataScheduler;
   let onboarding: ManufacturerOnboardingService;
   let nda: { id: string; versionNumber: number };
+  const testAgreement = "NDA версии 1 (тест)";
 
   beforeAll(async () => {
     pool = openTestPool();
@@ -65,7 +66,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     onboarding = new ManufacturerOnboardingService(pool, profiles, scheduler, audit);
     const [current] = await db
       .insert(schema.ndaVersion)
-      .values({ versionNumber: 1, body: 'NDA версии 1 (тест)', isCurrent: true })
+      .values({ versionNumber: 1, body: testAgreement, isCurrent: true })
       .returning({ id: schema.ndaVersion.id, versionNumber: schema.ndaVersion.versionNumber });
     nda = current!;
   }, 60000);
@@ -260,10 +261,29 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     return { value, error, output: chunks.join('').replace(/\u001b\[[0-9;]*m/g, '') };
   }
 
-  /** Сменить текущую версию NDA: два UPDATE (частичный уникальный индекс не откладывается). */
-  async function makeCurrent(id: string | null) {
-    await db.update(schema.ndaVersion).set({ isCurrent: false }).where(eq(schema.ndaVersion.isCurrent, true));
-    if (id) await db.update(schema.ndaVersion).set({ isCurrent: true }).where(eq(schema.ndaVersion.id, id));
+  // Привилегированная тестовая фикстура: внедряет исторические пробелы и пустой
+  // текст, которые штатная публикация не допускает. История всегда только дополняется.
+  async function replaceTerms(text: string): Promise<{ id: string; versionNumber: number }>;
+  async function replaceTerms(text: null): Promise<null>;
+  async function replaceTerms(text: string | null) {
+    const connection = await pool.connect();
+    try {
+      await connection.query('begin');
+      await connection.query('update nda_version set is_current = false where is_current');
+      const next = text === null ? null : (await connection.query<{ id: string; versionNumber: number }>(
+        `insert into nda_version(version_number, body, is_current)
+         select coalesce(max(version_number),0)+1, $1, true from nda_version
+         returning id, version_number as "versionNumber"`,
+        [text],
+      )).rows[0]!;
+      await connection.query('commit');
+      return next;
+    } catch (error) {
+      await connection.query('rollback');
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
 
   it('регистрация v1.3: организация и аккаунт без профиля, согласия и ожидающее принятие NDA у аккаунта с IP запроса (MAN-01, MAN-03, FC-02)', async () => {
@@ -287,24 +307,20 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     expect(await jobs(QUEUES.adataPrefill)).toEqual([]);
     const [created] = await auditOf(organization.id, 'registration.created');
     // IP — только в колонке ip записи аудита, не в diff.
-    expect(created).toMatchObject({ diff: { ndaVersion: 1 }, isAccountEvent: true, ip: '203.0.113.7' });
+    expect(created).toMatchObject({ diff: { ndaVersion: nda.versionNumber }, isAccountEvent: true, ip: '203.0.113.7' });
     // Ответ «Как вы узнали о нас» не отдаётся маршрутом: ответ регистрации — только статус.
     await boss.deleteAllJobs(QUEUES.sendPasswordEmail);
   });
 
   it('устаревшая версия NDA — 409 nda_version_changed, createUser не вызван; нет текущей версии — terms и регистрация 503 nda_unavailable', async () => {
     expect(await controller().terms({ ip: '203.0.113.20' } as never)).toEqual({
-      nda: { version: 1, body: 'NDA версии 1 (тест)' },
+      nda: { version: nda.versionNumber, body: testAgreement },
     });
 
-    const [v2] = await db
-      .insert(schema.ndaVersion)
-      .values({ versionNumber: 2, body: 'NDA версии 2 (тест)' })
-      .returning({ id: schema.ndaVersion.id });
     try {
-      // Форма загружена с версией 1, к отправке текущей стала версия 2.
-      await makeCurrent(v2!.id);
-      const stale = body({ ndaVersion: 1 });
+      // Форма загружена со старой версией, к отправке уже опубликована новая.
+      const stale = body();
+      const published = await replaceTerms('Новый NDA (тест)');
       const keycloak = keycloakStub();
       await expect(controller(keycloak).register(stale, { ip: '203.0.113.21' } as never)).rejects.toMatchObject({
         status: 409,
@@ -316,11 +332,10 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
       ).toBeUndefined();
 
       // Версия сменилась, пока создавался пользователь Keycloak: тот же 409, пользователь удалён.
-      await makeCurrent(nda.id);
-      const raced = body({ ndaVersion: 1 });
+      const raced = body({ ndaVersion: published.versionNumber });
       const racing = keycloakStub();
       racing.createUser.mockImplementation(async () => {
-        await makeCurrent(v2!.id);
+        await replaceTerms('Опубликован во время регистрации (тест)');
         return randomUUID();
       });
       await expect(controller(racing).register(raced, { ip: '203.0.113.21' } as never)).rejects.toMatchObject({
@@ -333,7 +348,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
       ).toBeUndefined();
 
       // Текущей версии нет: ни текста условий, ни регистрации.
-      await makeCurrent(null);
+      await replaceTerms(null);
       await expect(controller().terms({ ip: '203.0.113.20' } as never)).rejects.toMatchObject({
         status: 503,
         code: 'nda_unavailable',
@@ -345,8 +360,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
       });
       expect(none.createUser).not.toHaveBeenCalled();
     } finally {
-      await makeCurrent(nda.id);
-      await db.delete(schema.ndaVersion).where(eq(schema.ndaVersion.id, v2!.id));
+      nda = await replaceTerms(testAgreement);
     }
   });
 
@@ -425,7 +439,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
       [{ origin: 'password_set' }, profile!.id, null],
     ]);
     const accepted = await auditOf(organization.id, 'nda.accepted');
-    expect(accepted.map((e) => [e.diff, e.isAccountEvent])).toEqual([[{ version: 1 }, true]]);
+    expect(accepted.map((e) => [e.diff, e.isAccountEvent])).toEqual([[{ version: nda.versionNumber }, true]]);
     // IP — персональные данные: в diff записей аудита его нет.
     const diffs = JSON.stringify(
       (await auditOf(organization.id, 'adata.read_requested')).concat(accepted).map((entry) => entry.diff),
@@ -567,7 +581,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
   it('текст текущей NDA пуст или из пробелов — terms и регистрация 503 nda_unavailable, Keycloak не вызван (MAN-01, FC-02)', async () => {
     try {
       for (const blank of ['', '   \n\t']) {
-        await db.update(schema.ndaVersion).set({ body: blank }).where(eq(schema.ndaVersion.id, nda.id));
+        await replaceTerms(blank);
         await expect(controller().terms({ ip: '203.0.113.40' } as never)).rejects.toMatchObject({
           status: 503,
           code: 'nda_unavailable',
@@ -580,7 +594,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
         expect(keycloak.createUser).not.toHaveBeenCalled();
       }
     } finally {
-      await db.update(schema.ndaVersion).set({ body: 'NDA версии 1 (тест)' }).where(eq(schema.ndaVersion.id, nda.id));
+      nda = await replaceTerms(testAgreement);
     }
   });
 

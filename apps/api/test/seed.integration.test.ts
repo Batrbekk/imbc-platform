@@ -129,6 +129,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed on the current schema
       certificate_type: 9,
       document_type: 4,
       equipment_type: 0,
+      forecast_commodity: 0,
+      forecast_subcommodity: 0,
       kpved: 0,
       legal_form: 3,
       lps_status: 4,
@@ -199,11 +201,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed on the current schema
 
     await seedDemo(pool);
     expect(await versions()).toEqual(first);
-    // Версия уже есть (например, текст IMBC из миграции) — seed свою не добавляет.
-    await pool.query('delete from nda_version');
+  });
+
+  it('seed сохраняет уже опубликованную NDA и не добавляет к ней заглушку', async () => {
+    // Без удаления истории: beforeEach уже создал отдельную чистую тестовую БД.
     await pool.query("insert into nda_version (version_number, body, is_current) values (2, 'IMBC', true)");
     await seedDemo(pool);
-    expect((await versions()).map((v) => v.version)).toEqual([2]);
+    await seedDemo(pool);
+    expect((await pool.query('select version_number, body, is_current from nda_version')).rows)
+      .toEqual([{ version_number: 2, body: 'IMBC', is_current: true }]);
   });
 
   it('seed не создаёт вторую IMBC, если существующая названа иначе', async () => {
