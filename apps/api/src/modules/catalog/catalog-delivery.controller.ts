@@ -32,8 +32,8 @@ function pullResponse<T>(schema:z.ZodType<T>,value:unknown):T {
 export class CatalogDeliveryController{
  constructor(private readonly delivery:CatalogDeliveryService){}
  @Get('companies/:profileId/pdf') @Can('catalog.search')
- async pdf(@Auth()auth:AuthContext,@Param('profileId')id:string,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
-  requireCatalogContext(auth,expected);const f=await this.delivery.pdf(auth.user,parseOrThrow(z.uuid(),id));
+ async pdf(@Auth()auth:AuthContext,@Param('profileId')id:string,@Req()req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
+  requireCatalogContext(auth,expected);const f=await this.delivery.pdf(auth.user,parseOrThrow(z.uuid(),id),req.method==='HEAD');
   return new StreamableFile(f.body,{type:f.mediaType,length:f.body.length,disposition:contentDisposition(f.filename)});}
  @Post('exports/preview') @Can('catalog.export')
  preview(@Auth()auth:AuthContext,@Body()input:unknown){const f=parseOrThrow(catalogFilterSchema,input);return this.delivery.preview(auth.user,f);}

@@ -18,9 +18,13 @@ import { ENV,type Env } from '../../config/env.js';
 export class CatalogDeliveryService{
  constructor(@Inject(DB)private readonly db:Database,private readonly audit:AuditService,private readonly catalog:CatalogService,
    @Inject(OBJECT_STORAGE)private readonly storage:ObjectStorage,@Inject(ENV)private readonly env:Env){}
- async pdf(actor:AuthUser,profileId:string){return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/companies/:profileId/pdf',async tx=>{
+ async pdf(actor:AuthUser,profileId:string,head=false){return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/companies/:profileId/pdf',async tx=>{
    const company=await this.catalog.publicCompany(tx,profileId,actor.role,actor);
-   return {body:await catalogCompanyPdf(company,actor.locale==='en'||actor.locale==='kk'?actor.locale:'ru'),filename:`company-${company.bin}.pdf`,mediaType:'application/pdf'};
+   const body=await catalogCompanyPdf(company,actor.locale==='en'||actor.locale==='kk'?actor.locale:'ru');
+   // Generated PDFs have no file version; audit the authorized profile after rendering and before delivery.
+   if(!head)await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'file.downloaded',
+     objectType:'manufacturer_profile',objectId:profileId},tx);
+   return {body,filename:`company-${company.bin}.pdf`,mediaType:'application/pdf'};
  });}
  async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',budget?:CatalogExportWorkBudget){
    const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
