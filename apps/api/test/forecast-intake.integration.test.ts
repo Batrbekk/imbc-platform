@@ -781,7 +781,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           [6, 'unit', 'ambiguous_alias', null],
         ]);
         expect(issues.rows[0]!.source_values).toEqual({
-          total_quantity: { kind: 'text', value: '-0.2345' },
+          total_quantity: {
+            kind: 'text',
+            value: '-0.2345',
+            canonicalLine: {
+              version: 1,
+              line: {
+                sourceId: null,
+                kpvedCode: null,
+                kpvedName: null,
+                kpvedEntryId: null,
+                tnVedCode: '0848199',
+                commodityId: commodity,
+                subcommodityId: subcommodity,
+                description: 'Synthetic description',
+                unitId: unit,
+                totalQuantity: '-0.2345',
+              },
+            },
+          },
         });
         expect(
           JSON.stringify([evidence.rows, draft.rows, issues.rows]),

@@ -51,6 +51,16 @@ export type ForecastStagingLine = Readonly<{
   /** Original normalized decimal lexical value, suitable for an exact PostgreSQL numeric bind. */
   totalQuantity: string;
 }>;
+type ForecastCanonicalLine = Omit<ForecastStagingLine, 'rowNumber'>;
+type ForecastIssueSourceValues = Partial<
+  Record<Exclude<ForecastSourceField, 'total_quantity'>, ForecastXmlCell | null>
+> & {
+  total_quantity?:
+    | (ForecastXmlCell & {
+        canonicalLine?: { version: 1; line: ForecastCanonicalLine };
+      })
+    | null;
+};
 export type ForecastStagingIssue = Readonly<{
   rowNumber: number;
   field: ForecastSourceField;
@@ -62,8 +72,8 @@ export type ForecastStagingIssue = Readonly<{
     | 'negative_quantity'
     | 'unmapped_alias'
     | 'ambiguous_alias';
-  /** Only the permitted field that caused the issue. Blank is represented by null, never zero. */
-  sourceValues: Partial<Record<ForecastSourceField, ForecastXmlCell | null>>;
+  /** The permitted issue cell (blank is null), plus canonical evidence for an isolated negative. */
+  sourceValues: ForecastIssueSourceValues;
 }>;
 export type ForecastStagingWorkbook = {
   source: { sheet: 'consolidated'; sha256: string; byteLength: number };
@@ -245,13 +255,17 @@ export async function stageForecastWorkbook(
       )
         issue('total_quantity', 'negative_quantity');
     }
-    if (issues.length !== start) {
+    const isolatedNegative =
+      issues.length === start + 1 &&
+      issues[start]?.problem === 'negative_quantity' &&
+      quantity !== null;
+    if (issues.length !== start && !isolatedNegative) {
       withheldRows.push(rowNumber);
       return;
     }
-    // This branch is reached only when all mandatory values and current approved aliases resolved.
-    acceptedLines.push({
-      rowNumber,
+    // All mandatory values and approved aliases resolve on this path. An isolated negative
+    // remains withheld, but its complete meaning can be checked during explicit acceptance.
+    const line: ForecastCanonicalLine = {
       sourceId,
       kpvedCode,
       kpvedName,
@@ -262,7 +276,16 @@ export async function stageForecastWorkbook(
       description: fullDescription!,
       unitId: unitId!,
       totalQuantity,
-    });
+    };
+    if (isolatedNegative) {
+      issues[start]!.sourceValues.total_quantity = {
+        ...quantity,
+        canonicalLine: { version: 1, line },
+      };
+      withheldRows.push(rowNumber);
+      return;
+    }
+    acceptedLines.push({ rowNumber, ...line });
   });
   if (!mapping)
     throw new ForecastWorkbookContractError(

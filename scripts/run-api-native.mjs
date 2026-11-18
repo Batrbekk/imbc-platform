@@ -673,6 +673,7 @@ export async function runNative(options = {}) {
           release1_join: "current",
           release2_forecast: "current",
           release2_forecast_intake: "current",
+          release2_forecast_publication: "current",
           release2_nda: "current",
           migration_invites: "smtp",
           historical33_restore: "restore33",

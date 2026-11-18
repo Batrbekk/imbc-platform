@@ -140,10 +140,10 @@ export const forecastLine = pgTable(
     check('forecast_line_row_ck', sql`${t.rowNumber} between 2 and 1048576`),
     check('forecast_line_tn_ved_ck', sql`${t.tnVedCode} ~ '^[0-9]{1,10}$'`),
     check('forecast_line_description_ck', sql`btrim(${t.description}) <> ''`),
-    // This draft can import nonnegative lines only. Later explicit negative acceptance needs its own DB proof.
+    // Negative values also require the explicit original-issue decision enforced by the insert seal.
     check(
-      'forecast_line_staging_quantity_ck',
-      sql`${t.totalQuantity} >= 0 and ${t.totalQuantity} < 'Infinity'::numeric`,
+      'forecast_line_finite_quantity_ck',
+      sql`${t.totalQuantity} > '-Infinity'::numeric and ${t.totalQuantity} < 'Infinity'::numeric`,
     ),
   ],
 );

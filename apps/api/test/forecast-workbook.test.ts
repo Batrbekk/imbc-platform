@@ -408,7 +408,27 @@ describe('signed-off forecast workbook staging', () => {
         rowNumber: 8,
         field: 'total_quantity',
         problem: 'negative_quantity',
-        sourceValues: { total_quantity: { kind: 'text', value: '-0.00250' } },
+        sourceValues: {
+          total_quantity: {
+            kind: 'text',
+            value: '-0.00250',
+            canonicalLine: {
+              version: 1,
+              line: {
+                sourceId: null,
+                kpvedCode: null,
+                kpvedName: null,
+                kpvedEntryId: null,
+                tnVedCode: '08481',
+                commodityId: id(1),
+                subcommodityId: id(2),
+                description: 'General clean product description',
+                unitId: id(3),
+                totalQuantity: '-0.00250',
+              },
+            },
+          },
+        },
       },
     ]);
     expect(JSON.stringify(parsed)).not.toMatch(

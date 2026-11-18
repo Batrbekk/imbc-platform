@@ -32,6 +32,21 @@ export async function applyForecastIntakeGrants(
       forecast_preparation_codes(uuid,uuid,uuid,text,integer,integer,jsonb),
       forecast_intake_lookup(uuid,uuid,uuid,text,integer,integer,jsonb),
       forecast_intake_stage(uuid,uuid,uuid,text,integer,integer,jsonb,jsonb,jsonb,jsonb,inet) to ${name}`);
+    if (
+      (
+        await client.query(
+          "select to_regclass('public.forecast_publication') is not null present",
+        )
+      ).rows[0]?.present
+    ) {
+      await client.query(
+        `revoke all on public.forecast_row_resolution,public.forecast_publication,public.forecast_edition_lines from ${name}`,
+      );
+      await client.query(`grant execute on function public.forecast_review_rows(uuid,uuid,uuid,int,int,boolean),
+        public.forecast_decide_row(uuid,uuid,uuid,int,uuid,text,text,text,jsonb,inet),
+        public.forecast_preview_edition(uuid,uuid,uuid),
+        public.forecast_publish_edition(uuid,uuid,uuid,uuid,uuid,text,text,inet) to ${name}`);
+    }
     return;
   }
   await client.query(`grant execute on function forecast_intake_lookup(uuid,uuid,text,integer,jsonb),
