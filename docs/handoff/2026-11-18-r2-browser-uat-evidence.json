@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "kind": "offline-harness-checks-not-application-uat",
+  "sourceSha": "c3e47d8835861f285a4c98748281009d47cae72b",
+  "from": 1795005942234,
+  "until": 1795005942656,
+  "node": "v25.2.1",
+  "checks": {
+    "tests": 32,
+    "pass": 32,
+    "fail": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "syntax": true,
+    "diffWhitespace": true
+  },
+  "fileSha256": {
+    "scripts/uat/contract.mjs": "981e07bbe371ce335ed09fb9b2151d04f483f70802ad193295cc99be3717a8f1",
+    "scripts/uat/webdriver.mjs": "c9412f3700379efbe00df14f68bbfc57a66756e1239b33c7104028ae7f45aba6",
+    "scripts/uat/run.mjs": "61d7e2e9067436f2874cca49c7dfa8226d1890850b6bebd61da9ce95ffa1207d",
+    "scripts/uat/inventory.mjs": "86694d4fe1f88c55a4b05aa04e149411ad1b5e68d094db548d555bbe594375fa",
+    "scripts/uat/contract.test.mjs": "ea5e0c99963ed48153975350f818dda0c286c0df022d23a7efbbfc4bd6cf4828"
+  },
+  "inventory": {
+    "schemaVersion": 1,
+    "kind": "browser-inventory-not-uat",
+    "platform": "darwin",
+    "observedAt": 1795005821377,
+    "channels": [
+      {
+        "channel": "chrome",
+        "application": "installed",
+        "version": "157.0.8103.79",
+        "driverInstalled": false,
+        "currentReleaseVerified": false,
+        "uat": "not-run"
+      },
+      {
+        "channel": "edge",
+        "application": "not-found-in-Applications",
+        "version": null,
+        "driverInstalled": false,
+        "currentReleaseVerified": false,
+        "uat": "not-run"
+      },
+      {
+        "channel": "firefox",
+        "application": "not-found-in-Applications",
+        "version": null,
+        "driverInstalled": false,
+        "currentReleaseVerified": false,
+        "uat": "not-run"
+      },
+      {
+        "channel": "safari",
+        "application": "installed",
+        "version": "26.5",
+        "driverInstalled": true,
+        "currentReleaseVerified": false,
+        "uat": "not-run"
+      }
+    ]
+  },
+  "actualBrowserEvidence": {
+    "rows": 0,
+    "requiredRows": 348,
+    "passedChannels": 0,
+    "requiredChannels": 4,
+    "reason": "confirmed-current-stand-and-six-saved-synthetic-sessions-unavailable"
+  }
+}
