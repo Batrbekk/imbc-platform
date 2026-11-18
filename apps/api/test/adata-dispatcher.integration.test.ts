@@ -79,12 +79,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     const service = new InitialImportService(app, audit);
     const row = (n: number, bin: string) =>
       inline(`C${n}`, 'Invented manufacturer') + inline(`D${n}`, bin) + inline(`O${n}`, 'Fixture product');
-    const bins = ['001100000007', '001100000001'];
+    const mockPrefix = '00110000100';
+    const bins = ['001100000007', '001100000001', mockPrefix + computeBinCheckDigit(mockPrefix)];
     const { batchId } = await service.stage(expert, 'manufacturer', 'fixture.xlsx',
       fixtureWorkbook('manufacturer', bins.map((bin, i) => row(i + 2, bin))));
     const ids = (await pool.query('select id from import_row where batch_id=$1 order by excel_row_number', [batchId]))
       .rows.map(({ id }) => id);
-    expect(ids).toHaveLength(2);
+    expect(ids).toHaveLength(3);
     const columns = Array.from({ length: 38 }, (_, i) => i < 26 ? String.fromCharCode(65 + i) : 'A' + String.fromCharCode(39 + i));
     for (let i = 0; i < bins.length; i++) {
       const n = i + 2;
@@ -106,7 +107,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     }
     const seal = await service.seal(expert, batchId);
     const acceptance = await service.accept(director, batchId, {
-      reviewedRowIds: ids, mismatchedFields: 0, fieldsCompared: 76, conclusion: 'Synthetic source reviewed.',
+      reviewedRowIds: ids, mismatchedFields: 0, fieldsCompared: 38 * ids.length, conclusion: 'Synthetic source reviewed.',
     });
     const pins = { sealId: seal.sealId, acceptanceId: acceptance.acceptanceId, manifestSha256: seal.manifestSha256,
       sourceSha256: (await pool.query('select source_sha256 from import_batch where id=$1', [batchId])).rows[0].source_sha256 };
@@ -123,6 +124,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     expect(await dispatcher().run()).toBe(0);
     expect(await queued()).toEqual([]);
     await service.apply(expert, batchId, pins);
+    await pool.query(`insert into external_check(profile_id,organization_id,connector,is_mock)
+      select p.id,o.id,'adata',true from manufacturer_profile p join organizations o on o.id=p.organization_id
+      where o.bin=$1`, [bins[2]]);
 
     for (const gate of [{ PROCESS_ROLE: 'api' }, { ADATA_AUTOMATIC_DISPATCH_ENABLED: false },
       { ADATA_API_TOKEN: undefined }, { ADATA_MONTHLY_LIMIT: 0 }] as const)
@@ -174,7 +178,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
     const answered = await fixture(1);
     const noAnswer = await fixture(2);
     const mockOnly = await fixture(3);
-    const record = async (f: typeof answered, time: string, state: 'answered' | 'no_answer' | 'mock') => {
+    const mockedConnector = await fixture(4);
+    const missingStart = await fixture(5);
+    const wrongRetry = await fixture(6);
+    const record = async (
+      f: typeof answered,
+      time: string,
+      state: 'answered' | 'no_answer' | 'mock',
+      options: { mockCheck?: boolean; missingStart?: boolean } = {},
+    ) => {
       const receipt = state === 'no_answer' ? unavailableDiligenceReceipt('no_answer', false)
         : normalizedDiligenceReceipt({
           basic: { biin: f.bin, name_ru: 'Synthetic legal name' },
@@ -183,11 +195,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
       expect(receipt.state).toBe(state === 'no_answer' ? 'no_answer' : 'received');
       if (f === answered) expect(receipt.automaticResult).toBe('red');
       return db.transaction(async (tx) => {
-        await tx.execute(sql`insert into external_check(profile_id,organization_id,connector)
-          values(${f.profileId},${f.organizationId},'adata') on conflict(profile_id,connector) do nothing`);
+        await tx.execute(sql`insert into external_check(profile_id,organization_id,connector,is_mock)
+          values(${f.profileId},${f.organizationId},'adata',${options.mockCheck ?? false}) on conflict(profile_id,connector) do nothing`);
         const { rows: [a] } = await tx.execute<{ id: string }>(sql`
           insert into external_check_attempt(external_check_id,trigger,state,bin,requested_at,request_sent_at,completed_at,is_test_data)
-          select id,'sme_rerun','received',${f.bin},${time},${time},${time},${receipt.isTestData}
+          select id,'sme_rerun','received',${f.bin},${time},${options.missingStart ? null : time},${time},${receipt.isTestData}
           from external_check where profile_id=${f.profileId} returning id`);
         await tx.execute(sql`update external_check set latest_attempt_id=${a!.id} where profile_id=${f.profileId}`);
         const snapshot = await recordDiligenceSourceReceipt(tx, { ...f, attemptId: a!.id, ...receipt });
@@ -207,20 +219,33 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('automatic Adata intent on the o
       diff: { profileId: noAnswer.profileId, operationId: null, automaticResult: null },
     });
     await record(noAnswer, '2026-04-01T01:00:00Z', 'no_answer');
-    await record(mockOnly, original, 'mock');
+    const markApplied = (snapshotId: string | null) => pool.query(
+      "update diligence_refresh_outbox set state='applied',applied_snapshot_id=requested_snapshot_id where requested_snapshot_id=$1",
+      [snapshotId],
+    );
+    await markApplied(await record(mockOnly, original, 'mock'));
+    await markApplied(await record(mockedConnector, original, 'answered', { mockCheck: true }));
+    await markApplied(await record(missingStart, original, 'answered', { missingStart: true }));
+    await markApplied(await record(wrongRetry, original, 'answered'));
+    const { rows: [quarantined] } = await pool.query(`insert into external_check_attempt
+      (external_check_id,trigger,state,bin,requested_at,completed_at)
+      select id,'quarterly','not_configured',$2,$3,$3 from external_check where profile_id=$1 returning id`,
+    [wrongRetry.profileId, missingStart.bin, due]);
+    await pool.query('update external_check set latest_attempt_id=$2 where profile_id=$1', [wrongRetry.profileId, quarantined.id]);
     expect(await dispatcher().run(new Date(due.getTime() - 1))).toBe(0);
     expect(await dispatcher().run(due)).toBe(1);
-    await pool.query(`update diligence_refresh_outbox set state='applied',applied_snapshot_id=requested_snapshot_id
-      where requested_snapshot_id=$1`, [pending]);
+    await markApplied(pending);
     expect(await dispatcher({ ADATA_MONTHLY_LIMIT: 1 }).run(due)).toBe(0); // Existing queued work already uses the available slot.
     expect(await dispatcher().run(due)).toBe(1);
-    expect(await dispatcher().run(due)).toBe(0);
+    expect(await dispatcher().run(new Date(due.getTime() + 3600_000))).toBe(0);
     const { rows } = await pool.query(`select c.profile_id,a.state,a.id from external_check_attempt a join external_check c
-      on c.id=a.external_check_id where a.trigger='quarterly'`);
+      on c.id=a.external_check_id where a.trigger='quarterly' and a.state='queued'`);
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => r.profile_id).sort()).toEqual([answered.profileId, noAnswer.profileId].sort());
     expect(rows.every((r) => r.state === 'queued')).toBe(true);
     expect((await queued()).map((data) => Object.keys(data))).toEqual([['attemptId'], ['attemptId']]);
+    expect((await pool.query(`select id,state,request_sent_at from external_check_attempt where id=$1`, [quarantined.id])).rows)
+      .toEqual([{ id: quarantined.id, state: 'not_configured', request_sent_at: null }]);
   });
 
   it('reaches later due checks across ticks while more than a batch of older profiles are invalid or locked', async () => {

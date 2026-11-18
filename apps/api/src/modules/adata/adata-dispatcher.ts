@@ -47,7 +47,8 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
          from diligence_source_snapshot s join external_check_attempt a on a.id=s.attempt_id
          where s.profile_id=p.id and s.organization_id=p.organization_id and a.external_check_id=c.id
            and a.bin=o.bin and a.completed_at=s.completed_at and s.terminal_state='received'
-           and s.normalized_state='received' and not s.is_test_data
+           and a.state='received' and a.request_sent_at is not null and a.request_sent_at<=s.completed_at
+           and s.normalized_state='received' and not s.is_test_data and not a.is_test_data
            -- A legacy snapshot stays immutable when replay finds no usable answers.
            and not exists (
              select 1 from audit_entries e where e.object_type='diligence_source_snapshot' and e.object_id=s.id::text
@@ -61,8 +62,9 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
          limit 1) imported_at
       from manufacturer_profile p
       join organizations o on o.id=p.organization_id and o.type='manufacturer'
-      left join external_check c on c.profile_id=p.id and c.organization_id=p.organization_id and c.connector='adata'
+      left join external_check c on c.profile_id=p.id and c.connector='adata'
       where p.bin_check_digit_valid and ${checksumValid}
+        and (c.id is null or (c.organization_id=p.organization_id and not c.is_mock))
         ${profileId ? sql`and p.id=${profileId}::uuid` : sql``}
     ), due as (
       select e.*,
@@ -77,9 +79,9 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
     join manufacturer_profile p on p.id=d.profile_id and p.organization_id=d.organization_id
     join organizations o on o.id=d.organization_id and o.bin=d.bin
     left join lateral (
-      select a.id,a.request_sent_at,a.state,a.completed_at
+      select a.id,a.bin,a.request_sent_at,a.state,a.completed_at,a.is_test_data
       from external_check_attempt a
-      where a.external_check_id=d.check_id and a.trigger::text=d.trigger and a.bin=d.bin
+      where a.external_check_id=d.check_id and a.trigger::text=d.trigger
         and (d.trigger='import' or a.requested_at>=d.since)
       order by a.requested_at desc,a.id desc limit 1
     ) a on true
@@ -93,7 +95,8 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
         select 1 from external_check_attempt sent where sent.external_check_id=d.check_id
           and sent.request_sent_at is not null
           and (sent.request_sent_at>=d.since or (d.trigger='import' and sent.trigger='import')))
-      and (a.id is null or (a.request_sent_at is null and (
+      -- A staged automatic attempt with different scope stays quarantined for SME reconciliation.
+      and (a.id is null or (a.bin=d.bin and not a.is_test_data and a.request_sent_at is null and (
         (a.state='not_configured' and a.completed_at<=${at.instant}::timestamptz-interval '1 hour')
         or (a.state='quota_exhausted' and a.completed_at<(${at.period}::date::timestamp at time zone ${PLATFORM_TZ})))))
     order by d.since,d.profile_id limit ${limit}
@@ -148,7 +151,7 @@ export class AdataDispatcher {
       values (${scope.profileId},${scope.organizationId},'adata') on conflict(profile_id,connector) do nothing`);
     const check = (await tx.execute<{ id: string; latestAttemptId: string | null }>(sql`
       select id,latest_attempt_id as "latestAttemptId" from external_check
-      where profile_id=${scope.profileId} and organization_id=${scope.organizationId} and connector='adata'
+      where profile_id=${scope.profileId} and organization_id=${scope.organizationId} and connector='adata' and not is_mock
       for no key update`)).rows[0];
     if (!check) return false;
     if (check.latestAttemptId) {
@@ -164,7 +167,7 @@ export class AdataDispatcher {
       ? await tx.execute<{ id: string }>(sql`
           update external_check_attempt set state='queued',requested_at=${at.instant}::timestamptz,completed_at=null
           where id=${scope.retryId} and external_check_id=${check.id}
-            and bin=${scope.bin} and request_sent_at is null and state in ('not_configured','quota_exhausted')
+            and bin=${scope.bin} and not is_test_data and request_sent_at is null and state in ('not_configured','quota_exhausted')
           returning id`)
       : await tx.execute<{ id: string }>(sql`
           insert into external_check_attempt(external_check_id,trigger,state,bin,requested_at)
