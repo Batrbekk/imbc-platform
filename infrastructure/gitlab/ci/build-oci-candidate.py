@@ -240,6 +240,22 @@ def platform_matches(obj, target):
             and obj.get("variant", "") in (("", "v8") if arch == "arm64" else ("",)))
 
 
+def normalize_export_store(path):
+    """Remove only the empty containerd scratch directory from our tar=false export."""
+    check(directory(path), "oci-layout")
+    scratch = path / "ingest"
+    try:
+        mode = scratch.lstat().st_mode
+    except FileNotFoundError:
+        return
+    check(stat.S_ISDIR(mode), "oci-export-ingest-residue")
+    try:
+        # rmdir does not traverse a symlink and refuses a nonempty directory.
+        scratch.rmdir()
+    except OSError:
+        raise Refused("oci-export-ingest-residue") from None
+
+
 def check_layout(path, image, plan, base):
     check(directory(path) and {x.name for x in path.iterdir()} == {"oci-layout", "index.json", "blobs"}, "oci-layout")
     blobs = path / "blobs"
@@ -334,6 +350,7 @@ def build_images(plan, client, source, temp, candidate, env, approval_sha):
                 "--local", f"context={source / context}", "--local", f"dockerfile={dockerfile_path.parent}",
                 "--opt", f"filename={dockerfile_path.name}", *options, "--output", output_option(layout)]
         private_subprocess(argv, env=env, cwd=temp, timeout=30 * 60, error=f"build-{image}-failed")
+        normalize_export_store(layout)
         parsed = check_layout(layout, image, plan, base)
         if image == "api":
             base = parsed
