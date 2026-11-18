@@ -20,6 +20,7 @@ import { IdentityProvisioningService } from '../src/modules/auth/identity-provis
 import { AuthRateLimitService } from '../src/modules/auth/rate-limit.service.js';
 import { SessionService } from '../src/modules/auth/session.service.js';
 import { DiligenceRunService } from '../src/modules/due-diligence/diligence-run.service.js';
+import { DiligenceService } from '../src/modules/due-diligence/diligence.service.js';
 import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
 import { ManufacturerOnboardingService } from '../src/modules/registration/onboarding.service.js';
 import { RegistrationController } from '../src/modules/registration/registration.controller.js';
@@ -633,7 +634,9 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
       attemptId: first, terminalState: 'received', normalizedState: 'received', isTestData: false,
     });
 
-    // A successful provider result must not prevent an explicitly requested SME rerun.
+    // Apply the canonical decision before a new SME request can supersede it.
+    expect((await runs.request(expert, m.profileId, {}, null)).lastRun?.attemptId).toBe(first);
+    expect(await new DiligenceService(pool, audit).refresh(m.profileId, m.organizationId)).toBe(true);
     stub.scenario(m.bin, { kind: 'start_error', status: 500 });
     const second = (await runs.request(expert, m.profileId, {}, null)).lastRun!.attemptId;
     expect(second).not.toBe(first);
