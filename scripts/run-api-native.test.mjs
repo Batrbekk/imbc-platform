@@ -12,8 +12,16 @@ import { join } from "node:path";
 import {
   validateSuiteManifest,
   verifyFixtureBundle,
+  runNative,
   runNativeChild,
 } from "./run-api-native.mjs";
+test("optional NFR-07 seed requires a separate, verified pilot before Docker is touched", { skip: !/^v26\./.test(process.version) }, async () => {
+  await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened", phase: "unit_only" }), /pilot must run alone/);
+  await assert.rejects(runNative({ pilotCount: "10" }), /pilot must run alone/);
+  await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened", pilotCount: "2000" }), /10 to 20 profiles/);
+  await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened" }), /Invalid canonical synthetic/);
+  await assert.rejects(runNative({ phase: "nfr07_seed_pilot" }), /Unknown native phase/);
+});
 test("partition rejects omitted, duplicate and unknown tests", () => {
   assert.deepEqual(
     validateSuiteManifest(
