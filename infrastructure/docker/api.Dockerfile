@@ -29,6 +29,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 RUN apk add --no-cache tini
 COPY --from=build --chown=node:node /out ./
+COPY infrastructure/technical-requirements/check-bff-readiness.mjs /app/check-str-readiness.mjs
 USER node
 EXPOSE 3001 3002
 ENTRYPOINT ["/sbin/tini", "--"]

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
@@ -90,6 +91,18 @@ test('exclusive writer survives a rejected duplicate and recovers its socket aft
 }, async () => {
   const directory = await mkdtemp('/tmp/imbc-lock-test-');
   const socket = join(directory, 'pages.sock');
+  const probe = fileURLToPath(new URL('../infrastructure/technical-requirements/check-bff-readiness.mjs', import.meta.url));
+  let bffStatus = 200;
+  const bff = createServer((req, res) => res.writeHead(req.url === '/api/health/ready' ? bffStatus : 404).end());
+  bff.listen(0, '127.0.0.1');
+  await once(bff, 'listening');
+  const ready = async () => {
+    const child = spawn(process.execPath, [probe], { stdio: 'ignore', env: {
+      ...process.env, PORT: String(bff.address().port), TECHNICAL_REQUIREMENTS_RENDERER_SOCKET: socket,
+    } });
+    const [code] = await once(child, 'close');
+    return code;
+  };
   const launcher = fileURLToPath(new URL('../infrastructure/technical-requirements/renderer-with-lock.sh', import.meta.url));
   const active = new Set();
   try {
@@ -124,6 +137,10 @@ test('exclusive writer survives a rejected duplicate and recovers its socket aft
     };
     const first = start();
     await until(async () => (await call(socket, '/ready')).status === 204);
+    assert.equal(await ready(), 0);
+    bffStatus = 503;
+    assert.equal(await ready(), 1);
+    bffStatus = 200;
     const duplicate = await start().closed;
     assert.equal(duplicate.code, 1);
     assert.match(duplicate.stderr, /writer lock is already held/);
@@ -132,6 +149,8 @@ test('exclusive writer survives a rejected duplicate and recovers its socket aft
     first.child.kill('SIGKILL');
     assert.equal((await first.closed).signal, 'SIGKILL');
     await access(socket); // Simulate an ungraceful exit, so the next launch must remove a stale path.
+    assert.equal(await ready(), 1);
+
     start();
     const page = await until(async () => {
       const response = await call(socket, '/v1/pages/1/fit', fixture);
@@ -139,7 +158,9 @@ test('exclusive writer survives a rejected duplicate and recovers its socket aft
     });
     assert.equal(page.headers['content-type'], 'image/png');
     assert.equal(page.body.subarray(1, 4).toString('ascii'), 'PNG');
+    assert.equal(await ready(), 0);
   } finally {
+    await new Promise((resolve) => bff.close(resolve));
     const shutdown = [...active];
     for (const { child } of shutdown) child.kill('SIGTERM');
     await Promise.all(shutdown.map(({ closed }) => closed));

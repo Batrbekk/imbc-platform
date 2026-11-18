@@ -34,7 +34,10 @@ spec:
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           startupProbe: {httpGet: {path: /api/health/live, port: http}, failureThreshold: 30, periodSeconds: 2, timeoutSeconds: 2}
           livenessProbe: {httpGet: {path: /api/health/live, port: http}, periodSeconds: 15, timeoutSeconds: 3}
-          readinessProbe: {httpGet: {path: /api/health/ready, port: http}, periodSeconds: 5, timeoutSeconds: 4}
+          readinessProbe:
+            exec: {command: [node, /app/check-str-readiness.mjs]}
+            periodSeconds: 5
+            timeoutSeconds: 4
           volumeMounts:
             - {name: api-temp, mountPath: /tmp}
             - {name: renderer-socket, mountPath: /run/imbc-renderer, readOnly: true}
@@ -59,11 +62,6 @@ spec:
           resources:
             requests: {cpu: 150m, memory: 128Mi}
             limits: {cpu: 750m, memory: 256Mi}
-          # The renderer cannot connect to sockets, including its own. This is only a
-          # file check; end-to-end socket/readiness is an independent BFF/edge probe.
-          readinessProbe:
-            exec: {command: [/bin/sh, -ec, 'test -S "$RENDER_SOCKET"']}
-            periodSeconds: 2
           volumeMounts:
             - {name: renderer-socket, mountPath: /run/imbc-renderer}
             - {name: renderer-temp, mountPath: /tmp}
@@ -91,4 +89,5 @@ spec:
   ingress:
     - from:
         - namespaceSelector: {matchLabels: {imbc.platform/edge: 'true'}}
+          podSelector: {matchLabels: {imbc.platform/str-page-proxy: 'true'}}
       ports: [{protocol: TCP, port: 3001}]

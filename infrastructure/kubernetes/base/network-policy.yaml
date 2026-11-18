@@ -13,7 +13,10 @@ metadata:
   name: imbc-namespace-internal
   annotations: {imbc.platform/deployment-phase: foundation, argocd.argoproj.io/sync-wave: '-3'}
 spec:
-  podSelector: {}
+  # Page BFF has a dedicated edge ingress policy. NetworkPolicy allows are additive.
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [imbc-str-api]}
   policyTypes: [Ingress]
   ingress:
     - from: [{podSelector: {}}]
