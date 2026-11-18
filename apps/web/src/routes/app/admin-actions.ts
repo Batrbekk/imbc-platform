@@ -22,6 +22,7 @@ export const ADMIN_PROBLEM_MESSAGES: Record<AdminProblemCode, ProblemMessage> = 
   unauthenticated: "session",
   mfa_required: "session",
   responsibility_required: "session",
+  initial_nda_required: "session",
   forbidden: "forbidden",
   bad_origin: "requestError",
   not_found: "not_found",
@@ -83,7 +84,7 @@ export const AnnounceContext = createContext<(result: ActionResult) => void>(() 
 export const useAnnounce = () => useContext(AnnounceContext);
 
 /** Сеанс закончился или права пропали посреди действия: перечитанный /me уводит AppShell на вход. */
-const SESSION_CODES = new Set<string>(["unauthenticated", "mfa_required", "responsibility_required", "forbidden"]);
+const SESSION_CODES = new Set<string>(["unauthenticated", "mfa_required", "responsibility_required", "initial_nda_required", "forbidden"]);
 
 /**
  * Действие администратора. Пока запрос в пути, второй вызов `run` ничего не шлёт (двойной щелчок —

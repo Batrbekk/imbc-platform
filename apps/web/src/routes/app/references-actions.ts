@@ -35,6 +35,7 @@ export const REFERENCE_PROBLEM_MESSAGES: Record<ReferenceProblemCode | FileProbl
   unauthenticated: "session",
   mfa_required: "session",
   responsibility_required: "session",
+  initial_nda_required: "session",
   forbidden: "forbidden",
   bad_origin: "requestError",
   not_found: "not_found",

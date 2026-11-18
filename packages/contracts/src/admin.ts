@@ -121,6 +121,7 @@ export const ADMIN_PROBLEM_CODES = [
   'unauthenticated',
   'mfa_required',
   'responsibility_required',
+  'initial_nda_required',
   'forbidden',
   'bad_origin',
   'not_found',
