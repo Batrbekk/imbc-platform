@@ -41,6 +41,8 @@ const evidenceCodes = [
   "submission_requirements_changed",
   "submission_file_unavailable",
   "submission_graph_invalid",
+  "file_content_unavailable",
+  "file_content_corrupt",
 ];
 
 /** A confirmation owns its viewed vector. Refetches never rewrite an in-flight or retryable request. */
@@ -179,11 +181,13 @@ export function SubmissionWorkflow({
         ? "stale"
         : evidenceCodes.includes(code)
           ? code
-          : code === "forbidden" || code === "unauthorized"
-            ? "forbidden"
-            : retryable
-              ? "network"
-              : "failed";
+          : code === "storage_unavailable"
+            ? code
+            : code === "forbidden" || code === "unauthorized"
+              ? "forbidden"
+              : retryable
+                ? "network"
+                : "failed";
     const missing = failure instanceof ApiError ? [...new Set(failure.submissionMissing.map((item) => item.kind))] : [];
     return (
       <Alert variant="destructive">

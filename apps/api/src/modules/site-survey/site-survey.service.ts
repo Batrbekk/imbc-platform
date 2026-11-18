@@ -1,3 +1,4 @@
+import { verifiedSurveyReceipt } from "./survey-receipt.js";
 import { parseSurveyInput } from "./survey-parse.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -312,12 +313,21 @@ export class SiteSurveyService {
             at: string;
             action: string;
             actorName: string | null;
+            viewContractVersion: number;
+            valid: boolean;
             diff: {
               before: SurveyStoredRecord | null;
               after: SurveyStoredRecord;
+              beforeView: unknown;
+              afterView: unknown;
             };
           }>(sql`
-        select a.id,to_char(a.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,a.action,actor.full_name as "actorName",a.diff
+        select a.id,to_char(a.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,a.action,actor.full_name as "actorName",a.diff,
+          op.view_contract_version as "viewContractVersion",
+          a.diff->>'operationId'=op.id::text and a.diff#>>'{actor,id}'=op.actor_id::text
+          and encode(sha256(convert_to((a.diff->'after')::text,'UTF8')),'hex')=op.after_record_hash
+          and (case when a.diff->'before'='null'::jsonb then op.before_record_hash is null else
+            encode(sha256(convert_to((a.diff->'before')::text,'UTF8')),'hex')=op.before_record_hash end) as valid
         from site_survey_operation op join audit_entries a on a.id=op.audit_entry_id
         left join user_accounts actor on actor.id=a.user_id
         where op.survey_record_id=${recordId} and op.profile_id=${scope!.profileId} and op.organization_id=${scope!.organizationId}
@@ -327,24 +337,18 @@ export class SiteSurveyService {
         order by a.at desc,a.id desc limit ${filter.limit + 1}`)
         ).rows;
         const page = rows.slice(0, filter.limit);
-        const raw = page.flatMap((row) =>
-          row.diff.before
-            ? [row.diff.before, row.diff.after]
-            : [row.diff.after],
-        );
-        const views = await surveyViews(tx, scope!, raw);
-        let index = 0;
+        const items = [];
+        for (const row of page) {
+          if (!row.valid) throw new Error("Survey history has no exact sealed audit");
+          items.push({ id: row.id, at: row.at, action: row.action, actorName: row.actorName,
+            before: row.diff.before === null ? null : await verifiedSurveyReceipt(tx, scope!, row.viewContractVersion,
+              row.diff.before, row.diff.beforeView),
+            after: await verifiedSurveyReceipt(tx, scope!, row.viewContractVersion, row.diff.after, row.diff.afterView) });
+        }
         return parseResponse(
           siteSurveyHistorySchema,
           {
-            items: page.map((row) => ({
-              id: row.id,
-              at: row.at,
-              action: row.action,
-              actorName: row.actorName,
-              before: row.diff.before ? views[index++] : null,
-              after: views[index++],
-            })),
+            items,
             nextCursor: rows.length > filter.limit ? page.at(-1)!.id : null,
           },
           "история обследования",
@@ -369,14 +373,21 @@ export class SiteSurveyService {
         recordedAt: string;
         updatedAt: string;
         valid: boolean;
+        viewContractVersion: number;
         diff: { after: SurveyStoredRecord; afterView: unknown };
       }>(sql`
-      select op.profile_id as "profileId",op.organization_id as "organizationId",op.request_fingerprint as fingerprint,op.action,op.survey_record_id as "recordId",a.diff,
+      select op.profile_id as "profileId",op.organization_id as "organizationId",op.request_fingerprint as fingerprint,op.action,op.survey_record_id as "recordId",op.view_contract_version as "viewContractVersion",a.diff,
         to_char((a.diff#>>'{after,recorded_at}')::timestamptz at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "recordedAt",
         to_char((a.diff#>>'{after,updated_at}')::timestamptz at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "updatedAt",
         a.user_id=op.actor_id and a.action=op.action and a.organization_id=op.organization_id and a.outcome='ok'
         and a.object_type='site_survey_record' and a.object_id=op.survey_record_id::text
-        and a.diff->>'operationId'=op.id::text and a.diff#>>'{actor,id}'=op.actor_id::text as valid
+        and a.diff->>'operationId'=op.id::text and a.diff#>>'{actor,id}'=op.actor_id::text
+        and a.diff->>'requestFingerprint'=op.request_fingerprint
+        and a.diff#>>'{after,id}'=op.survey_record_id::text
+        and a.diff#>>'{after,profile_id}'=op.profile_id::text
+        and a.diff#>>'{after,organization_id}'=op.organization_id::text
+        and a.diff->'before'='null'::jsonb and op.before_record_hash is null
+        and encode(sha256(convert_to((a.diff->'after')::text,'UTF8')),'hex')=op.after_record_hash as valid
       from site_survey_operation op left join audit_entries a on a.id=op.audit_entry_id
       where op.actor_id=${actorId} and op.idempotency_key=${key}
         `)
@@ -391,30 +402,6 @@ export class SiteSurveyService {
       throw conflict();
     if (!row.valid)
       throw new Error("Survey creation replay has no exact sealed audit");
-    const receipt = parseResponse(
-      siteSurveyRecordViewSchema,
-      row.diff.afterView,
-      "подтверждение создания обследования",
-    );
-    const raw = row.diff.after;
-    if (
-      receipt.id !== row.recordId ||
-      receipt.id !== raw.id ||
-      receipt.profileId !== scope.profileId ||
-      receipt.organizationId !== scope.organizationId ||
-      receipt.reportFileId !== raw.file_object_id ||
-      receipt.reportFileVersionId !== raw.file_version_id ||
-      receipt.visitStartedOn !== raw.visit_started_on ||
-      receipt.visitEndedOn !== raw.visit_ended_on ||
-      receipt.result !== raw.result ||
-      receipt.expiresOn !== raw.expires_on ||
-      receipt.comment !== raw.comment ||
-      receipt.source !== raw.source ||
-      receipt.recordedBy !== raw.recorded_by ||
-      receipt.recordedAt !== row.recordedAt ||
-      receipt.updatedAt !== row.updatedAt
-    )
-      throw new Error("Survey creation receipt differs from its sealed record");
-    return receipt;
+    return verifiedSurveyReceipt(tx, scope, row.viewContractVersion, row.diff.after, row.diff.afterView);
   }
 }

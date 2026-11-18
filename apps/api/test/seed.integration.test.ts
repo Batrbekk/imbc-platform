@@ -56,6 +56,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
     expect((await accounts()).map((a) => a.email)).toEqual(['observer@observer.local']);
   });
 
+  it('ordinary demo seed preserves canonical identities and operator flags after rename and repeated seed', async () => {
+    const canonical = async () =>
+      (
+        await pool.query(
+          'select c.code,c.organization_id,o.name,o.is_major_operator from canonical_major_operator c join organizations o on o.id=c.organization_id order by c.code',
+        )
+      ).rows;
+    const ncoc = (await canonical()).find((r) => r.code === 'NCOC')!;
+    await pool.query('update organizations set name=$1,is_major_operator=false where id=$2', [
+      'Renamed canonical identity',
+      ncoc.organization_id,
+    ]);
+    const before = await canonical();
+    expect(before).toHaveLength(3);
+    await seedDemo(pool);
+    const demo = (
+      await pool.query(
+        "select id,is_major_operator from organizations where type='operator' and name='Оператор (демо)' ",
+      )
+    ).rows;
+    expect(demo).toEqual([{ id: expect.any(String), is_major_operator: false }]);
+    await seedDemo(pool);
+    expect(await canonical()).toEqual(before);
+    expect(
+      (
+        await pool.query(
+          "select id,is_major_operator from organizations where type='operator' and name='Оператор (демо)' ",
+        )
+      ).rows,
+    ).toEqual(demo);
+  });
+
   it('seed загружает временные справочники: после seed — 9 регионов, KZ-ATY есть; после одних миграций с загрузкой release — регионов 0 (ADM-08, DATA-03)', async () => {
     const perDictionary = async () =>
       Object.fromEntries(

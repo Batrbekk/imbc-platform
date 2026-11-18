@@ -6,27 +6,28 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useFormat } from "@/i18n/format";
 import { lpsApi } from "./api";
+import { useLpsAuthority } from "./authority";
 import { LpsError } from "./feedback";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div className="min-w-0 space-y-1"><dt className="text-sm font-medium text-muted-foreground">{label}</dt><dd className="whitespace-pre-wrap wrap-anywhere">{children}</dd></div>;
 }
 
-export function LpsEntryDetails({ selected, actorId, returnFocus, onClose }: {
-  selected: { id: string; rowNumber: number } | null; actorId: string; returnFocus: RefObject<HTMLElement | null>; onClose: () => void;
+export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose }: {
+  retry: () => void; selected: { id: string; rowNumber: number } | null; actorId: string; returnFocus: RefObject<HTMLElement | null>; onClose: () => void;
 }) {
-  const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat();
+  const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), authority = useLpsAuthority();
   // A fresh scoped read, separate from table values, so a deleted entry or lost permission never
   // displays a cached record. Closing this read-only view has no dirty or mutation state.
-  const result = useQuery({ queryKey: ["lps", "entry-detail", actorId, selected?.id, locale], enabled: Boolean(selected), staleTime: 0, gcTime: 0, retry: false,
-    queryFn: () => lpsApi.entry(selected!.id, locale) });
+  const result = useQuery({ queryKey: [...authority.key, "entry-detail", actorId, selected?.id, locale], enabled: authority.visible && Boolean(selected), staleTime: 0, gcTime: 0, retry: false,
+    queryFn: ({ signal }) => authority.read(signal, () => lpsApi.entry(selected!.id, locale, signal)) });
   const row = result.data;
   const reference = (value: LpsReferenceBase) => `${value.code} — ${entryDisplayName(value.names, locale, value.code)}${value.retiredAt ? ` (${t("retired")})` : ""}`;
   const references = (values: readonly LpsReferenceBase[]) => values.length ? <ul className="space-y-1">{values.map((value) => <li key={value.id}>{reference(value)}</li>)}</ul> : t("unknown");
   return <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent finalFocus={returnFocus} showCloseButton={false} className="min-w-0 grid-cols-[minmax(0,1fr)] max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-3xl [&>*]:min-w-0">
       <DialogHeader><DialogTitle>{t("detailsTitle")}</DialogTitle><DialogDescription>{t("detailsDescription")}</DialogDescription></DialogHeader>
-      {result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : result.isPending ? <p role="status">{t("loading")}</p> : row && <div className="min-w-0 space-y-5">
+      {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : result.isPending ? <p role="status">{t("loading")}</p> : row && <div className="min-w-0 space-y-5">
         <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
           <Fact label={t("columns.rowNumber")}>{selected ? format.number(selected.rowNumber) : "—"}</Fact>
           <Fact label={t("columns.company")}>{row.company.name}</Fact>

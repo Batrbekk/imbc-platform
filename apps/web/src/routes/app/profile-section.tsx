@@ -1,17 +1,26 @@
 import {
   contactsWriteSchema,
   mainInformationWriteSchema,
-  personnelWriteSchema, documentsWriteSchema, certificatesWriteSchema, productsWriteSchema, productionWriteSchema,
+  personnelWriteSchema,
+  documentsWriteSchema,
+  certificatesWriteSchema,
+  productsWriteSchema,
+  productionWriteSchema,
   type ContactsRead,
   type MainInformationRead,
-  type PersonnelRead, type DocumentsRead, type CertificatesRead, type ProductsRead, type ProductionRead,
+  type PersonnelRead,
+  type DocumentsRead,
+  type CertificatesRead,
+  type ProductsRead,
+  type ProductionRead,
   type SectionKind,
   type SectionRead,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { useTranslations } from "use-intl";
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
+import { ProfileUploadActivity } from "@/features/profile/upload-activity";
 import type { z } from "zod";
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -38,28 +47,39 @@ import { routeSection, useSubmissionState } from "@/features/profile/profile-dat
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useSectionDraft } from "@/features/profile/section-draft";
 import { useFormat } from "@/i18n/format";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { useOwnProfileScope } from "@/features/profile/scope";
 import { NotFoundPage } from "@/routes/not-found";
 
-type ImplementedRead = MainInformationRead | ContactsRead | PersonnelRead | DocumentsRead | CertificatesRead | ProductsRead | ProductionRead;
+type ImplementedRead =
+  MainInformationRead | ContactsRead | PersonnelRead | DocumentsRead | CertificatesRead | ProductsRead | ProductionRead;
 
 export function ProfileSectionPage() {
+  const scope = useOwnProfileScope();
+  return <ScopedProfileSectionPage key={scope.identity} />;
+}
+function ScopedProfileSectionPage() {
   const { section } = useParams();
   const kind = routeSection(section);
   useSubmissionState();
   const t = useTranslations("profileEditor");
   const available = Boolean(kind);
+  const scope = useOwnProfileScope("sections", kind);
   const query = useQuery({
-    queryKey: ["profile", "sections", kind],
+    queryKey: scope.queryKey,
     queryFn: () => api<SectionRead<ImplementedRead>>(`/v1/profiles/own/sections/${kind}`),
-    enabled: available,
+    enabled: available && scope.allowed,
     refetchOnWindowFocus: false,
     refetchInterval: (state) =>
       kind === "main_information" &&
       (state.state.data?.data as MainInformationRead | undefined)?.source?.state === "waiting"
         ? 5000
-        : hasPendingFiles(state.state.data?.data) ? 3000 : false,
+        : false,
   });
+  const data =
+    scope.allowed && !(query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))
+      ? query.data
+      : undefined;
   if (!kind) return <NotFoundPage />;
   if (!available)
     return (
@@ -72,16 +92,22 @@ export function ProfileSectionPage() {
     );
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
-      {query.data ? (
+      {data ? (
         kind === "main_information" ? (
-          <MainEditor key={kind} initial={query.data as SectionRead<MainInformationRead>} />
+          <MainEditor key={kind} initial={data as SectionRead<MainInformationRead>} />
         ) : kind === "contacts" ? (
-          <ContactsEditor key={kind} initial={query.data as SectionRead<ContactsRead>} />
-        ) : kind === "personnel" ? <PersonnelEditor initial={query.data as SectionRead<PersonnelRead>} />
-          : kind === "documents" ? <DocumentsEditor initial={query.data as SectionRead<DocumentsRead>} />
-          : kind === "certificates" ? <CertificatesEditor initial={query.data as SectionRead<CertificatesRead>} />
-          : kind === "products" ? <ProductsEditor initial={query.data as SectionRead<ProductsRead>} />
-          : <ProductionEditor initial={query.data as SectionRead<ProductionRead>} />
+          <ContactsEditor key={kind} initial={data as SectionRead<ContactsRead>} />
+        ) : kind === "personnel" ? (
+          <PersonnelEditor initial={data as SectionRead<PersonnelRead>} />
+        ) : kind === "documents" ? (
+          <DocumentsEditor initial={data as SectionRead<DocumentsRead>} />
+        ) : kind === "certificates" ? (
+          <CertificatesEditor initial={data as SectionRead<CertificatesRead>} />
+        ) : kind === "products" ? (
+          <ProductsEditor initial={data as SectionRead<ProductsRead>} />
+        ) : (
+          <ProductionEditor initial={data as SectionRead<ProductionRead>} />
+        )
       ) : (
         <>
           <PageTitle title={t(`sections.${kind}`)} />
@@ -99,7 +125,7 @@ export function ProfileSectionPage() {
           )}
         </>
       )}
-      {query.data && <ProfileReviewDetails kind={kind} returned={query.data.profileStatus === "returned"} />}
+      {data && <ProfileReviewDetails kind={kind} returned={data.profileStatus === "returned"} />}
     </div>
   );
 }
@@ -111,49 +137,129 @@ const certificatesEditable = (data: CertificatesRead) => data.editable;
 const productsEditable = (data: ProductsRead) => data.editable;
 const productionEditable = (data: ProductionRead) => data.editable;
 
-function hasPendingFiles(data: unknown): boolean {
-  if (typeof data !== "object" || data === null) return false;
-  if ("scanState" in data && data.scanState === "pending") return true;
-  return Object.values(data).some(hasPendingFiles);
-}
-
 function PersonnelEditor({ initial }: { initial: SectionRead<PersonnelRead> }) {
-  return <AdditionalEditor kind="personnel" initial={initial} editable={personnelEditable} schema={personnelWriteSchema}
-    form={(props) => <PersonnelForm {...props} />} />;
+  return (
+    <AdditionalEditor
+      kind="personnel"
+      initial={initial}
+      editable={personnelEditable}
+      schema={personnelWriteSchema}
+      form={(props) => <PersonnelForm {...props} />}
+    />
+  );
 }
 function DocumentsEditor({ initial }: { initial: SectionRead<DocumentsRead> }) {
-  return <AdditionalEditor kind="documents" initial={initial} editable={documentsEditable} schema={documentsWriteSchema}
-    form={(props) => <DocumentsForm {...props} />} />;
+  return (
+    <AdditionalEditor
+      kind="documents"
+      initial={initial}
+      editable={documentsEditable}
+      schema={documentsWriteSchema}
+      form={(props) => <DocumentsForm {...props} />}
+    />
+  );
 }
 function CertificatesEditor({ initial }: { initial: SectionRead<CertificatesRead> }) {
-  return <AdditionalEditor kind="certificates" initial={initial} editable={certificatesEditable} schema={certificatesWriteSchema}
-    form={(props) => <CertificatesForm {...props} />} />;
+  return (
+    <AdditionalEditor
+      kind="certificates"
+      initial={initial}
+      editable={certificatesEditable}
+      schema={certificatesWriteSchema}
+      form={(props) => <CertificatesForm {...props} />}
+    />
+  );
 }
 function ProductsEditor({ initial }: { initial: SectionRead<ProductsRead> }) {
-  return <AdditionalEditor kind="products" initial={initial} editable={productsEditable} schema={productsWriteSchema}
-    form={(props) => <ProductsForm {...props} />} />;
+  return (
+    <AdditionalEditor
+      kind="products"
+      initial={initial}
+      editable={productsEditable}
+      schema={productsWriteSchema}
+      form={(props) => <ProductsForm {...props} />}
+    />
+  );
 }
 function ProductionEditor({ initial }: { initial: SectionRead<ProductionRead> }) {
-  return <AdditionalEditor kind="production" initial={initial} editable={productionEditable} schema={productionWriteSchema}
-    form={(props) => <ProductionForm {...props} />} />;
+  return (
+    <AdditionalEditor
+      kind="production"
+      initial={initial}
+      editable={productionEditable}
+      schema={productionWriteSchema}
+      form={(props) => <ProductionForm {...props} />}
+    />
+  );
 }
-function AdditionalEditor<Read, Write>({ kind, initial, editable, schema, form }: {
-  kind: SectionKind; initial: SectionRead<Read>; editable: (data: Read) => Write; schema: z.ZodType<Write>;
-  form: (props: { value: Write; source: Read; onChange: (value: Write) => void; disabled: boolean; errors: Record<string, string> }) => ReactNode;
+function AdditionalEditor<Read, Write>({
+  kind,
+  initial,
+  editable,
+  schema,
+  form,
+}: {
+  kind: SectionKind;
+  initial: SectionRead<Read>;
+  editable: (data: Read) => Write;
+  schema: z.ZodType<Write>;
+  form: (props: {
+    value: Write;
+    source: Read;
+    onChange: (value: Write) => void;
+    disabled: boolean;
+    errors: Record<string, string>;
+  }) => ReactNode;
 }) {
-  const editor = useSectionDraft(kind, initial, editable, schema);
+  const [uploadIds, setUploadIds] = useState<Set<string>>(() => new Set());
+  const reportActivity = useCallback(
+    (id: string, active: boolean) =>
+      setUploadIds((previous) => {
+        if (previous.has(id) === active) return previous;
+        const next = new Set(previous);
+        if (active) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const uploading = uploadIds.size > 0;
+  const editor = useSectionDraft(kind, initial, editable, schema, uploading);
   const label = useMissingLabel(kind);
-  return <>
-    <EditorHeading kind={kind} section={editor.server} /><EditorState {...editor.server} />
-    <form noValidate onSubmit={(event) => { event.preventDefault(); if (!editor.disabled) void editor.save(); }}>
-      {form({ value: editor.draft, source: mergeFileObservations(editor.server.data, initial.data), onChange: editor.change, disabled: editor.disabled, errors: editor.errors })}
-    </form>
-    <EditorMissing section={editor.server} fieldLabel={label} />
-    <ProfileFileHistory kind={kind} />
-    <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
-    <EditorSaveBar {...editor} readOnly={initial.readOnly} save={() => void editor.save()} edit={() => editor.setEditing(true)} />
-    <UnsavedDialog {...editor.navigationGuard} />
-  </>;
+  return (
+    <>
+      <EditorHeading kind={kind} section={editor.server} />
+      <EditorState {...editor.server} />
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!editor.disabled) void editor.save();
+        }}
+      >
+        <ProfileUploadActivity.Provider value={reportActivity}>
+          {form({
+            value: editor.draft,
+            source: mergeFileObservations(editor.server.data, initial.data),
+            onChange: editor.change,
+            disabled: editor.disabled,
+            errors: editor.errors,
+          })}
+        </ProfileUploadActivity.Provider>
+      </form>
+      <EditorMissing section={editor.server} fieldLabel={label} />
+      <ProfileFileHistory kind={kind} />
+      <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
+      <EditorSaveBar
+        {...editor}
+        uploading={uploading}
+        readOnly={initial.readOnly}
+        save={() => void editor.save()}
+        edit={() => editor.setEditing(true)}
+      />
+      <UnsavedDialog {...editor.navigationGuard} />
+    </>
+  );
 }
 
 function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) {
@@ -239,10 +345,26 @@ function useMissingLabel(kind: SectionKind) {
       return `${t("siteNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "address" ? "productionAddress" : field === "regionId" ? "region" : "city")}`;
     if (list === "contacts" && field)
       return `${t("contactNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "roleId" ? "role" : (field as "fullName" | "position" | "email" | "phone"))}`;
-    if (kind === "personnel") return personnel(["managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount"].includes(list) ? list : list === "cvFileIds" ? "cvs" : "organisationCharts");
-    if (kind === "documents") return /^\d+$/.test(index ?? "") ? documents("requiredNumber", { number: format.number(Number(index) + 1) }) : documents("title");
-    if (kind === "certificates") return /^\d+$/.test(index ?? "") ? certificates("requiredNumber", { number: format.number(Number(index) + 1) }) : certificates("title");
-    if (kind === "products") return list === "products" && /^\d+$/.test(index ?? "") ? products("number", { number: format.number(Number(index) + 1) }) : products("title");
+    if (kind === "personnel")
+      return personnel(
+        ["managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount"].includes(list)
+          ? list
+          : list === "cvFileIds"
+            ? "cvs"
+            : "organisationCharts",
+      );
+    if (kind === "documents")
+      return /^\d+$/.test(index ?? "")
+        ? documents("requiredNumber", { number: format.number(Number(index) + 1) })
+        : documents("title");
+    if (kind === "certificates")
+      return /^\d+$/.test(index ?? "")
+        ? certificates("requiredNumber", { number: format.number(Number(index) + 1) })
+        : certificates("title");
+    if (kind === "products")
+      return list === "products" && /^\d+$/.test(index ?? "")
+        ? products("number", { number: format.number(Number(index) + 1) })
+        : products("title");
     if (kind === "production") return production("equipment");
     return t(path === "companyPhone" ? "companyPhone" : kind === "contacts" ? "contactsTitle" : "sitesTitle");
   };

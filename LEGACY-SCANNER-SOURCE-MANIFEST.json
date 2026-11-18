@@ -1,0 +1,44 @@
+{
+  "files": [
+    {
+      "path": "apps/api/src/config/env.ts",
+      "sha256": "184e311410ece329b98d4cdc9a951eefda7d9901203be05de7c4a59dd2297f10"
+    },
+    {
+      "path": "apps/api/src/jobs/queues.ts",
+      "sha256": "47d2f73d728210ffa2c265f8c1a60e2a218f9c483264040c3e78e993e50e112a"
+    },
+    {
+      "path": "apps/api/src/modules/files/antivirus.ts",
+      "sha256": "cb133167b5066d9a0c3637b6c575a69b6f9683d44e793f30c69714d32e8016a8"
+    },
+    {
+      "path": "apps/api/src/modules/files/cfb.ts",
+      "sha256": "61953b6b2bbd6ef79ffa3930621b6db2676932d4560c0ceb50a9affda772823f"
+    },
+    {
+      "path": "apps/api/src/modules/files/pdf-structure.ts",
+      "sha256": "2a03837a2ac60d794768d9b2cc14ec165dcdf852c1bb55109ea56a447b8e11a5"
+    },
+    {
+      "path": "apps/api/src/modules/files/upload.ts",
+      "sha256": "05a730730569c4a832e8dd219c6a3e3b56a93426a6cbbceb0fa95728976d8400"
+    },
+    {
+      "path": "apps/api/src/modules/files/zip-structure.ts",
+      "sha256": "2c99b6fd53f44c0f030d1b484020f465d3d8a2f123eb0d75362229dd35ed99df"
+    },
+    {
+      "path": "apps/api/src/worker/clamd.ts",
+      "sha256": "db2b5e364ef28f769d5dce8b707ba4be78cea61192509d0d1b3167def3bec462"
+    },
+    {
+      "path": "apps/api/src/worker/file-scan.job.ts",
+      "sha256": "56e4cb94d896dded8f6f1730c04b27551d42fb1d210f15f6ef080351e9378291"
+    },
+    {
+      "path": "apps/api/src/worker/worker.module.ts",
+      "sha256": "176cd2d53dc2c68d8df6a9bcde10304cba7b57a958f9338a295c4fcb050d485c"
+    }
+  ]
+}

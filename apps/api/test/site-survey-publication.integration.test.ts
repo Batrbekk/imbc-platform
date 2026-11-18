@@ -42,7 +42,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey real durable generations
     const [f] = await db.insert(s.fileObject).values({ organizationId: g.org, purpose: 'site_survey_report', dataClass: 'c_imbc' }).returning();
     const [v] = await db.insert(s.fileVersion).values({ fileObjectId: f!.id, versionNumber: 1, originalName: 'signed.pdf',
       byteSize: 100, declaredMediaType: 'application/pdf', detectedMediaType: 'application/pdf', checksum: 'synthetic',
-      scanState: 'passed', uploadedBy: expert.id, storageKey: randomUUID() }).returning();
+      storageVerifiedAt: sql`now()`, uploadedBy: expert.id, storageKey: randomUUID() }).returning();
     return { file: f!.id, version: v!.id };
   }
   const state = async (g: Fixture) => (await pool.query(
@@ -145,12 +145,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey real durable generations
     expect(await state(g)).toMatchObject({ generation: '2', site_surveyed: true });
     expect((await notices(g)).map(r => r.generation)).toEqual(['2']);
   });
-  it('uses the exact old passed pin despite a newer pending upload and exposes own tier2 outside the DD catalogue', async () => {
+  it('uses the exact old available pin despite a newer available upload and exposes own tier2 outside the DD catalogue', async () => {
     const g = await seedSubmissionProfile(pool); await verified(g);
     const f = await report(g), row = await survey.create(expert, g.profile, body(f.file), randomUUID());
-    await db.insert(s.fileVersion).values({ fileObjectId: f.file, versionNumber: 2, originalName: 'pending.pdf', byteSize: 100,
+    await db.insert(s.fileVersion).values({ fileObjectId: f.file, versionNumber: 2, originalName: 'newer.pdf', byteSize: 100,
       declaredMediaType: 'application/pdf', detectedMediaType: 'application/pdf', checksum: 'synthetic2',
-      scanState: 'pending', uploadedBy: expert.id, storageKey: randomUUID() });
+      storageVerifiedAt: sql`now()`, uploadedBy: expert.id, storageKey: randomUUID() });
     expect((await loadSiteSurveyState(db, scope(g))).summary.currentSurveyId).toBe(row.id);
     expect((await new ProfilesService(db).own(g.org)).tier).toBe('tier_2');
     expect((await pool.query('select 1 from catalog_visible where profile_id=$1', [g.profile])).rowCount).toBe(0);

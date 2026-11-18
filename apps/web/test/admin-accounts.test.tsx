@@ -486,6 +486,83 @@ describe("кабинет администратора: действия (ADM-01,
     });
   });
 
+  it.each(["en", "ru", "kk"] as const)(
+    "%s: canonical membership 409 even with a vacant slot keeps creation inputs; fourth ordinary operator can be created but not promoted",
+    async (locale) => {
+      const path = "/api/v1/admin/organizations";
+      const fourthId = "00000000-0000-4000-8000-000000000053";
+      const promotionPath = `${path}/${fourthId}/major-operator`;
+      const name = "Fourth operator";
+      let accounts = withOrganizations(
+        [51, 52].map((id): Organization => ({
+          id: `00000000-0000-4000-8000-0000000000${id}`,
+          name: id === 51 ? "TCO" : "KPO",
+          type: "operator",
+          isMajorOperator: true,
+          accounts: [],
+        })),
+      );
+      accounts = { ...accounts, organizations: accounts.organizations.map((o) => o.type === "operator" && o.id !== "00000000-0000-4000-8000-000000000051" && o.id !== "00000000-0000-4000-8000-000000000052" ? {...o, name:"NCOC", isMajorOperator:false} : o) };
+      const api = stubAdmin({
+        [`GET ${ACCOUNTS_PATH}`]: () => Response.json(accounts),
+        [`POST ${path}`]: (_url, init) => {
+          const input = JSON.parse(String(init?.body)) as {
+            name: string;
+            type: "operator";
+            isMajorOperator: boolean;
+          };
+          if (input.isMajorOperator)
+            return Response.json({ code: "major_operator_not_canonical", status: 409 }, { status: 409 });
+          const organization = { id: fourthId, ...input };
+          accounts = { ...accounts, organizations: [...accounts.organizations, { ...organization, accounts: [] }] };
+          return Response.json({ organization }, { status: 201 });
+        },
+        [`PUT ${promotionPath}`]: problem(409, "major_operator_not_canonical"),
+      });
+      const t = { en, ru, kk }[locale].adminAccounts;
+      const { user } = renderRoute("/admin/accounts", { locale });
+      await screen.findByRole("heading", { level: 2, name: `${t.typeGroup.operator} 3` });
+      await user.click(screen.getByRole("button", { name: t.createOrganization }));
+      const dialog = within(await screen.findByRole("dialog", { name: t.createOrganization }));
+      await user.type(dialog.getByLabelText(t.organizationName), name);
+      await user.click(dialog.getByRole("checkbox", { name: t.majorOperator }));
+      await user.click(dialog.getByRole("button", { name: t.create }));
+
+      expect(await dialog.findByText(t.errors.major_operator_not_canonical)).toBeTruthy();
+      await waitFor(() => expect(listCalls(api)).toHaveLength(2));
+      expect(screen.getByRole("dialog", { name: t.createOrganization })).toBeTruthy();
+      expect((dialog.getByLabelText(t.organizationName) as HTMLInputElement).value).toBe(name);
+      expect(dialog.getByRole("combobox", { name: t.organizationType }).textContent).toContain(t.typeValue.operator);
+      expect(dialog.getByRole("checkbox", { name: t.majorOperator }).getAttribute("aria-checked")).toBe("true");
+      expect(dialog.queryByText(t.errors.requestError)).toBeNull();
+      expect(sent(api, "POST", path)).toEqual([{ name, type: "operator", isMajorOperator: true }]);
+      expect(accounts.organizations.filter((organization) => organization.type === "operator")).toHaveLength(3);
+
+      // The administrator can correct the same form without re-entering the name or type.
+      await user.click(dialog.getByRole("checkbox", { name: t.majorOperator }));
+      await user.click(dialog.getByRole("button", { name: t.create }));
+      expect(await screen.findByText(fill(t.organizationCreated, { name }))).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await screen.findByRole("heading", { level: 2, name: `${t.typeGroup.operator} 4` });
+      expect(sent(api, "POST", path)).toEqual([
+        { name, type: "operator", isMajorOperator: true },
+        { name, type: "operator", isMajorOperator: false },
+      ]);
+      expect(within(cardOf(name)).queryByText(t.majorOperator)).toBeNull();
+
+      await user.click(within(cardOf(name)).getByRole("button", { name: t.markMajor }));
+      expect(await screen.findByText(t.errors.major_operator_not_canonical)).toBeTruthy();
+      await waitFor(() => expect(listCalls(api)).toHaveLength(4));
+      expect(sent(api, "PUT", promotionPath)).toEqual([{ isMajorOperator: true }]);
+      expect(within(cardOf(name)).getByRole("button", { name: t.markMajor })).toBeTruthy();
+      expect(within(cardOf(name)).queryByText(t.majorOperator)).toBeNull();
+      expect(accounts.organizations.filter((organization) => organization.isMajorOperator)).toHaveLength(2);
+      expect([...new Set(api.mock.calls.map(([url]) => String(url)))].sort()).toEqual(
+        ["/api/auth/me", ACCOUNTS_PATH, path, promotionPath].sort(),
+      );
+    },
+  );
+
   it("приглашение: в списке организаций нет производителей, роли по типу (IMBC — три), тело запроса; 409 email_exists — сообщение", async () => {
     const path = "/api/v1/admin/accounts";
     let taken = true;

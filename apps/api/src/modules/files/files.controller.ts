@@ -27,7 +27,7 @@ export function contentDisposition(name: string): string {
 const logger = new Logger('FilesController');
 
 /**
- * Файлы (GEN-09, DATA-07, NFR-09): байты — только через этот маршрут, без presigned URL и публичных бакетов.
+ * Файлы (GEN-09, DATA-05, NFR-09): байты — только через этот маршрут, без presigned URL и публичных бакетов.
  * Действия матрицы у маршрута нет: вошедший пользователь, право решает `FILE_READ_RULES` по записи-владельцу.
  * Загрузок здесь нет — их маршруты принадлежат записям-владельцам (образец оргструктуры, секции профиля).
  */
@@ -38,7 +38,7 @@ export class FilesController {
 
   /**
    * GET — байты версии и аудит `file.downloaded`. HEAD Express отдаёт этому же обработчику: те же проверки прав и
-   * состояния (отказ — `file.read` `denied`) и те же заголовки, но объект из хранилища не читается и «скачано» не
+   * состояния (отказ — `file.read` `denied`) и те же заголовки, но проверенные байты не возвращаются и «скачано» не
    * пишется (`describe`). Ветка по методу, а не отдельный `@Head`: GET-маршрут Express перехватил бы HEAD раньше,
    * если бы он был объявлен первым.
    */
@@ -52,10 +52,15 @@ export class FilesController {
   ): Promise<StreamableFile> {
     const { version } = parseOrThrow(fileContentQuerySchema, query);
     const ip = auditIp(req);
-    const file =
-      req.method === 'HEAD'
-        ? { ...(await this.files.describe(auth, id, version ?? null, ip)), stream: Readable.from([]) }
-        : await this.files.open(auth, id, version ?? null, ip);
+    const controller = new AbortController();
+    const aborted = () => controller.abort();
+    req.once('aborted', aborted); req.res?.once('close', aborted);
+    let file;
+    try {
+      file = req.method === 'HEAD'
+        ? { ...(await this.files.describe(auth, id, version ?? null, ip, controller.signal)), stream: Readable.from([]) }
+        : await this.files.open(auth, id, version ?? null, ip, controller.signal);
+    } finally { req.removeListener('aborted', aborted); req.res?.removeListener('close', aborted); }
     return new StreamableFile(file.stream, {
       type: file.mediaType,
       length: file.byteSize,

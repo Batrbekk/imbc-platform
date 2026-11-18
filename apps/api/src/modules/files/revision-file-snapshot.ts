@@ -11,7 +11,7 @@ export type CapturedFileVersion = {
 };
 
 /**
- * DATA-07 / future 3в submission boundary, not an HTTP submit action.
+ * DATA-05 / future 3в submission boundary, not an HTTP submit action.
  * The caller checks actor/section permissions and submission requirements, and locks profile/section first;
  * call only inside that transaction, then freeze the revision and clear/replace the working pointer before commit.
  * Revision lock prevents a concurrent save changing its references.
@@ -46,19 +46,17 @@ export async function captureRevisionFileVersions(
         and purge_requested_at is null
       order by id for update`);
     if (objects.length !== fileIds.length) throw notFound();
-    const { rows: versions } = await tx.execute<CapturedFileVersion & { scanState: string }>(sql`
+    const { rows: versions } = await tx.execute<CapturedFileVersion & { contentAvailable: boolean }>(sql`
       select v.file_object_id as "fileObjectId", v.id as "fileVersionId",
-             v.version_number as "versionNumber", v.scan_state as "scanState"
+             v.version_number as "versionNumber", v.storage_verified_at is not null as "contentAvailable"
       from file_version v where v.file_object_id = any(${sql.param(fileIds)}::uuid[])
         and v.version_number = (select max(latest.version_number) from file_version latest
                                where latest.file_object_id = v.file_object_id)
       order by v.file_object_id for share of v`);
     if (versions.length !== fileIds.length) throw notFound();
     for (const version of versions) {
-      if (version.scanState === 'pending')
-        throw new ProblemException(409, 'file_pending_scan', 'Файл ещё проверяется на вредоносное содержимое');
-      if (version.scanState !== 'passed')
-        throw new ProblemException(409, 'file_rejected', 'Файл не прошёл проверку на вредоносное содержимое');
+      if (!version.contentAvailable)
+        throw new ProblemException(409, 'file_content_unavailable', 'Содержимое файла недоступно.');
     }
     captured = versions.map(({ fileObjectId, fileVersionId, versionNumber }) => ({
       fileObjectId,

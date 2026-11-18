@@ -6,7 +6,7 @@ import { MAX_FILE_BYTES } from '@imbc/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { checkUploads, runCheckUpload } from '../src/tools/check-upload.js';
 
-// Проверка папки настоящих файлов (DATA-06, DATA-07): те же правила, что у загрузки, без хранилища, базы и сети.
+// Проверка папки настоящих файлов (DATA-06): те же правила типа и размера, что у загрузки, без хранилища, базы и сети.
 // По строке на файл — путь от каталога, принят или код отказа, причина; в конце итог.
 const FIXTURES = fileURLToPath(new URL('./fixtures/files/', import.meta.url));
 
@@ -31,24 +31,24 @@ describe('check-upload: проверка каталога файлов', () => {
     const { lines, summary } = await run(FIXTURES);
     expect(lines).toEqual(
       expect.arrayContaining([
-        'attachment-annotation.pdf\tfile_has_attachments\tattachments',
-        'attachment-escaped.pdf\tfile_has_attachments\tattachments',
-        'attachment-objstm.pdf\tfile_has_attachments\tattachments',
-        'attachment.pdf\tfile_has_attachments\tattachments',
+        'attachment-annotation.pdf\taccepted\t-',
+        'attachment-escaped.pdf\taccepted\t-',
+        'attachment-objstm.pdf\taccepted\t-',
+        'attachment.pdf\taccepted\t-',
         'descriptor.xlsx\taccepted\t-',
-        'encrypted.docx\tfile_encrypted\t-',
-        'gap.docx\tfile_structure_unsupported\tentries_gap',
+        'encrypted.docx\tfile_type_not_allowed\t-',
+        'gap.docx\taccepted\t-',
         'legacy.doc\tfile_type_not_allowed\t-',
-        'nested-deep.docx\tfile_too_complex\tnested_too_deep',
-        'nested-zip64.docx\tfile_structure_unsupported\tzip64_local_values',
+        'nested-deep.docx\taccepted\t-',
+        'nested-zip64.docx\taccepted\t-',
         'nested.docx\taccepted\t-',
-        'ole-encrypted.docx\tfile_encrypted\tencrypted',
+        'ole-encrypted.docx\taccepted\t-',
         'ole-equation.docx\taccepted\t-',
-        'ole-native.docx\tfile_has_attachments\tembedded_file',
-        'ole-package-zip64.docx\tfile_has_attachments\tembedded_file',
-        'ole-zip-stream.docx\tfile_has_attachments\tembedded_file',
-        // Защита правки/печати тоже шифрует PDF: отказ до хранилища, даже без пароля на открытие.
-        'owner-password.pdf\tfile_encrypted\tencrypted',
+        'ole-native.docx\taccepted\t-',
+        'ole-package-zip64.docx\taccepted\t-',
+        'ole-zip-stream.docx\taccepted\t-',
+        // Шифрованный PDF и вложения допустимы; неподтверждённый внешний тип CFB не является DOCX/XLSX.
+        'owner-password.pdf\taccepted\t-',
         'plain.zip\tfile_type_not_allowed\t-',
         'program.exe\tfile_type_not_allowed\t-',
         'sample-deflated.docx\taccepted\t-',
@@ -57,10 +57,12 @@ describe('check-upload: проверка каталога файлов', () => {
         'sample.pdf\taccepted\t-',
         'sample.png\taccepted\t-',
         'sample.xlsx\taccepted\t-',
-        'truncated.docx\tfile_structure_unsupported\tend_record_missing',
-        'zip64-directory.docx\tfile_structure_unsupported\tzip64_locator',
-        'zip64-local.docx\tfile_structure_unsupported\tzip64_local_values',
-        'zip64-local.xlsx\tfile_structure_unsupported\tzip64_local_values',
+        'synthetic-macro.docm\tfile_type_not_allowed\t-',
+        'synthetic-macro.xlsm\tfile_type_not_allowed\t-',
+        'truncated.docx\tfile_structure_unsupported\t-',
+        'zip64-directory.docx\taccepted\t-',
+        'zip64-local.docx\taccepted\t-',
+        'zip64-local.xlsx\taccepted\t-',
       ]),
     );
     // Ровно строка на каждый файл каталога, в порядке имён, и итог.
@@ -90,7 +92,7 @@ describe('check-upload: проверка каталога файлов', () => {
       'big.pdf\ttoo_large\t-',
       'empty.docx\tfile_empty\t-',
       'Отчёты/2026/Диаграмма.docx\taccepted\t-',
-      'Отчёты/Пароль.xlsx\tfile_encrypted\t-',
+      'Отчёты/Пароль.xlsx\tfile_type_not_allowed\t-',
       'accepted 2, refused 3',
     ]);
     expect(summary).toEqual({ accepted: 2, refused: 3 });

@@ -9,7 +9,7 @@ export interface SurveyReportEvidence {
   organizationId: string | null;
   purpose: string;
   dataClass: string;
-  scanState: string;
+  contentAvailable: boolean;
   purgeRequested: boolean;
 }
 
@@ -39,7 +39,7 @@ export function effectiveSurveyState(
     const report = versions.get(record.reportFileVersionId);
     return !!report && report.fileObjectId === record.reportFileId && report.versionNumber === record.reportFileVersionNumber
       && report.organizationId === scope.organizationId && report.purpose === 'site_survey_report'
-      && report.dataClass === 'c_imbc' && report.scanState === 'passed' && !report.purgeRequested;
+      && report.dataClass === 'c_imbc' && report.contentAvailable && !report.purgeRequested;
   }).sort((a, b) => (b.visitStartedOn ?? '').localeCompare(a.visitStartedOn ?? '')
     || b.recordedAt.localeCompare(a.recordedAt) || b.id.localeCompare(a.id));
   const selected = eligible[0];

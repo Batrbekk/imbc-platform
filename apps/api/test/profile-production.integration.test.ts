@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ownProductionSchema, productionEditorChoicesSchema, type ProductionWrite, type FilePurpose, type DataClass } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { sql, and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,7 +71,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     const [object] = await db.insert(s.fileObject).values({ organizationId: owner.organizationId, purpose, dataClass }).returning();
     const [version] = await db.insert(s.fileVersion).values({ fileObjectId: object!.id, versionNumber: 1,
       originalName: 'Fixture production.jpg', byteSize: 100, declaredMediaType: 'image/jpeg', detectedMediaType: 'image/jpeg',
-      checksum: 'a'.repeat(64), scanState, rejectionReason: scanState === 'rejected' ? 'malware' : null,
+      checksum: 'a'.repeat(64), storageVerifiedAt: scanState === 'passed' ? sql`now()` : null, 
       uploadedBy: accountId, storageKey: randomUUID() }).returning();
     return { object: object!, version: version! };
   };
@@ -143,8 +143,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     const saved = ownProductionSchema.parse(await (await save({ ...empty(), photoIds: [photo.object.id],
       equipment: [{ ...equipment(), photoId: photo.object.id }] })).json());
     expect(saved.completeness).toEqual({ percent: 100, missing: [] });
-    expect(saved.data.photos[0]).toMatchObject({ scanState: state, canDownload: false });
-    expect(saved.data.equipmentPhotos[0]).toMatchObject({ scanState: state, canDownload: false });
+    expect(saved.data.photos[0]).toMatchObject({ contentAvailable: false, canDownload: false });
+    expect(saved.data.equipmentPhotos[0]).toMatchObject({ contentAvailable: false, canDownload: false });
   });
   it.each(['foreign', 'wrong_purpose', 'wrong_class'] as const)('rejects %s photographs before any row mutation', async (kind) => {
     const photo = await file('passed', kind === 'wrong_purpose' ? 'cv' : 'production_photo',
@@ -238,7 +238,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     await db.update(s.productLine).set({ nameEn: 'Later working product' }).where(eq(s.productLine.id, goods.line!.id));
     const [latest] = await db.insert(s.fileVersion).values({ fileObjectId: photo.object.id, versionNumber: 2,
       originalName: 'Later production.jpg', byteSize: 200, declaredMediaType: 'image/jpeg', detectedMediaType: 'image/jpeg',
-      checksum: 'b'.repeat(64), scanState: 'passed', uploadedBy: accountId, storageKey: randomUUID() }).returning();
+      checksum: 'b'.repeat(64), storageVerifiedAt: sql`now()`, uploadedBy: accountId, storageKey: randomUUID() }).returning();
     const frozen = await read();
     expect(frozen.data.productChoices).toBeNull();
     expect(frozen.data.photos[0]?.versionId).toBe(photo.version.id);

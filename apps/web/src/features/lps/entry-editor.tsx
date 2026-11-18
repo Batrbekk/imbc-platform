@@ -6,15 +6,16 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { lpsApi } from "./api";
+import { useLpsAuthority } from "./authority";
 import { LpsCompanyEditor, LpsCompanyPicker } from "./company-editor";
 import { LpsField, LpsReferenceList, LpsReferencePicker } from "./controls";
 import { lpsDraftInput, lpsEntryDraft, reorderLps } from "./data";
 import { LpsDialog, LpsError } from "./feedback";
 
-export function LpsEntryEditor({ initial, onClose, onSaved, onDirtyChange, onPendingChange }: {
-  initial: LpsEntryRead | null; onClose: () => void; onSaved: (entry: LpsEntryRead) => void; onDirtyChange: (value: boolean) => void; onPendingChange: (value: boolean) => void;
+export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange, onPendingChange }: {
+  retry: () => void; initial: LpsEntryRead | null; onClose: () => void; onSaved: (entry: LpsEntryRead) => void; onDirtyChange: (value: boolean) => void; onPendingChange: (value: boolean) => void;
 }) {
-  const t = useTranslations("lps"), format = useFormat(), client = useQueryClient();
+  const t = useTranslations("lps"), format = useFormat(), client = useQueryClient(), authority = useLpsAuthority();
   const [draft, setDraft] = useState(() => lpsEntryDraft(initial)), [company, setCompany] = useState<LpsCompanyRead | null>(initial?.company ?? null);
   const [companyEditor, setCompanyEditor] = useState(false), [companyDirty, setCompanyDirty] = useState(false), [companyPending, setCompanyPending] = useState(false), [issues, setIssues] = useState<Set<string>>(new Set());
   const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial));
@@ -22,8 +23,8 @@ export function LpsEntryEditor({ initial, onClose, onSaved, onDirtyChange, onPen
   const save = useMutation({ mutationFn: async () => {
     const parsed = lpsEntryWriteSchema.safeParse(lpsDraftInput(draft));
     if (!parsed.success) { setIssues(new Set(parsed.error.issues.map((issue) => issue.path.join(".")))); return null; }
-    setIssues(new Set()); return lpsApi.saveEntry(initial?.id ?? null, parsed.data);
-  }, onSuccess: async (entry) => { if (!entry) return; await client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
+    setIssues(new Set()); return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
+  }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
   const error = (path: string) => issues.has(path) ? t("errors.validation") : undefined;
   const disabled = save.isPending || companyPending;
   useEffect(() => { onPendingChange(disabled); }, [disabled, onPendingChange]);
@@ -32,8 +33,8 @@ export function LpsEntryEditor({ initial, onClose, onSaved, onDirtyChange, onPen
     <Button type="button" size="sm" variant="outline" disabled={disabled || index === 0} onClick={() => move(-1)}>{t("moveUp")}</Button>
     <Button type="button" size="sm" variant="outline" disabled={disabled || index === size - 1} onClick={() => move(1)}>{t("moveDown")}</Button>
     <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={remove}>{t("remove")}</Button></div>;
-  return <><LpsDialog title={t(initial ? "editEntry" : "newEntry")} description={t("entryDescription")} dirty={dirty} pending={disabled} onClose={onClose}>
-    <form className="min-w-0 space-y-5 [&>*]:min-w-0" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+  return <><LpsDialog title={t(initial ? "editEntry" : "newEntry")} description={t("entryDescription")} dirty={authority.visible && dirty} pending={authority.visible && disabled} onClose={onClose}>
+    {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <form className="min-w-0 space-y-5 [&>*]:min-w-0" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
       <LpsCompanyPicker value={draft.companyId} selected={company} error={error("companyId")} disabled={disabled} onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "" }); }} />
       <Button type="button" variant="outline" disabled={disabled} onClick={() => setCompanyEditor(true)}>{t("newCompany")}</Button>
       <div className="grid gap-4 sm:grid-cols-2"><LpsReferencePicker kind="programme" label={t("columns.sourceType")} value={draft.sourceTypeId ?? null} selected={initial ? [initial.sourceType] : []} hint={initial ? undefined : t("defaultLps")} disabled={disabled} onChange={(value) => patch({ sourceTypeId: value ?? initial?.sourceType.id })} />
@@ -68,6 +69,6 @@ export function LpsEntryEditor({ initial, onClose, onSaved, onDirtyChange, onPen
       </section>
       {issues.size > 0 && <Alert variant="destructive"><AlertDescription>{t("errors.validation")}</AlertDescription></Alert>}{save.isError && <LpsError error={save.error} />}
       <Button type="submit" disabled={disabled}>{t(disabled ? "saving" : "save")}</Button>
-    </form>
-  </LpsDialog>{companyEditor && <LpsCompanyEditor initial={null} onDirtyChange={setCompanyDirty} onPendingChange={setCompanyPending} onClose={() => { setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} onSaved={(value) => { setCompany(value); patch({ companyId: value.id }); setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} />}</>;
+    </form>}
+  </LpsDialog>{companyEditor && <LpsCompanyEditor retry={retry} initial={null} onDirtyChange={setCompanyDirty} onPendingChange={setCompanyPending} onClose={() => { setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} onSaved={(value) => { setCompany(value); patch({ companyId: value.id }); setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} />}</>;
 }

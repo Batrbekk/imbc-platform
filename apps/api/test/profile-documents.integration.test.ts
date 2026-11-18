@@ -8,7 +8,7 @@ import {
   type DataClass,
   type FilePurpose,
 } from '@imbc/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { sql, and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -159,8 +159,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-37–39 documents through a
         declaredMediaType: 'application/pdf',
         detectedMediaType: 'application/pdf',
         checksum: 'a'.repeat(64),
-        scanState: state,
-        rejectionReason: state === 'rejected' ? 'malware' : null,
+        storageVerifiedAt: state === 'passed' ? sql`now()` : null,
+        
         uploadedBy: accountId,
         storageKey: randomUUID(),
       })
@@ -277,13 +277,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-37–39 documents through a
       );
       expect(result.completeness.percent).toBe(50);
       expect(result.data.documents[0]?.file).toMatchObject({
-        scanState: state,
+        contentAvailable: false,
         canDownload: false,
-        rejectionReason: state === 'rejected' ? 'malware' : null,
+        
       });
       await db
         .update(s.fileVersion)
-        .set({ scanState: 'passed', rejectionReason: null, scannedAt: new Date() })
+        .set({ storageVerifiedAt: sql`now()`, })
         .where(eq(s.fileVersion.id, registration.version.id));
       expect((await read()).completeness).toEqual({ percent: 100, missing: [] });
     },
@@ -430,7 +430,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-37–39 documents through a
       fileId: base.files[0]!.object.id,
       versionId: null,
       originalName: null,
-      scanState: null,
+      contentAvailable: false,
       canDownload: false,
     });
     expect(JSON.stringify(frozen)).not.toContain(base.files[0]!.version.originalName);
@@ -465,7 +465,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-37–39 documents through a
         declaredMediaType: 'application/pdf',
         detectedMediaType: 'application/pdf',
         checksum: 'b'.repeat(64),
-        scanState: 'passed',
+        storageVerifiedAt: sql`now()`,
         uploadedBy: accountId,
         storageKey: randomUUID(),
       })

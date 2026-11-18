@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadRequirementsHistory, historicalCitations } from './requirements-history.mjs';
 
 export const DEFAULT_SPEC = 'docs/analyst/2026-11-16/specification-v1.4.md';
 export const BASELINE_FILE = 'scripts/requirements-baseline.json';
@@ -67,6 +68,8 @@ const EXCLUDED = [
   // Базовый список и тест скрипта перечисляют несуществующие ID намеренно.
   /^scripts\/requirements-baseline\.json$/,
   /^scripts\/check-requirements\.test\.mjs$/,
+  /^scripts\/requirements-history\.test\.mjs$/,
+  /^scripts\/requirements-history\.json$/,
 ];
 const BINARY_EXTENSIONS =
   /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|pdf|zip|gz|tgz|woff2?|ttf|otf|eot|mp4|webm|mp3|wasm)$/i;
@@ -77,8 +80,8 @@ const TEST_FILE = /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 const RANGE_SEPARATORS = ['…', '...', '–'];
 
 const FIX_HINT =
-  'Что делать: замените ID на ID текущей спецификации; если файл переписывается на своём этапе — ' +
-  `перегенерируйте базовый список: node scripts/check-requirements.mjs --update-baseline (${BASELINE_FILE}).`;
+  'Что делать: замените ID на ID текущей спецификации или укажите точный исторический источник; ' +
+  `--update-baseline (${BASELINE_FILE}) только сокращает проверенный существующий список и не разрешает новые ошибки.`;
 
 export function isInScope(path) {
   return SCOPE.some((re) => re.test(path)) && !EXCLUDED.some((re) => re.test(path));
@@ -184,7 +187,10 @@ export function scanReferences(text, prefixes = REQUIREMENT_PREFIXES) {
         } else if (n > last) {
           for (let k = last + 1; k <= n; k++) run.push(formatId(prefix, k));
         } else {
-          issues.push({ line, message: `«${lineText.slice(start, tail.lastIndex)}» — обратный диапазон` });
+          issues.push({
+            line,
+            message: `«${lineText.slice(start, tail.lastIndex)}» — обратный диапазон`,
+          });
         }
         last = n;
         pos = tail.lastIndex;
@@ -197,11 +203,20 @@ export function scanReferences(text, prefixes = REQUIREMENT_PREFIXES) {
       const rest = lineText.slice(pos);
       const snippet = () => `«${lineText.slice(start, pos + 12).trim()}»`;
       if (brokenTail.test(rest)) {
-        issues.push({ line, message: `${snippet()} — продолжение после ${run.at(-1)} не разворачивается` });
+        issues.push({
+          line,
+          message: `${snippet()} — продолжение после ${run.at(-1)} не разворачивается`,
+        });
       } else if (hyphenTail.test(rest)) {
-        issues.push({ line, message: `${snippet()} — диапазон через дефис; пишите «${prefix}-NN–NN»` });
+        issues.push({
+          line,
+          message: `${snippet()} — диапазон через дефис; пишите «${prefix}-NN–NN»`,
+        });
       } else if (bareNumbers.test(rest)) {
-        issues.push({ line, message: `${snippet()} — номера без префикса; пишите каждый ID или диапазон полностью` });
+        issues.push({
+          line,
+          message: `${snippet()} — номера без префикса; пишите каждый ID или диапазон полностью`,
+        });
       }
       const source = pos > head.lastIndex ? lineText.slice(start, pos) : null;
       for (const id of run) {
@@ -266,7 +281,13 @@ function parseMapRows(roadmap) {
   const rows = [];
   section.lines.forEach((l, i) => {
     const r = /^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*([^|]*?)\s*\|\s*$/.exec(l);
-    if (r) rows.push({ stage: r[1], count: Number(r[2]), line: section.offset + i, ...expandMapCell(r[3]) });
+    if (r)
+      rows.push({
+        stage: r[1],
+        count: Number(r[2]),
+        line: section.offset + i,
+        ...expandMapCell(r[3]),
+      });
   });
   return rows;
 }
@@ -387,24 +408,35 @@ export function trackedFiles(root) {
  * разобранные не полностью: { file, line, message }. Двоичные и отсутствующие
  * файлы пропускаются.
  */
-export function collectReferences(root, files, prefixes = REQUIREMENT_PREFIXES) {
+export function collectReferences(root, files, prefixes = REQUIREMENT_PREFIXES, history = null) {
   const refs = new Map();
   const issues = [];
+  const historicalRefs = [];
   for (const file of files) {
+    if (history?.metadataPaths.has(file)) continue;
+    if (history?.members.has(file)) {
+      historicalRefs.push(...history.members.get(file));
+      continue;
+    }
     if (BINARY_EXTENSIONS.test(file)) continue;
     let buffer;
     try {
       buffer = readFileSync(join(root, file));
     } catch (error) {
-      if (error.code === 'ENOENT' || error.code === 'EISDIR') continue;
+      if (!history && (error.code === 'ENOENT' || error.code === 'EISDIR')) continue;
       throw error;
     }
     if (buffer.includes(0)) continue;
-    const found = scanReferences(buffer.toString('utf8'), prefixes);
+    const cited = history
+      ? historicalCitations(buffer.toString('utf8'), file, history)
+      : { cleaned: buffer.toString('utf8'), refs: [], issues: [] };
+    historicalRefs.push(...cited.refs);
+    issues.push(...cited.issues);
+    const found = scanReferences(cited.cleaned, prefixes);
     if (found.refs.length) refs.set(file, found.refs);
     for (const issue of found.issues) issues.push({ file, ...issue });
   }
-  return { refs, issues };
+  return { refs, issues, historicalRefs };
 }
 
 const label = (ref) => (ref.source ? `${ref.id} (из ${ref.kind} ${ref.source})` : ref.id);
@@ -492,7 +524,9 @@ export function parseBaseline(raw) {
   } catch (e) {
     return {
       baseline: null,
-      errors: [`${BASELINE_FILE}: не разобран JSON (${e.message}); перегенерируйте его: --update-baseline`],
+      errors: [
+        `${BASELINE_FILE}: не разобран JSON (${e.message}); восстановите проверенный существующий список; --update-baseline не исправляет его форму`,
+      ],
     };
   }
   const valid =
@@ -507,7 +541,7 @@ export function parseBaseline(raw) {
     return {
       baseline: null,
       errors: [
-        `${BASELINE_FILE}: ожидается объект «файл → { ID: число вхождений }»; перегенерируйте его: --update-baseline`,
+        `${BASELINE_FILE}: ожидается объект «файл → { ID: число вхождений }»; восстановите проверенный существующий список; --update-baseline не исправляет его форму`,
       ],
     };
   }
@@ -516,7 +550,7 @@ export function parseBaseline(raw) {
     return {
       baseline: parsed,
       errors: [
-        `${BASELINE_FILE}: не в каноническом виде (повторы, порядок файлов или ID, формат); перегенерируйте его: --update-baseline`,
+        `${BASELINE_FILE}: не в каноническом виде (повторы, порядок файлов или ID, формат); восстановите проверенный существующий список; --update-baseline не исправляет его форму`,
       ],
     };
   }
@@ -526,7 +560,12 @@ export function parseBaseline(raw) {
 // --- Запуск --------------------------------------------------------------------
 
 function parseArgs(argv) {
-  const options = { spec: null, map: null, report: false, updateBaseline: false };
+  const options = {
+    spec: null,
+    map: null,
+    report: false,
+    updateBaseline: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--spec' || arg === '--map') {
@@ -630,35 +669,62 @@ export function main(argv, { cwd = process.cwd(), log = console.log, error = con
   if (specIds.length) {
     const files = trackedFiles(root);
     if (files.length === 0) errors.push(`в ${root} не найдено ни одного отслеживаемого файла для проверки`);
-    const collected = collectReferences(root, files, prefixes);
+    let collected;
+    try {
+      const history = loadRequirementsHistory(root, parseSpecIds, scanReferences);
+      collected = collectReferences(root, files, prefixes, history);
+    } catch (e) {
+      error(e.message);
+      return 1;
+    }
+    const unresolved = collected.historicalRefs.filter((r) => r.unresolved);
+    log(
+      `Исторические ссылки: ${collected.historicalRefs.length}; нерешённая старая нумерация: ${unresolved.length}; в текущее покрытие не входят`,
+    );
+    if (options.report) {
+      const summaries = new Map();
+      for (const r of collected.historicalRefs) {
+        const key = `${r.artifact ?? r.source} @${r.revision}`;
+        summaries.set(key, (summaries.get(key) ?? 0) + 1);
+      }
+      for (const [source, count] of summaries)
+        log(`Исторический источник: ${source}; ${count} ссылок (не current tests)`);
+    }
+    for (const r of unresolved)
+      log(`История UNRESOLVED ${r.file}:${r.line}: ${r.id}; original=${r.originalPath}; source=${r.revision}`);
     refs = collected.refs;
     for (const issue of collected.issues) errors.push(`${issue.file}:${issue.line}: ${issue.message}`);
     referenceErrors += collected.issues.length;
     const total = [...refs.values()].reduce((sum, list) => sum + list.length, 0);
     const baselinePath = join(root, BASELINE_FILE);
-    if (options.updateBaseline) {
-      const { unknown } = checkReferences(refs, known, {});
-      mkdirSync(dirname(baselinePath), { recursive: true });
-      writeFileSync(baselinePath, formatBaseline(unknown));
-      log(
-        `Базовый список ${BASELINE_FILE} записан: ${countValues(unknown)} ID в ${Object.keys(unknown).length} файлах`,
-      );
-    } else {
-      const parsed = existsSync(baselinePath)
-        ? parseBaseline(readFileSync(baselinePath, 'utf8'))
-        : { baseline: {}, errors: [] };
-      errors.push(...parsed.errors);
-      referenceErrors += parsed.errors.length;
-      // Без разобранного базового списка каждая устаревшая ссылка стала бы ошибкой: останавливаемся на его ошибке.
-      if (parsed.baseline !== null) {
-        const result = checkReferences(refs, known, parsed.baseline);
+    const parsed = existsSync(baselinePath)
+      ? parseBaseline(readFileSync(baselinePath, 'utf8'))
+      : { baseline: {}, errors: [] };
+    errors.push(...parsed.errors);
+    referenceErrors += parsed.errors.length;
+    if (parsed.baseline !== null) {
+      const result = checkReferences(refs, known, parsed.baseline);
+      if (options.updateBaseline) {
+        const expansions = Object.entries(result.unknown).flatMap(([file, ids]) =>
+          Object.entries(ids)
+            .filter(([id, count]) => count > (parsed.baseline[file]?.[id] ?? 0))
+            .map(([id]) => `${file}: ${id}: --update-baseline cannot expand the existing ceiling`),
+        );
+        errors.push(...expansions);
+        referenceErrors += expansions.length;
+        if (!errors.length) {
+          mkdirSync(dirname(baselinePath), { recursive: true });
+          writeFileSync(baselinePath, formatBaseline(result.unknown));
+          log(`Базовый список ${BASELINE_FILE} сокращён или сохранён: ${countValues(result.unknown)} ID`);
+        }
+      } else {
         errors.push(...result.errors);
         referenceErrors += result.errors.length;
-        log(
-          `Ссылки: ${total} в ${refs.size} из ${files.length} файлов; ` +
-            `несуществующих ID (по базовому списку): ${countValues(result.unknown)} в ${Object.keys(result.unknown).length} файлах`,
-        );
       }
+      log(
+        `Ссылки: ${total} в ${refs.size} из ${files.length} файлов; ` +
+          `несуществующих ID (по базовому списку): ${countValues(result.unknown)} в ${Object.keys(result.unknown).length} файлах`,
+      );
     }
   }
 

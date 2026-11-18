@@ -59,6 +59,36 @@ export const routes: RouteObject[] = [
         ),
         children: [
           {
+            path: "imbc/profiles/:profileId/agar-cdp",
+            handle: { title: "agarCdp.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/agar-cdp"), (m) => m.Component),
+          },
+          {
+            path: "companies/:profileId/operator-cooperation",
+            handle: { title: "operatorCooperation.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/operator-cooperation"), (m) => m.Component),
+          },
+          {
+            path: "imbc/profiles/:profileId/operator-cooperation",
+            handle: { title: "operatorCooperation.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/operator-cooperation"), (m) => m.Component),
+          },
+          {
+            path: "companies/:profileId/operator-visits",
+            handle: { title: "operatorVisits.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/operator-visits"), (m) => m.Component),
+          },
+          {
+            path: "imbc/profiles/:profileId/operator-visits",
+            handle: { title: "operatorVisits.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/operator-visit-reviews"), (m) => m.Component),
+          },
+          {
+            path: "companies/:profileId/operator-notes",
+            handle: { title: "operatorNotes.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/operator-notes"), (m) => m.Component),
+          },
+          {
             path: "imbc/profiles/:profileId/records",
             handle: { title: "imbcRecords.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/imbc-records"), (m) => m.Component),
@@ -89,13 +119,18 @@ export const routes: RouteObject[] = [
             lazy: lazyPage(() => import("@/routes/app/diligence"), (m) => m.DiligencePage),
           },
           {
+            path: "lps/operator",
+            handle: { title: "lpsOperator.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/lps-operator"), (m) => m.OperatorLpsPage),
+          },
+          {
             path: "lps",
-            handle: { title: "lps.title" } satisfies AppRouteHandle,
+            handle: { title: "lps.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/lps"), (m) => m.LpsPage),
           },
           {
             path: "lps/companies",
-            handle: { title: "lps.companies" } satisfies AppRouteHandle,
+            handle: { title: "lps.companies", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/lps-companies"), (m) => m.LpsCompaniesPage),
           },
           {

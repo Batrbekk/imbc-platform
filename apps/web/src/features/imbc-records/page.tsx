@@ -227,6 +227,7 @@ function RecordsWorkbench({
       >
         {t(back.label)}
       </Link>
+      <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${profileId}/agar-cdp`} state={{from:back.to}}>AGAR / CDP</Link>
       {!params.valid ? (
         <>
           <RecordsFailure error="validation" />

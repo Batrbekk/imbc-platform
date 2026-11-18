@@ -29,8 +29,8 @@ import {
   entryDisplayName,
   entryMandatorySchema,
   FILE_PURPOSES,
-  FILE_REJECTION_REASONS,
-  FILE_SCAN_STATES,
+  LEGACY_FILE_REJECTION_REASONS,
+  LEGACY_FILE_SCAN_STATES,
   MANDATORY_DICTIONARIES,
   MANUFACTURER_FILE_PURPOSES,
   imbcMailboxSchema,
@@ -71,8 +71,8 @@ describe('перечисления v1.3 (раздел 3.1, UPD-06)', () => {
   });
 });
 
-describe('файлы и справочники (DBML, ADM-08, DATA-05, DATA-07)', () => {
-  it('FILE_PURPOSES, DATA_CLASSES, FILE_SCAN_STATES — значения DBML; MANUFACTURER_FILE_PURPOSES — подмножество FILE_PURPOSES; DICTIONARY_CODES — коды ADM-08 и единицы MAN-23', () => {
+describe('файлы и справочники (DBML, ADM-08, DATA-05)', () => {
+  it('FILE_PURPOSES, DATA_CLASSES — значения DBML; MANUFACTURER_FILE_PURPOSES — подмножество FILE_PURPOSES; DICTIONARY_CODES — коды ADM-08 и единицы MAN-23', () => {
     // DBML `file_purpose`, порядок тот же.
     expect(FILE_PURPOSES).toEqual([
       'organisation_chart',
@@ -100,10 +100,10 @@ describe('файлы и справочники (DBML, ADM-08, DATA-05, DATA-07)'
       'f_forecast',
       'g_lps',
     ]);
-    // DBML `scan_state` — тип БД с тем же именем (с 0011; до неё — file_scan_state).
-    expect(FILE_SCAN_STATES).toEqual(['pending', 'passed', 'rejected']);
+    // Original scan evidence is explicitly legacy, not an active file workflow.
+    expect(LEGACY_FILE_SCAN_STATES).toEqual(['pending', 'passed', 'rejected']);
     // Причина отказа скана (расхождение 6 плана; в DBML её нет): тип БД file_rejection_reason, порядок тот же.
-    expect(FILE_REJECTION_REASONS).toEqual(['malware', 'encrypted', 'scan_limits', 'unverifiable']);
+    expect(LEGACY_FILE_REJECTION_REASONS).toEqual(['malware', 'encrypted', 'scan_limits', 'unverifiable']);
 
     // Файлы секций профиля — те назначения, на которые ссылаются таблицы профиля DBML.
     expect(MANUFACTURER_FILE_PURPOSES).toEqual([
@@ -143,38 +143,41 @@ describe('файлы и справочники (DBML, ADM-08, DATA-05, DATA-07)'
   });
 });
 
-describe('образец оргструктуры: причина отказа скана (ADM-11, DATA-07)', () => {
-  const file = (scanState: string, rejectionReason: string | null) => ({
+describe('образец оргструктуры: атомарная загрузка и только текущий файл (ADM-11)', () => {
+  const file = {
     fileId: '00000000-0000-4000-8000-000000000001',
     originalName: 'Құрылым.pdf',
     byteSize: 329,
     mediaType: 'application/pdf',
-    scanState,
     uploadedAt: '2026-11-14T08:30:00.000Z',
-    rejectionReason,
-  });
-
-  it('причина бывает только у rejected; у rejected этапа 2 — null; у текущего и у загрузки — null; без поля — отказ схемы', () => {
-    for (const reason of [...FILE_REJECTION_REASONS, null])
-      expect(
-        orgChartSampleStateSchema.safeParse({ current: null, latest: file('rejected', reason) }).success,
-        String(reason),
-      ).toBe(true);
-    expect(orgChartSampleStateSchema.safeParse({ current: null, latest: file('pending', null) }).success).toBe(true);
-    expect(orgChartSampleStateSchema.safeParse({ current: null, latest: file('pending', 'malware') }).success).toBe(
-      false,
-    );
-    expect(orgChartSampleStateSchema.safeParse({ current: null, latest: file('rejected', 'virus') }).success).toBe(
-      false,
-    );
-    expect(orgChartSampleStateSchema.safeParse({ current: file('passed', null), latest: null }).success).toBe(true);
-    expect(orgChartSampleStateSchema.safeParse({ current: file('passed', 'encrypted'), latest: null }).success).toBe(
-      false,
-    );
-    const { rejectionReason: _omitted, ...withoutReason } = file('rejected', null);
-    expect(orgChartSampleStateSchema.safeParse({ current: null, latest: withoutReason }).success).toBe(false);
-    expect(orgChartSampleUploadSchema.safeParse({ upload: file('pending', null) }).success).toBe(true);
-    expect(orgChartSampleUploadSchema.safeParse({ upload: file('pending', 'malware') }).success).toBe(false);
+    contentAvailable: true,
+  };
+  it('accepts only current metadata and completed upload; rejects scan/latest fields', () => {
+    expect(orgChartSampleStateSchema.parse({ current: file })).toEqual({
+      current: file,
+    });
+    expect(orgChartSampleStateSchema.parse({ current: null })).toEqual({
+      current: null,
+    });
+    expect(orgChartSampleUploadSchema.parse({ upload: file })).toEqual({
+      upload: file,
+    });
+    expect(
+      orgChartSampleStateSchema.parse({
+        current: { ...file, contentAvailable: false },
+      }).current?.contentAvailable,
+    ).toBe(false);
+    for (const value of [
+      { current: file, latest: null },
+      { current: { ...file, scanState: 'passed' } },
+      { current: { ...file, rejectionReason: null } },
+    ])
+      expect(orgChartSampleStateSchema.safeParse(value).success).toBe(false);
+    expect(
+      orgChartSampleUploadSchema.safeParse({
+        upload: { ...file, contentAvailable: false },
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -208,11 +211,17 @@ describe('файлы справочников: схема, шаблоны код
     expect(referenceFileSchema.safeParse(file({ code: 'X', names: { ru: 'x' }, extra: 1 })).success).toBe(false);
     // Неизвестный справочник, неизвестный статус и пустой список.
     expect(
-      referenceFileSchema.safeParse({ ...file({ code: 'X', names: { ru: 'x' } }), dictionary: 'unknown_dictionary' }).success,
+      referenceFileSchema.safeParse({
+        ...file({ code: 'X', names: { ru: 'x' } }),
+        dictionary: 'unknown_dictionary',
+      }).success,
     ).toBe(false);
-    expect(referenceFileSchema.safeParse({ ...file({ code: 'X', names: { ru: 'x' } }), status: 'draft' }).success).toBe(
-      false,
-    );
+    expect(
+      referenceFileSchema.safeParse({
+        ...file({ code: 'X', names: { ru: 'x' } }),
+        status: 'draft',
+      }).success,
+    ).toBe(false);
     expect(referenceFileSchema.safeParse({ ...file({}), entries: [] }).success).toBe(false);
     expect(REFERENCE_DATA_STATUSES).toEqual(['specification', 'imbc', 'provisional']);
   });
@@ -223,10 +232,18 @@ describe('файлы справочников: схема, шаблоны код
     expect(referenceFileSchema.safeParse(withOrder(DICTIONARY_SORT_ORDER_MAX + 1)).success).toBe(false);
     expect(referenceFileSchema.safeParse(withOrder(-1)).success).toBe(false);
     const names = { kk: 'Жылқы', ru: 'Лошади', en: 'Horses' };
-    expect(updateDictionaryEntrySchema.safeParse({ names, sortOrder: DICTIONARY_SORT_ORDER_MAX }).success).toBe(true);
-    expect(updateDictionaryEntrySchema.safeParse({ names, sortOrder: DICTIONARY_SORT_ORDER_MAX + 1 }).success).toBe(
-      false,
-    );
+    expect(
+      updateDictionaryEntrySchema.safeParse({
+        names,
+        sortOrder: DICTIONARY_SORT_ORDER_MAX,
+      }).success,
+    ).toBe(true);
+    expect(
+      updateDictionaryEntrySchema.safeParse({
+        names,
+        sortOrder: DICTIONARY_SORT_ORDER_MAX + 1,
+      }).success,
+    ).toBe(false);
   });
 
   it('entryDisplayName: язык → kk → ru → en → код', () => {
@@ -317,7 +334,10 @@ describe('API справочников: формы, страницы, коды �
       const { [locale]: _, ...rest } = names;
       expect(createDictionaryEntrySchema.safeParse({ code: 'X', names: rest }).success, locale).toBe(false);
       expect(
-        createDictionaryEntrySchema.safeParse({ code: 'X', names: { ...names, [locale]: '  ' } }).success,
+        createDictionaryEntrySchema.safeParse({
+          code: 'X',
+          names: { ...names, [locale]: '  ' },
+        }).success,
         locale,
       ).toBe(false);
     }
@@ -327,7 +347,14 @@ describe('API справочников: формы, страницы, коды �
     expect(createDictionaryEntrySchema.safeParse({ code: 'x'.repeat(65), names }).success).toBe(false);
     // Порядка в форме создания нет: значение встаёт в конец списка; лишний ключ — отказ.
     expect(createDictionaryEntrySchema.safeParse({ code: 'X', names, sortOrder: 0 }).success).toBe(false);
-    expect(createDictionaryEntrySchema.parse({ code: 'X', names, mandatory: true, parentCode: ' A ' })).toEqual({
+    expect(
+      createDictionaryEntrySchema.parse({
+        code: 'X',
+        names,
+        mandatory: true,
+        parentCode: ' A ',
+      }),
+    ).toEqual({
       code: 'X',
       names,
       mandatory: true,
@@ -348,9 +375,21 @@ describe('API справочников: формы, страницы, коды �
     expect(entryMandatorySchema.safeParse({ mandatory: 'yes' }).success).toBe(false);
 
     expect(DICTIONARY_ENTRY_STATUSES).toEqual(['active', 'retired', 'all']);
-    expect(dictionaryEntriesQuerySchema.parse({})).toEqual({ q: '', status: 'active', page: 1, pageSize: 50 });
+    expect(dictionaryEntriesQuerySchema.parse({})).toEqual({
+      q: '',
+      status: 'active',
+      page: 1,
+      pageSize: 50,
+    });
     // Query приходит строками.
-    expect(dictionaryEntriesQuerySchema.parse({ q: ' 0101 ', status: 'all', page: '3', pageSize: '100' })).toEqual({
+    expect(
+      dictionaryEntriesQuerySchema.parse({
+        q: ' 0101 ',
+        status: 'all',
+        page: '3',
+        pageSize: '100',
+      }),
+    ).toEqual({
       q: '0101',
       status: 'all',
       page: 3,
@@ -358,7 +397,12 @@ describe('API справочников: формы, страницы, коды �
     });
     for (const bad of [{ page: '0' }, { pageSize: '9' }, { pageSize: '101' }, { status: 'deleted' }, { sort: 'code' }])
       expect(dictionaryEntriesQuerySchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
-    expect(dictionaryChoicesQuerySchema.parse({})).toEqual({ q: '', lang: 'kk', page: 1, pageSize: 50 });
+    expect(dictionaryChoicesQuerySchema.parse({})).toEqual({
+      q: '',
+      lang: 'kk',
+      page: 1,
+      pageSize: 50,
+    });
     expect(dictionaryChoicesQuerySchema.safeParse({ lang: 'de' }).success).toBe(false);
     expect(dictionaryChoicesQuerySchema.safeParse({ q: 'x'.repeat(101) }).success).toBe(false);
   });
@@ -374,18 +418,27 @@ describe('БИН (MAN-02, MIG-05)', () => {
     const first11 = '98054000038';
     const digit = computeBinCheckDigit(first11);
     expect(digit).not.toBeNull();
-    expect(checkBin(`${first11}${digit}`)).toEqual({ valid: true, bin: `${first11}${digit}` });
+    expect(checkBin(`${first11}${digit}`)).toEqual({
+      valid: true,
+      bin: `${first11}${digit}`,
+    });
   });
 
   it('отклоняет неверный контрольный разряд', () => {
     const first11 = '98054000038';
     const wrong = ((computeBinCheckDigit(first11) ?? 0) + 1) % 10;
-    expect(checkBin(`${first11}${wrong}`)).toEqual({ valid: false, reason: 'check_digit' });
+    expect(checkBin(`${first11}${wrong}`)).toEqual({
+      valid: false,
+      reason: 'check_digit',
+    });
   });
 
   it('отклоняет не 12 цифр', () => {
     expect(checkBin('12345')).toEqual({ valid: false, reason: 'format' });
-    expect(checkBin('12345678901a')).toEqual({ valid: false, reason: 'format' });
+    expect(checkBin('12345678901a')).toEqual({
+      valid: false,
+      reason: 'format',
+    });
   });
 });
 
@@ -401,7 +454,11 @@ describe('регистрация производителя (MAN-01, FC-02, GEN-
   };
 
   it('регистрация: без любого согласия, без ответа «Как вы узнали», с acceptTerms или password — отклоняется (MAN-01)', () => {
-    expect(registrationRequestSchema.parse(valid)).toEqual({ ...valid, email: 'info@company.local', locale: 'kk' });
+    expect(registrationRequestSchema.parse(valid)).toEqual({
+      ...valid,
+      email: 'info@company.local',
+      locale: 'kk',
+    });
     for (const key of ['acceptPlatformTerms', 'acceptPersonalData', 'ndaVersion', 'heardAboutUs'] as const) {
       const { [key]: _omitted, ...rest } = valid;
       expect(registrationRequestSchema.safeParse(rest).success, key).toBe(false);
@@ -418,7 +475,12 @@ describe('регистрация производителя (MAN-01, FC-02, GEN-
       { password: 'Secret-123' },
     ])
       expect(registrationRequestSchema.safeParse({ ...valid, ...over }).success, JSON.stringify(over)).toBe(false);
-    expect(registrationRequestSchema.parse({ ...valid, heardAboutUs: '  Выставка  ' }).heardAboutUs).toBe('Выставка');
+    expect(
+      registrationRequestSchema.parse({
+        ...valid,
+        heardAboutUs: '  Выставка  ',
+      }).heardAboutUs,
+    ).toBe('Выставка');
   });
 
   it('почта логина в нижнем регистре, больше 254 — отклоняется', () => {
@@ -434,7 +496,11 @@ describe('регистрация производителя (MAN-01, FC-02, GEN-
       nda: { version: 1, body: 'Текст' },
     });
     expect(registrationTermsSchema.safeParse({ nda: { version: 1, body: '' } }).success).toBe(false);
-    expect(registrationTermsSchema.safeParse({ nda: { version: 1, body: 'Текст', id: 'x' } }).success).toBe(false);
+    expect(
+      registrationTermsSchema.safeParse({
+        nda: { version: 1, body: 'Текст', id: 'x' },
+      }).success,
+    ).toBe(false);
   });
 
   it('маркер временного текста: три начальные фразы с длинным тире; дефис или другие слова — не заглушка (FC-02)', () => {
@@ -455,7 +521,10 @@ describe('регистрация производителя (MAN-01, FC-02, GEN-
 
   it('форма читает текст условий нестрого: новое поле API не мешает, неверная форма ответа — отказ (FC-02, NFR-06)', () => {
     expect(
-      registrationTermsReadSchema.parse({ nda: { version: 2, body: 'Текст', publishedAt: 'x' }, extra: 1 }),
+      registrationTermsReadSchema.parse({
+        nda: { version: 2, body: 'Текст', publishedAt: 'x' },
+        extra: 1,
+      }),
     ).toEqual({
       nda: { version: 2, body: 'Текст' },
     });
@@ -479,19 +548,33 @@ describe('организации и приглашения администра�
   });
 
   it('наблюдатель с отметкой major — отклоняется (GEN-05)', () => {
-    expect(createOrganizationSchema.parse({ name: '  Оператор  ', type: 'operator', isMajorOperator: true })).toEqual({
+    expect(
+      createOrganizationSchema.parse({
+        name: '  Оператор  ',
+        type: 'operator',
+        isMajorOperator: true,
+      }),
+    ).toEqual({
       name: 'Оператор',
       type: 'operator',
       isMajorOperator: true,
     });
     expect(createOrganizationSchema.parse({ name: 'Наблюдатель', type: 'observer' }).isMajorOperator).toBe(false);
-    const major = createOrganizationSchema.safeParse({ name: 'Наблюдатель', type: 'observer', isMajorOperator: true });
+    const major = createOrganizationSchema.safeParse({
+      name: 'Наблюдатель',
+      type: 'observer',
+      isMajorOperator: true,
+    });
     expect(major.success).toBe(false);
     expect(major.error?.issues.map((i) => i.path.join('.'))).toEqual(['isMajorOperator']);
     for (const type of ['manufacturer', 'imbc'])
       expect(createOrganizationSchema.safeParse({ name: 'Организация', type }).success, type).toBe(false);
     expect(
-      createOrganizationSchema.safeParse({ name: 'Организация', type: 'operator', bin: '980540000381' }).success,
+      createOrganizationSchema.safeParse({
+        name: 'Организация',
+        type: 'operator',
+        bin: '980540000381',
+      }).success,
     ).toBe(false);
   });
 
@@ -515,7 +598,9 @@ describe('организации и приглашения администра�
     });
     expect(inviteAccountSchema.safeParse({ ...invite, locale: 'ru' }).success).toBe(false);
     expect(inviteAccountSchema.safeParse({ ...invite, organizationId: 'x' }).success).toBe(false);
-    expect(imbcMailboxSchema.parse({ email: ' Mail@IMBC.Local ' })).toEqual({ email: 'mail@imbc.local' });
+    expect(imbcMailboxSchema.parse({ email: ' Mail@IMBC.Local ' })).toEqual({
+      email: 'mail@imbc.local',
+    });
     expect(imbcMailboxSchema.parse({ email: null })).toEqual({ email: null });
     expect(imbcMailboxSchema.safeParse({ email: 'not-an-email' }).success).toBe(false);
     expect(imbcMailboxSchema.safeParse({}).success).toBe(false);
@@ -524,14 +609,24 @@ describe('организации и приглашения администра�
   it('changeEmailSchema приводит к нижнему регистру', () => {
     expect(changeEmailSchema.parse({ email: ' New.Login@Maker.Local ' })).toEqual({ email: 'new.login@maker.local' });
     expect(changeEmailSchema.safeParse({ email: 'not-an-email' }).success).toBe(false);
-    expect(changeEmailSchema.safeParse({ email: 'a@maker.local', emailVerified: true }).success).toBe(false);
+    expect(
+      changeEmailSchema.safeParse({
+        email: 'a@maker.local',
+        emailVerified: true,
+      }).success,
+    ).toBe(false);
   });
 
   it('changeRoleSchema — роль из ROLES, лишний ключ — отказ; коды действий над аккаунтом в контракте (AUTH-06, ADM-05)', () => {
-    expect(changeRoleSchema.parse({ role: 'director' })).toEqual({ role: 'director' });
+    expect(changeRoleSchema.parse({ role: 'director' })).toEqual({
+      role: 'director',
+    });
     expect(changeRoleSchema.safeParse({ role: 'boss' }).success).toBe(false);
     expect(
-      changeRoleSchema.safeParse({ role: 'expert', organizationId: '00000000-0000-4000-8000-000000000001' }).success,
+      changeRoleSchema.safeParse({
+        role: 'expert',
+        organizationId: '00000000-0000-4000-8000-000000000001',
+      }).success,
     ).toBe(false);
     for (const code of ['self_action', 'role_fixed', 'not_manufacturer_account'])
       expect(ADMIN_PROBLEM_CODES, code).toContain(code);
@@ -551,13 +646,21 @@ describe('нормализация имён (OPR-07)', () => {
 
 describe('фильтры каталога (OPR-02…05)', () => {
   it('парсит списки из query string и обратно', () => {
-    const parsed = catalogFilterSchema.parse({ group: 'A,C', surveyed: 'true', tnved: '8481', page: '2' });
+    const parsed = catalogFilterSchema.parse({
+      group: 'A,C',
+      surveyed: 'true',
+      tnved: '8481',
+      page: '2',
+    });
     expect(parsed.group).toEqual(['A', 'C']);
     expect(parsed.surveyed).toBe(true);
     expect(parsed.page).toBe(2);
-    expect(catalogFilterToSearchParams({ group: parsed.group, tnved: parsed.tnved }).toString()).toBe(
-      'group=A%2CC&tnved=8481',
-    );
+    expect(
+      catalogFilterToSearchParams({
+        group: parsed.group,
+        tnved: parsed.tnved,
+      }).toString(),
+    ).toBe('group=A%2CC&tnved=8481');
   });
 
   it('отклоняет неизвестную товарную группу', () => {
@@ -595,15 +698,31 @@ describe('строка результата каталога (OPR-06)', () => {
   };
 
   it('строка результата несёт тир и статус unresponsive (OPR-06, UPD-06)', () => {
-    const parsed = catalogItemSchema.parse({ ...item, tier: 'tier_2', updateStatus: 'unresponsive' });
+    const parsed = catalogItemSchema.parse({
+      ...item,
+      tier: 'tier_2',
+      updateStatus: 'unresponsive',
+    });
     expect(parsed.tier).toBe('tier_2');
     expect(parsed.updateStatus).toBe('unresponsive');
   });
 
   it('отклоняет строку без тира и прежний статус inactive', () => {
     expect(() => catalogItemSchema.parse({ ...item, updateStatus: 'active' })).toThrow();
-    expect(() => catalogItemSchema.parse({ ...item, tier: 'tier_3', updateStatus: 'active' })).toThrow();
-    expect(() => catalogItemSchema.parse({ ...item, tier: 'tier_1', updateStatus: 'inactive' })).toThrow();
+    expect(() =>
+      catalogItemSchema.parse({
+        ...item,
+        tier: 'tier_3',
+        updateStatus: 'active',
+      }),
+    ).toThrow();
+    expect(() =>
+      catalogItemSchema.parse({
+        ...item,
+        tier: 'tier_1',
+        updateStatus: 'inactive',
+      }),
+    ).toThrow();
   });
 });
 
@@ -633,13 +752,22 @@ describe('страница компании (OPR-09, OPR-10, GEN-13)', () => {
   it('страница компании: focalPoint необязателен, card без полей отклоняется', () => {
     const observer = companyPageSchema.parse(page);
     expect('focalPoint' in observer).toBe(false);
-    const focalPoint = { fullName: 'Айгерим Сапарова', position: 'Директор', email: 'f@x.local', phone: '+7' };
+    const focalPoint = {
+      fullName: 'Айгерим Сапарова',
+      position: 'Директор',
+      email: 'f@x.local',
+      phone: '+7',
+    };
     expect(companyPageSchema.parse({ ...page, focalPoint }).focalPoint).toEqual(focalPoint);
     expect(companyPageSchema.parse({ ...page, focalPoint: null }).focalPoint).toBeNull();
     expect(companyCardDataSchema.safeParse({ demo: true }).success).toBe(false);
-    expect(companyCardDataSchema.safeParse({ companyPhone: null, companyEmail: null, focalPoint: null }).success).toBe(
-      true,
-    );
+    expect(
+      companyCardDataSchema.safeParse({
+        companyPhone: null,
+        companyEmail: null,
+        focalPoint: null,
+      }).success,
+    ).toBe(true);
   });
 });
 
@@ -683,7 +811,12 @@ describe('чтение Adata для производителя (MAN-06, MAN-07, 
         field: 'activity',
         source: 'adata',
         readAt: '2026-11-12T10:01:00.000Z',
-        items: [{ value: '25110', label: 'Производство строительных металлических конструкций' }],
+        items: [
+          {
+            value: '25110',
+            label: 'Производство строительных металлических конструкций',
+          },
+        ],
       },
     ],
   };
@@ -691,7 +824,10 @@ describe('чтение Adata для производителя (MAN-06, MAN-07, 
   it('данные Adata: лишний ключ ответа отклоняется (strict), пустой items отклоняется', () => {
     expect(ownAdataReadSchema.safeParse(received).success).toBe(true);
     expect(ownAdataReadSchema.safeParse({ ...received, value: {} }).success).toBe(false);
-    const empty = { ...received, fields: [{ ...received.fields[0], items: [] }] };
+    const empty = {
+      ...received,
+      fields: [{ ...received.fields[0], items: [] }],
+    };
     expect(ownAdataReadSchema.safeParse(empty).success).toBe(false);
   });
 
@@ -723,18 +859,28 @@ describe('дашборд (OPR-31…35)', () => {
   };
 
   it('счётчики по тирам (OPR-32, IMBC-22)', () => {
-    expect(dashboardSchema.parse(dashboard).tier).toEqual({ tier_1: 3, tier_2: 2 });
+    expect(dashboardSchema.parse(dashboard).tier).toEqual({
+      tier_1: 3,
+      tier_2: 2,
+    });
     const { tier: _tier, ...withoutTier } = dashboard;
     expect(() => dashboardSchema.parse(withoutTier)).toThrow();
   });
 
   it('счётчики по статусу актуальности включают все три статуса (OPR-33, UPD-06)', () => {
-    expect(dashboardSchema.parse(dashboard).updateStatus).toEqual({ active: 2, outdated: 1, unresponsive: 2 });
+    expect(dashboardSchema.parse(dashboard).updateStatus).toEqual({
+      active: 2,
+      outdated: 1,
+      unresponsive: 2,
+    });
   });
 
   it('отклоняет прежнюю форму со статусом inactive', () => {
     expect(() =>
-      dashboardSchema.parse({ ...dashboard, updateStatus: { active: 2, outdated: 1, inactive: 2 } }),
+      dashboardSchema.parse({
+        ...dashboard,
+        updateStatus: { active: 2, outdated: 1, inactive: 2 },
+      }),
     ).toThrow();
   });
 });
@@ -789,6 +935,9 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'forecast.read': 'all', // Demand forecast, STR, and KTRE: view
       'migration.invite': 'all', // Invite migrated manufacturers
       'pull_api.manage': 'all', // Pull API: issue and revoke
+      'lps.read': 'all',
+      'lps.edit': 'all',
+      'lps.dashboard': 'all',
       'audit.read': 'account_events', // Audit log: account events only
     },
     director: {
@@ -809,6 +958,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'tier.read_products': 'all',
       'focal_point.read': 'all',
       'lps.read': 'all',
+      'lps.edit': 'all',
       'lps.dashboard': 'all',
     },
     operator: {
@@ -933,11 +1083,11 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     expect(POLICY_MATRIX.administrator['audit.read']).toBe('account_events');
   });
 
-  it('директор только читает (GEN-04)', () => {
+  it('директор изменяет только LPS, остальные записи только читает (GEN-04/LPS-03 073)', () => {
     const writes = Object.keys(POLICY_MATRIX.director).filter((a) =>
       /\.(edit|manage|verify|validate|write|send|answer|reply|take|assign|run|invite|request)$/.test(a),
     );
-    expect(writes).toEqual([]);
+    expect(writes).toEqual(['lps.edit']);
   });
 
   it('оператор видит только видимые профили и не видит прогноз (OPR-01)', () => {

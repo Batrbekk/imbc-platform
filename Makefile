@@ -1,7 +1,7 @@
 # Короткие команды dev-стенда. Все цели — обёртки над docker compose и pnpm.
 COMPOSE := docker compose
 DEV := $(COMPOSE) -f compose.yaml -f compose.dev.yaml
-INFRA := postgres valkey rustfs buckets keycloak clamav mailpit migrate
+INFRA := postgres valkey rustfs buckets keycloak mailpit migrate
 
 .PHONY: help env secrets up down logs ps rebuild reset infra dev check
 

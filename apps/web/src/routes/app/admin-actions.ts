@@ -27,6 +27,8 @@ export const ADMIN_PROBLEM_MESSAGES: Record<AdminProblemCode, ProblemMessage> = 
   not_found: "not_found",
   organization_exists: "organization_exists",
   not_operator: "not_operator",
+  major_operator_not_canonical: "major_operator_not_canonical",
+  major_operator_limit: "major_operator_limit",
   organization_not_invitable: "organization_not_invitable",
   role_not_allowed: "role_not_allowed",
   email_exists: "email_exists",

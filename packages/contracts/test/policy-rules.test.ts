@@ -10,7 +10,7 @@ import {
   validatePolicyRules,
 } from '../src/policy-rules.js';
 
-describe('GEN-10 release policy dataset / LPS-01–08', () => {
+describe('GEN-10 release policy dataset / LPS-01–09', () => {
   const compiled = compilePolicyMatrix(RELEASE_POLICY_RULES);
   it('exports UI permission hints generated from the exact release rows', () => {
     expect(POLICY_MATRIX).toEqual(compiled);
@@ -24,13 +24,13 @@ describe('GEN-10 release policy dataset / LPS-01–08', () => {
       expect(rule.dataClass).toBe(POLICY_ACTION_CLASS[rule.action]);
     },
   );
-  it('gives LPS read/dashboard only to expert, operator and director; only expert may mutate', () => {
+  it('grants full LPS CRUD to all three IMBC staff, preserving operator read intent and other domains', () => {
     for (const role of ROLES) {
-      expect(compiled[role]['lps.read']).toBe(['expert', 'operator', 'director'].includes(role) ? 'all' : undefined);
+      expect(compiled[role]['lps.read']).toBe(['expert', 'administrator', 'operator', 'director'].includes(role) ? 'all' : undefined);
       expect(compiled[role]['lps.dashboard']).toBe(
-        ['expert', 'operator', 'director'].includes(role) ? 'all' : undefined,
+        ['expert', 'administrator', 'operator', 'director'].includes(role) ? 'all' : undefined,
       );
-      expect(compiled[role]['lps.edit']).toBe(role === 'expert' ? 'all' : undefined);
+      expect(compiled[role]['lps.edit']).toBe(['expert', 'administrator', 'director'].includes(role) ? 'all' : undefined);
     }
     expect(policyScopeFor(RELEASE_POLICY_RULES, 'administrator', 'lps.edit', 'e_administration')).toBeNull();
     expect(policyScopeFor(RELEASE_POLICY_RULES, 'operator', 'lps.read', 'a_register')).toBeNull();

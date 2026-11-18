@@ -37,13 +37,11 @@ export async function claimUnusedProfileUpload(
     .select({
       id: fileVersion.id,
       storageKey: fileVersion.storageKey,
-      state: fileVersion.scanState,
       uploadedAt: fileVersion.uploadedAt,
     })
     .from(fileVersion)
     .where(eq(fileVersion.fileObjectId, object.id))
     .orderBy(asc(fileVersion.versionNumber));
-  if (versions.some((version) => version.state === 'pending')) return null;
   if (await fileHasReferences(tx, object.id)) return null;
   const latestUpload =
     versions.length > 0

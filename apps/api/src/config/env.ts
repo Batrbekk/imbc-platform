@@ -61,7 +61,6 @@ const envSchema = z
     S3_REGION: z.string().default('us-east-1'),
     S3_ACCESS_KEY: z.string().min(1),
     S3_SECRET_KEY: z.string().min(1),
-    S3_BUCKET_QUARANTINE: z.string().default('imbc-quarantine'),
     S3_BUCKET_FILES: z.string().default('imbc-files'),
     S3_BUCKET_EXPORTS: z.string().default('imbc-exports'),
 
@@ -83,9 +82,6 @@ const envSchema = z
       .default('true')
       .transform((v) => v === 'true'),
     SESSION_SECRET: z.string().min(32),
-
-    CLAMAV_HOST: z.string().default('clamav'),
-    CLAMAV_PORT: z.coerce.number().int().default(3310),
 
     /** Места занимаются до чтения файла в память: максимум 25 МБ на загрузку (DATA-06, NFR-09). */
     UPLOAD_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),

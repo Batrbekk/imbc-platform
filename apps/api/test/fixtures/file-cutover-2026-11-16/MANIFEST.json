@@ -1,0 +1,30 @@
+{
+  "kind": "immutable synthetic test-only historical vectors",
+  "businessSourceCommit": "073fe16c097293c17474002438a35b0e6116c1f1",
+  "seedOwnerManifestSHA256": "00941a10ac4365f4cb1f281a388c010d16516d037b9a87074a7a336154ea05ec",
+  "originalSourceManifestSHA256": "e9d4234cd79823e048c050a6096ee92eb40d036312f3ea9494f67d703e57845a",
+  "files": [
+    {
+      "id": "file33.dump",
+      "path": "file33.dump",
+      "sha256": "beabaa194f41e95fe4ba77246a17ae2fc6a4a887dd0cdd8ce66ca5e723582171",
+      "size": 694593,
+      "originalPath": "/tmp/imbc-file-cutover-nonempty-final33-root-fixture.dump"
+    },
+    {
+      "id": "file33-proof.json",
+      "path": "file33-proof.json",
+      "sha256": "7c85b4daf9c923ca001a483a011b5cb5b85c6ee5b291a1bd321345acde344645",
+      "size": 29949,
+      "originalPath": "/tmp/imbc-file-cutover-nonempty-upgrade-result.json"
+    },
+    {
+      "id": "legacy31-proof-original.json",
+      "path": "legacy31-proof-original.json",
+      "sha256": "b5b47c13be37aeeb62f47f9e767a0c32fbe8b51318f6df782fd0d5ced65fc309",
+      "size": 15456,
+      "originalPath": "/tmp/imbc-file-cutover-nonempty-seed-proof.json"
+    }
+  ],
+  "safety": "Synthetic local records only. Historical .invalid notification row is never sent; current SMTP enforces .local."
+}

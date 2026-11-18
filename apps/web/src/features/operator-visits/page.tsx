@@ -1,0 +1,484 @@
+import { visitReturn } from "./return";
+import { useFormat } from "@/i18n/format";
+import { can, type ProfileFile, type OperatorVisitDecision } from "@imbc/contracts";
+import { CancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
+import { useTranslations } from "use-intl";
+import { z } from "zod";
+import { PageTitle } from "@/components/app/page-title";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { useMe, meKey, type Me } from "@/lib/session";
+import { ApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { sameVisitActor, visitTerminal } from "./authority";
+import {
+  readVisitActor,
+  readVisits,
+  readVisit,
+  createVisit,
+  decideVisit,
+  uploadVisit,
+  readVisitHistory,
+  type VisitActor,
+  type VisitRow,
+} from "./api";
+import { VisitEditor, type VisitDraft } from "./editor";
+import { VisitRecord } from "./record";
+import { VisitFailure } from "./feedback";
+import { VisitDecision } from "./decision";
+export function OperatorVisitsPage({ profileId, staff }: { profileId: string; staff: boolean }) {
+  const t = useTranslations("operatorVisits"),
+    me = useMe(),
+    actor = me.data?.user;
+  if (me.isPending) return <p role="status">{t("loading")}</p>;
+  if (me.isError && (!me.data || visitTerminal(me.error))) return <VisitFailure error={me.error} />;
+  if (
+    !actor ||
+    !me.data?.gates.mfa ||
+    !me.data.gates.responsibility ||
+    !can(actor.role, staff ? "imbc_records.read" : "operator_marks.write") ||
+    (staff
+      ? actor.organizationType !== "imbc" || !["expert", "director"].includes(actor.role)
+      : actor.role !== "operator" || actor.organizationType !== "operator")
+  )
+    return <VisitFailure error={new ApiError(403, "forbidden", "")} />;
+  return (
+    <VisitWorkbench
+      key={`${profileId}:${staff}:${actor.id}:${actor.organizationId}:${actor.organizationType}:${actor.role}`}
+      profileId={profileId}
+      staff={staff}
+      actor={actor}
+    />
+  );
+}
+type Ticket = {
+  epoch: number;
+  intent: number;
+  query: object | undefined;
+  dataCount: number | undefined;
+  errorCount: number | undefined;
+  recovery: boolean;
+  barrier: unknown;
+  controller: AbortController;
+};
+function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff: boolean; actor: VisitActor }) {
+  const format = useFormat(),
+    t = useTranslations("operatorVisits"),
+    client = useQueryClient(),
+    location = useLocation(),
+    [search, setSearch] = useSearchParams();
+  const raw = search.get("offset") ?? "0",
+    offset = /^\d{1,7}$/.test(raw) ? Number(raw) : 0,
+    valid = z.uuid().safeParse(profileId).success && offset <= 1000000;
+  const [mountId] = useState(() => crypto.randomUUID()),
+    [barrier, setBarrier] = useState<unknown>(null),
+    [editing, setEditing] = useState(false),
+    [selected, setSelected] = useState<VisitRow | null>(null),
+    [history, setHistory] = useState(false),
+    [failure, setFailure] = useState<unknown>(null),
+    [opening, setOpening] = useState(false);
+  const key = [
+      "operator-visits",
+      profileId,
+      actor.id,
+      actor.organizationId,
+      actor.organizationType,
+      actor.role,
+      staff,
+      mountId,
+    ],
+    life = useRef({ mounted: true, retired: false, epoch: 0, intent: 0 }),
+    refusal = useRef<unknown>(null),
+    controllers = useRef(new Set<AbortController>()),
+    focus = useRef<HTMLButtonElement | null>(null);
+  function block(error: unknown) {
+    if (!life.current.mounted) return;
+    if (visitTerminal(refusal.current) && !visitTerminal(error)) return;
+    refusal.current = error;
+    life.current.epoch++;
+    setBarrier(error);
+    for (const c of controllers.current) c.abort();
+    void client.cancelQueries({ queryKey: key });
+    client.removeQueries({ queryKey: key });
+  }
+  useLayoutEffect(() => {
+    const l = life.current,
+      pendingControllers = controllers.current;
+    l.mounted = true;
+    const subscription = client.getQueryCache().subscribe((event) => {
+      if (
+        event.query.queryKey.length === meKey.length &&
+        event.query.queryKey.every((v: unknown, i: number) => v === meKey[i])
+      ) {
+        const current = client.getQueryData<Me>(meKey);
+        if (!sameVisitActor(current, actor)) {
+          l.retired = true;
+          block(new ApiError(403, "forbidden", ""));
+        } else if (event.query.state.status === "error") block(event.query.state.error);
+      } else if (
+        event.query.queryKey.slice(0, key.length).every((v: unknown, i: number) => v === key[i]) &&
+        event.query.queryKey.length >= key.length &&
+        event.query.state.status === "error" &&
+        visitTerminal(event.query.state.error)
+      )
+        block(event.query.state.error);
+    });
+    const initial = client.getQueryState(meKey);
+    if (initial?.status === "error") block(initial.error);
+    return () => {
+      l.mounted = false;
+      l.epoch++;
+      for (const c of pendingControllers) c.abort();
+      subscription();
+      void client.cancelQueries({ queryKey: key });
+      client.removeQueries({ queryKey: key });
+    };
+    // This boundary's immutable actor/key is remounted on identity/tenancy/role changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, mountId]);
+  const blocked = barrier !== null;
+  function start(recovery = false): Ticket {
+    const state = client.getQueryState(meKey),
+      query = client.getQueryCache().find({ queryKey: meKey, exact: true });
+    const ticket = {
+      epoch: life.current.epoch,
+      intent: life.current.intent,
+      query,
+      dataCount: state?.dataUpdateCount,
+      errorCount: state?.errorUpdateCount,
+      recovery,
+      barrier: refusal.current,
+      controller: new AbortController(),
+    };
+    assert(ticket);
+    controllers.current.add(ticket.controller);
+    return ticket;
+  }
+  function live(ticket: Ticket) {
+    return (
+      life.current.mounted &&
+      !life.current.retired &&
+      ticket.epoch === life.current.epoch &&
+      ticket.intent === life.current.intent
+    );
+  }
+  function assert(ticket: Ticket) {
+    const state = client.getQueryState(meKey);
+    if (!live(ticket) || ticket.controller.signal.aborted) throw new CancelledError({ silent: true, revert: false });
+    if (
+      client.getQueryCache().find({ queryKey: meKey, exact: true }) !== ticket.query ||
+      state?.dataUpdateCount !== ticket.dataCount ||
+      state?.errorUpdateCount !== ticket.errorCount ||
+      !sameVisitActor(client.getQueryData<Me>(meKey), actor)
+    )
+      throw new ApiError(403, "forbidden", "");
+    if (refusal.current !== null && (!ticket.recovery || refusal.current !== ticket.barrier))
+      throw new ApiError(503, "busy", "");
+  }
+  async function proved(ticket: Ticket, write = false, id: string | null = null) {
+    assert(ticket);
+    const me = await readVisitActor(ticket.controller.signal);
+    assert(ticket);
+    if (!sameVisitActor(me, actor)) throw new ApiError(403, "forbidden", "");
+    const list = await readVisits(profileId, staff, offset, ticket.controller.signal);
+    assert(ticket);
+    if (list.profileId !== profileId || (staff && write && (!("canDecide" in list) || !list.canDecide)))
+      throw new ApiError(403, "forbidden", "");
+    const row = id ? await readVisit(profileId, id, staff, ticket.controller.signal) : null;
+    assert(ticket);
+    if (row && (row.profileId !== profileId || (!staff && row.operatorOrganizationId !== actor.organizationId)))
+      throw new ApiError(403, "forbidden", "");
+    return { me, list, row };
+  }
+  async function guarded<T>(work: (ticket: Ticket) => Promise<T>, recovery = false, signal?: AbortSignal): Promise<T> {
+    const ticket = start(recovery),
+      abort = () => ticket.controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    try {
+      return await work(ticket);
+    } catch (error) {
+      if (
+        live(ticket) &&
+        !ticket.controller.signal.aborted &&
+        (visitTerminal(error) || !(error instanceof ApiError) || error.status >= 500)
+      )
+        block(error);
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      controllers.current.delete(ticket.controller);
+    }
+  }
+  const tokens = useRef(new WeakMap<object, Ticket>());
+  const list = useQuery({
+    queryKey: [...key, offset],
+    enabled: valid && !blocked,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      guarded(
+        async (ticket) => {
+          const next = await readVisits(profileId, staff, offset, ticket.controller.signal);
+          assert(ticket);
+          if (next.profileId !== profileId) throw new ApiError(403, "forbidden", "");
+          tokens.current.set(next, ticket);
+          return next;
+        },
+        false,
+        signal,
+      ),
+    structuralSharing: (_old, newData) => {
+      const ticket = tokens.current.get(newData as object);
+      if (ticket) assert(ticket);
+      return newData;
+    },
+  });
+  async function reload() {
+    return guarded(async (ticket) => {
+      const proof = await proved(
+        ticket,
+        editing || (selected !== null && staff && actor.role === "expert"),
+        selected?.id ?? null,
+      );
+      if (history && selected) await readVisitHistory(profileId, selected.id, null, ticket.controller.signal);
+      assert(ticket);
+      // Publish only after exact same actor, lifetime and every currently required owner proof succeed.
+      client.setQueryData(meKey, proof.me);
+      ticket.dataCount = client.getQueryState(meKey)?.dataUpdateCount;
+      ticket.errorCount = client.getQueryState(meKey)?.errorUpdateCount;
+      assert(ticket);
+      refusal.current = null;
+      setBarrier(null);
+      setFailure(null);
+      if (proof.row) setSelected(proof.row);
+      client.setQueryData([...key, offset], proof.list);
+    }, true);
+  }
+  async function open(row: VisitRow | null, button: HTMLButtonElement) {
+    if (blocked || opening || editing || selected) return;
+    focus.current = button;
+    setOpening(true);
+    try {
+      await guarded(async (ticket) => {
+        const proof = await proved(ticket, row === null, row?.id ?? null);
+        assert(ticket);
+        setFailure(null);
+        if (row) setSelected(proof.row);
+        else setEditing(true);
+      });
+    } catch (e) {
+      if (life.current.mounted) setFailure(e);
+    } finally {
+      if (life.current.mounted) setOpening(false);
+    }
+  }
+  function close() {
+    life.current.intent++;
+    for (const c of controllers.current) c.abort();
+    setEditing(false);
+    setSelected(null);
+    setHistory(false);
+  }
+  async function save(body: VisitDraft, id: string) {
+    await guarded(async (ticket) => {
+      await proved(ticket, true);
+      assert(ticket);
+      await createVisit(profileId, body, id, ticket.controller.signal);
+      assert(ticket);
+      setEditing(false);
+      life.current.intent++;
+      void client.invalidateQueries({ queryKey: key });
+    });
+  }
+  async function upload(file: File): Promise<ProfileFile> {
+    return guarded(async (ticket) => {
+      await proved(ticket, true);
+      assert(ticket);
+      const next = await uploadVisit(profileId, file, ticket.controller.signal);
+      assert(ticket);
+      return next;
+    });
+  }
+  async function decision(body: OperatorVisitDecision, idempotency: string) {
+    if (!selected || !("decision" in selected)) throw new ApiError(403, "forbidden", "");
+    const original = selected;
+    await guarded(async (ticket) => {
+      await proved(ticket, true, original.id);
+      assert(ticket);
+      const next = await decideVisit(profileId, original.id, body, idempotency, ticket.controller.signal);
+      assert(ticket);
+      setSelected(next);
+      void client.invalidateQueries({ queryKey: key });
+    });
+  }
+  const origin = (location.state as { from?: unknown } | null)?.from,
+    back = visitReturn(profileId, actor, origin);
+  const busy = editing || selected !== null || opening,
+    canCreate = !staff && !blocked && !list.isFetching && !list.isError && !!list.data;
+  return (
+    <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4">
+      <PageTitle title={t("title")} />
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")} to={back.to}>
+        {t(back.label)}
+      </Link>
+      <p className="text-sm text-muted-foreground">{t(staff ? "staffHint" : "operatorHint")}</p>
+      {!valid ? (
+        <VisitFailure error={new ApiError(404, "not_found", "")} />
+      ) : blocked ? (
+        <VisitFailure error={barrier} retry={!editing && !selected ? () => void reload().catch(() => {}) : undefined} />
+      ) : list.isPending ? (
+        <p role="status">{t("loading")}</p>
+      ) : list.isError ? (
+        <VisitFailure error={list.error} retry={() => void reload().catch(() => {})} />
+      ) : (
+        list.data && (
+          <>
+            <h2 className="text-lg font-medium wrap-anywhere">{list.data.organizationName}</h2>
+            {canCreate && (
+              <Button className="w-fit" disabled={busy} onClick={(e) => void open(null, e.currentTarget)}>
+                {t("create")}
+              </Button>
+            )}
+            {list.data.items.length === 0 ? (
+              <p>{t("empty")}</p>
+            ) : (
+              <ul className="space-y-3">
+                {list.data.items.map((row) => (
+                  <li key={row.id} className="min-w-0 rounded-lg border p-4">
+                    <VisitRecord row={row} />
+                    <Button
+                      variant="outline"
+                      className="mt-3"
+                      disabled={busy}
+                      onClick={(e) => void open(row, e.currentTarget)}
+                    >
+                      {t("details")}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                disabled={busy || offset === 0}
+                onClick={() => {
+                  const next = new URLSearchParams(search);
+                  next.set("offset", String(Math.max(0, offset - 25)));
+                  setSearch(next);
+                }}
+              >
+                {t("previous")}
+              </Button>
+              <span>{t("total", { count: format.number(list.data.total) })}</span>
+              <Button
+                variant="outline"
+                disabled={busy || offset + 25 >= list.data.total}
+                onClick={() => {
+                  const next = new URLSearchParams(search);
+                  next.set("offset", String(offset + 25));
+                  setSearch(next);
+                }}
+              >
+                {t("next")}
+              </Button>
+            </div>
+          </>
+        )
+      )}
+      {!blocked && failure !== null && <VisitFailure error={failure} />}
+      {editing && (
+        <VisitEditor
+          blocked={blocked}
+          error={barrier}
+          save={save}
+          upload={upload}
+          reload={reload}
+          close={close}
+          focus={focus}
+        />
+      )}
+      {selected && !history && staff && "decision" in selected && (
+        <VisitDecision
+          row={selected}
+          canDecide={
+            actor.role === "expert" &&
+            "canDecide" in (list.data ?? {}) &&
+            (list.data as { canDecide: boolean }).canDecide
+          }
+          blocked={blocked}
+          error={barrier}
+          save={decision}
+          reload={reload}
+          close={close}
+          focus={focus}
+          openHistory={() => setHistory(true)}
+        />
+      )}
+      {selected && !staff && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v) close();
+          }}
+        >
+          <DialogContent
+            showCloseButton={false}
+            finalFocus={focus}
+            className="max-h-[90dvh] min-w-0 grid-cols-[minmax(0,1fr)] overflow-y-auto"
+          >
+            <DialogHeader>
+              <DialogTitle>{t("details")}</DialogTitle>
+              <DialogDescription>{t("immutable")}</DialogDescription>
+            </DialogHeader>
+            {blocked ? (
+              <VisitFailure error={barrier} retry={() => void reload().catch(() => {})} />
+            ) : (
+              <VisitRecord row={selected} />
+            )}
+            <DialogFooter>
+              <Button onClick={close}>{t("close")}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+      {selected && history && (
+        <VisitHistory
+          profileId={profileId}
+          id={selected.id}
+          blocked={blocked}
+          error={barrier}
+          reload={reload}
+          close={() => setHistory(false)}
+          focus={focus}
+          read={(before, signal) =>
+            guarded(
+              async (ticket) => {
+                await proved(ticket, false, selected.id);
+                assert(ticket);
+                const data = await readVisitHistory(profileId, selected.id, before, ticket.controller.signal);
+                assert(ticket);
+                return data;
+              },
+              false,
+              signal,
+            )
+          }
+        />
+      )}
+    </div>
+  );
+}
+import { VisitHistory } from "./history";

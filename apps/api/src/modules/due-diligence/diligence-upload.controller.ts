@@ -47,7 +47,7 @@ export class DiligenceUploadController {
     return this.uploads.metadata(auth.user, profileId, purpose, fileId, auditIp(req));
   }
   @Post(':purpose')
-  @HttpCode(202)
+  @HttpCode(201)
   @Can('imbc_records.edit')
   @UseGuards(DiligenceUploadGuard)
   @ApiConsumes('multipart/form-data')

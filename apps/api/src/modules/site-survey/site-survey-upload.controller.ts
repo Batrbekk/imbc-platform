@@ -46,7 +46,7 @@ export class SiteSurveyUploadController {
     return this.uploads.metadata(auth.user, profileId, fileId, auditIp(req));
   }
   @Post()
-  @HttpCode(202)
+  @HttpCode(201)
   @Can('imbc_records.edit')
   @UseGuards(SiteSurveyUploadGuard)
   @ApiConsumes('multipart/form-data')

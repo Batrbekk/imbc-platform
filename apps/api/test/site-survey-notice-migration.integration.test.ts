@@ -5,16 +5,16 @@ import pg from 'pg';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
 import { openTestPool, resetDatabase, migrateThrough } from './support/database.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
-import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+import { createLegacyNoticeWorkflow } from './support/legacy-notice-migration/workflow.js';
 
 /** Nonempty29→30 technical upgrade; synthetic legacy/journal rows are preservation controls, not SMTP evidence. */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey durable-notice nonempty migration and identity guards', () => {
   vi.setConfig({ hookTimeout: 60000, testTimeout: 30000 });
   let pool: pg.Pool,
-    workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>,
+    workflow: Awaited<ReturnType<typeof createLegacyNoticeWorkflow>>,
     profile: string,
     notice: string;
-  let canonicalBefore: unknown, legacyBefore: unknown, journalBefore: unknown;
+  let canonicalBefore: string, legacyBefore: string, journalBefore: string;
   const canonical = async () =>
     (
       await pool.query(`select jsonb_build_object(
@@ -22,16 +22,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey durable-notice nonempty 
     'operations',(select jsonb_agg(to_jsonb(o) order by o.id) from site_survey_operation o),
     'audit',(select jsonb_agg(to_jsonb(a) order by a.id) from audit_entries a),
     'files',(select jsonb_agg(to_jsonb(f) order by f.id) from file_object f),
-    'versions',(select jsonb_agg(to_jsonb(v) order by v.id) from file_version v)) as data`)
+    'versions',(select jsonb_agg(to_jsonb(v) order by v.id) from file_version v)) ::text as data`)
     ).rows[0]!.data;
   beforeAll(async () => {
     pool = openTestPool();
     await resetDatabase(pool);
     await migrateThrough(pool, '0029_canonical_site_surveys');
-    workflow = await createVerifiedFixtureWorkflow(pool);
+    workflow = await createLegacyNoticeWorkflow(pool);
     const g = await seedSubmissionProfile(pool);
     profile = g.profile;
     const record = await workflow.addSurvey(g);
+    expect(record.report?.scanState).toBe('passed');
+    expect(record.report).not.toHaveProperty('contentAvailable');
+    expect((await pool.query("select exists(select 1 from information_schema.columns where table_name='file_version' and column_name='storage_verified_at') as present")).rows[0].present).toBe(false);
     notice = (await pool.query('select id from site_survey_notice_outbox where profile_id=$1', [profile])).rows[0]!.id;
     await pool.query("update site_survey_notice_outbox set state='queued',queued_at=now() where id=$1", [notice]);
     await pool.query(
@@ -44,12 +47,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey durable-notice nonempty 
       [randomUUID(), notice],
     );
     canonicalBefore = await canonical();
-    legacyBefore = (await pool.query('select jsonb_agg(to_jsonb(r) order by r.id) as data from site_survey_records r'))
+    legacyBefore = (await pool.query('select jsonb_agg(to_jsonb(r) order by r.id)::text as data from site_survey_records r'))
       .rows[0]!.data;
-    journalBefore = (await pool.query('select jsonb_agg(to_jsonb(n) order by n.id) as data from notification n'))
+    journalBefore = (await pool.query('select jsonb_agg(to_jsonb(n) order by n.id)::text as data from notification n'))
       .rows[0]!.data;
     expect(record.id).toBeTruthy();
-    await migrateThrough(pool);
+    await migrateThrough(pool, '0030_survey_notice_delivery');
   });
   afterAll(async () => {
     await workflow?.close();
@@ -58,11 +61,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey durable-notice nonempty 
   it('preserves all canonical record/audit/pins, unresolved legacy rows and existing journal receipts', async () => {
     expect(await canonical()).toEqual(canonicalBefore);
     expect(
-      (await pool.query('select jsonb_agg(to_jsonb(r) order by r.id) as data from site_survey_records r')).rows[0]!
+      (await pool.query('select jsonb_agg(to_jsonb(r) order by r.id)::text as data from site_survey_records r')).rows[0]!
         .data,
     ).toEqual(legacyBefore);
     expect(
-      (await pool.query('select jsonb_agg(to_jsonb(n) order by n.id) as data from notification n')).rows[0]!.data,
+      (await pool.query('select jsonb_agg(to_jsonb(n) order by n.id)::text as data from notification n')).rows[0]!.data,
     ).toEqual(journalBefore);
   });
   it('recovers old queued marks as pending without inventing sent mail or rewinding generations', async () => {
@@ -88,7 +91,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey durable-notice nonempty 
     const before = (
       await pool.query('select to_jsonb(n) as data from site_survey_notice_outbox n where id=$1', [notice])
     ).rows[0]!.data;
-    await migrateThrough(pool);
+    await migrateThrough(pool, '0030_survey_notice_delivery');
     expect(await canonical()).toEqual(canonicalBefore);
     expect(
       (await pool.query('select to_jsonb(n) as data from site_survey_notice_outbox n where id=$1', [notice])).rows[0]!

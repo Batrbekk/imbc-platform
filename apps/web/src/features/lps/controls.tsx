@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import { useLpsAuthority } from "./authority";
 
 export function LpsField({ label, value, onChange, disabled, multiline, type = "text", hint, error, inputMode }: {
   label: string; value: string; onChange: (value: string) => void; disabled?: boolean; multiline?: boolean;
@@ -27,11 +28,11 @@ export function LpsReferencePicker({ kind, label, value, selected = [], onChange
   kind: DictionaryCode; label: string; value: string | null; selected?: readonly LpsChoice[];
   onChange: (id: string | null, choice?: LpsChoice) => void; disabled?: boolean; hint?: string; error?: string;
 }) {
-  const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), id = useId();
+  const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), id = useId(), authority = useLpsAuthority();
   const [search, setSearch] = useState(""), [query, setQuery] = useState(""), [page, setPage] = useState(1);
   useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [search]);
-  const result = useQuery({ queryKey: ["lps", "reference", kind, locale, query, page], enabled: !disabled,
-    queryFn: () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${new URLSearchParams({ q: query, lang: locale, page: String(page), pageSize: "100" })}`) });
+  const result = useQuery({ queryKey: [...authority.key, "reference", kind, locale, query, page], enabled: authority.visible && !disabled, gcTime: 0,
+    queryFn: ({ signal }) => authority.read(signal, () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${new URLSearchParams({ q: query, lang: locale, page: String(page), pageSize: "100" })}`, { signal })) });
   const metadata = new Map<string, LpsChoice>(selected.map((item) => [item.id, item]));
   for (const item of result.data?.items ?? []) metadata.set(item.id, { id: item.id, code: item.code, names: { en: null, ru: null, kk: null, [locale]: item.name }, retiredAt: null });
   const name = (item: LpsChoice) => `${item.code} — ${entryDisplayName(item.names, locale, item.code)}${item.retiredAt ? ` (${t("retired")})` : ""}${kind === "programme" && item.code === "LC" ? ` (${t("legacy")})` : ""}`;

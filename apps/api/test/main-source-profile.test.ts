@@ -1,3 +1,4 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -155,7 +156,7 @@ describe.skipIf(!url)('Stage 4b actual Main source pins, per-field saves and COW
 
   beforeAll(async () => {
     const target = new URL(url!);
-    if (target.hostname !== '127.0.0.1' || target.port !== '55435' || target.pathname !== '/imbc_eondiris_test')
+    if (target.hostname !== '127.0.0.1' || target.port !== String(nativeContext().port) || target.pathname !== '/imbc_eondiris_test')
       throw new Error('Isolated source database required');
     pool = new pg.Pool({ connectionString: url, max: 8 });
     await resetDatabase(pool);

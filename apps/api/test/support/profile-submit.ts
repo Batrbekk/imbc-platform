@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { COMPANY_ISO_CODES, type SectionKind } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { sql, and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import * as s from '../../src/database/schema/index.js';
@@ -13,6 +13,7 @@ import { PersonnelHandler } from '../../src/modules/profiles/personnel.handler.j
 import { ProductionHandler } from '../../src/modules/profiles/production.handler.js';
 import { ProductsHandler } from '../../src/modules/profiles/products.handler.js';
 import { defineSectionHandler } from '../../src/modules/profiles/section-handler.js';
+import { legacyFileVersion } from './legacy-file-schema.js';
 import { seedProfileGraph } from './profile-graph.js';
 
 export const submissionHandlers = () => [
@@ -175,7 +176,7 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     .insert(s.fileObject)
     .values({ organizationId: graph.org, purpose: 'document_file', dataClass: 'b_manufacturer' })
     .returning();
-  await db.insert(s.fileVersion).values({
+  const charterVersion = {
     fileObjectId: file!.id,
     versionNumber: 1,
     originalName: 'charter.pdf',
@@ -183,8 +184,10 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     declaredMediaType: 'application/pdf',
     checksum: 'fixture',
     storageKey: randomUUID(),
-    scanState: 'passed',
-  });
+  };
+  const currentFileModel = (await pool.query<{ present: boolean }>("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='file_version' and column_name='storage_verified_at') present")).rows[0]!.present;
+  if (currentFileModel) await db.insert(s.fileVersion).values({ ...charterVersion, storageVerifiedAt: sql`now()` });
+  else await db.insert(legacyFileVersion).values({ ...charterVersion, scanState: 'passed' });
   await db.insert(s.document).values({
     sectionRevisionId: graph.revisions.documents!,
     organizationId: graph.org,

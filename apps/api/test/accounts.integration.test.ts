@@ -91,10 +91,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('организации и ак�
     expect(imbc.name).toBe('IMBC');
     expect(imbc.accounts.map((a) => a.email)).toEqual(['admin@imbc.local', 'director@imbc.local', 'expert@imbc.local']);
     expect(imbc.accounts.map((a) => a.role)).toEqual(['administrator', 'director', 'expert']);
-    // Операторы: демо-оператор seed и NCOC, TCO, KPO из 0008 — все major (GEN-05).
+    // GEN-05: seed создаёт обычного оператора; major принадлежит только трём canonical identities.
     const operators = organizations.filter((o) => o.type === 'operator');
     expect(operators.map((o) => o.name).sort()).toEqual(['KPO', 'NCOC', 'TCO', 'Оператор (демо)'].sort());
-    expect(operators.every((o) => o.isMajorOperator)).toBe(true);
+    expect(operators.find((o) => o.name === 'Оператор (демо)')!.isMajorOperator).toBe(false);
+    const canonicalIds = (
+      await pool.query('select organization_id as id from canonical_major_operator order by organization_id')
+    ).rows.map((r) => r.id);
+    expect(
+      operators
+        .filter((o) => o.isMajorOperator)
+        .map((o) => o.id)
+        .sort(),
+    ).toEqual(canonicalIds);
+    expect(canonicalIds).toHaveLength(3);
   });
 
   it('в ответе нет ключей профиля: status, bin, updateStatus, tier, completenessPct (ADM-06)', async () => {

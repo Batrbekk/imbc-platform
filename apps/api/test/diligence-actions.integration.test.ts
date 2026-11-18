@@ -1,3 +1,4 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import { transactionWasRolledBack } from '../src/database/transaction.js';
 import * as s from '../src/database/schema/index.js';
-import { FILE_SCAN_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { QUEUES } from '../src/jobs/queues.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { DiligenceRunController } from '../src/modules/due-diligence/diligence-run.controller.js';
 import { DiligenceRunService } from '../src/modules/due-diligence/diligence-run.service.js';
@@ -26,13 +27,11 @@ import { DiligenceService } from '../src/modules/due-diligence/diligence.service
 import { FilesService } from '../src/modules/files/files.service.js';
 import { FilesController } from '../src/modules/files/files.controller.js';
 import { acceptUpload } from '../src/modules/files/upload.js';
-import { FileScanJob } from '../src/worker/file-scan.job.js';
 import { recordDiligenceSourceReceipt } from '../src/modules/due-diligence/source-snapshot-store.js';
 import { ADATA_DILIGENCE_SCHEMA_SHA256 } from '../src/modules/due-diligence/adata-normalizer.js';
 import { DILIGENCE_CATALOG, DILIGENCE_CATALOG_VERSION } from '../src/modules/due-diligence/catalog.js';
 import { evaluateReceivedDiligence } from '../src/modules/due-diligence/scoring.js';
 import { storedDiligenceState } from '../src/modules/due-diligence/diligence-operation.js';
-import { StubAntivirus } from './support/antivirus-stub.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
@@ -49,9 +48,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       diligence: DiligenceService,
       uploads: DiligenceUploadService,
       runs: DiligenceRunService;
-    let storage: MemoryObjectStorage, files: FilesService, scan: FileScanJob, antivirus: StubAntivirus;
+    let storage: MemoryObjectStorage, files: FilesService;
     const role = `dd_actions_${randomUUID().replaceAll('-', '')}`;
-    const env = { S3_BUCKET_QUARANTINE: 'dd-quarantine', S3_BUCKET_FILES: 'dd-files' } as Env;
+    const env = { S3_BUCKET_FILES: 'dd-files' } as Env;
     const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url));
     const form = () => {
       const value = new FormData();
@@ -64,7 +63,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const runPath = (g: Fixture) => `/api/v1/profiles/${g.profile}/due-diligence/runs`;
     const upload = async (g: Fixture, purpose = 'due_diligence_report'): Promise<ProfileUpload> => {
       const response = await http.upload(uploadPath(g, purpose), 'expert', form());
-      expect(response.status).toBe(202);
+      expect(response.status).toBe(201);
       return profileUploadSchema.parse(await response.json());
     };
     const counts = async (g: Fixture) =>
@@ -109,8 +108,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     beforeAll(async () => {
       pool = openTestPool();
       const target = new URL(process.env.TEST_DATABASE_URL!);
-      if (target.hostname !== '127.0.0.1' || target.port !== '55433')
-        throw new Error('DD isolated exclusive 55433 required');
+      if (target.hostname !== '127.0.0.1' || ![String(nativeContext().port)].includes(target.port))
+        throw new Error('Verified disposable native database required');
       await resetDatabase(pool);
       await migrateThrough(pool);
       db = drizzle(pool, { schema: s, casing: 'snake_case' });
@@ -151,15 +150,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         schedule: false,
       });
       await boss.start();
-      await boss.createQueue(QUEUES.fileScan, FILE_SCAN_QUEUE_OPTIONS);
       await boss.createQueue(QUEUES.adataPrefill);
       await pool.query(
         `grant usage on schema pgboss_auth_test to "${role}"; grant select,insert,update,delete on all tables in schema pgboss_auth_test to "${role}"`,
       );
       storage = new MemoryObjectStorage();
-      antivirus = new StubAntivirus();
       files = new FilesService(appDb, boss, storage, env, audit);
-      scan = new FileScanJob(appDb, storage, antivirus, env, audit, boss, {});
       diligence = new DiligenceService(appPool, audit);
       uploads = new DiligenceUploadService(appPool, files, audit);
       runs = new DiligenceRunService(appPool, audit, boss);
@@ -188,25 +184,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const g = await seedSubmissionProfile(pool),
           before = await counts(g);
         const response = await http.upload(uploadPath(g), roleName, form());
-        expect(response.status).toBe(roleName === 'expert' ? 202 : 403);
+        expect(response.status).toBe(roleName === 'expert' ? 201 : 403);
         const run = await http.send('POST', runPath(g), roleName, {});
         expect(run.status).toBe(roleName === 'expert' ? 202 : 403);
         if (roleName !== 'expert') expect(await counts(g)).toEqual(before);
       },
     );
     it.each(['due_diligence_report', 'enhanced_due_diligence_report'])(
-      'scans %s and only explicit current/history owner grants exact bytes',
+      'registers %s and only explicit current/history owner grants exact bytes',
       async (purpose) => {
         const g = await seedSubmissionProfile(pool);
         const candidate = await upload(g, purpose);
         const row = (await db.select().from(s.fileVersion).where(eq(s.fileVersion.id, candidate.upload.versionId)))[0]!;
-        expect(storage.keys(env.S3_BUCKET_QUARANTINE)).toContain(row.storageKey);
+        expect(storage.keys(env.S3_BUCKET_FILES)).toContain(row.storageKey);
         expect((await http.get(`/api/v1/files/${candidate.upload.fileId}/content`, 'director')).status).toBe(403);
-        await scan.run({ fileVersionId: row.id });
         const metadata = await http.get(`${uploadPath(g, purpose)}/${candidate.upload.fileId}`, 'expert');
         expect(metadata.status).toBe(200);
         expect(profileUploadStateSchema.parse(await metadata.json()).upload).toMatchObject({
-          scanState: 'passed',
+          contentAvailable: true,
           canDownload: false,
         });
         expect((await http.get(`/api/v1/files/${candidate.upload.fileId}/content`, 'director')).status).toBe(403);
@@ -234,16 +229,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await db.insert(s.fileVersion).values({
           fileObjectId: candidate.upload.fileId,
           versionNumber: 2,
-          originalName: 'Rejected later candidate.pdf',
+          originalName: 'Unavailable later candidate.pdf',
           byteSize: 1,
           declaredMediaType: 'application/pdf',
-          checksum: 'rejected-fixture',
+          checksum: 'unavailable-fixture',
           storageKey: randomUUID(),
-          scanState: 'rejected',
-          rejectionReason: 'malware',
+          storageVerifiedAt: null,
         });
         const history = await diligence.history({ actor: director }, g.profile);
-        expect(history[0]!.reports).toEqual([
+        expect(history[0]!.reports).toMatchObject([
           {
             fileId: candidate.upload.fileId,
             versionId: candidate.upload.versionId,
@@ -275,31 +269,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await pool.query('update file_version set uploaded_by=$2 where id=$1', [candidate.upload.versionId, director.id]);
       expect((await http.get(`${uploadPath(g)}/${candidate.upload.fileId}`, 'expert')).status).toBe(404);
     });
-    it('rejects scanned threats and preserves scan rejection reason without business mutation', async () => {
-      const g = await seedSubmissionProfile(pool);
-      const candidate = await upload(g);
-      antivirus.verdict = { clean: false, signature: 'Synthetic.Test.Signature' };
-      try {
-        await scan.run({ fileVersionId: candidate.upload.versionId });
-      } finally {
-        antivirus.verdict = { clean: true };
-      }
-      const response = await http.get(`${uploadPath(g)}/${candidate.upload.fileId}`, 'expert');
-      expect(profileUploadStateSchema.parse(await response.json()).upload).toMatchObject({
-        scanState: 'rejected',
-        rejectionReason: 'malware',
-        canDownload: false,
-      });
-      await expect(
-        diligence.override({ actor: expert }, g.profile, {
-          expectedUpdatedAt: null,
-          result: 'green',
-          comment: null,
-          reportFileId: candidate.upload.fileId,
-        }),
-      ).rejects.toMatchObject({ status: 400 });
-      expect((await diligence.read({ actor: expert }, g.profile)).record).toBeNull();
-    });
+    
     it('rechecks persisted actor after staging and removes bytes when authority changed', async () => {
       const g = await seedSubmissionProfile(pool),
         before = await counts(g),
@@ -345,7 +315,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await counts(g)).toEqual(before);
       expect(storage.objects.size).toBe(staged);
     });
-    it('retains committed report bytes and scan job when the registration COMMIT acknowledgement is lost', async () => {
+    it('retains committed report bytes and no scan job when the registration COMMIT acknowledgement is lost', async () => {
       const g = await seedSubmissionProfile(pool);
       const failure = new Error('Synthetic COMMIT acknowledgement lost');
       const faultyUploads = new DiligenceUploadService(loseAcknowledgement('commit', 2, failure), files, audit);
@@ -369,15 +339,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).rows;
       expect(versions).toHaveLength(1);
       const version = versions[0]!;
-      expect(storage.objects.get(`${env.S3_BUCKET_QUARANTINE}/${version.storage_key}`)).toEqual(bytes);
+      expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${version.storage_key}`)).toEqual(bytes);
       expect(
         (
           await pool.query(`select 1 from pgboss_auth_test.job where name=$1 and data->>'fileVersionId'=$2`, [
-            QUEUES.fileScan,
+            'file-scan',
             version.id,
           ])
         ).rowCount,
-      ).toBe(1);
+      ).toBe(0);
       expect(
         (
           await pool.query(
@@ -386,17 +356,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await scan.run({ fileVersionId: version.id });
       expect(
         (await uploads.metadata(expert, g.profile, 'due_diligence_report', version.file_object_id, null)).upload
-          .scanState,
-      ).toBe('passed');
+          .contentAvailable,
+      ).toBe(true);
       expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${version.storage_key}`)).toEqual(bytes);
     });
-    it('retains quarantine bytes when a failed registration also loses its ROLLBACK acknowledgement', async () => {
+    it('retains private bytes bytes when a failed registration also loses its ROLLBACK acknowledgement', async () => {
       const g = await seedSubmissionProfile(pool),
         before = await counts(g);
-      const staged = new Set(storage.keys(env.S3_BUCKET_QUARANTINE));
+      const staged = new Set(storage.keys(env.S3_BUCKET_FILES));
       const failure = new Error('Synthetic ROLLBACK acknowledgement lost');
       const brokenAudit = {
         record: async () => {
@@ -420,9 +389,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((outcome as Error & { cause: unknown }).cause).toBe(failure);
       expect(transactionWasRolledBack(outcome)).toBe(false);
       expect(await counts(g)).toEqual(before);
-      const retained = storage.keys(env.S3_BUCKET_QUARANTINE).filter((key) => !staged.has(key));
+      const retained = storage.keys(env.S3_BUCKET_FILES).filter((key) => !staged.has(key));
       expect(retained).toHaveLength(1);
-      expect(storage.objects.get(`${env.S3_BUCKET_QUARANTINE}/${retained[0]}`)).toEqual(bytes);
+      expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${retained[0]}`)).toEqual(bytes);
     });
     it('schedules one pending logical request for parallel SME intents, with no GET-triggered provider calls', async () => {
       const g = await seedSubmissionProfile(pool);

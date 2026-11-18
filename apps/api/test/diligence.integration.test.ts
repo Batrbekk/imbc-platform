@@ -1,3 +1,4 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ROLES, diligenceHistorySchema, type Role } from '@imbc/contracts';
@@ -124,8 +125,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
   beforeAll(async () => {
     pool = openTestPool();
     const target = new URL(process.env.TEST_DATABASE_URL!);
-    if (target.hostname !== '127.0.0.1' || target.port !== '55433')
-      throw new Error('DD runner requires exclusive isolated port 55433');
+    if (target.hostname !== '127.0.0.1' || ![String(nativeContext().port)].includes(target.port))
+      throw new Error('Verified disposable native database required');
     await resetDatabase(pool);
     await migrateThrough(pool);
     db = drizzle(pool, { schema: s, casing: 'snake_case' });
@@ -598,7 +599,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
           declaredMediaType: 'application/pdf',
           checksum: 'fixture',
           storageKey: randomUUID(),
-          scanState: state,
+          storageVerifiedAt: state === 'passed' ? sql`now()` : null,
         })
         .returning()
     )[0]!;
@@ -625,7 +626,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
       declaredMediaType: 'application/pdf',
       checksum: 'fixture2',
       storageKey: randomUUID(),
-      scanState: 'passed',
+      storageVerifiedAt: sql`now()`,
     });
     const decision = await diligenceReportReadRule({
       tx: appDb,

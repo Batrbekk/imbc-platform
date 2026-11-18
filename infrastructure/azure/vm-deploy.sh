@@ -11,7 +11,8 @@
 #       только показать, что синхронизация конвейера для <sha> удалит и изменит; без Compose,
 #       журнала и изменений каталога приложения (deploy.sh preview <sha>)
 #
-# Далее одинаково: блокировка flock, проверка серверной .env, синхронизация, Compose build/up
+# Далее одинаково: блокировка flock, readonly проверка файлового cutover, проверка серверной .env,
+# синхронизация, Compose build/up
 # с compose.yaml + compose.azure.yaml, reload Caddy, sync-realm.py, готовность HTTPS/API,
 # проверка закрытых маршрутов. Полный журнал — /var/log/imbc-deploy/ (только root, последние 20).
 # Последняя строка вывода: IMBC_DEPLOY_RESULT=ok revision=<sha> | IMBC_DEPLOY_RESULT=failed step=<шаг>
@@ -208,7 +209,7 @@ acquire_lock() {
 preflight() {
   local command
   local -a commands=(rsync python3 curl flock tar find)
-  [[ "$MODE" == preview ]] || commands+=(docker)
+  [[ "$MODE" == preview ]] || commands+=(docker pgrep)
   for command in "${commands[@]}"; do
     command -v "$command" >/dev/null || die "На VM не найдена команда $command"
   done
@@ -291,7 +292,7 @@ PY
 verify_tree() {
   local path
   for path in compose.yaml compose.azure.yaml .env.example infrastructure/azure/Caddyfile \
-      infrastructure/azure/sync-realm.py; do
+      infrastructure/azure/sync-realm.py infrastructure/azure/check-file-deploy-state.py; do
     [[ -f "$STAGE/src/$path" && ! -L "$STAGE/src/$path" ]] \
       || die "В исходниках нет $path: коммит не подходит для этого стенда; каталог приложения не изменён"
   done
@@ -456,6 +457,13 @@ preview_sync() {
 
 compose() { (cd "$APP_DIR" && docker compose "${COMPOSE_FILES[@]}" "$@"); }
 
+# Host/admin only: reads actual DB/queue/runtime before .env or source changes. No transition,
+# process stop, implicit owner/API privilege or marker can substitute for finalized native state.
+file_cutover_check() {
+  reported python3 "$STAGE/src/infrastructure/azure/check-file-deploy-state.py" "$STAGE/src" "$APP_DIR" \
+    || die 'Обычная поставка остановлена: требуется согласованное состояние БД/очередей/runtime и контролируемый файловый cutover'
+}
+
 compose_config() { compose config --quiet; }
 compose_start() { compose up -d --build --remove-orphans --wait --wait-timeout 600; }
 caddy_reload() { compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; }
@@ -530,6 +538,7 @@ if [[ "$MODE" == pipeline ]]; then
 else
   step source check_staging
 fi
+step file-cutover-check file_cutover_check
 step env check_env
 step sync sync_tree
 # Миграции применяет сервис migrate стека Compose (expand → migrate → contract, NFR-06).

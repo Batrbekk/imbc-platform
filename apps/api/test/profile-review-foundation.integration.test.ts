@@ -603,7 +603,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         declared_media_type: 'application/pdf',
         checksum: 'later',
         storage_key: randomUUID(),
-        scan_state: 'passed',
+        storage_verified_at: (await pool.query<{ at: string }>('select now()::text at')).rows[0]!.at,
+        uploaded_at: '2020-01-01T00:00:00Z',
       });
       await expect(
         decide(pool, g, a, 'documents', { file_version_id: later.id, file_object_id: object }),

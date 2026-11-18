@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FilePurpose, Role, SectionKind } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -20,9 +20,10 @@ import { captureRevisionFileVersions, frozenRevisionFileVersion } from '../src/m
 import type { AcceptedUpload } from '../src/modules/files/upload.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
+import { seedFileActors } from './support/file-actors.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const UPLOADER = '00000000-0000-4000-8000-0000000000f1';
+let UPLOADER: string;
 type Profile = { organizationId: string; profileId: string };
 type OwnerKind = 'chart' | 'cv' | 'extract' | 'process_photo' | 'equipment_photo' | 'certificate' | 'document';
 const cases: { purpose: FilePurpose; owner: OwnerKind; section: SectionKind }[] = [
@@ -36,16 +37,20 @@ const cases: { purpose: FilePurpose; owner: OwnerKind; section: SectionKind }[] 
   { purpose: 'document_file', owner: 'document', section: 'documents' },
 ];
 
-describe.skipIf(!databaseUrl)('file owner graph and immutable version selection (GEN-09, DATA-04–07)', () => {
+describe.skipIf(!databaseUrl)('file owner graph and immutable version selection (GEN-09, DATA-04–06)', () => {
   vi.setConfig({ testTimeout: 30000 });
   let pool: pg.Pool;
   let db: Database;
   let service: FilesService;
   let dictionaries: DictionariesService;
   let admin: AuthUser;
+  let storage: MemoryObjectStorage;
+  let staffActors: Record<Role, AuthUser>;
+  const producerActors = new Map<string, AuthUser>();
+  let foreignProducer: AuthUser;
 
   const auth = (role: Role, organizationId: string) =>
-    ({ user: { id: randomUUID(), role, organizationId } }) as AuthContext;
+    ({ user: role === 'manufacturer' ? producerActors.get(organizationId) ?? foreignProducer : staffActors[role] }) as AuthContext;
   const profile = async (): Promise<Profile> => {
     const organizationId = (
       await pool.query<{ id: string }>(
@@ -58,6 +63,9 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
         organizationId,
       ])
     ).rows[0]!.id;
+    staffActors = await seedFileActors(pool, organizationId);
+    producerActors.set(organizationId, staffActors.manufacturer);
+    foreignProducer ??= staffActors.manufacturer;
     return { organizationId, profileId };
   };
   const revision = async (p: Profile, kind: SectionKind) => {
@@ -78,14 +86,15 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     const versionId = await version(fileObjectId, 1, scanState);
     return { fileObjectId, versionId };
   };
-  const version = async (fileObjectId: string, number: number, scanState = 'passed') =>
-    (
-      await pool.query<{ id: string }>(
-        `insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,scan_state,storage_key)
-     values ($1,$2,$3,10,'application/pdf','application/pdf',$4,$5,$6) returning id`,
-        [fileObjectId, number, `v${number}.pdf`, '0'.repeat(64), scanState, randomUUID()],
-      )
-    ).rows[0]!.id;
+  const version = async (fileObjectId: string, number: number, state = 'passed') => {
+    const key = randomUUID(), bytes = Buffer.alloc(10);
+    await storage.put('owner-files', key, bytes, 'application/pdf');
+    return (await pool.query<{id: string}>(
+      `insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,storage_verified_at,storage_key)
+       values($1,$2,$3,10,'application/pdf','application/pdf',$4,CASE WHEN $5 THEN now() ELSE NULL END,$6) returning id`,
+      [fileObjectId, number, `v${number}.pdf`, createHash('sha256').update(bytes).digest('hex'), state === 'passed', key],
+    )).rows[0]!.id;
+  };
   const attach = async (p: Profile, revisionId: string, fileId: string, owner: OwnerKind, group = 'product') => {
     const args = [revisionId, p.organizationId, fileId];
     if (owner === 'chart' || owner === 'cv') {
@@ -171,16 +180,14 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     await resetDatabase(pool);
     await migrateThrough(pool);
     db = drizzle(pool, { schema, casing: 'snake_case' });
+    storage = new MemoryObjectStorage();
     const uploaderProfile = await profile();
-    await pool.query(
-      "insert into user_accounts(id,organization_id,email,role,state) values ($1,$2,'uploader@factory.local','manufacturer','active')",
-      [UPLOADER, uploaderProfile.organizationId],
-    );
+    UPLOADER = producerActors.get(uploaderProfile.organizationId)!.id;
     service = new FilesService(
       db,
       { send: vi.fn().mockResolvedValue('job') } as unknown as PgBoss,
-      new MemoryObjectStorage(),
-      {} as Env,
+      storage,
+      { S3_BUCKET_FILES: 'owner-files' } as Env,
       { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
     );
     const imbcId = (await pool.query<{ id: string }>("select id from organizations where type='imbc'")).rows[0]!.id;
@@ -224,12 +231,12 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     },
   );
 
-  it('own orphan preview is permitted; orphan SME/director and administrator/operator/observer are denied before scan', async () => {
+  it('own orphan preview is permitted; orphan SME/director and administrator/operator/observer are denied when content availability is unknown', async () => {
     const p = await profile();
     const f = await file(p, 'cv', 'pending');
     await expect(
       service.describe(auth('manufacturer', p.organizationId), f.fileObjectId, null, null),
-    ).rejects.toMatchObject({ code: 'file_pending_scan' });
+    ).rejects.toMatchObject({ code: 'file_content_unavailable' });
     for (const role of ['expert', 'director', 'administrator', 'operator', 'observer'] as const)
       await expect(service.describe(auth(role, p.organizationId), f.fileObjectId, null, null)).rejects.toMatchObject({
         code: 'forbidden',
@@ -351,8 +358,8 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     }
     await expect(
       service.describe(auth('manufacturer', p.organizationId), f.fileObjectId, null, null),
-    ).rejects.toMatchObject({ code: 'file_pending_scan' });
-    await pool.query("update file_version set scan_state='passed',scanned_at=now() where id=$1", [secondVersion]);
+    ).rejects.toMatchObject({ code: 'file_content_unavailable' });
+    await pool.query("update file_version set storage_verified_at=now() where id=$1", [secondVersion]);
     expect(await service.describe(auth('manufacturer', p.organizationId), f.fileObjectId, null, null)).toMatchObject({
       versionNumber: 2,
     });
@@ -365,13 +372,13 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     ).toMatchObject({ fileVersionId: f.versionId, versionNumber: 1 });
   });
 
-  it('freeze without snapshot fails closed even after a late scan passes', async () => {
+  it('freeze without snapshot fails closed even after a late storage reconciliation', async () => {
     const p = await profile();
     const r = await revision(p, 'documents');
     const f = await file(p, 'document_file', 'pending');
     await attach(p, r, f.fileObjectId, 'document');
     await freeze(r);
-    await pool.query("update file_version set scan_state='passed',scanned_at=now() where id=$1", [f.versionId]);
+    await pool.query("update file_version set storage_verified_at=now() where id=$1", [f.versionId]);
     await expect(service.describe(auth('expert', p.organizationId), f.fileObjectId, null, null)).rejects.toMatchObject({
       code: 'forbidden',
     });
@@ -477,7 +484,7 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     ).toBe(1);
   });
 
-  it('a replacement holding file_object is seen after the snapshot lock wait; latest pending cannot capture an older passed version', async () => {
+  it('a replacement holding file_object is seen after the snapshot lock wait; latest unavailable cannot capture an older available version', async () => {
     const p = await profile();
     const r = await revision(p, 'documents');
     const f = await file(p, 'document_file');
@@ -488,7 +495,7 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
       await client.query('begin');
       await client.query('select id from file_object where id=$1 for update', [f.fileObjectId]);
       await client.query(
-        `insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,scan_state,storage_key) values($1,2,'v2.pdf',10,'application/pdf',$2,'pending',$3)`,
+        `insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_verified_at,storage_key) values($1,2,'v2.pdf',10,'application/pdf',$2,null,$3)`,
         [f.fileObjectId, '0'.repeat(64), randomUUID()],
       );
       pending = db
@@ -501,7 +508,7 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
         .catch((error: unknown) => error);
       await vi.waitFor(blocked);
       await client.query('commit');
-      expect(await pending).toMatchObject({ code: 'file_pending_scan' });
+      expect(await pending).toMatchObject({ code: 'file_content_unavailable' });
       expect((await pool.query('select * from revision_file_version where section_revision_id=$1', [r])).rowCount).toBe(
         0,
       );
@@ -557,7 +564,7 @@ describe.skipIf(!databaseUrl)('file owner graph and immutable version selection 
     await snapshot;
     const second = await replacement!;
     expect(second.versionNumber).toBe(2);
-    await pool.query("update file_version set scan_state='passed' where id=$1", [second.versionId]);
+    await pool.query("update file_version set storage_verified_at=now() where id=$1", [second.versionId]);
     expect(await service.describe(auth('expert', p.organizationId), f.fileObjectId, null, null)).toMatchObject({
       versionNumber: 1,
     });

@@ -26,8 +26,7 @@ type CandidateVersion = {
   originalName: string;
   byteSize: number;
   mediaType: string;
-  scanState: string;
-  rejectionReason: string | null;
+  contentAvailable: boolean;
   uploadedAt: string;
   uploadedBy: string | null;
 };
@@ -36,7 +35,7 @@ const candidateVersion = async (tx: Database, fileId: string): Promise<Candidate
     await tx.execute<CandidateVersion>(sql`
     select file_object_id as "fileId",id as "versionId",version_number as "versionNumber",
       original_name as "originalName",byte_size::int as "byteSize",coalesce(detected_media_type,declared_media_type) as "mediaType",
-      scan_state as "scanState",rejection_reason as "rejectionReason",
+      storage_verified_at is not null as "contentAvailable",
       to_char(uploaded_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "uploadedAt",uploaded_by as "uploadedBy"
     from file_version where file_object_id=${fileId} order by version_number desc limit 1 for share`)
   ).rows[0];

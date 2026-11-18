@@ -1,3 +1,4 @@
+import { nativeContext } from './support/native-cohort.js';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,10 +31,10 @@ describe.skipIf(!connectionString)('e-Ondiris immutable local copy: PostgreSQL 1
     const url = new URL(connectionString!);
     if (
       !['127.0.0.1', 'localhost'].includes(url.hostname) ||
-      url.port !== '55435' ||
+      url.port !== String(nativeContext().port) ||
       url.pathname !== '/imbc_eondiris_test'
     )
-      throw new Error('EONDIRIS_TEST_DATABASE_URL must target isolated localhost:55435/imbc_eondiris_test');
+      throw new Error('Verified disposable native database required');
     pool = new pg.Pool({ connectionString, max: 6 });
     store = new EOndirisSnapshotStore(pool, { allowSynthetic: true });
   });

@@ -5,6 +5,7 @@ import { useBeforeUnload, useBlocker } from "react-router";
 import type { z } from "zod";
 
 import { api, ApiError } from "@/lib/api";
+import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
 
 export type SectionFieldErrors = Record<string, string>;
 export function useSectionDraft<Read, Write>(
@@ -12,8 +13,10 @@ export function useSectionDraft<Read, Write>(
   initial: SectionRead<Read>,
   editable: (data: Read) => Write,
   schema: z.ZodType<Write>,
+  uploading = false,
 ) {
   const cache = useQueryClient();
+  const scope = useOwnProfileScope("sections", kind);
   const [server, setServer] = useState(initial);
   const [draft, setDraft] = useState<Write>(() => editable(initial.data));
   const [editing, setEditing] = useState(initial.profileStatus !== "verified");
@@ -22,26 +25,26 @@ export function useSectionDraft<Read, Write>(
   const [failure, setFailure] = useState<string | null>(null);
   const [errors, setErrors] = useState<SectionFieldErrors>({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(editable(server.data));
-  const disabled = initial.readOnly || !editing || saving;
+  const disabled = initial.readOnly || !editing || saving || !scope.allowed;
   // Sync a clean draft when a new server value arrives; dirty input keeps its original editVersion.
   if (!dirty && !saving && initial !== server) {
     setServer(initial);
     const refreshed = editable(initial.data);
-    // A scan-only refresh must keep equivalent equipment row objects and their in-flight upload controls.
+    // An availability-only refresh must keep equivalent equipment row objects and their in-flight upload controls.
     if (JSON.stringify(refreshed) !== JSON.stringify(draft)) setDraft(refreshed);
   }
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }) => (dirty || uploading) && currentLocation.pathname !== nextLocation.pathname,
   );
   useBeforeUnload(
     useCallback(
       (event) => {
-        if (dirty) {
+        if (dirty || uploading) {
           event.preventDefault();
           event.returnValue = "";
         }
       },
-      [dirty],
+      [dirty, uploading],
     ),
   );
 
@@ -57,6 +60,7 @@ export function useSectionDraft<Read, Write>(
     setFailure(null);
   }
   async function save() {
+    if (saving || uploading || disabled) return;
     const parsed = schema.safeParse(draft);
     if (!parsed.success) {
       setErrors(Object.fromEntries(parsed.error.issues.map((issue) => [issue.path.join("."), issue.message])));
@@ -71,10 +75,11 @@ export function useSectionDraft<Read, Write>(
         method: "PUT",
         json: { editVersion: server.editVersion, data: parsed.data },
       });
+      if (!isOwnProfileScopeCurrent(cache, scope.identity)) return;
       reset(next);
       setSaved(true);
       if (next.profileStatus === "verified") setEditing(false);
-      cache.setQueryData(["profile", "sections", kind], next);
+      cache.setQueryData(scope.queryKey, next);
       await cache.invalidateQueries({ queryKey: ["profile"], exact: false });
     } catch (error) {
       const problem = error instanceof ApiError ? error : null;
@@ -85,11 +90,13 @@ export function useSectionDraft<Read, Write>(
     }
   }
   async function reload() {
+    if (saving || uploading) return;
     setSaving(true);
     try {
       const next = await api<SectionRead<Read>>(`/v1/profiles/own/sections/${kind}`);
+      if (!isOwnProfileScopeCurrent(cache, scope.identity)) return;
       reset(next);
-      cache.setQueryData(["profile", "sections", kind], next);
+      cache.setQueryData(scope.queryKey, next);
     } catch {
       setFailure("internal");
     } finally {

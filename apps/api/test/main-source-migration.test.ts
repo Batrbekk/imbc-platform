@@ -1,3 +1,4 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -12,7 +13,7 @@ const url = process.env.EONDIRIS_TEST_DATABASE_URL;
 describe.skipIf(!url)('0026 historical unknown ownership expansion', () => {
   it('adds unknown technical provenance to old working/frozen rows without adopting legacy NULL or rewriting facts', async () => {
     const target = new URL(url!);
-    if (target.hostname !== '127.0.0.1' || target.port !== '55435' || target.pathname !== '/imbc_eondiris_test')
+    if (target.hostname !== '127.0.0.1' || target.port !== String(nativeContext().port) || target.pathname !== '/imbc_eondiris_test')
       throw new Error('Isolated source DB required');
     const pool = new pg.Pool({ connectionString: url });
     try {

@@ -1,4 +1,3 @@
-import type { FilePurpose } from '@imbc/contracts';
 import { Inject, Logger, Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { httpLoggerOptions } from '../common/logging.js';
@@ -24,12 +23,11 @@ import { DiligenceWorker } from '../modules/due-diligence/diligence-worker.js';
 import { DiligenceWorkerModule } from '../modules/due-diligence/diligence-worker.module.js';
 import { CatalogProjectionRefreshService } from '../modules/due-diligence/catalog-projection-refresh.service.js';
 import { SiteSurveyNoticeWorker } from '../modules/site-survey/site-survey-notice.worker.js';
+import { FilePublicationReconciliationService } from '../modules/site-survey/file-publication-reconciliation.service.js';
+import { CooperationSchemaService } from '../modules/operator-cooperation/cooperation-schema.service.js';
 import { ManufacturerOnboardingService } from '../modules/registration/onboarding.service.js';
-import { ANTIVIRUS, ClamdAntivirus } from '../modules/files/antivirus.js';
-import { orgChartSamplePassed } from '../modules/files/org-chart-sample.rules.js';
 import {
   ADATA_QUEUE_OPTIONS,
-  FILE_SCAN_QUEUE_OPTIONS,
   FILE_CLEANUP_QUEUE_OPTIONS,
   NOTIFY_QUEUE_OPTIONS,
   PLATFORM_TZ,
@@ -42,7 +40,6 @@ import { createDatabaseNotificationRenderer } from '../notifications/database-re
 import { DEFAULT_RECIPIENT_RESOLVERS, RECIPIENT_RESOLVERS } from '../notifications/recipients.js';
 import { AccountInactivityJob } from './account-inactivity.job.js';
 import { ADATA_CLIENT_FACTORY, ADATA_TIMING, AdataPrefillJob, defaultAdataClientFactory } from './adata-prefill.job.js';
-import { FileScanJob, SCAN_PASSED_HOOKS, type ScanPassedHook } from './file-scan.job.js';
 import { FileCleanupJob } from './file-cleanup.job.js';
 import { JobHandlers } from './handlers.service.js';
 
@@ -67,6 +64,8 @@ import { JobHandlers } from './handlers.service.js';
     JobHandlers,
     CatalogProjectionRefreshService,
     SiteSurveyNoticeWorker,
+    FilePublicationReconciliationService,
+    CooperationSchemaService,
     MailService,
     KeycloakAdminService,
     SessionService,
@@ -75,7 +74,6 @@ import { JobHandlers } from './handlers.service.js';
     ManufacturerOnboardingService,
     AdataPrefillJob,
     AccountInactivityJob,
-    FileScanJob,
     FileCleanupJob,
     // Письма событий (раздел 8.2): получатели по правилам-данным, тексты из языковых файлов.
     NotificationDispatcher,
@@ -87,15 +85,6 @@ import { JobHandlers } from './handlers.service.js';
     },
     { provide: ADATA_CLIENT_FACTORY, useValue: defaultAdataClientFactory },
     { provide: ADATA_TIMING, useValue: ADATA_DEFAULT_TIMING },
-    // ClamAV вызывает только worker (DATA-07).
-    { provide: ANTIVIRUS, inject: [ENV], useFactory: (env: Env) => new ClamdAntivirus(env) },
-    // Действия назначений после скана: образец оргструктуры становится текущим (ADM-11, DATA-07).
-    {
-      provide: SCAN_PASSED_HOOKS,
-      useValue: { organisation_chart_sample: orgChartSamplePassed } satisfies Partial<
-        Record<FilePurpose, ScanPassedHook>
-      >,
-    },
   ],
 })
 export class WorkerModule implements OnApplicationBootstrap {
@@ -106,7 +95,6 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly handlers: JobHandlers,
     private readonly adataPrefill: AdataPrefillJob,
     private readonly inactivity: AccountInactivityJob,
-    private readonly fileScan: FileScanJob,
     private readonly notifications: NotificationDispatcher,
     private readonly fileCleanup: FileCleanupJob,
     private readonly eOndiris: EOndirisWorker,
@@ -114,18 +102,13 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly diligence: DiligenceWorker,
     private readonly catalogProjection: CatalogProjectionRefreshService,
     private readonly siteSurvey: SiteSurveyNoticeWorker,
+    private readonly filePublication: FilePublicationReconciliationService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    await this.filePublication.reconcileAll();
     const h = this.handlers;
     const routes: Record<QueueName, (data: never) => Promise<unknown>> = {
-      [QUEUES.fileScan]: async (d) => {
-        await this.fileScan.run(d);
-      },
-      // Без аргумента: «сейчас» — часы worker (DATA-08).
-      [QUEUES.fileScanSweep]: async () => {
-        await this.fileScan.sweep();
-      },
       [QUEUES.fileCleanup]: (d) => this.fileCleanup.run(d),
       [QUEUES.fileCleanupSweep]: async () => {
         await this.fileCleanup.sweep();
@@ -167,22 +150,20 @@ export class WorkerModule implements OnApplicationBootstrap {
         queue,
         queue === QUEUES.adataPrefill
           ? ADATA_QUEUE_OPTIONS
-          : queue === QUEUES.fileScan
-            ? FILE_SCAN_QUEUE_OPTIONS
-            : queue === QUEUES.fileCleanup
-              ? FILE_CLEANUP_QUEUE_OPTIONS
-              : queue === QUEUES.notify
-                ? NOTIFY_QUEUE_OPTIONS
-                : {
-                    retryLimit:
-                      queue === QUEUES.sendPasswordEmail ||
-                      queue === QUEUES.cleanupIdentity ||
-                      queue === QUEUES.inactivityReset
-                        ? 10
-                        : 5,
-                    retryBackoff: true,
-                    retryDelay: 30,
-                  },
+          : queue === QUEUES.fileCleanup
+            ? FILE_CLEANUP_QUEUE_OPTIONS
+            : queue === QUEUES.notify
+              ? NOTIFY_QUEUE_OPTIONS
+              : {
+                  retryLimit:
+                    queue === QUEUES.sendPasswordEmail ||
+                    queue === QUEUES.cleanupIdentity ||
+                    queue === QUEUES.inactivityReset
+                      ? 10
+                      : 5,
+                  retryBackoff: true,
+                  retryDelay: 30,
+                },
       );
       await this.boss.work(queue, async (jobs) => {
         try {

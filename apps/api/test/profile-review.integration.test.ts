@@ -324,11 +324,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         id: randomUUID(),
         versionNumber: captured.versionNumber + 1,
         storageKey: randomUUID(),
-        scanState: 'passed',
+        storageVerifiedAt: sql`now()`,
       });
       await db
         .update(s.fileVersion)
-        .set({ scanState: 'rejected', rejectionReason: 'malware' })
+        .set({ storageVerifiedAt: null })
         .where(eq(s.fileVersion.id, file.subject.fileVersionId));
       // A newer passed version cannot mask a rejected exact capture in the reviewed graph.
       await expect(review.submitResult(expert, sent.assignmentId)).rejects.toMatchObject({

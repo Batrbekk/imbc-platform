@@ -16,11 +16,9 @@ import { memoryStorage } from 'multer';
 import type { Request, Response } from 'express';
 import { finalize, type Observable } from 'rxjs';
 import { ProblemException } from '../../common/problem.js';
-import { isEncryptedOfficeDocument } from './cfb.js';
 import { detectMediaType } from './file-type.js';
-import { type PdfStructureIssue, pdfStructureIssue } from './pdf-structure.js';
 import { UPLOAD_SLOTS, UploadSlots } from './upload-slots.js';
-import { createInflateBudget, type ZipStructureIssue, zipStructureIssue } from './zip-structure.js';
+import { supportedFormat } from './file-format.js';
 
 /** Длина имени файла в символах (кодовых точках), как её хранит `file_version.original_name`. */
 export const MAX_FILE_NAME_LENGTH = 255;
@@ -41,27 +39,6 @@ const structureUnsupported = () =>
   );
 const typeMismatch = () =>
   new ProblemException(415, 'file_type_mismatch', 'Расширение имени не соответствует содержимому файла');
-const fileEncrypted = () =>
-  new ProblemException(
-    415,
-    'file_encrypted',
-    'Документ защищён паролем или ограничениями',
-    'Документ защищён паролем или ограничениями (например, запретом правки или печати). Снимите защиту и загрузите документ снова',
-  );
-const tooComplex = () =>
-  new ProblemException(
-    415,
-    'file_too_complex',
-    'Файл слишком сложен для проверки',
-    'Сохраните документ без внедрённых объектов или разделите его',
-  );
-const hasAttachments = () =>
-  new ProblemException(
-    415,
-    'file_has_attachments',
-    'В файле есть внедрённые или вложенные файлы',
-    'Сохраните файл без них (PDF можно заново распечатать в PDF), а сами файлы загрузите отдельно',
-  );
 const malformedUpload = () =>
   new ProblemException(400, 'validation', 'Запрос с файлом не разобран', 'Ожидается один файл в поле file');
 const uploadBusy = () =>
@@ -204,116 +181,28 @@ export function cleanFileName(name: string): string {
   );
 }
 
-/** DOCX и XLSX — архивы ZIP: их структура проверяется до хранилища. */
-const OOXML_TYPES: readonly AllowedMediaType[] = [
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-];
+export type InspectRefusal = 'file_type_not_allowed' | 'file_type_mismatch' | 'file_structure_unsupported';
+export type InspectResult = { ok: true; mediaType: AllowedMediaType } |
+  { ok: false; code: InspectRefusal; reason: null };
 
-/** Почему файл не принят — код ответа 415 (DATA-06, DATA-07). `file_has_attachments` — объект OLE с файлом и PDF с вложениями. */
-export type InspectRefusal =
-  | 'file_type_not_allowed'
-  | 'file_type_mismatch'
-  | 'file_structure_unsupported'
-  | 'file_encrypted'
-  | 'file_too_complex'
-  | 'file_has_attachments';
-
-/**
- * Итог проверки содержимого: тип по содержимому или код отказа. `reason` — причина структуры для журнала и инструмента
- * проверки папки: `ZipStructureIssue` у DOCX и XLSX (`structure: 'zip'`), `PdfStructureIssue` у PDF
- * (`structure: 'pdf'`); у отказов по типу и у документа CFB под паролем — null.
- */
-export type InspectResult =
-  | { ok: true; mediaType: AllowedMediaType }
-  | { ok: false; code: InspectRefusal; reason: null }
-  | { ok: false; code: InspectRefusal; reason: string; structure: 'zip' | 'pdf' };
-
-/** Пределы проверки вложенных пакетов исчерпаны — файл слишком сложен, чтобы проверить его целиком. */
-const TOO_COMPLEX: ReadonlySet<ZipStructureIssue> = new Set<ZipStructureIssue>([
-  'nested_too_deep',
-  'nested_too_many',
-  'inflate_limit',
-  'entries_too_many',
-]);
-
-const PDF_REFUSALS: Record<PdfStructureIssue, InspectRefusal> = {
-  encrypted: 'file_encrypted',
-  attachments: 'file_has_attachments',
-  inflate_limit: 'file_too_complex',
-};
-
-const refusalFor = (issue: ZipStructureIssue): InspectRefusal =>
-  issue === 'encrypted'
-    ? 'file_encrypted'
-    : issue === 'embedded_file'
-      ? 'file_has_attachments'
-      : TOO_COMPLEX.has(issue)
-        ? 'file_too_complex'
-        : 'file_structure_unsupported';
-
-/**
- * Проверка содержимого файла (DATA-06, DATA-07) — без хранилища, базы и сети; её же вызывает инструмент проверки
- * папки (`tools/check-upload.ts`). Порядок: тип по содержимому; типа нет, а это документ Office под паролем (CFB с
- * потоком `EncryptionInfo` или `EncryptedPackage`) с расширением имени `docx` или `xlsx` — `file_encrypted`; прочее
- * без типа — `file_type_not_allowed`; расширение не соответствует типу — `file_type_mismatch`; DOCX и XLSX —
- * структура ZIP с новым бюджетом на файл (`zipStructureIssue`): шифрование записей или внедрённый документ под
- * паролем — `file_encrypted`, объект OLE с внедрённым файлом — `file_has_attachments`, пределы вложенных пакетов —
- * `file_too_complex`, прочее — `file_structure_unsupported`; PDF — вложения с новым бюджетом на файл
- * (`pdfStructureIssue`): любое шифрование, включая ограничения правки и печати без пароля на открытие, —
- * `file_encrypted`; вложенные файлы — `file_has_attachments`, потоки объектов сверх бюджета — `file_too_complex`.
- * ClamAV (`AlertEncryptedDoc`, причина `encrypted`) остаётся вторым уровнем проверки.
- * `originalName` — для расширения.
- */
+/** DATA-06: actual allowed content/outer format, name correlation, no malware or embedded-content scan. */
 export async function inspectFile(bytes: Buffer, originalName: string): Promise<InspectResult> {
   const mediaType = await detectMediaType(bytes);
-  if (!mediaType) {
-    const officeName = OOXML_TYPES.some((type) => fileExtensionMatches(originalName, type));
-    if (officeName && isEncryptedOfficeDocument(bytes)) return { ok: false, code: 'file_encrypted', reason: null };
-    return { ok: false, code: 'file_type_not_allowed', reason: null };
-  }
+  if (!mediaType) return { ok: false, code: 'file_type_not_allowed', reason: null };
   if (!fileExtensionMatches(originalName, mediaType)) return { ok: false, code: 'file_type_mismatch', reason: null };
-  if (mediaType === 'application/pdf') {
-    const issue = pdfStructureIssue(bytes, createInflateBudget());
-    return issue === null
-      ? { ok: true, mediaType }
-      : { ok: false, code: PDF_REFUSALS[issue], reason: issue, structure: 'pdf' };
-  }
-  if (!OOXML_TYPES.includes(mediaType)) return { ok: true, mediaType };
-  const issue = zipStructureIssue(bytes, { budget: createInflateBudget() });
-  return issue === null
-    ? { ok: true, mediaType }
-    : { ok: false, code: refusalFor(issue), reason: issue, structure: 'zip' };
+  if (!supportedFormat(bytes, mediaType)) return { ok: false, code: 'file_structure_unsupported', reason: null };
+  return { ok: true, mediaType };
 }
 
-/** Строка журнала отказа по структуре — своя для ZIP (DOCX, XLSX) и PDF. */
-const STRUCTURE_REFUSED_LOG = {
-  zip: 'File upload: ZIP structure not accepted',
-  pdf: 'File upload: PDF not accepted',
-} as const;
-
 const REFUSALS: Record<InspectRefusal, () => ProblemException> = {
-  file_type_not_allowed: typeNotAllowed,
-  file_type_mismatch: typeMismatch,
-  file_structure_unsupported: structureUnsupported,
-  file_encrypted: fileEncrypted,
-  file_too_complex: tooComplex,
-  file_has_attachments: hasAttachments,
+  file_type_not_allowed: typeNotAllowed, file_type_mismatch: typeMismatch, file_structure_unsupported: structureUnsupported,
 };
 
 /** Объявленный клиентом тип — только для записи (DATA-05): без управляющих символов, до 255 символов. */
 const cleanDeclaredType = (value: string | undefined) =>
   (value ?? '').replace(UNSAFE_NAME_CHARS, '').trim().slice(0, 255) || 'application/octet-stream';
 
-/**
- * Проверка загруженного файла до хранилища и БД (DATA-06): нет файла — 400 `file_missing`; 0 байт — 400
- * `file_empty`; больше 25 МБ — 413 `file_too_large`; содержимое (`inspectFile`) — 415 с кодом отказа: тип не из
- * пяти допустимых, расширение не по типу, DOCX или XLSX под паролем либо PDF с защитой (`file_encrypted`), со структурой ZIP, которую
- * антивирус проверил бы не целиком (`file_structure_unsupported`), со вложенными пакетами или потоками объектов PDF
- * сверх пределов (`file_too_complex`), с внедрённым файлом в объекте OLE или PDF с вложениями
- * (`file_has_attachments`) (DATA-07). Причина структуры — строка журнала `{ reason }` (`File upload: ZIP structure
- * not accepted` или `File upload: PDF not accepted`); имени файла нет ни в журнале, ни в тексте ошибки.
- */
+/** DATA-06: bounded multipart/size/actual-format validation before private storage and domain registration. */
 export async function acceptUpload(file: Express.Multer.File | undefined): Promise<AcceptedUpload> {
   if (!file || !Buffer.isBuffer(file.buffer)) throw fileMissing();
   const bytes = file.buffer;
@@ -324,7 +213,6 @@ export async function acceptUpload(file: Express.Multer.File | undefined): Promi
   const inspected = await inspectFile(bytes, originalName);
   if (!inspected.ok) {
     // Причина — для разбора ложных отказов законным документам; имени файла в журнале нет.
-    if (inspected.reason !== null) logger.log({ reason: inspected.reason }, STRUCTURE_REFUSED_LOG[inspected.structure]);
     throw REFUSALS[inspected.code]();
   }
   return {

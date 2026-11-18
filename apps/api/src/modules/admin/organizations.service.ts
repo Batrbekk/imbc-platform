@@ -7,16 +7,18 @@ import {
   imbcMailboxResultSchema,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { auditActorDenial, busy, isUuid, lockActor, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
-import { uniqueViolation } from '../../database/pg-errors.js';
+import { databaseErrorSummary, uniqueViolation } from '../../database/pg-errors.js';
 import { organizations } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
+
+const notCanonicalMajor = () => new ProblemException(409, 'major_operator_not_canonical', 'Основными операторами могут быть только NCOC, TCO и KPO');
 
 /** Колонки организации в ответе: без БИН и ящика (ADM-06). */
 const ORGANIZATION_COLUMNS = {
@@ -67,13 +69,28 @@ export class OrganizationsService {
           const tx = raw as unknown as Database;
           await boundLockWaits(tx);
           await lockActor(tx, actor.id);
+          if ((await tx.execute(sql`select to_regclass('public.major_operator_set_guard') as present`)).rows[0]?.present)
+            await tx.execute(sql`select lock_major_operator_set()`);
           return run(tx);
         });
       } catch (error) {
+        if (databaseErrorSummary(error)?.constraint === 'major_operator_not_canonical')
+          throw notCanonicalMajor();
+        if (databaseErrorSummary(error)?.constraint === 'canonical_major_operator_alias')
+          throw new ProblemException(409, 'organization_exists', 'Название относится к существующему основному оператору');
+        if (databaseErrorSummary(error)?.constraint === 'major_operator_limit')
+          throw new ProblemException(409, 'major_operator_limit', 'Основных операторов может быть не больше трёх');
         if (lockWaitExceeded(error)) throw busy();
         throw error;
       }
     });
+  }
+
+  private async canonicalMajorMember(tx: Database, id?: string): Promise<boolean | null> {
+    const present = (await tx.execute(sql`select to_regclass('public.canonical_major_operator') is not null as present`)).rows[0]?.present;
+    if (!present) return null;
+    if (!id) return false;
+    return (await tx.execute(sql`select exists(select 1 from canonical_major_operator where organization_id=${id}) as member`)).rows[0]?.member === true;
   }
 
   /** Новая организация оператора или наблюдателя (ADM-03); то же имя того же типа — 409 (`organizations_name_uq`). */
@@ -86,6 +103,7 @@ export class OrganizationsService {
     input = parseOrThrow(createOrganizationSchema, input);
     try {
       const organization = await this.transaction(actor, ADMIN_ROUTES.createOrganization, ip, async (tx) => {
+        if (input.isMajorOperator && await this.canonicalMajorMember(tx) === false) throw notCanonicalMajor();
         const [row] = await tx
           .insert(organizations)
           .values({ type: input.type, name: input.name, isMajorOperator: input.isMajorOperator })
@@ -133,6 +151,7 @@ export class OrganizationsService {
       if (!row) throw notFound();
       if (row.type !== 'operator')
         throw new ProblemException(409, 'not_operator', 'Отметка major operator — только у организации оператора');
+      if (value && await this.canonicalMajorMember(tx, id) === false) throw notCanonicalMajor();
       if (row.isMajorOperator === value) return row;
       const [updated] = await tx
         .update(organizations)

@@ -21,7 +21,13 @@ const complete = (): PersonnelWrite => ({
 describe('MAN-17–20 personnel draft contracts', () => {
   it('accepts null partial fields, including no files, and never guesses missing categories', () => {
     expect(personnelWriteSchema.parse(draft())).toEqual(draft());
-    expect(personnelWriteSchema.parse({ ...draft(), managersCount: 2, nonresidentCount: 10 })).toMatchObject({
+    expect(
+      personnelWriteSchema.parse({
+        ...draft(),
+        managersCount: 2,
+        nonresidentCount: 10,
+      }),
+    ).toMatchObject({
       managersCount: 2,
       engineersCount: null,
       productionWorkersCount: null,
@@ -50,7 +56,10 @@ describe('MAN-17–20 personnel draft contracts', () => {
   );
 
   it('rejects a nonresident count above the known total with a field-level code', () => {
-    const result = personnelWriteSchema.safeParse({ ...complete(), nonresidentCount: 11 });
+    const result = personnelWriteSchema.safeParse({
+      ...complete(),
+      nonresidentCount: 11,
+    });
     expect(result.success).toBe(false);
     if (!result.success)
       expect(result.error.issues).toContainEqual(
@@ -91,7 +100,10 @@ describe('MAN-17–20 personnel draft contracts', () => {
   it('normalizes UUID spelling before file binding and normalized no-op comparison', () => {
     const id = randomUUID();
     expect(
-      personnelWriteSchema.parse({ ...complete(), organisationChartIds: [id.toUpperCase()] }).organisationChartIds,
+      personnelWriteSchema.parse({
+        ...complete(),
+        organisationChartIds: [id.toUpperCase()],
+      }).organisationChartIds,
     ).toEqual([id]);
   });
 
@@ -108,8 +120,7 @@ describe('MAN-17–20 personnel draft contracts', () => {
           originalName: null,
           byteSize: null,
           mediaType: null,
-          scanState: null,
-          rejectionReason: null,
+          contentAvailable: false,
           uploadedAt: null,
           canDownload: false,
         },
@@ -117,7 +128,12 @@ describe('MAN-17–20 personnel draft contracts', () => {
       cvs: [],
     };
     expect(personnelReadSchema.parse(read)).toEqual(read);
-    expect(personnelReadSchema.safeParse({ ...read, storageKey: 'private-storage-key' }).success).toBe(false);
+    expect(
+      personnelReadSchema.safeParse({
+        ...read,
+        storageKey: 'private-storage-key',
+      }).success,
+    ).toBe(false);
   });
 
   it('read total supports the sum of three PostgreSQL integers without signed-32-bit overflow', () => {
@@ -129,8 +145,12 @@ describe('MAN-17–20 personnel draft contracts', () => {
       nonresidentCount: 2_147_483_647,
     };
     expect(
-      personnelReadSchema.parse({ editable: input, totalHeadcount: 6_442_450_941, organisationCharts: [], cvs: [] })
-        .totalHeadcount,
+      personnelReadSchema.parse({
+        editable: input,
+        totalHeadcount: 6_442_450_941,
+        organisationCharts: [],
+        cvs: [],
+      }).totalHeadcount,
     ).toBe(6_442_450_941);
   });
 });

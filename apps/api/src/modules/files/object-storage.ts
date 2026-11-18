@@ -9,14 +9,13 @@ import { PassThrough, Readable } from 'node:stream';
 import { databaseErrorSummary } from '../../database/pg-errors.js';
 
 /**
- * Объектное хранилище файлов (DATA-05): байты лежат отдельно от записи. Бакеты — `S3_BUCKET_QUARANTINE`
- * (до скана) и `S3_BUCKET_FILES` (после); ключ — случайный UUID без имени файла; наружу бакеты не
+ * Объектное хранилище файлов (DATA-05): байты лежат отдельно от записи. Бакет — приватный `S3_BUCKET_FILES`; ключ — случайный UUID без имени файла; наружу бакеты не
  * опубликованы, без presigned URL — байты отдаёт только API после проверки прав (NFR-09, GEN-09).
  */
 export interface ObjectStorage {
   put(bucket: string, key: string, body: Buffer, contentType: string): Promise<void>;
-  /** Объекта нет — `ObjectStorageError` с `missing: true` (S3 `NoSuchKey`); прочие сбои — `missing: false`. */
-  get(bucket: string, key: string): Promise<Readable>;
+  /** AbortSignal settles actual request/body IO before cancellation completes. Объекта нет — `ObjectStorageError` с `missing: true` (S3 `NoSuchKey`); прочие сбои — `missing: false`. */
+  get(bucket: string, key: string, signal?: AbortSignal): Promise<Readable>;
   copy(fromBucket: string, key: string, toBucket: string): Promise<void>;
   /** Удаление отсутствующего объекта — не ошибка (S3 DeleteObject). */
   remove(bucket: string, key: string): Promise<void>;
@@ -66,8 +65,8 @@ export function storageFailureSummary(error: unknown): Record<string, unknown> {
 
 /**
  * Сроки обработчика запросов клиента S3 (`@smithy/node-http-handler` 4.14): хранилище стоит на горячем пути —
- * put при загрузке, get/copy/remove в скане, get при скачивании. Без сроков зависший сервер держит запрос API с
- * буфером до 25 МБ, а обработчик очереди `file-scan` — до перезапуска worker.
+ * put при загрузке, get/copy/remove при контролируемом переносе, get при скачивании. Без сроков зависший сервер держит запрос API с
+ * буфером до 25 МБ, и занимает место чтения до завершения ввода-вывода.
  * - `connectionTimeout` — установка TCP-соединения;
  * - `socketTimeout` — простой сокета в любой момент запроса, в том числе на теле ответа GetObject: застывшее
  *   тело обрывается с `TimeoutError` (поток `get` отдаёт его как `ObjectStorageError`);
@@ -104,19 +103,33 @@ export function createS3Client(settings: S3Settings, timeouts: S3Timeouts = S3_T
 /**
  * Тело объекта для потребителя. Сбой чтения после заголовков (обрыв, `socketTimeout` на застывшем теле) приходит
  * из потока, а не из `send`, — его тоже заменяет `ObjectStorageError` без бакета и ключа. Закрытие потока
- * потребителем (клиент ушёл, скан закончен) закрывает тело ответа и соединение.
+ * потребителем (клиент ушёл, чтение завершено) закрывает тело ответа и соединение.
  *
  * Слушатель-заглушка на обёртке: тело может упасть раньше, чем потребитель подпишется (`FilesService.open` между
  * `get` и `StreamableFile` пишет аудит), а `error` без слушателя роняет процесс. Ошибка при этом не теряется:
- * она остаётся в `errored` — её проверяет `ExpressAdapter.reply` перед отдачей, а `pipeline` скана и чтение
+ * она остаётся в `errored` — её проверяет `ExpressAdapter.reply` перед отдачей, а чтение
  * потока, подключённые позже, получают её сами.
  */
-function storageStream(body: Readable): Readable {
-  const out = new PassThrough();
+function storageStream(body: Readable, signal?: AbortSignal): Readable {
+  const out = new PassThrough({
+    // Wrapper close acknowledges underlying IO close, not just an early consumer rejection.
+    destroy(error, callback) {
+      if (body.closed) { callback(error); return; }
+      body.once('close', () => callback(error));
+      body.destroy();
+    },
+  });
   out.on('error', () => undefined);
-  body.on('error', (error) => out.destroy(new ObjectStorageError('get', reasonOf(error))));
-  out.on('close', () => body.destroy());
-  body.pipe(out);
+  const bodyError = (error: Error) => out.destroy(new ObjectStorageError('get', reasonOf(error)));
+  const prematureClose = () => { if (!body.readableEnded) out.destroy(new ObjectStorageError('get', 'PrematureClose')); };
+  const abort = () => out.destroy(new ObjectStorageError('get', 'AbortError'));
+  body.on('error', bodyError); body.on('close', prematureClose);
+  out.once('close', () => {
+    body.removeListener('error', bodyError); body.removeListener('close', prematureClose);
+    signal?.removeEventListener('abort', abort);
+  });
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) abort(); else body.pipe(out);
   return out;
 }
 
@@ -138,10 +151,10 @@ export class S3ObjectStorage implements ObjectStorage {
     );
   }
 
-  async get(bucket: string, key: string): Promise<Readable> {
-    const output = await this.call('get', () => this.s3.send(new GetObjectCommand({ Bucket: bucket, Key: key })));
+  async get(bucket: string, key: string, signal?: AbortSignal): Promise<Readable> {
+    const output = await this.call('get', () => this.s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: signal }));
     if (!(output.Body instanceof Readable)) throw new ObjectStorageError('get', 'NoStream');
-    return storageStream(output.Body);
+    return storageStream(output.Body, signal);
   }
 
   async copy(fromBucket: string, key: string, toBucket: string): Promise<void> {

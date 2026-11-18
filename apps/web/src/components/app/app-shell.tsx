@@ -117,7 +117,7 @@ export function AppShell() {
       active: ["/catalog", "/companies"],
     },
     { href: "/profile", label: t("nav.profile"), icon: BuildingIcon, show: !!can(role, "profile.edit") },
-    { href: "/lps", label: t("nav.lps"), icon: BuildingIcon, show: !!can(role, "lps.read") },
+    { href: role === "operator" ? "/lps/operator" : "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role !== "administrator" && !!can(role, "lps.read") },
     {
       href: "/admin/accounts",
       label: t("nav.adminAccounts"),
@@ -125,6 +125,7 @@ export function AppShell() {
       show: !!can(role, "accounts.manage"),
     },
     { href: "/admin/reviews", label: t("nav.reviewAssignments"), icon: ClipboardListIcon, show: !!can(role, "review.assign") },
+    { href: "/lps", label: t("nav.lps"), icon: BuildingIcon, show: role === "administrator" && !!can(role, "lps.read") },
     { href: "/references", label: t("nav.references"), icon: BookOpenIcon, show: !!can(role, "reference.read") },
     { href: "/account", label: t("nav.account"), icon: UserRoundIcon, show: true },
   ].filter((i) => i.show);

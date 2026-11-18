@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { companyPageSchema, ROLES, type Role, type SiteSurveyRecordView } from '@imbc/contracts';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Redis } from 'ioredis';
 import pg from 'pg';
@@ -14,7 +14,7 @@ import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { withQueueTransaction } from '../src/database/transaction.js';
-import { FILE_SCAN_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { QUEUES } from '../src/jobs/queues.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CatalogController } from '../src/modules/catalog/catalog.controller.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
@@ -28,8 +28,6 @@ import { profileCandidateRevisions, profileSubmissionRevisions } from '../src/mo
 import { SiteSurveyPublicationService } from '../src/modules/site-survey/site-survey-publication.service.js';
 import { SiteSurveyService } from '../src/modules/site-survey/site-survey.service.js';
 import { SiteSurveyUploadService } from '../src/modules/site-survey/site-survey-upload.service.js';
-import { FileScanJob } from '../src/worker/file-scan.job.js';
-import { StubAntivirus } from './support/antivirus-stub.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { startHttp, type HttpStand } from './support/http.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
@@ -37,7 +35,7 @@ import { ORGANIZATION_TYPE } from './support/organization-type.js';
 import { seedSubmissionProfile, submissionHandlers } from './support/profile-submit.js';
 
 const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url));
-const env = { S3_BUCKET_QUARANTINE: 'survey-files-test-quarantine', S3_BUCKET_FILES: 'survey-files-test-files' } as Env;
+const env = { S3_BUCKET_FILES: 'survey-files-test-files' } as Env;
 type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 const content = (fileId: string, version?: number) =>
   `/api/v1/files/${fileId}/content${version === undefined ? '' : `?version=${version}`}`;
@@ -67,8 +65,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     let surveys: SiteSurveyService,
       uploads: SiteSurveyUploadService,
       diligence: DiligenceService,
-      storage: MemoryObjectStorage,
-      scan: FileScanJob;
+      storage: MemoryObjectStorage;
     let expert: AuthUser;
     const actors = {} as Record<Role, AuthUser>,
       stands: HttpStand[] = [],
@@ -93,7 +90,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         mimetype: 'application/pdf',
       } as Express.Multer.File);
       const result = (await uploads.upload(expert, g.profile, accepted, null)).upload;
-      expect(await scan.run({ fileVersionId: result.versionId! })).toBe('passed');
       return result;
     };
     const add = async (
@@ -245,7 +241,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         schedule: false,
       });
       await boss.start();
-      await boss.createQueue(QUEUES.fileScan, FILE_SCAN_QUEUE_OPTIONS);
       await boss.createQueue(QUEUES.notify);
       await pool.query(`create role "${dbRole}" nologin`);
       await applyAppRoleGrants(pool, dbRole);
@@ -260,7 +255,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       uploads = new SiteSurveyUploadService(appPool, files, audit);
       surveys = new SiteSurveyService(appPool, audit, new SiteSurveyPublicationService());
       diligence = new DiligenceService(appPool, audit);
-      scan = new FileScanJob(db, storage, new StubAntivirus(), env, new AuditService(db), boss, {});
       catalog = new CatalogService(appDb, { get: async () => null, set: async () => null } as unknown as Redis);
     });
     afterEach(() => vi.restoreAllMocks());
@@ -282,7 +276,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(response.headers.get('content-disposition')).toContain('attachment');
       } else await denies(http, record.reportFileId!, role);
     });
-    it.each(ROLES)('denies an unbound passed candidate even for %s', async (role) => {
+    it.each(ROLES)('denies an unbound available candidate even for %s', async (role) => {
       const g = await visible(),
         file = await report(g),
         http = await stand(actors[role]);
@@ -315,7 +309,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             fileId: record.reportFileId,
             versionId: record.reportFileVersionId,
             versionNumber: 1,
-            scanState: 'passed',
+            contentAvailable: true,
             canDownload: true,
           });
           const surveyJSON = JSON.stringify(raw.siteSurvey);
@@ -333,7 +327,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         }
       },
     );
-    it('uses the saved v1 pin despite a later global pending v2 for every allowed reader and HEAD', async () => {
+    it('uses the saved v1 pin despite a later global available v2 for every allowed reader and HEAD', async () => {
       const g = await visible(),
         record = await add(g),
         accepted = await acceptUpload({
@@ -367,7 +361,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         headers: { cookie: 'imbc-session=operator' },
       });
       expect(head.status).toBe(200);
-      expect(get).not.toHaveBeenCalled();
+      expect(get).toHaveBeenCalledOnce();
       expect(
         companyPageSchema.parse(await (await http.get(company(g), 'operator')).json()).siteSurvey?.report.versionId,
       ).toBe(record.reportFileVersionId);

@@ -40,7 +40,7 @@ export function profileItemStatus(input: {
   review: ItemReview | undefined;
 }): DocumentStatus {
   if (input.fileId === null) return 'missing';
-  if (input.file?.scanState === 'rejected' || input.review?.fileOutcome === 'rejected') return 'rejected';
+  if (input.review?.fileOutcome === 'rejected') return 'rejected';
   if (input.state === 'submitted') return 'under_review';
   if (input.state === 'working') return 'uploaded';
   if (input.review?.outcome === 'rejected') return 'rejected';

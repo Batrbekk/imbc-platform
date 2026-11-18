@@ -84,9 +84,9 @@ export async function surveyViews(
       'needsReconciliation',false,'recordedByName',actor.full_name,
       'report',case when r->>'file_object_id' is null then null else jsonb_build_object(
         'fileId',r->>'file_object_id','versionId',v.id,'versionNumber',v.version_number,'originalName',v.original_name,
-        'byteSize',v.byte_size,'mediaType',v.detected_media_type,'scanState',v.scan_state,'rejectionReason',v.rejection_reason,
+        'byteSize',v.byte_size,'mediaType',v.detected_media_type,'contentAvailable',v.storage_verified_at is not null and f.purge_requested_at is null,
         'uploadedAt',to_char(v.uploaded_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-        'canDownload',v.scan_state='passed' and f.purge_requested_at is null) end) order by raw.ordinality) as items
+        'canDownload',v.storage_verified_at is not null and f.purge_requested_at is null) end) order by raw.ordinality) as items
     from raw left join file_object f on f.id::text=r->>'file_object_id' and f.organization_id=${scope.organizationId}
       and f.purpose='site_survey_report' and f.data_class='c_imbc'
     left join file_version v on v.id::text=r->>'file_version_id' and v.file_object_id=f.id
@@ -118,7 +118,7 @@ export async function surveySummary(
     ? (
         await tx.execute<SurveyReportEvidence & Record<string, unknown>>(sql`
     select v.id,v.file_object_id as "fileObjectId",v.version_number as "versionNumber",f.organization_id as "organizationId",
-      f.purpose,f.data_class as "dataClass",v.scan_state as "scanState",f.purge_requested_at is not null as "purgeRequested"
+      f.purpose,f.data_class as "dataClass",v.storage_verified_at is not null as "contentAvailable",f.purge_requested_at is not null as "purgeRequested"
     from file_version v join file_object f on f.id=v.file_object_id where v.id=any(${sql.param(versions)}::uuid[]) and f.organization_id=${scope.organizationId}`)
       ).rows
     : [];

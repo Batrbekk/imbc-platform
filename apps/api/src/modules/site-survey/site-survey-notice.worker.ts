@@ -17,6 +17,7 @@ import { renderNotification } from '../../mail/templates.js';
 import { notifyJobSchema, type NotifyJob } from '../../notifications/enqueue.js';
 import { appLink } from '../../notifications/links.js';
 import { rebuildVerifiedCatalogProjection } from '../due-diligence/catalog-projection.js';
+import { obsoleteSiteSurveyNotices } from './site-survey-notice-obsolescence.js';
 import { loadCurrentCompanySurvey } from './site-survey-company.js';
 import { loadSiteSurveyState, siteSurveyedPredicate } from './survey-state.js';
 
@@ -164,20 +165,18 @@ export class SiteSurveyNoticeWorker {
         await tx.execute<{ generation: string }>(sql`select generation::text as generation
         from site_survey_publication_state where profile_id=${scope.profileId}`)
       ).rows[0]!;
+      const obsolete = await obsoleteSiteSurveyNotices(tx, scope, {
+        generation: state.generation,
+        siteSurveyed: effective.summary.siteSurveyed,
+      });
       const notices = (
         await tx.execute<{ id: string; generation: string; state: NoticeState; notificationJobId: string | null }>(sql`
         select id,generation::text as generation,state,notification_job_id as "notificationJobId" from site_survey_notice_outbox
         where profile_id=${scope.profileId} and organization_id=${scope.organizationId} and state in ('pending','queued')
         order by generation for no key update`)
       ).rows;
-      const result = { queued: 0, deferred: 0, recovered: 0, obsolete: 0 };
+      const result = { queued: 0, deferred: 0, recovered: 0, obsolete };
       for (const notice of notices) {
-        if (notice.generation !== state.generation || !effective.summary.siteSurveyed) {
-          await tx.execute(sql`update site_survey_notice_outbox set state='obsolete',dispatch_id=null,notification_job_id=null,
-            resolved_at=clock_timestamp(),last_attempt_at=clock_timestamp(),last_outcome='obsolete' where id=${notice.id}`);
-          result.obsolete++;
-          continue;
-        }
         if (notice.state === 'queued') {
           const queued = await this.queue.getJobById(QUEUES.notify, notice.notificationJobId!, { db: queueDb });
           if (queued && ['created', 'retry', 'active'].includes(queued.state)) continue;

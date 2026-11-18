@@ -84,6 +84,8 @@ export const siteSurveyOperation = pgTable(
     action: text('action').notNull(),
     idempotencyKey: uuid('idempotency_key'),
     requestFingerprint: text('request_fingerprint'),
+    /** Technical historical receipt decoder version; original audit JSON is never rewritten. */
+    viewContractVersion: integer('view_contract_version').notNull().default(2),
     auditEntryId: uuid('audit_entry_id')
       .notNull()
       .references(() => auditEntries.id),
@@ -127,6 +129,7 @@ export const siteSurveyOperation = pgTable(
     uniqueIndex('survey_operation_audit_uq').on(t.auditEntryId),
     uniqueIndex('survey_operation_actor_key_uq').on(t.actorId, t.idempotencyKey),
     index('survey_operation_profile_idx').on(t.profileId, t.surveyRecordId),
+    check('survey_operation_view_contract_ck', sql`${t.viewContractVersion} in (1,2)`),
     check(
       'survey_operation_action_ck',
       sql`${t.action} in ('site_survey.created','site_survey.updated','site_survey.legacy_import')`,

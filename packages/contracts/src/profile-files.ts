@@ -1,22 +1,38 @@
 import { z } from 'zod';
-import { FILE_REJECTION_REASONS, FILE_SCAN_STATES } from './files.js';
 
-/** DATA-07: section metadata may show an unscanned file, while content remains unavailable. */
-export const profileFileSchema = z.strictObject({
-  fileId: z.uuid(),
-  versionId: z.uuid().nullable(),
-  versionNumber: z.number().int().positive().nullable(),
-  originalName: z.string().nullable(),
-  byteSize: z.number().int().positive().nullable(),
-  mediaType: z.string().nullable(),
-  scanState: z.enum(FILE_SCAN_STATES).nullable(),
-  rejectionReason: z.enum(FILE_REJECTION_REASONS).nullable(),
-  uploadedAt: z.iso.datetime().nullable(),
-  canDownload: z.boolean(),
-}).superRefine((file, ctx) => {
-  if (file.canDownload && (file.versionId === null || file.scanState !== 'passed'))
-    ctx.addIssue({ code: 'custom', path: ['canDownload'], message: 'file_invalid' });
-});
+/** Exact private-file metadata; availability and owner-specific download permission are independent. */
+export const profileFileSchema = z
+  .strictObject({
+    fileId: z.uuid(),
+    versionId: z.uuid().nullable(),
+    versionNumber: z.number().int().positive().nullable(),
+    originalName: z.string().nullable(),
+    byteSize: z.number().int().positive().nullable(),
+    mediaType: z.string().nullable(),
+    contentAvailable: z.boolean(),
+    uploadedAt: z.iso.datetime().nullable(),
+    canDownload: z.boolean(),
+  })
+  .superRefine((file, ctx) => {
+    if ((file.versionId === null) !== (file.versionNumber === null))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['versionId'],
+        message: 'file_version_pin_mismatch',
+      });
+    if (file.contentAvailable && (file.versionId === null || file.versionNumber === null))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['contentAvailable'],
+        message: 'file_available_without_pin',
+      });
+    if (file.canDownload && (!file.contentAvailable || file.versionId === null || file.versionNumber === null))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['canDownload'],
+        message: 'file_invalid',
+      });
+  });
 export type ProfileFile = z.infer<typeof profileFileSchema>;
 
 export const profileFileHistoryQuerySchema = z.strictObject({
@@ -40,6 +56,13 @@ export type ProfileFileHistory = z.infer<typeof profileFileHistorySchema>;
 
 /** A frozen revision without a captured version never falls back to a later upload. */
 export const unavailableProfileFile = (fileId: string): ProfileFile => ({
-  fileId, versionId: null, versionNumber: null, originalName: null, byteSize: null,
-  mediaType: null, scanState: null, rejectionReason: null, uploadedAt: null, canDownload: false,
+  fileId,
+  versionId: null,
+  versionNumber: null,
+  originalName: null,
+  byteSize: null,
+  mediaType: null,
+  contentAvailable: false,
+  uploadedAt: null,
+  canDownload: false,
 });

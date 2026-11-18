@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import {
   LPS_SORT_COLUMNS,
+  LPS_STAFF_ROLES,
   ROLES,
   lpsDashboardSchema,
   lpsEntryReadSchema,
@@ -184,9 +185,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     locations: entry.locations.map((value) => ({ id: value.id, city: value.city, regionId: value.region?.id ?? null })),
     contacts: entry.contacts.map((value) => ({ ...value })),
   });
-  const list = async (query = '', role: Role = 'operator') =>
+  const list = async (query = '', role: Role = 'expert') =>
     lpsListSchema.parse(await json(await http.get(`${ROOT}/entries${query ? `?${query}` : ''}`, role)));
-  const dashboard = async (query = '', role: Role = 'operator') =>
+  const dashboard = async (query = '', role: Role = 'expert') =>
     lpsDashboardSchema.parse(await json(await http.get(`${ROOT}/dashboard${query ? `?${query}` : ''}`, role)));
   const context = (role: Role = 'expert') => ({
     actor: {
@@ -227,8 +228,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
   };
 
   it.each(ROLES)('%s sees only its persisted policy rights over class G', async (role) => {
-    const read = ['expert', 'operator', 'director'].includes(role),
-      edit = role === 'expert';
+    const read = ['expert', 'administrator', 'director'].includes(role),
+      edit = ['expert', 'administrator', 'director'].includes(role);
     for (const path of [
       '/entries',
       `/entries/${first.id}`,
@@ -241,6 +242,109 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     expect((await http.send('POST', `${ROOT}/companies`, role, { name: `Fixture ${role}` })).status).toBe(
       edit ? 201 : 403,
     );
+  });
+  it.each(LPS_STAFF_ROLES)('%s round-trips every business field, shared company and immutable author/audit', async (role) => {
+    const baseline = await dashboard();
+    const profileBefore = (await pool.query('select count(*)::int count from manufacturer_profile')).rows;
+    const company = lpsCompanyReadSchema.parse(await json(await http.send('POST', `${ROOT}/companies`, role,
+      { name: `Staff company ${role}`, countryIds: [references.DE, references.KZ] })));
+    expect(company.countries.map(value => value.code)).toEqual(['DE', 'KZ']);
+    const created = lpsEntryReadSchema.parse(await json(await http.send('POST', `${ROOT}/entries`, role, {
+      companyId: company.id, scopeDescription: `Staff complete ${role}`, statusId: references.localized,
+      plannedLaunch: 'Q4 2028 / Q1 2029', comment: 'Original full business comment',
+      investmentUsd: '0009007199254740993.001200', newJobs: 2147483647, lastUpdatedOn: '2020-02-29',
+      commodityTypeIds: [references['LPS-A1'], references['LPS-B1']],
+      locations: [{ city: 'Confirmed city', regionId: references['LPS-R1'] }, { city: null, regionId: references['LPS-R2'] }],
+      contacts: [{ fullName: 'First point', roleTitle: 'Lead', emails: ['one@staff.local','two@staff.local'],
+        phones: ['+77010000001 ext. 0004','+77010000002'] },
+        { fullName: null, roleTitle: null, emails: ['general@staff.local'], phones: [] }],
+    })));
+    expect(created).toMatchObject({ sourceType: { code: 'LPS' }, status: { code: 'localized' },
+      investmentUsd: '9007199254740993.001200', newJobs: 2147483647, lastUpdatedOn: '2020-02-29',
+      createdBy: accounts[role], updatedBy: accounts[role] });
+    expect(created.commodityGroups.map(value => value.code)).toEqual(['A','B']);
+    expect(created.locations).toHaveLength(2); expect(created.contacts).toHaveLength(2);
+    const other = lpsEntryReadSchema.parse(await json(await http.send('POST', `${ROOT}/entries`, role,
+      { companyId: company.id, scopeDescription: 'Second independent service', statusId: references.planning })));
+    expect(other).toMatchObject({ investmentUsd: null, newJobs: null, plannedLaunch: null, lastUpdatedOn: null,
+      commodityTypes: [], locations: [], contacts: [] });
+    expect((await dashboard()).totalEntries).toBe(baseline.totalEntries+2);
+    expect((await dashboard()).totalCompanies).toBe(baseline.totalCompanies+1);
+    expect((await http.send('PUT', `${ROOT}/companies/${company.id}`, role,
+      { name: `Updated shared ${role}`, countryIds: [references.KZ] })).status).toBe(200);
+    for (const id of [created.id,other.id]) {
+      const row=lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${id}`, role)));
+      expect(row.company).toMatchObject({ name: `Updated shared ${role}`, countries: [{ code: 'KZ' }] });
+      expect(row.createdBy).toBe(accounts[role]); expect(row.updatedBy).toBe(accounts[role]);
+    }
+    const changed = lpsEntryReadSchema.parse(await json(await http.send('PUT', `${ROOT}/entries/${created.id}`, role, {
+      ...write(created), sourceTypeId: references.LC, scopeDescription: 'Maintenance and products corrected',
+      statusId: references.on_hold, plannedLaunch: 'TBD', comment: null, investmentUsd: '0.000', newJobs: 0,
+      lastUpdatedOn: '2020-02-29', commodityTypeIds: [references['LPS-B1']],
+      locations: [...created.locations].reverse().map(value => ({ id: value.id, city: value.city, regionId: value.region?.id??null })),
+      contacts: [ { ...created.contacts[1]!, roleTitle: 'General desk', emails: ['general@staff.local','next@staff.local'] },
+        { ...created.contacts[0]!, fullName: 'Corrected point', roleTitle: null, emails: ['two@staff.local','one@staff.local'],
+          phones: ['+77010000002','+77010000001 ext. 0004'] },
+        { fullName: 'New third point', roleTitle: null, emails: [], phones: [] } ],
+    })));
+    expect(changed).toMatchObject({ sourceType: { code:'LC' },status:{code:'on_hold'},plannedLaunch:'TBD',comment:null,
+      investmentUsd:'0.000',newJobs:0,lastUpdatedOn:'2020-02-29',createdBy:created.createdBy,createdAt:created.createdAt });
+    expect(changed.locations.map(value=>value.id)).toEqual(created.locations.map(value=>value.id).reverse());
+    expect(changed.contacts.slice(0,2).map(value=>value.id)).toEqual(created.contacts.map(value=>value.id).reverse());
+    expect(changed.contacts[1]!.emails).toEqual(['two@staff.local','one@staff.local']);
+    expect(changed.contacts[1]!.phones).toEqual(['+77010000002','+77010000001 ext. 0004']);
+    expect(changed.commodityGroups.map(value=>value.code)).toEqual(['B']);
+    const unchanged=lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${other.id}`,role)));
+    expect(unchanged.status.code).toBe('planning'); expect(unchanged.lastUpdatedOn).toBeNull();
+    const history=(await pool.query('select user_id,diff from audit_entries where object_type=$1 and object_id=$2 order by at',
+      ['lps_entry',created.id])).rows;
+    expect(history.every(row=>row.user_id===accounts[role])).toBe(true);
+    expect(history.at(-1).diff).toMatchObject({operation:'update',before:{contacts:created.contacts,investmentUsd:created.investmentUsd},
+      after:{contacts:changed.contacts,investmentUsd:'0.000',lastUpdatedOn:'2020-02-29'}});
+    expect((await http.send('DELETE',`${ROOT}/entries/${created.id}`,role)).status).toBe(204);
+    expect((await http.get(`${ROOT}/entries/${created.id}`,role)).status).toBe(404);
+    expect((await http.send('DELETE',`${ROOT}/companies/${company.id}`,role)).status).toBe(409);
+    expect((await dashboard()).totalEntries).toBe(baseline.totalEntries+1);
+    expect((await http.send('DELETE',`${ROOT}/entries/${other.id}`,role)).status).toBe(204);
+    expect((await http.send('DELETE',`${ROOT}/companies/${company.id}`,role)).status).toBe(204);
+    expect((await dashboard()).totalEntries).toBe(baseline.totalEntries);
+    expect((await pool.query('select deleted_by,deleted_at is not null deleted from lps_entry where id=$1',[created.id])).rows[0])
+      .toEqual({deleted_by:accounts[role],deleted:true});
+    expect((await pool.query('select count(*)::int count from lps_contact where lps_entry_id=$1',[created.id])).rows[0].count).toBe(3);
+    expect((await pool.query('select count(*)::int count from manufacturer_profile')).rows).toEqual(profileBefore);
+  });
+  it.each(LPS_STAFF_ROLES)('%s stale role/organisation/type and persisted G deny cannot read or mutate full LPS', async role => {
+    const original=(await pool.query('select role,organization_id from user_accounts where id=$1',[accounts[role]])).rows[0];
+    const otherOrg=(await pool.query("insert into organizations(type,name) values('operator',$1) returning id",[`Wrong actor scope ${role}`])).rows[0].id;
+    try {
+      await pool.query('update user_accounts set organization_id=$2 where id=$1',[accounts[role],otherOrg]);
+      expect((await http.get(`${ROOT}/entries`,role)).status).toBe(403);
+      expect((await http.send('PUT',`${ROOT}/entries/${first.id}`,role,write(first))).status).toBe(403);
+      await pool.query('update user_accounts set organization_id=$2 where id=$1',[accounts[role],original.organization_id]);
+      await pool.query("update organizations set type='operator' where id=$1",[orgId]);
+      expect((await http.get(`${ROOT}/dashboard`,role)).status).toBe(403);
+      await pool.query("update organizations set type='imbc' where id=$1",[orgId]);
+      await pool.query("update user_accounts set role='operator' where id=$1",[accounts[role]]);
+      expect((await http.get(`${ROOT}/entries/${first.id}`,role)).status).toBe(403);
+      await pool.query('update user_accounts set role=$2 where id=$1',[accounts[role],role]);
+      await pool.query("update policy_rule set effect='deny' where role=$1 and action in ('lps.read','lps.edit','lps.dashboard')",[role]);
+      expect((await http.get(`${ROOT}/companies`,role)).status).toBe(403);
+      expect((await http.send('DELETE',`${ROOT}/entries/${first.id}`,role)).status).toBe(403);
+    } finally {
+      await pool.query('update user_accounts set role=$2,organization_id=$3 where id=$1',[accounts[role],original.role,original.organization_id]);
+      await pool.query("update organizations set type='imbc' where id=$1",[orgId]);
+      await pool.query("update policy_rule set effect='allow' where role=$1 and action in ('lps.read','lps.edit','lps.dashboard')",[role]);
+    }
+    expect(lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${first.id}`,role)))).toEqual(first);
+    expect((await pool.query("select count(*)::int count from audit_entries where user_id=$1 and outcome='denied' and action like 'lps.%'",[accounts[role]])).rows[0].count).toBeGreaterThan(0);
+  });
+  it('operator full DTO/company/search/filter/sort/dashboard routes fail closed before agreed projection', async () => {
+    for (const path of ['/entries','/entries?q=Fixture','/entries?sort=investmentUsd',`/entries/${first.id}`,
+      '/companies',`/companies/${first.company.id}`,'/dashboard?cities=Confirmed']) {
+      const response=await http.get(`${ROOT}${path}`,'operator');
+      expect(response.status).toBe(403);
+      const body=await response.text(); expect(body).not.toContain(first.scopeDescription); expect(body).not.toContain('contacts');
+    }
   });
   it('requires a session and validates CSRF before writes', async () => {
     expect((await http.get(`${ROOT}/entries`)).status).toBe(401);
@@ -375,7 +479,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: 'lps_child_scope' });
-    expect(lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${second.id}`, 'operator')))).toEqual(
+    expect(lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${second.id}`, 'expert')))).toEqual(
       second,
     );
   });
@@ -510,7 +614,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
       missing.id,
     ]);
     expect(
-      lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${first.id}`, 'operator'))).contacts,
+      lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${first.id}`, 'expert'))).contacts,
     ).toMatchObject([
       { fullName: null, emails: ['general@fixture.local'] },
       { fullName: 'Fixture Person', emails: ['box@fixture.local', 'two@fixture.local'] },
@@ -634,7 +738,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
   it('soft deletion retains children/history, excludes records normally, and refuses company deletion with active entries', async () => {
     expect((await http.send('DELETE', `${ROOT}/companies/${first.company.id}`, 'expert')).status).toBe(409);
     expect((await http.send('DELETE', `${ROOT}/entries/${first.id}`, 'expert')).status).toBe(204);
-    expect((await http.get(`${ROOT}/entries/${first.id}`, 'operator')).status).toBe(404);
+    expect((await http.get(`${ROOT}/entries/${first.id}`, 'expert')).status).toBe(404);
     expect((await dashboard()).totalEntries).toBe(2);
     expect(
       (await pool.query('select count(*)::int count from lps_contact where lps_entry_id=$1', [first.id])).rows[0].count,
@@ -642,7 +746,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     expect((await http.get(`${ROOT}/entries/${first.id}/history`, 'expert')).status).toBe(404);
     expect((await http.send('DELETE', `${ROOT}/entries/${second.id}`, 'expert')).status).toBe(204);
     expect((await http.send('DELETE', `${ROOT}/companies/${first.company.id}`, 'expert')).status).toBe(204);
-    expect((await http.get(`${ROOT}/companies/${first.company.id}`, 'operator')).status).toBe(404);
+    expect((await http.get(`${ROOT}/companies/${first.company.id}`, 'expert')).status).toBe(404);
     expect((await list()).total).toBe(1);
   });
   it.each(['country', 'email', 'phone'] as const)(
@@ -777,7 +881,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     await expect(
       dictionaries.remove(context('administrator').actor, 'lps_status', references.planning!),
     ).rejects.toMatchObject({ code: 'entry_in_use' });
-    expect(lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${first.id}`, 'operator')))).toEqual(
+    expect(lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${first.id}`, 'expert')))).toEqual(
       first,
     );
   });
@@ -853,12 +957,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
       ).rows.map((value) => value.email),
     ).toEqual(first.contacts[0]!.emails);
   });
-  it('fresh actor revocation after guard denies under its row lock before any mutation', async () => {
+  it.each(LPS_STAFF_ROLES)('%s fresh actor revocation after guard denies under its row lock before any mutation', async role => {
     const blocker = await pool.connect();
     try {
       await blocker.query('begin');
-      await blocker.query('update user_accounts set state=$2 where id=$1', [accounts.expert, 'inactive']);
-      const pending = http.send('PUT', `${ROOT}/entries/${first.id}`, 'expert', {
+      await blocker.query('update user_accounts set state=$2 where id=$1', [accounts[role], 'inactive']);
+      const pending = http.send('PUT', `${ROOT}/entries/${first.id}`, role, {
         ...write(first),
         comment: 'Must not persist',
       });
@@ -872,7 +976,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     } finally {
       await blocker.query('rollback');
       blocker.release();
-      await db.update(s.userAccounts).set({ state: 'active' }).where(eq(s.userAccounts.id, accounts.expert));
+      await db.update(s.userAccounts).set({ state: 'active' }).where(eq(s.userAccounts.id, accounts[role]));
     }
   });
 });

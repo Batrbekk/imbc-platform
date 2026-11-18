@@ -8,6 +8,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { PG_POOL } from '../../database/database.module.js';
 import { S3, VALKEY } from '../../infra/infra.module.js';
 import { Public } from '../auth/guards.js';
+import { FilePublicationReconciliationService } from '../site-survey/file-publication-reconciliation.service.js';
 
 type Check = 'ok' | 'fail';
 
@@ -21,6 +22,7 @@ export class HealthController {
     @Inject(VALKEY) private readonly valkey: Redis,
     @Inject(S3) private readonly s3: S3Client,
     @Inject(ENV) private readonly env: Env,
+    private readonly filePublication: FilePublicationReconciliationService,
   ) {}
 
   @Get('live')
@@ -37,9 +39,10 @@ export class HealthController {
       this.probe(() => this.valkey.ping()),
       this.probe(() => this.s3.send(new HeadBucketCommand({ Bucket: this.env.S3_BUCKET_FILES }))),
     ]);
-    const ready = database === 'ok' && storage === 'ok';
+    const publication: Check = this.filePublication.isReady() ? 'ok' : 'fail';
+    const ready = database === 'ok' && storage === 'ok' && publication === 'ok';
     res.status(ready ? 200 : 503);
-    return { status: ready ? 'ok' : 'fail', checks: { database, cache, storage } };
+    return { status: ready ? 'ok' : 'fail', checks: { database, cache, storage, publication } };
   }
 
   private async probe(fn: () => Promise<unknown>): Promise<Check> {

@@ -52,7 +52,7 @@ describe.skipIf(!databaseUrl)('retireQueues: очереди прежней ве�
     const log = vi.spyOn(Logger.prototype, 'log');
     const warn = vi.spyOn(Logger.prototype, 'warn');
     // Очереди этой версии рядом: их retireQueues не трогает.
-    await boss.createQueue(QUEUES.fileScan);
+    await boss.createQueue(QUEUES.fileCleanup);
     await boss.createQueue(QUEUES.notify);
     for (const name of RETIRED_QUEUES)
       await boss.createQueue(name, { retryLimit: 5, retryDelay: 30, retryBackoff: true });
@@ -64,7 +64,7 @@ describe.skipIf(!databaseUrl)('retireQueues: очереди прежней ве�
     expect(await jobStates('send-notification')).toEqual(['completed']);
 
     expect(await retireQueues(boss)).toEqual({ deleted: ['scan-file', 'send-notification'], kept: [] });
-    expect(await queueNames()).toEqual([QUEUES.fileScan, QUEUES.notify].sort());
+    expect(await queueNames()).toEqual([QUEUES.fileCleanup, QUEUES.notify].sort());
     expect(await jobStates('send-notification')).toEqual([]);
     expect(log).toHaveBeenCalledWith('retired queues: scan-file, send-notification');
     expect(warn).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ describe('InfraModule: уборка очередей прежней версии
     on: vi.fn(),
     start: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
-    createQueue: vi.fn(async () => undefined),
+    createQueue: vi.fn(async (_name: string, _options?: unknown) => undefined),
     getQueue: vi.fn(getQueue),
     findJobs: vi.fn(async () => []),
     deleteQueue: vi.fn(async () => undefined),
@@ -181,7 +181,8 @@ describe('InfraModule: уборка очередей прежней версии
     const cache = await start('worker', boss);
     expect(error).toHaveBeenCalledWith(failure);
     expect(boss.createQueue).toHaveBeenCalledWith(QUEUES.notify, expect.anything());
-    expect(boss.createQueue).toHaveBeenCalledWith(QUEUES.fileScan, expect.anything());
+    expect(boss.createQueue).toHaveBeenCalledWith(QUEUES.sendPasswordEmail, expect.anything());
+    expect(boss.createQueue.mock.calls.map(([name]) => name)).not.toContain('file-scan');
     expect(cache.connect).toHaveBeenCalled();
   });
 });

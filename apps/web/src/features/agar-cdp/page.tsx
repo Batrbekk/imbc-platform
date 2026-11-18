@@ -1,0 +1,425 @@
+import type { AgarCdpProductOption, AgarCdpRecordView } from "@imbc/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+import { PageTitle } from "@/components/app/page-title";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { useFormat } from "@/i18n/format";
+import { ApiError } from "@/lib/api";
+import { meKey, type Me } from "@/lib/session";
+import { cn } from "@/lib/utils";
+import { readActor, readList, readOptions, readRecord, rootKey, type Scope } from "./api";
+import { identity, params, productName, staffAllowed, terminal } from "./data";
+import { Failure } from "./feedback";
+import { Paging } from "./paging";
+import { Editor } from "./editor";
+import { RecordHistory } from "./history";
+import { Report, type Authority } from "./report";
+export function AgarCdpPage({ profileId }: { profileId: string }) {
+  // While this protected workspace is mounted, refresh the shared actor evidence at a bounded interval.
+  // A background failure hides private values while the existing AppShell retains the dirty editor.
+  const me = useQuery({queryKey:meKey,queryFn:readActor,retry:false,staleTime:60_000,refetchInterval:60_000,refetchOnWindowFocus:"always"}),
+    t = useTranslations("agarCdp");
+  if (me.isPending) return <p role="status">{t("loading")}</p>;
+  if (!staffAllowed(me.data)) return <Failure error={new ApiError(403, "forbidden", "")} />;
+  return (
+    <Workbench
+      key={`${profileId}:${identity(me.data)}`}
+      profileId={profileId}
+      actorIdentity={identity(me.data)}
+      sessionError={me.error}
+    />
+  );
+}
+function Workbench({
+  profileId,
+  actorIdentity,
+  sessionError,
+}: {
+  profileId: string;
+  actorIdentity: string;
+  sessionError: unknown;
+}) {
+  const t = useTranslations("agarCdp"),
+    locale = useLocale(),
+    format = useFormat(),
+    client = useQueryClient(),
+    location = useLocation();
+  const [search, setSearch] = useSearchParams(),
+    parsed = params(search),
+    { offset, productOffset, product: selectedId } = parsed.value;
+  const [retainedScope, setRetainedScope] = useState<Scope | null>(null);
+  const [barrier, setBarrier] = useState<unknown>(sessionError),
+    [busy, setBusy] = useState(false),
+    [editing, setEditing] = useState<{ product: AgarCdpProductOption; row: AgarCdpRecordView | null } | null>(null);
+  const [history, setHistory] = useState<string | null>(null),
+    [active, setActive] = useState(false),
+    [receipt, setReceipt] = useState<AgarCdpRecordView | null>(null),
+    [failure, setFailure] = useState<unknown>(null);
+  const mounted = useRef(true),
+    live = useRef(true),
+    blocked = useRef(barrier !== null),
+    operation = useRef(false),
+    epoch = useRef(0);
+  useLayoutEffect(() => {
+    live.current =
+      identity(client.getQueryData<Me>(meKey)) === actorIdentity &&
+      staffAllowed(client.getQueryData<Me>(meKey)) &&
+      client.getQueryState(meKey)?.status === "success";
+    blocked.current = barrier !== null || sessionError !== null;
+  });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      live.current = false;
+      void client.cancelQueries({ queryKey: rootKey(profileId, actorIdentity) });
+      client.removeQueries({ queryKey: rootKey(profileId, actorIdentity) });
+    };
+  }, [client, profileId, actorIdentity]);
+  const current = useCallback(
+    (ticket?: number) =>
+      mounted.current && live.current && !blocked.current && (ticket === undefined || ticket === epoch.current),
+    [],
+  );
+  const lost = useCallback(
+    (error: unknown) => {
+      if (!terminal(error)) return;
+      epoch.current++;
+      blocked.current = true;
+      setBarrier(error);
+      setHistory(null);
+      setReceipt(null);
+      setFailure(null);
+      void client.cancelQueries({ queryKey: rootKey(profileId, actorIdentity) });
+      client.removeQueries({ queryKey: rootKey(profileId, actorIdentity) });
+    },
+    [client, profileId, actorIdentity],
+  );
+  useEffect(() => {
+    if (sessionError !== null) {
+      epoch.current++;
+      blocked.current = true;
+      queueMicrotask(() => {
+        if (mounted.current) {
+          setBarrier(sessionError);
+          setHistory(null);
+          setReceipt(null);
+        }
+      });
+      void client.cancelQueries({ queryKey: rootKey(profileId, actorIdentity) });
+      client.removeQueries({ queryKey: rootKey(profileId, actorIdentity) });
+    }
+  }, [sessionError, client, profileId, actorIdentity]);
+  const list = useQuery({
+    queryKey: [...rootKey(profileId, actorIdentity), "list", offset],
+    enabled: parsed.valid && barrier === null,
+    queryFn: async ({ signal }) => {
+      try {
+        const rows = await readList(profileId, offset, signal);
+        if (!signal.aborted && mounted.current) setRetainedScope({ profileId, organizationId: rows.organizationId });
+        return rows;
+      } catch (error) {
+        lost(error);
+        throw error;
+      }
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const scope: Scope | null = list.data ? { profileId, organizationId: list.data.organizationId } : retainedScope;
+  const options = useQuery({
+    queryKey: [...rootKey(profileId, actorIdentity), "options", productOffset, scope?.organizationId],
+    enabled: parsed.valid && !!scope && barrier === null && !list.isError,
+    queryFn: async ({ signal }) => {
+      try {
+        return await readOptions(scope!, { offset: productOffset }, signal);
+      } catch (error) {
+        lost(error);
+        throw error;
+      }
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const selected = useQuery({
+    queryKey: [...rootKey(profileId, actorIdentity), "selected", selectedId, scope?.organizationId],
+    enabled: !!selectedId && !!scope && parsed.valid && barrier === null && !list.isError,
+    queryFn: async ({ signal }) => {
+      try {
+        return await readOptions(scope!, { ids: [selectedId!] }, signal);
+      } catch (error) {
+        lost(error);
+        throw error;
+      }
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const ids = [...new Set(list.data?.items.map((row) => row.productLineIdentityId) ?? [])];
+  const names = useQuery({
+    queryKey: [...rootKey(profileId, actorIdentity), "names", ids.join(","), scope?.organizationId],
+    enabled: ids.length > 0 && !!scope && barrier === null && !list.isError,
+    queryFn: async ({ signal }) => {
+      try {
+        return await readOptions(scope!, { ids }, signal);
+      } catch (error) {
+        lost(error);
+        throw error;
+      }
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  async function checkpoint(edit = false, recover = false): Promise<Scope> {
+    const fresh = await readActor();
+    if (!mounted.current || identity(fresh) !== actorIdentity || !staffAllowed(fresh))
+      throw new ApiError(403, "forbidden", "");
+    if (identity(client.getQueryData<Me>(meKey)) !== actorIdentity) throw new ApiError(403, "forbidden", "");
+    const rows = await readList(profileId, offset);
+    if (edit && (fresh.user.role !== "expert" || !rows.canEdit)) throw new ApiError(403, "forbidden", "");
+    if (scope && rows.organizationId !== scope.organizationId) throw new ApiError(404, "not_found", "");
+    if (!mounted.current || identity(client.getQueryData<Me>(meKey)) !== actorIdentity)
+      throw new ApiError(403, "forbidden", "");
+    if (recover) {
+      client.setQueryData(meKey, fresh);
+      client.setQueryData([...rootKey(profileId, actorIdentity), "list", offset], rows);
+      live.current = true;
+      blocked.current = false;
+      setBarrier(null);
+      setHistory(null);
+      setReceipt(null);
+    } else if (!current()) throw new ApiError(403, "forbidden", "");
+    return { profileId, organizationId: rows.organizationId };
+  }
+  const canEdit = list.data?.canEdit === true && client.getQueryData<Me>(meKey)?.user.role === "expert";
+  const authority: Authority = { checkpoint: () => checkpoint(canEdit), current, lost, epoch: () => epoch.current };
+  async function recover() {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    try {
+      await checkpoint(false, true);
+    } catch (error) {
+      setBarrier(error);
+      lost(error);
+    } finally {
+      operation.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function open(product: AgarCdpProductOption) {
+    if (operation.current || active) return;
+    const ticket = epoch.current;
+    operation.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const authorized = await checkpoint();
+      const exact = await readOptions(authorized, { ids: [product.productLineIdentityId] });
+      const descriptor = exact.items[0];
+      const row = descriptor.recordId ? await readRecord(authorized, descriptor.recordId) : null;
+      if (row && row.productLineIdentityId !== descriptor.productLineIdentityId)
+        throw new ApiError(404, "not_found", "");
+      if (current(ticket)) setEditing({ product: descriptor, row });
+    } catch (error) {
+      if (mounted.current) {
+        setFailure(error);
+        lost(error);
+      }
+    } finally {
+      operation.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  const inaccessible =
+    sessionError !== null ||
+    barrier !== null ||
+    [list.error, options.error, selected.error, names.error].some(terminal);
+  const from = (location.state as { from?: unknown } | null)?.from;
+  const back =
+    typeof from === "string" && from === `/companies/${profileId}` ? from : `/imbc/profiles/${profileId}/records`;
+  function page(key: "offset" | "productOffset", value: number) {
+    const next = new URLSearchParams(search);
+    next.set(key, String(value));
+    setSearch(next, { state: location.state });
+  }
+  const choose = (product: AgarCdpProductOption) => (
+    <Button type="button" variant="outline" disabled={busy || active} onClick={() => void open(product)}>
+      {t(product.recordId ? "openRecord" : "createRecord")}
+    </Button>
+  );
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <PageTitle title={t("title")} />
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")} to={back}>
+        {t("back")}
+      </Link>
+      {!parsed.valid ? (
+        <>
+          <Failure error={new ApiError(400, "validation", "")} />
+          <Button variant="outline" onClick={() => setSearch({}, { state: location.state })}>
+            {t("resetFilters")}
+          </Button>
+        </>
+      ) : (
+        <>
+          {inaccessible ? (
+            <Failure error={barrier ?? new ApiError(403, "forbidden", "")} retry={() => void recover()} />
+          ) : list.isError ? (
+            <Failure error={list.error} retry={() => void list.refetch()} />
+          ) : list.isPending ? (
+            <p role="status">{t("loading")}</p>
+          ) : (
+            list.data && (
+              <>
+                <h2 className="whitespace-pre-wrap break-words text-lg font-medium">{list.data.organizationName}</h2>
+                <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
+                {!canEdit && <p className="text-sm">{t("readOnly")}</p>}
+                {failure !== null && <Failure error={failure} />}{" "}
+                {receipt && (
+                  <details className="rounded-xl border p-3">
+                    <summary>{t("saveReceipt")}</summary>
+                    <p className="mt-2 text-sm">
+                      {t(`kind.${receipt.kind}`)} · {t(`statuses.${receipt.status}`)} ·{" "}
+                      {format.dateTime(receipt.updatedAt)}
+                    </p>
+                    <Report file={receipt.report} authority={authority} />
+                  </details>
+                )}
+                <section className="space-y-3" aria-label={t("records")}>
+                  <h2 className="text-lg font-semibold">{t("records")}</h2>
+                  {!list.data.items.length && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
+                  {names.isError ? (
+                    <Failure error={names.error} />
+                  ) : (
+                    list.data.items.map((row) => {
+                      const product = names.data?.items.find(
+                        (item) => item.productLineIdentityId === row.productLineIdentityId,
+                      );
+                      return (
+                        <Card key={row.id}>
+                          <CardContent className="space-y-3">
+                            <h3 className="break-words font-medium">
+                              {product ? (productName(product, locale) ?? t("removedProduct")) : t("loading")}
+                            </h3>
+                            <div className="flex flex-wrap gap-2">
+                              <Badge variant="outline">{t(`kind.${row.kind}`)}</Badge>
+                              <Badge>{t(`statuses.${row.status}`)}</Badge>
+                            </div>
+                            <p className="text-sm text-muted-foreground">
+                              {t("updatedAt")}: {format.dateTime(row.updatedAt)}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {product && choose(product)}
+                              <Button variant="ghost" disabled={busy || active} onClick={() => setHistory(row.id)}>
+                                {t("history")}
+                              </Button>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })
+                  )}
+                  <Paging
+                    offset={offset}
+                    total={list.data.total}
+                    disabled={busy || active || list.isFetching}
+                    change={(value) => page("offset", value)}
+                  />
+                </section>
+                <section className="space-y-3" aria-label={t("products")}>
+                  <h2 className="text-lg font-semibold">{t("products")}</h2>
+                  <p className="text-sm text-muted-foreground">{t("productHint")}</p>
+                  {selectedId &&
+                    (selected.isError ? (
+                      <Failure error={selected.error} />
+                    ) : (
+                      selected.data?.items.map((product) => (
+                        <div
+                          key={product.productLineIdentityId}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
+                        >
+                          <p className="break-words">{productName(product, locale) ?? t("removedProduct")}</p>
+                          {(product.recordId || canEdit) && choose(product)}
+                        </div>
+                      ))
+                    ))}
+                  {options.isError ? (
+                    <Failure error={options.error} retry={() => void options.refetch()} />
+                  ) : options.isPending ? (
+                    <p role="status">{t("loading")}</p>
+                  ) : (
+                    options.data && (
+                      <>
+                        {!options.data.items.length && (
+                          <p className="text-sm text-muted-foreground">{t("emptyProducts")}</p>
+                        )}
+                        {options.data.items.map((product) => (
+                          <div
+                            key={product.productLineIdentityId}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
+                          >
+                            <div>
+                              <p className="break-words font-medium">
+                                {productName(product, locale) ?? t("removedProduct")}
+                              </p>
+                              {!product.isCurrent && (
+                                <p className="text-xs text-muted-foreground">{t("historicalProduct")}</p>
+                              )}
+                            </div>
+                            {(product.recordId || canEdit) && choose(product)}
+                          </div>
+                        ))}
+                        <Paging
+                          offset={productOffset}
+                          total={options.data.total}
+                          disabled={busy || active || options.isFetching}
+                          change={(value) => page("productOffset", value)}
+                        />
+                      </>
+                    )
+                  )}
+                </section>
+              </>
+            )
+          )}
+          {editing && scope && (
+            <Editor
+              key={editing.product.productLineIdentityId}
+              scope={scope}
+              product={editing.product}
+              initial={editing.row}
+              blocked={inaccessible}
+              canEdit={canEdit}
+              authority={{ ...authority, checkpoint: () => checkpoint(canEdit) }}
+              activity={setActive}
+              close={() => setEditing(null)}
+              saved={(row) => {
+                setReceipt(row);
+                void client.invalidateQueries({ queryKey: rootKey(profileId, actorIdentity) });
+              }}
+            />
+          )}
+          {!inaccessible && history && scope && (
+            <RecordHistory
+              scope={scope}
+              id={history}
+              identity={actorIdentity}
+              authority={authority}
+              close={() => setHistory(null)}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}

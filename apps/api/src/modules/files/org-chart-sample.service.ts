@@ -7,7 +7,7 @@ import {
   orgChartSampleUploadSchema,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { actorTransaction, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
@@ -43,14 +43,14 @@ const latestVersion = and(
         where fv.file_object_id = ${orgChartSample.fileObjectId})`,
 );
 
-/** Текущий образец: строка `is_current` и последняя версия файла прошла скан (DATA-07). */
-const currentAndPassed = and(eq(orgChartSample.isCurrent, true), eq(fileVersion.scanState, 'passed'));
+/** Current sample: the newest atomically activated row has registered private content. */
+const currentAvailable = and(eq(orgChartSample.isCurrent, true), sql`${fileVersion.storageVerifiedAt} is not null`);
 
 /**
  * Образец оргструктуры (ADM-11, MAN-19): загружает администратор (`reference.manage`), видят администратор и
  * директор (`reference.read`), производитель — только текущий (`orgChartSampleAccess`). Загрузка — единый путь
- * файла (`FilesService`): карантин, строка `org_chart_sample` с `is_current = false`, скан в worker; текущим
- * образец делает `orgChartSamplePassed` (DATA-07). Скачивание — `GET /api/v1/files/:id/content` по
+ * файла (`FilesService`): приватные байты, запись файла и активация текущего образца фиксируются атомарно
+ * вместе с аудитом (DATA-06). Скачивание — `GET /api/v1/files/:id/content` по
  * `orgChartSampleReadRule` или стабильная ссылка `GET /api/v1/org-chart-sample/current/content`.
  */
 @Injectable()
@@ -62,62 +62,21 @@ export class OrgChartSampleService {
     private readonly audit: AuditService,
   ) {}
 
-  /**
-   * Текущий образец и последняя загрузка, если она не текущая (на проверке или отклонена). Текущий — строка
-   * `is_current` с версией `passed`: строка без прошедшей скан версии текущим не показывается (страховка от
-   * умолчания колонки). Один запрос — один снимок: текущий и последний не расходятся при смене текущего между
-   * чтениями. Порядок «последней» — тот же, что у хука: `uploaded_at`, затем id. У отклонённой — причина отказа
-   * (`rejectionReason`, DATA-07), сигнатуры clamd в ответе нет; у отказа этапа 2 и прежней версии worker — null.
-   */
+  /** Current-only administrative metadata. Earlier samples remain stored history. */
   async state(): Promise<OrgChartSampleState> {
-    const rows = await this.db
-      .select({
-        isCurrent: orgChartSample.isCurrent,
-        uploadedAt: orgChartSample.uploadedAt,
-        fileId: orgChartSample.fileObjectId,
-        originalName: fileVersion.originalName,
-        byteSize: fileVersion.byteSize,
-        mediaType: fileVersion.detectedMediaType,
-        scanState: fileVersion.scanState,
-        rejectionReason: fileVersion.rejectionReason,
-      })
-      .from(orgChartSample)
-      .innerJoin(fileVersion, latestVersion)
-      .where(
-        or(
-          eq(orgChartSample.isCurrent, true),
-          eq(
-            orgChartSample.id,
-            sql`(select s.id from org_chart_sample s order by s.uploaded_at desc, s.id desc limit 1)`,
-          ),
-        ),
-      )
-      .orderBy(desc(orgChartSample.uploadedAt), desc(orgChartSample.id));
-    const toFile = (row: (typeof rows)[number]) => ({
-      fileId: row.fileId,
-      originalName: row.originalName,
-      byteSize: row.byteSize,
-      mediaType: row.mediaType ?? 'application/octet-stream',
-      scanState: row.scanState,
-      uploadedAt: row.uploadedAt.toISOString(),
-      rejectionReason: row.scanState === 'rejected' ? row.rejectionReason : null,
-    });
-    const current = rows.find((row) => row.isCurrent && row.scanState === 'passed');
-    // Последняя загрузка — первая строка (текущий не новее последней), если она не текущая и ещё не прошла скан:
-    // прошедшая скан последняя загрузка — это текущий.
-    const latest = rows[0] && rows[0] !== current && rows[0].scanState !== 'passed' ? rows[0] : undefined;
-    return parseResponse(
-      orgChartSampleStateSchema,
-      { current: current ? toFile(current) : null, latest: latest ? toFile(latest) : null },
-      'образец оргструктуры',
-    );
+    const row = await this.findCurrent();
+    return parseResponse(orgChartSampleStateSchema, {
+      current: row ? { fileId: row.fileId, originalName: row.originalName, byteSize: row.byteSize,
+        mediaType: row.mediaType ?? 'application/octet-stream', uploadedAt: row.uploadedAt.toISOString(),
+        contentAvailable: true } : null,
+    }, 'образец оргструктуры');
   }
 
   /**
    * Описание текущего образца для ссылки «Скачать» (MAN-19): имя, размер, тип, время загрузки — без id файла,
-   * состояния скана и истории. Роли без доступа (`orgChartSampleAccess` — null) — 403 и `file.read` `denied` с
+   * прежних образцов. Роли без доступа (`orgChartSampleAccess` — null) — 403 и `file.read` `denied` с
    * маршрутом `current`.
-   * Текущего нет (в том числе только загрузки на проверке или отклонённые) — `current: null`.
+   * Текущего зарегистрированного образца нет — `current: null`.
    */
   async current(user: AuthUser, ip: string | null): Promise<OrgChartSampleCurrent> {
     if (!orgChartSampleAccess(user.role, await policyForTransaction(this.db)))
@@ -142,17 +101,17 @@ export class OrgChartSampleService {
   /**
    * Байты текущего образца (стабильная ссылка, id файла не раскрывается): доступ — `orgChartSampleAccess`
    * (null — 403 и `file.read` `denied` с маршрутом `currentContent`), текущего нет — 404, затем `FilesService.open`
-   * с его правом, проверкой скана и аудитом `file.downloaded` (GEN-09, DATA-07, NFR-09).
+   * с его правом, проверкой фактических байтов и аудитом `file.downloaded` (GEN-09, DATA-05, NFR-09).
    */
-  async openCurrent(auth: AuthContext, ip: string | null): Promise<OpenedFile> {
+  async openCurrent(auth: AuthContext, ip: string | null, signal?: AbortSignal): Promise<OpenedFile> {
     const current = await this.locateCurrent(auth.user, ip);
-    return this.files.open(auth, current.fileId, current.versionNumber, ip);
+    return this.files.open(auth, current.fileId, current.versionNumber, ip, signal);
   }
 
-  /** Те же проверки и заголовки, что у `openCurrent`, без чтения объекта и без «скачано» — для HEAD. */
-  async describeCurrent(auth: AuthContext, ip: string | null): Promise<FileDescription> {
+  /** Те же проверки и заголовки, что у `openCurrent`, с проверкой байтов без тела ответа и без «скачано» — для HEAD. */
+  async describeCurrent(auth: AuthContext, ip: string | null, signal?: AbortSignal): Promise<FileDescription> {
     const current = await this.locateCurrent(auth.user, ip);
-    return this.files.describe(auth, current.fileId, current.versionNumber, ip);
+    return this.files.describe(auth, current.fileId, current.versionNumber, ip, signal);
   }
 
   private async locateCurrent(user: AuthUser, ip: string | null) {
@@ -175,7 +134,7 @@ export class OrgChartSampleService {
       })
       .from(orgChartSample)
       .innerJoin(fileVersion, latestVersion)
-      .where(currentAndPassed)
+      .where(currentAvailable)
       .limit(1);
     return row;
   }
@@ -203,13 +162,7 @@ export class OrgChartSampleService {
     throw forbidden();
   }
 
-  /**
-   * Загрузка нового образца (ADM-11): байты — в карантин (`withStagedObject`), затем транзакция действия
-   * (`actorTransaction`: исполнитель под блокировкой всё ещё администратор, иначе 403 и `denied`, объект карантина
-   * удаляется) — `file_object` организации исполнителя (IMBC), класс `e_administration`, версия `pending`, задание
-   * `file-scan`, строка `org_chart_sample` не текущая с `uploaded_at = now()` транзакции, аудит
-   * `org_chart_sample.uploaded` (`{ fileObjectId }`, без имени файла; IP — только колонка `ip`).
-   */
+  /** ADM-11: accepted private bytes, registration, current activation and audit commit together. */
   async upload(actor: AuthUser, upload: AcceptedUpload, ip: string | null): Promise<OrgChartSampleUpload> {
     return this.files.withStagedObject(upload, (storageKey) =>
       actorTransaction(
@@ -218,6 +171,8 @@ export class OrgChartSampleService {
         actor,
         { route: ORG_CHART_SAMPLE_ROUTES.sample, ip, action: 'reference.manage' },
         async (tx, queueDb) => {
+          // Stable serialization also works before the first sample row exists.
+          await tx.execute(sql`select pg_advisory_xact_lock(7301611, 19)`);
           const { fileObjectId } = await this.files.recordNew(tx, queueDb, {
             organizationId: actor.organizationId,
             purpose: 'organisation_chart_sample',
@@ -228,8 +183,16 @@ export class OrgChartSampleService {
           });
           const [sample] = await tx
             .insert(orgChartSample)
-            .values({ fileObjectId, uploadedBy: actor.id, uploadedAt: sql`now()`, isCurrent: false })
+            .values({ fileObjectId, uploadedBy: actor.id, uploadedAt: sql`clock_timestamp()`, isCurrent: false })
             .returning({ id: orgChartSample.id, uploadedAt: orgChartSample.uploadedAt });
+          const previous = (await tx.execute<{ fileId: string }>(sql`
+            select file_object_id as "fileId" from org_chart_sample where is_current for update`)).rows[0];
+          await tx.execute(sql`update org_chart_sample set is_current=false where is_current`);
+          await tx.execute(sql`update org_chart_sample set is_current=true where id=(
+            select id from org_chart_sample order by uploaded_at desc,id desc limit 1)`);
+          await this.audit.record({ userId: actor.id, organizationId: actor.organizationId,
+            action: 'org_chart_sample.current_changed', objectType: 'org_chart_sample', objectId: sample!.id,
+            diff: { from: previous?.fileId ?? null, to: fileObjectId }, ip }, tx);
           await this.audit.record(
             {
               userId: actor.id,
@@ -243,7 +206,7 @@ export class OrgChartSampleService {
             },
             tx,
           );
-          // Разбор ответа — до COMMIT: отказ схемы откатывает строки, и объект карантина удаляется вместе с ними.
+          // Разбор ответа — до COMMIT: отказ схемы откатывает строки, и приватный незарегистрированный объект удаляется только после доказанного отката.
           return parseResponse(
             orgChartSampleUploadSchema,
             {
@@ -252,9 +215,8 @@ export class OrgChartSampleService {
                 originalName: upload.originalName,
                 byteSize: upload.bytes.length,
                 mediaType: upload.mediaType,
-                scanState: 'pending',
+                contentAvailable: true,
                 uploadedAt: sample!.uploadedAt.toISOString(),
-                rejectionReason: null,
               },
             },
             'загрузка образца оргструктуры',

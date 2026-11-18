@@ -4,10 +4,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_FILE_BYTES } from '@imbc/contracts';
 import { describe, expect, it } from 'vitest';
-import { CLAMD_CLIENT_TIMEOUT_MS } from '../src/worker/clamd.js';
-import { clamdSettings, repository, serviceBlock } from './support/repository-files.js';
+import { repository, serviceBlock } from './support/repository-files.js';
 
 const read = (path: string) => readFileSync(new URL(`../../../infrastructure/${path}`, import.meta.url), 'utf8');
 const caddyfile = read('azure/Caddyfile');
@@ -172,74 +170,7 @@ describe('edge: S3 не опубликован (NFR-09)', () => {
   });
 });
 
-// Пределы clamd (DATA-07): считаются по распакованному содержимому — DOCX и XLSX это ZIP, сжатые потоки PDF clamd
-// тоже распаковывает. С AlertExceedsMax no clamd на превышении молча прекращает проверку и отвечает OK; с yes —
-// FOUND Heuristics.Limits.Exceeded…, и worker отклоняет файл.
-const clamdConf = repository('infrastructure/clamav/clamd.conf');
-
-/** Размер clamd в байтах: число и необязательный суффикс K или M (как читает clamd). */
-const clamdBytes = (value: string | undefined) => {
-  const size = /^(\d+)([kKmM]?)$/.exec(value ?? '');
-  if (!size) throw new Error(`не размер clamd: ${value}`);
-  const unit = { '': 1, k: 1024, m: 1024 * 1024 }[size[2]!.toLowerCase() as '' | 'k' | 'm'];
-  return Number(size[1]) * unit;
-};
-
-describe('ClamAV: пределы проверки и отказ на превышении (DATA-07)', () => {
-  it('Compose монтирует infrastructure/clamav/clamd.conf в /etc/clamav/clamd.conf только для чтения', () => {
-    const clamav = serviceBlock(compose, 'clamav');
-    expect(clamav).not.toBeNull();
-    expect(clamav).toMatch(/^\s+-\s+"?\.\/infrastructure\/clamav\/clamd\.conf:\/etc\/clamav\/clamd\.conf:ro"?\s*$/m);
-    // Оверлей Azure не подменяет тома clamav.
-    expect(serviceBlock(composeAzure, 'clamav')).toBeNull();
-  });
-
-  it('clamd.conf: AlertExceedsMax yes; StreamMaxLength ≥ MAX_FILE_BYTES, MaxFileSize ≥ StreamMaxLength, MaxScanSize ≥ MaxFileSize; MaxScanTime явно, таймаут клиента clamd больше; строки образа сохранены', () => {
-    const settings = clamdSettings(clamdConf);
-    expect(settings.get('AlertExceedsMax')).toBe('yes');
-    const stream = clamdBytes(settings.get('StreamMaxLength'));
-    const file = clamdBytes(settings.get('MaxFileSize'));
-    const scan = clamdBytes(settings.get('MaxScanSize'));
-    expect(stream).toBeGreaterThanOrEqual(MAX_FILE_BYTES);
-    expect(file).toBeGreaterThanOrEqual(stream);
-    expect(scan).toBeGreaterThanOrEqual(file);
-    // Время скана: решение по долгой проверке принимает clamd (FOUND Heuristics.Limits.Exceeded.MaxScanTime), а не
-    // обрыв клиентом — таймаут клиента в worker заметно больше MaxScanTime (мс).
-    const scanTime = settings.get('MaxScanTime');
-    expect(scanTime).toMatch(/^\d+$/);
-    expect(Number(scanTime)).toBe(120_000);
-    expect(CLAMD_CLIENT_TIMEOUT_MS).toBeGreaterThanOrEqual(Number(scanTime) + 30_000);
-    // Действующие строки файла образа clamav/clamav:1.4; порт — CLAMAV_PORT сервисов api и worker.
-    expect(
-      Object.fromEntries(
-        [...settings].filter(([key]) => ['LogFile', 'LogTime', 'LocalSocket', 'TCPSocket', 'User'].includes(key)),
-      ),
-    ).toEqual({
-      LogFile: '/var/log/clamav/clamd.log',
-      LogTime: 'yes',
-      LocalSocket: '/tmp/clamd.sock',
-      TCPSocket: '3310',
-      User: 'clamav',
-    });
-    expect(compose).toMatch(/^\s+CLAMAV_PORT:\s*3310\s*$/m);
-    // Каждая настройка — один раз: при повторе действующее значение было бы неочевидным, а сверка выше — неполной.
-    const keys = clamdConf
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('#'))
-      .map((line) => line.split(/\s+/)[0]);
-    expect(new Set(keys).size).toBe(keys.length);
-  });
-
-  it('разбор размеров clamd: суффиксы K и M, число без суффикса — байты', () => {
-    expect(clamdBytes('100M')).toBe(104_857_600);
-    expect(clamdBytes('1024m')).toBe(1_073_741_824);
-    expect(clamdBytes('25k')).toBe(25_600);
-    expect(clamdBytes('26214400')).toBe(MAX_FILE_BYTES);
-    expect(() => clamdBytes('1G')).toThrow();
-    expect(() => clamdBytes(undefined)).toThrow();
-  });
-});
+// Removed Phase1 scanner infrastructure assertions are preserved in the explicit immutable test archive.
 
 // X-Content-Type-Options приходит одной строкой: у ответов API его ставит приложение (helmet в configureHttp), а edge
 // добавляет его только ответам без своего — статике web, ответам самого прокси. Иначе через nginx заголовок

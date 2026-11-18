@@ -110,7 +110,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey records/requests with ac
           detectedMediaType: 'application/pdf',
           checksum: 'synthetic-local',
           storageKey: randomUUID(),
-          scanState: scan as 'passed' | 'pending' | 'rejected',
+          storageVerifiedAt: scan as 'passed' | 'pending' | 'rejected' === 'passed' ? sql`now()` : null,
           ...extra,
         })
         .returning()
@@ -356,7 +356,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey records/requests with ac
       detectedMediaType: 'application/pdf',
       checksum: 'synthetic-v2',
       storageKey: randomUUID(),
-      scanState: 'pending',
+      storageVerifiedAt: null,
     });
     await surveys.update(other, g.profile, created.id, {
       ...edit(created),

@@ -6,8 +6,6 @@ import {
   DATA_CLASSES,
   DOCUMENT_STATUSES,
   FILE_PURPOSES,
-  FILE_REJECTION_REASONS,
-  FILE_SCAN_STATES,
   LOCALES,
   MARK_STATES,
   ORGANIZATION_TYPES,
@@ -37,15 +35,9 @@ export const capacityUnit = pgEnum('capacity_unit', CAPACITY_UNITS);
 export const markState = pgEnum('mark_state', MARK_STATES);
 export const locale = pgEnum('locale', LOCALES);
 
-// Файлы этапа 2 (DBML `file_purpose`, `data_class`, `scan_state`). До contract этапа 2 тип состояния скана
-// назывался file_scan_state (имя scan_state занимало скелетное перечисление); 0011 удалила скелет и
-// переименовала тип в scan_state (NFR-06). Язык DBML `language_code` совпадает по значениям с locale —
-// используется locale.
+// Current private file purposes/classes. Legacy scan evidence is archived by the coordinated cutover.
 export const filePurpose = pgEnum('file_purpose', FILE_PURPOSES);
 export const dataClass = pgEnum('data_class', DATA_CLASSES);
-export const scanState = pgEnum('scan_state', FILE_SCAN_STATES);
-/** Причина отказа скана (DATA-07, расхождение 6 плана этапа 3а; в DBML перечисления нет), 0012. */
-export const fileRejectionReason = pgEnum('file_rejection_reason', FILE_REJECTION_REASONS);
 
 export const revisionState = pgEnum('revision_state', ['working', 'submitted', 'verified', 'rejected', 'superseded']);
 export const decision = pgEnum('decision', ['verified', 'rejected']);

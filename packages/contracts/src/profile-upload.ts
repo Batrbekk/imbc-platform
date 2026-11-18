@@ -26,11 +26,15 @@ export const profileUploadTargetSchema = z
   })
   .superRefine((target, ctx) => {
     if (!(PROFILE_UPLOAD_PURPOSES[target.kind] as readonly FilePurpose[]).includes(target.purpose))
-      ctx.addIssue({ code: 'custom', path: ['purpose'], message: 'file_purpose_not_allowed' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['purpose'],
+        message: 'file_purpose_not_allowed',
+      });
   });
 export type ProfileUploadTarget = z.infer<typeof profileUploadTargetSchema>;
 
-/** POST own/sections/:kind/files/:purpose — 202, an exact new pending version; never content permission. */
+/** Completed private registration is 201. MAN-36 permits own manufacturer download immediately; Class C candidates remain private until bound (GEN-09). */
 export const profileUploadSchema = z.strictObject({
   upload: profileFileSchema.safeExtend({
     versionId: z.uuid(),
@@ -39,13 +43,14 @@ export const profileUploadSchema = z.strictObject({
     byteSize: z.number().int().positive().max(MAX_FILE_BYTES),
     mediaType: z.string(),
     uploadedAt: z.iso.datetime(),
-    scanState: z.literal('pending'),
-    rejectionReason: z.null(),
-    canDownload: z.literal(false),
+    contentAvailable: z.literal(true),
+    canDownload: z.boolean(),
   }),
 });
 export type ProfileUpload = z.infer<typeof profileUploadSchema>;
 
-/** Own unused-upload preview polling; a frozen section continues to read its captured version instead. */
-export const profileUploadStateSchema = z.strictObject({ upload: profileFileSchema });
+/** Optional explicit candidate metadata refresh; never a scan workflow or a latest-version fallback. */
+export const profileUploadStateSchema = z.strictObject({
+  upload: profileFileSchema,
+});
 export type ProfileUploadState = z.infer<typeof profileUploadStateSchema>;

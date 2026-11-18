@@ -9,7 +9,7 @@ import { AuditService } from '../../src/common/audit.service.js';
 import { configureHttp } from '../../src/common/http.js';
 import { ProblemDetailsFilter } from '../../src/common/problem.js';
 import { ENV } from '../../src/config/env.js';
-import type { AuthContext } from '../../src/modules/auth/auth.types.js';
+import type { AuthContext, AuthUser } from '../../src/modules/auth/auth.types.js';
 import { SessionGuard } from '../../src/modules/auth/guards.js';
 import { SessionService } from '../../src/modules/auth/session.service.js';
 import { UPLOAD_SLOTS, UploadSlots } from '../../src/modules/files/upload-slots.js';
@@ -52,6 +52,8 @@ export async function startHttp(options: {
   organizationId?: string;
   /** Разные аккаунты для сценария параллельных загрузок; остальные роли используют прежний общий UUID. */
   accountIds?: Partial<Record<Role, string>>;
+  /** Optional actual persisted accounts for services which revalidate full role/org/type scope. */
+  actors?: Partial<Record<Role, AuthUser>>;
 }): Promise<HttpStand> {
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const organizationId = options.organizationId ?? '00000000-0000-4000-8000-0000000000aa';
@@ -63,7 +65,7 @@ export async function startHttp(options: {
       sessionId: '00000000-0000-4000-8000-0000000000a1',
       mfaPassed: true,
       responsibilityAccepted: true,
-      user: {
+      user: options.actors?.[role] ?? {
         id: options.accountIds?.[role] ?? '00000000-0000-4000-8000-0000000000a2',
         email: `${role}@test.local`,
         fullName: null,

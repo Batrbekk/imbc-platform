@@ -13,6 +13,10 @@ import {
   lpsUuidSchema,
 } from './lps-fields.js';
 export * from './lps-fields.js';
+export * from './lps-operator.js';
+
+// LPS-03 /073: full business CRUD is staff-only. Operator projection awaits IMBC design agreement.
+export const LPS_STAFF_ROLES = ['expert', 'administrator', 'director'] as const;
 
 const uuidList = z.array(lpsUuidSchema).superRefine((values, ctx) => {
   const seen = new Set<string>();

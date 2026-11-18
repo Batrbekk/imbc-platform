@@ -8,7 +8,7 @@ import {
   type ProfileSubmitInput,
   type SectionKind,
 } from '@imbc/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { sql, and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { PgBoss } from 'pg-boss';
@@ -515,7 +515,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           .select()
           .from(s.fileObject)
           .where(and(eq(s.fileObject.organizationId, fixture.org), eq(s.fileObject.purpose, purpose)));
-        await db.update(s.fileVersion).set({ scanState: 'pending' }).where(eq(s.fileVersion.fileObjectId, file!.id));
+        await db.update(s.fileVersion).set({ storageVerifiedAt: null }).where(eq(s.fileVersion.fileObjectId, file!.id));
         const before = await state();
         const result = await send();
         expect(result.status).toBe(409);
@@ -530,7 +530,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         .where(and(eq(s.fileObject.organizationId, fixture.org), eq(s.fileObject.purpose, 'production_photo')));
       await db
         .update(s.fileVersion)
-        .set({ scanState: 'rejected', rejectionReason: 'malware' })
+        .set({ storageVerifiedAt: null })
         .where(eq(s.fileVersion.fileObjectId, photo!.id));
       const result = await send();
       expect(result.body.code).toBe('submission_file_unavailable');
@@ -742,7 +742,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         declaredMediaType: 'application/pdf',
         checksum: 'fixture',
         storageKey: randomUUID(),
-        scanState: 'passed',
+        storageVerifiedAt: sql`now()`,
       });
       await db.insert(s.document).values({
         sectionRevisionId: fixture.revisions.documents!,
@@ -796,7 +796,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         declaredMediaType: 'application/pdf',
         checksum: 'fixture2',
         storageKey: randomUUID(),
-        scanState: 'pending',
+        storageVerifiedAt: null,
       });
       const result = await send();
       expect(result.status).toBe(201);
@@ -862,7 +862,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await client.query('BEGIN');
       await client.query('select id from file_object where id=$1 for update', [file!.id]);
       await client.query(
-        "insert into file_version (file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_key,scan_state) values ($1,2,'photo2.png',1,'image/png','fixture',$2,'pending')",
+        "insert into file_version (file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_key,storage_verified_at) values ($1,2,'photo2.png',1,'image/png','fixture',$2,null)",
         [file!.id, randomUUID()],
       );
       const pending = send();

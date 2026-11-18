@@ -1,11 +1,11 @@
 import { createServer, connect, type Socket } from 'node:net';
 import { once } from 'node:events';
+import { assertNativeMailpit } from './native-cohort.js';
 
 /** Loopback-only SMTP fault relay. Accepted envelopes reach real Mailpit; rejected RCPT gets a real451. */
 export async function startSurveySmtpRelay(upstreamUrl: string) {
   const upstream = new URL(upstreamUrl);
-  if (upstream.protocol !== 'smtp:' || upstream.hostname !== '127.0.0.1' || upstream.port !== '11035')
-    throw new Error('Survey SMTP must use the dedicated loopback Mailpit port11035');
+  assertNativeMailpit(upstreamUrl,'smtp');
   const sockets = new Set<Socket>();
   const faults = {
     reject: new Set<string>(),

@@ -73,7 +73,10 @@ export async function seedProfileGraph(
   )).rows[0]!.exists;
   const documentIdentity = hasDocumentIdentity
     ? await insert('document_identity', { profile_id: g.profile, organization_id: g.org }) : null;
+  // Explicit historical0–31 schemas retain their original scanner fixture fields; current33 uses registration evidence.
+  const registeredModel = (await pool.query<{ present: boolean }>("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='file_version' AND column_name='storage_verified_at') present")).rows[0]!.present;
   const file = async (purpose: string) => {
+    const registeredAt = (await pool.query<{ at: string }>('SELECT now()::text as at')).rows[0]!.at;
     const object = await insert('file_object', { organization_id: g.org, purpose, data_class: 'b_manufacturer' });
     const version = await insert('file_version', {
       file_object_id: object.id,
@@ -83,7 +86,7 @@ export async function seedProfileGraph(
       declared_media_type: 'application/pdf',
       checksum: 'hash',
       storage_key: randomUUID(),
-      scan_state: 'passed',
+      ...(registeredModel ? { storage_verified_at: registeredAt, uploaded_at: registeredAt } : { scan_state: 'passed' }),
     });
     return { object, version };
   };

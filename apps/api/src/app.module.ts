@@ -1,3 +1,10 @@
+import { OperatorCooperationController, OperatorCooperationReviewsController } from './modules/operator-cooperation/operator-cooperation.controller.js';
+import { OperatorCooperationService } from './modules/operator-cooperation/operator-cooperation.service.js';
+import { CooperationSchemaService } from './modules/operator-cooperation/cooperation-schema.service.js';
+import { OperatorVisitsController, OperatorVisitReviewsController } from './modules/operator-visits/operator-visits.controller.js';
+import { OperatorVisitsService } from './modules/operator-visits/operator-visits.service.js';
+import { VisitUploadController, VisitUploadGuard } from './modules/operator-visits/visit-upload.controller.js';
+import { VisitUploadService } from './modules/operator-visits/visit-upload.service.js';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
@@ -59,8 +66,13 @@ import { ProfileUploadService } from './modules/profiles/profile-upload.service.
 import { defineSectionHandler, PROFILE_SECTION_HANDLERS } from './modules/profiles/section-handler.js';
 import { EOndirisModule } from './modules/e-ondiris/e-ondiris.module.js';
 import { LpsModule } from './modules/lps/lps.module.js';
+import { LpsOperatorController } from './modules/lps/lps-operator.controller.js';
+import { LpsOperatorService } from './modules/lps/lps-operator.service.js';
 import { DiligenceModule } from './modules/due-diligence/diligence.module.js';
-import { DiligenceUploadController, DiligenceUploadGuard } from './modules/due-diligence/diligence-upload.controller.js';
+import {
+  DiligenceUploadController,
+  DiligenceUploadGuard,
+} from './modules/due-diligence/diligence-upload.controller.js';
 import { DiligenceUploadService } from './modules/due-diligence/diligence-upload.service.js';
 import { DiligenceRunController } from './modules/due-diligence/diligence-run.controller.js';
 import { DiligenceRunService } from './modules/due-diligence/diligence-run.service.js';
@@ -70,18 +82,42 @@ import { CurrentNdaController } from './modules/registration/current-nda.control
 import { CurrentNdaService } from './modules/registration/current-nda.service.js';
 import { ReviewsController } from './modules/reviews/reviews.controller.js';
 import { ReviewsService } from './modules/reviews/reviews.service.js';
-import { ReviewActionsController, ReviewAssignmentMetadataController } from './modules/reviews/review-actions.controller.js';
+import {
+  ReviewActionsController,
+  ReviewAssignmentMetadataController,
+} from './modules/reviews/review-actions.controller.js';
 import { ReviewAssignmentService } from './modules/reviews/review-assignment.service.js';
 import { ReviewWorkbenchService } from './modules/reviews/review-workbench.service.js';
-import { SiteSurveyController, OwnSiteSurveyRequestsController, SiteSurveyRequestsController } from './modules/site-survey/site-survey.controller.js';
+import {
+  SiteSurveyController,
+  OwnSiteSurveyRequestsController,
+  SiteSurveyRequestsController,
+} from './modules/site-survey/site-survey.controller.js';
 import { SiteSurveyService } from './modules/site-survey/site-survey.service.js';
 import { SiteSurveyRequestsService } from './modules/site-survey/site-survey-requests.service.js';
 import { SiteSurveyPublicationService } from './modules/site-survey/site-survey-publication.service.js';
 import { SITE_SURVEY_PUBLICATION } from './modules/site-survey/survey-operation.js';
-import { SiteSurveyUploadController, SiteSurveyUploadGuard } from './modules/site-survey/site-survey-upload.controller.js';
+import {
+  SiteSurveyUploadController,
+  SiteSurveyUploadGuard,
+} from './modules/site-survey/site-survey-upload.controller.js';
 import { SiteSurveyUploadService } from './modules/site-survey/site-survey-upload.service.js';
-import { ImbcNotesController, ImbcEngagementController, ImbcProductContextController, ImbcRecordsOptionsController } from './modules/imbc-records/imbc-records.controller.js';
+import {
+  ImbcNotesController,
+  ImbcEngagementController,
+  ImbcProductContextController,
+  ImbcRecordsOptionsController,
+} from './modules/imbc-records/imbc-records.controller.js';
 import { ImbcRecordsService } from './modules/imbc-records/imbc-records.service.js';
+import { FilePublicationReconciliationService } from './modules/site-survey/file-publication-reconciliation.service.js';
+import { AgarCdpController } from './modules/agar-cdp/agar-cdp.controller.js';
+import { AgarCdpOwnStatusesController } from './modules/agar-cdp/agar-cdp-own.controller.js';
+import { AgarCdpUploadController, AgarCdpUploadGuard } from './modules/agar-cdp/agar-cdp-upload.controller.js';
+import { AgarCdpService, AGAR_CDP_PROJECTION } from './modules/agar-cdp/agar-cdp.service.js';
+import { AgarCdpUploadService } from './modules/agar-cdp/agar-cdp-upload.service.js';
+import { AgarCdpPublicationService } from './modules/agar-cdp/agar-cdp-publication.service.js';
+import { OperatorNotesController } from './modules/operator-notes/operator-notes.controller.js';
+import { OperatorNotesService } from './modules/operator-notes/operator-notes.service.js';
 
 @Module({
   imports: [
@@ -99,6 +135,8 @@ import { ImbcRecordsService } from './modules/imbc-records/imbc-records.service.
     DiligenceModule,
   ],
   controllers: [
+    OperatorCooperationController, OperatorCooperationReviewsController,
+    LpsOperatorController,
     HealthController,
     AuthController,
     RegistrationController,
@@ -129,8 +167,18 @@ import { ImbcRecordsService } from './modules/imbc-records/imbc-records.service.
     ImbcEngagementController,
     ImbcProductContextController,
     ImbcRecordsOptionsController,
+    AgarCdpController,
+    AgarCdpOwnStatusesController,
+    AgarCdpUploadController,
+    OperatorNotesController,
+    OperatorVisitsController,
+    OperatorVisitReviewsController,
+    VisitUploadController,
   ],
   providers: [
+    OperatorCooperationService,
+    CooperationSchemaService,
+    LpsOperatorService,
     OidcService,
     SessionService,
     AuthRateLimitService,
@@ -150,10 +198,20 @@ import { ImbcRecordsService } from './modules/imbc-records/imbc-records.service.
     SiteSurveyService,
     SiteSurveyRequestsService,
     SiteSurveyPublicationService,
+    FilePublicationReconciliationService,
     { provide: SITE_SURVEY_PUBLICATION, useExisting: SiteSurveyPublicationService },
     SiteSurveyUploadService,
     SiteSurveyUploadGuard,
     ImbcRecordsService,
+    AgarCdpService,
+    AgarCdpUploadService,
+    AgarCdpUploadGuard,
+    AgarCdpPublicationService,
+    { provide: AGAR_CDP_PROJECTION, useExisting: AgarCdpPublicationService },
+    OperatorNotesService,
+    OperatorVisitsService,
+    VisitUploadService,
+    VisitUploadGuard,
     MainInformationHandler,
     ContactsHandler,
     PersonnelHandler,

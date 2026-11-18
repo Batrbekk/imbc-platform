@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { ALLOWED_FILE_TYPES } from './enums.js';
+import { ALLOWED_FILE_TYPES, MAX_FILE_BYTES } from './enums.js';
 import { POLICY_DATA_CLASSES } from './policy-actions.js';
 
 /**
- * Файлы платформы (DATA-05, DATA-06, DATA-07, GEN-09). Значения — перечисления DBML `file_purpose`,
- * `data_class`, `scan_state` (порядок тот же); типы PostgreSQL строятся из этих констант.
+ * Файлы платформы (DATA-05, DATA-06, GEN-09). Значения — перечисления DBML `file_purpose`,
+ * `data_class` (порядок тот же); типы PostgreSQL строятся из этих констант.
  */
 
 /**
@@ -33,25 +33,6 @@ export type FilePurpose = (typeof FILE_PURPOSES)[number];
 /** Класс данных v1.4: A — реестр, B — производитель, C — IMBC, D — оператор, E — администрирование, F — прогноз, G — LPS. */
 export const DATA_CLASSES = POLICY_DATA_CLASSES;
 export type DataClass = (typeof DATA_CLASSES)[number];
-
-/**
- * Состояние проверки версии файла (DATA-07): до `passed` версию никто не открывает, не скачивает,
- * не верифицирует и не публикует. В БД — тип `scan_state` DBML (до contract этапа 2, миграции 0011, —
- * `file_scan_state`: имя занимало скелетное перечисление).
- */
-export const FILE_SCAN_STATES = ['pending', 'passed', 'rejected'] as const;
-export type FileScanState = (typeof FILE_SCAN_STATES)[number];
-
-/**
- * Почему версия не прошла скан (DATA-07; расхождение 6 плана этапа 3а, в DBML перечисления нет): worker выводит
- * причину из сигнатуры clamd, пользователь видит причину, а не сигнатуру. `malware` — найдена угроза; `encrypted` —
- * документ или архив под паролем, антивирус не видит содержимого (вопрос 54); `scan_limits` — файл превысил пределы
- * проверки или содержит то, что антивирус не разбирает (ZIP64); `unverifiable` — байты версии не проверить (объект
- * потерян или не совпал с загрузкой). В БД — тип `file_rejection_reason` (порядок тот же); у `rejected` этапа 2 и у
- * отказа, записанного прежней версией worker, причины нет (`null`).
- */
-export const FILE_REJECTION_REASONS = ['malware', 'encrypted', 'scan_limits', 'unverifiable'] as const;
-export type FileRejectionReason = (typeof FILE_REJECTION_REASONS)[number];
 
 /**
  * Файлы секций профиля производителя (класс `b_manufacturer`): назначения, на которые ссылаются
@@ -102,56 +83,36 @@ export const fileContentQuerySchema = z
   .strict();
 export type FileContentQuery = z.infer<typeof fileContentQuerySchema>;
 
-/**
- * Образец оргструктуры (ADM-11, MAN-19): файл и его проверка. `fileId` — id `file_object` для
- * `GET /api/v1/files/:id/content`; `uploadedAt` — время загрузки, ISO 8601 в UTC (`toISOString`);
- * `rejectionReason` — причина отказа скана, бывает не `null` только у `rejected` (у `rejected` этапа 2 — `null`).
- */
-export const orgChartSampleFileSchema = z
-  .object({
-    fileId: z.uuid(),
-    originalName: z.string(),
-    byteSize: z.number().int(),
-    mediaType: z.string(),
-    scanState: z.enum(FILE_SCAN_STATES),
-    uploadedAt: z.iso.datetime(),
-    rejectionReason: z.enum(FILE_REJECTION_REASONS).nullable(),
-  })
-  .strict();
+/** ADM-11: current sample metadata. The service activates a completed upload atomically. */
+export const orgChartSampleFileSchema = z.strictObject({
+  fileId: z.uuid(),
+  originalName: z.string(),
+  byteSize: z.number().int(),
+  mediaType: z.string(),
+  uploadedAt: z.iso.datetime(),
+  contentAvailable: z.boolean(),
+});
 export type OrgChartSampleFile = z.infer<typeof orgChartSampleFileSchema>;
 
-/** Последняя загрузка, которая не стала текущей: проверяется или не прошла проверку (DATA-07). */
-export const ORG_CHART_SAMPLE_LATEST_SCAN_STATES = ['pending', 'rejected'] as const;
-
-/**
- * `GET /api/v1/org-chart-sample`: `current` — текущий образец (только `passed`, DATA-07, причины нет), `latest` —
- * последняя загрузка, если она не текущая (`pending` — проверяется, `rejected` — не прошла проверку, с причиной или
- * без неё; `passed` здесь не бывает: прошедшая проверку последняя загрузка становится текущей).
- */
-export const orgChartSampleStateSchema = z
-  .object({
-    current: orgChartSampleFileSchema.extend({ scanState: z.literal('passed'), rejectionReason: z.null() }).nullable(),
-    latest: orgChartSampleFileSchema
-      .extend({ scanState: z.enum(ORG_CHART_SAMPLE_LATEST_SCAN_STATES) })
-      .refine((file) => file.scanState === 'rejected' || file.rejectionReason === null, {
-        message: 'rejectionReason only for rejected',
-        path: ['rejectionReason'],
-      })
-      .nullable(),
-  })
-  .strict();
+/** GET returns only the current sample; no pending/latest branch exists. */
+export const orgChartSampleStateSchema = z.strictObject({
+  current: orgChartSampleFileSchema.nullable(),
+});
 export type OrgChartSampleState = z.infer<typeof orgChartSampleStateSchema>;
 
-/** `POST /api/v1/org-chart-sample` — 202: загрузка принята, файл ждёт скана (`pending`, причины нет). */
-export const orgChartSampleUploadSchema = z
-  .object({ upload: orgChartSampleFileSchema.extend({ scanState: z.literal('pending'), rejectionReason: z.null() }) })
-  .strict();
+/** POST — 201: completed upload, already the current sample. */
+export const orgChartSampleUploadSchema = z.strictObject({
+  upload: orgChartSampleFileSchema.extend({
+    contentAvailable: z.literal(true),
+    byteSize: z.number().int().positive().max(MAX_FILE_BYTES),
+  }),
+});
 export type OrgChartSampleUpload = z.infer<typeof orgChartSampleUploadSchema>;
 
 /**
  * `GET /api/v1/org-chart-sample/current` — текущий образец для производителя (MAN-19): только то, что нужно
- * для ссылки «Скачать» (`/api/v1/org-chart-sample/current/content`). Без id файла, состояния скана, истории
- * и загрузившего. Текущего нет — `null`, даже если есть загрузки на проверке или отклонённые.
+ * для ссылки «Скачать» (`/api/v1/org-chart-sample/current/content`). Без id файла, истории
+ * и загрузившего. Текущего нет — `null`.
  */
 export const orgChartSampleCurrentSchema = z
   .object({
@@ -168,17 +129,7 @@ export const orgChartSampleCurrentSchema = z
   .strict();
 export type OrgChartSampleCurrent = z.infer<typeof orgChartSampleCurrentSchema>;
 
-/**
- * Коды problem+json маршрутов файлов (загрузка, скачивание; их сервис, правила чтения, транзакция исполнителя
- * и SessionGuard): по ним экран выбирает сообщение. `validation` — ошибка схемы query или разбора multipart,
- * `internal` — сбой 500. `file_structure_unsupported` — DOCX или XLSX с ZIP64 или повреждённой структурой архива,
- * который антивирус не проверил бы целиком (DATA-07): «сохраните документ заново в Word или Excel».
- * `file_encrypted` — документ под паролем на открытие: антивирус не видит содержимого, «снимите пароль».
- * `file_too_complex` — файл слишком сложен для проверки: вложенных документов или частей больше пределов на файл.
- * `file_has_attachments` — в документе внедрённые файлы (объект OLE с файлом; PDF с вложениями): проверить их нельзя.
- * `upload_busy` — заняты все места процесса (503); `upload_parallel_limit` — места аккаунта (429),
- * оба отказа до чтения тела с `Retry-After: 5` (DATA-06, NFR-09).
- */
+/** File problems: storage transport errors remain distinct from proven missing or corrupt exact bytes. */
 export const FILE_PROBLEM_CODES = [
   'validation',
   'unauthenticated',
@@ -198,8 +149,8 @@ export const FILE_PROBLEM_CODES = [
   'file_has_attachments',
   'upload_busy',
   'upload_parallel_limit',
-  'file_pending_scan',
-  'file_rejected',
+  'file_content_unavailable',
+  'file_content_corrupt',
   'storage_unavailable',
   'busy',
   'internal',

@@ -1,3 +1,9 @@
+import { applyOperatorCooperationGrants } from './operator-cooperation-grants.js';
+import { applyOperatorVisitsGrants } from './operator-visits-grants.js';
+import { applyOperatorNotesGrants } from './operator-notes-grants.js';
+import { applyAgarCdpGrants } from './agar-cdp-grants.js';
+import { applyAgarCdpTier3Grants } from './agar-cdp-tier3-grants.js';
+import { applyFileCutoverGrants } from './file-cutover-grants.js';
 /**
  * Права роли приложения (`DB_APP_ROLE`, на стенде — `imbc_app`). Выдаются после каждого прогона
  * миграций (`migrate.ts`): новые таблицы получают права, повторный вызов ничего не меняет.
@@ -107,6 +113,12 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     // Значения справочников (dictionary_entry) ведёт администратор — на них права обычные.
     await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON notification_rule, dictionary FROM ${name}`);
     await applyImbcRecordsGrants(client, role);
+    await applyFileCutoverGrants(client, role);
+    await applyAgarCdpGrants(client, role);
+    await applyOperatorNotesGrants(client, role);
+    await applyOperatorVisitsGrants(client, role);
+    await applyOperatorCooperationGrants(client, role);
+    await applyAgarCdpTier3Grants(client, role);
     await client.query('COMMIT');
   } catch (error) {
     // Соединение, на котором не прошёл и ROLLBACK, в пул не возвращается.

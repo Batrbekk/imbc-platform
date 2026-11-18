@@ -15,6 +15,7 @@ x-backend-env: &backend-env
   PUBLIC_URL: ${PUBLIC_URL}
   DATABASE_URL: postgres://imbc_app:${DB_APP_PASSWORD}@postgres:5432/imbc
   DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
+  PGBOSS_SCHEMA: ${PGBOSS_SCHEMA:-pgboss}
   UPLOAD_CONCURRENCY: ${UPLOAD_CONCURRENCY:-4}
   UPLOAD_CONCURRENCY_PER_ACCOUNT: ${UPLOAD_CONCURRENCY_PER_ACCOUNT:-2}
   VALKEY_URL: redis://valkey:6379
@@ -22,6 +23,8 @@ x-backend-env: &backend-env
   S3_REGION: us-east-1
   S3_ACCESS_KEY: ${S3_ACCESS_KEY}
   S3_SECRET_KEY: ${S3_SECRET_KEY}
+  S3_BUCKET_FILES: ${S3_BUCKET_FILES:-imbc-files}
+  S3_BUCKET_EXPORTS: ${S3_BUCKET_EXPORTS:-imbc-exports}
   OIDC_ISSUER: ${PUBLIC_URL}/kc/realms/imbc
   OIDC_INTERNAL_URL: http://keycloak:8080
   OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
@@ -32,8 +35,6 @@ x-backend-env: &backend-env
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
   MAIL_FROM: ${MAIL_FROM:-IMBC Platform <no-reply@imbc.local>}
-  CLAMAV_HOST: clamav
-  CLAMAV_PORT: 3310
 
 services:
   # ── Данные ────────────────────────────────────────────────────────────────
@@ -93,7 +94,7 @@ services:
     ports:
       - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
 
-  # Бакеты: карантин → проверка ClamAV → рабочий; отдельный — для файлов выгрузок (архитектура §7).
+  # Private-бакеты зарегистрированных файлов и выгрузок. Старый бакет сохраняется для контролируемого переноса.
   buckets:
     image: amazon/aws-cli:latest
     depends_on: [rustfs]
@@ -101,6 +102,8 @@ services:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
+      BUCKET_FILES: ${S3_BUCKET_FILES:-imbc-files}
+      BUCKET_EXPORTS: ${S3_BUCKET_EXPORTS:-imbc-exports}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -118,7 +121,7 @@ services:
           echo "RustFS did not become ready" >&2
           exit 1
         fi
-        for b in imbc-quarantine imbc-files imbc-exports; do
+        for b in "$$BUCKET_FILES" "$$BUCKET_EXPORTS"; do
           s3api head-bucket --bucket "$$b" 2>/dev/null \
             || s3api create-bucket --bucket "$$b"
         done
@@ -179,33 +182,6 @@ services:
       retries: 30
       start_period: 30s
 
-  # Проверку файлов вызывает только worker (DATA-07): поток INSTREAM — не больше 25 МБ (MAX_FILE_BYTES, 26 214 400 байт).
-  # Значений образа по умолчанию недостаточно: пределы считаются по распакованному содержимому (DOCX и XLSX — ZIP),
-  # и при AlertExceedsMax no clamd молча прекращает проверку и отвечает OK. Настройки — infrastructure/clamav/clamd.conf:
-  # AlertExceedsMax yes (превышение предела — FOUND Heuristics.Limits.Exceeded…, файл отклоняется) и пределы платформы.
-  # Ответ clamd, кроме OK и FOUND (например, «INSTREAM size limit exceeded. ERROR»), — ошибка задания, не «чистый».
-  # Своя база сигнатур — infrastructure/clamav/imbc.ndb (IMBC.Unverifiable.Zip64LocalHeader-1 и -2: локальный заголовок
-  # ZIP с размером 0xFFFFFFFF, ZIP64, — такой архив clamd 1.4 не разбирает и признаёт чистым на любой глубине; FOUND —
-  # отказ с причиной scan_limits, DATA-07). Стартовый скрипт образа (/init, set -eu) делает chown -R clamav:clamav
-  # /var/lib/clamav: файл, примонтированный в этот каталог только для чтения, уронил бы chown, и контейнер не стартовал
-  # бы. Поэтому imbc.ndb монтируется рядом с clamd.conf и копируется в каталог баз при каждом старте (entrypoint).
-  # clamd.conf и imbc.ndb примонтированы как файлы: после изменения любого из них контейнер clamav нужно пересоздать
-  # (`docker compose up -d --force-recreate clamav`); проверить действующие значения — `docker compose exec clamav clamconf`.
-  clamav:
-    image: ${CLAMAV_IMAGE:-clamav/clamav:1.4}
-    restart: unless-stopped
-    entrypoint: ["/bin/sh", "-c", "cp /etc/clamav/imbc.ndb /var/lib/clamav/imbc.ndb && exec /init"]
-    volumes:
-      - clamav-db:/var/lib/clamav
-      - ./infrastructure/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
-      - ./infrastructure/clamav/imbc.ndb:/etc/clamav/imbc.ndb:ro
-    healthcheck:
-      test: ["CMD", "clamdcheck.sh"]
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 300s   # первая загрузка сигнатур занимает несколько минут
-
   # Почтовый сервис dev-стенда: принимает SMTP от api, worker и Keycloak и ничего не отправляет наружу.
   # Коды входа, письма установки пароля и уведомления читаются в веб-интерфейсе Mailpit.
   mailpit:
@@ -247,6 +223,41 @@ services:
       - node dist/database/migrate.js && if [ "$$SEED_DEMO" = "true" ]; then node dist/database/seed.js; fi
     restart: "no"
 
+  # Явные owner-задачи перехода. Профиль не запускается обычным compose up.
+  # Docker socket нужен только инструменту остановки захваченных старых контейнеров.
+  file-cutover:
+    profiles: [file-cutover]
+    image: imbc/file-cutover:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/file-cutover.Dockerfile
+      args:
+        FILE_CUTOVER_BASE_IMAGE: imbc/api:${IMAGE_TAG:-dev}
+    environment:
+      FILE_CUTOVER_DATABASE_URL: postgres://imbc:${DB_OWNER_PASSWORD}@postgres:5432/imbc
+      PGBOSS_SCHEMA: ${PGBOSS_SCHEMA:-pgboss}
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET_FILES: ${S3_BUCKET_FILES:-imbc-files}
+      FILE_CUTOVER_LEGACY_BUCKET: ${FILE_CUTOVER_LEGACY_BUCKET:-imbc-quarantine}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+
+  file-publication-reconcile:
+    profiles: [file-cutover]
+    image: imbc/api:${IMAGE_TAG:-dev}
+    environment:
+      FILE_PUBLICATION_DATABASE_URL: postgres://imbc_app:${DB_APP_PASSWORD}@postgres:5432/imbc
+    command: [node, dist/tools/reconcile-file-publications.js]
+    restart: "no"
+
   api:
     image: imbc/api:${IMAGE_TAG:-dev}
     build: *api-build
@@ -285,7 +296,7 @@ services:
       buckets: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3002/health/live"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3002/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 8
@@ -316,4 +327,3 @@ volumes:
   mailpit-data:
   postgres-data:
   rustfs-data:
-  clamav-db:

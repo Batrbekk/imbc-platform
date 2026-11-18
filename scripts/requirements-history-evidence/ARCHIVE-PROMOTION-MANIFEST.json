@@ -1,0 +1,60 @@
+{
+  "status": "inert exact original evidence; no active discovery/compile",
+  "files": [
+    {
+      "path": "archive/scanner-only/clamd.test.ts.original",
+      "originalSHA256": "9a7f928b24660a20a5e992003723ab1bcd5506930e07114663741d8915ccad20",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/clamd.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/diligence-actions.integration.test.ts.original",
+      "originalSHA256": "614bfefeadbf321374d75d436689a864acbdf6e55e8f1543b65ee7a67ac0c944",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/diligence-actions.integration.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/edge-proxy.test.ts.original",
+      "originalSHA256": "1dfc149982b22a8eefcafc3fda1bcd168f8ab495da151d124718978176e4093d",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/edge-proxy.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/file-cleanup.integration.test.ts.original",
+      "originalSHA256": "c233e44f5e716827a4cdc0e72c9d2f12fdff3ead65ca8c7d437b52d2eda76093",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/file-cleanup.integration.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/files.integration.test.ts.original",
+      "originalSHA256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/files.integration.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/org-chart-sample.integration.test.ts.original",
+      "originalSHA256": "de34c81ff410140f878e8f649fd575add86740ccd1a9f09a90996f9fbe3fce97",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/org-chart-sample.integration.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/pdf-structure.test.ts.original",
+      "originalSHA256": "1bd235cf0ac2d6635cad4ee3308a2070976bd2a449c6db765c73dc22ff88b730",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/pdf-structure.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/profile-upload.integration.test.ts.original",
+      "originalSHA256": "ef7b9658e748f44bdf97af82a80e4204b06851a14bd159abfcd4e97e4c2b4c1f",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/profile-upload.integration.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/site-survey-upload.integration.test.ts.original",
+      "originalSHA256": "e9a23dbd4ea5da9affef26cd1a1b7df4480244edf95ed980a4da0f95052121fa",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/site-survey-upload.integration.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/upload.http.test.ts.original",
+      "originalSHA256": "d06f2380612e32055f2ccbbbd364eda8403d43b2cd2a6135e1e9f4973f93427c",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/upload.http.test.ts.original"
+    },
+    {
+      "path": "archive/scanner-only/zip-structure.test.ts.original",
+      "originalSHA256": "fa5055e018a25d8768701fcdcc6b79366970bf1b48f09f68950c11b0e71f4df0",
+      "suggestedRootPath": "apps/api/test/legacy-file-tests/zip-structure.test.ts.original"
+    }
+  ]
+}

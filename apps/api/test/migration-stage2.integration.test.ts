@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DATA_CLASSES, FILE_PURPOSES, FILE_SCAN_STATES, LOCALES } from '@imbc/contracts';
+import { DATA_CLASSES, FILE_PURPOSES, LEGACY_FILE_SCAN_STATES as FILE_SCAN_STATES, LOCALES } from '@imbc/contracts';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -353,7 +353,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 2: миграции 00
       expect(await range('locale')).toEqual([...LOCALES]);
     });
 
-    it('файл: версия 0 и 26 214 401 байт — 23514; одна и та же версия дважды — 23505; 25 МБ и scan_state pending по умолчанию — можно (DATA-05, DATA-06, DATA-07)', async () => {
+    it('файл: версия 0 и 26 214 401 байт — 23514; одна и та же версия дважды — 23505; 25 МБ и scan_state pending по умолчанию — можно (DATA-05, DATA-06, [DATA-07](../../../docs/analyst/2026-11-13/specification-v1.4.md#data-07))', async () => {
       const file = await fileObject('certificate_file', 'b_manufacturer', await organization());
       await expect(fileVersion(file, 0, 10)).rejects.toMatchObject(refusal('23514', 'file_version_number_ck'));
       await expect(fileVersion(file, 1, 26214401)).rejects.toMatchObject(refusal('23514', 'file_version_byte_size_ck'));

@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.json","include":["src","test/legacy-scan-runtime","test/file-cutover-*.ts","drizzle.config.ts"],"exclude":[]}

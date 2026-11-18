@@ -3,15 +3,12 @@ import {
   type DictionaryEntry,
   entryDisplayName,
   FILE_PROBLEM_CODES,
-  FILE_REJECTION_REASONS,
   type FileProblemCode,
-  type FileRejectionReason,
   type Locale,
   REFERENCE_PROBLEM_CODES,
   type ReferenceProblemCode,
 } from "@imbc/contracts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import type { Messages } from "@/i18n/messages";
@@ -22,7 +19,7 @@ import { useAdminAction } from "./admin-actions";
 /** Всё, что страница справочников читает у сервера: списки значений и выбор групп. Действие перечитывает его. */
 export const REFERENCES_KEY = ["references"] as const;
 
-/** Образец оргструктуры: состояние и последняя загрузка (опрашивается, пока идёт проверка файла). */
+/** Только текущий образец оргструктуры; завершённая загрузка активирует его атомарно. */
 export const ORG_CHART_SAMPLE_KEY = ["org-chart-sample"] as const;
 
 type ProblemMessage = keyof Messages["references"]["errors"];
@@ -62,13 +59,12 @@ export const REFERENCE_PROBLEM_MESSAGES: Record<ReferenceProblemCode | FileProbl
   file_has_attachments: "file_has_attachments",
   upload_busy: "upload_busy",
   upload_parallel_limit: "upload_parallel_limit",
-  file_pending_scan: "file_pending_scan",
-  file_rejected: "file_rejected",
+  file_content_unavailable: "file_content_unavailable",
+  file_content_corrupt: "file_content_corrupt",
   storage_unavailable: "storage_unavailable",
 };
 
 const KNOWN_CODES = new Set<string>([...REFERENCE_PROBLEM_CODES, ...FILE_PROBLEM_CODES]);
-const KNOWN_REJECTION_REASONS = new Set<string>(FILE_REJECTION_REASONS);
 
 /** Код ответа, если он из списков справочников и файлов; `http_*`, сбой сети и прочее — undefined. */
 export function problemCode(error: unknown): (ReferenceProblemCode | FileProblemCode) | undefined {
@@ -93,23 +89,6 @@ function problemKey(error: unknown): ProblemMessage {
 export function useReferenceProblemMessage() {
   const t = useTranslations("references");
   return (error: unknown) => t(`errors.${problemKey(error)}`);
-}
-
-/**
- * Текст причины, по которой файл не прошёл проверку антивирусом (DATA-07): «найдена угроза», «защищён паролем»,
- * «слишком сложен для проверки», «не удалось проверить». Причины нет (отказ этапа 2, ответ прежней версии API) —
- * null: экран показывает общий текст. Неизвестная причина новой версии API тоже даёт общий текст. Ключ — значение `FILE_REJECTION_REASONS`: новое значение без текста в en.json
- * не скомпилируется (те же ключи в kk и ru проверяет messages.test.ts).
- */
-export function useRejectionReasonMessage(short = false) {
-  const t = useTranslations("references.sample");
-  return useCallback(
-    (reason: FileRejectionReason | null | undefined) =>
-      reason && KNOWN_REJECTION_REASONS.has(reason)
-        ? t(`${short ? "rejectionReasonShort" : "rejectionReason"}.${reason}`)
-        : null,
-    [t, short],
-  );
 }
 
 const isEntryResult = (value: unknown): value is { entry: DictionaryEntry } =>

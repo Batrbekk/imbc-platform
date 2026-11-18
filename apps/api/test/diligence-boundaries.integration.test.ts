@@ -1,3 +1,4 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
@@ -36,8 +37,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
   beforeAll(async () => {
     pool = openTestPool();
     const target = new URL(process.env.TEST_DATABASE_URL!);
-    if (target.hostname !== '127.0.0.1' || target.port !== '55433')
-      throw new Error('Exclusive DD isolated55433 required');
+    if (target.hostname !== '127.0.0.1' || ![String(nativeContext().port)].includes(target.port))
+      throw new Error('Verified disposable native database required');
     await resetDatabase(pool);
     await migrateThrough(pool);
     db = drizzle(pool, { schema: s, casing: 'snake_case' });
@@ -208,7 +209,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
         detectedMediaType: 'application/pdf',
         checksum: 'fixture',
         storageKey: randomUUID(),
-        scanState,
+        storageVerifiedAt: scanState === 'passed' ? sql`now()` : null,
       });
       return f.id;
     };
@@ -257,7 +258,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
       declaredMediaType: 'application/pdf',
       checksum: 'fixture2',
       storageKey: randomUUID(),
-      scanState: 'pending',
+      storageVerifiedAt: null,
     });
     expect(await flags()).toEqual({ surveyed: true, tier: 'tier_2' });
     expect((await surveys.read(expert, g.profile, canonical.id)).reportFileVersionId).toBe(
@@ -283,7 +284,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
           declaredMediaType: 'application/pdf',
           checksum: '1',
           storageKey: randomUUID(),
-          scanState: 'passed',
+          storageVerifiedAt: sql`now()`,
         })
         .returning()
     )[0]!;
@@ -301,7 +302,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
       declaredMediaType: 'application/pdf',
       checksum: '2',
       storageKey: randomUUID(),
-      scanState: 'pending',
+      storageVerifiedAt: null,
     });
     const next = await diligence.enhanced({ actor: expert }, g.profile, {
       expectedUpdatedAt: current.record!.updatedAt,
@@ -387,7 +388,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('0027 explicit legacy DD compati
     const pool = openTestPool();
     try {
       const target = new URL(process.env.TEST_DATABASE_URL!);
-      if (target.port !== '55433') throw new Error('ExclusiveDDisolated55433required');
+      if (![String(nativeContext().port)].includes(target.port)) throw new Error('Verified disposable native database required');
       await resetDatabase(pool);
       await migrateThrough(pool, '0026_stage4b_main_source_ownership');
       const db = drizzle(pool, { schema: s, casing: 'snake_case' }),
@@ -408,7 +409,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('0027 explicit legacy DD compati
           '{}'::jsonb,'active',now(),'{"companyPhone":null,"companyEmail":null,"focalPoint":null}'::jsonb)`,
           [fixture.profile, fixture.org, '000000000000'],
         );
-      await migrateThrough(pool);
+      await migrateThrough(pool, '0027_canonical_due_diligence');
       expect(
         await db.select().from(s.dueDiligenceRecords).where(eq(s.dueDiligenceRecords.profileId, g.profile)),
       ).toEqual(rows);

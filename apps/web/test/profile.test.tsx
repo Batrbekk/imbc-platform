@@ -5,7 +5,7 @@ import en from "../messages/en.json";
 import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
 import { stubApi } from "./support/api";
-import { MANUFACTURER, overview, ownProfile } from "./support/profile-fixtures";
+import { MANUFACTURER, overview, ownProfile, uuid } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
 
 vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
@@ -13,11 +13,18 @@ afterEach(() => vi.clearAllMocks());
 
 const OWN = "/api/v1/profiles/own";
 const SECTIONS = `${OWN}/sections`;
+const submissionFixture = (profile = ownProfile(), sections = overview()) => ({
+  profileId: profile.profileId,
+  profileStatus: sections.profileStatus,
+  activeAssignmentId: sections.hasPendingChanges ? uuid(900) : null,
+  hasUnsubmittedChanges: sections.sections.some((section) => section.hasWorkingChanges),
+});
 const field = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
 const stubOverview = (body = ownProfile(), sections = overview()) => stubApi({
   "GET /api/auth/me": { body: MANUFACTURER },
   [`GET ${OWN}`]: { body },
   [`GET ${SECTIONS}`]: { body: sections },
+  [`GET ${OWN}/submission`]: { body: submissionFixture(body, sections) },
 });
 
 describe("seven-section manufacturer overview", () => {
@@ -126,6 +133,7 @@ describe("seven-section manufacturer overview", () => {
       "GET /api/auth/me": { body: MANUFACTURER },
       [`GET ${OWN}`]: reply(OWN, ownProfile()),
       [`GET ${SECTIONS}`]: reply(SECTIONS, overview()),
+      [`GET ${OWN}/submission`]: { body: submissionFixture() },
     });
     const { user } = renderRoute("/profile", { locale: "en" });
     expect(await screen.findByText(en.profile.loadError)).toBeTruthy();

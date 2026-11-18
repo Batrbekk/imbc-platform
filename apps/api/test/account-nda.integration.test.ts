@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { computeBinCheckDigit } from '@imbc/contracts';
 import { Controller } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
@@ -26,6 +26,9 @@ import { RegistrationController } from '../src/modules/registration/registration
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { startHttp } from './support/http.js';
 import { seedProfileGraph } from './support/profile-graph.js';
+import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
+import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
+import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
   'canonical account NDA evidence, populated expand/R1 and own HTTP',
@@ -142,7 +145,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ambiguous = await oldConsent('ambiguous');
       await pool.query(`create role "${role}" nologin`);
       await applyAppRoleGrants(pool, role); // Earlier boundary has no canonical tables.
+      // Metadata-only graph seeds used a placeholder checksum. Give this synthetic legacy fixture
+      // a valid expected SHA before capturing its immutable baseline; no byte object is registered.
+      await pool.query('update file_version set checksum=$1 where checksum=$2',
+        [createHash('sha256').update(Buffer.from([0])).digest('hex'), 'hash']);
+      // Preserve the populated canonical NDA expansion before the unrelated file cutover.
+      await migrateThrough(pool, '0031_canonical_imbc_records');
+      const fileFacts = (await pool.query('select id,to_jsonb(v) as row from file_version v order by id')).rows;
+      const consentFacts = (await pool.query('select id,to_jsonb(n) as row from nda_acceptance n order by id')).rows;
+      await migrateThrough(pool, '0032_file_cutover_prepare');
+      // resetDatabase removed queue schemas; this suite has started no legacy worker or IO callback.
+      const drain = absentLegacyFixtureProcesses(pool), storage = new MissingLegacyFixtureStorage();
+      expect(await retireLegacyFileQueues(pool, 'pgboss_auth_test', drain)).toEqual({ archived: 0, retired: 0 });
+      const observations = await reconcileLegacyFileStorage(pool, storage, {
+        filesBucket: 'fixture-files', legacyBucket: 'fixture-legacy-private', drain,
+      });
+      expect(observations.checked).toBe(fileFacts.length);
+      expect(observations.results.missing).toBe(fileFacts.length);
+      expect(storage.reads).toHaveLength(fileFacts.length * 2);
       await migrateThrough(pool);
+      expect((await pool.query('select version_id as id,original_row as row from file_scan_migration_archive order by version_id')).rows).toEqual(fileFacts);
+      expect((await pool.query('select id,to_jsonb(n) as row from nda_acceptance n order by id')).rows).toEqual(consentFacts);
       await applyAppRoleGrants(pool, role);
       appPool = new pg.Pool({
         connectionString: process.env.TEST_DATABASE_URL,

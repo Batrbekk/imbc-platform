@@ -78,6 +78,9 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'forecast.read',
       'migration.invite',
       'pull_api.manage',
+      'lps.read',
+      'lps.edit',
+      'lps.dashboard',
     ]),
     ...allow('administrator', 'account_events', ['audit.read']),
     ...allow('director', 'none', [
@@ -98,6 +101,7 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'tier.read_products',
       'focal_point.read',
       'lps.read',
+      'lps.edit',
       'lps.dashboard',
     ]),
     ...allow('operator', 'visible_profile', [

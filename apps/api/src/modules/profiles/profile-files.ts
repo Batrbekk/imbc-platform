@@ -8,7 +8,7 @@ import type { SectionContext } from './section-handler.js';
 
 type FileBinding = { fileId: string; purposes: readonly FilePurpose[]; path: string };
 
-/** DATA-05/07: persisted own-file bindings, before any content writes; scan state does not forbid a partial draft. */
+/** DATA-05/06: persisted own-file bindings, before any content writes; scan state does not forbid a partial draft. */
 export async function validateProfileFileBindings(
   tx: Database,
   context: SectionContext,
@@ -37,8 +37,7 @@ type FileRow = {
   originalName: string | null;
   byteSize: string | number | null;
   mediaType: string | null;
-  scanState: 'pending' | 'passed' | 'rejected' | null;
-  rejectionReason: ProfileFile['rejectionReason'];
+  contentAvailable: boolean;
   uploadedAt: Date | string | null;
 };
 
@@ -62,7 +61,7 @@ export async function profileFiles(
     select f.id as "fileId", v.id as "versionId", v.version_number as "versionNumber",
            v.original_name as "originalName", v.byte_size as "byteSize",
            coalesce(v.detected_media_type, v.declared_media_type) as "mediaType",
-           v.scan_state as "scanState", v.rejection_reason as "rejectionReason", v.uploaded_at as "uploadedAt"
+           coalesce(v.storage_verified_at is not null, false) as "contentAvailable", v.uploaded_at as "uploadedAt"
     from section_revision r
     join profile_section s on s.id = r.profile_section_id and s.organization_id = r.organization_id
     join manufacturer_profile p on p.id = s.profile_id and p.organization_id = s.organization_id
@@ -81,7 +80,7 @@ export async function profileFiles(
     ...row,
     byteSize: row.byteSize === null ? null : Number(row.byteSize),
     uploadedAt: row.uploadedAt === null ? null : new Date(row.uploadedAt).toISOString(),
-    canDownload: row.versionId !== null && row.scanState === 'passed',
+    canDownload: row.versionId !== null && row.contentAvailable,
   })]));
   return ids.map((id) => found.get(id) ?? unavailableProfileFile(id));
 }

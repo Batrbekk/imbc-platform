@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { applyReleasePolicyRules } from '../../src/database/policy-data.js';
+import { assertNativeTestUrl, verifyNativeCohort } from './native-cohort.js';
 
 const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
@@ -16,15 +17,15 @@ interface Journal {
 /** Пул к одноразовой БД интеграционных тестов. Платформенную БД не трогаем никогда. */
 export function openTestPool(): pg.Pool {
   const url = process.env.TEST_DATABASE_URL;
-  if (!url || new URL(url).pathname !== '/imbc_auth_test')
-    throw new Error('TEST_DATABASE_URL must select the isolated imbc_auth_test database');
+  assertNativeTestUrl(url);
   return new pg.Pool({ connectionString: url, max: 5 });
 }
 
 /** Пустая схема public и без журнала миграций — как у новой установки. */
 export async function resetDatabase(pool: pg.Pool): Promise<void> {
+  await verifyNativeCohort(pool, true);
   await pool.query(
-    'DROP SCHEMA IF EXISTS pgboss_auth_test CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION pg_trgm',
+    'DROP SCHEMA IF EXISTS pgboss CASCADE; DROP SCHEMA IF EXISTS pgboss_auth_test CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION pg_trgm',
   );
 }
 

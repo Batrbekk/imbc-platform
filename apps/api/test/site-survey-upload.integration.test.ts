@@ -21,15 +21,13 @@ import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { transactionWasRolledBack } from '../src/database/transaction.js';
-import { FILE_SCAN_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { QUEUES } from '../src/jobs/queues.js';
 import type { AuthContext, AuthUser } from '../src/modules/auth/auth.types.js';
 import { FilesService } from '../src/modules/files/files.service.js';
 import { acceptUpload } from '../src/modules/files/upload.js';
 import { UploadSlots, UPLOAD_SLOTS } from '../src/modules/files/upload-slots.js';
 import { SiteSurveyUploadController } from '../src/modules/site-survey/site-survey-upload.controller.js';
 import { SiteSurveyUploadService } from '../src/modules/site-survey/site-survey-upload.service.js';
-import { FileScanJob } from '../src/worker/file-scan.job.js';
-import { StubAntivirus } from './support/antivirus-stub.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { startHttp, type HttpStand } from './support/http.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
@@ -38,7 +36,7 @@ import { seedSubmissionProfile } from './support/profile-submit.js';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/files/${name}`, import.meta.url));
 const bytes = fixture('sample.pdf');
-const env = { S3_BUCKET_QUARANTINE: 'survey-test-quarantine', S3_BUCKET_FILES: 'survey-test-files' } as Env;
+const env = { S3_BUCKET_FILES: 'survey-test-files' } as Env;
 type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 const path = (g: Fixture) => `/api/v1/profiles/${g.profile}/site-surveys/files`;
 const form = (data = bytes, name = 'signed.pdf', type = 'application/pdf') => {
@@ -61,7 +59,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       files: FilesService,
       audit: AuditService,
       uploads: SiteSurveyUploadService;
-    let storage: MemoryObjectStorage, antivirus: StubAntivirus, scan: FileScanJob, expert: AuthUser, other: AuthUser;
+    let storage: MemoryObjectStorage, expert: AuthUser, other: AuthUser;
     const actors = {} as Record<Role, AuthUser>;
     const stands: HttpStand[] = [];
     const dbRole = 'survey_upload_' + randomUUID().replaceAll('-', '');
@@ -91,7 +89,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const upload = async (g: Fixture, actor = expert): Promise<ProfileUpload> => {
       const http = await stand(actor);
       const result = await http.upload(path(g), actor.role, form());
-      expect(result.status).toBe(202);
+      expect(result.status).toBe(201);
       return profileUploadSchema.parse(await result.json());
     };
     const context = (user: AuthUser): AuthContext => ({
@@ -202,7 +200,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         schedule: false,
       });
       await boss.start();
-      await boss.createQueue(QUEUES.fileScan, FILE_SCAN_QUEUE_OPTIONS);
       await pool.query(`create role "${dbRole}" nologin`);
       await applyAppRoleGrants(pool, dbRole);
       await pool.query(
@@ -212,10 +209,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const appDb = drizzle(appPool, { schema, casing: 'snake_case' });
       audit = new AuditService(appDb);
       storage = new MemoryObjectStorage();
-      antivirus = new StubAntivirus();
       files = new FilesService(appDb, boss, storage, env, audit);
       uploads = new SiteSurveyUploadService(appPool, files, audit);
-      scan = new FileScanJob(db, storage, antivirus, env, new AuditService(db), boss, {});
     });
     afterEach(() => vi.restoreAllMocks());
     afterAll(async () => {
@@ -230,7 +225,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         http = await stand(actors[role]),
         before = await counts();
       const res = await http.upload(path(g), role, form());
-      expect(res.status).toBe(role === 'expert' ? 202 : 403);
+      expect(res.status).toBe(role === 'expert' ? 201 : 403);
       if (role === 'expert') {
         const result = profileUploadSchema.parse(await res.json());
         expect((await http.get(path(g) + `/${result.upload.fileId}/state`, role)).status).toBe(200);
@@ -299,7 +294,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       }
     });
     it.each(['pdf', 'jpg', 'png', 'docx', 'xlsx'])(
-      'accepts the common %s format by content and registers one pending version',
+      'accepts the common %s format by content and registers one available version',
       async (extension) => {
         const g = await seedSubmissionProfile(pool),
           http = await stand(expert);
@@ -308,15 +303,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           'expert',
           form(fixture(`sample.${extension}`), `signed.${extension}`, 'application/octet-stream'),
         );
-        expect(result.status).toBe(202);
+        expect(result.status).toBe(201);
         const row = profileUploadSchema.parse(await result.json()).upload;
-        expect(row.scanState).toBe('pending');
+        expect(row.contentAvailable).toBe(true);
         expect(row.versionNumber).toBe(1);
         expect(row.canDownload).toBe(false);
         expect(row.mediaType).not.toBe('application/octet-stream');
       },
     );
-    it('keeps new objects, upload audit, scan jobs and original metadata atomic without a survey or notice', async () => {
+    it('keeps new objects, upload audit, no no scan jobs and original metadata atomic without a survey or notice', async () => {
       const g = await seedSubmissionProfile(pool),
         before = await counts(),
         first = await upload(g),
@@ -328,7 +323,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ...before,
         objects: before.objects + 2,
         versions: before.versions + 2,
-        jobs: before.jobs + 2,
+        jobs: before.jobs,
         uploads: before.uploads + 2,
       });
       const version = (await pool.query('select * from file_version where id=$1', [first.upload.versionId])).rows[0]!;
@@ -337,19 +332,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(version).toMatchObject({
         uploaded_by: expert.id,
         version_number: 1,
-        scan_state: 'pending',
+        storage_verified_at: expect.any(Date),
         byte_size: String(bytes.length),
       });
-      expect(storage.objects.get(`${env.S3_BUCKET_QUARANTINE}/${version.storage_key}`)).toEqual(bytes);
+      expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${version.storage_key}`)).toEqual(bytes);
       const jobs = (
         await pool.query(
           "select data,singleton_key from pgboss_auth_test.job where name=$1 and data->>'fileVersionId'=$2",
-          [QUEUES.fileScan, first.upload.versionId],
+          ['file-scan', first.upload.versionId],
         )
       ).rows;
-      expect(jobs).toEqual([
-        { data: { fileVersionId: first.upload.versionId }, singleton_key: first.upload.versionId },
-      ]);
+      expect(jobs).toEqual([]);
       const entry = (
         await pool.query("select diff from audit_entries where object_id=$1 and action='site_survey.file_uploaded'", [
           first.upload.fileId,
@@ -360,18 +353,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(JSON.stringify(entry)).not.toContain('signed.pdf');
       expect(first.upload.uploadedAt).toMatch(/\.\d{6}Z$/);
     });
-    it('scan passed remains an unreadable candidate until an exact owner is saved', async () => {
+    it('available upload remains an unreadable candidate until an exact owner is saved', async () => {
       const g = await seedSubmissionProfile(pool),
         candidate = await upload(g),
         before = await counts();
-      antivirus.verdict = { clean: true };
-      expect(await scan.run({ fileVersionId: candidate.upload.versionId! })).toBe('passed');
       const http = await stand(expert),
         response = await http.get(path(g) + `/${candidate.upload.fileId}/state`, 'expert');
       expect(response.status).toBe(200);
       const state = profileUploadStateSchema.parse(await response.json()).upload;
       expect(state).toMatchObject({
-        scanState: 'passed',
+        contentAvailable: true,
         canDownload: false,
         versionId: candidate.upload.versionId,
         versionNumber: 1,
@@ -382,33 +373,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await counts()).surveys).toBe(before.surveys);
       expect((await counts()).notices).toBe(before.notices);
     });
-    it.each(['malware', 'encrypted'])(
-      'polls rejected %s reason without disclosing scan signatures or bytes',
-      async (reason) => {
-        const g = await seedSubmissionProfile(pool),
-          candidate = await upload(g);
-        antivirus.verdict = {
-          clean: false,
-          signature: reason === 'encrypted' ? 'Heuristics.Encrypted.Doc' : 'Synthetic.Test.Malware',
-        };
-        expect(await scan.run({ fileVersionId: candidate.upload.versionId! })).toBe('rejected');
-        const state = await uploads.metadata(expert, g.profile, candidate.upload.fileId, null);
-        expect(state.upload).toMatchObject({ scanState: 'rejected', rejectionReason: reason, canDownload: false });
-        expect(JSON.stringify(state)).not.toContain('Synthetic.Test.Malware');
-        expect(JSON.stringify(state)).not.toContain('Heuristics.Encrypted.Doc');
-      },
-    );
-    it('temporary scanner failure leaves the candidate pending for retry', async () => {
-      const g = await seedSubmissionProfile(pool),
-        candidate = await upload(g);
-      antivirus.verdict = new Error('Synthetic scanner unavailable');
-      await expect(scan.run({ fileVersionId: candidate.upload.versionId! })).rejects.toThrow(
-        'Synthetic scanner unavailable',
-      );
-      expect((await uploads.metadata(expert, g.profile, candidate.upload.fileId, null)).upload.scanState).toBe(
-        'pending',
-      );
-    });
+    
+    
     it('candidate metadata excludes another SME, foreign organization, incorrect purpose and purging object', async () => {
       const g = await seedSubmissionProfile(pool),
         foreign = await seedSubmissionProfile(pool),
@@ -439,7 +405,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       { bytes: fixture('program.exe'), name: 'program.exe', status: 415, code: 'file_type_not_allowed' },
       { bytes: fixture('sample.png'), name: 'wrong.pdf', status: 415, code: 'file_type_mismatch' },
       { bytes: Buffer.alloc(MAX_FILE_BYTES + 1), name: 'too-large.pdf', status: 413, code: 'file_too_large' },
-    ])('rejects $code before quarantine/rows/jobs', async (input) => {
+    ])('rejects $code before private bytes/rows/jobs', async (input) => {
       const g = await seedSubmissionProfile(pool),
         http = await stand(expert),
         before = await counts(),
@@ -469,12 +435,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await db.update(schema.userAccounts).set({ state: 'active' }).where(eq(schema.userAccounts.id, expert.id));
       }
     });
-    it.each(['queue', 'audit'])('rolls back candidate, job and quarantine at a failed %s write', async (phase) => {
+    it.each(['audit'])('rolls back candidate, job and private bytes at a failed %s write', async (phase) => {
       const g = await seedSubmissionProfile(pool),
         before = await counts(),
         stored = storage.objects.size;
-      if (phase === 'queue') vi.spyOn(boss, 'send').mockRejectedValueOnce(new Error('Synthetic queue failure'));
-      else vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Synthetic audit failure'));
+      vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Synthetic audit failure'));
       await expect(uploads.upload(expert, g.profile, await accepted(), null)).rejects.toThrow(
         `Synthetic ${phase} failure`,
       );
@@ -493,7 +458,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(storage.objects.size).toBe(stored);
       expect(await counts()).toEqual(before);
     });
-    it('lost successful COMMIT acknowledgment retains committed candidate, audit, job and quarantine', async () => {
+    it('lost successful COMMIT acknowledgment retains committed candidate, audit, job and private bytes', async () => {
       const g = await seedSubmissionProfile(pool),
         before = await counts(),
         failure = new Error('Synthetic upload COMMIT acknowledgment lost');
@@ -509,7 +474,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ...before,
         objects: before.objects + 1,
         versions: before.versions + 1,
-        jobs: before.jobs + 1,
+        jobs: before.jobs,
         uploads: before.uploads + 1,
       });
       const version = (
@@ -518,7 +483,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           [g.org],
         )
       ).rows[0]!;
-      expect(storage.objects.get(`${env.S3_BUCKET_QUARANTINE}/${version.storage_key}`)).toEqual(bytes);
+      expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${version.storage_key}`)).toEqual(bytes);
     });
     it('lost ROLLBACK acknowledgment keeps uncertain bytes rather than deleting blindly', async () => {
       const g = await seedSubmissionProfile(pool),

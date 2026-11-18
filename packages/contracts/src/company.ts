@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from './enums.js';
 import { diligencePublicSummarySchema } from './diligence.js';
 import { siteSurveyCurrentReportSchema } from './site-survey.js';
+import { catalogTier3ProductsSchema } from './agar-cdp.js';
 
 /** Контактное лицо компании (focal point). Видят роли с `focal_point.read`, наблюдатель — нет (GEN-13). */
 export const companyContactSchema = z.object({
@@ -53,5 +54,7 @@ export const companyPageSchema = z.object({
   diligence: diligencePublicSummarySchema.optional(),
   /** OPR-10/GEN-13: exact current signed report and dates; no Class C comment, result or history. */
   siteSurvey: siteSurveyCurrentReportSchema.nullable().optional(),
+  /** Operator-only exact current qualifying product names/IDs. Observers omit the entire key. */
+  tier3Products: catalogTier3ProductsSchema.optional(),
 });
 export type CompanyPage = z.infer<typeof companyPageSchema>;

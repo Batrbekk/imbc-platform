@@ -1,8 +1,9 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { and, eq } from 'drizzle-orm';
+import { sql, and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { computeBinCheckDigit, productsReadSchema, mainInformationReadSchema } from '@imbc/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,7 +57,7 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
   };
   beforeAll(async () => {
     const target = new URL(url!);
-    if (target.hostname !== '127.0.0.1' || target.port !== '55435' || target.pathname !== '/imbc_eondiris_test')
+    if (target.hostname !== '127.0.0.1' || target.port !== String(nativeContext().port) || target.pathname !== '/imbc_eondiris_test')
       throw new Error('Isolated source test database required');
     pool = new pg.Pool({ connectionString: url, max: 8 });
     await resetDatabase(pool);
@@ -551,7 +552,7 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
         declaredMediaType: 'application/pdf',
         checksum: 'pending-fixture',
         storageKey: randomUUID(),
-        scanState: 'pending',
+        storageVerifiedAt: null,
       })
       .returning();
     await ingest();
@@ -585,7 +586,7 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
     expect(
       (await db.select().from(eOndirisProfileRefresh).where(eq(eOndirisProfileRefresh.bin, bin)))[0]!.attemptCount,
     ).toBe(2);
-    await db.update(s.fileVersion).set({ scanState: 'passed' }).where(eq(s.fileVersion.id, pendingFile!.id));
+    await db.update(s.fileVersion).set({ storageVerifiedAt: sql`now()` }).where(eq(s.fileVersion.id, pendingFile!.id));
     await pool.query("UPDATE e_ondiris_profile_refresh SET last_attempt_at=now()-interval '1 minute' WHERE bin=$1", [
       bin,
     ]);

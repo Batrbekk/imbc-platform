@@ -25,6 +25,7 @@ import { ReviewAssignmentDialog } from "./assignment-dialog";
 export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
   const t = useTranslations("reviewWorkflow"), profile = useTranslations("profile"), old = useTranslations("reviews");
   const survey = useTranslations("siteSurvey");
+  const operatorVisits = useTranslations("operatorVisits"), operatorCooperation = useTranslations("operatorCooperation");
   const records = useTranslations("imbcRecords");
   const format = useFormat(), me = useMe().data?.user, client = useQueryClient(), location = useLocation();
   const allowed = me?.role === (admin ? "administrator" : "expert") && can(me.role, admin ? "review.assign" : "review.take") !== null;
@@ -109,6 +110,8 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
                   </div>}
                   {!admin && !item.unresolved && <Link className={cn(buttonVariants({ size: "sm", variant: "outline" }), "mt-2")} to={`/imbc/profiles/${item.profileId}/due-diligence`} state={{ from: `${location.pathname}${location.search}` }}>{t("openDiligence")}</Link>}
                   {!admin && me?.role === "expert" && can(me.role, "imbc_records.read") !== null && <Link className={cn(buttonVariants({ size: "sm", variant: "outline" }), "mt-2")} to={`/imbc/profiles/${item.profileId}/site-surveys`} state={{ from: `${location.pathname}${location.search}` }}>{survey("openSurveys")}</Link>}
+                  {!admin && me?.role === "expert" && can(me.role, "works_with.read_who") !== null && <Link className={cn(buttonVariants({ size: "sm", variant: "outline" }), "mt-2")} to={`/imbc/profiles/${item.profileId}/operator-cooperation`} state={{ from: `${location.pathname}${location.search}` }}>{operatorCooperation("title")}</Link>}
+                  {!admin && me?.role === "expert" && can(me.role, "imbc_records.read") !== null && <Link className={cn(buttonVariants({ size: "sm", variant: "outline" }), "mt-2")} to={`/imbc/profiles/${item.profileId}/operator-visits`} state={{ from: `${location.pathname}${location.search}` }}>{operatorVisits("title")}</Link>}
                   {!admin && me?.role === "expert" && can(me.role, "imbc_records.read") !== null && <Link className={cn(buttonVariants({ size: "sm", variant: "outline" }), "mt-2")} to={`/imbc/profiles/${item.profileId}/records`} state={{ from: `${location.pathname}${location.search}` }}>{records("open")}</Link>}
                 </TableCell>
                 <TableCell><Badge variant="secondary">{item.status === "verified" && item.hasPendingChanges ? old("pendingChanges") : profile(`statusValue.${item.status}`)}</Badge></TableCell>

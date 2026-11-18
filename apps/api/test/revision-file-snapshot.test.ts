@@ -14,8 +14,8 @@ const txWith = (...rows: unknown[][]) => {
   return { tx: { execute } as unknown as Database, execute };
 };
 
-describe('revision file snapshot boundary prepared for 3в (GEN-09, DATA-07)', () => {
-  it('captures the already passed latest version once when several owners reuse the file', async () => {
+describe('revision file snapshot boundary prepared for 3в (GEN-09, exact completed registration)', () => {
+  it('captures the already registered available latest version once when several owners reuse the file', async () => {
     const { tx } = txWith(
       [{ state: 'working', submittedAt: null }],
       [
@@ -23,28 +23,23 @@ describe('revision file snapshot boundary prepared for 3в (GEN-09, DATA-07)', (
         { fileObjectId: FILE, valid: true },
       ],
       [{ id: FILE }],
-      [{ ...captured, scanState: 'passed' }],
+      [{ ...captured, contentAvailable: true }],
       [],
       [],
     );
     expect(await captureRevisionFileVersions(tx, input)).toEqual([captured]);
   });
 
-  it.each(['pending', 'rejected'])(
-    'latest %s prevents capture even if an earlier version passed',
-    async (scanState) => {
-      const { tx, execute } = txWith(
-        [{ state: 'working', submittedAt: null }],
-        [{ fileObjectId: FILE, valid: true }],
-        [{ id: FILE }],
-        [{ ...captured, scanState }],
-      );
-      await expect(captureRevisionFileVersions(tx, input)).rejects.toMatchObject({
-        code: scanState === 'pending' ? 'file_pending_scan' : 'file_rejected',
-      });
-      expect(execute).toHaveBeenCalledTimes(4); // No deletion or insert of snapshot evidence.
-    },
-  );
+  it('unavailable latest content prevents capture even when older evidence exists', async () => {
+    const { tx, execute } = txWith(
+      [{ state: 'working', submittedAt: null }],
+      [{ fileObjectId: FILE, valid: true }],
+      [{ id: FILE }],
+      [{ ...captured, contentAvailable: false }],
+    );
+    await expect(captureRevisionFileVersions(tx, input)).rejects.toMatchObject({ code: 'file_content_unavailable' });
+    expect(execute).toHaveBeenCalledTimes(4); // No deletion or insertion of captured evidence after refusal.
+  });
 
   it('a purpose mismatch prevents capture rather than silently dropping the attachment', async () => {
     const { tx, execute } = txWith([{ state: 'working', submittedAt: null }], [{ fileObjectId: FILE, valid: false }]);

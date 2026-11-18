@@ -1,5 +1,5 @@
 import { can, entryDisplayName, lpsCompanyQuerySchema, type LpsCompanyRead } from "@imbc/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -9,6 +9,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { lpsApi } from "@/features/lps/api";
+import { isLpsStaff, useLpsAuthority } from "@/features/lps/authority";
+import { LpsStaffBoundary } from "@/features/lps/authority-boundary";
 import { LpsCompanyEditor } from "@/features/lps/company-editor";
 import { LpsField } from "@/features/lps/controls";
 import { LpsDeleteDialog } from "@/features/lps/delete-dialog";
@@ -16,17 +18,29 @@ import { LpsError, LpsLeaveGuard } from "@/features/lps/feedback";
 import { useFormat } from "@/i18n/format";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
-export function LpsCompaniesPage() {
+export function LpsCompaniesPage() { return <LpsStaffBoundary><ScopedCompaniesPage /></LpsStaffBoundary>; }
+
+function ScopedCompaniesPage() {
   const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), me = useMe(), [search, setSearch] = useSearchParams();
+  const authority = useLpsAuthority(), client = useQueryClient();
   const [editor, setEditor] = useState<LpsCompanyRead | null | undefined>(), [deleted, setDeleted] = useState<LpsCompanyRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false), [notice, setNotice] = useState("");
   const q = search.get("q") ?? "", parsed = lpsCompanyQuerySchema.safeParse({ q, offset: search.get("offset") ?? 0, locale }), offset = parsed.success ? parsed.data.offset : 0;
-  const allowed = Boolean(me.data && can(me.data.user.role, "lps.read")), editable = Boolean(me.data && can(me.data.user.role, "lps.edit"));
-  const result = useQuery({ queryKey: ["lps", "companies-page", me.data?.user.id, locale, q, offset], enabled: allowed && parsed.success, queryFn: () => lpsApi.companies(new URLSearchParams({ q, offset: String(offset), limit: "50", locale }).toString()) });
+  const allowed = authority.visible, editable = Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
+  const queryKey = [...authority.key, "companies-page", locale, q, offset];
+  const params = new URLSearchParams({ q, offset: String(offset), limit: "50", locale }).toString();
+  const result = useQuery({ queryKey, enabled: allowed && parsed.success, gcTime: 0,
+    queryFn: ({ signal }) => authority.read(signal, () => lpsApi.companies(params, signal)) });
+  const retry = () => void authority.recover(async signal => {
+    for (const id of new Set([editor?.id, deleted?.id].filter((id): id is string => !!id))) {
+      await authority.read(signal, () => lpsApi.company(id, locale, signal));
+    }
+    client.setQueryData(queryKey, await authority.read(signal, () => lpsApi.companies(params, signal)));
+  });
   const title = <PageTitle title={t("companies")} />;
   if (!me.data) return <>{title}<SessionStatus error={me.isError} retry={() => void me.refetch()} /></>;
-  if (!allowed) return <>{title}<Alert variant="destructive"><AlertDescription>{t("errors.forbidden")}</AlertDescription></Alert></>;
+  if (!isLpsStaff(me.data)) return <>{title}<Alert variant="destructive"><AlertDescription>{t("errors.forbidden")}</AlertDescription></Alert></>;
   if (!parsed.success) return <>{title}<Alert variant="destructive"><AlertDescription>{t("invalidFilters")}</AlertDescription></Alert><Button onClick={() => setSearch({})}>{t("clearFilters")}</Button></>;
-  return <div className="mx-auto flex max-w-7xl flex-col gap-4">{title}<LpsLeaveGuard dirty={dirty} pending={pending} /><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">{t("companies")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("companyDescription")}</p></div>
+  return <div className="mx-auto flex max-w-7xl flex-col gap-4">{title}<LpsLeaveGuard dirty={dirty} pending={pending} />{!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">{t("companies")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("companyDescription")}</p></div>
     <div className="flex flex-wrap gap-2"><Link to="/lps" className={cn(buttonVariants({ variant: "outline" }))}>{t("title")}</Link>{editable && <Button onClick={() => { setEditor(null); setDirty(false); }}>{t("newCompany")}</Button>}</div></div>
     <div aria-live="polite">{notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}</div>
     <CompanySearch key={q} initial={q} search={(q) => setSearch(q ? { q } : {})} />
@@ -38,8 +52,9 @@ export function LpsCompaniesPage() {
       </TableRow>)}</TableBody></Table></div> : <p className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{t(q ? "noMatches" : "emptyCompanies")}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3"><span>{t("page", { page: format.number(Math.floor(offset / 50) + 1), pages: format.number(Math.max(1, Math.ceil(result.data.total / 50))) })}</span><div className="flex gap-2"><Button variant="outline" disabled={offset === 0 || result.isFetching} onClick={() => setSearch({ ...(q ? { q } : {}), offset: String(Math.max(0, offset - 50)) })}>{t("previous")}</Button><Button variant="outline" disabled={result.isFetching || offset + 50 >= result.data.total} onClick={() => setSearch({ ...(q ? { q } : {}), offset: String(offset + 50) })}>{t("next")}</Button></div></div>
     </>}
-    {editor !== undefined && editable && <LpsCompanyEditor initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}
-    {deleted && editable && <LpsDeleteDialog kind="company" id={deleted.id} name={deleted.name} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
+    </>}
+    {editor !== undefined && editable && <LpsCompanyEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}
+    {deleted && editable && <LpsDeleteDialog retry={retry} kind="company" id={deleted.id} name={deleted.name} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
   </div>;
 }
 function CompanySearch({ initial, search }: { initial: string; search: (value: string) => void }) {

@@ -392,7 +392,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 1: миграции 00
     it('0008: одна IMBC и NCOC, TCO, KPO с отметкой major (GEN-05); существующая IMBC не дублируется; повторный прогон SQL 0008 ничего не добавляет', async () => {
       // Пустая база.
       await resetDatabase(pool);
-      await migrateThrough(pool);
+      await migrateThrough(pool, '0008_reference_organizations');
       expect(shape(await reference())).toEqual([
         { type: 'imbc', name: 'IMBC', major: false },
         { type: 'operator', name: 'KPO', major: true },
@@ -414,7 +414,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 1: миграции 00
           "insert into organizations (type, name, bin) values ('operator', 'KPO', '240100000402') returning id",
         )
       ).rows[0]!.id;
-      await migrateThrough(pool);
+      await migrateThrough(pool, '0008_reference_organizations');
       const withMaker = await reference();
       expect(shape(withMaker)).toEqual([
         { type: 'imbc', name: 'IMBC', major: false },
@@ -449,7 +449,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 1: миграции 00
           )
         ).rows[0]!.id,
       };
-      await migrateThrough(pool);
+      await migrateThrough(pool, '0008_reference_organizations');
       const after = await reference();
       expect(shape(after)).toEqual([
         { type: 'imbc', name: 'IMBC', major: false },
@@ -469,6 +469,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 1: миграции 00
       expect(await reference()).toEqual(after);
       const all = await pool.query('select count(*)::int as n from organizations');
       expect(all.rows).toEqual([{ n: 5 }]);
+    });
+
+    it('current0037 refuses the preserved historical four-major cohort without rewriting organizations or journal', async () => {
+      await resetDatabase(pool);
+      await migrateThrough(pool, BEFORE);
+      await pool.query(
+        "insert into organizations (type,name,is_major_operator) values ('operator','Оператор (демо)',true)",
+      );
+      await migrateThrough(pool, '0008_reference_organizations');
+      expect((await reference()).filter((r) => r.major)).toHaveLength(4);
+      await migrateThrough(pool, '0036_operator_visits');
+      const before = (await pool.query('select to_jsonb(o) as row from organizations o order by id')).rows;
+      const journal = (await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(migrateThrough(pool)).rejects.toMatchObject({
+          cause: { code: '23514', constraint: 'major_operator_limit' },
+        });
+        expect((await pool.query('select to_jsonb(o) as row from organizations o order by id')).rows).toEqual(before);
+        expect((await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows).toEqual(journal);
+        expect((await pool.query("select to_regclass('public.canonical_major_operator') as registry")).rows).toEqual([
+          { registry: null },
+        ]);
+      }
     });
   });
 });

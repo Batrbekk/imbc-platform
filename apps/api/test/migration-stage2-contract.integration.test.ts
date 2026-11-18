@@ -1,8 +1,9 @@
+import { legacyFileVersion } from './support/legacy-file-schema.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FILE_SCAN_STATES } from '@imbc/contracts';
+import { LEGACY_FILE_SCAN_STATES as FILE_SCAN_STATES } from '@imbc/contracts';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
@@ -13,6 +14,8 @@ import { migrateThrough, openTestPool, resetDatabase } from './support/database.
 const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
 const DATA = '0010_stage2_reference_data';
 const CONTRACT = '0011_stage2_contract';
+/** This compatibility suite preserves released R1 schemas0–31; operational no-scan32/33 has its own checked-transfer proof. */
+const LEGACY_FINAL = '0031_canonical_imbc_records';
 const migrationText = (tag: string) => readFileSync(join(MIGRATIONS, `${tag}.sql`), 'utf8');
 const statements = (tag: string) =>
   migrationText(tag)
@@ -22,7 +25,7 @@ const statements = (tag: string) =>
 const journalTags = () =>
   (
     JSON.parse(readFileSync(join(MIGRATIONS, 'meta/_journal.json'), 'utf8')) as { entries: { tag: string }[] }
-  ).entries.map((e) => e.tag);
+  ).entries.filter((e) => e.tag <= LEGACY_FINAL).map((e) => e.tag);
 /** Число миграций до `tag` включительно — столько строк в журнале базы после неё. */
 const journalThrough = (tag: string) => journalTags().indexOf(tag) + 1;
 
@@ -59,7 +62,7 @@ const OLD_KEYS = [
 
 // Contract этапа 2 (NFR-06): 0011 удаляет то, что этап 2 оставил для совместимости с этапом 1, — журнал писем
 // notifications_sent (NOT-18), скелетные справочники и файлы, скелетный тип scan_state, — и даёт типу состояния
-// скана имя DBML (DATA-07). Сначала блокировка удаляемых таблиц, повторный перенос писем и проверка: строка в
+// скана имя DBML ([DATA-07](../../../docs/analyst/2026-11-13/specification-v1.4.md#data-07)). Сначала блокировка удаляемых таблиц, повторный перенос писем и проверка: строка в
 // удаляемых таблицах останавливает миграцию до фиксации любой правки (мигратор применяет пачку одной транзакцией).
 describe('0011: текст миграции', () => {
   it('первый оператор — исключительная блокировка пяти удаляемых таблиц; второй — тот же перенос notifications_sent → notification, что третий оператор 0010; третий — блок проверки с RAISE EXCEPTION; правки схемы — только после них', () => {
@@ -207,7 +210,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
       await migrateThrough(pool, CONTRACT);
       for (const table of KEPT) afterContract[table] = await rows(table);
       // Остальные проверки — на схеме этой версии: миграции после 0011 только добавляют (NFR-06).
-      await migrateThrough(pool);
+      await migrateThrough(pool, LEGACY_FINAL);
     }, 60000);
 
     it("0011 переносит письмо, записанное прежней версией после 0010: строка notifications_sent NOT-03 есть в notification с dedup_key 'NOT-03\\nsub-2:1700000000001\\nlocked@stage3.local' (NOT-18)", async () => {
@@ -228,7 +231,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
       expect(await exists('notifications_sent')).toBe(false);
     });
 
-    it('данные этапа 2 целы: file_object, file_version (passed, rejected, pending), текущий образец, значение справочника и письма журнала — те же строки; scan_state — те же значения (DATA-07)', async () => {
+    it('данные этапа 2 целы: file_object, file_version (passed, rejected, pending), текущий образец, значение справочника и письма журнала — те же строки; scan_state — те же значения ([DATA-07](../../../docs/analyst/2026-11-13/specification-v1.4.md#data-07))', async () => {
       for (const table of KEPT.filter((t) => t !== 'notification'))
         expect(afterContract[table], table).toEqual(before[table]);
       // В журнале — прежние строки и одна перенесённая.
@@ -244,14 +247,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
 
     it('схема Drizzle этой версии читает и пишет заполненную базу после 0011: версия файла без scan_state — pending, образец без is_current — не текущий', async () => {
       const db = drizzle(pool, { schema, casing: 'snake_case' });
-      const versions = await db.select({ scanState: schema.fileVersion.scanState }).from(schema.fileVersion);
+      const versions = await db.select({ scanState: legacyFileVersion.scanState }).from(legacyFileVersion);
       expect(versions.map((v) => v.scanState).sort()).toEqual(['passed', 'pending', 'rejected']);
       const [file] = await db
         .insert(schema.fileObject)
         .values({ purpose: 'organisation_chart_sample', dataClass: 'e_administration' })
         .returning();
       const [created] = await db
-        .insert(schema.fileVersion)
+        .insert(legacyFileVersion)
         .values({
           fileObjectId: file!.id,
           versionNumber: 1,
@@ -282,7 +285,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
     it('повторный прогон мигратора ничего не делает: журнал и данные те же', async () => {
       const letters = await rows('notification');
       const n = await journal();
-      await migrateThrough(pool);
+      await migrateThrough(pool, LEGACY_FINAL);
       expect(await journal()).toBe(n);
       expect(await rows('notification')).toEqual(letters);
     });
@@ -357,7 +360,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
         // Письмо прежней версии: его перенос — первый оператор 0011, он откатывается вместе с отказом.
         await legacyLetter(`sub-3:${randomUUID()}`, 'late@stage3.local');
         await insert();
-        await expect(migrateThrough(pool)).rejects.toMatchObject(
+        await expect(migrateThrough(pool, LEGACY_FINAL)).rejects.toMatchObject(
           contractRefusal(
             new RegExp(
               `^stage 2 contract: skeleton tables dictionaries, dictionary_entries, file_objects, file_versions are not empty \\(${counts}\\)$`,
@@ -382,7 +385,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
       await pool.query(
         'create trigger contract_test_skip before insert on notification for each row execute function contract_test_skip()',
       );
-      await expect(migrateThrough(pool)).rejects.toMatchObject(
+      await expect(migrateThrough(pool, LEGACY_FINAL)).rejects.toMatchObject(
         contractRefusal(/^stage 2 contract: 1 notifications_sent rows not in notification$/),
       );
       await expectUntouched();
@@ -395,7 +398,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
       await pool.query(
         "insert into notifications_sent (code, dedupe_key, recipient, locale) values ('LEGACY-01', 'k-1', 'late@stage3.local', 'kk')",
       );
-      await migrateThrough(pool);
+      await migrateThrough(pool, LEGACY_FINAL);
       expect(await journal()).toBe(journalTags().length);
       expect(await exists('notifications_sent')).toBe(false);
       expect((await pool.query('select count(*)::int as n from notification')).rows).toEqual([{ n: 0 }]);
@@ -408,7 +411,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
       await pool.query(
         'alter table tech_spec_files rename constraint tech_spec_files_file_id_file_objects_id_fk to tech_spec_files_file_id_renamed_fk',
       );
-      await expect(migrateThrough(pool)).rejects.toMatchObject({ cause: expect.objectContaining({ code: '42704' }) });
+      await expect(migrateThrough(pool, LEGACY_FINAL)).rejects.toMatchObject({ cause: expect.objectContaining({ code: '42704' }) });
       await expectUntouched();
       // Восемь пар DROP/ADD до сбоя не зафиксированы: прежние ключи на месте, новых нет.
       const names = async (list: readonly (readonly [string, string, ...string[]])[]) =>
@@ -439,7 +442,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('contract этапа 2: мигр
       expect(await journal()).toBe(journalThrough(CONTRACT));
     }, 60000);
 
-    it('после 0011 нет notifications_sent, dictionaries, dictionary_entries, file_objects, file_versions и типа file_scan_state; enum_range(null::scan_state) = pending, passed, rejected; file_version.scan_state — тип scan_state (DATA-07)', async () => {
+    it('после 0011 нет notifications_sent, dictionaries, dictionary_entries, file_objects, file_versions и типа file_scan_state; enum_range(null::scan_state) = pending, passed, rejected; file_version.scan_state — тип scan_state ([DATA-07](../../../docs/analyst/2026-11-13/specification-v1.4.md#data-07))', async () => {
       for (const table of SKELETON_TABLES) expect(await exists(table), table).toBe(false);
       expect(await typeExists('file_scan_state')).toBe(false);
       expect(await enumRange('scan_state')).toEqual([...FILE_SCAN_STATES]);

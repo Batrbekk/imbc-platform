@@ -1,0 +1,171 @@
+[
+  {
+    "file": "apps/api/test/clamd.test.ts",
+    "originalSha256": "9a7f928b24660a20a5e992003723ab1bcd5506930e07114663741d8915ccad20",
+    "archive": "archive/scanner-only/clamd.test.ts.original",
+    "archivedScope": "Entire removed ClamAV protocol suite; no business/authority cases",
+    "replacement": "Owner native actual old callback/drain fence and current worker absence; ClamAV protocol is explicitly outside Phase1"
+  },
+  {
+    "file": "apps/api/test/edge-proxy.test.ts",
+    "originalSha256": "1dfc149982b22a8eefcafc3fda1bcd168f8ab495da151d124718978176e4093d",
+    "archive": "archive/scanner-only/edge-proxy.test.ts.original",
+    "archivedScope": "Only ClamAV infrastructure/configuration block; auth/private storage/nosniff untouched",
+    "startLine": 175,
+    "endLine": 243,
+    "replacement": "Owner scanner process drain/new worker boot; current content integrity HTTP probes"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: passed — копия в рабочем бакете, карантин пуст, scanned_at; FOUND — rejected, аудит file.scan_rejected с сигнатурой, объект удалён; ошибка clamd — состояние pending, исключение; повтор после passed — skipped, StubAntivirus не вызван",
+    "startLine": 470,
+    "endLine": 532,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: причина отказа у версии — по сигнатуре clamd (Heuristics.Encrypted.PDF — encrypted; Heuristics.Limits.Exceeded.MaxScanSize и IMBC.Unverifiable.Zip64LocalHeader-2.UNOFFICIAL — scan_limits; Eicar-Signature — malware); аудит — сигнатура; passed — причина null (DATA-07, ADM-11)",
+    "startLine": 534,
+    "endLine": 561,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: object_missing и checksum_mismatch спустя 15 минут — rejected с причиной unverifiable; раньше — pending без причины (DATA-07)",
+    "startLine": 563,
+    "endLine": 582,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: хук назначения выполняется в транзакции перехода в passed; сбой хука — версия pending и исключение",
+    "startLine": 584,
+    "endLine": 611,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "зачистка: pending старше 15 минут — снова в file-scan, моложе — нет; passed и rejected — нет",
+    "startLine": 613,
+    "endLine": 640,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: объекта нет в карантине — пока версии не больше 15 минут, ошибка задания (повтор); старше — rejected с аудитом object_missing; зачистка её больше не берёт; прочий сбой хранилища — ошибка задания при любом возрасте",
+    "startLine": 855,
+    "endLine": 915,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: байты карантина не совпадают с sha256 загрузки — никогда не passed: пока версии не больше 15 минут, ошибка задания; старше — rejected с аудитом checksum_mismatch, объект удалён; в журнале только id версии",
+    "startLine": 917,
+    "endLine": 966,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: параллельный запуск решил раньше — rejected не оставляет байтов, passed сохраняет копию победителя без повторного копирования",
+    "startLine": 968,
+    "endLine": 1014,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "скан: транзакция перехода ждёт блокировку не дольше boundLockWaits — превышение — ошибка задания, версия pending; после снятия — passed",
+    "startLine": 1016,
+    "endLine": 1035,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "каждая причина FILE_REJECTION_REASONS достижима",
+    "startLine": 1089,
+    "endLine": 1096,
+    "replacement": "Owner file-cutover-migration actual old scanner fence/drain/archive/reconciliation + file-cutover-content GET/HEAD missing/corrupt/transient/rollback; no invented successful malware outcome"
+  },
+  {
+    "file": "apps/api/test/pdf-structure.test.ts",
+    "originalSha256": "1bd235cf0ac2d6635cad4ee3308a2070976bd2a449c6db765c73dc22ff88b730",
+    "archive": "archive/scanner-only/pdf-structure.test.ts.original",
+    "archivedScope": "Pure removed recursive embedded/encrypted/expansion scanner format helper suite; no business/rights test",
+    "replacement": "Owner new supported outer-format exact admission and actual encrypted/attachment HTTP201; existing upload.http boundary preserved and updated"
+  },
+  {
+    "file": "apps/api/test/zip-structure.test.ts",
+    "originalSha256": "fa5055e018a25d8768701fcdcc6b79366970bf1b48f09f68950c11b0e71f4df0",
+    "archive": "archive/scanner-only/zip-structure.test.ts.original",
+    "archivedScope": "Pure removed recursive embedded/encrypted/expansion scanner format helper suite; no business/rights test",
+    "replacement": "Owner new supported outer-format exact admission and actual encrypted/attachment HTTP201; existing upload.http boundary preserved and updated"
+  },
+  {
+    "file": "apps/api/test/files.integration.test.ts",
+    "originalSha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+    "archive": "archive/scanner-only/files.integration.test.ts.original",
+    "archivedScope": "Pure legacy clamd signature-to-rejectionReason mapping describe",
+    "replacement": "No active malware decision mapping in Phase1; owner archive/drain preserves original outcomes without synthesizing approval"
+  },
+  {
+    "file": "apps/api/test/profile-upload.integration.test.ts",
+    "archive": "archive/scanner-only/profile-upload.integration.test.ts.original",
+    "originalSha256": "ef7b9658e748f44bdf97af82a80e4204b06851a14bd159abfcd4e97e4c2b4c1f",
+    "archivedScope": "a rejected scan removes untrusted bytes and cannot produce a downloadable preview",
+    "replacement": "Scanner-only protocol removed by official073; original preserved. Owner native file-cutover-migration drain/old-callback fences; current private registration/content tests retain business scopes."
+  },
+  {
+    "file": "apps/api/test/diligence-actions.integration.test.ts",
+    "archive": "archive/scanner-only/diligence-actions.integration.test.ts.original",
+    "originalSha256": "614bfefeadbf321374d75d436689a864acbdf6e55e8f1543b65ee7a67ac0c944",
+    "archivedScope": "rejects scanned threats and preserves scan rejection reason without business mutation",
+    "replacement": "Scanner-only protocol removed by official073; original preserved. Owner native file-cutover-migration drain/old-callback fences; current private registration/content tests retain business scopes."
+  },
+  {
+    "file": "apps/api/test/site-survey-upload.integration.test.ts",
+    "archive": "archive/scanner-only/site-survey-upload.integration.test.ts.original",
+    "originalSha256": "e9a23dbd4ea5da9affef26cd1a1b7df4480244edf95ed980a4da0f95052121fa",
+    "archivedScope": "polls rejected %s reason without disclosing scan signatures or bytes",
+    "replacement": "Scanner-only protocol removed by official073; original preserved. Owner native file-cutover-migration drain/old-callback fences; current private registration/content tests retain business scopes."
+  },
+  {
+    "file": "apps/api/test/site-survey-upload.integration.test.ts",
+    "archive": "archive/scanner-only/site-survey-upload.integration.test.ts.original",
+    "originalSha256": "e9a23dbd4ea5da9affef26cd1a1b7df4480244edf95ed980a4da0f95052121fa",
+    "archivedScope": "temporary scanner failure leaves the candidate pending for retry",
+    "replacement": "Scanner-only protocol removed by official073; original preserved. Owner native file-cutover-migration drain/old-callback fences; current private registration/content tests retain business scopes."
+  },
+  {
+    "file": "apps/api/test/file-cleanup.integration.test.ts",
+    "archive": "archive/scanner-only/file-cleanup.integration.test.ts.original",
+    "originalSha256": "c233e44f5e716827a4cdc0e72c9d2f12fdff3ead65ca8c7d437b52d2eda76093",
+    "archivedScope": "a late scanner cannot recreate blobs after another scan completes and cleanup claims the object",
+    "replacement": "Owner actual oldcallback/drain locks; active cleanup retains all reference/parent-lock/purge/retry/race tests."
+  },
+  {
+    "file": "apps/api/test/file-cleanup.integration.test.ts",
+    "archive": "archive/scanner-only/file-cleanup.integration.test.ts.original",
+    "originalSha256": "c233e44f5e716827a4cdc0e72c9d2f12fdff3ead65ca8c7d437b52d2eda76093",
+    "archivedScope": "a copy in progress holds the parent lock through its decision, and cleanup rechecks terminal state afterward",
+    "replacement": "Owner actual oldcallback/drain locks; active cleanup retains all reference/parent-lock/purge/retry/race tests."
+  }
+]

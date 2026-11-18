@@ -9,7 +9,7 @@ const record: SiteSurveyRecordRead = { ...scope, id: id(3), visitStartedOn: '202
   result: 'yes', reportFileId: id(4), reportFileVersionId: id(5), reportFileVersionNumber: 1, expiresOn: null,
   comment: null, source: 'expert', recordedBy: id(6), recordedAt: at, updatedAt: at, needsReconciliation: false };
 const report: SurveyReportEvidence = { id: id(5), fileObjectId: id(4), versionNumber: 1, organizationId: id(2),
-  purpose: 'site_survey_report', dataClass: 'c_imbc', scanState: 'passed', purgeRequested: false };
+  purpose: 'site_survey_report', dataClass: 'c_imbc', contentAvailable: true, purgeRequested: false };
 const select = (records: SiteSurveyRecordRead[], reports: SurveyReportEvidence[] = [report], day = '2026-11-16') => selectEffectiveSurvey(scope, records, reports, day);
 describe('IMBC-02 effective survey and tier', () => {
   it('keeps a signed no-expiry historical survey valid even decades later', () => {
@@ -27,14 +27,14 @@ describe('IMBC-02 effective survey and tier', () => {
     expect(select([{ ...newer, reportFileId: null, reportFileVersionId: null, reportFileVersionNumber: null }, record]).currentSurveyId).toBe(record.id);
     expect(select([record, newer]).currentSurveyId).toBe(newer.id);
   });
-  it('requires the exact clean signed version and tenant/purpose/class ownership', () => {
+  it('requires the exact available signed version and tenant/purpose/class ownership', () => {
     for (const changed of [{ ...report, id: id(9) }, { ...report, fileObjectId: id(9) }, { ...report, versionNumber: 2 },
       { ...report, organizationId: id(9) }, { ...report, purpose: 'due_diligence_report' }, { ...report, dataClass: 'b_manufacturer' },
-      { ...report, scanState: 'pending' }, { ...report, scanState: 'rejected' }, { ...report, purgeRequested: true }])
+      { ...report, contentAvailable: false }, { ...report, contentAvailable: false }, { ...report, purgeRequested: true }])
       expect(select([record], [changed]).siteSurveyed).toBe(false);
     expect(select([{ ...record, profileId: id(9) }]).siteSurveyed).toBe(false);
     expect(select([{ ...record, organizationId: id(9) }]).siteSurveyed).toBe(false);
-    expect(select([record], [report, { ...report, id: id(9), versionNumber: 2, scanState: 'rejected' }]).siteSurveyed).toBe(true);
+    expect(select([record], [report, { ...report, id: id(9), versionNumber: 2, contentAvailable: false }]).siteSurveyed).toBe(true);
   });
   it('preserves unknown migration dates and has no tier before verification or company-wide tier 3', () => {
     expect(select([{ ...record, source: 'migration', visitStartedOn: null, needsReconciliation: true }]))

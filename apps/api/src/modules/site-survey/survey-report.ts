@@ -35,17 +35,17 @@ export async function captureSurveyReport(
   const version = (
     await tx.execute<{
       id: string;
-      scanState: string;
+      contentAvailable: boolean;
       byteSize: string;
       mediaType: string | null;
     }>(sql`
-    select id,scan_state as "scanState",byte_size as "byteSize",detected_media_type as "mediaType" from file_version
+    select id,storage_verified_at is not null as "contentAvailable",byte_size as "byteSize",detected_media_type as "mediaType" from file_version
     where file_object_id=${fileId} ${retained ? sql`and id=${retained}` : sql``}
     order by version_number desc limit 1 for share`)
   ).rows[0];
   if (
     !version ||
-    version.scanState !== "passed" ||
+    !version.contentAvailable ||
     !version.mediaType ||
     !Object.hasOwn(ALLOWED_FILE_TYPES, version.mediaType) ||
     Number(version.byteSize) <= 0 ||
@@ -54,7 +54,7 @@ export async function captureSurveyReport(
     throw new ProblemException(
       400,
       "site_survey_report_unavailable",
-      "Отчёт недоступен или не прошёл проверку файла.",
+      "Содержимое отчёта недоступно.",
     );
   return version.id;
 }

@@ -5,6 +5,8 @@ import {
   type ProfileSubmissionState,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { useOwnProfileAuthority, useOwnProfileScope } from "@/features/profile/scope";
+import { ApiError } from "@/lib/api";
 import { cn } from "cn";
 import { Building2Icon, ChevronRightIcon } from "lucide-react";
 import { Link } from "react-router";
@@ -17,18 +19,28 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { sectionPath, useOwnSections, useSubmissionState } from "@/features/profile/profile-data";
 import { SubmissionWorkflow } from "@/features/profile/submission-workflow";
+import { OwnAgarCdpStatuses } from "@/features/agar-cdp/public";
 import { SurveyOwnRequestCard } from "@/features/site-survey/own-request";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 
 /** MAN-21 / MAN-41: seven saved sections and the manufacturer submission workflow. */
 export function ProfilePage() {
+  const scope = useOwnProfileScope();
+  return <ScopedProfilePage key={scope.identity} />;
+}
+function ScopedProfilePage() {
   const nav = useTranslations("nav");
   const t = useTranslations("profile");
   const editor = useTranslations("profileEditor");
   const common = useTranslations("common");
   const format = useFormat();
-  const profile = useQuery({ queryKey: ["profile", "own"], queryFn: () => api<OwnProfile>("/v1/profiles/own") });
+  const scope = useOwnProfileAuthority("own");
+  const profile = useQuery({
+    queryKey: scope.queryKey,
+    enabled: scope.allowed,
+    queryFn: ({ signal }) => scope.read(signal, () => api<OwnProfile>("/v1/profiles/own", { signal })),
+  });
   const overview = useOwnSections();
   const submission = useSubmissionState();
   return (
@@ -38,7 +50,14 @@ export function ProfilePage() {
         <Building2Icon className="size-6 text-primary" />
         {nav("profile")}
       </h1>
-      {(profile.isError || overview.isError) && !(profile.data && overview.data) ? (
+      {!scope.allowed ||
+      scope.authorityDenied ||
+      overview.authorityDenied ||
+      submission.authorityDenied ||
+      [profile.error, overview.error, submission.error].some(
+        (error) => error instanceof ApiError && [401, 403, 404].includes(error.status),
+      ) ||
+      ((profile.isError || overview.isError) && !(profile.data && overview.data)) ? (
         <Alert variant="destructive">
           <AlertDescription>{t("loadError")}</AlertDescription>
           <Button
@@ -47,6 +66,7 @@ export function ProfilePage() {
             onClick={() => {
               void profile.refetch();
               void overview.refetch();
+              void submission.refetch();
             }}
           >
             {common("retry")}
@@ -56,6 +76,7 @@ export function ProfilePage() {
         <>
           <ProfileView profile={profile.data} overview={overview.data} state={submission.data} />
           <SurveyOwnRequestCard currentProfile={profile.data} />
+          <OwnAgarCdpStatuses profile={profile.data} />
           <SubmissionWorkflow
             overview={overview.data}
             state={submission.data}

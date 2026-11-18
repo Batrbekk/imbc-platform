@@ -1,0 +1,1231 @@
+{
+  "version": 1,
+  "specs": [
+    {
+      "id": "analyst-8c0f2a6",
+      "repository": "AZhunis/imbc-prototype",
+      "revision": "8c0f2a6065d409bbc73f9f2fdd7f86214bdb50e6",
+      "spec": {
+        "path": "docs/analyst/2026-11-13/specification-v1.4.md",
+        "sha256": "8e8da9f0906db32d0e5595253abf64b48f5e03140ca63660040a5de5c536a809"
+      },
+      "source": {
+        "path": "docs/analyst/2026-11-13/sources.json",
+        "sha256": "734f31512e76ea383fe0e533d43db6685c78c53e40e488e6cbc4a98ca781a84c"
+      },
+      "codeRevision": "730e228f27a3d719f6eab1bdb5d2e19b01aecfc7"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "source45-original-tests",
+      "kind": "archive-originals",
+      "specId": "analyst-8c0f2a6",
+      "codeRevision": "730e228f27a3d719f6eab1bdb5d2e19b01aecfc7",
+      "manifest": {
+        "path": "scripts/requirements-history-evidence/ARCHIVE-PROMOTION-MANIFEST.json",
+        "sha256": "397cbca914207de1d8c39a2d71445ac8e1ec34c3579a03423753a0fdbbbb857b"
+      },
+      "evidence": [
+        {
+          "path": "scripts/requirements-history-evidence/SCANNER-ARCHIVE-MAPPING.json",
+          "sha256": "d5f8df79df2b4468c8c6b98a54a20c5c5c9dad8586129f936bb10229a8e2b381"
+        },
+        {
+          "path": "scripts/requirements-history-evidence/OWNED-PROPOSAL-MANIFEST.json",
+          "sha256": "955d25439d3c3b7c49d50615e0742c0ff14388fbbd564bc46d1ba6ea18270c5f"
+        }
+      ],
+      "members": [
+        {
+          "path": "apps/api/test/legacy-file-tests/clamd.test.ts.original",
+          "sha256": "9a7f928b24660a20a5e992003723ab1bcd5506930e07114663741d8915ccad20",
+          "originalPath": "apps/api/test/clamd.test.ts",
+          "originalSHA256": "9a7f928b24660a20a5e992003723ab1bcd5506930e07114663741d8915ccad20",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/diligence-actions.integration.test.ts.original",
+          "sha256": "614bfefeadbf321374d75d436689a864acbdf6e55e8f1543b65ee7a67ac0c944",
+          "originalPath": "apps/api/test/diligence-actions.integration.test.ts",
+          "originalSHA256": "614bfefeadbf321374d75d436689a864acbdf6e55e8f1543b65ee7a67ac0c944",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/edge-proxy.test.ts.original",
+          "sha256": "1dfc149982b22a8eefcafc3fda1bcd168f8ab495da151d124718978176e4093d",
+          "originalPath": "apps/api/test/edge-proxy.test.ts",
+          "originalSHA256": "1dfc149982b22a8eefcafc3fda1bcd168f8ab495da151d124718978176e4093d",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/file-cleanup.integration.test.ts.original",
+          "sha256": "c233e44f5e716827a4cdc0e72c9d2f12fdff3ead65ca8c7d437b52d2eda76093",
+          "originalPath": "apps/api/test/file-cleanup.integration.test.ts",
+          "originalSHA256": "c233e44f5e716827a4cdc0e72c9d2f12fdff3ead65ca8c7d437b52d2eda76093",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/files.integration.test.ts.original",
+          "sha256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+          "originalPath": "apps/api/test/files.integration.test.ts",
+          "originalSHA256": "6e0da2c9d3e2feeaa7496db9b2d3bb83791d68ef8e8286be90c48ef7c3b8db95",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/org-chart-sample.integration.test.ts.original",
+          "sha256": "de34c81ff410140f878e8f649fd575add86740ccd1a9f09a90996f9fbe3fce97",
+          "originalPath": "apps/api/test/org-chart-sample.integration.test.ts",
+          "originalSHA256": "de34c81ff410140f878e8f649fd575add86740ccd1a9f09a90996f9fbe3fce97",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/pdf-structure.test.ts.original",
+          "sha256": "1bd235cf0ac2d6635cad4ee3308a2070976bd2a449c6db765c73dc22ff88b730",
+          "originalPath": "apps/api/test/pdf-structure.test.ts",
+          "originalSHA256": "1bd235cf0ac2d6635cad4ee3308a2070976bd2a449c6db765c73dc22ff88b730",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/profile-upload.integration.test.ts.original",
+          "sha256": "ef7b9658e748f44bdf97af82a80e4204b06851a14bd159abfcd4e97e4c2b4c1f",
+          "originalPath": "apps/api/test/profile-upload.integration.test.ts",
+          "originalSHA256": "ef7b9658e748f44bdf97af82a80e4204b06851a14bd159abfcd4e97e4c2b4c1f",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/site-survey-upload.integration.test.ts.original",
+          "sha256": "e9a23dbd4ea5da9affef26cd1a1b7df4480244edf95ed980a4da0f95052121fa",
+          "originalPath": "apps/api/test/site-survey-upload.integration.test.ts",
+          "originalSHA256": "e9a23dbd4ea5da9affef26cd1a1b7df4480244edf95ed980a4da0f95052121fa",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/upload.http.test.ts.original",
+          "sha256": "d06f2380612e32055f2ccbbbd364eda8403d43b2cd2a6135e1e9f4973f93427c",
+          "originalPath": "apps/api/test/upload.http.test.ts",
+          "originalSHA256": "d06f2380612e32055f2ccbbbd364eda8403d43b2cd2a6135e1e9f4973f93427c",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/legacy-file-tests/zip-structure.test.ts.original",
+          "sha256": "fa5055e018a25d8768701fcdcc6b79366970bf1b48f09f68950c11b0e71f4df0",
+          "originalPath": "apps/api/test/zip-structure.test.ts",
+          "originalSHA256": "fa5055e018a25d8768701fcdcc6b79366970bf1b48f09f68950c11b0e71f4df0",
+          "transforms": []
+        }
+      ]
+    },
+    {
+      "id": "source107-survey29-30",
+      "kind": "source-closure",
+      "specId": "analyst-8c0f2a6",
+      "codeRevision": "41aed5176a997d2a9c017ff1f4d29eb52f10ce30",
+      "manifest": {
+        "path": "apps/api/test/support/legacy-notice-migration/MANIFEST.json",
+        "sha256": "52ab0f31345047523465bd12a47476bc83f851405ce20c841ca2e4a61cca927a"
+      },
+      "archive": {
+        "path": "apps/api/test/support/legacy-notice-migration/original-source.tar",
+        "sha256": "ec1fd4691c5ed0e64950b534835b701f13ba97a7a35035346f157370141fe3ac"
+      },
+      "unresolvedBaseline": {
+        "path": "scripts/requirements-history-evidence/SOURCE41-REQUIREMENTS-BASELINE.json",
+        "sha256": "7a0e2440b944e67b06d8bc816cb9306c4548219531c81df6005e3bc8ff2d68b5"
+      },
+      "members": [
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/common/actor-transaction.ts",
+          "sha256": "27997a5e3d6aa6f2d0401098d1084f7454f5aa95fa2839e2de72d4b2c1cbcbc3",
+          "originalPath": "apps/api/src/common/actor-transaction.ts",
+          "originalSHA256": "ad6d664d1d0c6797f49e25a33000ac1f450b6703d7804a4941a762423d526e8c",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/common/audit.service.ts",
+          "sha256": "9969ee63420c5a2c1311743ea28f27b8ff0e247ba5ce1e6c17f5df5985023aef",
+          "originalPath": "apps/api/src/common/audit.service.ts",
+          "originalSHA256": "9969ee63420c5a2c1311743ea28f27b8ff0e247ba5ce1e6c17f5df5985023aef",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/common/policy.ts",
+          "sha256": "bc5ea7a445ea96bf5c1bd0fd209ff5b7ba92418612ccfa46dad5802b81c1379f",
+          "originalPath": "apps/api/src/common/policy.ts",
+          "originalSHA256": "f8f53d2de0ae781d9840237d5fe19e74f960118d692fb3e90e0271ff656de41e",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/common/problem.ts",
+          "sha256": "3440d6a1a04606cff101d0fa9ea8625498f6142da7107024293cb5d0d8a390f0",
+          "originalPath": "apps/api/src/common/problem.ts",
+          "originalSHA256": "3440d6a1a04606cff101d0fa9ea8625498f6142da7107024293cb5d0d8a390f0",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/common/response.ts",
+          "sha256": "e24d679f57b1a725cddc2dbf87d22743ee23d2fd96428e2c22b6d5124f7fc162",
+          "originalPath": "apps/api/src/common/response.ts",
+          "originalSHA256": "e24d679f57b1a725cddc2dbf87d22743ee23d2fd96428e2c22b6d5124f7fc162",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/config/env.ts",
+          "sha256": "b0c69bdddfedd3c2460102075cad7d82546e9302487e27d8472aa41271d6d20d",
+          "originalPath": "apps/api/src/config/env.ts",
+          "originalSHA256": "184e311410ece329b98d4cdc9a951eefda7d9901203be05de7c4a59dd2297f10",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/database.module.ts",
+          "sha256": "0224fad3c120d76a51e6ca900afdc14a48cd580302b7abc2c39f3f4c17cd0e90",
+          "originalPath": "apps/api/src/database/database.module.ts",
+          "originalSHA256": "0224fad3c120d76a51e6ca900afdc14a48cd580302b7abc2c39f3f4c17cd0e90",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/lock-waits.ts",
+          "sha256": "2011801e5e8697007b6af2702f482f2e6b490091e93272100e0bfedf62bb2ee4",
+          "originalPath": "apps/api/src/database/lock-waits.ts",
+          "originalSHA256": "2011801e5e8697007b6af2702f482f2e6b490091e93272100e0bfedf62bb2ee4",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/pg-errors.ts",
+          "sha256": "7b06cb3ec57f63effb3b43554c555f1c2f06269bc4f03583ac6891dad3c806f9",
+          "originalPath": "apps/api/src/database/pg-errors.ts",
+          "originalSHA256": "7b06cb3ec57f63effb3b43554c555f1c2f06269bc4f03583ac6891dad3c806f9",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/_shared.ts",
+          "sha256": "313dd6ee7f58400c4f38b64ddc4ae1f5aae605962689d5d4f64ce6100e0f7d51",
+          "originalPath": "apps/api/src/database/schema/_shared.ts",
+          "originalSHA256": "313dd6ee7f58400c4f38b64ddc4ae1f5aae605962689d5d4f64ce6100e0f7d51",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/access.ts",
+          "sha256": "39d39bd529f991d0f048684073b99978c3d660fc15870c8fe528e376c1184cc6",
+          "originalPath": "apps/api/src/database/schema/access.ts",
+          "originalSHA256": "39d39bd529f991d0f048684073b99978c3d660fc15870c8fe528e376c1184cc6",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/account-nda.ts",
+          "sha256": "387f17a37bd8b3cfeba3f0a0e9832394617122fd4f96330b44176e719ee8e305",
+          "originalPath": "apps/api/src/database/schema/account-nda.ts",
+          "originalSHA256": "387f17a37bd8b3cfeba3f0a0e9832394617122fd4f96330b44176e719ee8e305",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/due-diligence.ts",
+          "sha256": "1737018f567e036e036ec0c59cba158f4508ec301b4fb1107e17f17257224df1",
+          "originalPath": "apps/api/src/database/schema/due-diligence.ts",
+          "originalSHA256": "1737018f567e036e036ec0c59cba158f4508ec301b4fb1107e17f17257224df1",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/e-ondiris-outbox.ts",
+          "sha256": "74d53ecd2c92721a981175d54492f4375317904d7d8a6b0686d5cc570de46c66",
+          "originalPath": "apps/api/src/database/schema/e-ondiris-outbox.ts",
+          "originalSHA256": "74d53ecd2c92721a981175d54492f4375317904d7d8a6b0686d5cc570de46c66",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/e-ondiris.ts",
+          "sha256": "aaf74a31215b478d2468c18d2473593cc83953c90bfbb9597399e37094f93478",
+          "originalPath": "apps/api/src/database/schema/e-ondiris.ts",
+          "originalSHA256": "aaf74a31215b478d2468c18d2473593cc83953c90bfbb9597399e37094f93478",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/enums.ts",
+          "sha256": "97ba8df8a938c5e845a4f5908552e35af0cf2eabb8fa793da6600949f465f5c6",
+          "originalPath": "apps/api/src/database/schema/enums.ts",
+          "originalSHA256": "1a1836fb5b8569b800375bb526b30a18078450e65763871fc288740b3adc388d",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/exchange.ts",
+          "sha256": "61cb6f7bea0cdf77e580f6dc734111de8cf73996e8f9cfc9891ecb710f95bd8a",
+          "originalPath": "apps/api/src/database/schema/exchange.ts",
+          "originalSHA256": "61cb6f7bea0cdf77e580f6dc734111de8cf73996e8f9cfc9891ecb710f95bd8a",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/files.ts",
+          "sha256": "5f49baef1f7ff78066f3924f62cab47df6ddcdc0aa7c0c0d08092e63e1f911d4",
+          "originalPath": "apps/api/src/database/schema/files.ts",
+          "originalSHA256": "475a23d3bbfeaadc98986268298816521cc08d553fe17673cf22773e834c7c3a",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/imbc-records.ts",
+          "sha256": "8a2cf5b87e18f70f030cb5782f37c70a966a3e83e7dfb9993331bad1b74308ec",
+          "originalPath": "apps/api/src/database/schema/imbc-records.ts",
+          "originalSHA256": "8a2cf5b87e18f70f030cb5782f37c70a966a3e83e7dfb9993331bad1b74308ec",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/index.ts",
+          "sha256": "26d478e9d2260050a6ecaad149c4140680f1396f5bbca517f8f134ab018be50a",
+          "originalPath": "apps/api/src/database/schema/index.ts",
+          "originalSHA256": "26d478e9d2260050a6ecaad149c4140680f1396f5bbca517f8f134ab018be50a",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/lps.ts",
+          "sha256": "1465ee6f7e5d0cd71eeb8cea8650453f2dcd52f27fd5222de496f38acbae119a",
+          "originalPath": "apps/api/src/database/schema/lps.ts",
+          "originalSHA256": "1465ee6f7e5d0cd71eeb8cea8650453f2dcd52f27fd5222de496f38acbae119a",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/main-source-ownership.ts",
+          "sha256": "654273d5dc017a92f3bb8b993b41b2409b2b735ad6e7fdfdd6442600e88561a3",
+          "originalPath": "apps/api/src/database/schema/main-source-ownership.ts",
+          "originalSHA256": "635c7d25262a3ef5a3c445e9d6cdd9c2dcc524fe1fc30edf43bae01a5b3efa3b",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/notifications.ts",
+          "sha256": "47a97d55eb0b2374dbb0ebc2242ab169f9d4a34bfbcec4464800e052e879aa73",
+          "originalPath": "apps/api/src/database/schema/notifications.ts",
+          "originalSHA256": "47a97d55eb0b2374dbb0ebc2242ab169f9d4a34bfbcec4464800e052e879aa73",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/platform.ts",
+          "sha256": "cb3debd982569aca38300d76c51ccb25f7c7a0750eb8f51289d6939bbe89c084",
+          "originalPath": "apps/api/src/database/schema/platform.ts",
+          "originalSHA256": "cb3debd982569aca38300d76c51ccb25f7c7a0750eb8f51289d6939bbe89c084",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/policy-rules.ts",
+          "sha256": "ffbaae992b00472e6dfc3d6beeb3c2502966ecf08d2403bff5a55ca8c563db80",
+          "originalPath": "apps/api/src/database/schema/policy-rules.ts",
+          "originalSHA256": "ffbaae992b00472e6dfc3d6beeb3c2502966ecf08d2403bff5a55ca8c563db80",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/profile-content.ts",
+          "sha256": "3f9e80e692d5b560d7543adfad67823436f9e265dad9591fce890abd04f8a0be",
+          "originalPath": "apps/api/src/database/schema/profile-content.ts",
+          "originalSHA256": "3f9e80e692d5b560d7543adfad67823436f9e265dad9591fce890abd04f8a0be",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/profile-file-history.ts",
+          "sha256": "36ee275c54502bcf35b979ce73067834050f6fb2175d30762ccc21cee1f0ec32",
+          "originalPath": "apps/api/src/database/schema/profile-file-history.ts",
+          "originalSHA256": "36ee275c54502bcf35b979ce73067834050f6fb2175d30762ccc21cee1f0ec32",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/profile-review.ts",
+          "sha256": "93e239009aa0d423f8a596abecf5653cb3a4b18f3a58ddf13ac2ce2d0610be6e",
+          "originalPath": "apps/api/src/database/schema/profile-review.ts",
+          "originalSHA256": "93e239009aa0d423f8a596abecf5653cb3a4b18f3a58ddf13ac2ce2d0610be6e",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/profile.ts",
+          "sha256": "50947a44d0dcc020a3b6d6858389203d28d908c50efda5e1f4d7e2f65b54b134",
+          "originalPath": "apps/api/src/database/schema/profile.ts",
+          "originalSHA256": "50947a44d0dcc020a3b6d6858389203d28d908c50efda5e1f4d7e2f65b54b134",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/profiles.ts",
+          "sha256": "43af47b27e1fb7371c2d0b6743d785c0ed542c85ae1deeff2d40c3ee1b31e871",
+          "originalPath": "apps/api/src/database/schema/profiles.ts",
+          "originalSHA256": "43af47b27e1fb7371c2d0b6743d785c0ed542c85ae1deeff2d40c3ee1b31e871",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/records.ts",
+          "sha256": "51f8c64c5f2eb7cae3a2a3af2d4d642505a862238875bc02e5c0da099af6742a",
+          "originalPath": "apps/api/src/database/schema/records.ts",
+          "originalSHA256": "51f8c64c5f2eb7cae3a2a3af2d4d642505a862238875bc02e5c0da099af6742a",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/reference.ts",
+          "sha256": "1c9b37f1ee47122dc5db364bb32b1e52d66f00e8cab0634643c48d74f65982ce",
+          "originalPath": "apps/api/src/database/schema/reference.ts",
+          "originalSHA256": "1c9b37f1ee47122dc5db364bb32b1e52d66f00e8cab0634643c48d74f65982ce",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/schema/site-survey.ts",
+          "sha256": "e3c382e9945cbf0d361353a97893c001120ed9e50cd97815bb7f9e8b0ecf94e4",
+          "originalPath": "apps/api/src/database/schema/site-survey.ts",
+          "originalSHA256": "e3c382e9945cbf0d361353a97893c001120ed9e50cd97815bb7f9e8b0ecf94e4",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/submission-requirement-lock.ts",
+          "sha256": "8cd7eea1bde559b8818537a2c158208743ab5b0fc6aa2c18f2037feeb7afe5c0",
+          "originalPath": "apps/api/src/database/submission-requirement-lock.ts",
+          "originalSHA256": "8cd7eea1bde559b8818537a2c158208743ab5b0fc6aa2c18f2037feeb7afe5c0",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/database/transaction.ts",
+          "sha256": "66a76e0e6687dcbd4d84005b46929368bcd9cf5cf32de66183b7bb117621554a",
+          "originalPath": "apps/api/src/database/transaction.ts",
+          "originalSHA256": "66a76e0e6687dcbd4d84005b46929368bcd9cf5cf32de66183b7bb117621554a",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/adata/adata.client.ts",
+          "sha256": "911e0dbe9c316c31a90d22ca32b6e97b833c3fab4e2677f1ed288962746aa8e7",
+          "originalPath": "apps/api/src/modules/adata/adata.client.ts",
+          "originalSHA256": "911e0dbe9c316c31a90d22ca32b6e97b833c3fab4e2677f1ed288962746aa8e7",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/adata/company-info.ts",
+          "sha256": "b4404c7e2eed36f3c9094b266f08d0288a33135e4ccde6b3d30f11707c9d3de4",
+          "originalPath": "apps/api/src/modules/adata/company-info.ts",
+          "originalSHA256": "243594a6fb3bd6fade92e9b616e42523035e6a7c0e158d357b56944aecf59a8e",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/adata/numeric-json.ts",
+          "sha256": "889c326d5852c2c0485351005f45b3df6c05481292832a8d25228c4c05e601b5",
+          "originalPath": "apps/api/src/modules/adata/numeric-json.ts",
+          "originalSHA256": "889c326d5852c2c0485351005f45b3df6c05481292832a8d25228c4c05e601b5",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/auth/auth.types.ts",
+          "sha256": "0c6b627228a0dafa4d597bdb63eb1b59105dae73fa88d2b548c3321bf87e0bc7",
+          "originalPath": "apps/api/src/modules/auth/auth.types.ts",
+          "originalSHA256": "717074b4b03eef88942f950d9e32292d6fb8067b372fc77c056a61e7af98700a",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/due-diligence/catalog-projection.ts",
+          "sha256": "64b58403cbdef85d4f4a595696e6120c83468c11110ac10c49cc6f347f178b8a",
+          "originalPath": "apps/api/src/modules/due-diligence/catalog-projection.ts",
+          "originalSHA256": "569e84626321b011c7c175df00433dfd532f33f48ff96516033d43904b0ae842",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/due-diligence/catalog.ts",
+          "sha256": "e6b62286b168c6fdff4ab096373e78a349064118134b67db880975af55951ccc",
+          "originalPath": "apps/api/src/modules/due-diligence/catalog.ts",
+          "originalSHA256": "e6b62286b168c6fdff4ab096373e78a349064118134b67db880975af55951ccc",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/due-diligence/scoring.ts",
+          "sha256": "403a6b02cff52843d06e9768e41fbff4f295f1c2a817f119c18e3a8d160fde70",
+          "originalPath": "apps/api/src/modules/due-diligence/scoring.ts",
+          "originalSHA256": "403a6b02cff52843d06e9768e41fbff4f295f1c2a817f119c18e3a8d160fde70",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/files/file-owner.ts",
+          "sha256": "d8ff418ed0514ee223b7f8be8a8ee9d5d79bfa94baae95fc78fc62842c5150a4",
+          "originalPath": "apps/api/src/modules/files/file-owner.ts",
+          "originalSHA256": "eb165c0e811c37adef1880d528c2343e041ae1a4019a40b543bc2f87343d0400",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/certificates.handler.ts",
+          "sha256": "34f81589d454ea0f8e3cf579b6476bf2bce341ab5e4df813134bb79687f59f90",
+          "originalPath": "apps/api/src/modules/profiles/certificates.handler.ts",
+          "originalSHA256": "fb351f56f133c25795d1a3a44a822c94b29cff07a22fb48e6c2afc12553dd6c0",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/contacts.handler.ts",
+          "sha256": "55b7f1023d04e0613b03e42c8404e13e1e8e31cb016976c703dbb79980842ebd",
+          "originalPath": "apps/api/src/modules/profiles/contacts.handler.ts",
+          "originalSHA256": "7cf958bc89bdecde39b28c10925bccbb3d30ff273e392474a2d27f1d273ea138",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/dictionary-choice.ts",
+          "sha256": "f2ccf6aae6f870644e18f279beadbbb5d8364a026d175fd2e2436cbeb64268d8",
+          "originalPath": "apps/api/src/modules/profiles/dictionary-choice.ts",
+          "originalSHA256": "f2ccf6aae6f870644e18f279beadbbb5d8364a026d175fd2e2436cbeb64268d8",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/documents.handler.ts",
+          "sha256": "146074f3464afb384583c5d08dce639a6fb7cc390a95a572df360a238bae1196",
+          "originalPath": "apps/api/src/modules/profiles/documents.handler.ts",
+          "originalSHA256": "c0f7399fba705f67ef5850df886b25253c36c0d9d934681d43944201937290c3",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/main-information.handler.ts",
+          "sha256": "8e8635e9e5c24afd25c09e4d0ebd48eead5f02f0bd2cfd44ffa3c6cf98519fb6",
+          "originalPath": "apps/api/src/modules/profiles/main-information.handler.ts",
+          "originalSHA256": "708e48028e47bdacbd3cfd8cb68dd2d820eee8b04bfba4c3db0aacb417b37343",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/main-source-materializer.ts",
+          "sha256": "2c1a3b52ee368d4cc32b8ba982683056e434278130c90652a59baef3cae87c59",
+          "originalPath": "apps/api/src/modules/profiles/main-source-materializer.ts",
+          "originalSHA256": "d6bffb10937b3c994d8d687d34c5252869c349e36b9e7c284638ec6168a92b92",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/main-source-ownership.ts",
+          "sha256": "73c5deb38ae7a62924cb714b63809eeef8ba071de9bb07b60c9c1db9e2523d00",
+          "originalPath": "apps/api/src/modules/profiles/main-source-ownership.ts",
+          "originalSHA256": "4901aff3b2f0f75520b72347cccb857903e7b6a101d304c68a1e8f496505b715",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/main-source.ts",
+          "sha256": "d677fc5300e4ea472d53a09b4a73e06f925802cb176fa795d955f3c4787cc0ab",
+          "originalPath": "apps/api/src/modules/profiles/main-source.ts",
+          "originalSHA256": "b2f08a8cba5f95e8a550f3bfc8ad75b8534e5aede2b462a1fa2145068d22fa37",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/personnel.handler.ts",
+          "sha256": "2caa7b7d71e892f20565a45cf6df76fef422a9e1f4bf0d01eaa32ee00eaac959",
+          "originalPath": "apps/api/src/modules/profiles/personnel.handler.ts",
+          "originalSHA256": "bacb352e37f94f2b08759dee13c1590ef86f31152743bf9c779ded1218c19bcd",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/production.handler.ts",
+          "sha256": "4991c479fec216aff0c1dd226bcdda710d8f7a0d109036db754e6116c84b5f90",
+          "originalPath": "apps/api/src/modules/profiles/production.handler.ts",
+          "originalSHA256": "78de38917d2936f254102c9b67a2f98a05025f635196d68955b18df03c66c480",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/products.handler.ts",
+          "sha256": "121aa4ff16b492046bc2283e1dc7c0564d07694e8ca6432f54e6fe6259242406",
+          "originalPath": "apps/api/src/modules/profiles/products.handler.ts",
+          "originalSHA256": "a84d3798a60d12514976d5ccda79242c4bbe808c436b07b65b54e110da38de0a",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/profile-candidate.ts",
+          "sha256": "ccfe83e52ee45cbda75f82fa500e3e411e1b318dbf5aa877ccc63e0500292817",
+          "originalPath": "apps/api/src/modules/profiles/profile-candidate.ts",
+          "originalSHA256": "3680317a15b56b89f5ed70b0b582b53a5c8c76e030decdd87193313e669e5f1e",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/profile-files.ts",
+          "sha256": "d8a16b2990f588b097bbd576ee9c35885d10cdc7285e92b15249beeccec4a205",
+          "originalPath": "apps/api/src/modules/profiles/profile-files.ts",
+          "originalSHA256": "8b256526030cfea43d12bd2773a220af0345e2edb8c312de17ce4d4e3f0dc4ec",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/profile-item-review.ts",
+          "sha256": "8c0056511f769dba0ea8b5d1c11e77d30891ab6b3a5d4b111c24420c6b7836d5",
+          "originalPath": "apps/api/src/modules/profiles/profile-item-review.ts",
+          "originalSHA256": "a28281a8da336afd90a21fd202d27b75357a00c7da6953adc8ec0fc1959e3245",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/profile-publication-graph.ts",
+          "sha256": "4e1d8e1d0ab77a9fcb1fa28ad34f03e5cd5f53166c89afb52b35b53f1d634ca3",
+          "originalPath": "apps/api/src/modules/profiles/profile-publication-graph.ts",
+          "originalSHA256": "5e5f26c897610adf97bcba58317200d338baa0e762ac9f7594ab7e3ad1d1b814",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/section-errors.ts",
+          "sha256": "a786627e7cf2674dd0e0337db43a5d355fd8be9b665ba4c95ab670ccd664aace",
+          "originalPath": "apps/api/src/modules/profiles/section-errors.ts",
+          "originalSHA256": "a786627e7cf2674dd0e0337db43a5d355fd8be9b665ba4c95ab670ccd664aace",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/section-handler.ts",
+          "sha256": "8b43293a2dde39eadc213a83b0c4b407e10393ad6a75a4ce7948e546831ca2c2",
+          "originalPath": "apps/api/src/modules/profiles/section-handler.ts",
+          "originalSHA256": "dd20f92e37ed343f9c9e6f56a6596df9ff30a1cc4387cd2473d918b8af6ef2ae",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/profiles/submission-requirements.ts",
+          "sha256": "4f63f096bd4740e7c99950ff624c9933fc9e11f6138a19f220ca43f3444443c2",
+          "originalPath": "apps/api/src/modules/profiles/submission-requirements.ts",
+          "originalSHA256": "2f3e09e8248cce3361c1fd76e069018a485fad36c16d49328c9766bc1a175b41",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/effective-survey.ts",
+          "sha256": "3ae86af53f728dc8008ee00d0a3d9872995073973ca15cab22aab8524067d1f2",
+          "originalPath": "apps/api/src/modules/site-survey/effective-survey.ts",
+          "originalSHA256": "ea99b4cfd14b08c3631a2a7317344e894df7629e947322e47112f4c6362bee89",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/site-survey-publication.service.ts",
+          "sha256": "e8b1181715c1c34e7fe5601fad1952042b452c3072a6b89b6597045fe7bbf47a",
+          "originalPath": "apps/api/src/modules/site-survey/site-survey-publication.service.ts",
+          "originalSHA256": "e8b1181715c1c34e7fe5601fad1952042b452c3072a6b89b6597045fe7bbf47a",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/site-survey.service.ts",
+          "sha256": "bda68d0be1512bbf521af58b921df5c3766828967d4eb6182d3ee692277599f3",
+          "originalPath": "apps/api/src/modules/site-survey/site-survey.service.ts",
+          "originalSHA256": "b2a27891c9e5a948916c47b26eb257acdea4e4009a24ea801bce4d7d6442b9cf",
+          "transforms": [
+            {
+              "before": "\"@imbc/contracts\"",
+              "after": "\"../../../../../packages/contracts/src/index.js\"",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-operation.ts",
+          "sha256": "698fa087260553512396de650b700a468d4d4f4c625e17744a13430952940949",
+          "originalPath": "apps/api/src/modules/site-survey/survey-operation.ts",
+          "originalSHA256": "c0f5ed7ecca59247db6c0bc952d01863d30380f5389d04cec9d07484c81750ac",
+          "transforms": [
+            {
+              "before": "\"@imbc/contracts\"",
+              "after": "\"../../../../../packages/contracts/src/index.js\"",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-parse.ts",
+          "sha256": "eaf3e7da49b45face73af8869206dca009966707cdc932befddf40a03739d621",
+          "originalPath": "apps/api/src/modules/site-survey/survey-parse.ts",
+          "originalSHA256": "eaf3e7da49b45face73af8869206dca009966707cdc932befddf40a03739d621",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-publication-state.ts",
+          "sha256": "d39bc576cc3f51567ac6fba34101b241544cce4276e8df69ba77d71b125f3212",
+          "originalPath": "apps/api/src/modules/site-survey/survey-publication-state.ts",
+          "originalSHA256": "d39bc576cc3f51567ac6fba34101b241544cce4276e8df69ba77d71b125f3212",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-report.ts",
+          "sha256": "c02052ac1fbc6e3df9669b512eb2aba19d365e58c5358e4673a1c3f0d3ad3e10",
+          "originalPath": "apps/api/src/modules/site-survey/survey-report.ts",
+          "originalSHA256": "3c90a1aa315730373a9056dba6812cc2c21d258be526b82d1b1f9c22f6de33d7",
+          "transforms": [
+            {
+              "before": "\"@imbc/contracts\"",
+              "after": "\"../../../../../packages/contracts/src/index.js\"",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-scope.ts",
+          "sha256": "da16cfcb8ca5e476d96d32398b3b7c70ff019bba0888772b1434745043803dc3",
+          "originalPath": "apps/api/src/modules/site-survey/survey-scope.ts",
+          "originalSHA256": "09c6b5c26d3e6c55e1cee29a4a8a0bbefcbceb4e41afab0bb49403061e128f26",
+          "transforms": [
+            {
+              "before": "\"@imbc/contracts\"",
+              "after": "\"../../../../../packages/contracts/src/index.js\"",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-state.ts",
+          "sha256": "925095f6cae96a5dc08fe7c0151d5754358b76a1e78604d1db70e54036318a52",
+          "originalPath": "apps/api/src/modules/site-survey/survey-state.ts",
+          "originalSHA256": "bfdab95d4d02c3160029ce33bb2cd516d7f5bb0b242f597ac36cd0907a9aa194",
+          "transforms": [
+            {
+              "before": "'@imbc/contracts'",
+              "after": "'../../../../../packages/contracts/src/index.js'",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/apps/api/src/modules/site-survey/survey-store.ts",
+          "sha256": "31728a3082fd272b32042bc3c518ef25dab9ce994558c135475009d0ff3cff63",
+          "originalPath": "apps/api/src/modules/site-survey/survey-store.ts",
+          "originalSHA256": "1788cd3b298dc04943d492f28be0aa381f5b88f0ccdbb55b3fa1b3ac0ce7a8db",
+          "transforms": [
+            {
+              "before": "\"@imbc/contracts\"",
+              "after": "\"../../../../../packages/contracts/src/index.js\"",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/admin.ts",
+          "sha256": "59c8007205cd181d23f1d95d3443c379c3ec26b8ce759ae70873a083dd1707ad",
+          "originalPath": "packages/contracts/src/admin.ts",
+          "originalSHA256": "59c8007205cd181d23f1d95d3443c379c3ec26b8ce759ae70873a083dd1707ad",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/auth.ts",
+          "sha256": "43741992c65ac490f35512a2b502a89731c0d211f42ae6943ae6c7c7ec2812a9",
+          "originalPath": "packages/contracts/src/auth.ts",
+          "originalSHA256": "43741992c65ac490f35512a2b502a89731c0d211f42ae6943ae6c7c7ec2812a9",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/bin.ts",
+          "sha256": "66cc8ec1a2cf1f282cef05440c07a1f3d65969c2a936663623ccdbd2dcd6fba0",
+          "originalPath": "packages/contracts/src/bin.ts",
+          "originalSHA256": "66cc8ec1a2cf1f282cef05440c07a1f3d65969c2a936663623ccdbd2dcd6fba0",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/catalog.ts",
+          "sha256": "8f5175319e04ca5efecfbb3859e74cf72eea1c474246f49247d30ffd36ffefa0",
+          "originalPath": "packages/contracts/src/catalog.ts",
+          "originalSHA256": "8f5175319e04ca5efecfbb3859e74cf72eea1c474246f49247d30ffd36ffefa0",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/company.ts",
+          "sha256": "140f12a05cf91168211798bde50dfc4403c27209628a120ab86bc01293006870",
+          "originalPath": "packages/contracts/src/company.ts",
+          "originalSHA256": "140f12a05cf91168211798bde50dfc4403c27209628a120ab86bc01293006870",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/current-nda.ts",
+          "sha256": "ef06293ff801bd6a291a03e661f32bba4e9cea6a75266095f0546f371a6129b8",
+          "originalPath": "packages/contracts/src/current-nda.ts",
+          "originalSHA256": "ef06293ff801bd6a291a03e661f32bba4e9cea6a75266095f0546f371a6129b8",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/dictionaries.ts",
+          "sha256": "8ebfc9accd5d5b39ea40c64f7c779f3525881895f15bde4c456d0ae5982604b8",
+          "originalPath": "packages/contracts/src/dictionaries.ts",
+          "originalSHA256": "8ebfc9accd5d5b39ea40c64f7c779f3525881895f15bde4c456d0ae5982604b8",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/diligence.ts",
+          "sha256": "2231be4d24b997e3c18be7148b251f00cae30c6c850b21126c91aa9e5309a484",
+          "originalPath": "packages/contracts/src/diligence.ts",
+          "originalSHA256": "2231be4d24b997e3c18be7148b251f00cae30c6c850b21126c91aa9e5309a484",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/enums.ts",
+          "sha256": "920160a0441cae8d89ca5e96e1c50b19eae8c271c40deb23b1a6ce01c7363053",
+          "originalPath": "packages/contracts/src/enums.ts",
+          "originalSHA256": "920160a0441cae8d89ca5e96e1c50b19eae8c271c40deb23b1a6ce01c7363053",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/files.ts",
+          "sha256": "9cff1fc5df0277b9bdd5fa66baaaf68d3f23c8652b298cfad0837b6fc3d24862",
+          "originalPath": "packages/contracts/src/files.ts",
+          "originalSHA256": "9cff1fc5df0277b9bdd5fa66baaaf68d3f23c8652b298cfad0837b6fc3d24862",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/imbc-records.ts",
+          "sha256": "35ca2d3ea56571ec9f423dfeb1657c95d61474952003c79253ef3d3e5808bf41",
+          "originalPath": "packages/contracts/src/imbc-records.ts",
+          "originalSHA256": "35ca2d3ea56571ec9f423dfeb1657c95d61474952003c79253ef3d3e5808bf41",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/index.ts",
+          "sha256": "dffd38ae5d15dd2c23785293d2e660872276818b52175cf410123940e0e174c9",
+          "originalPath": "packages/contracts/src/index.ts",
+          "originalSHA256": "dffd38ae5d15dd2c23785293d2e660872276818b52175cf410123940e0e174c9",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/lps-fields.ts",
+          "sha256": "755e9f8c65e5a9d16ffd92a149b2adaedc30822b3f1836bb28678a7a78e07db5",
+          "originalPath": "packages/contracts/src/lps-fields.ts",
+          "originalSHA256": "755e9f8c65e5a9d16ffd92a149b2adaedc30822b3f1836bb28678a7a78e07db5",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/lps.ts",
+          "sha256": "049d0d66351cffb921b7ac7a235d5c2674ae2533dd7569ddffbbf6c05c9663a4",
+          "originalPath": "packages/contracts/src/lps.ts",
+          "originalSHA256": "049d0d66351cffb921b7ac7a235d5c2674ae2533dd7569ddffbbf6c05c9663a4",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/normalize.ts",
+          "sha256": "a0f6985fd450469efc4969dd73ad3d076a56b9ff619a66f36fd3c2fed995e815",
+          "originalPath": "packages/contracts/src/normalize.ts",
+          "originalSHA256": "a0f6985fd450469efc4969dd73ad3d076a56b9ff619a66f36fd3c2fed995e815",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/policy-actions.ts",
+          "sha256": "5fc704210396e9ed3f4e6cb0e2b074b0764339706f86dbf00781eef67327c99b",
+          "originalPath": "packages/contracts/src/policy-actions.ts",
+          "originalSHA256": "5fc704210396e9ed3f4e6cb0e2b074b0764339706f86dbf00781eef67327c99b",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/policy-rules.ts",
+          "sha256": "9489c8d6865b8d10e62b4db1b86826abf6cb48463fe91cabbb6ae3b6ef6d5be3",
+          "originalPath": "packages/contracts/src/policy-rules.ts",
+          "originalSHA256": "9489c8d6865b8d10e62b4db1b86826abf6cb48463fe91cabbb6ae3b6ef6d5be3",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/policy.ts",
+          "sha256": "27c24504cd45853fc67e8d663054b2e6928061fa5bfb6cf02c39012d95c52327",
+          "originalPath": "packages/contracts/src/policy.ts",
+          "originalSHA256": "27c24504cd45853fc67e8d663054b2e6928061fa5bfb6cf02c39012d95c52327",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/prefill.ts",
+          "sha256": "831a5c2af8d827d857fccd38c03e4d59d5b775f58010849e41c50954b8c8fb86",
+          "originalPath": "packages/contracts/src/prefill.ts",
+          "originalSHA256": "831a5c2af8d827d857fccd38c03e4d59d5b775f58010849e41c50954b8c8fb86",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-certificates.ts",
+          "sha256": "15804fcc8344a6ac66b6124d9f51d1d17eb592129b91873e96b914ff27fcc9f6",
+          "originalPath": "packages/contracts/src/profile-certificates.ts",
+          "originalSHA256": "15804fcc8344a6ac66b6124d9f51d1d17eb592129b91873e96b914ff27fcc9f6",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-contacts.ts",
+          "sha256": "fe114eccc3c0cda70c7570671ec5c6b1156fe5096553b37970a910673fc3906d",
+          "originalPath": "packages/contracts/src/profile-contacts.ts",
+          "originalSHA256": "fe114eccc3c0cda70c7570671ec5c6b1156fe5096553b37970a910673fc3906d",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-documents.ts",
+          "sha256": "3486c0a5b9457044e9678ac74a2e26e998ddb86d34ee947729bc042204b2e4d3",
+          "originalPath": "packages/contracts/src/profile-documents.ts",
+          "originalSHA256": "3486c0a5b9457044e9678ac74a2e26e998ddb86d34ee947729bc042204b2e4d3",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-fields.ts",
+          "sha256": "771fc81c4d99ed8bd08aeea4a5239b304598a821318624ee2d7080f4a08af28f",
+          "originalPath": "packages/contracts/src/profile-fields.ts",
+          "originalSHA256": "771fc81c4d99ed8bd08aeea4a5239b304598a821318624ee2d7080f4a08af28f",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-files.ts",
+          "sha256": "9416bc0ef42cdbb1d305a3d179143e5d4bc80842308549e35c56bbe03ada4241",
+          "originalPath": "packages/contracts/src/profile-files.ts",
+          "originalSHA256": "9416bc0ef42cdbb1d305a3d179143e5d4bc80842308549e35c56bbe03ada4241",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-main.ts",
+          "sha256": "b300cb4853e75e4d0451590a76e0a044ca9937b0cc0d1549f58f035a69cfddcc",
+          "originalPath": "packages/contracts/src/profile-main.ts",
+          "originalSHA256": "b300cb4853e75e4d0451590a76e0a044ca9937b0cc0d1549f58f035a69cfddcc",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-personnel.ts",
+          "sha256": "90159602053efb88143983e67702b8fc6ae250d250266dd5f2c995f9a0aeb012",
+          "originalPath": "packages/contracts/src/profile-personnel.ts",
+          "originalSHA256": "90159602053efb88143983e67702b8fc6ae250d250266dd5f2c995f9a0aeb012",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-production.ts",
+          "sha256": "99da1f1f471bd85fa0e3210517c26a6f09f1089a6478c33b50cd060dfb3bcba9",
+          "originalPath": "packages/contracts/src/profile-production.ts",
+          "originalSHA256": "99da1f1f471bd85fa0e3210517c26a6f09f1089a6478c33b50cd060dfb3bcba9",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-products.ts",
+          "sha256": "c04398ecf37a73fb2a8f7d7c1ae00a10f9c5ad9e922f46f3c3bfab6f7405742d",
+          "originalPath": "packages/contracts/src/profile-products.ts",
+          "originalSHA256": "c04398ecf37a73fb2a8f7d7c1ae00a10f9c5ad9e922f46f3c3bfab6f7405742d",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-review-details.ts",
+          "sha256": "7048f605a3af91d6689cbc87c29094dfdffef9dd4af785a9963e337514904401",
+          "originalPath": "packages/contracts/src/profile-review-details.ts",
+          "originalSHA256": "7048f605a3af91d6689cbc87c29094dfdffef9dd4af785a9963e337514904401",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-sections.ts",
+          "sha256": "72e842d52851a8f7fb4bcdf4075e4eaae98fb452ff40f57fe082b067e4ab7193",
+          "originalPath": "packages/contracts/src/profile-sections.ts",
+          "originalSHA256": "72e842d52851a8f7fb4bcdf4075e4eaae98fb452ff40f57fe082b067e4ab7193",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-submission.ts",
+          "sha256": "bf35e142db8b8d6b508125fa3c4a8c48d471666dfd7ca51d9e43b46f0ab139bf",
+          "originalPath": "packages/contracts/src/profile-submission.ts",
+          "originalSHA256": "bf35e142db8b8d6b508125fa3c4a8c48d471666dfd7ca51d9e43b46f0ab139bf",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile-upload.ts",
+          "sha256": "6377c742582f3a84a15f8c07c59e4cf7adaf1d1a0a95fa3613e8a1931a5e3988",
+          "originalPath": "packages/contracts/src/profile-upload.ts",
+          "originalSHA256": "6377c742582f3a84a15f8c07c59e4cf7adaf1d1a0a95fa3613e8a1931a5e3988",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/profile.ts",
+          "sha256": "69efce54df300049006a41f9808bf456df958c3d54bc980493b51f9e9c718b15",
+          "originalPath": "packages/contracts/src/profile.ts",
+          "originalSHA256": "69efce54df300049006a41f9808bf456df958c3d54bc980493b51f9e9c718b15",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/registration.ts",
+          "sha256": "8667b99b27d66459cb65c610665555e82b5fa016281204da7e857e45ac2abc22",
+          "originalPath": "packages/contracts/src/registration.ts",
+          "originalSHA256": "8667b99b27d66459cb65c610665555e82b5fa016281204da7e857e45ac2abc22",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/review.ts",
+          "sha256": "b8d39731781c3db3f5d4c56a2c5f1bd553d8d29391909252696008aa2f98ee75",
+          "originalPath": "packages/contracts/src/review.ts",
+          "originalSHA256": "b8d39731781c3db3f5d4c56a2c5f1bd553d8d29391909252696008aa2f98ee75",
+          "transforms": []
+        },
+        {
+          "path": "apps/api/test/support/legacy-notice-migration/packages/contracts/src/site-survey.ts",
+          "sha256": "e890c4c85ae38aaa358c544ec3004dfb58d67731d07dd752e267b7ccf2cdb053",
+          "originalPath": "packages/contracts/src/site-survey.ts",
+          "originalSHA256": "e890c4c85ae38aaa358c544ec3004dfb58d67731d07dd752e267b7ccf2cdb053",
+          "transforms": []
+        }
+      ]
+    },
+    {
+      "id": "legacy-scanner-drain",
+      "kind": "scanner-runtime",
+      "specId": "analyst-8c0f2a6",
+      "codeRevision": "730e228f27a3d719f6eab1bdb5d2e19b01aecfc7",
+      "manifest": {
+        "path": "LEGACY-SCANNER-SOURCE-MANIFEST.json",
+        "sha256": "f01efb289f01663ae85d764cbf15c121e628556b01c44d7dc58542c0091445d7"
+      },
+      "originals": [
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/config/env.ts",
+          "sha256": "184e311410ece329b98d4cdc9a951eefda7d9901203be05de7c4a59dd2297f10",
+          "originalPath": "apps/api/src/config/env.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/jobs/queues.ts",
+          "sha256": "47d2f73d728210ffa2c265f8c1a60e2a218f9c483264040c3e78e993e50e112a",
+          "originalPath": "apps/api/src/jobs/queues.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/modules/files/antivirus.ts",
+          "sha256": "cb133167b5066d9a0c3637b6c575a69b6f9683d44e793f30c69714d32e8016a8",
+          "originalPath": "apps/api/src/modules/files/antivirus.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/modules/files/cfb.ts",
+          "sha256": "61953b6b2bbd6ef79ffa3930621b6db2676932d4560c0ceb50a9affda772823f",
+          "originalPath": "apps/api/src/modules/files/cfb.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/modules/files/pdf-structure.ts",
+          "sha256": "2a03837a2ac60d794768d9b2cc14ec165dcdf852c1bb55109ea56a447b8e11a5",
+          "originalPath": "apps/api/src/modules/files/pdf-structure.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/modules/files/upload.ts",
+          "sha256": "05a730730569c4a832e8dd219c6a3e3b56a93426a6cbbceb0fa95728976d8400",
+          "originalPath": "apps/api/src/modules/files/upload.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/modules/files/zip-structure.ts",
+          "sha256": "2c99b6fd53f44c0f030d1b484020f465d3d8a2f123eb0d75362229dd35ed99df",
+          "originalPath": "apps/api/src/modules/files/zip-structure.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/worker/clamd.ts",
+          "sha256": "db2b5e364ef28f769d5dce8b707ba4be78cea61192509d0d1b3167def3bec462",
+          "originalPath": "apps/api/src/worker/clamd.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/worker/file-scan.job.ts",
+          "sha256": "56e4cb94d896dded8f6f1730c04b27551d42fb1d210f15f6ef080351e9378291",
+          "originalPath": "apps/api/src/worker/file-scan.job.ts"
+        },
+        {
+          "path": "legacy-source-before-cutover/apps/api/src/worker/worker.module.ts",
+          "sha256": "176cd2d53dc2c68d8df6a9bcde10304cba7b57a958f9338a295c4fcb050d485c",
+          "originalPath": "apps/api/src/worker/worker.module.ts"
+        }
+      ],
+      "members": [
+        {
+          "path": "apps/api/test/legacy-scan-runtime/file-scan.job.ts",
+          "sha256": "1c5d96760ca864ea8e732b07e4fcd1751001e5b9354352a9cd88bb3fa5a0aefc",
+          "originalPath": "apps/api/src/worker/file-scan.job.ts",
+          "originalSHA256": "56e4cb94d896dded8f6f1730c04b27551d42fb1d210f15f6ef080351e9378291",
+          "transforms": [
+            {
+              "before": "import type { FilePurpose, FileRejectionReason } from '@imbc/contracts';",
+              "after": "import type { FilePurpose, LegacyFileRejectionReason as FileRejectionReason } from '@imbc/contracts';",
+              "count": 1
+            },
+            {
+              "before": "import { isUuid } from '../common/actor-transaction.js';",
+              "after": "import { isUuid } from '../../src/common/actor-transaction.js';",
+              "count": 1
+            },
+            {
+              "before": "import { AuditService } from '../common/audit.service.js';",
+              "after": "import { AuditService } from '../../src/common/audit.service.js';",
+              "count": 1
+            },
+            {
+              "before": "import { ENV, type Env } from '../config/env.js';",
+              "after": "import { ENV } from '../../src/config/env.js';\ntype Env = { S3_BUCKET_QUARANTINE: string; S3_BUCKET_FILES: string };",
+              "count": 1
+            },
+            {
+              "before": "import { DB, type Database } from '../database/database.module.js';",
+              "after": "import { DB, type Database } from '../../src/database/database.module.js';",
+              "count": 1
+            },
+            {
+              "before": "import { boundLockWaits } from '../database/lock-waits.js';",
+              "after": "import { boundLockWaits } from '../../src/database/lock-waits.js';",
+              "count": 1
+            },
+            {
+              "before": "import { fileObject, fileVersion } from '../database/schema/index.js';",
+              "after": "import { fileObject } from '../../src/database/schema/index.js';\nimport { fileVersion } from './schema.js';",
+              "count": 1
+            },
+            {
+              "before": "import { QUEUE } from '../infra/infra.module.js';",
+              "after": "import { QUEUE } from '../../src/infra/infra.module.js';",
+              "count": 1
+            },
+            {
+              "before": "import { type FileScanJobData, QUEUES } from '../jobs/queues.js';",
+              "after": "type FileScanJobData = { fileVersionId: string };\nconst QUEUES = { fileScan: 'file-scan' } as const;",
+              "count": 1
+            },
+            {
+              "before": "import { ANTIVIRUS, type Antivirus } from '../modules/files/antivirus.js';",
+              "after": "const ANTIVIRUS = Symbol('legacy-antivirus');\ninterface Antivirus { scan(body: Readable): Promise<ScanVerdict> }",
+              "count": 1
+            },
+            {
+              "before": "} from '../modules/files/object-storage.js';",
+              "after": "} from '../../src/modules/files/object-storage.js';",
+              "count": 1
+            },
+            {
+              "before": "import type { ScanVerdict } from './clamd.js';",
+              "after": "type ScanVerdict = { clean: true } | { clean: false; signature: string };",
+              "count": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "currentSource": {
+    "repository": "AZhunis/imbc-prototype",
+    "revision": "073fe16c097293c17474002438a35b0e6116c1f1",
+    "spec": {
+      "path": "docs/analyst/2026-11-16/specification-v1.4.md",
+      "sha256": "ab0257a0824375c005853717cd0190b604704226a481c62120fa78df1c949435"
+    },
+    "source": {
+      "path": "docs/analyst/2026-11-16/SOURCE.json",
+      "sha256": "d9924e83fdaca97977a01dc6f9f20dfd39046eba313cbcf84a4097558bc2fb0e"
+    }
+  }
+}

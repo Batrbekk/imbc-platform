@@ -8,8 +8,6 @@ import {
   type DictionaryEntry,
   type DictionarySummary,
   FILE_PROBLEM_CODES,
-  FILE_REJECTION_REASONS,
-  type FileRejectionReason,
   MANDATORY_DICTIONARIES,
   type OrgChartSampleState,
   REFERENCE_PROBLEM_CODES,
@@ -161,29 +159,20 @@ function listResponse(store: Store, code: DictionaryCode, url: URL): Response {
   return Response.json(result);
 }
 
-/**
- * Файл образца: у каждого имени свой id; проверяемый и прошедший проверку файл с одним именем — один и тот же файл.
- * Причина отказа — только у `rejected`; без неё — отказ этапа 2 (DATA-07).
- */
-const sampleFile = (
-  scanState: "passed" | "pending" | "rejected",
-  name = "Образец оргструктуры.pdf",
-  rejectionReason: FileRejectionReason | null = null,
-) => ({
+/** Completed current sample metadata; no scanner state or latest branch. */
+const sampleFile = (contentAvailable = true, name = "Образец оргструктуры.pdf") => ({
   fileId: idOf("sample", name),
   originalName: name,
   byteSize: 1_572_864,
   mediaType: "application/pdf",
-  scanState,
-  // 08:30 UTC — 13:30 в Алматы.
   uploadedAt: "2026-11-12T08:30:00.000Z",
-  rejectionReason,
+  contentAvailable,
 });
 
 interface Backend {
   fetch: Mock<typeof fetch>;
   store: Store;
-  sample: { current: OrgChartSampleState["current"]; latest: OrgChartSampleState["latest"] };
+  sample: OrgChartSampleState;
 }
 
 /**
@@ -199,7 +188,7 @@ function stubBackend(
   } = {},
 ): Backend {
   const store = options.store ?? freshStore();
-  const sample = options.sample ?? { current: null, latest: null };
+  const sample = options.sample ?? { current: null };
   const body = (init?: RequestInit) => JSON.parse(String(init?.body ?? "null"));
   const find = (code: string, id: string) => store[code as DictionaryCode]?.find((e) => e.id === id);
 
@@ -294,14 +283,14 @@ function stubBackend(
         return new Response(null, { status: 204 });
       },
     ],
-    ["GET", /^\/api\/v1\/org-chart-sample$/, () => Response.json({ current: sample.current, latest: sample.latest })],
+    ["GET", /^\/api\/v1\/org-chart-sample$/, () => Response.json(sample)],
     [
       "POST",
       /^\/api\/v1\/org-chart-sample$/,
       (_url, init) => {
         const name = ((init?.body as FormData).get("file") as File).name;
-        sample.latest = sampleFile("pending", name) as OrgChartSampleState["latest"];
-        return Response.json({ upload: sample.latest }, { status: 202 });
+        sample.current = sampleFile(true, name);
+        return Response.json({ upload: sample.current }, { status: 201 });
       },
     ],
   ];
@@ -1079,7 +1068,7 @@ describe("справочники: вывод из оборота, возврат
 
 describe("справочники: директор только читает (GEN-08)", () => {
   it("те же данные без кнопок, меню, переключателей и загрузки; обязательность — «Да/Нет»", async () => {
-    const api = stubBackend({ me: DIRECTOR, sample: { current: sampleFile("passed") as never, latest: null } });
+    const api = stubBackend({ me: DIRECTOR, sample: { current: sampleFile(true) as never } });
     renderRoute("/references?list=certificate_type", { locale: "ru" });
     const t = ru.references;
 
@@ -1122,7 +1111,7 @@ describe("образец оргструктуры (ADM-11)", () => {
   });
 
   it("текущий образец: имя, размер, дата и ссылка на стабильный адрес /api/v1/org-chart-sample/current/content", async () => {
-    stubBackend({ sample: { current: sampleFile("passed") as never, latest: null } });
+    stubBackend({ sample: { current: sampleFile(true) as never } });
     renderRoute("/references", { locale: "ru" });
     const t = ru.references.sample;
 
@@ -1139,161 +1128,58 @@ describe("образец оргструктуры (ADM-11)", () => {
     expect(card.queryByRole("button", { name: t.upload })).toBeNull();
   });
 
-  it("загрузка: FormData с полем file, итог — в строке состояния, затем «Проверяется антивирусом»", async () => {
-    const api = stubBackend({ sample: { current: sampleFile("passed") as never, latest: null } });
+  it("completed201 upload activates the sample, announces completion and never polls", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = stubBackend({ sample: { current: sampleFile(true, "Прежний образец.pdf") } });
     const { user } = renderRoute("/references", { locale: "ru" });
     const t = ru.references.sample;
-
     await screen.findByRole("link", { name: t.download });
     const input = fileInput();
-    // Принимаются те же пять типов, что и сервер (DATA-06).
     expect(input.accept.split(",")).toEqual(
       expect.arrayContaining(["application/pdf", "image/png", ".docx", ".xlsx", ".jpg"]),
     );
-    expect(input.getAttribute("aria-hidden")).toBe("true");
-    const file = new File(["%PDF-1.4"], "Новый образец.pdf", { type: "application/pdf" });
-    await user.upload(input, file);
-
+    await user.upload(input, new File(["%PDF"], "Новый образец.pdf", { type: "application/pdf" }));
     expect(await screen.findByText(t.uploaded)).toBeTruthy();
+    expect(await sampleCard().findByText("Новый образец.pdf")).toBeTruthy();
+    expect(sampleCard().queryByText("Прежний образец.pdf")).toBeNull();
     const [upload] = requests(api, "POST", /\/org-chart-sample$/);
     expect(upload!.body).toBeInstanceOf(FormData);
-    expect((upload!.body as FormData).get("file")).toBeInstanceOf(File);
-    expect(((upload!.body as FormData).get("file") as File).name).toBe("Новый образец.pdf");
     expect([...(upload!.body as FormData).keys()]).toEqual(["file"]);
-    // Состояние перечитано: проверка идёт, а текущий образец остаётся доступным.
-    expect(await sampleCard().findByText(t.pending)).toBeTruthy();
-    expect(sampleCard().getByText(t.pendingHint)).toBeTruthy();
-    expect(sampleCard().getByText(t.pendingDuration)).toBeTruthy();
-    expect(sampleCard().getByRole("link", { name: t.download }).getAttribute("href")).toBe(
-      "/api/v1/org-chart-sample/current/content",
-    );
-  });
-
-  it("проверка идёт: опрос каждые 5 секунд до смены состояния, затем новый образец становится текущим и опрос прекращается", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const sample: Backend["sample"] = {
-      current: sampleFile("passed", "Прежний образец.pdf") as never,
-      latest: sampleFile("pending", "Новый образец.pdf") as never,
-    };
-    const api = stubBackend({ sample });
-    renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-    const polls = () => requests(api, "GET", /\/org-chart-sample$/).length;
-
-    expect(await screen.findByText(t.pending)).toBeTruthy();
-    expect(screen.getByText("Новый образец.pdf")).toBeTruthy();
-    expect(screen.getByText("Прежний образец.pdf")).toBeTruthy();
-    expect(polls()).toBe(1);
-    await vi.advanceTimersByTimeAsync(4_500);
-    expect(polls()).toBe(1);
-    await vi.advanceTimersByTimeAsync(1_000);
-    await waitFor(() => expect(polls()).toBe(2));
-    // Проверка прошла: сервер отдаёт новый образец как текущий.
-    sample.current = sampleFile("passed", "Новый образец.pdf") as never;
-    sample.latest = null;
-    await vi.advanceTimersByTimeAsync(5_000);
-    await waitFor(() => expect(screen.queryByText(t.pending)).toBeNull());
-    expect(await screen.findByText("Новый образец.pdf")).toBeTruthy();
-    expect(screen.queryByText("Прежний образец.pdf")).toBeNull();
-    // Проверка чужая (страница открыта, когда она уже шла): итога в строке состояния нет.
-    expect(screen.queryByText(t.checkPassed)).toBeNull();
-    const after = polls();
+    const reads = requests(api, "GET", /\/org-chart-sample$/).length;
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(polls()).toBe(after);
+    expect(requests(api, "GET", /\/org-chart-sample$/)).toHaveLength(reads);
+    expect(sampleCard().getByRole("link").getAttribute("href")).toBe("/api/v1/org-chart-sample/current/content");
   });
 
-  it("образец не прошёл проверку: «Не прошёл проверку», текущий остаётся прежним, опроса нет", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const api = stubBackend({
-      sample: {
-        current: sampleFile("passed", "Прежний образец.pdf") as never,
-        latest: sampleFile("rejected", "Вирус.pdf") as never,
-      },
+  it.each([ADMIN, DIRECTOR])("unavailable current retains metadata but no download or scanner branch", async (me) => {
+    stubBackend({ me, sample: { current: sampleFile(false) } });
+    renderRoute("/references", { locale: "ru" });
+    await screen.findByRole("heading", { name: ru.references.sample.title });
+    expect(await sampleCard().findByText(ru.references.sample.unavailable)).toBeTruthy();
+    expect(sampleCard().getByText("Образец оргструктуры.pdf")).toBeTruthy();
+    expect(sampleCard().queryByRole("link")).toBeNull();
+    if (me === DIRECTOR) expect(sampleCard().queryByRole("button")).toBeNull();
+  });
+
+  it("rejects old mixed latest response instead of leaking its metadata", async () => {
+    stubBackend({
+      overrides: [
+        [
+          "GET",
+          /\/org-chart-sample$/,
+          () =>
+            Response.json({
+              current: sampleFile(true),
+              latest: { originalName: "Historical private file.pdf", scanState: "pending" },
+            }),
+        ],
+      ],
     });
     renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    const badge = await screen.findByText(t.rejected);
-    expect(badge.closest('[data-slot="badge"]')!.className).toContain("text-destructive");
-    expect(screen.getByText(t.rejectedHint)).toBeTruthy();
-    expect(screen.getByText(t.keptCurrent)).toBeTruthy();
-    expect(screen.getByText("Прежний образец.pdf")).toBeTruthy();
-    expect(sampleCard().getByRole("link", { name: t.download })).toBeTruthy();
-    await vi.advanceTimersByTimeAsync(12_000);
-    expect(requests(api, "GET", /\/org-chart-sample$/)).toHaveLength(1);
+    expect(await screen.findByText(ru.references.sample.loadError)).toBeTruthy();
+    expect(sampleCard().queryByText("Historical private file.pdf")).toBeNull();
+    expect(sampleCard().queryByRole("link")).toBeNull();
   });
-
-  it("образец не прошёл проверку: текст причины encrypted на kk и en у «Не прошёл проверку» вместо общего «Загрузите другой»; текущий остаётся", async () => {
-    for (const [locale, messages] of [
-      ["kk", kk],
-      ["en", en],
-    ] as const) {
-      stubBackend({
-        sample: {
-          current: sampleFile("passed", "Прежний образец.pdf") as never,
-          latest: sampleFile("rejected", "Құпиясөз.pdf", "encrypted") as never,
-        },
-      });
-      renderRoute("/references", { locale });
-      const t = messages.references.sample;
-
-      const badge = await screen.findByText(t.rejected);
-      const status = badge.closest<HTMLElement>('[role="status"]')!;
-      expect(within(status).getByText(t.rejectionReason.encrypted)).toBeTruthy();
-      expect(within(status).getByText(t.keptCurrent)).toBeTruthy();
-      expect(within(status).queryByText(t.rejectedHint)).toBeNull();
-      expect(within(status).getByText("Құпиясөз.pdf")).toBeTruthy();
-      // Код причины на экран не выходит.
-      expect(status.textContent).not.toContain("encrypted");
-      expect(screen.getByText("Прежний образец.pdf")).toBeTruthy();
-      cleanup();
-    }
-  });
-
-  it("директор видит короткую причину отказа без призыва загрузить файл; отказ без причины (этап 2) — прежний общий текст", async () => {
-    for (const reason of FILE_REJECTION_REASONS) {
-      stubBackend({
-        me: DIRECTOR,
-        sample: { current: null, latest: sampleFile("rejected", "Отказ.pdf", reason) as never },
-      });
-      renderRoute("/references", { locale: "ru" });
-      const t = ru.references.sample;
-      const status = (await screen.findByText(t.rejected)).closest<HTMLElement>('[role="status"]')!;
-      expect(within(status).getByText(t.rejectionReasonShort[reason]), reason).toBeTruthy();
-      expect(within(status).getByText(t.rejectedPlain)).toBeTruthy();
-      expect(status.textContent).not.toMatch(/загрузите|загрузить/i);
-      cleanup();
-    }
-    stubBackend({ sample: { current: null, latest: sampleFile("rejected", "Отказ.pdf") as never } });
-    renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-    const status = (await screen.findByText(t.rejected)).closest<HTMLElement>('[role="status"]')!;
-    expect(within(status).getByText(t.rejectedHint)).toBeTruthy();
-    for (const reason of FILE_REJECTION_REASONS)
-      expect(within(status).queryByText(t.rejectionReason[reason])).toBeNull();
-  });
-
-  it.each([ADMIN, DIRECTOR])(
-    "неизвестная причина из новой версии API показывает общий отказ без ключа перевода (DATA-07)",
-    async (me) => {
-      stubBackend({
-        me,
-        sample: {
-          current: null,
-          // Следующая версия API может назвать причину, которой клиент ещё не знает.
-          latest: { ...sampleFile("rejected", "Отказ.pdf"), rejectionReason: "new_scan_reason" } as never,
-        },
-      });
-      renderRoute("/references", { locale: "ru" });
-      const t = ru.references.sample;
-      const status = (await screen.findByText(t.rejected)).closest<HTMLElement>('[role="status"]')!;
-      expect(
-        within(status).getByText(me.user.role === "administrator" ? t.rejectedHint : t.rejectedPlain),
-      ).toBeTruthy();
-      expect(status.textContent).not.toContain("new_scan_reason");
-      expect(status.textContent).not.toContain("rejectionReason");
-    },
-  );
 
   it("413, 415 и прочие отказы загрузки — переведённые сообщения в карточке; следующая загрузка убирает прежнее", async () => {
     let reply: Response = problemResponse(413, "file_too_large");
@@ -1348,7 +1234,7 @@ describe("образец оргструктуры (ADM-11)", () => {
         [
           "GET",
           /\/org-chart-sample$/,
-          () => (fail ? problemResponse(500, "internal") : Response.json({ current: null, latest: null })),
+          () => (fail ? problemResponse(500, "internal") : Response.json({ current: null })),
         ],
       ],
     });
@@ -1390,43 +1276,8 @@ describe("тексты ошибок и языки (LANG-01, LANG-02)", () => {
     );
   });
 
-  it("каждая причина FILE_REJECTION_REASONS переведена на трёх языках без кода; file_has_attachments — общий текст для Office и PDF", () => {
-    for (const reason of FILE_REJECTION_REASONS)
-      for (const [locale, messages] of [
-        ["kk", kk],
-        ["ru", ru],
-        ["en", en],
-      ] as const) {
-        const text = (messages.references.sample.rejectionReason as Record<string, string>)[reason];
-        expect(text, `${locale}: ${reason}`).toBeTruthy();
-        expect(text!.trim(), `${locale}: ${reason}`).not.toBe("");
-        expect(text, `${locale}: ${reason}`).not.toContain(reason);
-      }
-    // Ключи причин не повисают.
-    expect(Object.keys(en.references.sample.rejectionReason).sort()).toEqual([...FILE_REJECTION_REASONS].sort());
-    for (const messages of [en, ru, kk]) {
-      expect(Object.keys(messages.references.sample.rejectionReasonShort).sort()).toEqual(
-        [...FILE_REJECTION_REASONS].sort(),
-      );
-      for (const reason of FILE_REJECTION_REASONS)
-        expect(messages.references.sample.rejectionReasonShort[reason].trim()).not.toBe("");
-    }
-    expect(en.references.sample.rejectionReason).toEqual({
-      malware: "The antivirus found a threat in the file.",
-      encrypted: "The file is password-protected: remove the password and upload it again.",
-      scan_limits: "The file is too complex to be checked: save it again or split it.",
-      unverifiable: "The file could not be checked: upload it again.",
-    });
-    expect(en.references.errors.file_has_attachments).toBe(
-      "The file contains embedded or attached files that cannot be checked. Save it without them (a PDF can be printed to PDF again) and upload it again; upload those files separately.",
-    );
-    expect(ru.references.errors.file_has_attachments).toBe(
-      "В файле есть внедрённые или вложенные файлы — проверить их нельзя. Сохраните файл без них (PDF можно заново распечатать в PDF) и загрузите снова, а сами файлы загрузите отдельно.",
-    );
-  });
-
   it("казахский: заголовок, подпись списка, названия справочников, вкладки, колонки и меню", async () => {
-    stubBackend({ sample: { current: sampleFile("passed") as never, latest: null } });
+    stubBackend({ sample: { current: sampleFile(true) as never } });
     const { user } = renderRoute("/references", { locale: "kk" });
     const t = kk.references;
 
@@ -1974,289 +1825,7 @@ describe("справочники: прежние строки не показы�
   });
 });
 
-describe("образец оргструктуры: итог проверки в строке состояния (ADM-11, DATA-07)", () => {
-  const sampleCard = () =>
-    within(
-      screen.getByRole("heading", { name: ru.references.sample.title }).closest<HTMLElement>('[data-slot="card"]')!,
-    );
-  /** Строка итога страницы: aria-live над карточками. */
-  const statusLine = () => document.querySelector<HTMLElement>("[aria-live='polite'][aria-atomic='true']")!;
-  const pdf = (name: string) => new File(["%PDF-1.4"], name, { type: "application/pdf" });
-  const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
-  const POST_SAMPLE: [string, RegExp] = ["POST", /\/org-chart-sample$/];
-
-  /** Ответ на загрузку: сервер принял файл (202, `pending`), а `outcome` решает, чем проверка кончится к первому перечитыванию. */
-  const uploadHandler =
-    (sample: Backend["sample"], outcome: "slow" | "passed" | "rejected"): Handler =>
-    (_url, init) => {
-      const name = ((init?.body as FormData).get("file") as File).name;
-      const pending = sampleFile("pending", name) as never;
-      if (outcome === "slow") sample.latest = pending;
-      else if (outcome === "passed") {
-        sample.current = sampleFile("passed", name) as never;
-        sample.latest = null;
-      } else sample.latest = sampleFile("rejected", name) as never;
-      return Response.json({ upload: pending }, { status: 202 });
-    };
-
-  it("обычный путь через «проверяется»: загрузка → опрос видит pending → файл стал текущим → «стал текущим», тон успеха", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const sample: Backend["sample"] = { current: sampleFile("passed", "Прежний образец.pdf") as never, latest: null };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "slow")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByRole("link", { name: t.download });
-    await user.upload(fileInput(), pdf("Новый образец.pdf"));
-    expect(await within(statusLine()).findByText(t.uploaded)).toBeTruthy();
-    expect(await sampleCard().findByText(t.pending)).toBeTruthy();
-    await vi.advanceTimersByTimeAsync(5_500);
-    // Пока проверка идёт, итога нет: «загружен и проверяется» остаётся.
-    expect(within(statusLine()).getByText(t.uploaded)).toBeTruthy();
-
-    sample.current = sampleFile("passed", "Новый образец.pdf") as never;
-    sample.latest = null;
-    await vi.advanceTimersByTimeAsync(5_500);
-    const done = await within(statusLine()).findByText(t.checkPassed);
-    expect(within(statusLine()).queryByText(t.uploaded)).toBeNull();
-    expect(done.closest('[data-slot="alert"]')!.className).not.toContain("text-destructive");
-    expect(await sampleCard().findByText("Новый образец.pdf")).toBeTruthy();
-    expect(sampleCard().queryByText(t.pending)).toBeNull();
-  });
-
-  it("быстрая проверка: первое перечитывание после загрузки уже отдаёт новый файл текущим (pending не встречался) — «стал текущим»", async () => {
-    const sample: Backend["sample"] = { current: sampleFile("passed", "Прежний образец.pdf") as never, latest: null };
-    const api = stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "passed")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByRole("link", { name: t.download });
-    await user.upload(fileInput(), pdf("Быстрый.pdf"));
-
-    const done = await within(statusLine()).findByText(t.checkPassed);
-    expect(done.closest('[data-slot="alert"]')!.className).not.toContain("text-destructive");
-    expect(within(statusLine()).queryByText(t.uploaded)).toBeNull();
-    // Карточка показывает то же: новый файл текущий, «проверяется» не было ни разу.
-    expect(await sampleCard().findByText("Быстрый.pdf")).toBeTruthy();
-    expect(sampleCard().queryByText(t.pending)).toBeNull();
-    // Ровно одно перечитывание после загрузки, опроса нет.
-    expect(requests(api, "GET", /\/org-chart-sample$/)).toHaveLength(2);
-  });
-
-  it("быстрая проверка первого образца (текущего не было): «стал текущим»", async () => {
-    const sample: Backend["sample"] = { current: null, latest: null };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "passed")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByText(t.none);
-    await user.upload(fileInput(), pdf("Первый.pdf"));
-    expect(await within(statusLine()).findByText(t.checkPassed)).toBeTruthy();
-    expect(await sampleCard().findByText("Первый.pdf")).toBeTruthy();
-  });
-
-  it("быстрый отказ: первое перечитывание отдаёт rejected — «Файл не прошёл проверку. Текущий образец не изменился.», тон ошибки", async () => {
-    const sample: Backend["sample"] = { current: sampleFile("passed", "Прежний образец.pdf") as never, latest: null };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "rejected")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByRole("link", { name: t.download });
-    await user.upload(fileInput(), pdf("Вирус.pdf"));
-
-    const failed = await within(statusLine()).findByText(`${t.checkRejected} ${t.keptCurrent}`);
-    expect(failed.closest('[data-slot="alert"]')!.className).toContain("text-destructive");
-    expect(within(statusLine()).queryByText(t.uploaded)).toBeNull();
-    expect(await sampleCard().findByText(t.rejected)).toBeTruthy();
-    expect(sampleCard().getByText("Прежний образец.pdf")).toBeTruthy();
-  });
-
-  it("быстрый отказ с причиной: в строке итога — «не прошёл проверку», причина и «текущий не изменился»", async () => {
-    const sample: Backend["sample"] = { current: sampleFile("passed", "Прежний образец.pdf") as never, latest: null };
-    const rejectWith: Handler = (_url, init) => {
-      const name = ((init?.body as FormData).get("file") as File).name;
-      sample.latest = sampleFile("rejected", name, "encrypted") as never;
-      return Response.json({ upload: sampleFile("pending", name) }, { status: 202 });
-    };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, rejectWith]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByRole("link", { name: t.download });
-    await user.upload(fileInput(), pdf("Под паролем.pdf"));
-    const failed = await within(statusLine()).findByText(
-      `${t.checkRejected} ${t.rejectionReason.encrypted} ${t.keptCurrent}`,
-    );
-    expect(failed.closest('[data-slot="alert"]')!.className).toContain("text-destructive");
-  });
-
-  it("быстрый отказ первого образца: без слов о неизменившемся текущем", async () => {
-    const sample: Backend["sample"] = { current: null, latest: null };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "rejected")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByText(t.none);
-    await user.upload(fileInput(), pdf("Вирус.pdf"));
-    expect(await within(statusLine()).findByText(t.checkRejected)).toBeTruthy();
-    expect(within(statusLine()).queryByText(t.keptCurrent, { exact: false })).toBeNull();
-  });
-
-  it("отказ после «проверяется»: опрос видит rejected своего файла — итог об отказе", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const sample: Backend["sample"] = { current: sampleFile("passed", "Прежний образец.pdf") as never, latest: null };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "slow")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByRole("link", { name: t.download });
-    await user.upload(fileInput(), pdf("Вирус.pdf"));
-    expect(await sampleCard().findByText(t.pending)).toBeTruthy();
-    sample.latest = sampleFile("rejected", "Вирус.pdf") as never;
-    await vi.advanceTimersByTimeAsync(5_500);
-
-    const failed = await within(statusLine()).findByText(`${t.checkRejected} ${t.keptCurrent}`);
-    expect(failed.closest('[data-slot="alert"]')!.className).toContain("text-destructive");
-    expect(await sampleCard().findByText(t.rejected)).toBeTruthy();
-  });
-
-  it("ответ на загрузку уже говорит об итоге: объявляется сразу, не дожидаясь перечитывания", async () => {
-    const sample: Backend["sample"] = { current: sampleFile("passed", "Прежний образец.pdf") as never, latest: null };
-    stubBackend({
-      sample,
-      overrides: [
-        [
-          ...POST_SAMPLE,
-          (_url, init) => {
-            const name = ((init?.body as FormData).get("file") as File).name;
-            return Response.json({ upload: sampleFile("rejected", name) }, { status: 202 });
-          },
-        ],
-      ],
-    });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByRole("link", { name: t.download });
-    await user.upload(fileInput(), pdf("Вирус.pdf"));
-    // Состояние на сервере прежнее (ни latest, ни нового current) — итог всё равно в строке.
-    expect(await within(statusLine()).findByText(`${t.checkRejected} ${t.keptCurrent}`)).toBeTruthy();
-  });
-
-  it("страница открыта, когда чужая проверка уже шла: когда она кончается, объявлять нечего", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const sample: Backend["sample"] = {
-      current: sampleFile("passed", "Прежний образец.pdf") as never,
-      latest: sampleFile("pending", "Чужой.pdf") as never,
-    };
-    const api = stubBackend({ sample });
-    renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    expect(await screen.findByText(t.pending)).toBeTruthy();
-    expect(statusLine().textContent).toBe("");
-    sample.current = sampleFile("passed", "Чужой.pdf") as never;
-    sample.latest = null;
-    await vi.advanceTimersByTimeAsync(5_500);
-    expect(await sampleCard().findByText("Чужой.pdf")).toBeTruthy();
-    expect(requests(api, "GET", /\/org-chart-sample$/)).toHaveLength(2);
-    expect(statusLine().textContent).toBe("");
-
-    // Так же с отказом чужой проверки.
-    cleanup();
-    const other: Backend["sample"] = { current: null, latest: sampleFile("pending", "Чужой вирус.pdf") as never };
-    stubBackend({ sample: other });
-    renderRoute("/references", { locale: "ru" });
-    await screen.findByText(t.pending);
-    other.latest = sampleFile("rejected", "Чужой вирус.pdf") as never;
-    await vi.advanceTimersByTimeAsync(5_500);
-    expect(await screen.findByText(t.rejected)).toBeTruthy();
-    expect(statusLine().textContent).toBe("");
-  });
-
-  it("итог прежней загрузки не объявляется: после второй загрузки ждём только её", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const sample: Backend["sample"] = { current: null, latest: null };
-    stubBackend({ sample, overrides: [[...POST_SAMPLE, uploadHandler(sample, "slow")]] });
-    const { user } = renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByText(t.none);
-    await user.upload(fileInput(), pdf("Первая.pdf"));
-    expect(await sampleCard().findByText("Первая.pdf")).toBeTruthy();
-    await user.upload(fileInput(), pdf("Вторая.pdf"));
-    await waitFor(() => expect(sampleCard().getByText("Вторая.pdf")).toBeTruthy());
-
-    // Первая прошла проверку, вторая ещё идёт: итога первой нет (страница уже ждёт вторую).
-    sample.current = sampleFile("passed", "Первая.pdf") as never;
-    sample.latest = sampleFile("pending", "Вторая.pdf") as never;
-    await vi.advanceTimersByTimeAsync(5_500);
-    await waitFor(() => expect(sampleCard().getByText("Первая.pdf")).toBeTruthy());
-    expect(within(statusLine()).queryByText(t.checkPassed)).toBeNull();
-
-    sample.current = sampleFile("passed", "Вторая.pdf") as never;
-    sample.latest = null;
-    await vi.advanceTimersByTimeAsync(5_500);
-    expect(await within(statusLine()).findByText(t.checkPassed)).toBeTruthy();
-    expect(await sampleCard().findByText("Вторая.pdf")).toBeTruthy();
-  });
-
-  it("страница открыта на уже закончившейся проверке: итога нет", async () => {
-    stubBackend({
-      sample: {
-        current: sampleFile("passed", "Прежний образец.pdf") as never,
-        latest: sampleFile("rejected", "Вирус.pdf") as never,
-      },
-    });
-    renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    expect(await screen.findByText(t.rejected)).toBeTruthy();
-    expect(statusLine().textContent).toBe("");
-  });
-
-  it("новая проверка — «Обычно это занимает до минуты» под отметкой, для первого образца тоже", async () => {
-    stubBackend({ sample: { current: null, latest: sampleFile("pending", "Первый.pdf") as never } });
-    renderRoute("/references", { locale: "ru" });
-    const t = ru.references.sample;
-
-    await screen.findByText(t.pendingFirstHint);
-    const hint = sampleCard().getByText(t.pendingDuration);
-    const badge = sampleCard().getByText(t.pending);
-    // Пояснение — после отметки «Проверяется антивирусом».
-    expect(badge.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(ru.references.sample.pendingDuration).toContain("до минуты");
-    expect(ru.references.sample.pendingDuration).toContain("Страницу можно закрыть");
-  });
-
-  it("не принят: администратору — «Загрузите другой», директору (загрузки нет) — «Текущий образец не изменился»", async () => {
-    const t = ru.references.sample;
-    const sample = {
-      current: sampleFile("passed", "Прежний образец.pdf") as never,
-      latest: sampleFile("rejected", "Вирус.pdf") as never,
-    };
-
-    stubBackend({ sample });
-    renderRoute("/references", { locale: "ru" });
-    expect(await screen.findByText(t.rejectedHint)).toBeTruthy();
-    expect(screen.getByText(t.keptCurrent)).toBeTruthy();
-    cleanup();
-
-    stubBackend({ me: DIRECTOR, sample });
-    renderRoute("/references", { locale: "ru" });
-    expect(await screen.findByText(`${t.rejectedPlain} ${t.keptCurrent}`)).toBeTruthy();
-    expect(screen.queryByText(t.rejectedHint)).toBeNull();
-    expect(screen.queryByText(/Загрузите другой/)).toBeNull();
-    cleanup();
-
-    // Директор, текущего образца нет: нечему «не изменяться» — только «Файл не принят.».
-    stubBackend({ me: DIRECTOR, sample: { current: null, latest: sample.latest } });
-    renderRoute("/references", { locale: "ru" });
-    expect(await screen.findByText(t.rejectedPlain)).toBeTruthy();
-    expect(screen.queryByText(t.keptCurrent)).toBeNull();
-    expect(screen.queryByText(/Загрузите другой/)).toBeNull();
-  });
-});
+// Former scanner-verdict/polling cases are retired by official073fe16; completed201 activation is covered above.
 
 describe("справочники: доступность списка и страниц (ADM-08)", () => {
   it("скелет загрузки читается программой чтения с экрана: «Загрузка…»", async () => {

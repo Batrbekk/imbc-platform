@@ -29,7 +29,11 @@ afterEach(() => {
 export function renderRoute(
   entry: string,
   options: { locale?: Locale; routes?: RouteObject[] } = {},
-): { router: ReturnType<typeof createMemoryRouter>; user: UserEvent } {
+): {
+  router: ReturnType<typeof createMemoryRouter>;
+  user: UserEvent;
+  queryClient: ReturnType<typeof createQueryClient>;
+} {
   const locale = options.locale ?? DEFAULT_LOCALE;
   const queryClient = createQueryClient();
   queryClient.setDefaultOptions({
@@ -49,5 +53,5 @@ export function renderRoute(
       <RouterProvider router={router} />
     </Providers>,
   );
-  return { router, user };
+  return { router, user, queryClient };
 }

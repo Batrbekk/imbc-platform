@@ -6,6 +6,7 @@ import {
   type SectionKind,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { useOwnProfileAuthority } from "./scope";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
@@ -17,12 +18,17 @@ type Decision = NonNullable<ProfileOwnReviewDetails["sections"][number]["decisio
 export function ProfileReviewDetails({ kind, returned }: { kind: SectionKind; returned: boolean }) {
   const t = useTranslations("profileReviewHistory");
   const [open, setOpen] = useState(returned);
+  const scope = useOwnProfileAuthority("review");
   const query = useQuery({
-    queryKey: ["profile", "review"],
-    enabled: open,
-    queryFn: async () => profileOwnReviewDetailsSchema.parse(await api<unknown>("/v1/profiles/own/review")),
+    queryKey: scope.queryKey,
+    enabled: open && scope.allowed,
+    queryFn: ({ signal }) =>
+      scope.read(signal, async () =>
+        profileOwnReviewDetailsSchema.parse(await api<unknown>("/v1/profiles/own/review", { signal })),
+      ),
   });
-  const section = query.data?.sections.find((section) => section.kind === kind);
+  const section =
+    !scope.authorityDenied && scope.allowed ? query.data?.sections.find((section) => section.kind === kind) : undefined;
   const format = useFormat();
   return (
     <details open={open} className="rounded-lg border p-4" onToggle={(event) => setOpen(event.currentTarget.open)}>

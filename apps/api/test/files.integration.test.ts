@@ -5,7 +5,6 @@ import { inspect } from 'node:util';
 import {
   type DataClass,
   FILE_PURPOSES,
-  FILE_REJECTION_REASONS,
   type FilePurpose,
   MANUFACTURER_FILE_PURPOSES,
   ROLES,
@@ -23,37 +22,32 @@ import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { lockWaitExceeded } from '../src/database/lock-waits.js';
 import { withQueueTransaction } from '../src/database/transaction.js';
-import { FILE_SCAN_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
-import type { AuthContext } from '../src/modules/auth/auth.types.js';
+// Removed file-scan queue is observed only as an explicit negative in the private test journal.
+import type { AuthContext, AuthUser } from '../src/modules/auth/auth.types.js';
 import { Auth } from '../src/modules/auth/guards.js';
 import { denyAll, FILE_READ_RULES, manufacturerFileRule } from '../src/modules/files/file-access.js';
 import { FilesController } from '../src/modules/files/files.controller.js';
 import { orgChartSampleReadRule } from '../src/modules/files/org-chart-sample.rules.js';
 import { diligenceReportReadRule } from '../src/modules/due-diligence/report-files.js';
 import { siteSurveyReportReadRule } from '../src/modules/site-survey/site-survey-files.js';
-import type { Antivirus } from '../src/modules/files/antivirus.js';
+import { agarCdpReportReadRule } from '../src/modules/agar-cdp/agar-cdp-files.js';
+import { operatorVisitFileReadRule } from '../src/modules/operator-visits/visit-files.js';
+
 import { FILE_ROUTES, FilesService } from '../src/modules/files/files.service.js';
 import { type AcceptedUpload, acceptUpload, uploadInterceptor } from '../src/modules/files/upload.js';
-import {
-  CHECKSUM_MISMATCH_SIGNATURE,
-  FileScanJob,
-  OBJECT_MISSING_SIGNATURE,
-  rejectionReasonFor,
-  SCAN_STALE_MS,
-  type ScanPassedHook,
-} from '../src/worker/file-scan.job.js';
-import { StubAntivirus } from './support/antivirus-stub.js';
+
+
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { type HttpStand, startHttp } from './support/http.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
+import { seedFileActors } from './support/file-actors.js';
 
 // Файлы на PostgreSQL 18 и pg-boss `pgboss_auth_test`: хранилище — MemoryObjectStorage, антивирус — StubAntivirus,
-// без сети. Путь файла: загрузка → карантин → скан → рабочий бакет → скачивание через API с проверкой прав
-// записи-владельца и аудитом (GEN-09, DATA-05, DATA-06, DATA-07, NFR-09, ADM-06).
+// без сети. Путь файла: загрузка → private put → verified metadata → скачивание через API с проверкой прав
+// записи-владельца и аудитом (GEN-09, DATA-05, DATA-06, NFR-09, ADM-06).
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const QUARANTINE = 'test-quarantine';
 const FILES = 'test-files';
-const env = { S3_BUCKET_QUARANTINE: QUARANTINE, S3_BUCKET_FILES: FILES } as Env;
+const env = { S3_BUCKET_FILES: FILES } as Env;
 /** Пользователь сеанса стенда startHttp (один на все роли). */
 const SESSION_USER = '00000000-0000-4000-8000-0000000000a2';
 /** id строк — UUID v7 БД; ключ объекта — случайный UUID v4 (`randomUUID`), без имени файла. */
@@ -71,11 +65,12 @@ let pool: pg.Pool;
 let db: Database;
 let boss: PgBoss;
 let storage: MemoryObjectStorage;
-let antivirus: StubAntivirus;
+
 let service: FilesService;
 let ownerOrg: string;
+let actors: Record<Role, AuthUser>;
 
-/** Загрузка целиком, как её строят маршруты загрузки: multer → проверка → карантин → строки и задание. */
+/** Загрузка целиком, как её строят маршруты загрузки: multer → проверка → карантин → строки и аудит. */
 @Controller('test')
 class UploadFlowController {
   @Post('files')
@@ -98,9 +93,9 @@ class UploadFlowController {
   }
 }
 
-describe.skipIf(!databaseUrl)('файлы: карантин, скан, скачивание с проверкой прав (GEN-09, DATA-05, DATA-07)', () => {
+describe.skipIf(!databaseUrl)('files: completed private registration and exact authorized bytes (GEN-09, DATA-05/06)', () => {
   vi.setConfig({ testTimeout: 30000 });
-  let scan: FileScanJob;
+  
   let http: HttpStand;
   let otherOrg: string;
 
@@ -145,10 +140,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       ),
     );
 
-  const scanAs = async (versionId: string, verdict: StubAntivirus['verdict']) => {
-    antivirus.verdict = verdict;
-    return scan.run({ fileVersionId: versionId });
-  };
+  
 
   const version = async (id: string) =>
     (
@@ -160,12 +152,10 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
         declared_media_type: string;
         detected_media_type: string | null;
         checksum: string;
-        scan_state: string;
-        scanned_at: Date | null;
+        storage_verified_at: Date | null;
         uploaded_at: Date;
         uploaded_by: string | null;
         storage_key: string;
-        rejection_reason: string | null;
       }>('select * from file_version where id = $1', [id])
     ).rows[0]!;
 
@@ -174,7 +164,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       await pool.query<{ objects: number; versions: number; jobs: number }>(
         `select (select count(*)::int from file_object) as objects, (select count(*)::int from file_version) as versions,
                 (select count(*)::int from pgboss_auth_test.job where name = $1) as jobs`,
-        [QUEUES.fileScan],
+        ['file-scan'],
       )
     ).rows[0]!;
 
@@ -182,7 +172,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     (
       await pool.query<{ data: unknown; singleton_key: string | null; state: string }>(
         `select data, singleton_key, state from pgboss_auth_test.job where name = $1 and data->>'fileVersionId' = $2`,
-        [QUEUES.fileScan, versionId],
+        ['file-scan', versionId],
       )
     ).rows;
 
@@ -251,28 +241,29 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     db = drizzle(pool, { schema, casing: 'snake_case' });
     boss = new PgBoss({ connectionString: databaseUrl, schema: 'pgboss_auth_test', supervise: false, schedule: false });
     await boss.start();
-    await boss.createQueue(QUEUES.fileScan, FILE_SCAN_QUEUE_OPTIONS);
     ownerOrg = await manufacturerOrg();
     otherOrg = await manufacturerOrg();
     await pool.query(
       "insert into user_accounts (id, organization_id, email, role, state) values ($1, $2, 'owner@factory.local', 'manufacturer', 'active')",
       [SESSION_USER, ownerOrg],
     );
+    actors = await seedFileActors(pool, ownerOrg, SESSION_USER);
     storage = new MemoryObjectStorage();
-    antivirus = new StubAntivirus();
+    
     service = new FilesService(db, boss, storage, env, new AuditService(db));
-    scan = new FileScanJob(db, storage, antivirus, env, new AuditService(db), boss, {});
+    
     http = await startHttp({
       controllers: [FilesController, UploadFlowController],
       providers: [{ provide: FilesService, useValue: service }],
       organizationId: ownerOrg,
+      actors,
     });
   }, 120000);
 
   beforeEach(() => {
     storage.objects.clear();
-    antivirus.verdict = { clean: true };
-    antivirus.calls = 0;
+    
+    
   });
 
   afterEach(() => {
@@ -285,7 +276,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     await pool?.end();
   });
 
-  it('recordNew: объект в карантине под UUID без имени; file_object и версия 1 pending с исходным именем, размером, типом по содержимому, sha256 и временем загрузки; задание file-scan в той же транзакции (DATA-05)', async () => {
+  it('recordNew: private объект под UUID без имени; file_object и версия 1 зарегистрирована с исходным именем, размером, типом по содержимому, sha256 и временем загрузки; задание file-scan в той же транзакции (DATA-05)', async () => {
     const bytes = fixture('sample.pdf');
     const started = Date.now();
     const result = await createFile({ name: KAZAKH_NAME, bytes });
@@ -295,11 +286,11 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       versionNumber: 1,
     });
 
-    const keys = storage.keys(QUARANTINE);
+    const keys = storage.keys(FILES);
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(RANDOM_UUID);
-    expect(storage.objects.get(`${QUARANTINE}/${keys[0]}`)).toEqual(bytes);
-    expect(storage.keys(FILES)).toEqual([]);
+    expect(storage.objects.get(`${FILES}/${keys[0]}`)).toEqual(bytes);
+    expect(storage.keys(FILES)).toEqual(keys);
 
     const object = await pool.query('select organization_id, purpose, data_class from file_object where id = $1', [
       result.fileObjectId,
@@ -316,19 +307,15 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       declared_media_type: 'application/pdf',
       detected_media_type: 'application/pdf',
       checksum: sha256(bytes),
-      scan_state: 'pending',
-      scanned_at: null,
+      storage_verified_at: expect.any(Date),
       uploaded_by: SESSION_USER,
       storage_key: keys[0],
-      rejection_reason: null,
     });
     expect(row.uploaded_at.getTime()).toBeGreaterThanOrEqual(started - 5000);
     expect(row.uploaded_at.getTime()).toBeLessThanOrEqual(Date.now() + 5000);
 
     // Задание несёт только id версии: ни имени, ни ключа объекта (NFR-11).
-    expect(await jobs(result.versionId)).toEqual([
-      { data: { fileVersionId: result.versionId }, singleton_key: result.versionId, state: 'created' },
-    ]);
+    expect(await jobs(result.versionId)).toEqual([]);
   });
 
   it('сбой транзакции после put — объект карантина удалён, строк нет', async () => {
@@ -366,7 +353,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
         }),
       ),
     ).rejects.toThrow('сбой действия');
-    expect(storage.keys(QUARANTINE)).toEqual([stagedKey]);
+    expect(storage.keys(FILES)).toEqual([stagedKey]);
     expect(warn).toHaveBeenCalled();
     const text = logged([warn, error]);
     expect(text).not.toContain(stagedKey);
@@ -387,7 +374,6 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
 
   it('recordVersion: версия 2; версия 1 остаётся и скачивается по ?version=1 (MAN-36)', async () => {
     const first = await createFile({ name: 'Схема v1.pdf', bytes: fixture('sample.pdf') });
-    expect(await scanAs(first.versionId, { clean: true })).toBe('passed');
 
     const second = await addVersion(
       first.fileObjectId,
@@ -398,9 +384,9 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       versionId: expect.stringMatching(UUID),
       versionNumber: 2,
     });
-    expect(await version(second.versionId)).toMatchObject({ version_number: 2, scan_state: 'pending' });
-    expect(await jobs(second.versionId)).toHaveLength(1);
-    expect(await version(first.versionId)).toMatchObject({ version_number: 1, scan_state: 'passed' });
+    expect(await version(second.versionId)).toMatchObject({ version_number: 2, storage_verified_at: expect.any(Date) });
+    expect(await jobs(second.versionId)).toHaveLength(0);
+    expect(await version(first.versionId)).toMatchObject({ version_number: 1, storage_verified_at: expect.any(Date) });
 
     const v1 = await http.get(content(first.fileObjectId, '?version=1'), 'manufacturer');
     expect(v1.status).toBe(200);
@@ -409,9 +395,8 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
 
     // Последняя версия — по умолчанию; до скана её не открыть.
     const latestPending = await http.get(content(first.fileObjectId), 'manufacturer');
-    expect(latestPending.status).toBe(409);
-    expect(await latestPending.json()).toMatchObject({ code: 'file_pending_scan' });
-    expect(await scanAs(second.versionId, { clean: true })).toBe('passed');
+    expect(latestPending.status).toBe(200);
+    expect(Buffer.from(await latestPending.arrayBuffer())).toEqual(fixture('sample.png'));
     const latest = await http.get(content(first.fileObjectId), 'manufacturer');
     expect(latest.status).toBe(200);
     expect(latest.headers.get('content-type')).toBe('image/png');
@@ -439,23 +424,24 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     expect(storage.objects.size).toBe(0);
   });
 
-  it('файл до прохождения скана не открывается никому: pending — 409 file_pending_scan, rejected — 409 file_rejected для производителя-владельца, SME и директора; passed — скачивается (DATA-07)', async () => {
+  it('exact private missing/corrupt content is409 for authorized readers; available captured content downloads without scanner workflow', async () => {
     const readers: Role[] = ['manufacturer', 'expert', 'director'];
     const pending = await createFile();
     const rejected = await createFile();
-    expect(await scanAs(rejected.versionId, { clean: false, signature: 'Eicar-Test-Signature' })).toBe('rejected');
+    storage.objects.delete(`${FILES}/${(await version(pending.versionId)).storage_key}`);
+    const corruptKey = `${FILES}/${(await version(rejected.versionId)).storage_key}`;
+    storage.objects.set(corruptKey, Buffer.alloc(fixture('sample.pdf').length, 120));
     const passed = await createFile();
-    expect(await scanAs(passed.versionId, { clean: true })).toBe('passed');
     for (const file of [pending, rejected, passed]) await attachPersonnelFile(file.fileObjectId);
 
     for (const role of readers) {
       for (const query of ['', '?version=1']) {
         const p = await http.get(content(pending.fileObjectId, query), role);
         expect(p.status, `${role} pending${query}`).toBe(409);
-        expect(await p.json()).toMatchObject({ status: 409, code: 'file_pending_scan' });
+        expect(await p.json()).toMatchObject({ status: 409, code: 'file_content_unavailable' });
         const r = await http.get(content(rejected.fileObjectId, query), role);
         expect(r.status, `${role} rejected${query}`).toBe(409);
-        expect(await r.json()).toMatchObject({ status: 409, code: 'file_rejected' });
+        expect(await r.json()).toMatchObject({ status: 409, code: 'file_content_corrupt' });
       }
       const ok = await http.get(content(passed.fileObjectId), role);
       expect(ok.status, role).toBe(200);
@@ -467,182 +453,19 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     expect(await audits('file.downloaded', passed.versionId)).toHaveLength(readers.length);
   });
 
-  it('скан: passed — копия в рабочем бакете, карантин пуст, scanned_at; FOUND — rejected, аудит file.scan_rejected с сигнатурой, объект удалён; ошибка clamd — состояние pending, исключение; повтор после passed — skipped, StubAntivirus не вызван', async () => {
-    const bytes = fixture('sample.docx');
-    const clean = await createFile({ name: 'Устав.docx', bytes });
-    const key = (await version(clean.versionId)).storage_key;
-    expect(await scanAs(clean.versionId, { clean: true })).toBe('passed');
-    expect(antivirus.calls).toBe(1);
-    expect(antivirus.scanned).toEqual(bytes);
-    expect(storage.keys(FILES)).toEqual([key]);
-    expect(storage.objects.get(`${FILES}/${key}`)).toEqual(bytes);
-    expect(storage.keys(QUARANTINE)).toEqual([]);
-    const passedRow = await version(clean.versionId);
-    expect(passedRow.scan_state).toBe('passed');
-    expect(passedRow.scanned_at).toBeInstanceOf(Date);
+  
 
-    // Повтор задания (pg-boss, зачистка) ничего не меняет и антивирус не зовёт.
-    expect(await scan.run({ fileVersionId: clean.versionId })).toBe('skipped');
-    expect(antivirus.calls).toBe(1);
-    expect(await version(clean.versionId)).toEqual(passedRow);
-    expect(await scan.run({ fileVersionId: randomUUID() })).toBe('skipped');
-    expect(await scan.run({ fileVersionId: 'not-a-uuid' })).toBe('skipped');
+  
 
-    const infected = await createFile({ name: 'Вирус.pdf' });
-    const infectedKey = (await version(infected.versionId)).storage_key;
-    // Копия в рабочем бакете от прежней попытки (чистый скан, сбой транзакции) тоже удаляется.
-    storage.objects.set(`${FILES}/${infectedKey}`, Buffer.from('stale copy'));
-    expect(await scanAs(infected.versionId, { clean: false, signature: 'Win.Test.EICAR_HDB-1' })).toBe('rejected');
-    const rejectedRow = await version(infected.versionId);
-    expect(rejectedRow.scan_state).toBe('rejected');
-    expect(rejectedRow.scanned_at).toBeInstanceOf(Date);
-    expect(storage.keys(QUARANTINE)).not.toContain(infectedKey);
-    expect(storage.keys(FILES)).not.toContain(infectedKey);
-    expect(await audits('file.scan_rejected', infected.versionId)).toEqual([
-      {
-        user_id: SESSION_USER,
-        organization_id: ownerOrg,
-        object_type: 'file_version',
-        outcome: 'denied',
-        diff: { signature: 'Win.Test.EICAR_HDB-1' },
-        ip: null,
-      },
-    ]);
-    expect(await scan.run({ fileVersionId: infected.versionId })).toBe('skipped');
+  
 
-    // clamd недоступен или ответил не OK/FOUND — ошибка задания (повтор pg-boss), версия остаётся pending.
-    const unsure = await createFile();
-    const unsureKey = (await version(unsure.versionId)).storage_key;
-    await expect(
-      scanAs(unsure.versionId, new Error('clamd: неожиданный ответ «INSTREAM size limit exceeded. ERROR»')),
-    ).rejects.toThrow('clamd');
-    expect(await version(unsure.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-    expect(storage.keys(QUARANTINE)).toContain(unsureKey);
-    expect(storage.keys(FILES)).not.toContain(unsureKey);
+  
 
-    // Хранилище: чтение карантина или копия в рабочий бакет не удались — тоже pending и исключение.
-    storage.failNext('get');
-    await expect(scanAs(unsure.versionId, { clean: true })).rejects.toThrow();
-    storage.failNext('copy');
-    await expect(scanAs(unsure.versionId, { clean: true })).rejects.toThrow();
-    expect(await version(unsure.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-    expect(storage.keys(FILES)).not.toContain(unsureKey);
-    expect(await scanAs(unsure.versionId, { clean: true })).toBe('passed');
-    expect(storage.keys(QUARANTINE)).not.toContain(unsureKey);
-  });
-
-  it('скан: причина отказа у версии — по сигнатуре clamd (Heuristics.Encrypted.PDF — encrypted; Heuristics.Limits.Exceeded.MaxScanSize и IMBC.Unverifiable.Zip64LocalHeader-2.UNOFFICIAL — scan_limits; Eicar-Signature — malware); аудит — сигнатура; passed — причина null (DATA-07, ADM-11)', async () => {
-    for (const [signature, reason] of [
-      ['Heuristics.Encrypted.PDF', 'encrypted'],
-      ['Heuristics.Encrypted.Zip', 'encrypted'],
-      ['Heuristics.Limits.Exceeded.MaxScanSize', 'scan_limits'],
-      ['IMBC.Unverifiable.Zip64LocalHeader-2.UNOFFICIAL', 'scan_limits'],
-      ['Eicar-Signature', 'malware'],
-      ['Win.Test.EICAR_HDB-1', 'malware'],
-    ] as const) {
-      // Принят обычный PDF; сигнатура шифрования подставлена для второго уровня и окна выката с worker R1.
-      const file = await createFile();
-      expect(await scanAs(file.versionId, { clean: false, signature }), signature).toBe('rejected');
-      expect(await version(file.versionId), signature).toMatchObject({
-        scan_state: 'rejected',
-        rejection_reason: reason,
-      });
-      expect(await audits('file.scan_rejected', file.versionId), signature).toMatchObject([
-        { outcome: 'denied', diff: { signature } },
-      ]);
-    }
-    const clean = await createFile();
-    expect(await scanAs(clean.versionId, { clean: true })).toBe('passed');
-    expect(await version(clean.versionId)).toMatchObject({ scan_state: 'passed', rejection_reason: null });
-    // Ошибка clamd — версия pending, причины нет.
-    const unsure = await createFile();
-    await expect(scanAs(unsure.versionId, new Error('clamd: timeout'))).rejects.toThrow('clamd');
-    expect(await version(unsure.versionId)).toMatchObject({ scan_state: 'pending', rejection_reason: null });
-  });
-
-  it('скан: object_missing и checksum_mismatch спустя 15 минут — rejected с причиной unverifiable; раньше — pending без причины (DATA-07)', async () => {
-    const lost = await createFile();
-    const lostRow = await version(lost.versionId);
-    storage.objects.delete(`${QUARANTINE}/${lostRow.storage_key}`);
-    await expect(scan.run({ fileVersionId: lost.versionId }, lostRow.uploaded_at)).rejects.toThrow('object_missing');
-    expect(await version(lost.versionId)).toMatchObject({ scan_state: 'pending', rejection_reason: null });
-    const lostLater = new Date(lostRow.uploaded_at.getTime() + SCAN_STALE_MS + 1000);
-    expect(await scan.run({ fileVersionId: lost.versionId }, lostLater)).toBe('rejected');
-    expect(await version(lost.versionId)).toMatchObject({ scan_state: 'rejected', rejection_reason: 'unverifiable' });
-
-    const swapped = await createFile();
-    const swappedRow = await version(swapped.versionId);
-    storage.objects.set(`${QUARANTINE}/${swappedRow.storage_key}`, fixture('sample.png'));
-    const swappedLater = new Date(swappedRow.uploaded_at.getTime() + SCAN_STALE_MS + 1000);
-    expect(await scan.run({ fileVersionId: swapped.versionId }, swappedLater)).toBe('rejected');
-    expect(await version(swapped.versionId)).toMatchObject({
-      scan_state: 'rejected',
-      rejection_reason: 'unverifiable',
-    });
-  });
-
-  it('скан: хук назначения выполняется в транзакции перехода в passed; сбой хука — версия pending и исключение', async () => {
-    const hook = vi.fn<ScanPassedHook>(async (tx, v) => {
-      // Хук видит версию уже в passed — в той же транзакции.
-      const [row] = await tx
-        .select({ scanState: schema.fileVersion.scanState })
-        .from(schema.fileVersion)
-        .where(eq(schema.fileVersion.id, v.id));
-      expect(row?.scanState).toBe('passed');
-    });
-    const withHook = new FileScanJob(db, storage, antivirus, env, new AuditService(db), boss, { cv: hook });
-    const cv = await createFile({ purpose: 'cv' });
-    const chart = await createFile({ purpose: 'organisation_chart' });
-    expect(await withHook.run({ fileVersionId: cv.versionId })).toBe('passed');
-    expect(hook).toHaveBeenCalledTimes(1);
-    expect(hook.mock.calls[0]![1]).toEqual({ id: cv.versionId, fileObjectId: cv.fileObjectId, purpose: 'cv' });
-    expect(await withHook.run({ fileVersionId: chart.versionId })).toBe('passed');
-    expect(hook).toHaveBeenCalledTimes(1);
-
-    const failing = new FileScanJob(db, storage, antivirus, env, new AuditService(db), boss, {
-      cv: async () => {
-        throw new Error('hook failed');
-      },
-    });
-    const broken = await createFile({ purpose: 'cv' });
-    await expect(failing.run({ fileVersionId: broken.versionId })).rejects.toThrow('hook failed');
-    expect(await version(broken.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-    expect(storage.keys(QUARANTINE)).toContain((await version(broken.versionId)).storage_key);
-  });
-
-  it('зачистка: pending старше 15 минут — снова в file-scan, моложе — нет; passed и rejected — нет', async () => {
-    const now = new Date();
-    const at = (minutes: number, seconds = 0) => new Date(now.getTime() - minutes * 60_000 - seconds * 1000);
-    const stale = await createFile();
-    const young = await createFile();
-    const passed = await createFile();
-    const rejected = await createFile();
-    expect(await scanAs(passed.versionId, { clean: true })).toBe('passed');
-    expect(await scanAs(rejected.versionId, { clean: false, signature: 'Eicar-Test-Signature' })).toBe('rejected');
-    for (const [v, uploadedAt] of [
-      [stale, at(15, 1)],
-      [young, at(14, 59)],
-      [passed, at(60)],
-      [rejected, at(60)],
-    ] as const)
-      await pool.query('update file_version set uploaded_at = $2 where id = $1', [v.versionId, uploadedAt]);
-    await boss.deleteAllJobs(QUEUES.fileScan);
-
-    expect(await scan.sweep(now)).toEqual({ requeued: 1 });
-    expect(await jobs(stale.versionId)).toEqual([
-      { data: { fileVersionId: stale.versionId }, singleton_key: stale.versionId, state: 'created' },
-    ]);
-    for (const v of [young, passed, rejected]) expect(await jobs(v.versionId)).toEqual([]);
-
-    // Задание ещё в очереди — повторная зачистка второго не ставит.
-    expect(await scan.sweep(now)).toEqual({ requeued: 0 });
-    expect(await jobs(stale.versionId)).toHaveLength(1);
-  });
+  
 
   it('ссылка на чужой файл возвращает отказ и запись в аудит: производитель другой организации и администратор (ADM-06) — 403, аудит file.read denied с id файла; без сеанса — 401 (GEN-09)', async () => {
     const foreign = await createFile({ organizationId: otherOrg });
     const own = await createFile();
-    for (const file of [foreign, own]) expect(await scanAs(file.versionId, { clean: true })).toBe('passed');
 
     const denied = async (fileObjectId: string, role: Role) => {
       const res = await http.get(content(fileObjectId), role);
@@ -656,10 +479,10 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
 
     const foreignAudit = await audits('file.read', foreign.fileObjectId);
     expect(foreignAudit).toHaveLength(2);
-    for (const entry of foreignAudit)
+    for (const [index, entry] of foreignAudit.entries())
       expect(entry).toMatchObject({
-        user_id: SESSION_USER,
-        organization_id: ownerOrg,
+        user_id: actors[index === 0 ? 'manufacturer' : 'administrator'].id,
+        organization_id: actors[index === 0 ? 'manufacturer' : 'administrator'].organizationId,
         object_type: 'file_object',
         outcome: 'denied',
         diff: null,
@@ -692,13 +515,18 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
               ? diligenceReportReadRule
               : purpose === 'site_survey_report'
                 ? siteSurveyReportReadRule
-                : denyAll,
+                : purpose === 'agar_cdp_report'
+                  ? agarCdpReportReadRule
+                  : purpose === 'operator_visit_file'
+                    ? operatorVisitFileReadRule
+                    : denyAll,
       );
 
     const cv = await createFile({ purpose: 'cv' });
     const survey = await createFile({ purpose: 'site_survey_report', dataClass: 'c_imbc' });
+    const unboundAgar = await createFile({ purpose: 'agar_cdp_report', dataClass: 'c_imbc' });
+    const unboundVisit = await createFile({ purpose: 'operator_visit_file', dataClass: 'd_operator' });
     await attachPersonnelFile(cv.fileObjectId, 'cv');
-    for (const file of [cv, survey]) expect(await scanAs(file.versionId, { clean: true })).toBe('passed');
 
     const allowed = new Set<Role>(['manufacturer', 'expert', 'director']);
     for (const role of ROLES) {
@@ -707,8 +535,14 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       await res.arrayBuffer();
       const s = await http.get(content(survey.fileObjectId), role);
       expect(s.status, `site_survey_report ${role}`).toBe(403);
+      const a = await http.get(content(unboundAgar.fileObjectId), role);
+      expect(a.status, `unbound agar_cdp_report ${role}`).toBe(403);
+      const visit = await http.get(content(unboundVisit.fileObjectId), role);
+      expect(visit.status, `unbound operator_visit_file ${role}`).toBe(403);
     }
     expect(await audits('file.read', survey.fileObjectId)).toHaveLength(ROLES.length);
+    expect(await audits('file.read', unboundAgar.fileObjectId)).toHaveLength(ROLES.length);
+    expect(await audits('file.read', unboundVisit.fileObjectId)).toHaveLength(ROLES.length);
     expect(await audits('file.read', cv.fileObjectId)).toHaveLength(ROLES.length - allowed.size);
   });
 
@@ -728,7 +562,6 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       declared_media_type: 'text/plain',
       detected_media_type: 'application/pdf',
     });
-    expect(await scanAs(file.versionId, { clean: true })).toBe('passed');
 
     const res = await http.get(content(file.fileObjectId), 'manufacturer');
     expect(res.status).toBe(200);
@@ -762,7 +595,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       expect(auditText).not.toContain(part);
   });
 
-  it('загрузка целиком: отказ проверки (предел, пустой, подделанный тип, ZIP64 и усечённый архив) — в хранилище и БД ничего не осталось (DATA-06, DATA-07)', async () => {
+  it('загрузка целиком: отказ проверки размера/формата (предел, пустой, подделанный тип и усечённый архив) — в хранилище и БД ничего не осталось (DATA-06)', async () => {
     const before = await counts();
     const pdf = (size: number) => {
       const bytes = Buffer.alloc(size);
@@ -775,11 +608,7 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
       [fixture('sample.png'), 'схема.pdf', 415, 'file_type_mismatch'],
       [fixture('program.exe'), 'устав.pdf', 415, 'file_type_not_allowed'],
       [fixture('plain.zip'), 'устав.docx', 415, 'file_type_not_allowed'],
-      [fixture('owner-password.pdf'), 'защищённый.pdf', 415, 'file_encrypted'],
-      // DOCX и XLSX, которые антивирус не проверил бы целиком (ZIP64), и усечённый архив (DATA-07).
-      [fixture('zip64-local.docx'), 'устав.docx', 415, 'file_structure_unsupported'],
-      [fixture('zip64-local.xlsx'), 'мощности.xlsx', 415, 'file_structure_unsupported'],
-      [fixture('zip64-directory.docx'), 'устав.docx', 415, 'file_structure_unsupported'],
+      // Необходимая внешняя структура OOXML: усечённый архив отклоняется (DATA-06).
       [fixture('truncated.docx'), 'устав.docx', 415, 'file_structure_unsupported'],
     ];
     for (const [bytes, name, status, code] of cases) {
@@ -793,9 +622,20 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     expect(await counts()).toEqual(before);
   });
 
+  it.each(['owner-password.pdf', 'zip64-local.docx', 'zip64-local.xlsx', 'zip64-directory.docx'])('accepts supported outer %s with completed private201 and no scanner job', async (name) => {
+    const bytes = fixture(name), form = new FormData();
+    form.append('file', new Blob([new Uint8Array(bytes)]), name);
+    const result = await http.upload('/api/test/files', 'manufacturer', form);
+    expect(result.status).toBe(201);
+    const created = await result.json() as { fileObjectId: string; versionId: string };
+    const record = await version(created.versionId);
+    expect(record.storage_verified_at).toBeInstanceOf(Date);
+    expect(storage.objects.get(`${FILES}/${record.storage_key}`)).toEqual(bytes);
+    expect(await jobs(created.versionId)).toEqual([]);
+  });
+
   it('хранилище недоступно при скачивании — 503 storage_unavailable, в журнале нет ключа и имени', async () => {
     const file = await createFile({ name: 'Секретная схема.pdf' });
-    expect(await scanAs(file.versionId, { clean: true })).toBe('passed');
     const key = (await version(file.versionId)).storage_key;
     const spies = (['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const).map((method) =>
       vi.spyOn(Logger.prototype, method),
@@ -819,11 +659,10 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     await retry.arrayBuffer();
   });
 
-  it('HEAD: те же проверки и заголовки, что у GET, без тела, без чтения объекта и без file.downloaded; отказ — 403 и file.read denied', async () => {
+  it('HEAD: те же проверки и заголовки, что у GET, без тела, с проверкой байтов и без file.downloaded; отказ — 403 и file.read denied', async () => {
     const head = (path: string, role?: Role) =>
       fetch(`${http.base}${path}`, { method: 'HEAD', headers: role ? { cookie: `imbc-session=${role}` } : {} });
     const file = await createFile({ name: KAZAKH_NAME });
-    expect(await scanAs(file.versionId, { clean: true })).toBe('passed');
     const get = await http.get(content(file.fileObjectId), 'manufacturer');
     expect(get.status).toBe(200);
     await get.arrayBuffer();
@@ -837,202 +676,29 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
         expect(res.headers.get(header), header).toBe(get.headers.get(header));
       expect((await res.arrayBuffer()).byteLength).toBe(0);
     }
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(2);
     expect(await audits('file.downloaded', file.versionId)).toHaveLength(1);
 
-    // Отказ правила — как у GET: 403 и file.read denied; состояние скана и сеанс — те же коды.
+    // Отказ правила — как у GET: 403 и file.read denied; доступность байтов и сеанс — те же коды.
     expect((await head(content(file.fileObjectId), 'operator')).status).toBe(403);
     expect(await audits('file.read', file.fileObjectId)).toMatchObject([
       { outcome: 'denied', object_type: 'file_object' },
     ]);
     const pending = await createFile();
+    storage.objects.delete(`${FILES}/${(await version(pending.versionId)).storage_key}`);
     expect((await head(content(pending.fileObjectId), 'manufacturer')).status).toBe(409);
     expect((await head(content(file.fileObjectId))).status).toBe(401);
     expect((await head(content(randomUUID()), 'manufacturer')).status).toBe(404);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(3);
   });
 
-  it('скан: объекта нет в карантине — пока версии не больше 15 минут, ошибка задания (повтор); старше — rejected с аудитом object_missing; зачистка её больше не берёт; прочий сбой хранилища — ошибка задания при любом возрасте', async () => {
-    const lost = await createFile({ name: 'Потерянный план.pdf' });
-    const { storage_key: key, uploaded_at: uploadedAt } = await version(lost.versionId);
-    storage.objects.delete(`${QUARANTINE}/${key}`);
-    const at = (age: number) => new Date(uploadedAt.getTime() + age);
-    const warn = vi.spyOn(Logger.prototype, 'warn');
+  
 
-    // Не старше SCAN_STALE_MS (граница включительно) — ошибка задания, версия ждёт.
-    for (const age of [0, SCAN_STALE_MS - 1000, SCAN_STALE_MS]) {
-      const error = await scan.run({ fileVersionId: lost.versionId }, at(age)).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect((error as Error | null)?.message, String(age)).toBe(`file-scan ${lost.versionId}: object_missing`);
-    }
-    expect(await version(lost.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-    expect(await audits('file.scan_rejected', lost.versionId)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(
-      { fileVersionId: lost.versionId, reason: 'object_missing', final: false },
-      expect.any(String),
-    );
+  
 
-    // Старше — окончательный отказ.
-    expect(await scan.run({ fileVersionId: lost.versionId }, at(SCAN_STALE_MS + 1000))).toBe('rejected');
-    expect(antivirus.calls).toBe(0);
-    const row = await version(lost.versionId);
-    expect(row.scan_state).toBe('rejected');
-    expect(row.scanned_at).toBeInstanceOf(Date);
-    expect(await audits('file.scan_rejected', lost.versionId)).toEqual([
-      {
-        user_id: SESSION_USER,
-        organization_id: ownerOrg,
-        object_type: 'file_version',
-        outcome: 'denied',
-        diff: { signature: OBJECT_MISSING_SIGNATURE },
-        ip: null,
-      },
-    ]);
-    expect(OBJECT_MISSING_SIGNATURE).toBe('object_missing');
-    expect(warn).toHaveBeenCalledWith(
-      { fileVersionId: lost.versionId, reason: 'object_missing', final: true },
-      expect.any(String),
-    );
-    const text = logged([warn]);
-    expect(text).not.toContain(key);
-    expect(text).not.toContain('Потерянный');
+  
 
-    await boss.deleteAllJobs(QUEUES.fileScan);
-    await scan.sweep(at(20 * 60_000));
-    expect(await jobs(lost.versionId)).toEqual([]);
-    expect(await scan.run({ fileVersionId: lost.versionId }, at(20 * 60_000))).toBe('skipped');
-
-    // Хранилище недоступно (не «нет ключа») — ошибка задания и повтор при любом возрасте, версия остаётся pending.
-    const unavailable = await createFile();
-    const unavailableAt = (await version(unavailable.versionId)).uploaded_at;
-    storage.failNext('get');
-    await expect(
-      scan.run({ fileVersionId: unavailable.versionId }, new Date(unavailableAt.getTime() + 60 * 60_000)),
-    ).rejects.toThrow();
-    expect(await version(unavailable.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-  });
-
-  it('скан: байты карантина не совпадают с sha256 загрузки — никогда не passed: пока версии не больше 15 минут, ошибка задания; старше — rejected с аудитом checksum_mismatch, объект удалён; в журнале только id версии', async () => {
-    const swapped = await createFile({ name: 'Подменённый план.pdf' });
-    const { storage_key: key, uploaded_at: uploadedAt } = await version(swapped.versionId);
-    const at = (age: number) => new Date(uploadedAt.getTime() + age);
-    storage.objects.set(`${QUARANTINE}/${key}`, fixture('sample.png'));
-    const warn = vi.spyOn(Logger.prototype, 'warn');
-
-    for (const [verdict, age] of [
-      [{ clean: true }, 0],
-      [{ clean: false, signature: 'Eicar-Test-Signature' }, SCAN_STALE_MS - 1000],
-      [{ clean: true }, SCAN_STALE_MS],
-    ] as const) {
-      antivirus.verdict = verdict;
-      const error = await scan.run({ fileVersionId: swapped.versionId }, at(age)).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect((error as Error | null)?.message, String(age)).toBe(`file-scan ${swapped.versionId}: checksum_mismatch`);
-    }
-    expect(antivirus.calls).toBe(3);
-    expect(await version(swapped.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-    expect(storage.keys(FILES)).not.toContain(key);
-    expect(storage.keys(QUARANTINE)).toContain(key);
-    expect(await audits('file.scan_rejected', swapped.versionId)).toEqual([]);
-
-    antivirus.verdict = { clean: true };
-    expect(await scan.run({ fileVersionId: swapped.versionId }, at(SCAN_STALE_MS + 1000))).toBe('rejected');
-    expect(await version(swapped.versionId)).toMatchObject({ scan_state: 'rejected' });
-    expect(await audits('file.scan_rejected', swapped.versionId)).toMatchObject([
-      { outcome: 'denied', object_type: 'file_version', diff: { signature: CHECKSUM_MISMATCH_SIGNATURE } },
-    ]);
-    expect(CHECKSUM_MISMATCH_SIGNATURE).toBe('checksum_mismatch');
-    expect(storage.keys(QUARANTINE)).not.toContain(key);
-    expect(storage.keys(FILES)).not.toContain(key);
-    expect(warn).toHaveBeenCalledWith(
-      { fileVersionId: swapped.versionId, reason: 'checksum_mismatch', final: true },
-      expect.any(String),
-    );
-    const text = logged([warn]);
-    expect(text).not.toContain(key);
-    expect(text).not.toContain('Подменённый');
-
-    // Те же байты, что приняла загрузка, — проходят.
-    const restored = await createFile();
-    const restoredKey = (await version(restored.versionId)).storage_key;
-    storage.objects.set(`${QUARANTINE}/${restoredKey}`, fixture('sample.png'));
-    await expect(scanAs(restored.versionId, { clean: true })).rejects.toThrow('checksum_mismatch');
-    storage.objects.set(`${QUARANTINE}/${restoredKey}`, fixture('sample.pdf'));
-    expect(await scanAs(restored.versionId, { clean: true })).toBe('passed');
-  });
-
-  it('скан: параллельный запуск решил раньше — rejected не оставляет байтов, passed сохраняет копию победителя без повторного копирования', async () => {
-    /** Пока первый антивирус читает поток, другой настоящий worker фиксирует решение вместе с копированием. */
-    const racing = (versionId: string, state: 'passed' | 'rejected'): Antivirus => ({
-      scan: async (body) => {
-        for await (const chunk of body) void chunk;
-        expect(
-          await scanAs(
-            versionId,
-            state === 'passed' ? { clean: true } : { clean: false, signature: 'Eicar-Test-Signature' },
-          ),
-        ).toBe(state);
-        return { clean: true };
-      },
-    });
-    const copy = vi.spyOn(storage, 'copy');
-    const rejected = await createFile();
-    const rejectedKey = (await version(rejected.versionId)).storage_key;
-    const loser = new FileScanJob(
-      db,
-      storage,
-      racing(rejected.versionId, 'rejected'),
-      env,
-      new AuditService(db),
-      boss,
-      {},
-    );
-    expect(await loser.run({ fileVersionId: rejected.versionId })).toBe('skipped');
-    expect(storage.keys(FILES)).not.toContain(rejectedKey);
-    expect(storage.keys(QUARANTINE)).not.toContain(rejectedKey);
-    expect(copy).not.toHaveBeenCalled();
-
-    const passed = await createFile();
-    const passedKey = (await version(passed.versionId)).storage_key;
-    const second = new FileScanJob(
-      db,
-      storage,
-      racing(passed.versionId, 'passed'),
-      env,
-      new AuditService(db),
-      boss,
-      {},
-    );
-    expect(await second.run({ fileVersionId: passed.versionId })).toBe('skipped');
-    expect(storage.keys(FILES)).toContain(passedKey);
-    expect(storage.keys(QUARANTINE)).not.toContain(passedKey);
-    expect(copy).toHaveBeenCalledTimes(1);
-  });
-
-  it('скан: транзакция перехода ждёт блокировку не дольше boundLockWaits — превышение — ошибка задания, версия pending; после снятия — passed', async () => {
-    const locked = await createFile();
-    const client = await pool.connect();
-    try {
-      await client.query('begin');
-      await client.query('select 1 from file_version where id = $1 for update', [locked.versionId]);
-      const started = Date.now();
-      const error = await scanAs(locked.versionId, { clean: true }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(lockWaitExceeded(error)).toBe(true);
-      expect(Date.now() - started).toBeLessThan(10_000);
-    } finally {
-      await client.query('rollback');
-      client.release();
-    }
-    expect(await version(locked.versionId)).toMatchObject({ scan_state: 'pending', scanned_at: null });
-    expect(await scanAs(locked.versionId, { clean: true })).toBe('passed');
-  });
+  
 
   it('параллельные recordVersion одного файла: номера версий не повторяются, ни одна загрузка не теряется (file_version_number_uq)', async () => {
     const first = await createFile({ name: 'Схема v1.pdf' });
@@ -1049,9 +715,9 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
     expect(new Set(rows.map((r) => r.original_name)).size).toBe(5);
     for (const result of results) {
       expect(rows.find((r) => r.id === result.versionId)?.version_number).toBe(result.versionNumber);
-      expect(await jobs(result.versionId)).toHaveLength(1);
+      expect(await jobs(result.versionId)).toHaveLength(0);
     }
-    expect(storage.keys(QUARANTINE)).toHaveLength(5);
+    expect(storage.keys(FILES)).toHaveLength(5);
   });
 
   it('маршрут скачивания — FILE_ROUTES.content', () => {
@@ -1059,39 +725,3 @@ describe.skipIf(!databaseUrl)('файлы: карантин, скан, скач�
   });
 });
 
-// Причина отказа по сигнатуре clamd (DATA-07, расхождение 6 плана): пользователь видит причину, сигнатуру — нет.
-describe('rejectionReasonFor: сигнатура clamd → причина отказа версии (DATA-07)', () => {
-  it.each([
-    ['Heuristics.Encrypted.PDF', 'encrypted'],
-    ['Heuristics.Encrypted.Zip', 'encrypted'],
-    ['Heuristics.Encrypted.RAR', 'encrypted'],
-    ['Heuristics.Encrypted.OLE2', 'encrypted'],
-    ['Heuristics.Limits.Exceeded.MaxScanSize', 'scan_limits'],
-    ['Heuristics.Limits.Exceeded.MaxScanTime', 'scan_limits'],
-    ['Heuristics.Limits.Exceeded', 'scan_limits'],
-    ['IMBC.Unverifiable.Zip64LocalHeader-1.UNOFFICIAL', 'scan_limits'],
-    ['IMBC.Unverifiable.Zip64LocalHeader-2', 'scan_limits'],
-    [OBJECT_MISSING_SIGNATURE, 'unverifiable'],
-    [CHECKSUM_MISMATCH_SIGNATURE, 'unverifiable'],
-    ['Eicar-Signature', 'malware'],
-    ['Eicar-Test-Signature', 'malware'],
-    ['Win.Test.EICAR_HDB-1', 'malware'],
-    ['Heuristics.Broken.Executable', 'malware'],
-    ['Heuristics.OLE2.ContainsMacros', 'malware'],
-    // Похоже на причину, но не префикс: угроза.
-    ['Doc.Heuristics.Encrypted.PDF', 'malware'],
-    ['IMBC.Other', 'malware'],
-    ['object_missing_x', 'malware'],
-  ] as const)('%s — %s', (signature, reason) => {
-    expect(rejectionReasonFor(signature)).toBe(reason);
-  });
-
-  it('каждая причина FILE_REJECTION_REASONS достижима', () => {
-    const reached = new Set(
-      ['Eicar-Signature', 'Heuristics.Encrypted.PDF', 'Heuristics.Limits.Exceeded', OBJECT_MISSING_SIGNATURE].map(
-        rejectionReasonFor,
-      ),
-    );
-    expect([...reached].sort()).toEqual([...FILE_REJECTION_REASONS].sort());
-  });
-});

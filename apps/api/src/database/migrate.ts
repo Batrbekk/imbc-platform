@@ -16,6 +16,11 @@ import * as schema from './schema/index.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = process.env.MIGRATIONS_DIR ?? resolve(here, '../../drizzle');
 
+const args = process.argv.slice(2);
+if (args.length !== 0 && (args.length !== 2 || args[0] !== '--until' || !args[1]))
+  throw new Error('Usage: migrate [--until exact_migration_tag]');
+const bound = args.length === 2 ? { untilTag: args[1]! } : undefined;
+
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL не задан');
@@ -23,7 +28,7 @@ async function main(): Promise<void> {
   try {
     // Расширения и миграции — на одном соединении с lock_timeout сеанса (MIGRATION_LOCK_TIMEOUT, migrator.ts):
     // чужая открытая транзакция записи даёт отказ выката, а не зависание.
-    await applyMigrations(pool, migrationsFolder);
+    await applyMigrations(pool, migrationsFolder, undefined, bound);
 
     // Права роли приложения, одной транзакцией; журналы аудита и писем, принятия NDA — только добавление,
     // правила писем и справочники — только чтение (app-role.ts).

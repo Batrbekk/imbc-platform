@@ -68,7 +68,7 @@ const context = (profileId: string, organizationId: string, item: Selected): Sec
   revisionId: item.revision.id,
 });
 
-/** MAN-42/43/45, DATA-07: one locked own-profile transaction creates one immutable Send and queued event. */
+/** MAN-42/43/45, DATA-06: one locked own-profile transaction creates one immutable Send and queued event. */
 @Injectable()
 export class ProfileSubmitService {
   private readonly handlers = new Map<SectionKind, SectionHandler>();
@@ -324,7 +324,7 @@ export class ProfileSubmitService {
             } catch (error) {
               if (
                 error instanceof ProblemException &&
-                ['file_pending_scan', 'file_rejected', 'not_found', 'validation'].includes(error.code)
+                ['file_content_unavailable', 'file_content_corrupt', 'not_found', 'validation'].includes(error.code)
               )
                 throw new ProblemException(
                   409,

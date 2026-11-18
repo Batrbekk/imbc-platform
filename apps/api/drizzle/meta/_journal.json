@@ -225,6 +225,48 @@
       "when": 1794829973905,
       "tag": "0031_canonical_imbc_records",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1794837598151,
+      "tag": "0032_file_cutover_prepare",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1794837674077,
+      "tag": "0033_file_cutover_final",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1794843203314,
+      "tag": "0034_agar_cdp_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1794845513326,
+      "tag": "0035_operator_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1794859092273,
+      "tag": "0036_operator_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1794865679510,
+      "tag": "0037_operator_cooperation",
+      "breakpoints": true
     }
   ]
 }

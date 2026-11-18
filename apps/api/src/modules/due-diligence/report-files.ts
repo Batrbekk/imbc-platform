@@ -23,12 +23,12 @@ export async function captureDiligenceReport(
   if (!object) throw new ProblemException(400, 'validation', 'Отчёт не соответствует записи-владельцу');
   // Separate statement sees a replacement that committed while the object lock was being acquired.
   const version = (
-    await tx.execute<{ id: string; scanState: string }>(sql`
-    select id,scan_state as "scanState" from file_version where file_object_id=${input.fileId}
+    await tx.execute<{ id: string; contentAvailable: boolean }>(sql`
+    select id,storage_verified_at is not null as "contentAvailable" from file_version where file_object_id=${input.fileId}
       order by version_number desc limit 1 for share`)
   ).rows[0];
-  if (!version || version.scanState !== 'passed')
-    throw new ProblemException(400, 'validation', 'Отчёт ещё не прошёл проверку файла');
+  if (!version || !version.contentAvailable)
+    throw new ProblemException(400, 'validation', 'Содержимое отчёта недоступно');
   return version.id;
 }
 
@@ -57,7 +57,7 @@ export const diligenceReportReadRule: FileReadRule = async ({ tx, auth, file }) 
     file.purpose === 'due_diligence_report' ? 'report_file_version_id' : 'enhanced_report_file_version_id';
   const versions = (
     await tx.execute<{ id: string }>(sql`
-    select distinct v.id from file_version v where v.file_object_id=${file.id} and v.scan_state='passed' and (
+    select distinct v.id from file_version v where v.file_object_id=${file.id} and v.storage_verified_at is not null and (
       exists(select 1 from due_diligence_record r where r.organization_id=${file.organizationId}
         and to_jsonb(r)->>${objectKey}=${file.id} and to_jsonb(r)->>${versionKey}=v.id::text)
       or exists(select 1 from diligence_operation op join audit_entries a on a.id=op.audit_entry_id
@@ -69,3 +69,15 @@ export const diligenceReportReadRule: FileReadRule = async ({ tx, auth, file }) 
   ).rows;
   return versions.length ? { allowed: true, versions: versions.map((v) => v.id) } : { allowed: false };
 };
+
+/** Exact profile-owned descriptor; immutable version metadata and pins never fall back to latest. */
+export function diligenceFileDescriptor(fileId: import('drizzle-orm').SQL, versionId: import('drizzle-orm').SQL,
+  organizationId: import('drizzle-orm').SQL, purpose: import('drizzle-orm').SQL): import('drizzle-orm').SQL {
+  return sql`(select jsonb_build_object('fileId',descriptor_f.id,'versionId',descriptor_v.id,'versionNumber',descriptor_v.version_number,
+    'originalName',descriptor_v.original_name,'byteSize',descriptor_v.byte_size,'mediaType',coalesce(descriptor_v.detected_media_type,descriptor_v.declared_media_type),
+    'uploadedAt',to_char(descriptor_v.uploaded_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+    'contentAvailable',descriptor_v.storage_verified_at is not null and descriptor_f.purge_requested_at is null,
+    'canDownload',descriptor_v.storage_verified_at is not null and descriptor_f.purge_requested_at is null)
+    from file_object descriptor_f join file_version descriptor_v on descriptor_v.file_object_id=descriptor_f.id and descriptor_v.id=${versionId}
+    where descriptor_f.id=${fileId} and descriptor_f.organization_id=${organizationId} and descriptor_f.data_class='c_imbc' and descriptor_f.purpose::text=${purpose})`;
+}

@@ -52,7 +52,7 @@ export class ProfileUploadController {
   }
 
   @Post(':kind/files/:purpose')
-  @HttpCode(202)
+  @HttpCode(201)
   @Can('profile.edit')
   @UseGuards(ProfileUploadGuard)
   @ApiConsumes('multipart/form-data')

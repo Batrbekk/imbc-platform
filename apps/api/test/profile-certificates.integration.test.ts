@@ -6,7 +6,7 @@ import {
   ownCertificatesSchema,
   type ProfileCertificateWrite,
 } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { sql, and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -114,8 +114,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
       declaredMediaType: 'application/pdf',
       checksum: 'a'.repeat(64),
       storageKey: randomUUID(),
-      scanState,
-      rejectionReason: scanState === 'rejected' ? 'malware' : null,
+      storageVerifiedAt: scanState === 'passed' ? sql`now()` : null,
+      
     });
     return object!.id;
   };

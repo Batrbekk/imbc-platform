@@ -33,3 +33,14 @@ export * from './diligence.js';
 export * from './site-survey.js';
 
 export * from './imbc-records.js';
+
+export * from './legacy-file-contracts.js';
+export * from './legacy-site-survey-receipt.js';
+export * from './site-survey-receipt.js';
+export * from './agar-cdp.js';
+export * from './agar-cdp-products.js';
+export * from './operator-notes.js';
+
+export * from './operator-visits.js';
+
+export * from './operator-cooperation.js';

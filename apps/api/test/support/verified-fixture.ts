@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { sql, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { PgBoss } from 'pg-boss';
@@ -104,7 +104,7 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
       detectedMediaType: 'application/pdf',
       checksum: 'fixture',
       storageKey: randomUUID(),
-      scanState: 'passed',
+      storageVerifiedAt: sql`now()`,
       uploadedBy: expert.id,
     });
     return surveys.create(

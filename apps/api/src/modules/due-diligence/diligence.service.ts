@@ -22,7 +22,7 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits } from '../../database/lock-waits.js';
 import { withQueueTransaction } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { captureDiligenceReport } from './report-files.js';
+import { captureDiligenceReport, diligenceFileDescriptor } from './report-files.js';
 import { evaluateReceivedDiligence, type DiligenceEvidence, type DiligenceEvaluation } from './scoring.js';
 import {
   diligenceOperationClock,
@@ -86,11 +86,13 @@ export async function readDiligence(tx: Database, scope: Scope): Promise<Diligen
         'adataResult',r.adata_result,'result',r.result,'comment',r.comment,'reportFileId',r.report_file_id,
         'reportFileVersionId',r.report_file_version_id,
         'reportFileVersionNumber',(select version_number from file_version where id=r.report_file_version_id and file_object_id=r.report_file_id),
+        'report',${diligenceFileDescriptor(sql`r.report_file_id`,sql`r.report_file_version_id`,sql`r.organization_id`,sql`'due_diligence_report'`)},
         'overriddenBy',r.overridden_by,'overriddenAt',case when r.overridden_at is null then null else
           to_char(r.overridden_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end,
         'enhanced',r.enhanced,'enhancedComment',r.enhanced_comment,'enhancedReportFileId',r.enhanced_report_file_id,
         'enhancedReportFileVersionId',r.enhanced_report_file_version_id,
         'enhancedReportFileVersionNumber',(select version_number from file_version where id=r.enhanced_report_file_version_id and file_object_id=r.enhanced_report_file_id),
+        'enhancedReport',${diligenceFileDescriptor(sql`r.enhanced_report_file_id`,sql`r.enhanced_report_file_version_id`,sql`r.organization_id`,sql`'enhanced_due_diligence_report'`)},
         'sourceSnapshotId',r.source_snapshot_id,
         'checkedAt',case when pinned.completed_at is null then null else to_char(pinned.completed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end,
         'sourceIsTestData',pinned.is_test_data,
@@ -181,9 +183,11 @@ export class DiligenceService {
           await tx.execute(sql`
       select a.id,to_char(a.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,a.user_id as "actorId",
         account.full_name as "actorName",a.action,a.diff,
-        coalesce((select jsonb_agg(jsonb_build_object('fileId',refs.file_id,'versionId',refs.version_id,'versionNumber',refs.version_number)
+        coalesce((select jsonb_agg(jsonb_build_object('fileId',refs.file_id,'versionId',refs.version_id,'versionNumber',refs.version_number,
+          'purpose',refs.purpose,'file',refs.file)
           order by refs.file_id,refs.version_number,refs.version_id) from (
-            select distinct f.id as file_id,v.id as version_id,v.version_number
+            select distinct f.id as file_id,v.id as version_id,v.version_number,pin.purpose,
+              ${diligenceFileDescriptor(sql`f.id`,sql`v.id`,sql`op.organization_id`,sql`pin.purpose`)} as file
             from jsonb_array_elements(jsonb_build_array(a.diff#>'{before,record}',a.diff#>'{after,record}')) old_record
             cross join lateral (values
               (old_record->>'report_file_id',old_record->>'report_file_version_id','due_diligence_report'),

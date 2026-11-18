@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { DataClass, FilePurpose } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
@@ -24,8 +24,6 @@ import { ProfileSectionsService } from '../src/modules/profiles/profile-sections
 import { profileFiles, validateProfileFileBindings } from '../src/modules/profiles/profile-files.js';
 import { defineSectionHandler } from '../src/modules/profiles/section-handler.js';
 import { FileCleanupJob } from '../src/worker/file-cleanup.job.js';
-import { FileScanJob } from '../src/worker/file-scan.job.js';
-import { StubAntivirus } from './support/antivirus-stub.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 
@@ -54,7 +52,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     let storage: MemoryObjectStorage;
     let audit: AuditService;
     let cleanup: FileCleanupJob;
-    let scanner: FileScanJob;
     let files: FilesService;
     let queue: { send: ReturnType<typeof vi.fn> };
     let profile: typeof s.manufacturerProfile.$inferSelect;
@@ -63,7 +60,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     let clock: Date;
     let old: Date;
     let seed = 0;
-    const env = { S3_BUCKET_QUARANTINE: QUARANTINE, S3_BUCKET_FILES: FILES } as Env;
+    const env = { S3_BUCKET_FILES: FILES } as Env;
     const auth = (): AuthContext => ({
       user: actor,
       sessionId: randomUUID(),
@@ -120,7 +117,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       audit = new AuditService(db);
       queue = { send: vi.fn(async () => randomUUID()) };
       files = new FilesService(db, queue as unknown as PgBoss, storage, env, audit);
-      scanner = new FileScanJob(db, storage, new StubAntivirus(), env, audit, queue as unknown as PgBoss, {});
       cleanup = new FileCleanupJob(db, storage, env, audit, queue as unknown as PgBoss);
     });
     afterEach(() => {
@@ -132,7 +128,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
 
     const file = async (
       options: {
-        state?: 'passed' | 'rejected' | 'pending';
+        available?: boolean;
         uploadedAt?: Date;
         purpose?: FilePurpose;
         dataClass?: DataClass;
@@ -156,15 +152,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           declaredMediaType: 'application/pdf',
           detectedMediaType: 'application/pdf',
           checksum: createHash('sha256').update(bytes).digest('hex'),
-          scanState: options.state ?? 'passed',
+          storageVerifiedAt: options.available === false ? null : options.uploadedAt ?? old,
           uploadedAt: options.uploadedAt ?? old,
           uploadedBy: actor.id,
           storageKey: randomUUID(),
-          rejectionReason: options.state === 'rejected' ? 'malware' : null,
         })
         .returning();
-      await storage.put(QUARANTINE, version!.storageKey, bytes, 'application/pdf');
-      if (version!.scanState !== 'pending') await storage.put(FILES, version!.storageKey, bytes, 'application/pdf');
+      await storage.put(FILES, version!.storageKey, bytes, 'application/pdf');
       return { object: object!, version: version! };
     };
     const object = async (id: string) => (await db.select().from(s.fileObject).where(eq(s.fileObject.id, id)))[0];
@@ -197,14 +191,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         },
       });
 
-    it.each(['passed', 'rejected'] as const)(
-      'purges an old terminal %s orphan from both buckets and DB only after storage succeeds',
-      async (state) => {
-        const item = await file({ state });
+    it.each([true, false] as const)(
+      'purges an old orphan (available=%s) from private storage and DB only after storage succeeds',
+      async (available) => {
+        const item = await file({ available });
         expect(await cleanup.run({ fileObjectId: item.object.id }, clock)).toBe('purged');
         expect(await object(item.object.id)).toBeUndefined();
         expect(await db.select().from(s.fileVersion).where(eq(s.fileVersion.id, item.version.id))).toEqual([]);
-        expect(storage.keys(QUARANTINE)).toEqual([]);
+        expect(storage.keys(FILES)).toEqual([]);
         expect(storage.keys(FILES)).toEqual([]);
         expect(await cleanup.run({ fileObjectId: item.object.id }, clock)).toBe('skipped');
         const { rows } = await pool.query('select diff from audit_entries where action=$1 and object_id=$2', [
@@ -215,15 +209,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       },
     );
 
-    it('retains recent, pending, administrative and unsupported-purpose files', async () => {
+    it('retains recent, administrative and unsupported-purpose files', async () => {
       const items = [
         await file({ uploadedAt: clock }),
-        await file({ state: 'pending' }),
         await file({ dataClass: 'e_administration' }),
         await file({ purpose: 'site_survey_report' }),
       ];
       for (const item of items) expect(await cleanup.run({ fileObjectId: item.object.id }, clock)).toBe('skipped');
-      expect(storage.keys(QUARANTINE)).toHaveLength(4);
+      expect(storage.keys(FILES)).toHaveLength(3);
       for (const item of items) expect((await object(item.object.id))?.purgeRequestedAt).toBeNull();
     });
 
@@ -328,7 +321,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           declaredMediaType: 'application/pdf',
           detectedMediaType: 'application/pdf',
           checksum: first.version.checksum,
-          scanState: 'passed',
+          storageVerifiedAt: sql`now()`,
           uploadedAt: old,
           uploadedBy: actor.id,
           storageKey: randomUUID(),
@@ -417,63 +410,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await object(item.object.id))?.purgeRequestedAt).not.toBeNull();
       expect(await db.select().from(s.fileVersion).where(eq(s.fileVersion.id, item.version.id))).toHaveLength(1);
       expect(await cleanup.run({ fileObjectId: item.object.id }, clock)).toBe('purged');
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(storage.keys(FILES)).toEqual([]);
     });
 
-    it('a late scanner cannot recreate blobs after another scan completes and cleanup claims the object', async () => {
-      const item = await file({ state: 'pending' });
-      const entered = gate();
-      const release = gate();
-      const lateAntivirus = {
-        scan: async (body: AsyncIterable<Buffer>) => {
-          for await (const _part of body) {
-          }
-          entered.resolve();
-          await release.promise;
-          return { clean: true as const };
-        },
-      };
-      const lateScanner = new FileScanJob(db, storage, lateAntivirus, env, audit, queue as unknown as PgBoss, {});
-      const copy = vi.spyOn(storage, 'copy');
-      const late = lateScanner.run({ fileVersionId: item.version.id }, clock);
-      await entered.promise;
-      expect(await scanner.run({ fileVersionId: item.version.id }, clock)).toBe('passed');
-      expect(await cleanup.run({ fileObjectId: item.object.id }, clock)).toBe('purged');
-      release.resolve();
-      expect(await late).toBe('skipped');
-      expect(copy).toHaveBeenCalledOnce();
-      expect(storage.keys(FILES)).toEqual([]);
-      expect(storage.keys(QUARANTINE)).toEqual([]);
-    });
+    
 
-    it('a copy in progress holds the parent lock through its decision, and cleanup rechecks terminal state afterward', async () => {
-      const item = await file({ state: 'pending' });
-      const entered = gate();
-      const release = gate();
-      const original = storage.copy.bind(storage);
-      vi.spyOn(storage, 'copy').mockImplementationOnce(async (...args) => {
-        entered.resolve();
-        await release.promise;
-        await original(...args);
-      });
-      const scanning = scanner.run({ fileVersionId: item.version.id }, clock);
-      await entered.promise;
-      const pending = cleanup.run({ fileObjectId: item.object.id }, clock);
-      await waitForParentWait();
-      expect((await object(item.object.id))?.purgeRequestedAt).toBeNull();
-      release.resolve();
-      expect(await scanning).toBe('passed');
-      expect(await pending).toBe('purged');
-      expect(storage.keys(FILES)).toEqual([]);
-      expect(storage.keys(QUARANTINE)).toEqual([]);
-    });
+    
 
     it('sweep filters retained old files before LIMIT and only enqueues eligible or claimed candidates', async () => {
       const retained = await file();
       await owner('version_number', retained);
       const candidate = await file();
-      await file({ state: 'pending' });
       await file({ uploadedAt: clock });
       const result = await cleanup.sweep(clock);
       expect(result.enqueued).toBe(1);

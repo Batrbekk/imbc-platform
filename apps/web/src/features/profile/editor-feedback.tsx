@@ -63,6 +63,9 @@ export function EditorResult({
     "validation",
     "forbidden",
     "busy",
+    "file_content_unavailable",
+    "file_content_corrupt",
+    "storage_unavailable",
   ];
   return failure ? (
     <Alert variant="destructive" role="alert">
@@ -83,6 +86,7 @@ export function EditorSaveBar({
   editing,
   readOnly,
   saving,
+  uploading = false,
   dirty,
   save,
   cancel,
@@ -91,6 +95,7 @@ export function EditorSaveBar({
   editing: boolean;
   readOnly: boolean;
   saving: boolean;
+  uploading?: boolean;
   dirty: boolean;
   save: () => void;
   cancel: () => void;
@@ -103,10 +108,10 @@ export function EditorSaveBar({
         <p className="text-sm text-muted-foreground">{t("locked")}</p>
       ) : editing ? (
         <>
-          <Button type="button" disabled={saving || !dirty} onClick={save}>
+          <Button type="button" disabled={saving || uploading || !dirty} onClick={save}>
             {t(saving ? "saving" : "save")}
           </Button>
-          <Button type="button" variant="outline" disabled={saving} onClick={cancel}>
+          <Button type="button" variant="outline" disabled={saving || uploading} onClick={cancel}>
             {t("cancel")}
           </Button>
           <p className="text-xs text-muted-foreground">{t("partialSaveHint")}</p>

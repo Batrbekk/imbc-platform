@@ -141,6 +141,8 @@ export const productLineIdentity = pgTable(
   },
   (t) => [
     uniqueIndex('product_line_identity_id_org_uq').on(t.id, t.organizationId),
+    uniqueIndex('product_line_identity_id_profile_org_uq').on(t.id, t.profileId, t.organizationId),
+    uniqueIndex('product_line_identity_id_profile_uq').on(t.id, t.profileId),
     foreignKey({
       name: 'product_line_identity_profile_org_fk',
       columns: [t.profileId, t.organizationId],

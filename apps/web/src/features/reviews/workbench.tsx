@@ -84,6 +84,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
         <div className="flex flex-wrap items-center gap-3"><Badge variant="secondary">{exact.hasPendingChanges ? t("pendingChanges") : profile(`statusValue.${exact.profileStatus}`)}</Badge>
           <p className="text-sm text-muted-foreground">{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</p>
         </div>
+        <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${exact.profileId}/agar-cdp`} state={{from:location.pathname}}>AGAR / CDP</Link>
         <p className="text-sm text-muted-foreground">{t("frozenHint")}</p><p className="text-sm">{t("contactReminder")}</p>
         {workbench.isError && <ReviewFailure error={workbench.error} retry={() => void reload().catch(() => undefined)} />}
         {authorityError !== null && <section className="space-y-3" aria-label={t("reload")}>

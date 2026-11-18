@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import type { SectionKind } from '@imbc/contracts';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
-import { applyMigrations } from '../src/database/migrator.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { seedProfileGraph, type ProfileGraph } from './support/profile-graph.js';
 
@@ -198,7 +196,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN43/NOT29 exact unlock retent
     await decision(g, oldAssignment, 'contacts');
     await close(g, oldAssignment);
     oldRows = await snapshot(oldAssignment);
-    await applyMigrations(pool, fileURLToPath(new URL('../drizzle', import.meta.url)));
+    await migrateThrough(pool, '0028_stage5_unlock_retention');
     await pool.query(`create role "${role}" nologin`);
     await applyAppRoleGrants(pool, role);
   });
@@ -219,7 +217,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN43/NOT29 exact unlock retent
         )
       ).rows.every((row) => row.retained_from_assignment_id === null),
     ).toBe(true);
-    await applyMigrations(pool, fileURLToPath(new URL('../drizzle', import.meta.url)));
+    await migrateThrough(pool, '0028_stage5_unlock_retention');
     expect(await snapshot(oldAssignment)).toEqual(oldRows);
   });
   it('allows an exact unchanged rejected decision without another mandatory review', async () => {

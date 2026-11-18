@@ -5,7 +5,7 @@ import { revisionOwnedFiles } from '../files/file-owner.js';
 import type { SectionContext } from './section-handler.js';
 
 const unavailable = () =>
-  new ProblemException(409, 'submission_file_unavailable', 'Файл этой отправки недоступен или не прошёл проверку.');
+  new ProblemException(409, 'submission_file_unavailable', 'Файл этой отправки недоступен.');
 
 /**
  * Reused frozen sections keep their original evidence. No latest-version lookup, timestamp guess or
@@ -33,14 +33,14 @@ export async function validateFrozenSubmissionFiles(tx: Database, context: Secti
     if (objects.length !== ids.length) throw unavailable();
   }
   // Separate statement after object locks: a purge/scan change committed while waiting is visible.
-  const { rows: captured } = await tx.execute<{ fileId: string; state: string }>(sql`
-    select snap.file_object_id as "fileId",v.scan_state as state from revision_file_version snap
+  const { rows: captured } = await tx.execute<{ fileId: string; contentAvailable: boolean }>(sql`
+    select snap.file_object_id as "fileId",v.storage_verified_at is not null as "contentAvailable" from revision_file_version snap
     join file_version v on v.id=snap.file_version_id and v.file_object_id=snap.file_object_id
     where snap.section_revision_id=${context.revisionId} and snap.organization_id=${context.organizationId}
     order by snap.file_object_id for share of v`);
   if (
     captured.length !== ids.length ||
-    captured.some((file, index) => file.fileId !== ids[index] || file.state !== 'passed')
+    captured.some((file, index) => file.fileId !== ids[index] || !file.contentAvailable)
   )
     throw unavailable();
 }

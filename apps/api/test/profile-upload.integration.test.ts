@@ -11,7 +11,7 @@ import {
   type ProfileUpload,
   type Role,
 } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { PgBoss } from 'pg-boss';
@@ -20,7 +20,7 @@ import { AuditService } from '../src/common/audit.service.js';
 import type { Env } from '../src/config/env.js';
 import type { Database } from '../src/database/database.module.js';
 import * as s from '../src/database/schema/index.js';
-import { FILE_SCAN_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { QUEUES } from '../src/jobs/queues.js';
 import { FilesController } from '../src/modules/files/files.controller.js';
 import { FilesService } from '../src/modules/files/files.service.js';
 import { captureRevisionFileVersions } from '../src/modules/files/revision-file-snapshot.js';
@@ -30,13 +30,10 @@ import { ProfileSectionsService } from '../src/modules/profiles/profile-sections
 import { ProfileUploadController, ProfileUploadGuard } from '../src/modules/profiles/profile-upload.controller.js';
 import { ProfileUploadService } from '../src/modules/profiles/profile-upload.service.js';
 import { defineSectionHandler } from '../src/modules/profiles/section-handler.js';
-import { FileScanJob } from '../src/worker/file-scan.job.js';
-import { StubAntivirus } from './support/antivirus-stub.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { type HttpStand, startHttp } from './support/http.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 
-const QUARANTINE = 'upload-test-quarantine';
 const FILES = 'upload-test-files';
 const ROOT = '/api/v1/profiles/own/sections';
 const route = (kind = 'personnel', purpose = 'organisation_chart') => `${ROOT}/${kind}/files/${purpose}`;
@@ -65,13 +62,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     let audit: AuditService;
     let files: FilesService;
     let uploads: ProfileUploadService;
-    let antivirus: StubAntivirus;
-    let scan: FileScanJob;
+    
     let http: HttpStand;
     let profile: typeof s.manufacturerProfile.$inferSelect;
     let accountId: string;
     let binSeed = 0;
-    const env = { S3_BUCKET_QUARANTINE: QUARANTINE, S3_BUCKET_FILES: FILES } as Env;
+    const env = { S3_BUCKET_FILES: FILES } as Env;
 
     beforeAll(async () => {
       pool = openTestPool();
@@ -85,7 +81,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         schedule: false,
       });
       await boss.start();
-      await boss.createQueue(QUEUES.fileScan, FILE_SCAN_QUEUE_OPTIONS);
     }, 60000);
     beforeEach(async () => {
       const suffix = randomUUID();
@@ -109,8 +104,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       audit = new AuditService(db);
       files = new FilesService(db, boss, storage, env, audit);
       uploads = new ProfileUploadService(pool, files, audit);
-      antivirus = new StubAntivirus();
-      scan = new FileScanJob(db, storage, antivirus, env, audit, boss, {});
       const sections = new ProfileSectionsService(pool, audit, [defineSectionHandler(new PersonnelHandler())]);
       http = await startHttp({
         controllers: [ProfileUploadController, ProfileSectionsController, FilesController],
@@ -135,7 +128,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
 
     const upload = async (kind = 'personnel', purpose = 'organisation_chart') => {
       const response = await http.upload(route(kind, purpose), 'manufacturer', form());
-      expect(response.status).toBe(202);
+      expect(response.status).toBe(201);
       return profileUploadSchema.parse(await response.json());
     };
     const version = async (result: ProfileUpload) => {
@@ -148,7 +141,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       select (select count(*)::int from file_object where organization_id=$1) as objects,
         (select count(*)::int from file_version v join file_object o on o.id=v.file_object_id where o.organization_id=$1) as versions,
         (select count(*)::int from pgboss_auth_test.job where name=$2) as jobs`,
-        [profile.organizationId, QUEUES.fileScan],
+        [profile.organizationId, 'file-scan'],
       );
       return rows[0]!;
     };
@@ -192,29 +185,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         purposes.map((purpose) => [kind, purpose] as const),
       ),
     )(
-      '%s/%s registers an exact pending object/version and scan job without saving any section binding',
+      '%s/%s registers an exact pending object/version and no scan job without saving any section binding',
       async (kind, purpose) => {
         const result = await upload(kind, purpose);
         expect(result.upload).toMatchObject({
           versionNumber: 1,
-          scanState: 'pending',
-          canDownload: false,
+          contentAvailable: true,
+          canDownload: true,
           byteSize: fixture('sample.pdf').length,
           mediaType: 'application/pdf',
-          rejectionReason: null,
+          
         });
         const [object] = await db.select().from(s.fileObject).where(eq(s.fileObject.id, result.upload.fileId));
         expect(object).toMatchObject({ organizationId: profile.organizationId, purpose, dataClass: 'b_manufacturer' });
         const row = await version(result);
-        expect(row).toMatchObject({ uploadedBy: accountId, versionNumber: 1, scanState: 'pending' });
-        expect(storage.keys(QUARANTINE)).toEqual([row.storageKey]);
-        expect(storage.keys(FILES)).toEqual([]);
-        expect(storage.objects.get(`${QUARANTINE}/${row.storageKey}`)).toEqual(fixture('sample.pdf'));
+        expect(row).toMatchObject({ uploadedBy: accountId, versionNumber: 1, storageVerifiedAt: expect.any(Date) });
+        expect(storage.keys(FILES)).toEqual([row.storageKey]);
+        expect(storage.objects.get(`${FILES}/${row.storageKey}`)).toEqual(fixture('sample.pdf'));
         const { rows: jobs } = await pool.query<{ data: unknown }>(
           'select data from pgboss_auth_test.job where name=$1 and singleton_key=$2',
-          [QUEUES.fileScan, row.id],
+          ['file-scan', row.id],
         );
-        expect(jobs).toEqual([{ data: { fileVersionId: row.id } }]);
+        expect(jobs).toEqual([]);
         const owners = await pool.query(
           'select 1 from personnel_org_chart where file_object_id=$1 union all select 1 from document where file_object_id=$1',
           [result.upload.fileId],
@@ -249,7 +241,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       async (role) => {
         const result = await headersOnly(route(), role);
         expect(result).toMatchObject({ status: 403, body: { code: 'forbidden' } });
-        expect(storage.keys(QUARANTINE)).toEqual([]);
+        expect(storage.keys(FILES)).toEqual([]);
         expect((await counts()).objects).toBe(0);
       },
     );
@@ -267,12 +259,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         status: 400,
         body: { code: 'file_purpose_not_allowed' },
       });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
     });
     it('a manufacturer blocked since session resolution is denied before body parsing', async () => {
       await db.update(s.userAccounts).set({ state: 'blocked' }).where(eq(s.userAccounts.id, accountId));
       expect(await headersOnly(route(), 'manufacturer')).toMatchObject({ status: 403, body: { code: 'forbidden' } });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
     });
     it.each(['submitted', 'under_review'] as const)('%s profiles are rejected before body parsing', async (status) => {
       await db.update(s.manufacturerProfile).set({ status }).where(eq(s.manufacturerProfile.id, profile.id));
@@ -290,24 +282,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const mismatch = await http.upload(route(), 'manufacturer', form('Secret.pdf', fixture('sample.png')));
       expect(mismatch.status).toBe(415);
       expect(await mismatch.json()).toMatchObject({ code: 'file_type_mismatch' });
-      const encrypted = await http.upload(route(), 'manufacturer', form('Secret.pdf', fixture('owner-password.pdf')));
-      expect(encrypted.status).toBe(415);
-      expect(await encrypted.json()).toMatchObject({ code: 'file_encrypted' });
       const large = await http.upload(route(), 'manufacturer', form('Secret.pdf', Buffer.alloc(MAX_FILE_BYTES + 1)));
       expect(large.status).toBe(413);
       expect(await large.json()).toMatchObject({ code: 'file_too_large' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(await counts()).toEqual(before);
     });
 
-    it('scan passes bytes into the live bucket and permits only own manufacturer preview before a saved binding', async () => {
+    it('completed upload retains private bytes and permits only own manufacturer preview before a saved binding', async () => {
       const result = await upload();
       const row = await version(result);
-      const pending = await http.get(`/api/v1/files/${result.upload.fileId}/content`, 'manufacturer');
-      expect(pending.status).toBe(409);
-      expect(await pending.json()).toMatchObject({ code: 'file_pending_scan' });
-      expect(await scan.run({ fileVersionId: row.id })).toBe('passed');
-      expect(storage.keys(QUARANTINE)).toEqual([]);
       expect(storage.keys(FILES)).toEqual([row.storageKey]);
       const own = await http.get(`/api/v1/files/${result.upload.fileId}/content`, 'manufacturer');
       expect(own.status).toBe(200);
@@ -316,7 +300,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(expert.status).toBe(403);
     });
 
-    it('own unbound-upload metadata follows pending/passed/rejected states, including a locked-profile read', async () => {
+    it('own unbound-upload metadata describes completed bytes, including a locked-profile read', async () => {
       const result = await upload();
       const path = `${route()}/${result.upload.fileId}`;
       const pending = profileUploadStateSchema.parse(await (await http.get(path, 'manufacturer')).json());
@@ -326,24 +310,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         .set({ status: 'submitted' })
         .where(eq(s.manufacturerProfile.id, profile.id));
       expect((await http.get(path, 'manufacturer')).status).toBe(200);
-      await scan.run({ fileVersionId: result.upload.versionId });
       const passed = profileUploadStateSchema.parse(await (await http.get(path, 'manufacturer')).json());
       expect(passed.upload).toMatchObject({
         versionId: result.upload.versionId,
-        scanState: 'passed',
+        contentAvailable: true,
         canDownload: true,
       });
       expect(JSON.stringify(passed)).not.toContain((await version(result)).storageKey);
     });
 
-    it('unbound metadata reports a scan refusal but discloses no cross-tenant, mismatched-purpose or claimed file', async () => {
+    it('unbound metadata describes completed bytes but discloses no cross-tenant, mismatched-purpose or claimed file', async () => {
       const result = await upload();
-      antivirus.verdict = { clean: false, signature: 'Heuristics.Encrypted.PDF' };
-      await scan.run({ fileVersionId: result.upload.versionId });
       const state = profileUploadStateSchema.parse(
         await (await http.get(`${route()}/${result.upload.fileId}`, 'manufacturer')).json(),
       );
-      expect(state.upload).toMatchObject({ scanState: 'rejected', rejectionReason: 'encrypted', canDownload: false });
+      expect(state.upload).toMatchObject({ contentAvailable: true, canDownload: true });
       const wrongPurpose = await http.get(`${route('personnel', 'cv')}/${result.upload.fileId}`, 'manufacturer');
       expect(wrongPurpose.status).toBe(404);
       const [other] = await db
@@ -373,20 +354,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect((await http.get(`${route()}/${result.upload.fileId}`, role)).status).toBe(403);
       },
     );
-    it('a rejected scan removes untrusted bytes and cannot produce a downloadable preview', async () => {
-      const result = await upload();
-      const row = await version(result);
-      antivirus.verdict = { clean: false, signature: 'Heuristics.Encrypted.PDF' };
-      expect(await scan.run({ fileVersionId: row.id })).toBe('rejected');
-      expect(await version(result)).toMatchObject({ scanState: 'rejected', rejectionReason: 'encrypted' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
-      expect(storage.keys(FILES)).toEqual([]);
-      const response = await http.get(`/api/v1/files/${result.upload.fileId}/content`, 'manufacturer');
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'file_rejected' });
-    });
+    
 
-    it('upload changes no revision until explicit Save binds the stable file ID, and scan updates read readiness', async () => {
+    it('upload changes no revision until explicit Save binds the stable file ID, with immediate upload readiness', async () => {
       const first = ownPersonnelSchema.parse(await (await http.get(`${ROOT}/personnel`, 'manufacturer')).json());
       const result = await upload();
       const unchanged = ownPersonnelSchema.parse(await (await http.get(`${ROOT}/personnel`, 'manufacturer')).json());
@@ -410,12 +380,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           })
         ).json(),
       );
-      expect(saved.completeness.percent).toBe(80);
+      expect(saved.completeness.percent).toBe(100);
       expect(saved.data.organisationCharts[0]).toMatchObject({
         fileId: result.upload.fileId,
         versionId: result.upload.versionId,
       });
-      await scan.run({ fileVersionId: result.upload.versionId });
       const ready = ownPersonnelSchema.parse(await (await http.get(`${ROOT}/personnel`, 'manufacturer')).json());
       expect(ready.completeness.percent).toBe(100);
       expect(ready.data.organisationCharts[0]?.canDownload).toBe(true);
@@ -423,7 +392,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
 
     it('replacement uploads cannot change frozen evidence until explicit Save creates the working copy', async () => {
       const first = await upload();
-      await scan.run({ fileVersionId: first.upload.versionId });
       const data = {
         managersCount: 1,
         engineersCount: 2,
@@ -501,7 +469,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const response = await pending;
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ code: 'profile_locked' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(await counts()).toEqual(before);
     });
     it('an account blocked during staging is rechecked before metadata registration and denied atomically', async () => {
@@ -521,7 +489,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const response = await pending;
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'forbidden' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(await counts()).toEqual(before);
     });
     it('a changed account organisation during staging cannot register metadata against a stale own context', async () => {
@@ -549,7 +517,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const response = await pending;
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'forbidden' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(await counts()).toEqual(before);
     });
 
@@ -563,17 +531,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const response = await http.upload(route(), 'manufacturer', form());
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({ code: 'storage_unavailable' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(await counts()).toEqual(before);
     });
-    it('a transactional scan-queue failure rolls back rows and removes staging', async () => {
+    it('completed producer registration has no queue dependency and owns downloadable bytes', async () => {
+      const send = vi.spyOn(boss, 'send').mockRejectedValue(new Error('Retired queue is unavailable'));
       const before = await counts();
-      vi.spyOn(boss, 'send').mockRejectedValueOnce(new Error('Fixture queue failure'));
       const response = await http.upload(route(), 'manufacturer', form());
-      expect(response.status).toBe(500);
-      expect(await response.json()).toMatchObject({ code: 'internal' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
-      expect(await counts()).toEqual(before);
+      expect(response.status).toBe(201);
+      const result = profileUploadSchema.parse(await response.json());
+      expect(result.upload).toMatchObject({ contentAvailable: true, canDownload: true });
+      expect(send).not.toHaveBeenCalled();
+      expect(await counts()).toEqual({ objects: before.objects + 1, versions: before.versions + 1, jobs: before.jobs });
     });
     it('a successful upload cannot commit without its audit entry', async () => {
       const before = await counts();
@@ -581,7 +550,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const response = await http.upload(route(), 'manufacturer', form());
       expect(response.status).toBe(500);
       expect(await response.json()).toMatchObject({ code: 'internal' });
-      expect(storage.keys(QUARANTINE)).toEqual([]);
+      expect(storage.keys(FILES)).toEqual([]);
       expect(await counts()).toEqual(before);
     });
   },

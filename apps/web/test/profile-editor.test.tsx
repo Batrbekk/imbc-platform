@@ -1,9 +1,5 @@
 // Real routes and BFF requests: partial saves, readonly source values and contact editing.
-import {
-  type ContactsRead,
-  type MainInformationRead,
-  type SectionRead,
-} from "@imbc/contracts";
+import { type ContactsRead, type MainInformationRead, type SectionRead } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
@@ -32,7 +28,9 @@ afterEach(() => vi.clearAllMocks());
 const t = en.profileEditor;
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 };
 
@@ -49,27 +47,35 @@ function sectionApi<Data extends MainInformationRead | ContactsRead>(
     "GET /api/auth/me": { body: MANUFACTURER },
     "GET /api/v1/profiles/own": { body: ownProfile() },
     "GET /api/v1/profiles/own/sections": { body: overview() },
+    "GET /api/v1/profiles/own/submission": () => Response.json({
+      profileId: ownProfile().profileId,
+      profileStatus: ownProfile().status,
+      activeAssignmentId: null,
+      hasUnsubmittedChanges: current.hasWorkingChanges,
+    }),
     [`GET ${path}`]: options.get ?? (() => Response.json(current)),
     "GET /api/v1/dictionaries/region/choices": { body: regionChoices },
     "GET /api/v1/dictionaries/contact_role/choices": options.choices ?? { body: roleChoices },
     [`PUT ${path}`]: (url, init) => {
       const write = JSON.parse(String(init?.body)) as { editVersion: number; data: unknown };
       writes.push(write);
-      if (options.put) return typeof options.put === "function"
-        ? options.put(url, init)
-        : Response.json(options.put.body, { status: options.put.status ?? 200 });
-      const savedData = kind === "main_information"
-        ? {
-            ...current.data,
-            editable: {
-              ...(write.data as MainInformationRead["editable"]),
-              sites: (write.data as MainInformationRead["editable"]).sites.map((site, index) => ({
-                ...site,
-                identityId: site.identityId ?? (index === 0 ? SITE_ID : SECOND_SITE_ID),
-              })),
-            },
-          }
-        : write.data;
+      if (options.put)
+        return typeof options.put === "function"
+          ? options.put(url, init)
+          : Response.json(options.put.body, { status: options.put.status ?? 200 });
+      const savedData =
+        kind === "main_information"
+          ? {
+              ...current.data,
+              editable: {
+                ...(write.data as MainInformationRead["editable"]),
+                sites: (write.data as MainInformationRead["editable"]).sites.map((site, index) => ({
+                  ...site,
+                  identityId: site.identityId ?? (index === 0 ? SITE_ID : SECOND_SITE_ID),
+                })),
+              },
+            }
+          : write.data;
       current = {
         ...current,
         data: savedData as Data,
@@ -81,7 +87,14 @@ function sectionApi<Data extends MainInformationRead | ContactsRead>(
       return Response.json(current);
     },
   });
-  return { requests, writes, path, setState: (next: SectionRead<Data>) => { current = next; } };
+  return {
+    requests,
+    writes,
+    path,
+    setState: (next: SectionRead<Data>) => {
+      current = next;
+    },
+  };
 }
 
 const contactGroups = () => screen.getAllByRole("group", { name: /^Contact \d+$/ });
@@ -89,6 +102,31 @@ const valueOf = (input: HTMLElement) => (input as HTMLInputElement).value;
 const disabled = (input: HTMLElement) => (input as HTMLInputElement | HTMLButtonElement).disabled;
 
 describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
+  it("external Main source waiting still refreshes every five seconds while file polling is removed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const initial = mainSection();
+      initial.data.source = { state: "waiting", readAt: null, provenance: null };
+      const api = sectionApi("main_information", initial);
+      renderRoute("/profile/main-information", { locale: "en" });
+      await screen.findByRole("textbox", { name: t.companyPhone });
+      const reads = () => api.requests.mock.calls.filter(([url]) => String(url) === api.path).length;
+      expect(reads()).toBe(1);
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(reads()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(reads()).toBe(2);
+      api.setState(mainSection());
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitFor(() => expect(reads()).toBe(3));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(reads()).toBe(3);
+      expect(api.requests.mock.calls.some(([url]) => String(url).includes("/files/"))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("saves a partial Draft through the underscore API URL with only editable fields", async () => {
     const api = sectionApi("main_information", mainSection());
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
@@ -97,20 +135,30 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await user.type(phone, "+44 20 7946 0958");
     await user.click(screen.getByRole("button", { name: t.save }));
     expect(await screen.findByText(t.saved)).toBeTruthy();
-    expect(api.writes).toEqual([{ editVersion: 3, data: { website: null, companyPhone: "+442079460958", contactEmail: null, sites: [] } }]);
+    expect(api.writes).toEqual([
+      { editVersion: 3, data: { website: null, companyPhone: "+442079460958", contactEmail: null, sites: [] } },
+    ]);
     const puts = api.requests.mock.calls.filter(([, init]) => init?.method === "PUT");
     expect(puts).toHaveLength(1);
     expect(String(puts[0][0])).toBe("/api/v1/profiles/own/sections/main_information");
     expect(Object.keys(api.writes[0])).toEqual(["editVersion", "data"]);
-    expect(Object.keys(api.writes[0].data as object).sort()).toEqual(["companyPhone", "contactEmail", "sites", "website"]);
+    expect(Object.keys(api.writes[0].data as object).sort()).toEqual([
+      "companyPhone",
+      "contactEmail",
+      "sites",
+      "website",
+    ]);
     expect(valueOf(screen.getByRole("textbox", { name: t.companyPhone }))).toBe("+442079460958");
   });
 
   it("creates a second site and preserves both server-owned identities and values after leaving and reopening", async () => {
     const initial = mainSection();
-    initial.data.editable = { website: null, companyPhone: "+442079460958", contactEmail: null, sites: [
-      { identityId: SITE_ID, address: "Existing address", city: "Алматы", regionId: REGION_ID },
-    ] };
+    initial.data.editable = {
+      website: null,
+      companyPhone: "+442079460958",
+      contactEmail: null,
+      sites: [{ identityId: SITE_ID, address: "Existing address", city: "Алматы", regionId: REGION_ID }],
+    };
     const api = sectionApi("main_information", initial);
     const { user, router } = renderRoute("/profile/main-information", { locale: "en" });
     await screen.findByRole("textbox", { name: t.productionAddress });
@@ -125,11 +173,16 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await screen.findByText(t.saved);
     const firstWrite = api.writes[0].data as MainInformationRead["editable"];
     expect(firstWrite.sites.map((site) => site.identityId)).toEqual([SITE_ID, null]);
-    await act(async () => { await router.navigate("/profile"); });
+    await act(async () => {
+      await router.navigate("/profile");
+    });
     await screen.findByText(ownProfile().organizationName);
     await user.click(screen.getAllByRole("link", { name: t.openSection })[0]);
     await screen.findByRole("textbox", { name: t.companyPhone });
-    expect(screen.getAllByRole("textbox", { name: t.productionAddress }).map(valueOf)).toEqual(["Existing address", "Second address"]);
+    expect(screen.getAllByRole("textbox", { name: t.productionAddress }).map(valueOf)).toEqual([
+      "Existing address",
+      "Second address",
+    ]);
     const secondAddress = screen.getAllByRole("textbox", { name: t.productionAddress })[1];
     await user.clear(secondAddress);
     await user.type(secondAddress, "Corrected second address");
@@ -140,12 +193,23 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(lastWrite.sites.map((site) => site.address)).toEqual(["Existing address", "Corrected second address"]);
   });
 
-  it.each([["en", en], ["ru", ru], ["kk", kk]] as const)("shows readonly full source values in %s without an Adata widget request", async (locale, messages) => {
+  it.each([
+    ["en", en],
+    ["ru", ru],
+    ["kk", kk],
+  ] as const)("shows readonly full source values in %s without an Adata widget request", async (locale, messages) => {
     const initial = mainSection();
     const api = sectionApi("main_information", initial);
     renderRoute("/profile/main-information", { locale });
     const legal = await screen.findByRole("region", { name: messages.profileEditor.legalTitle });
-    for (const value of [initial.data.bin, initial.data.loginEmail, initial.data.legalInformation.legalName, initial.data.legalInformation.alternativeName, initial.data.legalInformation.directorFullName, ...initial.data.legalInformation.founders]) {
+    for (const value of [
+      initial.data.bin,
+      initial.data.loginEmail,
+      initial.data.legalInformation.legalName,
+      initial.data.legalInformation.alternativeName,
+      initial.data.legalInformation.directorFullName,
+      ...initial.data.legalInformation.founders,
+    ]) {
       expect(within(legal).getByText(value!)).toBeTruthy();
     }
     expect(within(legal).getByText("01120")).toBeTruthy();
@@ -156,15 +220,22 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(within(legal).queryAllByRole("checkbox")).toHaveLength(0);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/adata"))).toBe(false);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    await waitFor(() => expect(document.title).toBe(`${messages.profileEditor.sections.main_information} · ${messages.common.appName}`));
+    await waitFor(() =>
+      expect(document.title).toBe(`${messages.profileEditor.sections.main_information} · ${messages.common.appName}`),
+    );
     expect(document.querySelectorAll("title")).toHaveLength(1);
   });
 
   it("Verified opens read-only with wrapped complete values, requires Edit and returns to viewing after a successful save", async () => {
     const initial = mainSection({ profileStatus: "verified", revisionState: "verified" });
-    initial.data.editable = { website: null, companyPhone: "+442079460958", contactEmail: null, sites: [
-      { identityId: SITE_ID, address: "Тестовая производственная площадка, 1", city: "Алматы", regionId: REGION_ID },
-    ] };
+    initial.data.editable = {
+      website: null,
+      companyPhone: "+442079460958",
+      contactEmail: null,
+      sites: [
+        { identityId: SITE_ID, address: "Тестовая производственная площадка, 1", city: "Алматы", regionId: REGION_ID },
+      ],
+    };
     initial.completeness = { percent: 100, missing: [] };
     const api = sectionApi("main_information", initial);
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
@@ -193,7 +264,16 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
   it("source unavailability is explicit and still allows editable partial data to be saved", async () => {
     const initial = mainSection();
     initial.data.source = { state: "unavailable", readAt: null, provenance: null };
-    initial.data.legalInformation = { legalName: null, alternativeName: null, legalForm: null, directorFullName: null, stateRegisteredOn: null, legalAddress: null, founders: [], oked: [] };
+    initial.data.legalInformation = {
+      legalName: null,
+      alternativeName: null,
+      legalForm: null,
+      directorFullName: null,
+      stateRegisteredOn: null,
+      legalAddress: null,
+      founders: [],
+      oked: [],
+    };
     const api = sectionApi("main_information", initial);
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     expect(await screen.findByText(t.sourceUnavailable)).toBeTruthy();
@@ -209,10 +289,19 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
   it("shows the specific used-site error and retains the rest of the draft after a failed removal", async () => {
     const initial = mainSection();
     initial.data.editable.sites = [{ identityId: SITE_ID, address: "Used site", city: "Алматы", regionId: REGION_ID }];
-    const api = sectionApi("main_information", initial, { put: () => Response.json({
-      type: "about:blank", title: "validation", status: 400, code: "validation",
-      errors: [{ path: "sites", code: "site_in_use" }],
-    }, { status: 400, headers: { "content-type": "application/problem+json" } }) });
+    const api = sectionApi("main_information", initial, {
+      put: () =>
+        Response.json(
+          {
+            type: "about:blank",
+            title: "validation",
+            status: 400,
+            code: "validation",
+            errors: [{ path: "sites", code: "site_in_use" }],
+          },
+          { status: 400, headers: { "content-type": "application/problem+json" } },
+        ),
+    });
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     const phone = await screen.findByRole("textbox", { name: t.companyPhone });
     await user.type(phone, "+442079460958");
@@ -226,9 +315,18 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
   });
 
   it("links the missing sites group and phone to existing editable elements", async () => {
-    sectionApi("main_information", mainSection({ completeness: { percent: 0, missing: [
-      { path: "sites", code: "required" }, { path: "companyPhone", code: "required" },
-    ] } }));
+    sectionApi(
+      "main_information",
+      mainSection({
+        completeness: {
+          percent: 0,
+          missing: [
+            { path: "sites", code: "required" },
+            { path: "companyPhone", code: "required" },
+          ],
+        },
+      }),
+    );
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     await screen.findByRole("textbox", { name: t.companyPhone });
     await user.click(screen.getByText(t.missingTitle));
@@ -242,7 +340,21 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
 
 describe("contacts editor (MAN-13–15, MAN-40)", () => {
   it("adds, reorders and removes rows without losing partially entered values", async () => {
-    const initial = contactsSection({ contacts: [contact(1, { fullName: "Existing", position: null, email: null, phone: null, roleId: null, isFocalPoint: false })] }, { completeness: { percent: 0, missing: [] } });
+    const initial = contactsSection(
+      {
+        contacts: [
+          contact(1, {
+            fullName: "Existing",
+            position: null,
+            email: null,
+            phone: null,
+            roleId: null,
+            isFocalPoint: false,
+          }),
+        ],
+      },
+      { completeness: { percent: 0, missing: [] } },
+    );
     const api = sectionApi("contacts", initial);
     const { user } = renderRoute("/profile/contacts", { locale: "en" });
     await screen.findByRole("textbox", { name: t.fullName });
@@ -259,28 +371,33 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
     const saved = api.writes[0].data as ContactsRead;
-    expect(saved.contacts).toEqual([{ fullName: "Existing", position: "Инженер", email: null, phone: null, roleId: null, isFocalPoint: false }]);
+    expect(saved.contacts).toEqual([
+      { fullName: "Existing", position: "Инженер", email: null, phone: null, roleId: null, isFocalPoint: false },
+    ]);
     expect(screen.getByText(t.contactsHint)).toBeTruthy();
   });
 
   it.each([
     ["email", " PERSON1@DEMO.LOCAL ", "duplicate_email"],
     ["phone", "+44 20 7946 0001", "duplicate_phone"],
-  ] as const)("rejects normalized duplicate %s before issuing PUT and keeps the input", async (field, duplicate, error) => {
-    const api = sectionApi("contacts", contactsSection());
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    const input = screen.getAllByRole("textbox", { name: t[field] })[1];
-    await user.clear(input);
-    await user.type(input, duplicate);
-    const entered = valueOf(input);
-    await user.click(screen.getByRole("button", { name: t.save }));
-    const message = await screen.findByText(t.errors[error]);
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toBe(message.id);
-    expect(valueOf(input)).toBe(entered);
-    expect(api.writes).toHaveLength(0);
-  });
+  ] as const)(
+    "rejects normalized duplicate %s before issuing PUT and keeps the input",
+    async (field, duplicate, error) => {
+      const api = sectionApi("contacts", contactsSection());
+      const { user } = renderRoute("/profile/contacts", { locale: "en" });
+      await screen.findAllByRole("textbox", { name: t.fullName });
+      const input = screen.getAllByRole("textbox", { name: t[field] })[1];
+      await user.clear(input);
+      await user.type(input, duplicate);
+      const entered = valueOf(input);
+      await user.click(screen.getByRole("button", { name: t.save }));
+      const message = await screen.findByText(t.errors[error]);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe(message.id);
+      expect(valueOf(input)).toBe(entered);
+      expect(api.writes).toHaveLength(0);
+    },
+  );
 
   it.each([
     ["email", "bad-address", "email_format"],
@@ -321,7 +438,10 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   });
 
   it("supports more than fifty contacts and permits another incomplete row", async () => {
-    const api = sectionApi("contacts", contactsSection({ contacts: Array.from({ length: 51 }, (_, index) => contact(index + 1)) }));
+    const api = sectionApi(
+      "contacts",
+      contactsSection({ contacts: Array.from({ length: 51 }, (_, index) => contact(index + 1)) }),
+    );
     const { user } = renderRoute("/profile/contacts", { locale: "en" });
     await screen.findAllByRole("textbox", { name: t.fullName });
     expect(contactGroups()).toHaveLength(51);
@@ -337,12 +457,16 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   it("loads role labels asynchronously, never displays the UUID and saves a dictionary choice", async () => {
     const pending = deferred<Response>();
     const initial = contactsSection({ contacts: [contact(1, { roleId: null })] });
-    const api = sectionApi("contacts", initial, { choices: () => pending.promise.then((response) => response.clone()) });
+    const api = sectionApi("contacts", initial, {
+      choices: () => pending.promise.then((response) => response.clone()),
+    });
     const { user } = renderRoute("/profile/contacts", { locale: "en" });
     const select = await screen.findByRole("combobox", { name: t.role });
     expect(disabled(select)).toBe(true);
     expect(screen.queryByText(ROLE_ID)).toBeNull();
-    await act(async () => { pending.resolve(Response.json(roleChoices)); });
+    await act(async () => {
+      pending.resolve(Response.json(roleChoices));
+    });
     await waitFor(() => expect(disabled(select)).toBe(false));
     await user.click(select);
     await user.click(await screen.findByRole("option", { name: "Technical" }));
@@ -356,9 +480,10 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   it("retries failed role choices without losing entered contact data", async () => {
     let unavailable = true;
     const initial = contactsSection({ contacts: [contact(1, { roleId: null })] });
-    const api = sectionApi("contacts", initial, { choices: () => unavailable
-      ? Response.json({ status: 503, code: "unavailable" }, { status: 503 })
-      : Response.json(roleChoices) });
+    const api = sectionApi("contacts", initial, {
+      choices: () =>
+        unavailable ? Response.json({ status: 503, code: "unavailable" }, { status: 503 }) : Response.json(roleChoices),
+    });
     const { user } = renderRoute("/profile/contacts", { locale: "en" });
     const input = await screen.findByRole("textbox", { name: t.fullName });
     await screen.findByText(t.referenceLoadError);
@@ -375,13 +500,20 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     await user.click(await screen.findByRole("option", { name: "Technical" }));
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts[0]).toMatchObject({ fullName: "Keep while retrying", roleId: ROLE_ID });
+    expect((api.writes[0].data as ContactsRead).contacts[0]).toMatchObject({
+      fullName: "Keep while retrying",
+      roleId: ROLE_ID,
+    });
   });
 
   it("links the missing contacts group to its existing form container", async () => {
-    sectionApi("contacts", contactsSection({ contacts: [] }, { completeness: { percent: 0, missing: [
-      { path: "contacts", code: "required" },
-    ] } }));
+    sectionApi(
+      "contacts",
+      contactsSection(
+        { contacts: [] },
+        { completeness: { percent: 0, missing: [{ path: "contacts", code: "required" }] } },
+      ),
+    );
     const { user } = renderRoute("/profile/contacts", { locale: "en" });
     await screen.findByRole("button", { name: t.addContact });
     await user.click(screen.getByText(t.missingTitle));
@@ -410,13 +542,22 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     const input = screen.getAllByRole("textbox", { name: t.fullName })[0];
     await user.clear(input);
     await user.type(input, "My local edit");
-    api.setState(contactsSection({ contacts: [contact(1, { fullName: "Newer server edit" }), contact(2), contact(3)] }, { editVersion: 4 }));
+    api.setState(
+      contactsSection(
+        { contacts: [contact(1, { fullName: "Newer server edit" }), contact(2), contact(3)] },
+        { editVersion: 4 },
+      ),
+    );
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.errors.section_changed);
     expect(valueOf(input)).toBe("My local edit");
-    expect(api.requests.mock.calls.filter(([url]) => String(url) === api.path && !String(url).includes("?"))).toHaveLength(2);
+    expect(
+      api.requests.mock.calls.filter(([url]) => String(url) === api.path && !String(url).includes("?")),
+    ).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: t.reloadReplace }));
-    await waitFor(() => expect(valueOf(screen.getAllByRole("textbox", { name: t.fullName })[0])).toBe("Newer server edit"));
+    await waitFor(() =>
+      expect(valueOf(screen.getAllByRole("textbox", { name: t.fullName })[0])).toBe("Newer server edit"),
+    );
     expect(screen.queryByText(t.errors.section_changed)).toBeNull();
     expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(true);
   });

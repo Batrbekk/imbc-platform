@@ -170,24 +170,38 @@ describe.skipIf(!databaseUrl)(
       await pool?.end();
     });
 
-    it('оператор и наблюдатель создаются; major только у оператора; тот же тип и имя без учёта регистра — 409 organization_exists; тип manufacturer или imbc — 400 (ADM-03, GEN-05)', async () => {
+    it('обычный оператор и наблюдатель создаются; новый major отвергается; тот же тип и имя без учёта регистра — 409 organization_exists; тип manufacturer или imbc — 400 (ADM-03, GEN-05)', async () => {
       const controller = organizationsController();
       const name = `Оператор ${randomUUID()}`;
       const operator = await controller.create(
         admin,
-        { name: `  ${name} `, type: 'operator', isMajorOperator: true },
+        { name: `  ${name} `, type: 'operator', isMajorOperator: false },
         REQUEST,
       );
       expect(operator).toEqual({
-        organization: { id: expect.any(String), name, type: 'operator', isMajorOperator: true },
+        organization: { id: expect.any(String), name, type: 'operator', isMajorOperator: false },
       });
+      const refusedName = `Noncanonical major ${randomUUID()}`;
+      expect(
+        await problem(
+          controller.create(admin, { name: refusedName, type: 'operator', isMajorOperator: true }, REQUEST),
+        ),
+      ).toEqual({ status: 409, code: 'major_operator_not_canonical' });
+      expect((await pool.query('select 1 from organizations where name=$1', [refusedName])).rowCount).toBe(0);
+      expect(
+        (
+          await pool.query("select 1 from audit_entries where action='organization.created' and diff->>'name'=$1", [
+            refusedName,
+          ])
+        ).rowCount,
+      ).toBe(0);
       const observer = await controller.create(admin, { name, type: 'observer' }, REQUEST);
       // Наблюдатель с тем же именем — другой тип, допускается; отметки major у него нет.
       expect(observer.organization).toMatchObject({ name, type: 'observer', isMajorOperator: false });
 
       const [created] = await audits('organization.created', operator.organization.id);
       expect(created).toMatchObject({
-        diff: { name, type: 'operator', isMajorOperator: true },
+        diff: { name, type: 'operator', isMajorOperator: false },
         is_account_event: true,
         ip: '192.0.2.10',
         user_id: admin.user.id,
@@ -243,7 +257,19 @@ describe.skipIf(!databaseUrl)(
 
     it('отметка major ставится и снимается только у оператора; наблюдателю — 409 not_operator; повтор без изменения — без второй записи аудита', async () => {
       const controller = organizationsController();
-      const operator = await createOrganization('operator');
+      const ordinary = await createOrganization('operator');
+      expect(
+        await problem(controller.setMajorOperator(admin, ordinary.id, { isMajorOperator: true }, REQUEST)),
+      ).toEqual({ status: 409, code: 'major_operator_not_canonical' });
+      expect(await audits('organization.major_operator_changed', ordinary.id)).toEqual([]);
+      const operator = (
+        await pool.query(
+          'select o.id,o.name,o.type,o.is_major_operator as "isMajorOperator" from canonical_major_operator c join organizations o on o.id=c.organization_id where c.code=\'NCOC\'',
+        )
+      ).rows[0]!;
+      expect(operator.isMajorOperator).toBe(true);
+      await pool.query('update organizations set is_major_operator=false where id=$1', [operator.id]);
+      operator.isMajorOperator = false;
       const observer = await createOrganization('observer');
 
       expect(await controller.setMajorOperator(admin, operator.id, { isMajorOperator: true }, REQUEST)).toEqual({
@@ -572,9 +598,12 @@ describe.skipIf(!databaseUrl)(
     it('ответы не содержат БИН и полей профиля (ADM-06)', async () => {
       const organizations = organizationsController();
       const operator = await organizations.create(admin, { name: `ADM-06 ${randomUUID()}`, type: 'operator' }, REQUEST);
+      const canonicalId = (await pool.query("select organization_id from canonical_major_operator where code='NCOC'"))
+        .rows[0]!.organization_id;
+      await pool.query('update organizations set is_major_operator=false where id=$1', [canonicalId]);
       const responses: unknown[] = [
         operator,
-        await organizations.setMajorOperator(admin, operator.organization.id, { isMajorOperator: true }, REQUEST),
+        await organizations.setMajorOperator(admin, canonicalId, { isMajorOperator: true }, REQUEST),
         await organizations.setImbcMailbox(admin, { email: 'adm06@imbc.local' }, REQUEST),
         await invite(operator.organization.id, 'operator'),
         await new AccountsService(db).list(),

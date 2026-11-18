@@ -1,0 +1,590 @@
+{
+  "jobPartitions": [
+    {
+      "id": "d4ad0941-6cec-4b30-9e4f-a251251d3da2",
+      "partition": "pgboss_auth_test.job_common"
+    },
+    {
+      "id": "399b453e-53ea-4f3b-a6ad-0f30b1d53d62",
+      "partition": "pgboss_auth_test.job_common"
+    },
+    {
+      "id": "18dd39bc-348d-4509-a5f6-bb6b105b1495",
+      "partition": "pgboss_auth_test.job_common"
+    }
+  ],
+  "runtime": "isolated exact legacy business source; actualapplyMigrations0–31",
+  "before": {
+    "drizzle.__drizzle_migrations": {
+      "n": 32,
+      "hash": "3804d3be4fd6101db0af78cd86c3d815"
+    },
+    "pgboss_auth_test.bam": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "pgboss_auth_test.instance": {
+      "n": 1,
+      "hash": "e071bb148f4f2ba1bd23de172017ae76"
+    },
+    "pgboss_auth_test.job": {
+      "n": 3,
+      "hash": "5e3455899650306a7e612a50e5eb52f9"
+    },
+    "pgboss_auth_test.job_common": {
+      "n": 3,
+      "hash": "5e3455899650306a7e612a50e5eb52f9"
+    },
+    "pgboss_auth_test.job_dependency": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "pgboss_auth_test.queue": {
+      "n": 3,
+      "hash": "a79206dc423fdeb971e82a7e14e7bf41"
+    },
+    "pgboss_auth_test.queue_stats": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "pgboss_auth_test.queue_stats_20261116": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "pgboss_auth_test.queue_stats_20261117": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "pgboss_auth_test.schedule": {
+      "n": 1,
+      "hash": "4561b83675bb5c8c6107e73930ecebd8"
+    },
+    "pgboss_auth_test.subscription": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "pgboss_auth_test.version": {
+      "n": 1,
+      "hash": "5b26b28783bcc5910adfd0b22357e8c9"
+    },
+    "pgboss_auth_test.warning": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.account_nda_acceptance": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.activity_snapshots": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.adata_allowance": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.adata_main_snapshot": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.api_access": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.audit_entries": {
+      "n": 15,
+      "hash": "9859a35eb1fa17172618ae90cabd657d"
+    },
+    "public.auth_rate_limits": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.auth_security_events": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.auth_sync_state": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.catalog_visible": {
+      "n": 1,
+      "hash": "22b1cec25f495af179d0b182c9e9d2f2"
+    },
+    "public.certificate": {
+      "n": 4,
+      "hash": "944d349cf81369d6ee14b5a73ad42584"
+    },
+    "public.certificate_identity": {
+      "n": 4,
+      "hash": "909631cbeea4c34c3e122b7c9eda5b69"
+    },
+    "public.certificates": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.company_founder": {
+      "n": 1,
+      "hash": "e9262ddeaa04f93ad3c72c1c7f326e45"
+    },
+    "public.contact": {
+      "n": 3,
+      "hash": "af4b36c695ea921997de390e2a2e6be6"
+    },
+    "public.contacts": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.dictionary": {
+      "n": 18,
+      "hash": "9bae77c9946899917e3dac5440159b9e"
+    },
+    "public.dictionary_entry": {
+      "n": 14,
+      "hash": "37b7e9719f5365895948161e831cb3d0"
+    },
+    "public.dictionary_entry_translation": {
+      "n": 36,
+      "hash": "e2ed0c9f73c840c8b98fa145fe0f187f"
+    },
+    "public.diligence_operation": {
+      "n": 1,
+      "hash": "3b6682bb7ff7b4c3ba0ef0f87c3f9ab8"
+    },
+    "public.diligence_refresh_outbox": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.diligence_source_snapshot": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.document": {
+      "n": 2,
+      "hash": "d9da235c431211af46942f74d5ad905d"
+    },
+    "public.document_identity": {
+      "n": 2,
+      "hash": "219ff28ecff4e06999805b44c3fb60de"
+    },
+    "public.documents": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.due_diligence_check": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.due_diligence_record": {
+      "n": 1,
+      "hash": "da3b72962f0f0ec049fb2d65a605b5a7"
+    },
+    "public.due_diligence_records": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.e_ondiris_profile_refresh": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.e_ondiris_record": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.e_ondiris_sync_scope": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.equipment_item": {
+      "n": 1,
+      "hash": "4692056ace67ae56f98aa9ed5da4185a"
+    },
+    "public.equipment_items": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.equipment_product_line": {
+      "n": 1,
+      "hash": "cd7fce5bda17424067fba6283727a32f"
+    },
+    "public.equipment_product_links": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.export_files": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.export_subscriptions": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.external_check": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.external_check_attempt": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.file_object": {
+      "n": 8,
+      "hash": "3980ff213a66c0101ed36ec4dd658a34"
+    },
+    "public.file_version": {
+      "n": 8,
+      "hash": "6931e5365bf34fd19623f5b636c6b427"
+    },
+    "public.forecast_lines": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.forecast_versions": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_engagement": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_engagement_source": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_eoi_email_event": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_note": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_notes": {
+      "n": 1,
+      "hash": "690e7c9893a0c8f02bd2e1a2dc107b21"
+    },
+    "public.imbc_product_context": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_records_operation": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_records_operation_child": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.imbc_requests": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_company": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_company_country": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_contact": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_contact_email": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_contact_phone": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_entry": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_entry_commodity": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.lps_location": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.main_contact_ownership": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.main_information": {
+      "n": 1,
+      "hash": "b4f7c0519fd66077c1ab669ce28d200d"
+    },
+    "public.main_information_oked": {
+      "n": 1,
+      "hash": "8ab79a9cf6a6c9f5ebe64b4758803d6e"
+    },
+    "public.main_site_ownership": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.main_site_source_binding": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.main_source_pin": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.main_source_refresh_outbox": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.manufacturer_profile": {
+      "n": 1,
+      "hash": "6acaaf3df00d9d4818a03d68a9a5addd"
+    },
+    "public.nda_acceptance": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.nda_acceptance_bridge": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.nda_version": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.notification": {
+      "n": 1,
+      "hash": "c3ef0cfc584605d812d60e5d222a7882"
+    },
+    "public.notification_rule": {
+      "n": 17,
+      "hash": "afc94e1202f38331e40330394784c627"
+    },
+    "public.operator_notes": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.operator_requests": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.operator_visit_marks": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.org_chart_sample": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.organizations": {
+      "n": 5,
+      "hash": "6b7032c86d93d67797dd610fe5bb486d"
+    },
+    "public.otp_codes": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.personnel": {
+      "n": 1,
+      "hash": "34bf63b5ff12ce217181085d7cad953e"
+    },
+    "public.personnel_cv": {
+      "n": 1,
+      "hash": "7cbd38ca90a6b4866cd56dac3e39d041"
+    },
+    "public.personnel_org_chart": {
+      "n": 1,
+      "hash": "f08675d6a8ee6e1724ce069f1eb95c4e"
+    },
+    "public.policy_rule": {
+      "n": 76,
+      "hash": "e949fcd8341739964bd01e910924946d"
+    },
+    "public.prefilled_value": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.product_line": {
+      "n": 1,
+      "hash": "74c29492ffa984f05c972cfe4636d596"
+    },
+    "public.product_line_certificate": {
+      "n": 1,
+      "hash": "a67daf88780642b986d26949c53afd22"
+    },
+    "public.product_line_identity": {
+      "n": 1,
+      "hash": "34c313c62c84efc8c0a3d2713bc029a7"
+    },
+    "public.product_line_kpved": {
+      "n": 1,
+      "hash": "1e6e5dc3716a632c98441dd97470d023"
+    },
+    "public.product_lines": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.production": {
+      "n": 1,
+      "hash": "9c9624904451c050e522a0bbcf54e119"
+    },
+    "public.production_photo": {
+      "n": 1,
+      "hash": "c2cff08623146852bfca808053ece5ea"
+    },
+    "public.production_process": {
+      "n": 1,
+      "hash": "a935d96471dcee1509da2a887bfef88c"
+    },
+    "public.production_site": {
+      "n": 1,
+      "hash": "90f56dc72106025d295fde77e894afeb"
+    },
+    "public.production_site_identity": {
+      "n": 1,
+      "hash": "c12a8cd5178944dc0b2aba7fa7cfac32"
+    },
+    "public.products_section": {
+      "n": 1,
+      "hash": "0002719a2997095f1559be815b67b683"
+    },
+    "public.profile_file_history": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.profile_section": {
+      "n": 7,
+      "hash": "1c3dcdd830f326d1446c7e40c5ef2779"
+    },
+    "public.profile_section_candidate": {
+      "n": 7,
+      "hash": "df32a8b0b8ab5d422a98a2b6a4a24603"
+    },
+    "public.profile_sections": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.responsibility_acceptances": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.review_assignment": {
+      "n": 1,
+      "hash": "0a612141418dab56674af956f43c45d6"
+    },
+    "public.review_assignment_section": {
+      "n": 7,
+      "hash": "881e9b54b7a7dfe7c2ddb9e88af6d0ae"
+    },
+    "public.review_assignments": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.review_decision": {
+      "n": 10,
+      "hash": "8c9dc9b0464a232c6e8cc06af09ab73a"
+    },
+    "public.review_decisions": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.revision_file_version": {
+      "n": 7,
+      "hash": "993dff0259332902e8f1f1228918107e"
+    },
+    "public.revoked_idp_sessions": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.section_revision": {
+      "n": 7,
+      "hash": "4c9d5751ff5e6a824af99749a3431bfc"
+    },
+    "public.section_revisions": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.sessions": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.shareholders": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.site_survey_notice_outbox": {
+      "n": 1,
+      "hash": "ddb31bc9e035361a7dae88ddb88d03e0"
+    },
+    "public.site_survey_notices": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.site_survey_operation": {
+      "n": 1,
+      "hash": "310866b23ff0ad219e4401293cf14be7"
+    },
+    "public.site_survey_publication_state": {
+      "n": 1,
+      "hash": "f4b59c3b4c13dcfbe2796566d1f311ec"
+    },
+    "public.site_survey_record": {
+      "n": 1,
+      "hash": "d050a9e5b893433e05dd6555a314ccd9"
+    },
+    "public.site_survey_records": {
+      "n": 1,
+      "hash": "83751b5a70392df81e65ac85abc61f56"
+    },
+    "public.site_survey_request": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.submission_requirement": {
+      "n": 5,
+      "hash": "c3acf967d63692b369a53d1ec17b787d"
+    },
+    "public.tech_spec_files": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.trusted_devices": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.update_confirmations": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    "public.user_accounts": {
+      "n": 2,
+      "hash": "385eaaade80bb81010846f47c3127780"
+    },
+    "public.works_with_marks": {
+      "n": 0,
+      "hash": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+  },
+  "card": {
+    "organization_id": "01a1e4dd-950a-7bc9-9e50-4341cc22e84c",
+    "profile_id": "01a1e4dd-950d-7c25-993d-33da719c7f38",
+    "tier": "tier_2"
+  },
+  "notice": {
+    "profile_id": "01a1e4dd-950d-7c25-993d-33da719c7f38",
+    "organization_id": "01a1e4dd-950a-7bc9-9e50-4341cc22e84c",
+    "generation": "1",
+    "site_surveyed": true
+  },
+  "pins": {
+    "id": "ec9246db-bac1-4622-b4a9-06feaca64c8b",
+    "file_object_id": "01a1e4dd-96d1-74e9-b8a9-8a3d1b2830fb",
+    "file_version_id": "01a1e4dd-96d1-7cff-931d-50d22eb9f0d6"
+  },
+  "drained": true,
+  "nonempty": 59,
+  "rows": 338
+}

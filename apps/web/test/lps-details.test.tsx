@@ -12,8 +12,8 @@ import { renderRoute } from "./support/render";
 const routes = [{ path: "/lps", Component: LpsPage }];
 function entry() { const value = { ...LPS_ENTRY }; delete (value as Partial<typeof value>).rowNumber; return value; }
 const detailPath = `GET /api/v1/lps/entries/${LPS_ENTRY.id}`;
-const cases = (["expert", "operator", "director"] as const).flatMap((role) => (["en", "ru", "kk"] as const).map((locale) => ({ role, locale })));
-describe("OPR-39 full LPS record reader", () => {
+const cases = (["expert", "administrator", "director"] as const).flatMap((role) => (["en", "ru", "kk"] as const).map((locale) => ({ role, locale })));
+describe("LPS-03 full staff record reader; operator projection pending", () => {
   it.each(cases)("$role can open and close complete readonly details by keyboard in $locale", async ({ role, locale }) => {
     const value = { ...entry(), scopeDescription: "Full current product description\n" + "Long business text. ".repeat(30), newJobs: null };
     const calls = stubLps(role, { [detailPath]: { body: value } });
@@ -50,7 +50,7 @@ describe("OPR-39 full LPS record reader", () => {
   it("unknown/empty groups keep every business label, and reopening reads the current record again", async () => {
     let reads = 0;
     const current = { ...entry(), company: { ...LPS_ENTRY.company, countries: [] }, commodityTypes: [], commodityGroups: [], locations: [], contacts: [], investmentUsd: null, newJobs: null, comment: null, plannedLaunch: null, lastUpdatedOn: null };
-    stubLps("operator", { [detailPath]: () => { reads++; return new Response(JSON.stringify({ ...current, scopeDescription: `Current version ${reads}` }), { headers: { "content-type": "application/json" } }); } });
+    stubLps("administrator", { [detailPath]: () => { reads++; return new Response(JSON.stringify({ ...current, scopeDescription: `Current version ${reads}` }), { headers: { "content-type": "application/json" } }); } });
     const { user } = renderRoute("/lps", { routes, locale: "en" });
     const trigger = within(await screen.findByRole("table")).getByRole("button", { name: en.lps.openDetails.replace("{company}", LPS_ENTRY.company.name) });
     await user.click(trigger);

@@ -1,0 +1,9 @@
+import type { LpsOperatorDashboard } from "@imbc/contracts";
+import { useLocale,useTranslations } from "use-intl";
+import { Button } from "@/components/ui/button";
+import { useFormat } from "@/i18n/format";
+import { operatorLpsName } from "./name";
+export function OperatorLpsDashboard({data,drilldown}:{data:LpsOperatorDashboard;drilldown:(key:string,id:string)=>void}){
+  const t=useTranslations("lpsOperator"),locale=useLocale(),format=useFormat();
+  return <section aria-label={t("dashboard")} className="min-w-0 space-y-4"><div className="grid grid-cols-2 gap-3">{([['totalEntries','entries'],['totalCompanies','companies']] as const).map(([key,label])=><div key={key} className="min-w-0 rounded-lg border p-4"><h2 className="text-sm text-muted-foreground">{t(label)}</h2><p className="text-2xl font-semibold">{format.number(data[key])}</p></div>)}</div><p className="text-sm text-muted-foreground">{t("bucketHint")}</p><div className="grid min-w-0 gap-4 md:grid-cols-3">{([{key:'statuses',filter:'statusIds',label:'status'},{key:'commodityGroups',filter:'commodityGroupIds',label:'commodityGroups'},{key:'regions',filter:'regionIds',label:'regions'}] as const).map(group=><section key={group.key} aria-label={t(`columns.${group.label}`)} className="min-w-0 rounded-lg border p-4"><h2 className="mb-3 font-semibold">{t(`columns.${group.label}`)}</h2>{data[group.key].map(bucket=><Button key={bucket.reference?.id??'unknown'} variant="ghost" className="h-auto w-full justify-between gap-3 whitespace-normal px-2 py-2 text-left" onClick={()=>drilldown(group.filter,bucket.reference?.id??'unknown')}><span className="min-w-0 wrap-anywhere">{bucket.reference?operatorLpsName(bucket.reference,locale):t('unknown')}</span><span>{format.number(bucket.count)}</span></Button>)}</section>)}</div></section>;
+}

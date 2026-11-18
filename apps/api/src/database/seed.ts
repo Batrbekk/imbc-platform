@@ -209,7 +209,8 @@ export async function seedDemo(pool: pg.Pool): Promise<ReferenceLoadResult[]> {
         (
           await tx
             .insert(organizations)
-            .values({ type, name, isMajorOperator: key === 'operator' })
+            // Вымышленная организация seed остаётся обычным оператором; canonical registry задаёт только NCOC/TCO/KPO.
+            .values({ type, name, isMajorOperator: false })
             .returning()
         )[0]!.id;
     }

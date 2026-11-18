@@ -1,4 +1,4 @@
-import { LPS_SORT_COLUMNS, ROLES } from "@imbc/contracts";
+import { LPS_SORT_COLUMNS, LPS_STAFF_ROLES, ROLES } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { LpsCompaniesPage } from "@/routes/app/lps-companies";
@@ -17,10 +17,10 @@ describe("LPS producer-independent register", () => {
   it.each(ROLES)("%s receives only its permitted controls and denied roles issue no G request", async (role) => {
     const calls = stubLps(role);
     renderRoute("/lps", { routes, locale: "en" });
-    if (["expert", "operator", "director"].includes(role)) {
+    if (["expert", "administrator", "director"].includes(role)) {
       expect(await screen.findByText(LPS_COMPANY.name)).toBeTruthy();
-      expect(Boolean(screen.queryByRole("button", { name: en.lps.newEntry }))).toBe(role === "expert");
-      expect(Boolean(screen.queryByRole("button", { name: en.lps.edit }))).toBe(role === "expert");
+      expect(Boolean(screen.queryByRole("button", { name: en.lps.newEntry }))).toBe(["expert", "administrator", "director"].includes(role));
+      expect(Boolean(screen.queryByRole("button", { name: en.lps.edit }))).toBe(["expert", "administrator", "director"].includes(role));
       expect(screen.queryByText(/NDA/)).toBeNull();
     } else {
       expect(await screen.findByText(en.lps.errors.forbidden)).toBeTruthy();
@@ -28,11 +28,11 @@ describe("LPS producer-independent register", () => {
     }
   });
   it.each(["en", "ru", "kk"] as const)("all nineteen columns, eighteen sorts and aligned unknown contacts render in %s", async (locale) => {
-    stubLps("operator");
+    stubLps("expert");
     renderRoute("/lps", { routes, locale });
     const t = { en, ru, kk }[locale].lps;
     const table = await screen.findByRole("table");
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(19);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(20);
     for (const key of LPS_SORT_COLUMNS) expect(within(table).getByRole("button", { name: t.columns[key] })).toBeTruthy();
     expect(within(table).getAllByText("Demo region")).toHaveLength(2);
     expect(within(table).getByText("general@lps.local")).toBeTruthy();
@@ -41,6 +41,43 @@ describe("LPS producer-independent register", () => {
     expect(within(table).getAllByRole("columnheader")[11].textContent).toBe(t.columns.newJobs);
     expect(document.body.textContent).not.toContain(lpsId(40));
     expect(document.body.textContent).not.toContain("MISSING_MESSAGE");
+  });
+  it.each(LPS_STAFF_ROLES.flatMap(role => (["en", "ru", "kk"] as const).map(locale => ({role,locale}))))("$role saves full staff business fields in $locale without replacing business date", async ({role,locale}) => {
+    const t={en,ru,kk}[locale].lps;
+    let current={...LPS_ENTRY};
+    const calls=stubLps(role,{
+      "GET /api/v1/lps/entries":()=>new Response(JSON.stringify(lpsList([current])),{headers:{"content-type":"application/json"}}),
+      [`PUT /api/v1/lps/entries/${LPS_ENTRY.id}`]:(_url,init)=>{
+        const body=JSON.parse(String(init?.body));
+        current={...current,scopeDescription:body.scopeDescription,investmentUsd:body.investmentUsd,newJobs:body.newJobs,
+          comment:body.comment,plannedLaunch:body.plannedLaunch,lastUpdatedOn:body.lastUpdatedOn,contacts:body.contacts};
+        const output={...current};delete(output as Partial<typeof output>).rowNumber;
+        return new Response(JSON.stringify(output),{headers:{"content-type":"application/json"}});
+      },
+    });
+    const {user}=renderRoute("/lps",{routes,locale});
+    await user.click(await screen.findByRole("button",{name:t.edit}));
+    const dialog=screen.getByRole("dialog");
+    expect(within(dialog).getByRole("combobox",{name:t.companyRequired})).toBeTruthy();
+    expect(within(dialog).getByRole("button",{name:t.addContact})).toBeTruthy();
+    expect(within(dialog).getByRole("button",{name:t.addLocation})).toBeTruthy();
+    const scope=within(dialog).getByRole("textbox",{name:t.scopeRequired});await user.clear(scope);await user.type(scope,`Staff revised ${role} ${locale}`);
+    const money=within(dialog).getByRole("textbox",{name:t.columns.investmentUsd});await user.clear(money);await user.type(money,"9007199254740993.0001200");
+    const launch=within(dialog).getByRole("textbox",{name:t.columns.plannedLaunch});await user.clear(launch);await user.type(launch,"Q4 2028 / Q1 2029");
+    await user.click(within(dialog).getByRole("button",{name:t.save}));
+    await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+    await screen.findAllByText(`Staff revised ${role} ${locale}`);
+    const body=JSON.parse(String(responses(calls,"PUT","entries")[0][1]?.body));
+    expect(body).toMatchObject({companyId:LPS_COMPANY.id,investmentUsd:"9007199254740993.0001200",newJobs:null,
+      plannedLaunch:"Q4 2028 / Q1 2029",lastUpdatedOn:"2026-10-12",commodityTypeIds:[LPS_ENTRY.commodityTypes[0].id],
+      locations:LPS_ENTRY.locations.map(row=>({id:row.id,city:row.city,regionId:row.region!.id})),contacts:LPS_ENTRY.contacts});
+    expect(body).not.toHaveProperty("createdBy");expect(body).not.toHaveProperty("updatedAt");
+  });
+  it("operator pending compact-view boundary displays denial and never requests full staff facts",async()=>{
+    const calls=stubLps("operator");renderRoute("/lps",{routes,locale:"en"});
+    await screen.findByText(en.lps.errors.forbidden);
+    expect(responses(calls,"GET","entries")).toHaveLength(0);expect(responses(calls,"GET","dashboard")).toHaveLength(0);
+    expect(screen.queryByText(LPS_ENTRY.company.name)).toBeNull();expect(screen.queryByRole("button",{name:en.lps.newEntry})).toBeNull();
   });
   it("a dashboard Unknown drilldown retains repeated type/city filters and resets only paging", async () => {
     const calls = stubLps("director");
@@ -58,7 +95,7 @@ describe("LPS producer-independent register", () => {
     expect(sent.searchParams.getAll("commodityTypeIds")).toEqual(url.getAll("commodityTypeIds"));
   });
   it("invalid copied ranges do not send a business request and can be cleared", async () => {
-    const calls = stubLps("operator");
+    const calls = stubLps("expert");
     const { user } = renderRoute("/lps?lastUpdatedFrom=2026-12-31&lastUpdatedTo=2026-01-01", { routes, locale: "en" });
     await screen.findByText(en.lps.invalidFilters);
     expect(responses(calls, "GET", "entries")).toHaveLength(0);
@@ -202,7 +239,7 @@ describe("LPS producer-independent register", () => {
   });
   it("table paging, sort and Back retain the same repeated filters; errors have a separate retry", async () => {
     let requests = 0;
-    const calls = stubLps("operator", { "GET /api/v1/lps/entries": (url) => {
+    const calls = stubLps("expert", { "GET /api/v1/lps/entries": (url) => {
       requests++;
       if (requests === 1) return new Response(JSON.stringify({ code: "busy", title: "busy", status: 409 }), { status: 409 });
       return new Response(JSON.stringify(lpsList([LPS_ENTRY], 120, Number(url.searchParams.get("offset") ?? 0))), { headers: { "content-type": "application/json" } });

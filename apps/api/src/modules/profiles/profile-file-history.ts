@@ -40,19 +40,18 @@ export async function readProfileFileHistory(
   const { rows } = await tx.execute<{
     id: string; revisionId: string; editVersion: number; recordedAt: Date | string;
     fileId: string; versionId: string; versionNumber: number; originalName: string;
-    byteSize: string | number; mediaType: string; scanState: string; rejectionReason: string | null;
+    byteSize: string | number; mediaType: string; contentAvailable: boolean;
     uploadedAt: Date | string;
   }>(sql`select h.id, h.section_revision_id as "revisionId", h.edit_version as "editVersion",
     h.recorded_at as "recordedAt", f.id as "fileId", v.id as "versionId", v.version_number as "versionNumber",
     v.original_name as "originalName", v.byte_size as "byteSize",
-    coalesce(v.detected_media_type,v.declared_media_type) as "mediaType", v.scan_state as "scanState",
-    v.rejection_reason as "rejectionReason", v.uploaded_at as "uploadedAt"
+    coalesce(v.detected_media_type,v.declared_media_type) as "mediaType", v.storage_verified_at is not null and f.purge_requested_at is null as "contentAvailable", v.uploaded_at as "uploadedAt"
     ${scope} order by h.recorded_at desc, h.id desc limit ${input.limit} offset ${input.offset}`);
   return profileFileHistorySchema.parse({
     items: rows.map(({ id, revisionId, editVersion, recordedAt, ...file }) => ({
       id, revisionId, editVersion, recordedAt: new Date(recordedAt).toISOString(),
       file: { ...file, byteSize: Number(file.byteSize), uploadedAt: new Date(file.uploadedAt).toISOString(),
-        canDownload: file.scanState === 'passed' },
+        canDownload: file.contentAvailable },
     })), total: Number(totals[0]?.total ?? 0), offset: input.offset, limit: input.limit,
   });
 }

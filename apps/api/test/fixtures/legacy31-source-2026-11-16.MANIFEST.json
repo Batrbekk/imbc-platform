@@ -1,0 +1,892 @@
+{
+  "kind": "immutable test-only source archive; only dedicated disposable seed31 phase",
+  "sourceOwnerManifestSHA256": "00941a10ac4365f4cb1f281a388c010d16516d037b9a87074a7a336154ea05ec",
+  "sourceOwnerInputs": 385,
+  "sourceOwnerDrift": 0,
+  "originalSourceManifestSHA256": "e9d4234cd79823e048c050a6096ee92eb40d036312f3ea9494f67d703e57845a",
+  "knownEarlierManifestDelta": [
+    "apps/api/test/support/verified-fixture.ts"
+  ],
+  "entrypoint": "apps/api/test/file-cutover-legacy-seed.integration.test.ts",
+  "entrypointSHA256": "f2ad8e09dd78787f498421660a688864fba311b001bf8ec46aad4eb3e88c07ea",
+  "transitiveSourceCount": 141,
+  "assetClosure": "141 source closure reads only exact old0\u201331 migration files locally. Owned compiler config included; no .env/node_modules/private workbook. ESM/package/Vitest execution config generated separately from current approved dependency context, not attributed to historical385.",
+  "archiveSHA256": "8ecd2f472274b5d288f252137b5e8eb7cbb70c2c9bbf92deab871feac873d3e4",
+  "files": [
+    {
+      "path": "apps/api/drizzle/0000_init.sql",
+      "sha256": "b7123aabaa7a5d51ab57b6a30b389576f4a2ca5a5a9d3dd1383d12f15febd7eb",
+      "size": 42920
+    },
+    {
+      "path": "apps/api/drizzle/0001_auth_security.sql",
+      "sha256": "dbb6f57393ef722eced6af3eb3445167ab8ba168818cb57011c656271c63b6ae",
+      "size": 1103
+    },
+    {
+      "path": "apps/api/drizzle/0002_logout_revocation.sql",
+      "sha256": "b10f19009289ceed1e3b94d8e107ddcdab7a521319de43c835415ce9732ea1af",
+      "size": 232
+    },
+    {
+      "path": "apps/api/drizzle/0003_spec_v13_expand.sql",
+      "sha256": "99167c0b05166918e08d757b400a691cc30c0e08f4d9fb299442fb6344591b5f",
+      "size": 701
+    },
+    {
+      "path": "apps/api/drizzle/0004_catalog_tier.sql",
+      "sha256": "01f057e098a788b951b437ed81b67daca8090cb8da3e6b1ce5e39a501abd1ad1",
+      "size": 294
+    },
+    {
+      "path": "apps/api/drizzle/0005_adata_prefill.sql",
+      "sha256": "b3c605df813e95ec42a99bb745c2596f1270226f66d30d2231dbc79932fe2889",
+      "size": 4628
+    },
+    {
+      "path": "apps/api/drizzle/0006_spec_v13_contract.sql",
+      "sha256": "f266f21edd70cf84634432b919498b3528f39d487e8406b6b59444bc8c134254",
+      "size": 3331
+    },
+    {
+      "path": "apps/api/drizzle/0007_accounts_registration.sql",
+      "sha256": "471045043f81936adbf1cfecd32bc4b3ed111e6b89d306db62d77acbbfe04877",
+      "size": 3733
+    },
+    {
+      "path": "apps/api/drizzle/0008_reference_organizations.sql",
+      "sha256": "d4a3ab8c6cf124ffff0034e4254bd2ad25913851bd007ad3481d4c6f0dc933c3",
+      "size": 1381
+    },
+    {
+      "path": "apps/api/drizzle/0009_stage2_foundation.sql",
+      "sha256": "44c58889d6b4472e9616912777a918972b1aa844b5a1db78cf7d2c8284238fb9",
+      "size": 7726
+    },
+    {
+      "path": "apps/api/drizzle/0010_stage2_reference_data.sql",
+      "sha256": "6f03ce9d26b089133308ec524b155051a6824193165f2e33882862c66edfc11f",
+      "size": 3220
+    },
+    {
+      "path": "apps/api/drizzle/0011_stage2_contract.sql",
+      "sha256": "b7d589f5a57fbe377227b36aeb605f8213151289735f92d57e299e61a1fc6c7a",
+      "size": 8012
+    },
+    {
+      "path": "apps/api/drizzle/0012_file_rejection_reason.sql",
+      "sha256": "12a5e9ed27bc172bc09d6234f8f7fa1b3a0065ce522444fdb5948b4fba04e50a",
+      "size": 214
+    },
+    {
+      "path": "apps/api/drizzle/0013_profile_rename.sql",
+      "sha256": "e7dc5a51538444fee57815f91f83f51e3c388bbb3faeb9c8bd52c0f121a697cb",
+      "size": 4337
+    },
+    {
+      "path": "apps/api/drizzle/0014_stage3_profile_model.sql",
+      "sha256": "5fd5c5aa1eecba0f662a63d0e5d30b598d5f5b05bfef4b2c19a815bf62adc1a6",
+      "size": 30607
+    },
+    {
+      "path": "apps/api/drizzle/0015_stage3_profile_data.sql",
+      "sha256": "a60cc71b485cdcfaf493469a5e9f4f5f09fec448cd361d33bf355bb551ea2914",
+      "size": 17086
+    },
+    {
+      "path": "apps/api/drizzle/0016_tiny_hercules.sql",
+      "sha256": "494fdf927266987408da5376dca2e63af3575a05530c8f8b5c6273b089f68ced",
+      "size": 4598
+    },
+    {
+      "path": "apps/api/drizzle/0017_lumpy_ultimates.sql",
+      "sha256": "736952cf7730ac9535d9257c6be091df3ccff4da535679e9537c8cdea7f18526",
+      "size": 490
+    },
+    {
+      "path": "apps/api/drizzle/0018_profile_file_cleanup.sql",
+      "sha256": "6327a523d8f73d972b7448294be28882fba7d08867e231ffa67c898ddd4db2db",
+      "size": 6092
+    },
+    {
+      "path": "apps/api/drizzle/0019_profile_units.sql",
+      "sha256": "c04bc803787e167409fd7572d94e8dd121c9ea42af4567acf33e40ff5d1cb5de",
+      "size": 165
+    },
+    {
+      "path": "apps/api/drizzle/0020_stage3_review_foundation.sql",
+      "sha256": "39f108b4bdb96e36d9f2f4935325464a11a5aa5043da321606b8e223dea18138",
+      "size": 29294
+    },
+    {
+      "path": "apps/api/drizzle/0021_submission_requirement_serialization.sql",
+      "sha256": "c99a10ff60ae91cdbc4c187c882090ba4ed5f4b69b696787e345eeea7551dfff",
+      "size": 874
+    },
+    {
+      "path": "apps/api/drizzle/0022_account_nda_evidence.sql",
+      "sha256": "4f728482c949d3172d23e418bd90776ca406c9f9f93a92ad4fe59a71c61f8f4e",
+      "size": 17229
+    },
+    {
+      "path": "apps/api/drizzle/0023_release_policy_rules.sql",
+      "sha256": "6a6f7a126309587df628eb72db85e73a2275d68f088af9a276239312d1f25ce8",
+      "size": 821
+    },
+    {
+      "path": "apps/api/drizzle/0024_stage4a_eondiris.sql",
+      "sha256": "eb67676fb1e36738130a46ca62a1f1f150af37ae901933f244940e6ad7afd55c",
+      "size": 11713
+    },
+    {
+      "path": "apps/api/drizzle/0025_stage6b_lps.sql",
+      "sha256": "143a4b1b2f79eaa3b46acda7c3865971c1fb873e916e473a26a3b13e30854764",
+      "size": 17427
+    },
+    {
+      "path": "apps/api/drizzle/0026_stage4b_main_source_ownership.sql",
+      "sha256": "8eaa3874f83f3e6f22d1fded2b58a27f2d0c4c421bd5ca3c62a93979a06a7976",
+      "size": 28641
+    },
+    {
+      "path": "apps/api/drizzle/0027_canonical_due_diligence.sql",
+      "sha256": "25aa5075b155e0bcb2d4c0ab549fa941c35c92858431aef8a8483390706697e0",
+      "size": 22913
+    },
+    {
+      "path": "apps/api/drizzle/0028_stage5_unlock_retention.sql",
+      "sha256": "295cd7851912beeecca9655cd3e5874c492905480517c3d9f0ae1d2babff6bc7",
+      "size": 13425
+    },
+    {
+      "path": "apps/api/drizzle/0029_canonical_site_surveys.sql",
+      "sha256": "f09fddff9fcb1b3e9037cd69441c3b166ffe81ed91535331141c02823e2a3135",
+      "size": 27460
+    },
+    {
+      "path": "apps/api/drizzle/0030_survey_notice_delivery.sql",
+      "sha256": "5f1e9c57226d0bb8f76c354c143e1f62c5f6f8abe10b2e3bf4ae158bbe0c2942",
+      "size": 4566
+    },
+    {
+      "path": "apps/api/drizzle/0031_canonical_imbc_records.sql",
+      "sha256": "ee3b4b281fcd84f5b020311a4f44a127e8ab259f578ee445d225638252168b00",
+      "size": 42263
+    },
+    {
+      "path": "apps/api/drizzle/meta/_journal.json",
+      "sha256": "c8ea644aa05748d5e3da22b27141f601202df9c7c091f67e40eb3269d5b43b3d",
+      "size": 4776
+    },
+    {
+      "path": "apps/api/src/common/actor-transaction.ts",
+      "sha256": "ad6d664d1d0c6797f49e25a33000ac1f450b6703d7804a4941a762423d526e8c",
+      "size": 6039
+    },
+    {
+      "path": "apps/api/src/common/audit.service.ts",
+      "sha256": "9969ee63420c5a2c1311743ea28f27b8ff0e247ba5ce1e6c17f5df5985023aef",
+      "size": 1446
+    },
+    {
+      "path": "apps/api/src/common/policy.ts",
+      "sha256": "f8f53d2de0ae781d9840237d5fe19e74f960118d692fb3e90e0271ff656de41e",
+      "size": 2065
+    },
+    {
+      "path": "apps/api/src/common/problem.ts",
+      "sha256": "3440d6a1a04606cff101d0fa9ea8625498f6142da7107024293cb5d0d8a390f0",
+      "size": 3014
+    },
+    {
+      "path": "apps/api/src/common/response.ts",
+      "sha256": "e24d679f57b1a725cddc2dbf87d22743ee23d2fd96428e2c22b6d5124f7fc162",
+      "size": 650
+    },
+    {
+      "path": "apps/api/src/config/env.ts",
+      "sha256": "184e311410ece329b98d4cdc9a951eefda7d9901203be05de7c4a59dd2297f10",
+      "size": 7426
+    },
+    {
+      "path": "apps/api/src/database/database.module.ts",
+      "sha256": "0224fad3c120d76a51e6ca900afdc14a48cd580302b7abc2c39f3f4c17cd0e90",
+      "size": 1087
+    },
+    {
+      "path": "apps/api/src/database/lock-waits.ts",
+      "sha256": "2011801e5e8697007b6af2702f482f2e6b490091e93272100e0bfedf62bb2ee4",
+      "size": 1101
+    },
+    {
+      "path": "apps/api/src/database/migrator.ts",
+      "sha256": "afca3130e8d8d62f3d2dbf5e9d497b94fa4ea396ce7c536e6083459f28ebc420",
+      "size": 3240
+    },
+    {
+      "path": "apps/api/src/database/pg-errors.ts",
+      "sha256": "7b06cb3ec57f63effb3b43554c555f1c2f06269bc4f03583ac6891dad3c806f9",
+      "size": 2857
+    },
+    {
+      "path": "apps/api/src/database/policy-data.ts",
+      "sha256": "1f99e1de4c41e14fe9e61a2cdaff703dad55bbe906fe91b2a68700417255ca6d",
+      "size": 1863
+    },
+    {
+      "path": "apps/api/src/database/schema/_shared.ts",
+      "sha256": "313dd6ee7f58400c4f38b64ddc4ae1f5aae605962689d5d4f64ce6100e0f7d51",
+      "size": 542
+    },
+    {
+      "path": "apps/api/src/database/schema/access.ts",
+      "sha256": "39d39bd529f991d0f048684073b99978c3d660fc15870c8fe528e376c1184cc6",
+      "size": 11660
+    },
+    {
+      "path": "apps/api/src/database/schema/account-nda.ts",
+      "sha256": "387f17a37bd8b3cfeba3f0a0e9832394617122fd4f96330b44176e719ee8e305",
+      "size": 1275
+    },
+    {
+      "path": "apps/api/src/database/schema/due-diligence.ts",
+      "sha256": "1737018f567e036e036ec0c59cba158f4508ec301b4fb1107e17f17257224df1",
+      "size": 10008
+    },
+    {
+      "path": "apps/api/src/database/schema/e-ondiris-outbox.ts",
+      "sha256": "74d53ecd2c92721a981175d54492f4375317904d7d8a6b0686d5cc570de46c66",
+      "size": 1820
+    },
+    {
+      "path": "apps/api/src/database/schema/e-ondiris.ts",
+      "sha256": "aaf74a31215b478d2468c18d2473593cc83953c90bfbb9597399e37094f93478",
+      "size": 2763
+    },
+    {
+      "path": "apps/api/src/database/schema/enums.ts",
+      "sha256": "1a1836fb5b8569b800375bb526b30a18078450e65763871fc288740b3adc388d",
+      "size": 4372
+    },
+    {
+      "path": "apps/api/src/database/schema/exchange.ts",
+      "sha256": "61cb6f7bea0cdf77e580f6dc734111de8cf73996e8f9cfc9891ecb710f95bd8a",
+      "size": 3812
+    },
+    {
+      "path": "apps/api/src/database/schema/files.ts",
+      "sha256": "475a23d3bbfeaadc98986268298816521cc08d553fe17673cf22773e834c7c3a",
+      "size": 6179
+    },
+    {
+      "path": "apps/api/src/database/schema/imbc-records.ts",
+      "sha256": "8a2cf5b87e18f70f030cb5782f37c70a966a3e83e7dfb9993331bad1b74308ec",
+      "size": 9586
+    },
+    {
+      "path": "apps/api/src/database/schema/index.ts",
+      "sha256": "406c0450d804d92327d1e868ab84ee2470fe7b9a6d8f6ebfeb6222e5b92169fb",
+      "size": 910
+    },
+    {
+      "path": "apps/api/src/database/schema/lps.ts",
+      "sha256": "1465ee6f7e5d0cd71eeb8cea8650453f2dcd52f27fd5222de496f38acbae119a",
+      "size": 5758
+    },
+    {
+      "path": "apps/api/src/database/schema/main-source-ownership.ts",
+      "sha256": "635c7d25262a3ef5a3c445e9d6cdd9c2dcc524fe1fc30edf43bae01a5b3efa3b",
+      "size": 9202
+    },
+    {
+      "path": "apps/api/src/database/schema/notifications.ts",
+      "sha256": "47a97d55eb0b2374dbb0ebc2242ab169f9d4a34bfbcec4464800e052e879aa73",
+      "size": 3084
+    },
+    {
+      "path": "apps/api/src/database/schema/operator-notes.ts",
+      "sha256": "9aa3e9f6b7a83d02e2545cbb378dcdfa2c525933eabcc450a99960ee8a6583ef",
+      "size": 3662
+    },
+    {
+      "path": "apps/api/src/database/schema/platform.ts",
+      "sha256": "cb3debd982569aca38300d76c51ccb25f7c7a0750eb8f51289d6939bbe89c084",
+      "size": 5581
+    },
+    {
+      "path": "apps/api/src/database/schema/policy-rules.ts",
+      "sha256": "ffbaae992b00472e6dfc3d6beeb3c2502966ecf08d2403bff5a55ca8c563db80",
+      "size": 1018
+    },
+    {
+      "path": "apps/api/src/database/schema/profile-content.ts",
+      "sha256": "3f9e80e692d5b560d7543adfad67823436f9e265dad9591fce890abd04f8a0be",
+      "size": 17262
+    },
+    {
+      "path": "apps/api/src/database/schema/profile-file-history.ts",
+      "sha256": "36ee275c54502bcf35b979ce73067834050f6fb2175d30762ccc21cee1f0ec32",
+      "size": 1768
+    },
+    {
+      "path": "apps/api/src/database/schema/profile-review.ts",
+      "sha256": "93e239009aa0d423f8a596abecf5653cb3a4b18f3a58ddf13ac2ce2d0610be6e",
+      "size": 13567
+    },
+    {
+      "path": "apps/api/src/database/schema/profile.ts",
+      "sha256": "50947a44d0dcc020a3b6d6858389203d28d908c50efda5e1f4d7e2f65b54b134",
+      "size": 7227
+    },
+    {
+      "path": "apps/api/src/database/schema/profiles.ts",
+      "sha256": "43af47b27e1fb7371c2d0b6743d785c0ed542c85ae1deeff2d40c3ee1b31e871",
+      "size": 12695
+    },
+    {
+      "path": "apps/api/src/database/schema/records.ts",
+      "sha256": "51f8c64c5f2eb7cae3a2a3af2d4d642505a862238875bc02e5c0da099af6742a",
+      "size": 11764
+    },
+    {
+      "path": "apps/api/src/database/schema/reference.ts",
+      "sha256": "1c9b37f1ee47122dc5db364bb32b1e52d66f00e8cab0634643c48d74f65982ce",
+      "size": 4365
+    },
+    {
+      "path": "apps/api/src/database/schema/site-survey.ts",
+      "sha256": "e3c382e9945cbf0d361353a97893c001120ed9e50cd97815bb7f9e8b0ecf94e4",
+      "size": 10940
+    },
+    {
+      "path": "apps/api/src/database/submission-requirement-lock.ts",
+      "sha256": "8cd7eea1bde559b8818537a2c158208743ab5b0fc6aa2c18f2037feeb7afe5c0",
+      "size": 349
+    },
+    {
+      "path": "apps/api/src/database/transaction.ts",
+      "sha256": "66a76e0e6687dcbd4d84005b46929368bcd9cf5cf32de66183b7bb117621554a",
+      "size": 2172
+    },
+    {
+      "path": "apps/api/src/infra/infra.module.ts",
+      "sha256": "beca84d37d2ccb0123e805ec698158cd23e87fbd7a96cec536c4f1edbc803496",
+      "size": 6606
+    },
+    {
+      "path": "apps/api/src/jobs/queues.ts",
+      "sha256": "47d2f73d728210ffa2c265f8c1a60e2a218f9c483264040c3e78e993e50e112a",
+      "size": 10980
+    },
+    {
+      "path": "apps/api/src/modules/adata/adata.client.ts",
+      "sha256": "911e0dbe9c316c31a90d22ca32b6e97b833c3fab4e2677f1ed288962746aa8e7",
+      "size": 12073
+    },
+    {
+      "path": "apps/api/src/modules/adata/company-info.ts",
+      "sha256": "243594a6fb3bd6fade92e9b616e42523035e6a7c0e158d357b56944aecf59a8e",
+      "size": 6821
+    },
+    {
+      "path": "apps/api/src/modules/adata/numeric-json.ts",
+      "sha256": "889c326d5852c2c0485351005f45b3df6c05481292832a8d25228c4c05e601b5",
+      "size": 1158
+    },
+    {
+      "path": "apps/api/src/modules/auth/auth.types.ts",
+      "sha256": "717074b4b03eef88942f950d9e32292d6fb8067b372fc77c056a61e7af98700a",
+      "size": 616
+    },
+    {
+      "path": "apps/api/src/modules/due-diligence/catalog-projection.ts",
+      "sha256": "569e84626321b011c7c175df00433dfd532f33f48ff96516033d43904b0ae842",
+      "size": 9754
+    },
+    {
+      "path": "apps/api/src/modules/due-diligence/catalog.ts",
+      "sha256": "e6b62286b168c6fdff4ab096373e78a349064118134b67db880975af55951ccc",
+      "size": 9281
+    },
+    {
+      "path": "apps/api/src/modules/due-diligence/diligence-operation.ts",
+      "sha256": "157dcaa9fbca7d3d3a0084090382074df33c6ac91f00002f233b56d7df731658",
+      "size": 6962
+    },
+    {
+      "path": "apps/api/src/modules/due-diligence/diligence.service.ts",
+      "sha256": "e1abafd82681c3f69e31ab09f563a2aa1445230c7ec227f8d3fd3468dbb61494",
+      "size": 19035
+    },
+    {
+      "path": "apps/api/src/modules/due-diligence/report-files.ts",
+      "sha256": "686a6bf64b23571f981d7db5b9103493db76af65864bc079ff2a6b8719ad851f",
+      "size": 4045
+    },
+    {
+      "path": "apps/api/src/modules/due-diligence/scoring.ts",
+      "sha256": "403a6b02cff52843d06e9768e41fbff4f295f1c2a817f119c18e3a8d160fde70",
+      "size": 12510
+    },
+    {
+      "path": "apps/api/src/modules/files/antivirus.ts",
+      "sha256": "cb133167b5066d9a0c3637b6c575a69b6f9683d44e793f30c69714d32e8016a8",
+      "size": 885
+    },
+    {
+      "path": "apps/api/src/modules/files/file-access.ts",
+      "sha256": "bfa6f3f0e17bdfbbf32396aa95fa29db7be7e09ddab4bd81325b99eb43fbbcd4",
+      "size": 4310
+    },
+    {
+      "path": "apps/api/src/modules/files/file-owner.ts",
+      "sha256": "eb165c0e811c37adef1880d528c2343e041ae1a4019a40b543bc2f87343d0400",
+      "size": 4859
+    },
+    {
+      "path": "apps/api/src/modules/files/object-storage.ts",
+      "sha256": "8765b18e15aaf79b7ea94433bbf60cb977290f4c106f52e2f76216a11b2ca399",
+      "size": 8799
+    },
+    {
+      "path": "apps/api/src/modules/files/org-chart-sample.rules.ts",
+      "sha256": "96f054ea31655a1cbfc1ce8696212c6220051e4c2d470f69b8676b35fc7cba03",
+      "size": 5977
+    },
+    {
+      "path": "apps/api/src/modules/files/revision-file-snapshot.ts",
+      "sha256": "29e33d1b2c4d4dd25023f9cecd91023e8d2e9cf8348696c29cb3798632758d86",
+      "size": 6291
+    },
+    {
+      "path": "apps/api/src/modules/profiles/certificates.handler.ts",
+      "sha256": "fb351f56f133c25795d1a3a44a822c94b29cff07a22fb48e6c2afc12553dd6c0",
+      "size": 16329
+    },
+    {
+      "path": "apps/api/src/modules/profiles/contacts.handler.ts",
+      "sha256": "7cf958bc89bdecde39b28c10925bccbb3d30ff273e392474a2d27f1d273ea138",
+      "size": 4920
+    },
+    {
+      "path": "apps/api/src/modules/profiles/dictionary-choice.ts",
+      "sha256": "f2ccf6aae6f870644e18f279beadbbb5d8364a026d175fd2e2436cbeb64268d8",
+      "size": 1219
+    },
+    {
+      "path": "apps/api/src/modules/profiles/documents.handler.ts",
+      "sha256": "c0f7399fba705f67ef5850df886b25253c36c0d9d934681d43944201937290c3",
+      "size": 13639
+    },
+    {
+      "path": "apps/api/src/modules/profiles/main-information.handler.ts",
+      "sha256": "708e48028e47bdacbd3cfd8cb68dd2d820eee8b04bfba4c3db0aacb417b37343",
+      "size": 13509
+    },
+    {
+      "path": "apps/api/src/modules/profiles/main-source-materializer.ts",
+      "sha256": "d6bffb10937b3c994d8d687d34c5252869c349e36b9e7c284638ec6168a92b92",
+      "size": 20384
+    },
+    {
+      "path": "apps/api/src/modules/profiles/main-source-ownership.ts",
+      "sha256": "4901aff3b2f0f75520b72347cccb857903e7b6a101d304c68a1e8f496505b715",
+      "size": 12395
+    },
+    {
+      "path": "apps/api/src/modules/profiles/main-source.ts",
+      "sha256": "b2f08a8cba5f95e8a550f3bfc8ad75b8534e5aede2b462a1fa2145068d22fa37",
+      "size": 2039
+    },
+    {
+      "path": "apps/api/src/modules/profiles/own-profile-action.ts",
+      "sha256": "9ac4aaa8d308ee1d7ae182e41c00300311d4f12be62f9045c51699a5867a9b70",
+      "size": 1973
+    },
+    {
+      "path": "apps/api/src/modules/profiles/personnel.handler.ts",
+      "sha256": "bacb352e37f94f2b08759dee13c1590ef86f31152743bf9c779ded1218c19bcd",
+      "size": 5912
+    },
+    {
+      "path": "apps/api/src/modules/profiles/production.handler.ts",
+      "sha256": "78de38917d2936f254102c9b67a2f98a05025f635196d68955b18df03c66c480",
+      "size": 15066
+    },
+    {
+      "path": "apps/api/src/modules/profiles/products.handler.ts",
+      "sha256": "a84d3798a60d12514976d5ccda79242c4bbe808c436b07b65b54e110da38de0a",
+      "size": 30970
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-candidate.ts",
+      "sha256": "3680317a15b56b89f5ed70b0b582b53a5c8c76e030decdd87193313e669e5f1e",
+      "size": 5113
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-files.ts",
+      "sha256": "8b256526030cfea43d12bd2773a220af0345e2edb8c312de17ce4d4e3f0dc4ec",
+      "size": 4861
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-item-review.ts",
+      "sha256": "a28281a8da336afd90a21fd202d27b75357a00c7da6953adc8ec0fc1959e3245",
+      "size": 2903
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-publication-graph.ts",
+      "sha256": "5e5f26c897610adf97bcba58317200d338baa0e762ac9f7594ab7e3ad1d1b814",
+      "size": 15966
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-review.service.ts",
+      "sha256": "f66aed3b566b61fbf89d6660bc371aba3fc6f7c2d2bb8d8c8691d92dc893e6a1",
+      "size": 31608
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-store.ts",
+      "sha256": "26b45784cc7a5405a405d76d3062a00dbae8b552a19cf7453c8ae4d82aff4c0f",
+      "size": 4128
+    },
+    {
+      "path": "apps/api/src/modules/profiles/profile-submit.service.ts",
+      "sha256": "7c01532ca3958c1386ca969ee8ecf05291545286f64eeccf49f8e9657d7dcea5",
+      "size": 24831
+    },
+    {
+      "path": "apps/api/src/modules/profiles/revision-copy.ts",
+      "sha256": "6b9988ac75ed961b17539cef90826e3acaabc56c54f514c8e7c46773cc7ba838",
+      "size": 5705
+    },
+    {
+      "path": "apps/api/src/modules/profiles/section-errors.ts",
+      "sha256": "a786627e7cf2674dd0e0337db43a5d355fd8be9b665ba4c95ab670ccd664aace",
+      "size": 2472
+    },
+    {
+      "path": "apps/api/src/modules/profiles/section-handler.ts",
+      "sha256": "dd20f92e37ed343f9c9e6f56a6596df9ff30a1cc4387cd2473d918b8af6ef2ae",
+      "size": 2992
+    },
+    {
+      "path": "apps/api/src/modules/profiles/submission-file-evidence.ts",
+      "sha256": "0bcb941a37ab4bca2e956318fc3642401136fd852c32fb11b8d674e09e78a28b",
+      "size": 2723
+    },
+    {
+      "path": "apps/api/src/modules/profiles/submission-requirements.ts",
+      "sha256": "2f3e09e8248cce3361c1fd76e069018a485fad36c16d49328c9766bc1a175b41",
+      "size": 4248
+    },
+    {
+      "path": "apps/api/src/modules/reviews/review-result-notification.ts",
+      "sha256": "3da381aa6c6b905e0c9f000c50ef3efb2e12f350ff157d1e6f989b195526d188",
+      "size": 11617
+    },
+    {
+      "path": "apps/api/src/modules/reviews/review-scope.ts",
+      "sha256": "ffbe4293a3d85c9064111a9c3495fc93a8736d3aacc2371c2cbe299aadaeb779",
+      "size": 3127
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/effective-survey.ts",
+      "sha256": "ea99b4cfd14b08c3631a2a7317344e894df7629e947322e47112f4c6362bee89",
+      "size": 3168
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/site-survey-company.ts",
+      "sha256": "4f29be3896eb6cc0f1b0242259bfc2790af865cda902c90e4e7bc552a08d10d4",
+      "size": 3021
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/site-survey-files.ts",
+      "sha256": "5be62a90f4051ecadd12f54f82bc4940b0f51caed91cb942ff412c779150835e",
+      "size": 2635
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/site-survey-publication.service.ts",
+      "sha256": "e8b1181715c1c34e7fe5601fad1952042b452c3072a6b89b6597045fe7bbf47a",
+      "size": 881
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/site-survey.service.ts",
+      "sha256": "b2a27891c9e5a948916c47b26eb257acdea4e4009a24ea801bce4d7d6442b9cf",
+      "size": 14987
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-operation.ts",
+      "sha256": "c0f5ed7ecca59247db6c0bc952d01863d30380f5389d04cec9d07484c81750ac",
+      "size": 4407
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-parse.ts",
+      "sha256": "eaf3e7da49b45face73af8869206dca009966707cdc932befddf40a03739d621",
+      "size": 709
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-publication-state.ts",
+      "sha256": "d39bc576cc3f51567ac6fba34101b241544cce4276e8df69ba77d71b125f3212",
+      "size": 3947
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-report.ts",
+      "sha256": "3c90a1aa315730373a9056dba6812cc2c21d258be526b82d1b1f9c22f6de33d7",
+      "size": 2314
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-scope.ts",
+      "sha256": "09c6b5c26d3e6c55e1cee29a4a8a0bbefcbceb4e41afab0bb49403061e128f26",
+      "size": 4746
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-state.ts",
+      "sha256": "bfdab95d4d02c3160029ce33bb2cd516d7f5bb0b242f597ac36cd0907a9aa194",
+      "size": 2855
+    },
+    {
+      "path": "apps/api/src/modules/site-survey/survey-store.ts",
+      "sha256": "1788cd3b298dc04943d492f28be0aa381f5b88f0ccdbb55b3fa1b3ac0ce7a8db",
+      "size": 6049
+    },
+    {
+      "path": "apps/api/src/notifications/enqueue.ts",
+      "sha256": "5264abf3b4aae88178dc5e06bc35e4d11cd5cfa5110c4916efa93b0616f064f7",
+      "size": 3243
+    },
+    {
+      "path": "apps/api/src/notifications/errors.ts",
+      "sha256": "e29ebebd89132d455bc783baa1eaab8d67926afc32f26abf052ebacc5e5e5dfb",
+      "size": 930
+    },
+    {
+      "path": "apps/api/src/notifications/rules.ts",
+      "sha256": "2eaf571fbb4870390f99666111543662241e2cdbe1a117d6a44eda1c19f07429",
+      "size": 3051
+    },
+    {
+      "path": "apps/api/src/worker/clamd.ts",
+      "sha256": "db2b5e364ef28f769d5dce8b707ba4be78cea61192509d0d1b3167def3bec462",
+      "size": 2257
+    },
+    {
+      "path": "apps/api/src/worker/file-scan.job.ts",
+      "sha256": "56e4cb94d896dded8f6f1730c04b27551d42fb1d210f15f6ef080351e9378291",
+      "size": 16962
+    },
+    {
+      "path": "apps/api/test/file-cutover-legacy-seed.integration.test.ts",
+      "sha256": "f2ad8e09dd78787f498421660a688864fba311b001bf8ec46aad4eb3e88c07ea",
+      "size": 4239
+    },
+    {
+      "path": "apps/api/test/support/database.ts",
+      "sha256": "f728c66f6aea4af25efd5cdbd819c7b399a09818cfc5f6aa93e328104e46ae1b",
+      "size": 3001
+    },
+    {
+      "path": "apps/api/test/support/profile-graph.ts",
+      "sha256": "ebddb2af0fabedbbf33856b4f8f00076a8cf8075d54ff7707314281e759ca0f9",
+      "size": 6682
+    },
+    {
+      "path": "apps/api/test/support/profile-submit.ts",
+      "sha256": "9702a124e4ecba6a2d3a804ad9e5a86d9cf942aa06ea8ab5ccecfea43c167791",
+      "size": 7674
+    },
+    {
+      "path": "apps/api/test/support/verified-fixture.ts",
+      "sha256": "12ae6788636bc8828f8e34d3c780545c28d1448492831acdf9108ba9fdf77b79",
+      "size": 5591
+    },
+    {
+      "path": "packages/contracts/src/admin.ts",
+      "sha256": "59c8007205cd181d23f1d95d3443c379c3ec26b8ce759ae70873a083dd1707ad",
+      "size": 6612
+    },
+    {
+      "path": "packages/contracts/src/auth.ts",
+      "sha256": "43741992c65ac490f35512a2b502a89731c0d211f42ae6943ae6c7c7ec2812a9",
+      "size": 4812
+    },
+    {
+      "path": "packages/contracts/src/bin.ts",
+      "sha256": "66cc8ec1a2cf1f282cef05440c07a1f3d65969c2a936663623ccdbd2dcd6fba0",
+      "size": 1592
+    },
+    {
+      "path": "packages/contracts/src/catalog.ts",
+      "sha256": "8f5175319e04ca5efecfbb3859e74cf72eea1c474246f49247d30ffd36ffefa0",
+      "size": 4496
+    },
+    {
+      "path": "packages/contracts/src/company.ts",
+      "sha256": "140f12a05cf91168211798bde50dfc4403c27209628a120ab86bc01293006870",
+      "size": 2796
+    },
+    {
+      "path": "packages/contracts/src/current-nda.ts",
+      "sha256": "ef06293ff801bd6a291a03e661f32bba4e9cea6a75266095f0546f371a6129b8",
+      "size": 887
+    },
+    {
+      "path": "packages/contracts/src/dictionaries.ts",
+      "sha256": "44e8e125930063f77a5dc92977ca1bd5296bca2078357daea73bd7bab26640a5",
+      "size": 13716
+    },
+    {
+      "path": "packages/contracts/src/diligence.ts",
+      "sha256": "2231be4d24b997e3c18be7148b251f00cae30c6c850b21126c91aa9e5309a484",
+      "size": 12362
+    },
+    {
+      "path": "packages/contracts/src/enums.ts",
+      "sha256": "920160a0441cae8d89ca5e96e1c50b19eae8c271c40deb23b1a6ce01c7363053",
+      "size": 4175
+    },
+    {
+      "path": "packages/contracts/src/files.ts",
+      "sha256": "9cff1fc5df0277b9bdd5fa66baaaf68d3f23c8652b298cfad0837b6fc3d24862",
+      "size": 11043
+    },
+    {
+      "path": "packages/contracts/src/imbc-records.ts",
+      "sha256": "35ca2d3ea56571ec9f423dfeb1657c95d61474952003c79253ef3d3e5808bf41",
+      "size": 10915
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "sha256": "b462755713117e79fa036091cac4fd886da66958eaa965edc6cab347f84392a6",
+      "size": 1200
+    },
+    {
+      "path": "packages/contracts/src/lps-fields.ts",
+      "sha256": "755e9f8c65e5a9d16ffd92a149b2adaedc30822b3f1836bb28678a7a78e07db5",
+      "size": 4175
+    },
+    {
+      "path": "packages/contracts/src/lps.ts",
+      "sha256": "049d0d66351cffb921b7ac7a235d5c2674ae2533dd7569ddffbbf6c05c9663a4",
+      "size": 9227
+    },
+    {
+      "path": "packages/contracts/src/normalize.ts",
+      "sha256": "a0f6985fd450469efc4969dd73ad3d076a56b9ff619a66f36fd3c2fed995e815",
+      "size": 1728
+    },
+    {
+      "path": "packages/contracts/src/operator-notes.ts",
+      "sha256": "53a7eaf224e0ce8cc378b35103b825d4fa2b2859ba3f878568477b534a855630",
+      "size": 3803
+    },
+    {
+      "path": "packages/contracts/src/policy-actions.ts",
+      "sha256": "5fc704210396e9ed3f4e6cb0e2b074b0764339706f86dbf00781eef67327c99b",
+      "size": 3143
+    },
+    {
+      "path": "packages/contracts/src/policy-rules.ts",
+      "sha256": "9489c8d6865b8d10e62b4db1b86826abf6cb48463fe91cabbb6ae3b6ef6d5be3",
+      "size": 6033
+    },
+    {
+      "path": "packages/contracts/src/policy.ts",
+      "sha256": "27c24504cd45853fc67e8d663054b2e6928061fa5bfb6cf02c39012d95c52327",
+      "size": 873
+    },
+    {
+      "path": "packages/contracts/src/prefill.ts",
+      "sha256": "831a5c2af8d827d857fccd38c03e4d59d5b775f58010849e41c50954b8c8fb86",
+      "size": 2207
+    },
+    {
+      "path": "packages/contracts/src/profile-certificates.ts",
+      "sha256": "15804fcc8344a6ac66b6124d9f51d1d17eb592129b91873e96b914ff27fcc9f6",
+      "size": 3168
+    },
+    {
+      "path": "packages/contracts/src/profile-contacts.ts",
+      "sha256": "fe114eccc3c0cda70c7570671ec5c6b1156fe5096553b37970a910673fc3906d",
+      "size": 1840
+    },
+    {
+      "path": "packages/contracts/src/profile-documents.ts",
+      "sha256": "3486c0a5b9457044e9678ac74a2e26e998ddb86d34ee947729bc042204b2e4d3",
+      "size": 2519
+    },
+    {
+      "path": "packages/contracts/src/profile-fields.ts",
+      "sha256": "771fc81c4d99ed8bd08aeea4a5239b304598a821318624ee2d7080f4a08af28f",
+      "size": 2183
+    },
+    {
+      "path": "packages/contracts/src/profile-files.ts",
+      "sha256": "9416bc0ef42cdbb1d305a3d179143e5d4bc80842308549e35c56bbe03ada4241",
+      "size": 2008
+    },
+    {
+      "path": "packages/contracts/src/profile-main.ts",
+      "sha256": "b300cb4853e75e4d0451590a76e0a044ca9937b0cc0d1549f58f035a69cfddcc",
+      "size": 2786
+    },
+    {
+      "path": "packages/contracts/src/profile-personnel.ts",
+      "sha256": "90159602053efb88143983e67702b8fc6ae250d250266dd5f2c995f9a0aeb012",
+      "size": 2160
+    },
+    {
+      "path": "packages/contracts/src/profile-production.ts",
+      "sha256": "99da1f1f471bd85fa0e3210517c26a6f09f1089a6478c33b50cd060dfb3bcba9",
+      "size": 3640
+    },
+    {
+      "path": "packages/contracts/src/profile-products.ts",
+      "sha256": "c04398ecf37a73fb2a8f7d7c1ae00a10f9c5ad9e922f46f3c3bfab6f7405742d",
+      "size": 5583
+    },
+    {
+      "path": "packages/contracts/src/profile-review-details.ts",
+      "sha256": "7048f605a3af91d6689cbc87c29094dfdffef9dd4af785a9963e337514904401",
+      "size": 3549
+    },
+    {
+      "path": "packages/contracts/src/profile-sections.ts",
+      "sha256": "72e842d52851a8f7fb4bcdf4075e4eaae98fb452ff40f57fe082b067e4ab7193",
+      "size": 4902
+    },
+    {
+      "path": "packages/contracts/src/profile-submission.ts",
+      "sha256": "bf35e142db8b8d6b508125fa3c4a8c48d471666dfd7ca51d9e43b46f0ab139bf",
+      "size": 6511
+    },
+    {
+      "path": "packages/contracts/src/profile-upload.ts",
+      "sha256": "6377c742582f3a84a15f8c07c59e4cf7adaf1d1a0a95fa3613e8a1931a5e3988",
+      "size": 2052
+    },
+    {
+      "path": "packages/contracts/src/profile.ts",
+      "sha256": "69efce54df300049006a41f9808bf456df958c3d54bc980493b51f9e9c718b15",
+      "size": 1277
+    },
+    {
+      "path": "packages/contracts/src/registration.ts",
+      "sha256": "8667b99b27d66459cb65c610665555e82b5fa016281204da7e857e45ac2abc22",
+      "size": 2441
+    },
+    {
+      "path": "packages/contracts/src/review.ts",
+      "sha256": "b8d39731781c3db3f5d4c56a2c5f1bd553d8d29391909252696008aa2f98ee75",
+      "size": 9760
+    },
+    {
+      "path": "packages/contracts/src/site-survey.ts",
+      "sha256": "e890c4c85ae38aaa358c544ec3004dfb58d67731d07dd752e267b7ccf2cdb053",
+      "size": 8014
+    },
+    {
+      "path": "packages/contracts/tsconfig.build.json",
+      "sha256": "942db290621dfe00fa68ac3d4a99e379f48ae2e106287dc7b566c85c933d7b6f",
+      "size": 193
+    }
+  ]
+}

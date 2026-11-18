@@ -39,7 +39,6 @@ export class FileCleanupJob {
     if (!claim) return 'skipped';
     try {
       for (const version of claim.versions) {
-        await this.storage.remove(this.env.S3_BUCKET_QUARANTINE, version.storageKey);
         await this.storage.remove(this.env.S3_BUCKET_FILES, version.storageKey);
       }
     } catch (error) {
@@ -76,8 +75,7 @@ export class FileCleanupJob {
       select f.id from file_object f where f.data_class='b_manufacturer'
         and f.purpose::text=any(${sql.param(CLEANUP_UPLOAD_PURPOSES)}::text[])
         and (f.purge_requested_at is not null or
-          (coalesce((select max(v.uploaded_at) from file_version v where v.file_object_id=f.id),f.created_at)<${cutoff}::timestamptz
-           and not exists(select 1 from file_version v where v.file_object_id=f.id and v.scan_state='pending')))
+          (coalesce((select max(v.uploaded_at) from file_version v where v.file_object_id=f.id),f.created_at)<${cutoff}::timestamptz))
         and not public.file_has_references(f.id)
       order by f.purge_requested_at nulls last,f.id limit ${SWEEP_BATCH}`);
     let enqueued = 0;

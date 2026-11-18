@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ownPersonnelSchema, type PersonnelWrite, type FilePurpose, type DataClass } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { sql, and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,8 +111,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           declaredMediaType: 'application/pdf',
           detectedMediaType: 'application/pdf',
           checksum: 'a'.repeat(64),
-          scanState: state,
-          rejectionReason: state === 'rejected' ? 'malware' : null,
+          storageVerifiedAt: state === 'passed' ? sql`now()` : null,
+          
           uploadedBy: accountId,
           storageKey: randomUUID(),
         })
@@ -177,7 +177,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         fileId: chart.object.id,
         versionId: chart.version.id,
         versionNumber: 1,
-        scanState: 'passed',
+        contentAvailable: true,
         canDownload: true,
       });
       const [stored] = await db.select().from(s.personnel).where(eq(s.personnel.sectionRevisionId, result.revisionId!));
@@ -211,13 +211,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           { path: 'organisationChartIds', code: 'organisation_chart_required' },
         ]);
         expect(first.data.organisationCharts[0]).toMatchObject({
-          scanState: state,
+          contentAvailable: false,
           canDownload: false,
-          rejectionReason: state === 'rejected' ? 'malware' : null,
+          
         });
         await db
           .update(s.fileVersion)
-          .set({ scanState: 'passed', rejectionReason: null, scannedAt: new Date() })
+          .set({ storageVerifiedAt: sql`now()`, })
           .where(eq(s.fileVersion.id, chart.version.id));
         expect((await read()).completeness).toEqual({ percent: 100, missing: [] });
       },
@@ -341,7 +341,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await (await save({ ...counts(), organisationChartIds: [chart.object.id], cvFileIds: [cv.object.id] })).json(),
       );
       expect(result.completeness).toEqual({ percent: 100, missing: [] });
-      expect(result.data.cvs[0]).toMatchObject({ fileId: cv.object.id, scanState: 'pending', canDownload: false });
+      expect(result.data.cvs[0]).toMatchObject({ fileId: cv.object.id, contentAvailable: false, canDownload: false });
       await expect(
         db.transaction((tx) =>
           captureRevisionFileVersions(tx as Database, {
@@ -349,7 +349,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             organizationId: profile.organizationId,
           }),
         ),
-      ).rejects.toMatchObject({ code: 'file_pending_scan' });
+      ).rejects.toMatchObject({ code: 'file_content_unavailable' });
       const [revision] = await db.select().from(s.sectionRevision).where(eq(s.sectionRevision.id, result.revisionId!));
       expect(revision!.state).toBe('working');
     });
@@ -371,7 +371,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           declaredMediaType: 'application/pdf',
           detectedMediaType: 'application/pdf',
           checksum: 'b'.repeat(64),
-          scanState: 'passed',
+          storageVerifiedAt: sql`now()`,
           uploadedBy: accountId,
           storageKey: randomUUID(),
         })
@@ -411,7 +411,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         fileId: chart.object.id,
         versionId: null,
         originalName: null,
-        scanState: null,
+        contentAvailable: false,
         canDownload: false,
       });
       expect(JSON.stringify(result)).not.toContain(chart.version.originalName);
@@ -438,7 +438,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             declaredMediaType: 'application/pdf',
             detectedMediaType: 'application/pdf',
             checksum: 'c'.repeat(64),
-            scanState: 'passed' as const,
+            storageVerifiedAt: sql`now()`,
             uploadedBy: accountId,
             storageKey: randomUUID(),
           })),

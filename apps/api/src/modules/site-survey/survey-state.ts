@@ -12,7 +12,7 @@ export function siteSurveyedPredicate(profileId: string | SQL, organizationId: s
   return sql`exists(select 1 from site_survey_record r
     join file_object f on f.id=r.file_object_id and f.organization_id=r.organization_id
       and f.purpose='site_survey_report' and f.data_class='c_imbc' and f.purge_requested_at is null
-    join file_version v on v.id=r.file_version_id and v.file_object_id=f.id and v.scan_state='passed'
+    join file_version v on v.id=r.file_version_id and v.file_object_id=f.id and v.storage_verified_at is not null
     where r.profile_id=${profileId} and r.organization_id=${organizationId} and r.result='yes'
       and r.visit_started_on is not null and (r.expires_on is null or r.expires_on>${today}::date))`;
 }
@@ -27,7 +27,7 @@ export async function loadSiteSurveyState(tx: Database, scope: SiteSurveyScope, 
       where r.profile_id=${scope.profileId} and r.organization_id=${scope.organizationId})
     select coalesce((select jsonb_agg(site_survey_record_view(to_jsonb(r))) from records r),'[]'::jsonb) as records,
       coalesce((select jsonb_agg(jsonb_build_object('id',v.id,'fileObjectId',v.file_object_id,'versionNumber',v.version_number,
-        'organizationId',f.organization_id,'purpose',f.purpose,'dataClass',f.data_class,'scanState',v.scan_state,
+        'organizationId',f.organization_id,'purpose',f.purpose,'dataClass',f.data_class,'contentAvailable',v.storage_verified_at is not null,
         'purgeRequested',f.purge_requested_at is not null))
         from records r join file_version v on v.id=r.file_version_id and v.file_object_id=r.file_object_id
         join file_object f on f.id=v.file_object_id and f.organization_id=r.organization_id),'[]'::jsonb) as reports`)).rows[0]!;

@@ -26,7 +26,7 @@ const logger = new Logger('OrgChartSampleController');
 /**
  * Образец оргструктуры (ADM-11, MAN-19): состояние — `reference.read` (администратор, директор), загрузка —
  * `reference.manage` (администратор). Права проверяет SessionGuard до разбора файла (GEN-08); файл проверяется
- * до хранилища (DATA-06); ответ загрузки — 202: образец станет текущим после скана (DATA-07). Текущий образец
+ * до хранилища (DATA-06); ответ загрузки — 201: образец становится текущим в транзакции регистрации. Текущий образец
  * для производителя — `current` и `current/content` без действия матрицы: доступ решает `orgChartSampleAccess`
  * в сервисе (SME, оператор, наблюдатель — 403). Все пути контроллера литеральные, параметров пути нет: маршруты
  * `current` ничего не перехватывают и не перехватываются (NFR-09).
@@ -43,7 +43,7 @@ export class OrgChartSampleController {
   }
 
   @Post()
-  @HttpCode(202)
+  @HttpCode(201)
   @Can('reference.manage')
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -63,16 +63,20 @@ export class OrgChartSampleController {
   /**
    * Байты текущего образца — стабильная ссылка без id файла. Заголовки — как у `/api/v1/files/:id/content`
    * (`attachment`, `nosniff` и `no-store` — у всех ответов API). HEAD Express отдаёт этому же обработчику: те же
-   * проверки и заголовки без чтения объекта и без записи «скачано» (`describeCurrent`).
+   * проверки и заголовки с проверкой объекта без тела ответа и без записи «скачано» (`describeCurrent`).
    */
   @Get('current/content')
   @ApiProduces(...Object.keys(ALLOWED_FILE_TYPES), 'application/problem+json')
   async currentContent(@Auth() auth: AuthContext, @Req() req: Request): Promise<StreamableFile> {
     const ip = auditIp(req);
-    const file =
-      req.method === 'HEAD'
-        ? { ...(await this.samples.describeCurrent(auth, ip)), stream: Readable.from([]) }
-        : await this.samples.openCurrent(auth, ip);
+    const controller=new AbortController(),aborted=()=>controller.abort();
+    req.once('aborted',aborted);req.res?.once('close',aborted);
+    let file;
+    try {
+      file=req.method==='HEAD'
+        ?{...(await this.samples.describeCurrent(auth,ip,controller.signal)),stream:Readable.from([])}
+        :await this.samples.openCurrent(auth,ip,controller.signal);
+    }finally{req.removeListener('aborted',aborted);req.res?.removeListener('close',aborted);}
     return new StreamableFile(file.stream, {
       type: file.mediaType,
       length: file.byteSize,

@@ -27,7 +27,7 @@ const txWith = (...rows: unknown[][]) => {
   return { tx: { execute: query } as unknown as Database, execute };
 };
 
-describe('manufacturer file selection: saved owner and frozen snapshot (GEN-09, DATA-07)', () => {
+describe('manufacturer file selection: saved owner and frozen snapshot (GEN-09, DATA-05, MAN-36)', () => {
   it('own upload preview is available without an owner lookup; another tenant and class are denied', async () => {
     const { tx, execute } = txWith();
     expect(await manufacturerFileRule({ tx, auth: auth('manufacturer'), file })).toEqual({
@@ -52,8 +52,15 @@ describe('manufacturer file selection: saved owner and frozen snapshot (GEN-09, 
     },
   );
 
-  it.each(['expert', 'director'] as const)('%s needs a persisted owner, including Draft', async (role) => {
-    expect(await manufacturerFileRule({ tx: txWith([]).tx, auth: auth(role), file })).toEqual({ allowed: false });
+  it.each(['expert', 'director'] as const)('%s needs a persisted current or historical owner, including Draft', async (role) => {
+    expect(await manufacturerFileRule({ tx: txWith([], []).tx, auth: auth(role), file })).toEqual({ allowed: false });
+    // A retained historical owner can constrain access to its exact version even after the working owner was removed.
+    const historical = txWith([], [{ id: VERSION }]);
+    expect(await manufacturerFileRule({ tx: historical.tx, auth: auth(role), file })).toEqual({
+      allowed: true,
+      versions: [VERSION],
+    });
+    expect(historical.execute).toHaveBeenCalledTimes(2);
     const { tx, execute } = txWith([owner()]);
     expect(await manufacturerFileRule({ tx, auth: auth(role), file })).toEqual({ allowed: true, versions: 'latest' });
     expect(execute).toHaveBeenCalledTimes(1);

@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ownProductsSchema, productsReadSchema, type ProductsWrite, type FilePurpose } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { sql, and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -92,7 +92,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
     const [object] = await db.insert(s.fileObject).values({ organizationId: owner.organizationId, purpose, dataClass: 'b_manufacturer' }).returning();
     const [version] = await db.insert(s.fileVersion).values({ fileObjectId: object!.id, versionNumber: 1,
       originalName: 'Fixture evidence.pdf', byteSize: 100, declaredMediaType: 'application/pdf', detectedMediaType: 'application/pdf',
-      checksum: 'a'.repeat(64), scanState, rejectionReason: scanState === 'rejected' ? 'malware' : null,
+      checksum: 'a'.repeat(64), storageVerifiedAt: scanState === 'passed' ? sql`now()` : null, 
       uploadedBy: accountId, storageKey: randomUUID() }).returning();
     return { object: object!, version: version! };
   };
@@ -285,7 +285,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
     expect(response.status).toBe(200);
     const saved = ownProductsSchema.parse(await response.json());
     expect(saved.completeness.percent).toBe(100);
-    expect(saved.data.extract).toMatchObject({ scanState: 'pending', canDownload: false });
+    expect(saved.data.extract).toMatchObject({ contentAvailable: false, canDownload: false });
     expect(saved.data.relatedChoices?.productCertificates.map((item) => item.identityId)).toContain(held.identity.id);
     expect(saved.data.lines.every((line) => line.certificateIdentityIds[0] === held.identity.id)).toBe(true);
   });

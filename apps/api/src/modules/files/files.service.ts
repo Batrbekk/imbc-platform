@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import type { DataClass, FilePurpose } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -12,10 +12,10 @@ import { DB, type Database } from '../../database/database.module.js';
 import { fileObject, fileVersion } from '../../database/schema/index.js';
 import { type QueueDb, transactionWasRolledBack } from '../../database/transaction.js';
 import { QUEUE } from '../../infra/infra.module.js';
-import { type FileScanJobData, QUEUES } from '../../jobs/queues.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { denyAll, FILE_READ_RULES } from './file-access.js';
-import { OBJECT_STORAGE, type ObjectStorage, storageFailureSummary as failureSummary } from './object-storage.js';
+import { OBJECT_STORAGE, ObjectStorageError, type ObjectStorage, storageFailureSummary as failureSummary } from './object-storage.js';
+import { FileReadCapacity, PRIVATE_FILE_READ_BUDGET, StoredContentCorrupt, verifyStoredContent } from './file-content.js';
 import type { AcceptedUpload } from './upload.js';
 
 /** Маршруты файлов, как их пишет в аудит отказ SessionGuard (`req.route.path`). */
@@ -30,10 +30,8 @@ class FileReadDenied extends Error {
     super('File read denied');
   }
 }
-const pendingScan = () =>
-  new ProblemException(409, 'file_pending_scan', 'Файл ещё проверяется на вредоносное содержимое');
-const rejectedByScan = () =>
-  new ProblemException(409, 'file_rejected', 'Файл не прошёл проверку на вредоносное содержимое');
+const contentUnavailable = () => new ProblemException(409, 'file_content_unavailable', 'Содержимое файла недоступно.');
+const contentCorrupt = () => new ProblemException(409, 'file_content_corrupt', 'Содержимое файла не соответствует зарегистрированной версии.');
 const storageUnavailable = () =>
   new ProblemException(503, 'storage_unavailable', 'Хранилище файлов недоступно. Попробуйте позже.');
 
@@ -49,12 +47,9 @@ export interface OpenedFile extends FileDescription {
   stream: Readable;
 }
 
-/**
- * Единый путь файла платформы (DATA-05, DATA-06, DATA-07, GEN-09, NFR-09). Загрузка: `acceptUpload` (тип по
- * содержимому, 25 МБ) → `withStagedObject` (байты в карантин под случайным UUID) → `recordNew` / `recordVersion`
- * в транзакции действия (строки и задание `file-scan`). Скан и перенос в рабочий бакет — worker (`FileScanJob`).
- * Скачивание — только `open`: право записи-владельца по `FILE_READ_RULES`, только версия `passed`, аудит.
- * Имя файла не попадает ни в журнал, ни в тексты ошибок, ни в аудит, ни в данные заданий.
+/** Private file registration (DATA-05/06, GEN-09): accepted bytes are stored before the domain transaction.
+ * Confirmed rollback with authoritative absence permits cleanup; unknown ACK preserves bytes.
+ * GET and HEAD authorize the exact owner/version snapshot before verifying complete bytes and checksum.
  */
 @Injectable()
 export class FilesService {
@@ -62,14 +57,14 @@ export class FilesService {
 
   constructor(
     @Inject(DB) private readonly db: Database,
-    @Inject(QUEUE) private readonly queue: PgBoss,
+    @Inject(QUEUE) _legacyQueueCompatibility: PgBoss,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     @Inject(ENV) private readonly env: Env,
     private readonly audit: AuditService,
   ) {}
 
   /**
-   * Байты — в карантин под новым UUID (без имени файла, NFR-09), затем `run(storageKey)` — транзакция
+   * Байты — в приватное хранилище под новым UUID (без имени файла, NFR-09), затем `run(storageKey)` — транзакция
    * действия. Подтверждённый rollback и отсутствие зарегистрированной версии позволяют удалить объект.
    * Неизвестный исход COMMIT/ROLLBACK сохраняет байты до reconciliation. Сбой удаления — предупреждение
    * без ключа и имени. `run` должен дождаться единственной регистрирующей транзакции действия.
@@ -79,9 +74,9 @@ export class FilesService {
   async withStagedObject<T>(upload: AcceptedUpload, run: (storageKey: string) => Promise<T>): Promise<T> {
     const storageKey = randomUUID();
     try {
-      await this.storage.put(this.env.S3_BUCKET_QUARANTINE, storageKey, upload.bytes, upload.mediaType);
+      await this.storage.put(this.env.S3_BUCKET_FILES, storageKey, upload.bytes, upload.mediaType);
     } catch (error) {
-      this.logger.warn(failureSummary(error), 'File upload: quarantine storage unavailable');
+      this.logger.warn(failureSummary(error), 'File upload: private storage unavailable');
       await this.discardStaged(storageKey);
       throw storageUnavailable();
     }
@@ -99,29 +94,26 @@ export class FilesService {
             .limit(1);
           if (exists.length === 0) await this.discardStaged(storageKey);
         } catch {
-          this.logger.warn('File upload: quarantine bytes retained while registration is unknown');
+          this.logger.warn('File upload: private bytes retained while registration is unknown');
         }
-      } else this.logger.warn('File upload: quarantine bytes retained while transaction outcome is unknown');
+      } else this.logger.warn('File upload: private bytes retained while transaction outcome is unknown');
       throw error;
     }
   }
 
-  /** Удаление объекта карантина после отказа загрузки; сбой — предупреждение без ключа и имени. */
+  /** Удаление приватного незарегистрированного объекта после отказа загрузки; сбой — предупреждение без ключа и имени. */
   private async discardStaged(storageKey: string): Promise<void> {
     try {
-      await this.storage.remove(this.env.S3_BUCKET_QUARANTINE, storageKey);
+      await this.storage.remove(this.env.S3_BUCKET_FILES, storageKey);
     } catch (error) {
-      this.logger.warn(failureSummary(error), 'File upload: quarantine object not removed after failure');
+      this.logger.warn(failureSummary(error), 'File upload: private object not removed after failure');
     }
   }
 
-  /**
-   * Новый файл и его версия 1 (DATA-05): исходное имя, размер, объявленный тип и тип по содержимому, sha256,
-   * время загрузки; состояние `pending` до скана (DATA-07). Задание `file-scan` — в той же транзакции.
-   */
+  /** DATA-05/06: immutable metadata for accepted private bytes; no deferred scan job or state. */
   async recordNew(
     tx: Database,
-    queueDb: QueueDb,
+    _queueDb: QueueDb,
     input: {
       organizationId: string | null;
       purpose: FilePurpose;
@@ -135,7 +127,7 @@ export class FilesService {
       .insert(fileObject)
       .values({ organizationId: input.organizationId, purpose: input.purpose, dataClass: input.dataClass })
       .returning({ id: fileObject.id });
-    const versionId = await this.insertVersion(tx, queueDb, object!.id, 1, input);
+    const versionId = await this.insertVersion(tx, _queueDb, object!.id, 1, input);
     return { fileObjectId: object!.id, versionId, versionNumber: 1 };
   }
 
@@ -145,7 +137,7 @@ export class FilesService {
    */
   async recordVersion(
     tx: Database,
-    queueDb: QueueDb,
+    _queueDb: QueueDb,
     fileObjectId: string,
     input: { uploadedBy: string; upload: AcceptedUpload; storageKey: string },
   ): Promise<{ fileObjectId: string; versionId: string; versionNumber: number }> {
@@ -161,13 +153,13 @@ export class FilesService {
       .from(fileVersion)
       .where(eq(fileVersion.fileObjectId, fileObjectId));
     const versionNumber = (last?.max ?? 0) + 1;
-    const versionId = await this.insertVersion(tx, queueDb, fileObjectId, versionNumber, input);
+    const versionId = await this.insertVersion(tx, _queueDb, fileObjectId, versionNumber, input);
     return { fileObjectId, versionId, versionNumber };
   }
 
   private async insertVersion(
     tx: Database,
-    queueDb: QueueDb,
+    _queueDb: QueueDb,
     fileObjectId: string,
     versionNumber: number,
     input: { uploadedBy: string; upload: AcceptedUpload; storageKey: string },
@@ -185,64 +177,58 @@ export class FilesService {
         checksum: upload.checksum,
         uploadedBy: input.uploadedBy,
         storageKey: input.storageKey,
+        storageVerifiedAt: sql`clock_timestamp()`,
       })
       .returning({ id: fileVersion.id });
-    await this.queue.send(QUEUES.fileScan, { fileVersionId: version!.id } satisfies FileScanJobData, {
-      db: queueDb,
-      singletonKey: version!.id,
-    });
     return version!.id;
   }
 
-  /**
-   * Скачивание версии (GEN-09, DATA-07, NFR-09): проверки `authorize` → поток из рабочего бакета (сбой — 503
-   * `storage_unavailable`) → аудит `file.downloaded`. В карантин чтение не ходит никогда.
-   */
-  async open(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null): Promise<OpenedFile> {
+  /** Rights precede bounded full-byte verification; the downloaded audit precedes the HTTP body. */
+  async open(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null,
+    signal?: AbortSignal): Promise<OpenedFile> {
     const row = await this.authorize(auth, fileObjectId, version, ip);
-    let stream: Readable;
-    try {
-      stream = await this.storage.get(this.env.S3_BUCKET_FILES, row.storageKey);
-    } catch (error) {
-      this.logger.warn(failureSummary(error), 'File download: storage unavailable');
-      throw storageUnavailable();
-    }
+    const verified = await this.readVerified(row, auth.user.id, true, signal);
     try {
       await this.audit.record({
-        userId: auth.user.id,
-        organizationId: auth.user.organizationId,
-        action: 'file.downloaded',
-        objectType: 'file_version',
-        objectId: row.id,
-        diff: { versionNumber: row.versionNumber },
-        ip,
+        userId: auth.user.id, organizationId: auth.user.organizationId, action: 'file.downloaded',
+        objectType: 'file_version', objectId: row.id, diff: { versionNumber: row.versionNumber }, ip,
       });
+      const stream = Readable.from([verified.bytes!]);
+      // The byte reservation lasts through audit and response consumption, including a slow HTTP client.
+      const deadline = setTimeout(() => stream.destroy(), 120_000); deadline.unref();
+      const release = () => { clearTimeout(deadline); verified.release(); };
+      stream.once('end', release); stream.once('close', release); stream.once('error', release);
+      return { stream, ...description(row) };
+    } catch (error) { verified.release(); throw error; }
+  }
+
+  /** HEAD checks the same complete private bytes without returning a body or a downloaded audit. */
+  async describe(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null,
+    signal?: AbortSignal): Promise<FileDescription> {
+    const row = await this.authorize(auth, fileObjectId, version, ip);
+    const verified = await this.readVerified(row, auth.user.id, false, signal);
+    verified.release();
+    return description(row);
+  }
+
+  private async readVerified(row: { storageKey: string; byteSize: number; checksum: string }, actorId: string,
+    collect: boolean, signal?: AbortSignal): Promise<{ bytes: Buffer | null; release: () => void }> {
+    let release: (() => void) | undefined;
+    try {
+      release = PRIVATE_FILE_READ_BUDGET.acquire(actorId, row.byteSize);
+      const bytes = await verifyStoredContent(this.storage, this.env.S3_BUCKET_FILES, row.storageKey, row, collect, { signal });
+      return { bytes, release };
     } catch (error) {
-      // Скачивание без записи в аудит не отдаётся (AUD-01).
-      stream.destroy();
-      throw error;
+      release?.();
+      this.logger.warn(failureSummary(error), 'Private file content verification failed');
+      if (error instanceof StoredContentCorrupt) throw contentCorrupt();
+      if (error instanceof ObjectStorageError && error.missing) throw contentUnavailable();
+      if (error instanceof FileReadCapacity || error instanceof ObjectStorageError) throw storageUnavailable();
+      throw storageUnavailable();
     }
-    return { stream, ...description(row) };
   }
 
-  /**
-   * Те же проверки, что у `open`, без чтения объекта и без записи «скачано» — для HEAD: заголовки ответа
-   * скачивания без тела. Отказ правила пишется как у `open` (`file.read` `denied`).
-   */
-  async describe(
-    auth: AuthContext,
-    fileObjectId: string,
-    version: number | null,
-    ip: string | null,
-  ): Promise<FileDescription> {
-    return description(await this.authorize(auth, fileObjectId, version, ip));
-  }
-
-  /**
-   * Право и состояние версии (GEN-09, DATA-07). Порядок: файл есть (иначе 404, и id не-UUID) → правило назначения
-   * `FILE_READ_RULES` (иначе аудит `file.read` `denied` и 403) → разрешённая версия (нет — 404) →
-   * `pending` — 409 `file_pending_scan`, всё, что не `passed`, — 409 `file_rejected`.
-   */
+  /** GEN-09: current actor, scoped owner and exact version share one consistent read snapshot. */
   private async authorize(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null) {
     if (!isUuid(fileObjectId)) throw notFound();
     // GEN-09: owner state and selected version share one read snapshot. Otherwise a freeze/replacement between
@@ -275,6 +261,12 @@ export class FilesService {
   }
 
   private async authorizeInTransaction(tx: Database, auth: AuthContext, fileObjectId: string, version: number | null) {
+    const actor = (await tx.execute<{ role: string; organizationId: string; organizationType: string }>(sql`
+      select a.role,a.organization_id as "organizationId",o.type as "organizationType"
+      from user_accounts a join organizations o on o.id=a.organization_id
+      where a.id=${auth.user.id} and a.state='active'`)).rows[0];
+    if (!actor || actor.role !== auth.user.role || actor.organizationId !== auth.user.organizationId
+      || actor.organizationType !== auth.user.organizationType) throw new FileReadDenied(fileObjectId);
     const [file] = await tx
       .select({
         id: fileObject.id,
@@ -297,7 +289,8 @@ export class FilesService {
         originalName: fileVersion.originalName,
         byteSize: fileVersion.byteSize,
         detectedMediaType: fileVersion.detectedMediaType,
-        scanState: fileVersion.scanState,
+        storageVerifiedAt: fileVersion.storageVerifiedAt,
+        checksum: fileVersion.checksum,
         storageKey: fileVersion.storageKey,
       })
       .from(fileVersion)
@@ -311,8 +304,7 @@ export class FilesService {
       .orderBy(desc(fileVersion.versionNumber))
       .limit(1);
     if (!row) throw notFound();
-    if (row.scanState === 'pending') throw pendingScan();
-    if (row.scanState !== 'passed') throw rejectedByScan();
+    if (row.storageVerifiedAt === null) throw contentUnavailable();
     return row;
   }
 }

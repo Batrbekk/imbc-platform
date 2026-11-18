@@ -13,7 +13,8 @@
     "db:migrate": "node dist/database/migrate.js",
     "dev:worker": "PROCESS_ROLE=worker nest start --watch --entryFile worker",
     "start:worker": "node dist/worker.js",
-    "db:seed": "node dist/database/seed.js"
+    "db:seed": "node dist/database/seed.js",
+    "test:native": "node ../../scripts/run-api-native.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1164.0",

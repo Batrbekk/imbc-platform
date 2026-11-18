@@ -126,6 +126,8 @@ export const ADMIN_PROBLEM_CODES = [
   'not_found',
   'organization_exists',
   'not_operator',
+  'major_operator_limit',
+  'major_operator_not_canonical',
   'organization_not_invitable',
   'role_not_allowed',
   'email_exists',

@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { ownPersonnelSchema, profileFileHistorySchema, type PersonnelWrite } from '@imbc/contracts';
-import { eq } from 'drizzle-orm';
+import { sql, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -47,8 +47,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-36 immutable exact file his
   const version = async (fileId: string, number = 1, scanState: 'pending' | 'passed' | 'rejected' = 'passed') => {
     const [row] = await db.insert(s.fileVersion).values({ fileObjectId: fileId, versionNumber: number,
       originalName: `file-${number}.pdf`, byteSize: 123, declaredMediaType: 'application/pdf', checksum: 'a'.repeat(64),
-      scanState, storageKey: randomUUID(), uploadedBy: actorId,
-      rejectionReason: scanState === 'rejected' ? 'malware' : null }).returning();
+      storageVerifiedAt: scanState === 'passed' ? sql`now()` : null, storageKey: randomUUID(), uploadedBy: actorId }).returning();
     return row!;
   };
   const file = async (scanState: 'pending' | 'passed' | 'rejected' = 'passed') => {
@@ -101,11 +100,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-36 immutable exact file his
     expect(result.items.map((item) => item.file.versionId)).toEqual([g.version.id, f.version.id]);
     expect(result.items.some((item) => item.file.versionId === later.id)).toBe(false);
   });
-  it('pending/rejected history remains visible as metadata and cannot be downloaded', async () => {
+  it('Unavailable exact-version history remains visible as metadata and cannot be downloaded', async () => {
     const pending = await file('pending'); const rejected = await file('rejected');
     await save([pending.object.id]); await save([rejected.object.id], 1);
-    expect((await history()).items.map((item) => [item.file.scanState, item.file.canDownload])).toEqual([
-      ['rejected', false], ['pending', false],
+    expect((await history()).items.map((item) => [item.file.contentAvailable, item.file.canDownload])).toEqual([
+      [false, false], [false, false],
     ]);
   });
   it('pagination is bounded, deterministic, and history has no writable operation', async () => {

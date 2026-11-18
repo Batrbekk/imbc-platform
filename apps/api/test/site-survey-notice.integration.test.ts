@@ -1,8 +1,10 @@
+import { assertNativeMailpit } from './support/native-cohort.js';
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { type AccountState, type Locale, type Role, type SiteSurveyRecordView } from '@imbc/contracts';
-import { eq } from 'drizzle-orm';
+import { sql, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import nodemailer, { type Transporter } from 'nodemailer';
 import pg from 'pg';
@@ -181,7 +183,7 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     expectedUpdatedAt: row.updatedAt,
     ...extra,
   });
-  async function report(g: Fixture, scanState: 'passed' | 'pending' = 'passed') {
+  async function report(g: Fixture, contentAvailable = true) {
     const [file] = await db
       .insert(s.fileObject)
       .values({ organizationId: g.org, purpose: 'site_survey_report', dataClass: 'c_imbc' })
@@ -198,9 +200,11 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
         checksum: 'metadata-fixture',
         storageKey: randomUUID(),
         uploadedBy: workflow.expert.id,
-        scanState,
+        storageVerifiedAt: sql`now()`,
       })
       .returning();
+    // New registration is complete; only trusted fixture reconciliation may mark known missing bytes.
+    if (!contentAvailable) await pool.query('update file_version set storage_verified_at=null where id=$1', [version!.id]);
     return { id: file!.id, versionId: version!.id };
   }
   async function until(check: () => Promise<boolean>, label: string, timeout = 1500) {
@@ -213,9 +217,9 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
 
   beforeAll(async () => {
     const dbUrl = new URL(databaseUrl!);
-    if (dbUrl.hostname !== '127.0.0.1' || dbUrl.port !== '55434' || dbUrl.pathname !== '/imbc_auth_test')
-      throw new Error('Survey notice tests require reserved loopback55434/imbc_auth_test');
-    if (mailpitUrl !== 'http://127.0.0.1:18035') throw new Error('Use the dedicated Mailpit inbox on loopback18035');
+    if (dbUrl.hostname !== '127.0.0.1' || ![String(nativeContext().port)].includes(dbUrl.port) || dbUrl.pathname !== '/imbc_auth_test')
+      throw new Error('Verified disposable native database required');
+    assertNativeMailpit(mailpitUrl,'http');
     pool = openTestPool();
     await pool.query(`create role "${role}" nologin`);
     appPool = new pg.Pool({
@@ -340,28 +344,29 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     expect(await messages()).toEqual([]);
   });
 
-  it('pending signed-file candidate cannot create a notice; a newer pending upload cannot invalidate an older captured PASSED pin', async () => {
+  it('known unavailable signed-file evidence cannot create a notice; a newer unavailable version cannot invalidate an older exact available pin', async () => {
     await account('operator');
     const g = await fixture();
-    const pending = await report(g, 'pending');
+    const pending = await report(g, false);
     await expect(survey.create(workflow.expert, g.profile, body(pending.id), randomUUID())).rejects.toMatchObject({
       code: 'site_survey_report_unavailable',
     });
     expect(await notices(g)).toEqual([]);
     const passed = await report(g);
     const row = await survey.create(workflow.expert, g.profile, body(passed.id), randomUUID());
-    await db.insert(s.fileVersion).values({
+    const [newer] = await db.insert(s.fileVersion).values({
       fileObjectId: passed.id,
       versionNumber: 2,
-      originalName: 'new-pending.pdf',
+      originalName: 'new-unavailable.pdf',
       declaredMediaType: 'application/pdf',
       detectedMediaType: 'application/pdf',
       byteSize: 1,
       checksum: 'new-fixture',
       storageKey: randomUUID(),
       uploadedBy: workflow.expert.id,
-      scanState: 'pending',
-    });
+      storageVerifiedAt: sql`now()`,
+    }).returning({ id: s.fileVersion.id });
+    await pool.query('update file_version set storage_verified_at=null where id=$1', [newer!.id]);
     expect((await survey.read(workflow.expert, g.profile, row.id)).reportFileVersionId).toBe(passed.versionId);
     const { data } = await queue(g);
     expect(await worker.runJob(data)).toMatchObject({ sent: 1 });

@@ -76,11 +76,11 @@ export async function replaceSurveyRecord(
   ).rows[0]!.id;
   await input.hook?.("audit", tx);
   await tx.execute(sql`insert into site_survey_operation(id,survey_record_id,profile_id,organization_id,actor_id,action,
-    idempotency_key,request_fingerprint,audit_entry_id,before_record_hash,after_record_hash)
+    idempotency_key,request_fingerprint,audit_entry_id,before_record_hash,after_record_hash,view_contract_version)
     values(${operationId},${after.id},${after.profile_id},${after.organization_id},${input.actorId},${action},
       ${input.idempotencyKey},${input.requestFingerprint},${auditId},
       ${input.before === null ? sql`null::text` : sql`encode(sha256(convert_to((${JSON.stringify(input.before)}::jsonb)::text,'UTF8')),'hex')`},
-      encode(sha256(convert_to((${JSON.stringify(after)}::jsonb)::text,'UTF8')),'hex'))`);
+      encode(sha256(convert_to((${JSON.stringify(after)}::jsonb)::text,'UTF8')),'hex'),2)`);
   await tx.execute(
     sql`select set_config('imbc.site_survey_operation_id',${operationId},true)`,
   );

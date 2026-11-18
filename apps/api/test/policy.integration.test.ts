@@ -92,13 +92,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('GEN-08/10 authoritative release
     try {
       for (const role of ROLES) {
         expect((await http.get('/api/v1/policy-probe/lps', role)).status, role).toBe(
-          ['expert', 'operator', 'director'].includes(role) ? 200 : 403,
+          ['expert', 'administrator', 'operator', 'director'].includes(role) ? 200 : 403,
         );
         expect((await http.send('POST', '/api/v1/policy-probe/lps', role, {})).status, role).toBe(
-          role === 'expert' ? 201 : 403,
+          ['expert', 'administrator', 'director'].includes(role) ? 201 : 403,
         );
       }
-      expect(http.audit.record).toHaveBeenCalledTimes(8);
+      expect(http.audit.record).toHaveBeenCalledTimes(5);
       expect(http.audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: 'denied', action: 'lps.edit' }),
       );

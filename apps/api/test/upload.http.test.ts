@@ -27,7 +27,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { ProblemException } from '../src/common/problem.js';
 import { acceptUpload, uploadFailure, uploadInterceptor } from '../src/modules/files/upload.js';
 import { UPLOAD_SLOTS, UploadSlots } from '../src/modules/files/upload-slots.js';
-import { MAX_INFLATED_BYTES } from '../src/modules/files/zip-structure.js';
+// Historical expansion threshold used only to build a valid compressed PDF fixture; current runtime never recursively expands it.
+const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
 import { type HttpStand, startHttp } from './support/http.js';
 
 // Граница загрузки (DATA-06): multer с пределами, тип по содержимому, расширение имени, имя файла UTF-8.
@@ -105,7 +106,8 @@ const multerError = (code: string, field?: string, filename?: string) =>
 /** PDF заданного размера: заголовок `%PDF-` и нули — тип определяется по началу. */
 const pdfOfSize = (size: number) => {
   const bytes = Buffer.alloc(size);
-  bytes.write('%PDF-1.7\n');
+  bytes.write('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n');
+  bytes.write('%%EOF\n', size - 6);
   return bytes;
 };
 
@@ -220,113 +222,36 @@ describe('загрузка файла: предел, тип по содержи�
     expect(long.body.originalName).toMatch(/^Құрылым.*\.pdf$/);
   });
 
-  it('DOCX и XLSX с ZIP64 (запись с force_zip64, каталог ZIP64) и усечённый DOCX — 415 file_structure_unsupported; обычные DOCX и XLSX принимаются (DATA-07)', async () => {
-    const log = vi.spyOn(Logger.prototype, 'log');
-    for (const [name, reason] of [
-      ['zip64-local.docx', 'zip64_local_values'],
-      ['zip64-local.xlsx', 'zip64_local_values'],
-      ['zip64-directory.docx', 'zip64_locator'],
-      ['truncated.docx', 'end_record_missing'],
-    ] as const) {
-      log.mockClear();
-      const res = await upload(form(['file', fixture(name), name]));
-      expect(res, name).toMatchObject({ status: 415, body: { status: 415, code: 'file_structure_unsupported' } });
-      expect(JSON.stringify(res.body), name).not.toContain(name);
-      // Причина различима в журнале, имени файла там нет.
-      expect(log).toHaveBeenCalledWith({ reason }, 'File upload: ZIP structure not accepted');
-      expect(inspect(log.mock.calls)).not.toContain(name);
-    }
-    log.mockRestore();
-    for (const name of ['sample.docx', 'sample.xlsx', 'sample-deflated.docx'])
+  it('valid ZIP64, nested archives, embedded files and encrypted PDF are accepted under DATA06', async () => {
+    for (const name of ['zip64-local.docx', 'zip64-local.xlsx', 'zip64-directory.docx', 'sample.docx',
+      'sample.xlsx', 'sample-deflated.docx', 'nested.docx', 'nested-deep.docx', 'nested-zip64.docx',
+      'descriptor.xlsx', 'ole-native.docx', 'ole-package-zip64.docx', 'ole-zip-stream.docx',
+      'ole-encrypted.docx', 'ole-equation.docx', 'owner-password.pdf', 'attachment.pdf',
+      'attachment-annotation.pdf', 'attachment-escaped.pdf', 'attachment-objstm.pdf']) {
       expect(await upload(form(['file', fixture(name), name])), name).toMatchObject({ status: 200 });
-  });
-
-  it('encrypted.docx — 415 file_encrypted; legacy.doc с именем .docx — 415 file_type_not_allowed; nested-deep.docx — 415 file_too_complex; nested-zip64.docx — 415 file_structure_unsupported; в журнале причина без имени файла (DATA-06, DATA-07)', async () => {
-    const log = vi.spyOn(Logger.prototype, 'log');
-    const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    for (const [file, name, code, reason] of [
-      // Под паролем: контейнер CFB с потоками EncryptionInfo и EncryptedPackage — под именем DOCX или XLSX.
-      ['encrypted.docx', 'Секретный план.docx', 'file_encrypted', null],
-      ['encrypted.docx', 'Секретный план.XLSX', 'file_encrypted', null],
-      // Тот же контейнер под другим именем и старый .doc — тип не допускается.
-      ['encrypted.docx', 'Секретный план.pdf', 'file_type_not_allowed', null],
-      ['legacy.doc', 'Секретный план.docx', 'file_type_not_allowed', null],
-      ['legacy.doc', 'Секретный план.doc', 'file_type_not_allowed', null],
-      ['nested-deep.docx', 'Секретный план.docx', 'file_too_complex', 'nested_too_deep'],
-      ['nested-zip64.docx', 'Секретный план.docx', 'file_structure_unsupported', 'zip64_local_values'],
-      ['gap.docx', 'Секретный план.docx', 'file_structure_unsupported', 'entries_gap'],
-    ] as const) {
-      log.mockClear();
-      const res = await upload(form(['file', fixture(file), name, DOCX]));
-      expect(res, `${file} как ${name}`).toMatchObject({ status: 415, body: { status: 415, code } });
-      expect(JSON.stringify(res.body)).not.toContain('Секретный');
-      if (reason === null)
-        expect(log).not.toHaveBeenCalledWith(expect.anything(), 'File upload: ZIP structure not accepted');
-      else expect(log).toHaveBeenCalledWith({ reason }, 'File upload: ZIP structure not accepted');
-      expect(inspect(log.mock.calls, { depth: 10 })).not.toContain('Секретный');
     }
-    log.mockRestore();
-    // Законный вложенный XLSX и описатели данных (как пишет Java) принимаются.
-    for (const name of ['nested.docx', 'descriptor.xlsx'])
-      expect(await upload(form(['file', fixture(name), name])), name).toMatchObject({ status: 200 });
   });
-
-  it('DOCX с объектом OLE: внедрённый файл — 415 file_has_attachments, внедрённый документ под паролем — 415 file_encrypted, формула — 200; имени файла нет ни в ответе, ни в журнале (DATA-06, DATA-07)', async () => {
-    const log = vi.spyOn(Logger.prototype, 'log');
-    for (const [file, code, reason] of [
-      ['ole-native.docx', 'file_has_attachments', 'embedded_file'],
-      ['ole-package-zip64.docx', 'file_has_attachments', 'embedded_file'],
-      // Поток с произвольным именем (Contents1), данные которого — архив ZIP.
-      ['ole-zip-stream.docx', 'file_has_attachments', 'embedded_file'],
-      ['ole-encrypted.docx', 'file_encrypted', 'encrypted'],
+  it('malformed necessary outer structure and unsupported CFB are refused without leaking the name', async () => {
+    for (const [file, name, code] of [
+      ['truncated.docx', 'Секретный план.docx', 'file_structure_unsupported'],
+      ['encrypted.docx', 'Секретный план.docx', 'file_type_not_allowed'],
+      ['encrypted.docx', 'Секретный план.xlsx', 'file_type_not_allowed'],
+      ['encrypted.docx', 'Секретный план.pdf', 'file_type_not_allowed'],
+      ['legacy.doc', 'Секретный план.docx', 'file_type_not_allowed'],
+      ['legacy.doc', 'Секретный план.doc', 'file_type_not_allowed'],
     ] as const) {
-      log.mockClear();
-      const res = await upload(form(['file', fixture(file), 'Секретный план.docx']));
+      const res = await upload(form(['file', fixture(file), name]));
       expect(res, file).toMatchObject({ status: 415, body: { status: 415, code } });
       expect(JSON.stringify(res.body)).not.toContain('Секретный');
-      expect(log).toHaveBeenCalledWith({ reason }, 'File upload: ZIP structure not accepted');
-      expect(inspect(log.mock.calls, { depth: 10 })).not.toContain('Секретный');
     }
-    log.mockRestore();
-    expect(await upload(form(['file', fixture('ole-equation.docx'), 'Формула.docx']))).toMatchObject({ status: 200 });
   });
-
-  it('PDF с защитой — 415 file_encrypted; с вложением — 415 file_has_attachments; поток объектов больше бюджета — 415 file_too_complex; в журнале причина без имени файла; обычный PDF — 200 (DATA-06, DATA-07)', async () => {
-    const log = vi.spyOn(Logger.prototype, 'log');
-    // Поток объектов, который распаковывается больше чем в 64 МиБ.
-    const oversized = Buffer.concat([
+  it('a small PDF with a compressed object stream is accepted without recursive expansion', async () => {
+    const pdf = Buffer.concat([
       Buffer.from('%PDF-1.7\n5 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode >>\nstream\n'),
       deflateSync(Buffer.alloc(MAX_INFLATED_BYTES + 1, 0x20)),
       Buffer.from('\nendstream\nendobj\n%%EOF\n'),
     ]);
-    for (const [label, bytes, code, reason] of [
-      ['owner-password.pdf', fixture('owner-password.pdf'), 'file_encrypted', 'encrypted'],
-      ['attachment.pdf', fixture('attachment.pdf'), 'file_has_attachments', 'attachments'],
-      ['attachment-annotation.pdf', fixture('attachment-annotation.pdf'), 'file_has_attachments', 'attachments'],
-      ['attachment-escaped.pdf', fixture('attachment-escaped.pdf'), 'file_has_attachments', 'attachments'],
-      ['attachment-objstm.pdf', fixture('attachment-objstm.pdf'), 'file_has_attachments', 'attachments'],
-      ['поток объектов сверх бюджета', oversized, 'file_too_complex', 'inflate_limit'],
-    ] as const) {
-      log.mockClear();
-      const res = await upload(form(['file', bytes, 'Секретный план.pdf', 'application/pdf']));
-      expect(res, label).toMatchObject({ status: 415, body: { status: 415, code } });
-      if (code === 'file_encrypted')
-        expect(res.body).toMatchObject({
-          title: 'Документ защищён паролем или ограничениями',
-          detail: expect.stringContaining('запретом правки или печати'),
-        });
-      expect(JSON.stringify(res.body)).not.toContain('Секретный');
-      expect(log).toHaveBeenCalledWith({ reason }, 'File upload: PDF not accepted');
-      expect(log).not.toHaveBeenCalledWith(expect.anything(), 'File upload: ZIP structure not accepted');
-      expect(inspect(log.mock.calls, { depth: 10 })).not.toContain('Секретный');
-    }
-    log.mockClear();
-    expect(await upload(form(['file', fixture('sample.pdf'), 'sample.pdf']))).toMatchObject({
-      status: 200,
-      body: { mediaType: 'application/pdf' },
-    });
-    expect(log).not.toHaveBeenCalledWith(expect.anything(), 'File upload: PDF not accepted');
-    log.mockRestore();
+    expect(await upload(form(['file', pdf, 'compressed.pdf']))).toMatchObject({ status: 200 });
   });
 
   it('без сеанса — 401, файл не разбирается', async () => {
@@ -689,6 +614,7 @@ describe('коды ошибок маршрутов файлов — контра
     '../src/modules/files/files.service.ts',
     '../src/modules/files/files.controller.ts',
     '../src/modules/files/upload.ts',
+    '../src/modules/files/file-format.ts',
     '../src/modules/files/file-access.ts',
     '../src/modules/files/object-storage.ts',
     '../src/common/actor-transaction.ts',
@@ -703,6 +629,9 @@ describe('коды ошибок маршрутов файлов — контра
     }
     // validation — ZodError схемы и разбор multipart, internal — непредвиденная ошибка (500).
     const expected = new Set<string>([...thrown, 'validation', 'internal']);
-    expect([...expected].sort()).toEqual([...FILE_PROBLEM_CODES].sort());
+    // Retired DATA06 errors remain in R1 contract inventory only; no current source throws them.
+    const legacyAdmissionOnly = ['file_encrypted', 'file_has_attachments', 'file_too_complex'];
+    expect([...expected].sort()).toEqual(FILE_PROBLEM_CODES.filter((code) => !legacyAdmissionOnly.includes(code)).sort());
+    expect(legacyAdmissionOnly.every((code) => FILE_PROBLEM_CODES.includes(code as typeof FILE_PROBLEM_CODES[number]))).toBe(true);
   });
 });

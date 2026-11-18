@@ -232,8 +232,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const c = await context('documents');
       await freeze(c);
       await pool.query(
-        `insert into file_version (file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_key,scan_state)
-      select file_object_id,2,'replacement.pdf',1,'application/pdf','fixture',$2,'rejected' from revision_file_version where section_revision_id=$1`,
+        `insert into file_version (file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_key,storage_verified_at)
+      select file_object_id,2,'replacement.pdf',1,'application/pdf','fixture',$2,null from revision_file_version where section_revision_id=$1`,
         [c.revisionId, randomUUID()],
       );
       await expect(validateFrozenSubmissionFiles(db, c)).resolves.toBeUndefined();
@@ -269,7 +269,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).rows;
       expect(captured).toHaveLength(1);
       await expect(validateFrozenSubmissionFiles(db, c)).resolves.toBeUndefined();
-      await pool.query("update file_version set scan_state='rejected' where id=$1", [captured[0]!.file_version_id]);
+      await pool.query("update file_version set storage_verified_at=null where id=$1", [captured[0]!.file_version_id]);
       await expect(validateFrozenSubmissionFiles(db, c)).rejects.toMatchObject({ code: 'submission_file_unavailable' });
     });
   },

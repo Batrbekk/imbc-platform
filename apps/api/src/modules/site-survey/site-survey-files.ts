@@ -15,7 +15,7 @@ export const siteSurveyReportReadRule: FileReadRule = async ({ tx, auth, file })
   if (['expert','director'].includes(actor.role) && actor.type === 'imbc'
     && policy.can(actor.role, 'imbc_records.read', 'c_imbc') === 'all') {
     const versions = (await tx.execute<{ id: string }>(sql`
-      select v.id from file_version v where v.file_object_id=${file.id} and v.scan_state='passed' and (
+      select v.id from file_version v where v.file_object_id=${file.id} and v.storage_verified_at is not null and (
         exists(select 1 from site_survey_record r where r.organization_id=${file.organizationId}
           and r.file_object_id=${file.id} and r.file_version_id=v.id)
         or exists(select 1 from site_survey_operation op where op.organization_id=${file.organizationId}

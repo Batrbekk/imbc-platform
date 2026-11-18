@@ -369,8 +369,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
         ])
       ).rows[0];
       await pool.query(
-        'insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_key,scan_state) values($1,2,$2,1,$3,$4,$5,$6)',
-        [fileId, 'CURRENT-NOT-FROZEN.pdf', prior.declared_media_type, 'local', randomUUID(), 'passed'],
+        'insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,checksum,storage_key,storage_verified_at) values($1,2,$2,1,$3,$4,$5,now())',
+        [fileId, 'CURRENT-NOT-FROZEN.pdf', prior.declared_media_type, 'local', randomUUID()],
       );
       const frozen = await workbench.section(expert, sent.assignmentId, 'personnel');
       expect(JSON.stringify(frozen)).not.toContain('CURRENT-NOT-FROZEN.pdf');
@@ -473,7 +473,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     )!;
     const file = docs.items.find((item) => item.subject.kind === 'file')!;
     if (file.subject.kind !== 'file') throw new Error('Missing captured file');
-    await pool.query("update file_version set scan_state='rejected',rejection_reason='malware' where id=$1", [
+    await pool.query("update file_version set storage_verified_at=null where id=$1", [
       file.subject.fileVersionId,
     ]);
     const before = await snapshot(sent.assignmentId);
@@ -1089,7 +1089,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     const context = await resultContext(job);
     const file = doc.items.find((item) => item.subject.kind === 'file')!.subject;
     if (file.kind !== 'file') throw new Error('Missing file');
-    await pool.query("update file_version set scan_state='rejected',rejection_reason='malware' where id=$1", [
+    await pool.query("update file_version set storage_verified_at=null where id=$1", [
       file.fileVersionId,
     ]);
     expect(await resultContext(job)).toEqual(context);

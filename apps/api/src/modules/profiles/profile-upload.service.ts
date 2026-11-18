@@ -18,6 +18,7 @@ import { databaseErrorSummary } from '../../database/pg-errors.js';
 import { fileObject, fileVersion } from '../../database/schema/index.js';
 import type { QueueDb } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { manufacturerFileDecision } from '../files/file-access.js';
 import { FilesService } from '../files/files.service.js';
 import type { AcceptedUpload } from '../files/upload.js';
 import { ownProfile, OwnProfileDenied, ownSections, profileIsLocked } from './profile-store.js';
@@ -127,6 +128,12 @@ export class ProfileUploadService {
           .orderBy(desc(fileVersion.versionNumber))
           .limit(1);
         if (!version) throw notFound();
+        const decision = await manufacturerFileDecision(tx, actor, {
+          id: object.id,
+          organizationId: context.organizationId,
+          purpose: target.purpose,
+          dataClass: 'b_manufacturer',
+        });
         return parseResponse(
           profileUploadStateSchema,
           {
@@ -137,10 +144,12 @@ export class ProfileUploadService {
               originalName: version.originalName,
               byteSize: version.byteSize,
               mediaType: version.detectedMediaType ?? version.declaredMediaType,
-              scanState: version.scanState,
-              rejectionReason: version.rejectionReason,
+              contentAvailable: version.storageVerifiedAt !== null,
               uploadedAt: version.uploadedAt.toISOString(),
-              canDownload: version.scanState === 'passed',
+              canDownload:
+                version.storageVerifiedAt !== null &&
+                decision.allowed &&
+                (decision.versions === 'latest' || decision.versions.includes(version.id)),
             },
           },
           'состояние загрузки производителя',
@@ -150,7 +159,7 @@ export class ProfileUploadService {
     );
   }
 
-  /** DATA-05/07: registration and scan job commit together; a failed second authorization discards staging. */
+  /** DATA-05/06: completed private registration commits with audit; failed second authorization discards staging. */
   async upload(
     actor: AuthUser,
     kind: unknown,
@@ -175,6 +184,12 @@ export class ProfileUploadService {
           .from(fileVersion)
           .where(and(eq(fileVersion.id, saved.versionId), eq(fileVersion.fileObjectId, saved.fileObjectId)));
         if (!version) throw new Error('Registered upload version is missing');
+        const decision = await manufacturerFileDecision(tx, actor, {
+          id: saved.fileObjectId,
+          organizationId: context.organizationId,
+          purpose: target.purpose,
+          dataClass: 'b_manufacturer',
+        });
         await this.audit.record(
           {
             userId: actor.id,
@@ -197,10 +212,12 @@ export class ProfileUploadService {
               originalName: version.originalName,
               byteSize: version.byteSize,
               mediaType: version.detectedMediaType ?? version.declaredMediaType,
-              scanState: version.scanState,
-              rejectionReason: version.rejectionReason,
+              contentAvailable: version.storageVerifiedAt !== null,
               uploadedAt: version.uploadedAt.toISOString(),
-              canDownload: false,
+              canDownload:
+                version.storageVerifiedAt !== null &&
+                decision.allowed &&
+                (decision.versions === 'latest' || decision.versions.includes(version.id)),
             },
           },
           'загрузка файла производителя',

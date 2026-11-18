@@ -30,12 +30,11 @@ const FILE = {
   originalName: SAMPLE_NAME,
   byteSize: 1024,
   mediaType: 'application/pdf',
-  scanState: 'passed',
+  contentAvailable: true,
   uploadedAt: '2026-11-13T05:00:00.000Z',
-  rejectionReason: null,
 } as const;
-const STATE: OrgChartSampleState = { current: FILE, latest: { ...FILE, scanState: 'pending' } };
-const UPLOAD: OrgChartSampleUpload = { upload: { ...FILE, scanState: 'pending' } };
+const STATE: OrgChartSampleState = { current: FILE };
+const UPLOAD: OrgChartSampleUpload = { upload: FILE };
 const CURRENT: OrgChartSampleCurrent = {
   current: { originalName: SAMPLE_NAME, byteSize: 1024, mediaType: 'application/pdf', uploadedAt: FILE.uploadedAt },
 };
@@ -71,7 +70,7 @@ interface Route {
 
 const ROUTES: Route[] = [
   { method: 'GET', action: 'reference.read', status: 200, response: STATE, service: samples.state },
-  { method: 'POST', action: 'reference.manage', status: 202, response: UPLOAD, service: samples.upload },
+  { method: 'POST', action: 'reference.manage', status: 201, response: UPLOAD, service: samples.upload },
 ];
 
 const allowed = (action: Action) => ROLES.filter((role) => can(role, action));
@@ -254,11 +253,12 @@ describe('образец оргструктуры: просмотр и загр�
       expect(samples.openCurrent).toHaveBeenCalledWith(
         expect.objectContaining({ user: expect.objectContaining({ role, id: SESSION_USER }) }),
         expect.any(String),
+        expect.any(AbortSignal),
       );
     },
   );
 
-  it('HEAD current/content — describeCurrent (без чтения объекта и без «скачано»), те же заголовки, без тела', async () => {
+  it('HEAD current/content — describeCurrent (с проверкой байтов и без «скачано»), те же заголовки, без тела', async () => {
     const get = await http.get(ORG_CHART_SAMPLE_ROUTES.currentContent, 'manufacturer');
     await get.arrayBuffer();
     samples.openCurrent.mockClear();

@@ -1,5 +1,6 @@
+import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ROLES, imbcRecordHistorySchema, referenceFileSchema, type Role, type ImbcNoteRead, type ImbcEngagementRead, type ImbcProductContextRead } from '@imbc/contracts';
 import { eq, sql } from 'drizzle-orm';
@@ -21,6 +22,9 @@ import { migrateThrough, openTestPool, resetDatabase } from './support/database.
 import { startHttp, type HttpStand } from './support/http.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 import { seedProfileGraph, type ProfileGraph } from './support/profile-graph.js';
+import { absentLegacyFixtureProcesses, MissingLegacyFixtureStorage } from './support/absent-file-cutover-fixture.js';
+import { retireLegacyFileQueues } from '../src/modules/files/legacy-file-queues.js';
+import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
 
 /** Real PG restricted role + real controllers/guard/filter. Session cookie fixture is explicit, not real OIDC. */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC canonical historical records: restricted PG and HTTP', () => {
@@ -51,13 +55,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC canonical historical recor
     (select count(*)::int from audit_entries where action like 'imbc_note.%' or action like 'imbc_engagement.%' or action like 'imbc_product_context.%') as audits,
     (select count(*)::int from imbc_records_operation_child) as children`)).rows[0];
   beforeAll(async () => {
-    if (!['55433','55434','55435'].includes(new URL(process.env.TEST_DATABASE_URL!).port)) throw new Error('IMBC records suite requires an explicitly isolated local PG port');
+    if (![String(nativeContext().port)].includes(new URL(process.env.TEST_DATABASE_URL!).port)) throw new Error('IMBC records suite requires an explicitly isolated local PG port');
     pool=openTestPool();await resetDatabase(pool);await migrateThrough(pool,'0030_survey_notice_delivery');
     const baseline=await seedProfileGraph(pool);
     const legacyRow=(await pool.query('insert into imbc_notes(profile_id,text,legacy) values($1,$2,$3::jsonb) returning id,text,legacy',
       [baseline.profile,'Historical fixture note',JSON.stringify({unresolvedSource:'fixture_only',unapprovedPriority:'7'})])).rows[0];
     const baselineFiles=(await pool.query('select count(*)::int n from file_version')).rows[0].n;
+    // Metadata-only graph seeds used a placeholder checksum. Give this synthetic legacy fixture
+    // a valid expected SHA before capturing its immutable baseline; no byte object is registered.
+    await pool.query('update file_version set checksum=$1 where checksum=$2',
+      [createHash('sha256').update(Buffer.from([0])).digest('hex'), 'hash']);
+    await migrateThrough(pool,'0031_canonical_imbc_records');
+    expect((await pool.query('select id,text,legacy from imbc_notes where id=$1',[legacyRow.id])).rows[0]).toEqual(legacyRow);
+    const fileFacts=(await pool.query('select id,to_jsonb(v) as row from file_version v order by id')).rows;
+    await migrateThrough(pool,'0032_file_cutover_prepare');
+    // No PgBoss/scanner/callback has been started since resetDatabase; seeded file metadata has no private bytes.
+    const drain=absentLegacyFixtureProcesses(pool),storage=new MissingLegacyFixtureStorage();
+    expect(await retireLegacyFileQueues(pool,'pgboss_auth_test',drain)).toEqual({archived:0,retired:0});
+    const observations=await reconcileLegacyFileStorage(pool,storage,{filesBucket:'fixture-files',legacyBucket:'fixture-legacy-private',drain});
+    expect(observations.checked).toBe(baselineFiles);expect(observations.results.missing).toBe(baselineFiles);
+    expect(storage.reads).toHaveLength(baselineFiles*2);
     await migrateThrough(pool);
+    expect((await pool.query('select version_id as id,original_row as row from file_scan_migration_archive order by version_id')).rows).toEqual(fileFacts);
     expect((await pool.query('select id,text,legacy from imbc_notes where id=$1',[legacyRow.id])).rows[0]).toEqual(legacyRow);
     expect((await pool.query('select count(*)::int n from file_version')).rows[0].n).toBe(baselineFiles);
     expect((await pool.query('select count(*)::int n from imbc_note')).rows[0].n).toBe(0);

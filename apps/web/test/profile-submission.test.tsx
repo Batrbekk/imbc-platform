@@ -461,3 +461,38 @@ describe("manufacturer Send and Unlock", () => {
     expect(postBodies(api.requests)).toHaveLength(0);
   });
 });
+
+describe("completed upload evidence errors on Send", () => {
+  it.each([
+    ["en", en, "file_content_unavailable", 409],
+    ["ru", ru, "file_content_corrupt", 409],
+    ["kk", kk, "storage_unavailable", 503],
+  ] as const)(
+    "shows %s %s safely and retries only the transient original intent",
+    async (locale, messages, code, status) => {
+      const api = fixture({
+        "POST /api/v1/profiles/own/submit": {
+          status,
+          body: { status, code, detail: "Do not show private storage detail" },
+        },
+      });
+      const { user } = renderRoute("/profile", { locale });
+      const dialog = await openSend(user, messages.profileSubmission.send);
+      await user.click(dialog.getByRole("checkbox", { name: messages.profileSubmission.accuracy }));
+      await user.click(dialog.getByRole("button", { name: messages.profileSubmission.confirmSend }));
+      await screen.findByText(messages.profileSubmission.errors[code]);
+      expect(document.body.textContent).not.toContain("Do not show private storage detail");
+      expect(document.body.textContent).not.toContain(code);
+      const first = postBodies(api.requests)[0];
+      if (status === 503) {
+        await user.click(screen.getByRole("button", { name: messages.profileSubmission.retry }));
+        await waitFor(() => expect(postBodies(api.requests)).toHaveLength(2));
+        expect(postBodies(api.requests)[1]).toEqual(first);
+      } else {
+        expect(postBodies(api.requests)).toHaveLength(1);
+        expect(screen.queryByRole("button", { name: messages.profileSubmission.retry })).toBeNull();
+      }
+      expect(api.state().activeAssignmentId).toBeNull();
+    },
+  );
+});

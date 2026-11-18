@@ -11,9 +11,13 @@ const row = (): ProfileDocumentWrite => ({
 
 describe('MAN-37–39 document contracts', () => {
   it('accepts an empty section and partial document rows without inventing a licence declaration', () => {
-    expect(documentsWriteSchema.parse({ documents: [] })).toEqual({ documents: [] });
+    expect(documentsWriteSchema.parse({ documents: [] })).toEqual({
+      documents: [],
+    });
     const partial = row();
-    expect(documentsWriteSchema.parse({ documents: [partial] })).toEqual({ documents: [partial] });
+    expect(documentsWriteSchema.parse({ documents: [partial] })).toEqual({
+      documents: [partial],
+    });
   });
 
   it('normalizes UUID spelling and blank custom names before binding and no-op comparison', () => {
@@ -31,10 +35,14 @@ describe('MAN-37–39 document contracts', () => {
           },
         ],
       }),
-    ).toEqual({ documents: [{ identityId, documentTypeId, fileId, customName: 'Evidence' }] });
-    expect(documentsWriteSchema.parse({ documents: [{ ...row(), customName: '   ' }] }).documents[0]?.customName).toBe(
-      null,
-    );
+    ).toEqual({
+      documents: [{ identityId, documentTypeId, fileId, customName: 'Evidence' }],
+    });
+    expect(
+      documentsWriteSchema.parse({
+        documents: [{ ...row(), customName: '   ' }],
+      }).documents[0]?.customName,
+    ).toBe(null);
   });
 
   it('rejects duplicate identities including different UUID casing with the offending row path', () => {
@@ -79,7 +87,12 @@ describe('MAN-37–39 document contracts', () => {
   });
 
   it('rejects arbitrary section properties, malformed IDs and unsafe names', () => {
-    expect(documentsWriteSchema.safeParse({ documents: [], licenceNotRequired: true }).success).toBe(false);
+    expect(
+      documentsWriteSchema.safeParse({
+        documents: [],
+        licenceNotRequired: true,
+      }).success,
+    ).toBe(false);
     for (const change of [{ identityId: 'not-a-uuid' }, { fileId: 'private-key' }, { customName: 'Unsafe\u0000name' }])
       expect(documentsWriteSchema.safeParse({ documents: [{ ...row(), ...change }] }).success).toBe(false);
   });
@@ -101,8 +114,7 @@ describe('MAN-37–39 document contracts', () => {
             originalName: null,
             byteSize: null,
             mediaType: null,
-            scanState: null,
-            rejectionReason: null,
+            contentAvailable: false,
             uploadedAt: null,
             canDownload: false,
           },
@@ -112,6 +124,11 @@ describe('MAN-37–39 document contracts', () => {
       requirementSource: 'submission',
     };
     expect(documentsReadSchema.parse(data)).toEqual(data);
-    expect(documentsReadSchema.safeParse({ ...data, storageKey: 'private-storage-key' }).success).toBe(false);
+    expect(
+      documentsReadSchema.safeParse({
+        ...data,
+        storageKey: 'private-storage-key',
+      }).success,
+    ).toBe(false);
   });
 });

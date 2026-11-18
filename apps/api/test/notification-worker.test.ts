@@ -81,7 +81,6 @@ describe('worker: письма событий', () => {
       jobs as never,
       {} as never,
       {} as never,
-      {} as never,
       { runJob } as never,
       cleanup as never,
       {
@@ -92,6 +91,7 @@ describe('worker: письма событий', () => {
       { refreshPending: async () => ({ processed: 0, deferred: 0, failed: 0 }) } as never,
       { refresh: async () => false } as never,
       survey as never,
+      { reconcileAll: async () => ({ checked: 0, visible: 0, obsolete: 0 }) } as never,
     );
     await worker.onApplicationBootstrap();
 

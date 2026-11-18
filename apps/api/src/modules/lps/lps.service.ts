@@ -1,4 +1,5 @@
 import {
+  LPS_STAFF_ROLES,
   lpsCompanyListSchema,
   lpsCompanyQuerySchema,
   lpsCompanyWriteSchema,
@@ -11,11 +12,12 @@ import {
   type LpsCompanyWrite,
   type LpsEntryWrite,
 } from '@imbc/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { actorTransaction, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
+import { policyForTransaction } from '../../common/policy.js';
 import { ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { auditEntries } from '../../database/schema/index.js';
@@ -27,6 +29,10 @@ const invalidReference = () => new ProblemException(400, 'lps_reference', 'Не�
 const childScope = () => new ProblemException(400, 'lps_child_scope', 'Дочерняя запись не принадлежит этой записи LPS');
 const companyInUse = () =>
   new ProblemException(409, 'lps_company_in_use', 'Компания используется в активных записях LPS');
+class LpsScopeDenied extends ProblemException {
+  constructor() { super(403, 'forbidden', 'Нет прав на полный реестр LPS'); }
+}
+const logger = new Logger('Lps');
 type Context = { actor: AuthUser; ip: string | null };
 @Injectable()
 export class LpsService {
@@ -34,13 +40,25 @@ export class LpsService {
     @Inject(PG_POOL) private readonly pool: pg.Pool,
     private readonly audit: AuditService,
   ) {}
-  private run<T>(
+  private async run<T>(
     context: Context,
     action: 'lps.read' | 'lps.edit' | 'lps.dashboard',
     route: string,
     run: (tx: Database) => Promise<T>,
   ) {
-    return actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip }, async (tx) => {
+    try {
+      return await actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip }, async (tx) => {
+      // Actor is already locked by actorTransaction. Lock its organisation before dictionary/LPS rows.
+      const actual = (await tx.execute<{ role: AuthUser['role']; organizationId: string; type: string }>(sql`
+        select a.role,a.organization_id as "organizationId",o.type from user_accounts a
+        join organizations o on o.id=a.organization_id where a.id=${context.actor.id} and a.state='active'
+        for share of o`)).rows[0];
+      if (!actual || actual.role !== context.actor.role || actual.organizationId !== context.actor.organizationId
+        || actual.type !== 'imbc' || context.actor.organizationType !== actual.type
+        || !LPS_STAFF_ROLES.some(role => role === actual.role)) throw new LpsScopeDenied();
+      const policy = await policyForTransaction(tx);
+      if (policy.can(actual.role, action, 'g_lps') !== 'all') throw new LpsScopeDenied();
+      // Until IMBC agrees the compact field selection, operator full reads fail closed.
       // The dictionary guard is always first: this also prevents metadata changes between page IDs and graph reads.
       await tx.execute(sql`select pg_advisory_xact_lock_shared(2146711107,3)`);
       await tx.execute(
@@ -49,7 +67,15 @@ export class LpsService {
           : sql`select pg_advisory_xact_lock_shared(2146711110,0)`,
       );
       return run(tx);
-    });
+      });
+    } catch (error) {
+      if (error instanceof LpsScopeDenied) {
+        try { await this.audit.record({ userId: context.actor.id, organizationId: context.actor.organizationId,
+          action, objectType: 'route', objectId: route, outcome: 'denied', ip: context.ip }); }
+        catch { logger.warn('LPS denial audit unavailable'); }
+      }
+      throw error;
+    }
   }
   private async record(
     tx: Database,

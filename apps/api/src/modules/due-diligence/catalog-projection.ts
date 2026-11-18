@@ -11,6 +11,7 @@ import { DocumentsHandler } from '../profiles/documents.handler.js';
 import { validateProfileRevisionGraph, type ExactProfileRevisionMap } from '../profiles/profile-publication-graph.js';
 import { reconcileSiteSurveyPublication } from '../site-survey/survey-publication-state.js';
 import type { SurveyPublicationObservation } from '../site-survey/survey-operation.js';
+import { clearCatalogTier3Products, rebuildCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
 
 type Scope = { profileId: string; organizationId: string };
 type Pointer = { kind: SectionKind; sectionId: string; revisionId: string; state: string };
@@ -45,6 +46,7 @@ export async function rebuildVerifiedCatalogProjection(
     where p.id=${scope.profileId} and p.organization_id=${scope.organizationId}`)
   ).rows[0];
   const hide = async () => {
+    await clearCatalogTier3Products(tx, scope);
     await tx.execute(sql`delete from catalog_visible where profile_id=${scope.profileId}`);
     return false;
   };
@@ -84,11 +86,12 @@ export async function rebuildVerifiedCatalogProjection(
   const production = await new ProductionHandler().read(tx, context('production'));
   const certificates = await new CertificatesHandler().read(tx, context('certificates'));
   const documents = await new DocumentsHandler().read(tx, context('documents'));
-  const flags = (
-    await tx.execute<{ worksWithCount: number }>(sql`
-    select least(3,(select count(distinct operator_org_id)::integer from works_with_marks w
-        where w.profile_id=${scope.profileId} and w.works_with and w.state='validated')) as "worksWithCount"`)
-  ).rows[0]!;
+  // A retained pre37 migration fixture has no explicit boolean cooperation model.
+  // Its unresolved legacy marks do not become fabricated confirmed cooperation.
+  const hasCooperation = (await tx.execute<{ exists: boolean }>(sql`select to_regclass('public.works_with_mark') is not null as exists`)).rows[0]!.exists;
+  const flags = hasCooperation
+    ? (await tx.execute<{ worksWithCount: number }>(sql`select works_with_major_count(${scope.profileId}) as "worksWithCount"`)).rows[0]!
+    : { worksWithCount: 0 };
   const focal = contacts.contacts.find((c) => c.isFocalPoint);
   const nameRu = main.legalInformation.legalName ?? main.legalInformation.alternativeName ?? profile.bin;
   const nameEn = main.legalInformation.alternativeName ?? nameRu;
@@ -155,5 +158,6 @@ export async function rebuildVerifiedCatalogProjection(
       headcount_total=excluded.headcount_total,site_surveyed=excluded.site_surveyed,unified_register=excluded.unified_register,
       works_with_count=excluded.works_with_count,update_status=excluded.update_status,pending_changes=excluded.pending_changes,
       verified_at=excluded.verified_at,card=excluded.card,refreshed_at=excluded.refreshed_at`);
+  await rebuildCatalogTier3Products(tx, scope, revisions);
   return true;
 }

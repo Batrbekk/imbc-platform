@@ -15,6 +15,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
+import { OperatorTier3Products } from "@/features/agar-cdp/public";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -103,6 +104,10 @@ function CompanyView({ company }: { company: Company }) {
   const diligence = useTranslations("diligence");
   const survey = useTranslations("siteSurvey");
   const records = useTranslations("imbcRecords");
+  const operatorNotes = useTranslations("operatorNotes");
+  const operatorVisits = useTranslations("operatorVisits"), operatorCooperation = useTranslations("operatorCooperation");
+  const notesOrigin = useLocation();
+  const agar = useTranslations("agarCdp");
   const showDiligence = role !== undefined && ["expert", "director"].includes(role) && can(role, "imbc_records.read") !== null;
   const yesNo = (value: boolean) => (value ? common("yes") : common("no"));
   const orNone = (value: string | null) => value ?? t("notProvided");
@@ -115,6 +120,15 @@ function CompanyView({ company }: { company: Company }) {
 
   return (
     <>
+      {role !== undefined && ["operator", "expert", "director"].includes(role) && can(role, "operator_notes.read") !== null && (
+        <Link className={cn(buttonVariants({ variant: "outline" }), "w-fit")} to={`/companies/${company.profileId}/operator-notes`} state={{from: `/companies/${company.profileId}`, companyFrom: notesOrigin.state?.from}}>
+          {operatorNotes("title")}
+        </Link>
+      )}
+      {role === "operator" && can(role, "operator_marks.write") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/companies/${company.profileId}/operator-cooperation`} state={{from:`/companies/${company.profileId}`}}>{operatorCooperation("title")}</Link>}
+      {showDiligence && can(role, "works_with.read_who") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/operator-cooperation`} state={{from:`/companies/${company.profileId}`}}>{operatorCooperation("title")}</Link>}
+      {role === "operator" && can(role, "operator_marks.write") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/companies/${company.profileId}/operator-visits`} state={{from:`/companies/${company.profileId}`}}>{operatorVisits("title")}</Link>}
+      {showDiligence && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/operator-visits`} state={{from:`/companies/${company.profileId}`}}>{operatorVisits("title")}</Link>}
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">{name}</h1>
         <p className="text-sm text-muted-foreground">{otherName}</p>
@@ -135,6 +149,8 @@ function CompanyView({ company }: { company: Company }) {
           to={`/imbc/profiles/${company.profileId}/records`} state={{ from: `/companies/${company.profileId}` }}>{records("open")}</Link></div>}
       </div>
 
+      {showDiligence && <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/agar-cdp`} state={{from:`/companies/${company.profileId}`}}>{agar("open")}</Link>}
+      <OperatorTier3Products value={"tier3Products" in company ? company.tier3Products : undefined}/>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>

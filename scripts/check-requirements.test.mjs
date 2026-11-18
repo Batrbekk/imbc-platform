@@ -2,7 +2,7 @@
 // Запуск: node --test scripts/check-requirements.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -212,13 +212,17 @@ test('обычный текст рядом с ID ошибкой не счита�
 
 test('несуществующий ID вне базового списка — ошибка с файлом и строкой', () => {
   const dir = tempDir();
-  writeFiles(dir, { 'apps/api/test/example.test.ts': '// GEN-01\nconst x = 1;\n// GEN-99\n// GEN-01…03\n' });
+  writeFiles(dir, {
+    'apps/api/test/example.test.ts': '// GEN-01\nconst x = 1;\n// GEN-99\n// GEN-01…03\n',
+  });
   const { refs } = collectReferences(dir, ['apps/api/test/example.test.ts']);
   const { errors, unknown } = checkReferences(refs, new Set(['GEN-01', 'GEN-02']), {});
   assert.equal(errors.length, 2);
   assert.match(errors[0], /^apps\/api\/test\/example\.test\.ts:3: GEN-99 нет в спецификации$/);
   assert.match(errors[1], /^apps\/api\/test\/example\.test\.ts:4: GEN-03 \(из диапазона GEN-01…03\)/);
-  assert.deepEqual(unknown, { 'apps/api/test/example.test.ts': { 'GEN-99': 1, 'GEN-03': 1 } });
+  assert.deepEqual(unknown, {
+    'apps/api/test/example.test.ts': { 'GEN-99': 1, 'GEN-03': 1 },
+  });
 
   const withBaseline = checkReferences(refs, new Set(['GEN-01', 'GEN-02']), {
     'apps/api/test/example.test.ts': { 'GEN-03': 1, 'GEN-99': 1 },
@@ -230,13 +234,17 @@ test('базовый список считает вхождения: новая 
   const dir = tempDir();
   writeFiles(dir, { 'apps/a.ts': '// MAN-50\n// MAN-50\n' });
   const { refs } = collectReferences(dir, ['apps/a.ts']);
-  const more = checkReferences(refs, new Set(), { 'apps/a.ts': { 'MAN-50': 1 } });
+  const more = checkReferences(refs, new Set(), {
+    'apps/a.ts': { 'MAN-50': 1 },
+  });
   assert.equal(more.errors.length, 1);
   assert.match(
     more.errors[0],
     /^apps\/a\.ts:2: MAN-50 нет в спецификации — вхождений 2 \(строки 1, 2\), в базовом списке 1/,
   );
-  const fewer = checkReferences(refs, new Set(), { 'apps/a.ts': { 'MAN-50': 3 } });
+  const fewer = checkReferences(refs, new Set(), {
+    'apps/a.ts': { 'MAN-50': 3 },
+  });
   assert.equal(fewer.errors.length, 1);
   assert.match(fewer.errors[0], /MAN-50 — вхождений 2, в базовом списке 3: сократите базовый список/);
   assert.deepEqual(checkReferences(refs, new Set(), { 'apps/a.ts': { 'MAN-50': 2 } }).errors, []);
@@ -258,7 +266,10 @@ test('запись базового списка без ссылки в файл
 
 test('базовый список: канонический вид, иначе — ошибка с указанием перегенерировать', () => {
   const long = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`MAN-${i + 47}`, 1]));
-  const text = formatBaseline({ 'apps/a.ts': { 'NFR-43': 2, 'NFR-32': 1 }, 'README.md': long });
+  const text = formatBaseline({
+    'apps/a.ts': { 'NFR-43': 2, 'NFR-32': 1 },
+    'README.md': long,
+  });
   assert.equal(
     text,
     `{\n  "README.md": {\n${Object.keys(long)
@@ -384,14 +395,21 @@ test('карта: неизвестный ID, неверное число и ра
 // Временный git-репозиторий: файлы попадают в индекс, коммит не нужен.
 function tempRepo(files, tracked) {
   const dir = tempDir();
-  writeFiles(dir, files);
+  writeFiles(dir, {
+    'scripts/requirements-history.json': JSON.stringify({
+      version: 1,
+      specs: [],
+      artifacts: [],
+    }),
+    ...files,
+  });
   execFileSync('git', ['init', '-q'], { cwd: dir });
   execFileSync('git', ['add', ...tracked], { cwd: dir });
   return dir;
 }
 const runIn = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
 
-test('скрипт: код возврата 1 на несуществующем ID, 0 после --update-baseline', () => {
+test('скрипт: routine baseline rejects expansion and only shrinks a reviewed ceiling', () => {
   const dir = tempRepo(
     {
       'spec.md': '- **GEN-01.** Первое.\n- **GEN-02.** Второе.\n',
@@ -410,11 +428,21 @@ test('скрипт: код возврата 1 на несуществующем 
   assert.doesNotMatch(failed.stdout + failed.stderr, /GEN-9[678]/);
   assert.match(failed.stderr.trim().split('\n').at(-1), /^Что делать: .*--update-baseline/);
 
+  const baselinePath = join(dir, 'scripts/requirements-baseline.json');
+  const rejected = run('--update-baseline');
+  assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+  assert.equal(existsSync(baselinePath), false);
+  writeFiles(dir, {
+    'scripts/requirements-baseline.json': formatBaseline({
+      'apps/api/src/a.ts': { 'GEN-99': 1 },
+    }),
+  });
   const updated = run('--update-baseline');
   assert.equal(updated.status, 0, updated.stdout + updated.stderr);
-  const baselinePath = join(dir, 'scripts/requirements-baseline.json');
   const baseline = readFileSync(baselinePath, 'utf8');
-  assert.deepEqual(JSON.parse(baseline), { 'apps/api/src/a.ts': { 'GEN-99': 1 } });
+  assert.deepEqual(JSON.parse(baseline), {
+    'apps/api/src/a.ts': { 'GEN-99': 1 },
+  });
   assert.equal(run('--update-baseline').status, 0);
   assert.equal(readFileSync(baselinePath, 'utf8'), baseline);
 
@@ -425,11 +453,16 @@ test('скрипт: код возврата 1 на несуществующем 
   const added = run();
   assert.equal(added.status, 1, added.stdout + added.stderr);
   assert.match(added.stderr, /apps\/api\/src\/a\.ts:2: GEN-99 .*вхождений 2/);
+  assert.equal(run('--update-baseline').status, 1);
+  assert.equal(readFileSync(baselinePath, 'utf8'), baseline);
 
   writeFiles(dir, { 'apps/api/src/a.ts': '// GEN-01\n' });
   const shrunk = run();
   assert.equal(shrunk.status, 1, shrunk.stdout + shrunk.stderr);
   assert.match(shrunk.stderr, /GEN-99/);
+  assert.equal(run('--update-baseline').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(baselinePath, 'utf8')), {});
+  assert.equal(run().status, 0);
 });
 
 test('скрипт: из подкаталога — тот же корень, те же ошибки', () => {
@@ -473,21 +506,27 @@ test('скрипт: ни одного файла для проверки — о�
 });
 
 test('скрипт: ID определён в спецификации больше одного раза — ошибка', () => {
-  const dir = tempRepo({ 'spec.md': '- **GEN-01.** Первое.\n- **GEN-01.** Снова.\n', 'apps/a.ts': '// GEN-01\n' }, [
-    'spec.md',
-    'apps',
-  ]);
+  const dir = tempRepo(
+    {
+      'spec.md': '- **GEN-01.** Первое.\n- **GEN-01.** Снова.\n',
+      'apps/a.ts': '// GEN-01\n',
+    },
+    ['spec.md', 'apps'],
+  );
   const result = runIn(dir, '--spec', 'spec.md');
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /GEN-01 определён больше одного раза/);
 });
 
 test('скрипт: нет файла --spec или --map, нет раздела карты — одна строка и код 1', () => {
-  const dir = tempRepo({ 'spec.md': '- **GEN-01.** Первое.\n', 'apps/a.ts': '// GEN-01\n', 'plan.md': '# План\n' }, [
-    'spec.md',
-    'apps',
-    'plan.md',
-  ]);
+  const dir = tempRepo(
+    {
+      'spec.md': '- **GEN-01.** Первое.\n',
+      'apps/a.ts': '// GEN-01\n',
+      'plan.md': '# План\n',
+    },
+    ['spec.md', 'apps', 'plan.md'],
+  );
   for (const args of [
     ['--spec', 'missing.md'],
     ['--spec', 'spec.md', '--map', 'missing.md'],

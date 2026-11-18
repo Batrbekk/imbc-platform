@@ -1,5 +1,5 @@
 import { can, type LpsEntryRead } from "@imbc/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -10,6 +10,8 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { lpsApi } from "@/features/lps/api";
+import { isLpsStaff, useLpsAuthority } from "@/features/lps/authority";
+import { LpsStaffBoundary } from "@/features/lps/authority-boundary";
 import { LpsDashboard } from "@/features/lps/dashboard";
 import { LpsDeleteDialog } from "@/features/lps/delete-dialog";
 import { LpsEntryDetails } from "@/features/lps/entry-details";
@@ -22,22 +24,37 @@ import { useFormat } from "@/i18n/format";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export function LpsPage() {
+export function LpsPage() { return <LpsStaffBoundary><ScopedLpsPage /></LpsStaffBoundary>; }
+
+function ScopedLpsPage() {
   const t = useTranslations("lps"), format = useFormat(), locale = useLocale(), me = useMe(), [search, setSearch] = useSearchParams();
+  const authority = useLpsAuthority(), client = useQueryClient();
   const [editor, setEditor] = useState<LpsEntryRead | null | undefined>(), [deleted, setDeleted] = useState<LpsEntryRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false), [notice, setNotice] = useState("");
   const [details, setDetails] = useState<{ id: string; rowNumber: number } | null>(null), detailsTrigger = useRef<HTMLElement | null>(null);
   const parsed = readLpsParams(search, locale), query = parsed.success ? parsed.data : null, view = search.get("view") === "dashboard" ? "dashboard" : "table";
-  const allowed = Boolean(me.data && can(me.data.user.role, "lps.read")), editable = Boolean(me.data && can(me.data.user.role, "lps.edit"));
-  const table = useQuery({ queryKey: ["lps", "entries", me.data?.user.id, query], enabled: allowed && Boolean(query) && view === "table", queryFn: () => lpsApi.entries(lpsRequestParams(query!)) });
-  const dashboard = useQuery({ queryKey: ["lps", "dashboard", me.data?.user.id, query && lpsRequestParams(query, true)], enabled: allowed && Boolean(query) && view === "dashboard", queryFn: () => lpsApi.dashboard(lpsRequestParams(query!, true)) });
+  const allowed = authority.visible, editable = Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
+  const tableKey = [...authority.key, "entries", query], dashboardKey = [...authority.key, "dashboard", query && lpsRequestParams(query, true)];
+  const table = useQuery({ queryKey: tableKey, enabled: allowed && Boolean(query) && view === "table", gcTime: 0,
+    queryFn: ({ signal }) => authority.read(signal, () => lpsApi.entries(lpsRequestParams(query!), signal)) });
+  const dashboard = useQuery({ queryKey: dashboardKey, enabled: allowed && Boolean(query) && view === "dashboard", gcTime: 0,
+    queryFn: ({ signal }) => authority.read(signal, () => lpsApi.dashboard(lpsRequestParams(query!, true), signal)) });
+  const retry = () => void authority.recover(async signal => {
+    for (const id of new Set([editor?.id, deleted?.id, details?.id].filter((id): id is string => !!id))) {
+      await authority.read(signal, () => lpsApi.entry(id, locale, signal));
+    }
+    if (!query) return;
+    if (view === "dashboard") client.setQueryData(dashboardKey, await authority.read(signal, () => lpsApi.dashboard(lpsRequestParams(query, true), signal)));
+    else client.setQueryData(tableKey, await authority.read(signal, () => lpsApi.entries(lpsRequestParams(query), signal)));
+  });
   const change = (patch: Record<string, string | string[] | null>, resetPage = true) => setSearch(changeLpsParams(search, patch, resetPage));
   const title = <PageTitle title={t("title")} />;
   if (!me.data) return <>{title}<SessionStatus error={me.isError} retry={() => void me.refetch()} /></>;
-  if (!allowed) return <>{title}<Alert variant="destructive"><AlertDescription>{t("errors.forbidden")}</AlertDescription></Alert></>;
+  if (!isLpsStaff(me.data)) return <>{title}<Alert variant="destructive"><AlertDescription>{t("errors.forbidden")}</AlertDescription></Alert></>;
   if (!query) return <>{title}<h1 className="text-2xl font-semibold">{t("title")}</h1><Alert variant="destructive"><AlertDescription>{t("invalidFilters")}</AlertDescription></Alert><Button onClick={() => setSearch({})}>{t("clearFilters")}</Button></>;
   const result = view === "table" ? table : dashboard;
   const filtered = Boolean(query.q || query.lastUpdatedFrom || query.lastUpdatedTo || [query.sourceTypeIds, query.countryIds, query.commodityTypeIds, query.commodityGroupIds, query.statusIds, query.cities, query.regionIds].some((value) => value.length));
   return <div className="mx-auto flex max-w-7xl flex-col gap-4">{title}<LpsLeaveGuard dirty={dirty} pending={pending} />
+    {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <>
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("description")}</p></div>
       <div className="flex flex-wrap gap-2"><Link to="/lps/companies" className={cn(buttonVariants({ variant: "outline" }))}>{t("companies")}</Link>{editable && <Button onClick={() => { setNotice(""); setDirty(false); setEditor(null); }}>{t("newEntry")}</Button>}</div>
     </div>
@@ -51,8 +68,9 @@ export function LpsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-sm text-muted-foreground">{t("page", { page: format.number(Math.floor(query.offset / query.limit) + 1), pages: format.number(Math.max(1, Math.ceil(table.data.total / query.limit))) })}</span>
         <div className="flex flex-wrap items-center gap-2"><Field className="w-auto"><FieldLabel htmlFor="lps-page-size">{t("rowsPerPage")}</FieldLabel><Select value={query.limit} items={[...new Set([25, 50, 100, 200, query.limit])].sort((a, b) => a - b).map((value) => ({ value, label: format.number(value) }))} disabled={table.isFetching} onValueChange={(value) => { if (value !== null) change({ limit: String(value) }); }}><SelectTrigger id="lps-page-size"><SelectValue /></SelectTrigger><SelectContent alignItemWithTrigger={false}>{[...new Set([25, 50, 100, 200, query.limit])].sort((a, b) => a - b).map((value) => <SelectItem key={value} value={value}>{format.number(value)}</SelectItem>)}</SelectContent></Select></Field><Button variant="outline" disabled={table.isFetching || query.offset === 0} onClick={() => change({ offset: String(Math.max(0, query.offset - query.limit)) }, false)}>{t("previous")}</Button><Button variant="outline" disabled={table.isFetching || query.offset + query.limit >= table.data.total} onClick={() => change({ offset: String(query.offset + query.limit) }, false)}>{t("next")}</Button></div></div>
     </>}
-    <LpsEntryDetails selected={details} actorId={me.data.user.id} returnFocus={detailsTrigger} onClose={() => setDetails(null)} />
-    {editor !== undefined && editable && <LpsEntryEditor initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}
-    {deleted && editable && <LpsDeleteDialog kind="entry" id={deleted.id} name={`${deleted.company.name} — ${deleted.scopeDescription}`} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
+    </>}
+    <LpsEntryDetails retry={retry} selected={details} actorId={me.data.user.id} returnFocus={detailsTrigger} onClose={() => setDetails(null)} />
+    {editor !== undefined && editable && <LpsEntryEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}
+    {deleted && editable && <LpsDeleteDialog retry={retry} kind="entry" id={deleted.id} name={`${deleted.company.name} — ${deleted.scopeDescription}`} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
   </div>;
 }

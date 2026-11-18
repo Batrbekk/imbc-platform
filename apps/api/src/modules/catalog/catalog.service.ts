@@ -21,6 +21,7 @@ import { DB, type Database } from '../../database/database.module.js';
 import { catalogVisible } from '../../database/schema/index.js';
 import { VALKEY } from '../../infra/infra.module.js';
 import { loadCurrentCompanySurvey } from '../site-survey/site-survey-company.js';
+import { readCurrentCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 const t = catalogVisible;
@@ -110,7 +111,7 @@ export class CatalogService {
     if (f.tnved) where.push(sql`exists (select 1 from unnest(${t.tnvedCodes}) c where c like ${`${f.tnved}%`})`);
     if (f.kpved) where.push(sql`exists (select 1 from unnest(${t.kpvedCodes}) c where c like ${`${f.kpved}%`})`);
     if (f.oked?.length) where.push(arrayOverlaps(t.okedCodes, f.oked));
-    if (f.worksWith?.length) where.push(inArray(t.worksWithCount, f.worksWith));
+    if (f.worksWith?.length) where.push(inArray(sql<number>`works_with_major_count(${t.profileId})`, f.worksWith));
     if (f.headcountMin !== undefined) where.push(gte(t.headcountTotal, f.headcountMin));
     if (f.headcountMax !== undefined) where.push(lte(t.headcountTotal, f.headcountMax));
     if (f.certValidUntil) {
@@ -146,7 +147,7 @@ export class CatalogService {
         verifiedAt: t.verifiedAt,
         updateStatus: t.updateStatus,
         pendingChanges: t.pendingChanges,
-        worksWithCount: t.worksWithCount,
+        worksWithCount: sql<number>`works_with_major_count(${t.profileId})`,
         total: sql<number>`count(*) over()`.mapWith(Number),
       })
       .from(t)
@@ -235,7 +236,7 @@ export class CatalogService {
         siteSurveyed: t.siteSurveyed,
         tier: t.tier,
         unifiedRegister: t.unifiedRegister,
-        worksWithCount: t.worksWithCount,
+        worksWithCount: sql<number>`works_with_major_count(${t.profileId})`,
         updateStatus: t.updateStatus,
         pendingChanges: t.pendingChanges,
         verifiedAt: t.verifiedAt,
@@ -264,6 +265,8 @@ export class CatalogService {
       ...(contacts.diligence ? { diligence: contacts.diligence } : {}),
     };
     if (policy.can(role, 'focal_point.read')) page.focalPoint = contacts.focalPoint;
+    if (role === 'operator' && policy.can(role, 'tier.read_products', 'a_register') === 'visible')
+      page.tier3Products = await readCurrentCatalogTier3Products(tx, { profileId, organizationId });
     return page;
   }
 

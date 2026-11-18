@@ -25,6 +25,6 @@ FROM ${NGINX_IMAGE} AS runtime
 USER root
 RUN rm -rf /usr/share/nginx/html/*
 USER 101
-COPY infrastructure/nginx/web.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
+COPY --chmod=0644 infrastructure/nginx/web.conf /etc/nginx/conf.d/default.conf
+COPY --from=build --chown=101:101 /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 3000

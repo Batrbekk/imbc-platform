@@ -154,9 +154,9 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor('manufacturer', '/%63ompanies/x')).toBe('/profile');
   });
 
-  it('LPS и компании LPS доступны только SME, оператору и директору, включая закодированный путь', () => {
+  it('LPS route intent covers all staff and operator while runtime operator projection is gated', () => {
     for (const role of ROLES) {
-      const allowed = ['expert', 'operator', 'director'].includes(role);
+      const allowed = ['expert', 'administrator', 'operator', 'director'].includes(role);
       for (const saved of ['/lps', '/lps/', '/lps?programme=LC&programme=LPS#results', '/lps/companies/x', '/%6cps/companies/?page=2'])
         expect(destinationFor(role, saved), `${role} ${saved}`).toBe(allowed ? saved : roleHome(role));
     }

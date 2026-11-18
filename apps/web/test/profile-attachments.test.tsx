@@ -1,4 +1,4 @@
-// Real section routes and BFF requests: candidate uploads, scan transitions and captured versions.
+// Real section routes and BFF requests: candidate uploads, completed registrations and captured versions.
 import {
   ownDocumentsSchema,
   ownPersonnelSchema,
@@ -13,7 +13,7 @@ import {
   type ProductionWrite,
   type SectionRead,
 } from "@imbc/contracts";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -79,17 +79,16 @@ function file(fileId: string, overrides: Partial<ProfileFile> = {}): ProfileFile
     originalName: "Organisation chart.pdf",
     byteSize: 2048,
     mediaType: "application/pdf",
-    scanState: "passed",
-    rejectionReason: null,
+    contentAvailable: true,
     uploadedAt: "2026-11-16T06:00:00.000Z",
     canDownload: true,
     ...overrides,
   });
 }
-const pendingFile = (fileId = NEW_FILE, name = "New chart.pdf") =>
+const completedFile = (fileId = NEW_FILE, name = "New chart.pdf") =>
   file(fileId, {
     originalName: name,
-    scanState: "pending",
+    contentAvailable: true,
     canDownload: false,
   });
 function personnelSection(
@@ -206,12 +205,16 @@ const requestCount = (requests: ReturnType<typeof stubApi>, method: string, path
   requests.mock.calls.filter(([url, init]) => (init?.method ?? "GET") === method && String(url).startsWith(path))
     .length;
 
-describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-07)", () => {
-  it.each(["passed", "rejected"] as const)(
-    "a dirty draft observes a saved file becoming %s without replacing input or its editVersion",
-    async (scanState) => {
+describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-05/06)", () => {
+  it.each([true, false] as const)(
+    "a dirty draft observes exact file availability=%s after explicit metadata refresh without replacing input or its editVersion",
+    async (contentAvailable) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      const savedFile = pendingFile(OLD_FILE, "Saved chart.pdf");
+      const savedFile = file(OLD_FILE, {
+        originalName: "Saved chart.pdf",
+        contentAvailable: false,
+        canDownload: false,
+      });
       const initial = personnelSection({
         editable: { ...personnelEmpty, managersCount: 1, organisationChartIds: [OLD_FILE] },
         organisationCharts: [savedFile],
@@ -229,17 +232,16 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
           );
         },
       });
-      const { user } = renderRoute("/profile/personnel", { locale: "en" });
+      const { user, queryClient } = renderRoute("/profile/personnel", { locale: "en" });
       const managers = await screen.findByRole("spinbutton", { name: en.profilePersonnel.managersCount });
       await user.clear(managers);
       await user.type(managers, "7");
-      expect(within(chartRegion()).getByText(en.profileAttachments.state.pending)).toBeTruthy();
+      expect(within(chartRegion()).getByText(en.profileAttachments.state.unavailable)).toBeTruthy();
       const terminal = file(OLD_FILE, {
         originalName: savedFile.originalName,
         versionId: savedFile.versionId,
-        scanState,
-        rejectionReason: scanState === "rejected" ? "malware" : null,
-        canDownload: scanState === "passed",
+        contentAvailable,
+        canDownload: contentAvailable,
       });
       // Another editor changed content meanwhile; only matching file-version observations may refresh this draft.
       api.setState(
@@ -249,19 +251,21 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         ),
       );
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(3500);
+        await queryClient.invalidateQueries({ queryKey: ["profile", "sections", "personnel"] });
       });
-      expect(await within(chartRegion()).findByText(en.profileAttachments.state[scanState])).toBeTruthy();
-      expect(within(chartRegion()).queryByText(en.profileAttachments.state.pending)).toBeNull();
+      expect(
+        await within(chartRegion()).findByText(
+          en.profileAttachments.state[contentAvailable ? "available" : "unavailable"],
+        ),
+      ).toBeTruthy();
       expect((managers as HTMLInputElement).value).toBe("7");
-      if (scanState === "passed")
+      if (contentAvailable)
         expect(
           within(chartRegion())
             .getByRole("link", { name: downloadLabel(1) })
             .getAttribute("href"),
         ).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
       else {
-        expect(within(chartRegion()).getByText(en.profileAttachments.reason.malware)).toBeTruthy();
         expect(within(chartRegion()).queryAllByRole("link")).toHaveLength(0);
       }
       expect(
@@ -316,8 +320,8 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       expect(requestCount(api.requests, "POST", chartTarget)).toBe(1);
       expect(requestCount(api.requests, "POST", cvTarget)).toBe(1);
       await act(async () => {
-        const chartResult = Response.json({ upload: pendingFile(NEW_FILE, "Sibling chart.pdf") }, { status: 202 });
-        const cvResult = Response.json({ upload: pendingFile(SECOND_FILE, "Sibling CV.pdf") }, { status: 202 });
+        const chartResult = Response.json({ upload: completedFile(NEW_FILE, "Sibling chart.pdf") }, { status: 201 });
+        const cvResult = Response.json({ upload: completedFile(SECOND_FILE, "Sibling CV.pdf") }, { status: 201 });
         if (order === "chart-first") {
           chartUpload.resolve(chartResult);
           cvUpload.resolve(cvResult);
@@ -337,7 +341,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     },
   );
 
-  it("an equivalent Production poll keeps an in-flight equipment upload mounted and a batched name edit keeps its late photo", async () => {
+  it("an equivalent explicit Production refresh keeps an in-flight equipment upload mounted and a batched name edit keeps its late photo", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const upload = deferred<Response>();
     const existing = { name: "Existing press", typeId: null, quantity: 1, photoId: OLD_FILE, productIdentityIds: [] };
@@ -352,7 +356,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     };
     const initial = productionSection({
       editable,
-      equipmentPhotos: [pendingFile(OLD_FILE, "Existing press.pdf"), null],
+      equipmentPhotos: [completedFile(OLD_FILE, "Existing press.pdf"), null],
     });
     const target = "/api/v1/profiles/own/sections/production/files/production_photo";
     const choices = { items: [], total: 0, page: 1, pageSize: 100 };
@@ -365,7 +369,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         body: { upload: file(NEW_FILE, { originalName: "Lathe.png", mediaType: "image/png" }) },
       },
     });
-    const { user } = renderRoute("/profile/production", { locale: "en" });
+    const { user, queryClient } = renderRoute("/profile/production", { locale: "en" });
     await screen.findAllByRole("textbox", { name: en.profileProduction.name });
     await user.upload(
       within(equipmentCard(1)).getByLabelText(chooseLabel(en.profileProduction.equipmentPhoto)),
@@ -381,15 +385,15 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       }),
     );
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3500);
+      await queryClient.invalidateQueries({ queryKey: ["profile", "sections", "production"] });
     });
-    expect(within(equipmentCard(0)).getByText(en.profileAttachments.state.passed)).toBeTruthy();
+    expect(within(equipmentCard(0)).getByText(en.profileAttachments.state.available)).toBeTruthy();
     expect(within(equipmentCard(1)).getByRole("button", { name: en.profileAttachments.uploading })).toBe(uploadButton);
     const name = within(equipmentCard(1)).getByRole("textbox", { name: en.profileProduction.name });
     await act(async () => {
       fireEvent.change(name, { target: { value: "Lathe with revised name" } });
       upload.resolve(
-        Response.json({ upload: { ...pendingFile(NEW_FILE, "Lathe.png"), mediaType: "image/png" } }, { status: 202 }),
+        Response.json({ upload: { ...completedFile(NEW_FILE, "Lathe.png"), mediaType: "image/png" } }, { status: 201 }),
       );
     });
     expect(await within(equipmentCard(1)).findByText("Lathe.png")).toBeTruthy();
@@ -409,71 +413,58 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     ]);
   });
 
-  it("POST creates a pending candidate, GET enables exact-version download, and a concurrent count edit survives until explicit Save", async () => {
-    const upload = deferred<Response>();
-    const scan = deferred<Response>();
-    const uploaded = pendingFile();
+  it("completed201 candidate preserves a concurrent edit, blocks Save only during HTTPupload and binds only on Save", async () => {
+    const upload = deferred<Response>(),
+      uploaded = completedFile();
     const post = "/api/v1/profiles/own/sections/personnel/files/organisation_chart";
-    const api = sectionApi<PersonnelRead, PersonnelWrite>("personnel", personnelSection(), {
-      [`POST ${post}`]: () => upload.promise,
-      [`GET ${post}/${NEW_FILE}`]: () => scan.promise,
-    });
+    const api = sectionApi<PersonnelRead, PersonnelWrite>(
+      "personnel",
+      personnelSection(),
+      {
+        [`POST ${post}`]: () => upload.promise,
+      },
+      (editable) => ({ editable, totalHeadcount: null, organisationCharts: [file(NEW_FILE)], cvs: [] }),
+    );
     const { user } = renderRoute("/profile/personnel", { locale: "en" });
-    const input = await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts));
-    await user.upload(input, pdf("New chart.pdf"));
-    expect(within(chartRegion()).getByRole("button", { name: en.profileAttachments.uploading })).toBeTruthy();
+    await user.upload(
+      await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),
+      pdf("New chart.pdf"),
+    );
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.managersCount }), "7");
-    await act(async () => {
-      upload.resolve(Response.json({ upload: uploaded }, { status: 202 }));
-    });
-    expect(await within(chartRegion()).findByText(en.profileAttachments.state.pending)).toBeTruthy();
+    expect(screen.getByRole("button", { name: en.profileEditor.save }).hasAttribute("disabled")).toBe(true);
+    await user.keyboard("{Enter}");
+    expect(api.writes).toEqual([]);
+    await act(async () => upload.resolve(Response.json({ upload: uploaded }, { status: 201 })));
+    expect(await within(chartRegion()).findByText(en.profileAttachments.state.available)).toBeTruthy();
     expect(within(chartRegion()).queryAllByRole("link")).toHaveLength(0);
     expect(api.writes).toEqual([]);
-    expect(
-      (screen.getByRole("spinbutton", { name: en.profilePersonnel.managersCount }) as HTMLInputElement).value,
-    ).toBe("7");
-    await act(async () => {
-      scan.resolve(Response.json({ upload: file(NEW_FILE, { originalName: uploaded.originalName }) }));
-    });
-    const download = await within(chartRegion()).findByRole("link", { name: downloadLabel(1) });
-    expect(download.getAttribute("href")).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
     const postCall = api.requests.mock.calls.find(([url, init]) => String(url) === post && init?.method === "POST")!;
     expect(postCall[1]!.body).toBeInstanceOf(FormData);
-    expect((postCall[1]!.body as FormData).get("file")).toBeInstanceOf(File);
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
     expect(api.writes).toEqual([
       { editVersion: 3, data: { ...personnelEmpty, managersCount: 7, organisationChartIds: [NEW_FILE] } },
     ]);
+    expect(
+      within(chartRegion())
+        .getByRole("link", { name: downloadLabel(1) })
+        .getAttribute("href"),
+    ).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
+    expect(requestCount(api.requests, "GET", `${post}/${NEW_FILE}`)).toBe(0);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/versions"))).toBe(false);
   });
 
-  it("a rejected scan shows its localized reason and never exposes a download", async () => {
-    const uploaded = pendingFile();
-    const target = "/api/v1/profiles/own/sections/personnel/files/organisation_chart";
-    const api = sectionApi<PersonnelRead, PersonnelWrite>("personnel", personnelSection(), {
-      [`POST ${target}`]: { status: 202, body: { upload: uploaded } },
-      [`GET ${target}/${NEW_FILE}`]: {
-        body: {
-          upload: file(NEW_FILE, {
-            originalName: uploaded.originalName,
-            scanState: "rejected",
-            rejectionReason: "encrypted",
-            canDownload: false,
-          }),
-        },
-      },
-    });
-    const { user } = renderRoute("/profile/personnel", { locale: "kk" });
-    await user.upload(
-      await screen.findByLabelText(chooseLabel(kk.profilePersonnel.organisationCharts, kk.profileAttachments.choose)),
-      pdf("New chart.pdf"),
+  it("known unavailable captured bytes show localized metadata and no download", async () => {
+    sectionApi<PersonnelRead, PersonnelWrite>(
+      "personnel",
+      personnelSection({
+        editable: { ...personnelEmpty, organisationChartIds: [OLD_FILE] },
+        organisationCharts: [file(OLD_FILE, { contentAvailable: false, canDownload: false })],
+      }),
     );
-    const region = screen.getByRole("region", { name: kk.profilePersonnel.organisationCharts });
-    expect(await within(region).findByText(kk.profileAttachments.reason.encrypted)).toBeTruthy();
-    expect(within(region).getByText(kk.profileAttachments.state.rejected)).toBeTruthy();
-    expect(within(region).queryAllByRole("link")).toHaveLength(0);
-    expect(api.writes).toEqual([]);
+    renderRoute("/profile/personnel", { locale: "kk" });
+    expect(await screen.findByText(kk.profileAttachments.state.unavailable)).toBeTruthy();
+    expect(screen.getByRole("region", { name: kk.profilePersonnel.organisationCharts }).querySelector("a")).toBeNull();
   });
 
   it.each([
@@ -519,14 +510,21 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
   it("replacing a document creates a new file object at version 1 and only Save replaces its binding", async () => {
     const row = documentRow(uuid(300), "Working instructions", OLD_FILE);
     const target = "/api/v1/profiles/own/sections/documents/files/document_file";
-    const uploaded = pendingFile(NEW_FILE, "Replacement.pdf");
+    const uploaded = completedFile(NEW_FILE, "Replacement.pdf");
     const api = sectionApi<DocumentsRead, DocumentsWrite>(
       "documents",
       documentsSection([row], [file(OLD_FILE, { versionNumber: 4 })]),
       {
-        [`POST ${target}`]: { status: 202, body: { upload: uploaded } },
-        [`GET ${target}/${NEW_FILE}`]: { body: { upload: file(NEW_FILE, { originalName: uploaded.originalName }) } },
+        [`POST ${target}`]: { status: 201, body: { upload: uploaded } },
       },
+      (editable, current) => ({
+        ...current,
+        editable,
+        documents: current.documents.map((item) => ({
+          ...item,
+          file: file(NEW_FILE, { originalName: uploaded.originalName }),
+        })),
+      }),
     );
     const { user } = renderRoute("/profile/documents", { locale: "en" });
     await screen.findByRole("textbox", { name: en.profileDocuments.name });
@@ -539,12 +537,18 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       within(documentCard(0)).getByLabelText(chooseLabel(en.profileDocuments.file)),
       pdf("Replacement.pdf"),
     );
-    expect(await within(documentCard(0)).findByRole("link", { name: downloadLabel(1) })).toBeTruthy();
+    await within(documentCard(0)).findByText("Replacement.pdf");
+    expect(within(documentCard(0)).queryByRole("link")).toBeNull();
     expect(within(documentCard(0)).queryByRole("link", { name: downloadLabel(4) })).toBeNull();
     expect(api.writes).toEqual([]);
     expect(requestCount(api.requests, "POST", target)).toBe(1);
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
+    expect(
+      within(documentCard(0))
+        .getByRole("link", { name: downloadLabel(1) })
+        .getAttribute("href"),
+    ).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
     expect(api.writes).toEqual([{ editVersion: 3, data: { documents: [{ ...row, fileId: NEW_FILE }] } }]);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes(`/files/${OLD_FILE}/versions`))).toBe(false);
   });
@@ -568,7 +572,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       (within(documentCard(0)).getByRole("textbox", { name: en.profileDocuments.name }) as HTMLInputElement).value,
     ).toBe("Second document");
     await act(async () => {
-      upload.resolve(Response.json({ upload: pendingFile(NEW_FILE, "Removed-row.pdf") }, { status: 202 }));
+      upload.resolve(Response.json({ upload: completedFile(NEW_FILE, "Removed-row.pdf") }, { status: 201 }));
     });
     expect(screen.queryByText("Removed-row.pdf")).toBeNull();
     expect(requestCount(api.requests, "GET", `${target}/${NEW_FILE}`)).toBe(0);
@@ -595,7 +599,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     await user.click(within(documentCard(0)).getByRole("button", { name: en.profileEditor.moveDown }));
     await user.type(within(documentCard(1)).getByRole("textbox", { name: en.profileDocuments.name }), " updated");
     await act(async () => {
-      upload.resolve(Response.json({ upload: pendingFile(NEW_FILE, "Reordered.pdf") }, { status: 202 }));
+      upload.resolve(Response.json({ upload: completedFile(NEW_FILE, "Reordered.pdf") }, { status: 201 }));
     });
     expect(await within(documentCard(1)).findByText("Reordered.pdf")).toBeTruthy();
     expect(within(documentCard(0)).queryByText("Reordered.pdf")).toBeNull();
@@ -606,102 +610,22 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     });
   });
 
-  it("a saved passed server file replaces local pending metadata and stops candidate polling", async () => {
+  it("an unbound completed candidate never polls or downloads before Save", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const uploaded = pendingFile();
-    const target = "/api/v1/profiles/own/sections/personnel/files/organisation_chart";
-    const api = sectionApi<PersonnelRead, PersonnelWrite>(
-      "personnel",
-      personnelSection(),
-      {
-        [`POST ${target}`]: { status: 202, body: { upload: uploaded } },
-        [`GET ${target}/${NEW_FILE}`]: { body: { upload: uploaded } },
-      },
-      (editable) => ({
-        editable,
-        totalHeadcount: null,
-        organisationCharts: [file(NEW_FILE, { originalName: uploaded.originalName })],
-        cvs: [],
-      }),
-    );
-    const { user } = renderRoute("/profile/personnel", { locale: "en" });
-    await user.upload(
-      await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),
-      pdf("New chart.pdf"),
-    );
-    await within(chartRegion()).findByText(en.profileAttachments.state.pending);
-    await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
-    await screen.findByText(en.profileEditor.saved);
-    expect(within(chartRegion()).getByText(en.profileAttachments.state.passed)).toBeTruthy();
-    expect(within(chartRegion()).queryByText(en.profileAttachments.state.pending)).toBeNull();
-    expect(within(chartRegion()).getByRole("link", { name: downloadLabel(1) })).toBeTruthy();
-    const before = requestCount(api.requests, "GET", `${target}/${NEW_FILE}`);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3500);
-    });
-    expect(requestCount(api.requests, "GET", `${target}/${NEW_FILE}`)).toBe(before);
-  });
-
-  it("an unsaved candidate polls while pending, enables download when passed and stops polling", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    let scanState: "pending" | "passed" = "pending";
     const target = "/api/v1/profiles/own/sections/personnel/files/organisation_chart";
     const api = sectionApi<PersonnelRead, PersonnelWrite>("personnel", personnelSection(), {
-      [`POST ${target}`]: { status: 202, body: { upload: pendingFile() } },
-      [`GET ${target}/${NEW_FILE}`]: () =>
-        Response.json({
-          upload: scanState === "pending" ? pendingFile() : file(NEW_FILE, { originalName: "New chart.pdf" }),
-        }),
+      [`POST ${target}`]: { status: 201, body: { upload: completedFile() } },
     });
     const { user } = renderRoute("/profile/personnel", { locale: "en" });
     await user.upload(
       await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),
       pdf("New chart.pdf"),
     );
-    await within(chartRegion()).findByText(en.profileAttachments.state.pending);
-    await waitFor(() => expect(requestCount(api.requests, "GET", `${target}/${NEW_FILE}`)).toBe(1));
-    scanState = "passed";
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3500);
-    });
-    expect(await within(chartRegion()).findByRole("link", { name: downloadLabel(1) })).toBeTruthy();
-    const afterScan = requestCount(api.requests, "GET", `${target}/${NEW_FILE}`);
-    expect(afterScan).toBe(2);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(7000);
-    });
-    expect(requestCount(api.requests, "GET", `${target}/${NEW_FILE}`)).toBe(afterScan);
+    await within(chartRegion()).findByText(en.profileAttachments.state.available);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(requestCount(api.requests, "GET", `${target}/${NEW_FILE}`)).toBe(0);
+    expect(within(chartRegion()).queryByRole("link")).toBeNull();
     expect(api.writes).toEqual([]);
-  });
-
-  it("scan-status failure keeps the candidate in the draft and explicit Retry can enable download", async () => {
-    let failed = true;
-    const target = "/api/v1/profiles/own/sections/personnel/files/organisation_chart";
-    const api = sectionApi<PersonnelRead, PersonnelWrite>("personnel", personnelSection(), {
-      [`POST ${target}`]: { status: 202, body: { upload: pendingFile() } },
-      [`GET ${target}/${NEW_FILE}`]: () =>
-        failed
-          ? Response.json(
-              { status: 503, code: "storage_unavailable" },
-              { status: 503, headers: { "content-type": "application/problem+json" } },
-            )
-          : Response.json({ upload: file(NEW_FILE, { originalName: "New chart.pdf" }) }),
-    });
-    const { user } = renderRoute("/profile/personnel", { locale: "en" });
-    await user.upload(
-      await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),
-      pdf("New chart.pdf"),
-    );
-    expect(await within(chartRegion()).findByText(en.profileAttachments.statusError)).toBeTruthy();
-    expect(within(chartRegion()).getByText("New chart.pdf")).toBeTruthy();
-    expect(within(chartRegion()).queryAllByRole("link")).toHaveLength(0);
-    failed = false;
-    await user.click(within(chartRegion()).getByRole("button", { name: en.profileAttachments.retry }));
-    expect(await within(chartRegion()).findByRole("link", { name: downloadLabel(1) })).toBeTruthy();
-    expect(within(chartRegion()).queryByText(en.profileAttachments.statusError)).toBeNull();
-    await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
-    await screen.findByText(en.profileEditor.saved);
-    expect(api.writes[0].data.organisationChartIds).toEqual([NEW_FILE]);
   });
 
   it("a failed replacement upload leaves the old document binding and edited name intact", async () => {
@@ -759,9 +683,8 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
                 file: file(OLD_FILE, {
                   versionNumber: 2,
                   versionId: uuid(502),
-                  originalName: "Rejected v2.pdf",
-                  scanState: "rejected",
-                  rejectionReason: "malware",
+                  originalName: "Unavailable v2.pdf",
+                  contentAvailable: false,
                   canDownload: false,
                 }),
               },
@@ -798,7 +721,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         .getAttribute("href"),
     ).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
     expect(within(history).queryByRole("link", { name: downloadLabel(2) })).toBeNull();
-    expect(within(history).getByText(en.profileAttachments.reason.malware)).toBeTruthy();
+    expect(within(history).getByText(en.profileAttachments.state.unavailable)).toBeTruthy();
     expect(
       within(chartRegion())
         .getByRole("link", { name: downloadLabel(3) })

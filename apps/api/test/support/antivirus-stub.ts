@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
-import type { Antivirus } from '../../src/modules/files/antivirus.js';
-import type { ScanVerdict } from '../../src/worker/clamd.js';
+/** Explicit historical scanner fixture; current runtime has no antivirus dependency. */
+interface Antivirus { scan(body: Readable): Promise<ScanVerdict> }
+type ScanVerdict = { clean: true } | { clean: false; signature: string };
 
 /**
  * Антивирус для тестов (без clamd): читает поток до конца, как clamd, и возвращает `verdict` или бросает его,
