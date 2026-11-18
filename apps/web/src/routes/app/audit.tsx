@@ -1,5 +1,6 @@
 import { activityAuditViewer, activitySnapshotPageSchema, auditPageSchema, auditQuerySchema, can, PROFILE_STATUSES, UPDATE_STATUSES } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
@@ -115,7 +116,7 @@ function AuditContent({ user, view, refetchSession }: { user: Me["user"]; view: 
   return (
     <>
       {!denied && user.role === "director" && view !== "lps" && (
-        <Link className={buttonVariants({ variant: "outline" })} to={snapshots ? "/admin/audit" : "/admin/audit/snapshots"}>
+        <Link className={cn(buttonVariants({ variant: "outline" }))} to={snapshots ? "/admin/audit" : "/admin/audit/snapshots"}>
           {t(snapshots ? "title" : "snapshots")}
         </Link>
       )}
