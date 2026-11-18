@@ -272,7 +272,7 @@ services:
     mem_limit: 256m
     cpus: 0.75
     pids_limit: 32
-    tmpfs: [/tmp:size=64m,mode=1777,noexec,nosuid,nodev]
+    tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
     volumes:
       - technical-requirements-renderer-socket:/run/imbc-renderer
 
