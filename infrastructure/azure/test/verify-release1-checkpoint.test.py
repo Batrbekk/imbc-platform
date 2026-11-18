@@ -214,6 +214,23 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.reject(artifact, manifest_bytes, reason)
 
+    def test_non_octal_metadata_and_nonzero_device_fields(self):
+        body, raw = bundled(self.manifest, self.members)
+        for start, end, replacement, reason in [
+            (100, 108, b"00008", "invalid_tar_number"),
+            (108, 116, b"root", "invalid_tar_number"),
+            (116, 124, b"\x80", "invalid_tar_number"),
+            (136, 148, b"-1", "invalid_tar_number"),
+            (329, 337, b"0000001", "invalid_tar_device"),
+            (337, 345, b"0000001", "invalid_tar_device"),
+        ]:
+            with self.subTest(field_start=start):
+                header = bytearray(body[:BLOCK])
+                header[start:end] = replacement.ljust(end - start, b"\0")
+                header[148:156] = b" " * 8
+                header[148:156] = f"{sum(header):06o}\0 ".encode("ascii")
+                self.reject(header + body[BLOCK:], raw, reason)
+
     def test_manifest_validation_and_limits(self):
         cases = [
             ("top_level_extra", "invalid_manifest_fields"),
@@ -281,6 +298,26 @@ class CiphertextTransferTests(unittest.TestCase):
             transfer.check()
 
 
+class GpgStatusTests(unittest.TestCase):
+    def test_malformed_recipient_status_cannot_verify_otherwise_valid_mdc(self):
+        primary = b"A" * 40
+        key = b"B" * 40
+        remainder = (b"[GNUPG:] DECRYPTION_KEY " + key + b" " + primary + b" u\n"
+                     b"[GNUPG:] BEGIN_DECRYPTION\n"
+                     b"[GNUPG:] DECRYPTION_INFO 2 9 0\n"
+                     b"[GNUPG:] DECRYPTION_OKAY\n"
+                     b"[GNUPG:] GOODMDC\n"
+                     b"[GNUPG:] END_DECRYPTION\n")
+        status = CHECKPOINT.GpgStatus()
+        status.read(io.BytesIO(b"[GNUPG:] ENC_TO 1234567890ABCDEF 1 0\n" + remainder))
+        status.check(0, primary)
+        for enc_to in (b"1234 1 0", b"1234567890ABCDEF 0 0", b"1234567890ABCDEF 1 invalid"):
+            status = CHECKPOINT.GpgStatus()
+            status.read(io.BytesIO(b"[GNUPG:] ENC_TO " + enc_to + b"\n" + remainder))
+            with self.assertRaisesRegex(CHECKPOINT.Refused, "^ciphertext_recipient_not_verified$"):
+                status.check(0, primary)
+
+
 @unittest.skipUnless(shutil.which("gpg") and shutil.which("gpgconf"), "GnuPG not installed")
 class EncryptedTests(unittest.TestCase):
     @classmethod
@@ -297,6 +334,7 @@ class EncryptedTests(unittest.TestCase):
         body, cls.manifest_bytes = bundled(manifest, parts)
         cls.cipher = cls.encrypt(body, cls.primary)
         cls.other_cipher = cls.encrypt(body, cls.other_primary)
+        cls.two_recipient_cipher = cls.encrypt(body, cls.primary, cls.other_primary)
 
     @classmethod
     def key(cls, identity):
@@ -315,9 +353,10 @@ class EncryptedTests(unittest.TestCase):
         return [line.split(b":")[9].decode("ascii") for line in output.splitlines() if line.startswith(b"fpr:")]
 
     @classmethod
-    def encrypt(cls, body, recipient):
+    def encrypt(cls, body, *recipients):
+        recipient_args = [value for recipient in recipients for value in ("--recipient", recipient)]
         return subprocess.run([*cls.gpg, "--trust-model", "always", "--compress-algo", "none",
-                               "--recipient", recipient, "--encrypt"],
+                               *recipient_args, "--encrypt"],
                               input=body, check=True, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, timeout=25).stdout
 
@@ -360,6 +399,16 @@ class EncryptedTests(unittest.TestCase):
         self.reject(self.verify(self.other_cipher), "ciphertext_recipient_mismatch")
         self.reject(self.verify(self.cipher, recipient=self.other_primary), "ciphertext_recipient_mismatch")
         self.reject(self.verify(self.cipher, recipient=self.subkey), "ciphertext_recipient_mismatch")
+
+    def test_refuses_two_recipients_even_if_decrypting_primary_is_approved(self):
+        decrypted = subprocess.run([*self.gpg, "--status-fd", "2", "--decrypt"],
+                                   input=self.two_recipient_cipher, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE, check=True, timeout=25)
+        actual_primary = next(line.split()[3].decode("ascii") for line in decrypted.stderr.splitlines()
+                              if line.startswith(b"[GNUPG:] DECRYPTION_KEY "))
+        self.assertIn(actual_primary, (self.primary, self.other_primary))
+        self.reject(self.verify(self.two_recipient_cipher, recipient=actual_primary),
+                    "ciphertext_recipient_inventory_mismatch")
 
     def test_exact_ciphertext_hash_and_length_pins_even_when_decryption_would_succeed(self):
         self.reject(self.verify(self.cipher, expected_sha=digest(self.other_cipher)), "ciphertext_digest_mismatch")
