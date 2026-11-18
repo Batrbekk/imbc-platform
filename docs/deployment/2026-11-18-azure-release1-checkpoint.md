@@ -154,6 +154,22 @@ GitHub вернул только `.github/workflows/ci.yml`; точный
 операций и проверку VM выполнить отдельно; если не удаётся доказать
 оба условия, оставить `NO_GO`. Подтверждение запрета не выполняют
 пробным административным Run Command.
+
+[Повторная сверка Azure RBAC и Microsoft Graph](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-final-window-checks/azure-rbac.json)
+прочитала точный scope VM и её предков двумя выборками назначений.
+На момент проверки они согласились по назначениям identity: одно
+прямое без условия, его роль содержит точный `runCommand/action`.
+Microsoft Graph вернул ноль транзитивных групп, а ARM не вернул
+deny assignments для scope. Закрытая карточка сохраняет ID
+назначения, роль, principal, scope и оригинальные условия для
+точечного восстановления. Ничего не отзывали и не выдавали.
+SHA-256 агрегированной квитанции
+`e5d24af69cf91a9b4c91bc0cf1ea96787ff046cb1d9ee433693ecddafdd6ac72`.
+Это сверка состояния конфигурации. Публичный ARM Permissions API
+показывает права вызывающего пользователя, а Portal Check access —
+назначения выбранного principal; ни то ни другое не выдаёт
+предварительное решение по чужому уже выданному токену для
+указанного действия. Azure Run Command этим principal не запускали.
 [Осмотр RBAC](/private/var/folders/m7/4c2_1w4s3_x3btj7st2w2zqm0000gn/T/imbc-azure-github-deploy-rbac-pzfwsfew/receipt.json)
 показал одно прямое назначение роли на VM, в определении которой разрешено
 `Microsoft.Compute/virtualMachines/runCommand/action`. Среди проверенных
