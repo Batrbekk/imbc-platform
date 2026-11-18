@@ -2,9 +2,11 @@ from hashlib import sha256
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import yaml
 
 program = Path(__file__).resolve().parents[1] / 'scripts' / 'check-previews.py'
 spec = importlib.util.spec_from_file_location('imbc_preview', program)
@@ -26,7 +28,8 @@ class LocalSchemaCorpus(unittest.TestCase):
     def put(self, schema=None, **overrides):
         self.schema.write_text(json.dumps({'type': 'object'} if schema is None else schema))
         digest = sha256(self.schema.read_bytes()).hexdigest()
-        data = {'version': 1, 'kubernetesVersion': preview.LOCK['kubernetesVersion'], 'files': {self.name: digest}} | overrides
+        data = {'version': 1, 'kubernetesVersion': preview.LOCK['kubernetesVersion'], 'variant': 'standalone-strict',
+                'files': {self.name: digest}} | overrides
         self.manifest.write_text(json.dumps(data))
         return sha256(self.manifest.read_bytes()).hexdigest()
 
@@ -56,6 +59,9 @@ class LocalSchemaCorpus(unittest.TestCase):
             preview.load_corpus(self.manifest, '0' * 64, self.copied)
         with self.assertRaisesRegex(ValueError, 'version mismatch'):
             preview.load_corpus(self.manifest, digest, self.copied)
+        digest = self.put(variant='standalone')
+        with self.assertRaisesRegex(ValueError, 'strict variant mismatch'):
+            preview.load_corpus(self.manifest, digest, self.copied)
 
     def test_refuses_escaping_files_symlinks_and_nonlocal_schema_references(self):
         digest = self.put(files={'../escape.json': 'a' * 64})
@@ -76,3 +82,26 @@ class LocalSchemaCorpus(unittest.TestCase):
         self.schema.write_text('{"type":"string"}')
         with self.assertRaisesRegex(ValueError, 'file SHA-256'):
             preview.load_corpus(self.manifest, digest, self.copied)
+
+    def test_qualifies_the_same_local_validator_with_a_real_field_error_contract(self):
+        diagnostic = "Deployment is invalid: additionalProperties 'imbcSchemaUnknownControl' not allowed"
+        negative = subprocess.CalledProcessError(1, ['kubeconform'], output=diagnostic)
+        with patch.object(preview, 'child', side_effect=['', negative]) as call:
+            preview.qualify_strict('kubeconform', self.copied)
+        positive, invalid = [entry.args for entry in call.call_args_list]
+        self.assertEqual(positive[0], invalid[0])
+        actual = yaml.safe_load(invalid[1])
+        self.assertEqual(actual['spec'].pop(preview.INVALID_FIELD), True)
+        self.assertEqual(yaml.safe_load(positive[1]), actual)
+
+    def test_refuses_permissive_schemas_and_unrelated_execution_errors(self):
+        with patch.object(preview, 'child', side_effect=['', '']):
+            with self.assertRaisesRegex(ValueError, 'accepted an unknown Deployment field'):
+                preview.qualify_strict('kubeconform', self.copied)
+        unavailable = subprocess.CalledProcessError(1, ['kubeconform'], stderr='local schema not found')
+        with patch.object(preview, 'child', side_effect=['', unavailable]):
+            with self.assertRaisesRegex(ValueError, 'did not report validation'):
+                preview.qualify_strict('kubeconform', self.copied)
+        with patch.object(preview, 'child', side_effect=unavailable):
+            with self.assertRaises(subprocess.CalledProcessError):
+                preview.qualify_strict('kubeconform', self.copied)

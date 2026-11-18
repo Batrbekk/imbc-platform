@@ -16,6 +16,21 @@ LOCK = json.loads((ROOT / 'software.lock.json').read_text())
 APPLICATIONS = {'imbc-api', 'imbc-worker', 'imbc-web'}
 PREVIEW_IMAGES = {f'registry.configuration-required.invalid/imbc/{name}:preview' for name in ('api', 'web', 'keycloak')}
 EXPECTED_PHASES = {'dev': {'imbc-buckets', 'imbc-migrate'}, 'production': {'imbc-migrate'}}
+INVALID_FIELD = 'imbcSchemaUnknownControl'
+CONTROL = {
+    'apiVersion': 'apps/v1', 'kind': 'Deployment', 'metadata': {'name': 'imbc-strict-schema-control'},
+    'spec': {
+        'replicas': 0,
+        'selector': {'matchLabels': {'app': 'imbc-strict-schema-control'}},
+        'template': {
+            'metadata': {'labels': {'app': 'imbc-strict-schema-control'}},
+            'spec': {'containers': [{
+                'name': 'control', 'image': 'registry.configuration-required.invalid/imbc/control:preview',
+                'imagePullPolicy': 'Never',
+            }]},
+        },
+    },
+}
 
 
 def demand(result, message):
@@ -63,9 +78,10 @@ def load_corpus(manifest_path, expected_sha, destination):
     manifest = local_bytes(manifest_path, 128 * 1024)
     demand(hashlib.sha256(manifest).hexdigest() == expected_sha, 'Schema manifest SHA-256 mismatch')
     data = json.loads(manifest, object_pairs_hook=distinct_object)
-    demand(isinstance(data, dict) and set(data) == {'version', 'kubernetesVersion', 'files'} and
-           data['version'] == 1 and data['kubernetesVersion'] == LOCK['kubernetesVersion'],
-           'Schema manifest format or Kubernetes version mismatch')
+    demand(isinstance(data, dict) and set(data) == {'version', 'kubernetesVersion', 'variant', 'files'} and
+           data['version'] == 1, 'Schema manifest format mismatch')
+    demand(data['kubernetesVersion'] == LOCK['kubernetesVersion'], 'Schema Kubernetes version mismatch')
+    demand(data['variant'] == 'standalone-strict', 'Schema strict variant mismatch')
     entries = data['files']
     demand(isinstance(entries, dict) and 0 < len(entries) <= 128, 'Schema manifest must list the approved local JSON files')
     total = 0
@@ -87,6 +103,20 @@ def strict_schema(kubeconform, source, corpus):
     location = str(corpus / '{{.ResourceKind}}{{.KindSuffix}}.json')
     child([kubeconform, '-strict', '-summary', '-kubernetes-version', LOCK['kubernetesVersion'],
            '-schema-location', location], source)
+
+
+def qualify_strict(kubeconform, corpus):
+    strict_schema(kubeconform, yaml.safe_dump(CONTROL), corpus)
+    invalid = {**CONTROL, 'spec': {**CONTROL['spec'], INVALID_FIELD: True}}
+    try:
+        strict_schema(kubeconform, yaml.safe_dump(invalid), corpus)
+    except subprocess.CalledProcessError as error:
+        diagnostic = (error.stdout or '') + '\n' + (error.stderr or '')
+        demand(error.returncode == 1 and INVALID_FIELD in diagnostic and
+               re.search(r'additional\s*propert|unknown\s*field|not\s+allowed', diagnostic, re.IGNORECASE),
+               'Strict schema negative control did not report validation of the unknown Deployment field')
+        return
+    raise ValueError('Strict schema negative control accepted an unknown Deployment field')
 
 
 def check(profile, rendered):
@@ -150,6 +180,7 @@ def main():
             demand(version == LOCK['tools']['kubectl']['version'], 'exact locked kubectl required')
             conform_version = child([args.kubeconform, '-v']).strip()
             demand(conform_version == LOCK['tools']['kubeconform']['version'], 'exact locked kubeconform required')
+            qualify_strict(args.kubeconform, corpus)
         for profile in ('dev', 'production'):
             source = child([args.kubectl, 'kustomize', str(ROOT / 'overlays' / profile), '--load-restrictor', 'LoadRestrictionsNone'])
             count = check(profile, source)
