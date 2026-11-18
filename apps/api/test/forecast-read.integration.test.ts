@@ -65,10 +65,10 @@ async function workbook(horizon: number, next = false) {
       null,
       '848190',
       'ignore FPAL',
-      'Valves',
-      'Fittings',
+      'Future sealed name',
+      'Future sealed subcategory',
       'New edition fitting',
-      'Each',
+      'Future unit',
       '4',
     ]);
   } else {
@@ -247,6 +247,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         }
         const valves = await dictionary('forecast_commodity', 'read-valves');
         const pumps = await dictionary('forecast_commodity', 'read-pumps');
+        const futureCommodity = await dictionary(
+          'forecast_commodity',
+          'read-future-commodity',
+        );
+        const futureSubcommodity = await dictionary(
+          'forecast_subcommodity',
+          'read-future-subcommodity',
+          futureCommodity,
+        );
+        const futureUnit = await dictionary('unit', 'read-future-unit');
         const fittings = await dictionary(
           'forecast_subcommodity',
           'read-fittings',
@@ -267,24 +277,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await owner.query(
           "insert into dictionary_entry(dictionary_id,code) select id,x from dictionary cross join unnest(array['0848199999','8481909999']) x where code='tn_ved' on conflict do nothing",
         );
-        const [a, b] = (
-          await owner.query<{ id: string }>(`
-        select e.id from dictionary_entry e join dictionary d on d.id=e.dictionary_id
-        where d.code='commodity_group' and e.code in ('A','B') order by e.code
+        const groups = new Map(
+          (
+            await owner.query<{ id: string; code: string }>(`
+        select e.id,e.code from dictionary_entry e join dictionary d on d.id=e.dictionary_id
+        where d.code='commodity_group' and e.code in ('A','B','C')
       `)
-        ).rows;
-        const groupA = a?.id ?? (await dictionary('commodity_group', 'A'));
-        const groupB = b?.id ?? (await dictionary('commodity_group', 'B'));
+          ).rows.map(({ id, code }) => [code, id]),
+        );
+        const groupA =
+          groups.get('A') ?? (await dictionary('commodity_group', 'A'));
+        const groupB =
+          groups.get('B') ?? (await dictionary('commodity_group', 'B'));
+        const groupC =
+          groups.get('C') ?? (await dictionary('commodity_group', 'C'));
         const typeA = await dictionary('commodity_type', 'read-type-a', groupA);
         const typeB = await dictionary('commodity_type', 'read-type-b', groupB);
+        const typeC = await dictionary('commodity_type', 'read-type-c', groupC);
         await owner.query(
-          'insert into forecast_classification(subcommodity_id,commodity_type_id,approved_by) values($1,$2,$3)',
-          [fittings, typeA, admin.id],
+          'insert into forecast_classification(subcommodity_id,commodity_type_id,approved_by) values($1,$2,$3),($4,$5,$3)',
+          [fittings, typeA, admin.id, futureSubcommodity, typeC],
         );
         const approvedAliases = {
           commodities: [
             { source: 'Valves', dictionaryEntryId: valves },
             { source: 'Pumps', dictionaryEntryId: pumps },
+            {
+              source: 'Future sealed name',
+              dictionaryEntryId: futureCommodity,
+            },
           ],
           subcommodities: [
             {
@@ -297,10 +318,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               dictionaryEntryId: casings,
               parentCommodityId: pumps,
             },
+            {
+              source: 'Future sealed subcategory',
+              dictionaryEntryId: futureSubcommodity,
+              parentCommodityId: futureCommodity,
+            },
           ],
           units: [
             { source: 'Each', dictionaryEntryId: each },
             { source: 'Kilogram', dictionaryEntryId: kilogram },
+            { source: 'Future unit', dictionaryEntryId: futureUnit },
           ],
           kpved: [{ source: '001.02', dictionaryEntryId: kpved }],
         };
@@ -339,6 +366,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         );
         expect(after.at(-1)!.hash).toBe(hash49);
         await applyAppRoleGrants(owner, role);
+        await apply('0050_forecast_filter_options');
+        await apply('0050_forecast_filter_options');
+        const afterOptions = await migrationJournal();
+        const hash50 = sha(
+          await readFile(migrations + '/0050_forecast_filter_options.sql'),
+        );
+        expect(afterOptions).toHaveLength(51);
+        expect(afterOptions.slice(0, -1)).toEqual(after);
+        expect(afterOptions.at(-1)!.hash).toBe(hash50);
+        await applyAppRoleGrants(owner, role);
+        const optionsIdentity = {
+          expectedAccountId: maker.actor.id,
+          expectedOrganizationId: maker.org,
+        };
+        expect(
+          await forecast.options(maker.actor, {
+            ...optionsIdentity,
+            dimension: 'commodity',
+          }),
+        ).toEqual({ items: [], nextPage: null });
 
         expect(await forecast.list(maker.actor, {})).toEqual({
           edition: null,
@@ -435,6 +482,89 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           horizonEndYear: 2031,
         });
         expect(all.items).toHaveLength(3);
+        const pinnedOptions = {
+          ...optionsIdentity,
+          editionId: first.versionId,
+        };
+        const commodityOptions = await forecast.options(maker.actor, {
+          ...pinnedOptions,
+          dimension: 'commodity',
+          size: '1',
+        });
+        expect(commodityOptions).toEqual({
+          items: [{ id: pumps, name: 'read-pumps' }],
+          nextPage: 2,
+        });
+        expect(
+          await forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'commodity',
+            size: '1',
+            page: '2',
+          }),
+        ).toEqual({ items: [{ id: valves, name: 'Valves' }], nextPage: null });
+        expect(
+          await forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'commodity',
+            locale: 'ru',
+            q: 'КЛАПАН',
+          }),
+        ).toEqual({ items: [{ id: valves, name: 'Клапаны' }], nextPage: null });
+        expect(
+          await forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'subcommodity',
+            commodityId: pumps,
+          }),
+        ).toEqual({
+          items: [{ id: casings, name: 'read-casings' }],
+          nextPage: null,
+        });
+        expect(
+          (
+            await forecast.options(maker.actor, {
+              ...pinnedOptions,
+              dimension: 'group',
+            })
+          ).items.map((x) => x.id),
+        ).toEqual([groupA]);
+        expect(
+          (
+            await forecast.options(maker.actor, {
+              ...pinnedOptions,
+              dimension: 'type',
+              groupId: groupA,
+            })
+          ).items.map((x) => x.id),
+        ).toEqual([typeA]);
+        await expect(
+          forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'type',
+            groupId: groupC,
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_filter_parent_invalid' });
+        await expect(
+          forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'subcommodity',
+            commodityId: futureCommodity,
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_filter_parent_invalid' });
+        await expect(
+          forecast.options(bridge.actor, {
+            ...pinnedOptions,
+            dimension: 'unit',
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_account_changed' });
+        const allUnits = (
+          await forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'unit',
+          })
+        ).items.map((x) => x.id);
+        expect(allUnits.sort()).toEqual([each, kilogram].sort());
         const expectedMaker = {
           expectedAccountId: maker.actor.id,
           expectedOrganizationId: maker.org,
@@ -613,6 +743,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(await denialsFor(maker.actor)).toEqual([
           denialFact(maker.actor),
         ]);
+        await expect(
+          forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'commodity',
+          }),
+        ).rejects.toMatchObject({
+          code: 'nda_acceptance_required',
+          extra: { versionNumber: nda2Version! },
+        });
+        expect(await denialsFor(maker.actor)).toHaveLength(2);
+        expect(await denialsFor(maker.actor)).toEqual(
+          expect.arrayContaining([
+            denialFact(maker.actor),
+            {
+              ...denialFact(maker.actor),
+              object_id: '/api/v1/forecast/options',
+            },
+          ]),
+        );
         await nda.accept(
           maker.actor,
           { versionNumber: nda2Version!, accepted: true },
@@ -635,6 +784,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           items: [{ description: 'New edition fitting', totalQuantity: '4' }],
           nextCursor: null,
         });
+        await expect(
+          forecast.options(maker.actor, {
+            ...pinnedOptions,
+            dimension: 'commodity',
+          }),
+        ).rejects.toMatchObject({ code: 'forecast_page_changed' });
+        const nextOptions = { ...optionsIdentity, editionId: next.versionId };
+        expect(
+          (
+            await forecast.options(maker.actor, {
+              ...nextOptions,
+              dimension: 'commodity',
+            })
+          ).items.map((x) => x.id),
+        ).toEqual([futureCommodity]);
+        expect(
+          (
+            await forecast.options(maker.actor, {
+              ...nextOptions,
+              dimension: 'group',
+            })
+          ).items.map((x) => x.id),
+        ).toEqual([groupC]);
         await owner.query(`
         update policy_rule set effect='deny' where role='manufacturer' and data_class='f_forecast'
           and action='forecast.read' and condition='nda_accepted'
@@ -654,6 +826,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           code: 'forbidden',
         });
 
+        writeNativeArtifact(
+          'forecast-filter-options.json',
+          JSON.stringify(
+            {
+              migrationPrefix: after.length,
+              migrationFinal: afterOptions.length,
+              migration50Sha256: hash50,
+              oldJournalPreserved: true,
+              closedUntilCurrentVerifiedNda: true,
+              scopesStaleIdentityAndEditionRejected: true,
+              choicesFromWholeSealedEditionOnly: true,
+              excludesDraftApprovedLabelsAndMappings: true,
+              boundedPageSearchAndLocale: true,
+              parentIdsValidateAgainstCurrentSealedOptions: true,
+            },
+            null,
+            2,
+          ) + '\n',
+        );
         writeNativeArtifact(
           'forecast-manufacturer-read.json',
           JSON.stringify(

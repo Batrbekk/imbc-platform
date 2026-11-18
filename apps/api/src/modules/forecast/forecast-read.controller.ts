@@ -21,4 +21,15 @@ export class ManufacturerForecastController {
   ) {
     return this.forecast.list(auth.user, query, auditIp(request));
   }
+
+  @Get('options')
+  @CanInClass('forecast.read', 'f_forecast')
+  @Header('Cache-Control', 'private, no-store')
+  options(
+    @Auth() auth: AuthContext,
+    @Query() query: unknown,
+    @Req() request: Request,
+  ) {
+    return this.forecast.options(auth.user, query, auditIp(request));
+  }
 }

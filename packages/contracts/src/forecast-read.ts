@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { LOCALES } from './enums.js';
 
 const boundSize = z.number().int().min(1).max(100);
-const optionalId = z
-  .uuid()
-  .transform((id) => id.toLowerCase())
-  .optional();
+const normalizedId = z.uuid().transform((id) => id.toLowerCase());
+const optionalId = normalizedId.optional();
+const queryNumber = (bounds: z.ZodNumber, digits: RegExp) =>
+  z.union([bounds, z.string().regex(digits).transform(Number).pipe(bounds)]);
+const querySize = queryNumber(boundSize, /^[0-9]{1,3}$/);
 const optionalText = (max: number) =>
   z
     .string()
@@ -32,16 +33,7 @@ export const manufacturerForecastQuerySchema = z
       .regex(/^[0-9]{1,10}$/)
       .optional(),
     kpvedPrefix: optionalText(64),
-    size: z
-      .union([
-        boundSize,
-        z
-          .string()
-          .regex(/^[0-9]{1,3}$/)
-          .transform(Number)
-          .pipe(boundSize),
-      ])
-      .default(50),
+    size: querySize.default(50),
     cursor: z
       .string()
       .min(1)
@@ -63,6 +55,45 @@ const forecastLabel = z.strictObject({
   id: z.uuid(),
   name: z.string().min(1),
 });
+
+export const manufacturerForecastOptionsQuerySchema = z
+  .strictObject({
+    expectedAccountId: normalizedId,
+    expectedOrganizationId: normalizedId,
+    editionId: optionalId,
+    locale: z.enum(LOCALES).optional(),
+    dimension: z.enum(['commodity', 'subcommodity', 'unit', 'group', 'type']),
+    q: optionalText(160),
+    commodityId: optionalId,
+    groupId: optionalId,
+    page: queryNumber(
+      z.number().int().min(1).max(10_000),
+      /^[0-9]{1,5}$/,
+    ).default(1),
+    size: querySize.default(25),
+  })
+  .superRefine((value, context) => {
+    if (value.commodityId !== undefined && value.dimension !== 'subcommodity')
+      context.addIssue({
+        code: 'custom',
+        path: ['commodityId'],
+        message: 'unexpected_forecast_filter_parent',
+      });
+    if (value.groupId !== undefined && value.dimension !== 'type')
+      context.addIssue({
+        code: 'custom',
+        path: ['groupId'],
+        message: 'unexpected_forecast_filter_parent',
+      });
+  });
+
+export const manufacturerForecastOptionsSchema = z.strictObject({
+  items: z.array(forecastLabel).max(100),
+  nextPage: z.number().int().positive().nullable(),
+});
+export type ManufacturerForecastOptions = z.infer<
+  typeof manufacturerForecastOptionsSchema
+>;
 
 const forecastItem = z.strictObject({
   id: z.uuid(),
