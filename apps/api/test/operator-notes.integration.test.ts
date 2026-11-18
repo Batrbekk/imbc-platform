@@ -603,7 +603,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
       'Rollback fixture',
     );
   });
-  it('native current policy/blocked author and incoherent current publication reject otherwise complete seals', async () => {
+  it('keeps sealed notes unchanged when the author loses access or a catalogue revision update is rejected', async () => {
     const row = await create(),
       s = {
         profileId: g.profile,
@@ -628,24 +628,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
           fingerprint: 'd'.repeat(64),
         });
       });
+    const before = await counts();
     await pool.query("update user_accounts set state='blocked' where id=$1", [operator.id]);
-    await expect(attempt()).rejects.toMatchObject({ cause: { code: '23514' } });
-    await pool.query("update user_accounts set state='active' where id=$1", [operator.id]);
+    try {
+      await expect(attempt()).rejects.toMatchObject({ cause: { code: '23514' } });
+    } finally {
+      await pool.query("update user_accounts set state='active' where id=$1", [operator.id]);
+    }
+
     await pool.query("update policy_rule set effect='deny' where role='operator' and action='operator_notes.write'");
-    await expect(attempt()).rejects.toMatchObject({ cause: { code: '23514' } });
-    await pool.query("update policy_rule set effect='allow' where role='operator' and action='operator_notes.write'");
-    const card = (await pool.query('select card from catalog_visible where profile_id=$1', [g.profile])).rows[0].card;
-    await pool.query(
+    try {
+      await expect(attempt()).rejects.toMatchObject({ cause: { code: '23514' } });
+    } finally {
+      await pool.query("update policy_rule set effect='allow' where role='operator' and action='operator_notes.write'");
+    }
+
+    const publication = async () => (await pool.query(
+      'select card, catalog_projection_current(profile_id) as current from catalog_visible where profile_id=$1',
+      [g.profile],
+    )).rows[0];
+    const original = await publication();
+    expect(original).toMatchObject({ current: true });
+    await expect(pool.query(
       "update catalog_visible set card=jsonb_set(card,'{verifiedRevisionIds,products}',to_jsonb($2::text)) where profile_id=$1",
       [g.profile, randomUUID()],
-    );
-    expect((await (await stand(operator)).get(path(), 'operator')).status).toBe(404);
-    await expect(attempt()).rejects.toMatchObject({ cause: { code: '23514' } });
+    )).rejects.toMatchObject({ code: '23514', message: 'catalog v2 requires exact seven current verified sections' });
+    expect(await publication()).toEqual(original);
+    expect(await counts()).toEqual(before);
     expect(await notes.read(actors.director, g.profile, row.id)).toEqual(row);
-    await pool.query('update catalog_visible set card=$2::jsonb where profile_id=$1', [
-      g.profile,
-      JSON.stringify(card),
-    ]);
     expect(await notes.read(operator, g.profile, row.id)).toEqual(row);
   });
   it('pending working revisions cannot replace the current visible verified company scope or note body', async () => {

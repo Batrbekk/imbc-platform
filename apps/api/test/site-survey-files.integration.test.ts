@@ -163,23 +163,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await dd(g, result);
       return g;
     };
-    // Explicit adversarial catalogue control only. Business DD/profile/survey changes still use their actual services.
-    const catalogRaw = async (g: Fixture) =>
-      (await pool.query('select to_jsonb(c) as raw from catalog_visible c where profile_id=$1', [g.profile])).rows[0]!
-        .raw as Record<string, unknown>;
-    const forgeCatalog = async (raw: Record<string, unknown>) => {
-      await pool.query('delete from catalog_visible where profile_id=$1', [raw.profile_id]);
-      const columns = (
-        await pool.query<{ columns: string }>(
-          `select string_agg(quote_ident(attname),',' order by attnum) as columns from pg_attribute
-           where attrelid='catalog_visible'::regclass and attnum>0 and not attisdropped and attgenerated=''`,
-        )
-      ).rows[0]!.columns;
-      await pool.query(
-        `insert into catalog_visible(${columns}) select ${columns} from jsonb_populate_record(null::catalog_visible,$1::jsonb)`,
-        [JSON.stringify(raw)],
-      );
-    };
+    const publication = async (g: Fixture) => (await pool.query(
+      'select card, catalog_projection_current(profile_id) as current from catalog_visible where profile_id=$1',
+      [g.profile],
+    )).rows[0];
     const denies = async (http: HttpStand, fileId: string, role: Role, status = 403) => {
       const before = (
         await pool.query(
@@ -413,39 +400,44 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(expired.tier).toBe('tier_1');
       await denies(http, old.reportFileId!, 'operator');
     });
-    it('fresh DD red denies public bytes despite a deliberately stale catalogue row', async () => {
+    it('withdrawing green due diligence removes publication and stops public report reads', async () => {
       const g = await visible(),
         record = await add(g),
-        raw = await catalogRaw(g),
         http = await stand(actors.operator);
+      expect((await http.get(content(record.reportFileId!, 1), 'operator')).status).toBe(200);
       await dd(g, 'red');
-      expect((await pool.query('select 1 from catalog_visible where profile_id=$1', [g.profile])).rowCount).toBe(0);
-      await forgeCatalog(raw);
+      expect(await publication(g)).toBeUndefined();
+      const get = vi.spyOn(storage, 'get');
       await denies(http, record.reportFileId!, 'operator');
-      const page = await http.get(company(g), 'operator');
-      expect(page.status).toBe(404);
+      expect(get).not.toHaveBeenCalled();
+      expect((await http.get(company(g), 'operator')).status).toBe(404);
     });
-    it('a forged mismatched seven-revision catalogue graph cannot expose the report', async () => {
+    it('rolls back a catalogue card with a mismatched contacts revision and preserves the published report', async () => {
       const g = await visible(),
         record = await add(g),
-        raw = await catalogRaw(g),
-        http = await stand(actors.observer);
-      const card = raw.card as { verifiedRevisionIds: Record<string, string> };
-      card.verifiedRevisionIds.contacts = randomUUID();
-      await forgeCatalog(raw);
-      await denies(http, record.reportFileId!, 'observer');
-      const page = await http.get(company(g), 'observer');
-      expect(page.status).toBe(404);
+        http = await stand(actors.observer),
+        original = await publication(g);
+      expect(original).toMatchObject({ current: true });
+      await expect(pool.query(
+        "update catalog_visible set card=jsonb_set(card,'{verifiedRevisionIds,contacts}',to_jsonb($2::text)) where profile_id=$1",
+        [g.profile, randomUUID()],
+      )).rejects.toMatchObject({ code: '23514', message: 'catalog v2 requires exact seven current verified sections' });
+      expect(await publication(g)).toEqual(original);
+      const page = companyPageSchema.parse(await (await http.get(company(g), 'observer')).json());
+      expect(page.siteSurvey?.report.fileId).toBe(record.reportFileId);
+      expect((await http.get(content(record.reportFileId!, 1), 'observer')).status).toBe(200);
     });
-    it('a nonVerified profile cannot gain report access from a forged catalogue row', async () => {
-      const source = await visible(),
-        raw = await catalogRaw(source),
-        g = await seedSubmissionProfile(pool),
-        record = await add(g);
+    it('green due diligence and a signed survey do not publish a draft or its report', async () => {
+      const g = await seedSubmissionProfile(pool),
+        record = await add(g),
+        http = await stand(actors.operator);
       await dd(g, 'green');
-      await forgeCatalog({ ...raw, profile_id: g.profile, organization_id: g.org });
-      const http = await stand(actors.operator);
+      const { status } = (await pool.query('select status from manufacturer_profile where id=$1', [g.profile])).rows[0];
+      expect(status).toBe('draft');
+      expect(await publication(g)).toBeUndefined();
+      const get = vi.spyOn(storage, 'get');
       await denies(http, record.reportFileId!, 'operator');
+      expect(get).not.toHaveBeenCalled();
       expect((await http.get(company(g), 'operator')).status).toBe(404);
     });
     it.each(['operator', 'observer', 'expert', 'director'] as const)(

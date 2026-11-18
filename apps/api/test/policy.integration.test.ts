@@ -61,7 +61,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('GEN-08/10 authoritative release
   it.each(RELEASE_POLICY_RULES.map((row) => [row.role, row.action, row] as const))(
     'loads release access case %s / %s from SQL rows in its exact class',
     (_role, _action, row) => {
-      expect(policy.can(row.role, row.action, row.dataClass)).toEqual(can(row.role, row.action));
+      expect(policy.can(row.role, row.action, row.dataClass)).toEqual(can(row.role, row.action, row.dataClass));
     },
   );
   it('keeps all absent role/action pairs denied and G independent of manufacturer visibility or NDA', async () => {
@@ -69,6 +69,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('GEN-08/10 authoritative release
       for (const action of POLICY_ACTIONS) expect(policy.can(role, action)).toEqual(can(role, action));
     expect(policy.can('operator', 'lps.read', 'a_register')).toBeNull();
     expect(policy.can('administrator', 'lps.edit', 'e_administration')).toBeNull();
+    expect(policy.can('manufacturer', 'operator_request.read')).toBeNull();
+    expect(policy.can('operator', 'imbc_request.read')).toBeNull();
+    expect(policy.can('operator', 'operator_request.read')).toBeNull();
     expect((await pool.query('select enum_range(null::data_class)::text[] as labels')).rows[0].labels).toEqual([
       'a_register',
       'b_manufacturer',

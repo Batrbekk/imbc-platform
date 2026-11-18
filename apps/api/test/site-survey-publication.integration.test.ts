@@ -126,15 +126,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey real durable generations
     const older = await survey.create(expert, g.profile, body(f.file, { expiresOn: later }), randomUUID());
     await survey.create(expert, g.profile, body(f.file, { visitStartedOn: '2021-01-01', expiresOn: sooner }), randomUUID());
     expect(await state(g)).toMatchObject({ generation: '1', effective_until: later, next_refresh_on: sooner });
+    const beforeNotices = await notices(g);
+    expect(beforeNotices).toEqual([{ generation: '1', survey_record_id: older.id, state: 'pending' }]);
+    const asOfInstant = (await pool.query<{ instant: Date }>(
+      "select ($1::date::timestamp at time zone 'Asia/Almaty') as instant", [sooner],
+    )).rows[0]!.instant.toISOString();
     await db.transaction(async raw => {
       const tx = raw as unknown as Database;
       await tx.execute(sql`select id from manufacturer_profile where id=${g.profile} for no key update`);
-      const observation = await observeSiteSurveyPublication(tx, scope(g));
-      const refreshed = await reconcileSiteSurveyPublication(tx, scope(g), { ...observation, asOfAlmatyDate: sooner });
+      const observation = await observeSiteSurveyPublication(tx, scope(g), asOfInstant);
+      expect(observation.asOfAlmatyDate).toBe(sooner);
+      const refreshed = await reconcileSiteSurveyPublication(tx, scope(g), observation, asOfInstant);
       expect(refreshed.summary).toMatchObject({ siteSurveyed: true, currentSurveyId: older.id });
     });
     expect(await state(g)).toMatchObject({ generation: '1', effective_until: later, next_refresh_on: later });
-    expect((await notices(g))).toHaveLength(1);
+    expect(await notices(g)).toEqual(beforeNotices);
   });
   it('recognizes an expiry missed by the background refresh before reactivating the same record', async () => {
     const g = await seedSubmissionProfile(pool), f = await report(g), past = await date(-1);

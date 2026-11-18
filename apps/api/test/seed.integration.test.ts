@@ -7,10 +7,12 @@ import { loadReferenceDirectory, REFERENCE_DATA_DIR } from '../src/database/refe
 import * as schema from '../src/database/schema/index.js';
 import { NDA_PLACEHOLDER_BODY, seedDemo } from '../src/database/seed.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { seedSubmissionProfile } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
 // Демо-аккаунт наблюдателя (GEN-06, раздел 3.1 v1.3) — observer@observer.local; прежний адрес
 // spectator@spectator.local seed не создаёт.
-describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
+describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed on the current schema', () => {
   vi.setConfig({ testTimeout: 30000 });
   let pool: pg.Pool;
 
@@ -36,13 +38,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
     await pool?.end();
   });
 
-  it('повторный запуск не создаёт дублей', async () => {
+  it('повторный запуск сохраняет 12 черновиков без публикации и назначений', async () => {
     const counts = async () =>
       (
-        await pool.query<{ organizations: number; accounts: number; visible: number }>(
+        await pool.query(
           `select (select count(*)::int from organizations) as organizations,
                   (select count(*)::int from user_accounts) as accounts,
-                  (select count(*)::int from catalog_visible) as visible`,
+                  (select count(*)::int from catalog_visible) as visible,
+                  (select count(*)::int from manufacturer_profile where status='draft' and assigned_expert_id is null) as drafts,
+                  (select count(*)::int from manufacturer_profile) as profiles,
+                  (select count(*)::int from review_assignment) as assignments`,
         )
       ).rows[0];
 
@@ -52,7 +57,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
 
     expect(await counts()).toEqual(first);
     // 15 организаций seed и NCOC, TCO, KPO из 0008; IMBC из 0008 seed находит по типу.
-    expect(first).toEqual({ organizations: 18, accounts: 6, visible: 8 });
+    expect(first).toEqual({ organizations: 18, accounts: 6, visible: 0, drafts: 12, profiles: 12, assignments: 0 });
     expect((await accounts()).map((a) => a.email)).toEqual(['observer@observer.local']);
   });
 
@@ -140,10 +145,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
     const found = await regions();
     expect(found).toHaveLength(9);
     expect(found).toContain('KZ-ATY');
-    // Регионы компаний каталога seed покрыты списком.
-    const catalog = await pool.query<{ region: string }>('select distinct region from catalog_visible order by region');
-    expect(catalog.rows.length).toBeGreaterThan(0);
-    for (const { region } of catalog.rows) expect(found).toContain(region);
     const demo = await perDictionary();
     expect(demo).toEqual({
       ...production,
@@ -224,11 +225,67 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
     );
   });
 
+  it('reseeding an existing demo identity preserves its actual verified publication and seven revision pins', async () => {
+    await seedDemo(pool);
+    const fixture = (await pool.query<{ profile: string; org: string }>(`
+      select p.id as profile, p.organization_id as org
+      from manufacturer_profile p join organizations o on o.id=p.organization_id
+      where not exists (select 1 from user_accounts a where a.organization_id=o.id)
+      order by o.bin limit 1`
+    )).rows[0]!;
+    const g = await seedSubmissionProfile(pool, fixture);
+    const workflow = await createVerifiedFixtureWorkflow(pool);
+    try {
+      await workflow.verify(g);
+      await workflow.green(g);
+      const published = async () => (await pool.query(`
+        select p.id, o.bin, o.name, p.status, p.registered_at < p.verified_at as dated,
+          p.update_status, c.update_status as visible_status, c.verified_at, c.projection_version, c.card,
+          catalog_projection_current(p.id) as current,
+          (select jsonb_object_agg(m.kind, m.section_revision_id)
+            from catalog_projection_section m where m.profile_id=p.id) as pins
+        from manufacturer_profile p join organizations o on o.id=p.organization_id
+        join catalog_visible c on c.profile_id=p.id`
+      )).rows;
+      const before = await published();
+      expect(before).toEqual([expect.objectContaining({
+        id: g.profile, status: 'verified', dated: true, current: true, projection_version: 2,
+      })]);
+      expect(before[0]!.visible_status).toBe(before[0]!.update_status);
+      expect(Object.keys(before[0]!.pins)).toHaveLength(7);
+      expect(before[0]!.pins).toEqual(before[0]!.card.verifiedRevisionIds);
+
+      await seedDemo(pool);
+      expect(await published()).toEqual(before);
+    } finally {
+      await workflow.close();
+    }
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('historical demo catalogue and queue (0039, before catalogue v2)', () => {
+  vi.setConfig({ testTimeout: 30000 });
+  let pool: pg.Pool;
+
+  beforeAll(() => {
+    pool = openTestPool();
+  });
+  beforeEach(async () => {
+    await resetDatabase(pool);
+    await migrateThrough(pool, '0039_operator_requests');
+  }, 60000);
+  afterAll(async () => {
+    await pool?.end();
+  });
+
   it('card каждой видимой строки проходит companyCardDataSchema, focal point есть у семи из восьми', async () => {
     const cards = async () =>
       (
-        await pool.query<{ name: string; card: unknown }>(
-          'select name_ru as name, card from catalog_visible order by name_ru',
+        await pool.query<{ name: string; card: unknown; referenceRegion: string | null }>(
+          `select c.name_ru as name, c.card, e.code as "referenceRegion" from catalog_visible c
+           left join dictionary d on d.code='region'
+           left join dictionary_entry e on e.dictionary_id=d.id and e.code=c.region
+           order by c.name_ru`,
         )
       ).rows;
 
@@ -236,6 +293,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('demo seed', () => {
       await seedDemo(pool);
       const rows = await cards();
       expect(rows, run).toHaveLength(8);
+      expect(rows.every((row) => row.referenceRegion !== null), run).toBe(true);
       const parsed = rows.map((r) => ({ name: r.name, card: companyCardDataSchema.parse(r.card) }));
       expect(
         parsed.filter((r) => r.card.focalPoint === null).map((r) => r.name),
