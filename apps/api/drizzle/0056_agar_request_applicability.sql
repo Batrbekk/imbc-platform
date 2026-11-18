@@ -168,7 +168,7 @@ BEGIN
   AND a.xmin::text::numeric=mod(pg_current_xact_id()::text::numeric,4294967296);
  IF NOT FOUND OR event.organization_id IS DISTINCT FROM NEW.organization_id
  OR event.user_id IS DISTINCT FROM coalesce(NEW.revoked_by,NEW.approved_by)
- OR event.action IS DISTINCT FROM CASE WHEN NEW.revoked_at IS NULL THEN 'agar_cdp.applicability_approved' ELSE 'agar_cdp.applicability_revoked' END
+ OR event.action IS DISTINCT FROM (CASE WHEN NEW.revoked_at IS NULL THEN 'agar_cdp.applicability_approved' ELSE 'agar_cdp.applicability_revoked' END)
  OR event.at IS DISTINCT FROM coalesce(NEW.revoked_at,NEW.approved_at) OR event.object_type<>'product_line_requirements_product'
  OR event.object_id IS DISTINCT FROM NEW.product_line_identity_id::text OR event.outcome<>'ok'
  OR event.diff->'before' IS DISTINCT FROM coalesce(original,'null'::jsonb)
