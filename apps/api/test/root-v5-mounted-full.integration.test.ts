@@ -190,9 +190,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
       logger: false,
       abortOnError: false,
     });
+    const sessions = a.select(AppModule).get(SessionService, { strict: true });
     spies.push(
       vi
-        .spyOn(a.get(SessionService), 'resolve')
+        .spyOn(sessions, 'resolve')
         .mockImplementation(async (token: string | undefined): Promise<AuthContext | null> =>
           !token || !(ROLES as readonly string[]).includes(token)
             ? null
