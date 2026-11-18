@@ -393,6 +393,13 @@
       "when": 1794988495000,
       "tag": "0055_forecast_admin_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1794989616463,
+      "tag": "0056_agar_request_applicability",
+      "breakpoints": true
     }
   ]
 }
