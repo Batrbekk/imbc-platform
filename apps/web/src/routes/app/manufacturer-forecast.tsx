@@ -95,6 +95,7 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [invalid, setInvalid] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [directorAccess, setDirectorAccess] = useState({ denied: false, attempt: 0 });
   const page = cursors.length;
   const request = new URLSearchParams({ ...expected, locale, size: String(pageSize) });
   for (const name of Object.keys(filters) as (keyof TextFilters)[]) if (filters[name]) request.set(name, filters[name]);
@@ -107,8 +108,8 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
   const query = request.toString();
   const forecast = useQuery({
     ...privateRead,
-    enabled: !checking,
-    queryKey: ["published-forecast", forecastPath, expected.expectedAccountId, expected.expectedOrganizationId, query],
+    enabled: !checking && !directorAccess.denied,
+    queryKey: ["published-forecast", forecastPath, expected.expectedAccountId, expected.expectedOrganizationId, query, directorAccess.attempt],
     queryFn: async ({ signal }) => manufacturerForecastPageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
   });
   const failure = code(forecast.error);
@@ -120,8 +121,10 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
     || (choiceDraft !== null && choiceDraft.editionId !== editionId)
   );
   useEffect(() => {
-    if (invalidScope) void refreshIdentity();
-  }, [invalidScope, refreshIdentity]);
+    if (!invalidScope || directorAccess.denied) return;
+    if (!manufacturer) setDirectorAccess(access => ({ ...access, denied: true }));
+    void refreshIdentity();
+  }, [invalidScope, directorAccess.denied, manufacturer, refreshIdentity]);
   function resetClassification() {
     setActiveFacet(null);
     setClassification(null);
@@ -134,7 +137,14 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
     resetClassification();
     setFacetBlocked(true);
     setChanged(code(error) === "forecast_page_changed" || code(error) === "forecast_filter_parent_invalid");
-    if (authorityError(error)) void refreshIdentity();
+    if (authorityError(error)) {
+      if (!manufacturer) {
+        setDirectorAccess(access => ({ ...access, denied: true }));
+        void refreshIdentity();
+        return;
+      }
+      void refreshIdentity();
+    }
     void forecast.refetch();
   }
   const draftChoices = choiceDraft?.editionId === editionId ? choiceDraft?.items ?? emptyChoices : emptyChoices;
@@ -169,7 +179,8 @@ function ForecastContent({ reader, checking, expected, refreshIdentity }: {
   if (manufacturer && failure === "nda_acceptance_required") return (
     <ForecastNda expected={expected} onComplete={forecast.refetch} refreshIdentity={refreshIdentity} />
   );
-  if (invalidScope) return <Status message={t(manufacturer ? "forbidden" : "directorForbidden")} />;
+  if (invalidScope || directorAccess.denied) return <Status message={t(manufacturer ? "forbidden" : "directorForbidden")}
+    retry={manufacturer ? undefined : () => setDirectorAccess(access => ({ denied: false, attempt: access.attempt + 1 }))} />;
   if (manufacturer && failure === "nda_unavailable") return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
   const lostPage = forecast.isError && page > 1 && (
     failure === "forecast_page_changed" || failure === "forecast_cursor_invalid" || forecast.error instanceof ApiError && forecast.error.status === 409

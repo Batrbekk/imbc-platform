@@ -249,7 +249,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: "imbc/forecast",
-            handle: { title: "manufacturerForecast.title", preserveTransientSession: true } satisfies AppRouteHandle,
+            handle: { title: "manufacturerForecast.title" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/manufacturer-forecast"), (m) => m.DirectorForecastPage),
           },
           {path:"manufacturer/requests",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.ManufacturerRequestsPage)},

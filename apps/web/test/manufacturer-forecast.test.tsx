@@ -7,7 +7,7 @@ import type { Me } from "@/lib/session";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
-import { stubApi } from "./support/api";
+import { problem, stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 
 const uuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
@@ -85,6 +85,61 @@ describe("read-only director forecast", () => {
     await act(async () => complete(Response.json({ ...director, user: { ...director.user, role: "expert" }, homePath: "/reviews" })));
     await screen.findByText(label.directorForbidden);
     expect(screen.queryByText(item.description)).toBeNull();
+  });
+
+  it("keeps a persisted policy refusal stable until the director explicitly retries", async () => {
+    let allowed = false;
+    const api = stubApi({
+      "GET /api/auth/me": { body: director },
+      [`GET ${directorForecast}`]: () => allowed ? Response.json(published) : Response.json({ code: "forbidden" }, { status: 403 }),
+    });
+    const { user } = renderRoute(directorRoute, { locale: "en" });
+    await screen.findByText(label.directorForbidden);
+    const reads = () => api.mock.calls.filter(([url]) => String(url).startsWith(`${directorForecast}?`)).length;
+    const meReads = () => api.mock.calls.filter(([url]) => String(url) === "/api/auth/me").length;
+    expect(reads()).toBe(1);
+    const checked = meReads();
+    await setFocused();
+    await waitFor(() => expect(meReads()).toBeGreaterThan(checked));
+    await screen.findByText(label.directorForbidden);
+    expect(reads()).toBe(1);
+    expect(screen.queryByRole("table")).toBeNull();
+    allowed = true;
+    await user.click(screen.getByRole("button", { name: label.retry }));
+    await screen.findByText(item.description);
+    expect(reads()).toBe(2);
+  });
+
+  it("blocks rows and list refetch when the filters endpoint revokes director authority", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: director },
+      [`GET ${directorForecast}`]: { body: published },
+      [`GET ${directorForecast}/options`]: problem(403, "forbidden"),
+    });
+    const { user } = renderRoute(directorRoute, { locale: "en" });
+    await screen.findByText(item.description);
+    await user.click(screen.getByRole("button", { name: label.commodity }));
+    await screen.findByText(label.directorForbidden);
+    expect(screen.queryByText(item.description)).toBeNull();
+    expect(api.mock.calls.filter(([url]) => String(url).startsWith(`${directorForecast}?`))).toHaveLength(1);
+  });
+
+  it("offers the session retry when a transient identity outage hides the forecast", async () => {
+    let unavailable = false;
+    stubApi({
+      "GET /api/auth/me": () => unavailable ? Response.json({ code: "unavailable" }, { status: 503 }) : Response.json(director),
+      [`GET ${directorForecast}`]: { body: published },
+    });
+    const { user } = renderRoute(directorRoute, { locale: "en" });
+    await screen.findByText(item.description);
+    unavailable = true;
+    await setFocused();
+    await screen.findByText(en.auth.connectionError);
+    expect(screen.queryByText(item.description)).toBeNull();
+    expect(screen.queryByText(label.directorForbidden)).toBeNull();
+    unavailable = false;
+    await user.click(screen.getByRole("button", { name: en.auth.retry }));
+    await screen.findByText(item.description);
   });
 });
 
