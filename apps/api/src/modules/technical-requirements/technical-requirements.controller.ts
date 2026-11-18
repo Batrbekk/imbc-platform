@@ -25,7 +25,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { auditIp } from '../../common/audit-ip.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
@@ -105,6 +105,25 @@ export class TechnicalRequirementsController {
 
   @Post(':productId/retire')
   @HttpCode(200)
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: [
+        'expectedAccountId',
+        'expectedOrganizationId',
+        'expectedProductLabel',
+        'expectedStrFileId',
+        'expectedKtreFileId',
+      ],
+      properties: {
+        expectedAccountId: { type: 'string', format: 'uuid' },
+        expectedOrganizationId: { type: 'string', format: 'uuid' },
+        expectedProductLabel: { type: 'string' },
+        expectedStrFileId: { type: 'string', format: 'uuid', nullable: true, description: 'Current STR row or null' },
+        expectedKtreFileId: { type: 'string', format: 'uuid', nullable: true, description: 'Current KTRE row or null' },
+      },
+    },
+  })
   retire(@Auth() auth: AuthContext, @Param('productId') id: string, @Body() body: unknown, @Req() req: Request) {
     return this.requirements.changeProduct(
       auth.user,
@@ -156,6 +175,10 @@ export class TechnicalRequirementsController {
 
   @Post(':productId/files/:kind/reference')
   @HttpCode(200)
+  @ApiOperation({
+    summary: 'Attach a registered PDF that has never been attached to technical requirements',
+    description: 'A document object recorded in retained history cannot be attached again, even with another version.',
+  })
   reference(
     @Auth() auth: AuthContext,
     @Param('productId') id: string,

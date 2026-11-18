@@ -33,6 +33,8 @@ export const technicalRequirementsRenameInputSchema = z.strictObject({
 export const technicalRequirementsRetireInputSchema = z.strictObject({
   ...reviewer,
   expectedProductLabel: label,
+  expectedStrFileId: technicalRequirementsIdSchema.nullable(),
+  expectedKtreFileId: technicalRequirementsIdSchema.nullable(),
 });
 export const technicalRequirementsUploadFormSchema = z.strictObject({
   ...approved,

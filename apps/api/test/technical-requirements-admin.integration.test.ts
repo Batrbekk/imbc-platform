@@ -218,9 +218,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
         ).json(),
       );
       expect(renamed).toMatchObject({ id: created.id, commodityGroupId, productLabel: 'Synthetic renamed valve' });
+      const reviewedProduct = { ...reviewer, expectedProductLabel: renamed.productLabel };
+      await send(path + '/retire', { ...reviewedProduct, expectedStrFileId: null }, 400);
+      await send(path + '/retire', { ...reviewedProduct, expectedKtreFileId: null }, 400);
       await send(
         path + '/retire',
-        { ...reviewer, expectedProductLabel: 'Synthetic valve' },
+        {
+          ...reviewedProduct,
+          expectedProductLabel: 'Synthetic valve',
+          expectedStrFileId: null,
+          expectedKtreFileId: null,
+        },
         409,
         'technical_requirements_changed',
       );
@@ -312,6 +320,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
             'select id,file_object_id,file_version_id,kind from technical_requirements_file where removed_at is null order by kind',
           )
         ).rows;
+      await send(
+        path + '/retire',
+        { ...reviewedProduct, expectedStrFileId: strOriginal, expectedKtreFileId: null },
+        409,
+        'technical_requirements_changed',
+      );
       expect((await liveRows()).map(({ id }) => id)).toEqual([strOriginal, ktreOriginal]);
       const originalPin = (await liveRows())[0]!;
       const beforeRaceObjects = storage.keys(bucket).length;
@@ -330,6 +344,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       );
       const strCurrent = replacement.file!.id;
       expect(strCurrent).not.toBe(strOriginal);
+      const reviewedFiles = { ...reviewedProduct, expectedStrFileId: strCurrent, expectedKtreFileId: ktreOriginal };
+      await send(
+        path + '/retire',
+        { ...reviewedFiles, expectedStrFileId: strOriginal },
+        409,
+        'technical_requirements_changed',
+      );
       expect((await liveRows()).map(({ id }) => id)).toEqual([strCurrent, ktreOriginal]);
 
       const direct = await check(
@@ -363,17 +384,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       );
       expect(older.history).toMatchObject([{ id: strOriginal, removedAt: expect.any(String) }]);
       await send(ktre + '/remove', { ...reviewer, expectedCurrentFileId: ktreOriginal }, 200);
+      await send(path + '/retire', reviewedFiles, 409, 'technical_requirements_changed');
+      expect((await liveRows()).map(({ id }) => id)).toEqual([strCurrent]);
       const retired = technicalRequirementsProductSchema.parse(
-        await (
-          await send(
-            path + '/retire',
-            {
-              ...reviewer,
-              expectedProductLabel: 'Synthetic renamed valve',
-            },
-            200,
-          )
-        ).json(),
+        await (await send(path + '/retire', { ...reviewedFiles, expectedKtreFileId: null }, 200)).json(),
       );
       expect(retired).toMatchObject({ id: created.id, retiredAt: expect.any(String), files: [] });
       await check(
@@ -409,10 +423,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
       expect(
         (
           await owner.query(
-            "select count(*)::int as n from audit_entries where action='technical_requirements.file_replaced'",
+            "select action,count(*)::int as n from audit_entries where action in ('technical_requirements.file_replaced','technical_requirements.product_retired') group by action order by action",
           )
         ).rows,
-      ).toEqual([{ n: 1 }]);
+      ).toEqual([
+        { action: 'technical_requirements.file_replaced', n: 1 },
+        { action: 'technical_requirements.product_retired', n: 1 },
+      ]);
       writeNativeArtifact(
         'technical-requirements-adm15-mounted.json',
         JSON.stringify(
@@ -422,6 +439,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-15, active owner and retain
             unchangedPrefix: true,
             oldSyntheticTechSpecRetained: true,
             safePdfReferenceAndAtomicReplacement: true,
+            staleRetirementPreservesNewAndReplacedSlots: true,
             rollbackKeepsOldDocument: true,
             ownerSpecificUploadAndNoRawDownload: true,
             liveAfterRetirement: 0,

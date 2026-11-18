@@ -32,7 +32,12 @@ type ReviewedPdf = BrowserReviewer & {
 type ProductChange =
   | ({ kind: 'create'; commodityGroupId: string; productLabel: string } & BrowserReviewer)
   | ({ kind: 'rename'; expectedProductLabel: string; productLabel: string } & BrowserReviewer)
-  | ({ kind: 'retire'; expectedProductLabel: string } & BrowserReviewer);
+  | ({
+      kind: 'retire';
+      expectedProductLabel: string;
+      expectedStrFileId: string | null;
+      expectedKtreFileId: string | null;
+    } & BrowserReviewer);
 
 const reviewer = (actor: AuthUser): BrowserReviewer => ({
   expectedAccountId: actor.id,
@@ -152,6 +157,8 @@ export class TechnicalRequirementsService {
         select public.technical_requirements_admin_product(${actor.id}::uuid,${actor.organizationId}::uuid,
           ${product}::uuid,${input.kind},${input.kind === 'create' ? input.commodityGroupId : null}::uuid,
           ${input.kind === 'retire' ? null : input.productLabel},${input.kind === 'create' ? null : input.expectedProductLabel},
+          ${input.kind === 'retire' ? input.expectedStrFileId : null}::uuid,
+          ${input.kind === 'retire' ? input.expectedKtreFileId : null}::uuid,
           ${ip}::inet) as value`);
       return result(technicalRequirementsProductSchema, changed.rows[0]?.value);
     });

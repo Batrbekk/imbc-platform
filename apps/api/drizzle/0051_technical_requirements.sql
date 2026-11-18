@@ -163,9 +163,10 @@ BEGIN
 END $$;
 --> statement-breakpoint
 CREATE FUNCTION public.technical_requirements_admin_product(p_actor uuid,p_org uuid,p_product uuid,p_change text,
-  p_group uuid,p_label text,p_expected_label text,p_ip inet) RETURNS jsonb
+  p_group uuid,p_label text,p_expected_label text,p_expected_str uuid,p_expected_ktre uuid,p_ip inet) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE product public.technical_requirements_product%ROWTYPE; prior jsonb; event text; changed_at timestamptz;
+  current_str uuid; current_ktre uuid;
 BEGIN
   PERFORM public.forecast_require_read_committed();
   PERFORM public.forecast_intake_assert_admin(p_actor,p_org);
@@ -173,6 +174,7 @@ BEGIN
     OR ((p_change='create') IS DISTINCT FROM (p_product IS NULL AND p_group IS NOT NULL AND p_expected_label IS NULL))
     OR (p_change<>'create' AND (p_product IS NULL OR p_group IS NOT NULL OR p_expected_label IS NULL))
     OR ((p_change='retire') IS DISTINCT FROM (p_label IS NULL))
+    OR (p_change<>'retire' AND (p_expected_str IS NOT NULL OR p_expected_ktre IS NOT NULL))
     OR (p_label IS NOT NULL AND (char_length(p_label) NOT BETWEEN 1 AND 240
       OR p_label<>btrim(p_label) OR p_label ~ '[[:cntrl:]]'))
   THEN RAISE EXCEPTION 'Invalid technical requirements product change' USING ERRCODE='PTR03'; END IF;
@@ -192,6 +194,16 @@ BEGIN
       UPDATE public.technical_requirements_product SET product_label=p_label WHERE id=p_product RETURNING * INTO product;
       event='technical_requirements.product_renamed';
     ELSE
+      -- File writers take the same product lock. The reviewed slots must still match before either is closed.
+      SELECT
+        (SELECT f.id FROM public.technical_requirements_file f WHERE f.technical_requirements_product_id=p_product
+          AND f.organization_id=p_org AND f.kind='str' AND f.removed_at IS NULL),
+        (SELECT f.id FROM public.technical_requirements_file f WHERE f.technical_requirements_product_id=p_product
+          AND f.organization_id=p_org AND f.kind='ktre' AND f.removed_at IS NULL)
+        INTO current_str,current_ktre;
+      IF current_str IS DISTINCT FROM p_expected_str OR current_ktre IS DISTINCT FROM p_expected_ktre THEN
+        RAISE EXCEPTION 'Current technical requirements files changed' USING ERRCODE='PTR02';
+      END IF;
       changed_at=clock_timestamp();
       UPDATE public.technical_requirements_file SET removed_at=changed_at
         WHERE technical_requirements_product_id=p_product AND organization_id=p_org AND removed_at IS NULL;
@@ -259,6 +271,6 @@ REVOKE EXECUTE ON FUNCTION public.technical_requirements_product_guard(),public.
   public.technical_requirements_object_guard(),public.technical_requirements_product_view(public.technical_requirements_product),
   public.technical_requirements_file_view(public.technical_requirements_file),
   public.technical_requirements_admin_read(uuid,uuid,uuid,uuid,int),
-  public.technical_requirements_admin_product(uuid,uuid,uuid,text,uuid,text,text,inet),
+  public.technical_requirements_admin_product(uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,inet),
   public.technical_requirements_admin_upload_target(uuid,uuid,uuid),
   public.technical_requirements_admin_file(uuid,uuid,uuid,public.technical_requirements_kind,uuid,uuid,uuid,text,inet) FROM PUBLIC;

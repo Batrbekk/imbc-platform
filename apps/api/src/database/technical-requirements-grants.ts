@@ -17,7 +17,7 @@ export async function applyTechnicalRequirementsGrants(client: pg.PoolClient, ro
   );
   await client.query(`grant execute on function
     public.technical_requirements_admin_read(uuid,uuid,uuid,uuid,int),
-    public.technical_requirements_admin_product(uuid,uuid,uuid,text,uuid,text,text,inet),
+    public.technical_requirements_admin_product(uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,inet),
     public.technical_requirements_admin_upload_target(uuid,uuid,uuid),
     public.technical_requirements_admin_file(uuid,uuid,uuid,public.technical_requirements_kind,uuid,uuid,uuid,text,inet)
     to ${name}`);
