@@ -3,6 +3,7 @@ import {
   technicalRequirementsAdminListSchema,
   technicalRequirementsFileReceiptSchema,
   technicalRequirementsProductSchema,
+  type TechnicalRequirementsAdminPageQuery,
   type TechnicalRequirementsKind,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -132,8 +133,9 @@ export class TechnicalRequirementsService {
     }
   }
 
-  list(actor: AuthUser, input: { after?: string; size?: number }, ip: string | null) {
+  list(actor: AuthUser, input: TechnicalRequirementsAdminPageQuery, ip: string | null) {
     return this.run(actor, 'list', ip, async (tx) => {
+      assertReviewer(actor, input);
       const page = await tx.execute<{ value: Record<string, unknown> }>(sql`
         select public.technical_requirements_admin_read(${actor.id}::uuid,${actor.organizationId}::uuid,null,
           ${input.after ?? null}::uuid,${input.size ?? 50}) as value`);
@@ -141,8 +143,9 @@ export class TechnicalRequirementsService {
     });
   }
 
-  detail(actor: AuthUser, product: string, input: { after?: string; size?: number }, ip: string | null) {
+  detail(actor: AuthUser, product: string, input: TechnicalRequirementsAdminPageQuery, ip: string | null) {
     return this.run(actor, 'detail', ip, async (tx) => {
+      assertReviewer(actor, input);
       const page = await tx.execute<{ value: Record<string, unknown> }>(sql`
         select public.technical_requirements_admin_read(${actor.id}::uuid,${actor.organizationId}::uuid,${product}::uuid,
           ${input.after ?? null}::uuid,${input.size ?? 50}) as value`);

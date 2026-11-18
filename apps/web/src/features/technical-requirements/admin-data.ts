@@ -46,14 +46,15 @@ function sameReviewer<T extends { reviewer: Reviewer }>(part: T, expected: Revie
   return part;
 }
 
-const cursor = (after: string | null) => (after ? `?after=${after}` : "");
+const pageQuery = (reviewer: Reviewer, after: string | null) =>
+  `?${new URLSearchParams({ ...reviewer, ...(after ? { after } : {}) })}`;
 
 export const activeDocument = (product: Product, kind: TechnicalRequirementsKind) =>
   product.files.find((file) => file.kind === kind && file.removedAt === null);
 
 export async function adminProducts(reviewer: Reviewer, after: string | null, signal: AbortSignal) {
   return sameReviewer(
-    technicalRequirementsAdminListSchema.parse(await api<unknown>(endpoint + cursor(after), { signal })),
+    technicalRequirementsAdminListSchema.parse(await api<unknown>(endpoint + pageQuery(reviewer, after), { signal })),
     reviewer,
   );
 }
@@ -61,7 +62,7 @@ export async function adminProducts(reviewer: Reviewer, after: string | null, si
 export async function adminProduct(reviewer: Reviewer, product: string, after: string | null, signal: AbortSignal) {
   const result = sameReviewer(
     technicalRequirementsAdminDetailSchema.parse(
-      await api<unknown>(`${endpoint}/${product}${cursor(after)}`, { signal }),
+      await api<unknown>(`${endpoint}/${product}${pageQuery(reviewer, after)}`, { signal }),
     ),
     reviewer,
   );

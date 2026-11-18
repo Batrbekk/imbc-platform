@@ -64,6 +64,43 @@ const detail = (product: typeof initial, history: TechnicalRequirementsAdminDeta
 afterEach(() => focusManager.setFocused(undefined));
 
 describe("technical requirements administration", () => {
+  it("reloads history from its first page if a second administrator replaces the live STR", async () => {
+    const newer = { ...str, id: id(14), uploadedAt: "2026-11-19T00:00:00Z" };
+    const oldNowRemoved = { ...str, removedAt: newer.uploadedAt };
+    const cursors: Array<string | null> = [];
+    let replaced = false;
+    const t = en.technicalRequirementsAdmin;
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${dictionary}`]: { body: choices },
+      [`GET ${api}`]: url => {
+        expect(url.searchParams.get("expectedAccountId")).toBe(reviewer.expectedAccountId);
+        expect(url.searchParams.get("expectedOrganizationId")).toBe(reviewer.expectedOrganizationId);
+        return Response.json(list(replaced ? { ...initial, files: [newer] } : initial));
+      },
+      [`GET ${api}/${initial.id}`]: url => {
+        expect(url.searchParams.get("expectedAccountId")).toBe(reviewer.expectedAccountId);
+        expect(url.searchParams.get("expectedOrganizationId")).toBe(reviewer.expectedOrganizationId);
+        const after = url.searchParams.get("after");
+        cursors.push(after);
+        if (after) return Response.json(detail({ ...initial, files: [newer] }, [historical]));
+        return replaced
+          ? Response.json(detail({ ...initial, files: [newer] }, [newer, oldNowRemoved]))
+          : Response.json({ ...detail(initial, [str]), nextAfter: str.id });
+      },
+    });
+    const { user } = renderRoute(`${route}/${initial.id}`, { locale: "en" });
+    const more = await screen.findByRole("button", { name: t.moreHistory });
+    replaced = true;
+    await user.click(more);
+    await waitFor(() => expect(cursors).toEqual([null, str.id, null]));
+    const heading = await screen.findByRole("heading", { name: t.history });
+    const history = heading.parentElement!;
+    expect(within(history).getAllByText(t.published)).toHaveLength(1);
+    expect(within(history).getAllByText(text => text.startsWith(t.removedOn.split("{date}")[0]!))).toHaveLength(1);
+    expect(within(history).getAllByRole("listitem")).toHaveLength(2);
+  });
+
   it("creates under the selected commodity group, opens its stable detail and renames using the visible expectation", async () => {
     const calls: unknown[] = [];
     let product: typeof initial | null = null;

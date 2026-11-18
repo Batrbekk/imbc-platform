@@ -27,6 +27,7 @@ import {
   maintainRequirements,
   requirementsAdminIssue,
   type Maintenance,
+  type Product,
   type Reviewer,
 } from "@/features/technical-requirements/admin-data";
 import { MaintenanceDialog, type Editor } from "@/features/technical-requirements/admin-dialogs";
@@ -37,6 +38,7 @@ import { cn } from "@/lib/utils";
 const rootKey = (reviewer: Reviewer) =>
   ["admin-technical-requirements", reviewer.expectedAccountId, reviewer.expectedOrganizationId] as const;
 const kinds = ["str", "ktre"] as const;
+const historyBasis = (product: Product) => JSON.stringify([product.retiredAt, ...kinds.map(kind => activeDocument(product, kind)?.id ?? null)]);
 
 export function Component() {
   const t = useTranslations("technicalRequirementsAdmin");
@@ -279,6 +281,7 @@ function Detail({
 }) {
   const t = useTranslations("technicalRequirementsAdmin");
   const format = useFormat();
+  const queryClient = useQueryClient();
   const detail = useInfiniteQuery({
     queryKey: [...rootKey(reviewer), "product", id],
     initialPageParam: null as string | null,
@@ -287,12 +290,18 @@ function Detail({
     ...currentAdminView,
   });
   const error = detail.error;
+  const pages = detail.data?.pages;
+  const first = pages?.[0]?.product;
+  const historyChanged = Boolean(first && pages?.some(page => historyBasis(page.product) !== historyBasis(first)));
   useEffect(() => {
     if (adminAuthorityLost(error)) loseAuthority(error);
   }, [error, loseAuthority]);
-  if (detail.isError && !detail.isFetchNextPageError)
+  useEffect(() => {
+    if (historyChanged) void queryClient.resetQueries({ queryKey: [...rootKey(reviewer), "product", id], exact: true });
+  }, [historyChanged, queryClient, reviewer, id]);
+  if (adminAuthorityLost(error) || (detail.isError && !detail.isFetchNextPageError))
     return <Failure error={detail.error} refresh={() => void detail.refetch()} />;
-  if (!detail.data || (detail.fetchStatus !== "idle" && !detail.isFetchingNextPage)) return <Loading />;
+  if (!detail.data || historyChanged || detail.fetchStatus === "paused" || (detail.fetchStatus !== "idle" && !detail.isFetchingNextPage)) return <Loading />;
   const product = detail.data.pages.at(-1)!.product;
   const history = [
     ...new Map(detail.data.pages.flatMap((page) => page.history).map((file) => [file.id, file])).values(),
