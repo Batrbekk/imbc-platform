@@ -5,3 +5,7 @@ packages:
 onlyBuiltDependencies:
   - "@nestjs/core"
   - esbuild
+
+# ExcelJS 4.4.0 still selects uuid 8; use the patched CommonJS-compatible line.
+overrides:
+  "exceljs@4.4.0>uuid": 11.1.1
