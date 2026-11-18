@@ -8,6 +8,17 @@ import {policyForTransaction} from '../../common/policy.js';
 import {ProblemException} from '../../common/problem.js';
 import {PG_POOL,type Database} from '../../database/database.module.js';
 import type {AuthUser} from '../auth/auth.types.js';
+import {LPS_AUDIT_ROUTES,LPS_AUDIT_ROUTES_BY_ACTION} from '../lps/lps-audit-routes.js';
+
+const lpsRouteConditions = sql.join(Object.entries(LPS_AUDIT_ROUTES_BY_ACTION).map(([action, routes]) => {
+  // Older LPS transactions stored denials without /api. Mixed migration routes do not prove LPS scope.
+  const legacy = routes.legacy.map(route => route.slice('/api'.length));
+  return sql`(a.action=${action} and (
+    a.object_id=any(${sql.param(routes.current)}::text[])
+    or (a.outcome='denied' and a.diff is null and a.object_id=any(${sql.param(legacy)}::text[]))
+  ))`;
+}), sql` or `);
+
 @Injectable()
 export class ActivityAuditService {
  constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,private readonly audit:AuditService){}
@@ -21,16 +32,20 @@ export class ActivityAuditService {
  }
  private async run<T>(actor:AuthUser,lpsOnly:boolean,ip:string|null,viewer:string|undefined,work:(tx:Database,role:string)=>Promise<T>) {
   const action=lpsOnly?'lps.read':'audit.read';
-  try{return await actorTransaction(this.pool,this.audit,actor,{action,route:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',ip},async tx=>{
+  const route=lpsOnly?LPS_AUDIT_ROUTES.audit:'/api/v1/audit';
+  try{return await actorTransaction(this.pool,this.audit,actor,{action,route,ip},async tx=>{
    const role=await this.scope(tx,actor,lpsOnly);
    if(viewer!==undefined&&viewer!==activityAuditViewer(actor)) throw new ProblemException(403,'forbidden','Изменился активный сеанс.');
    return work(tx,role);
   });}
-  catch(error){if(error instanceof ProblemException&&error.getStatus()===403) await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action,objectType:'route',objectId:lpsOnly?'/api/v1/lps/audit':'/api/v1/audit',outcome:'denied',ip});throw error;}
+  catch(error){if(error instanceof ProblemException&&error.getStatus()===403) await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action,objectType:'route',objectId:route,outcome:'denied',ip});throw error;}
  }
  async list(actor:AuthUser,q:AuditQuery,lpsOnly=false,ip:string|null=null){
   return this.run(actor,lpsOnly,ip,q.viewer,async(tx,role)=>{
-   const lps=sql`(a.action like 'lps.%' and (a.object_type in('lps_company','lps_entry','lps_contact','lps_location') or (a.object_type='route' and (a.object_id='/api/v1/lps' or a.object_id like '/api/v1/lps/%'))))`;
+   const lps=sql`(
+    (a.action in ('lps.read','lps.edit','lps.dashboard') and a.object_type in ('lps_company','lps_entry','lps_contact','lps_location'))
+    or (a.object_type='route' and (${lpsRouteConditions}))
+   )`;
    const where:SQL[]=[lpsOnly?lps:role==='administrator'?sql`(a.is_account_event or ${lps})`:sql`true`];
    if(q.action)where.push(sql`a.action=${q.action}`);if(q.objectType)where.push(sql`a.object_type=${q.objectType}`);if(q.objectId)where.push(sql`a.object_id=${q.objectId}`);
    if(q.userId)where.push(sql`a.user_id=${q.userId}::uuid`);if(q.organizationId)where.push(sql`a.organization_id=${q.organizationId}::uuid`);
