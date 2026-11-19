@@ -840,7 +840,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           acceptedPlan: {
             outcome: 'flagged',
             reason: 'SME confirmed explicit scopes; missing optional contacts retained.',
-            evidenceCells: ['B2', 'G2'],
+            evidenceCells: ['B2', 'G2', 'I2'],
           },
           currentResolution: null,
         });
