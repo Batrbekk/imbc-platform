@@ -3,6 +3,9 @@ import { createReadStream } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import en from '../../../apps/api/src/mail/messages/en.json' with { type: 'json' };
+import kk from '../../../apps/api/src/mail/messages/kk.json' with { type: 'json' };
+import ru from '../../../apps/api/src/mail/messages/ru.json' with { type: 'json' };
 import { markerPath } from '../contract.mjs';
 import { need, Refusal, checkActor, checkMarkers, cookie } from './core.mjs';
 
@@ -55,21 +58,135 @@ export function checkMailPage(body, allowed) {
   }
   return body.messages;
 }
-export function freshCode(messages, previous, email) {
-  const found = messages.filter((m) => !previous.has(m.ID) && m.To[0].Address === email);
-  need(found.length <= 1, 'ambiguous-otp-mail');
-  if (!found.length) return null;
-  const codes = [...new Set(String(found[0].Subject).match(/\b\d{6}\b/g) || [])];
-  need(codes.length === 1, 'mailpit-otp-unreadable');
-  return codes[0];
+const subjectTemplates = Object.freeze(
+  Object.fromEntries(Object.entries({ en, kk, ru }).map(([locale, doc]) => [locale, doc.templates['NOT-02'].subject])),
+);
+export function freshCode(messages, previous, email, locale) {
+  need(Object.hasOwn(subjectTemplates, locale), 'unknown-pending-user-locale');
+  const news = messages.filter((m) => !previous.has(m.ID));
+  if (!news.length) return null;
+  need(
+    news.length === 1 && news[0].To.length === 1 && news[0].To[0].Address === email,
+    'ambiguous-or-foreign-new-mail',
+  );
+  const [pre, post, ...extra] = subjectTemplates[locale].split('{code}');
+  const subject = news[0].Subject;
+  need(post !== undefined && !extra.length && typeof subject === 'string', 'not-exact-localized-sign-in-mail');
+  const code = subject.slice(pre.length, pre.length + 6);
+  need(/^[0-9]{6}$/.test(code) && subject === pre + code + post, 'not-exact-localized-sign-in-mail');
+  return code;
 }
-export async function guardRequest(c, a, enrollment, request, pendingMe, events, now = Date.now()) {
+const authorize = realm + 'protocol/openid-connect/auth',
+  callbackPath = auth + '/callback',
+  clientId = 'imbc-bff';
+const once = (u, k) => (u.searchParams.getAll(k).length === 1 ? u.searchParams.get(k) : null);
+const token43 = (v) => typeof v === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(v);
+export function flowObserver(origin) {
+  let state = null,
+    phase = 'new';
+  const invalidate = () => {
+    state = null;
+    phase = 'invalid';
+  };
+  function observe(request, top) {
+    try {
+      const u = new URL(request.url());
+      if ((u.protocol === 'http:' || u.protocol === 'https:') && u.origin !== origin) return invalidate();
+      if (u.pathname !== authorize && u.pathname !== callbackPath) {
+        if (/\/protocol\/openid-connect\/auth\/?$/.test(u.pathname)) invalidate();
+        return;
+      }
+      need(
+        u.origin === origin &&
+          request.method() === 'GET' &&
+          top &&
+          request.isNavigationRequest() &&
+          !u.hash &&
+          !u.username &&
+          !u.password,
+        'invalid-oidc-navigation',
+      );
+      if (u.pathname === authorize) {
+        const parent = request.redirectedFrom(),
+          prev = parent && new URL(parent.url());
+        need(
+          phase === 'new' &&
+            parent?.method() === 'GET' &&
+            prev?.origin === origin &&
+            prev.pathname === auth + '/login' &&
+            once(u, 'client_id') === clientId &&
+            once(u, 'response_type') === 'code' &&
+            once(u, 'scope') === 'openid email profile' &&
+            once(u, 'code_challenge_method') === 'S256' &&
+            token43(once(u, 'code_challenge')) &&
+            token43(once(u, 'state')) &&
+            once(u, 'redirect_uri') === origin + callbackPath,
+          'invalid-oidc-authorization',
+        );
+        state = once(u, 'state');
+        phase = 'authorized';
+      } else {
+        const code = once(u, 'code');
+        need(
+          phase === 'authorized' &&
+            once(u, 'state') === state &&
+            typeof code === 'string' &&
+            /^[a-zA-Z0-9._~-]{1,2048}$/.test(code) &&
+            !u.searchParams.has('error') &&
+            (!u.searchParams.has('iss') || once(u, 'iss') === origin + realm.slice(0, -1)),
+          'invalid-oidc-callback',
+        );
+        phase = 'matched';
+        state = null;
+      }
+    } catch {
+      invalidate();
+    }
+  }
+  return { observe, invalidate, authorized: () => phase === 'authorized', matched: () => phase === 'matched' };
+}
+export function checkBrandedForm(origin, displayUrl, actionUrl, method, flow, branded, denied) {
+  const displayed = new URL(displayUrl),
+    action = new URL(actionUrl, displayUrl);
+  // The production e8 Keycloak theme calls history.replaceState('/login') before it renders the native form.
+  // Only the observed BFF redirect chain proves OIDC; the displayed pathname is never evidence by itself.
+  const cosmetic = displayed.pathname === '/login' && !displayed.search && !displayed.hash;
+  const original = displayed.pathname === authorize || displayed.pathname === realm + 'login-actions/authenticate';
+  need(
+    displayed.origin === origin &&
+      (cosmetic || original) &&
+      typeof actionUrl === 'string' &&
+      actionUrl.length > 0 &&
+      method?.toLowerCase() === 'post' &&
+      action.origin === origin &&
+      !action.username &&
+      !action.password &&
+      !action.hash &&
+      action.pathname === realm + 'login-actions/authenticate' &&
+      flow.authorized() &&
+      branded &&
+      !denied,
+    'branded-pkce-not-observed',
+  );
+}
+export async function forwardRequest({
+  c,
+  a,
+  enrollment,
+  request,
+  pendingMe,
+  events,
+  flow,
+  baseline,
+  debit,
+  proceed,
+  now = Date.now,
+}) {
   const origin = c.intent.target,
     u = new URL(request.url());
-  need(u.origin === origin && now < c.intent.approvedWindowUntilUnixMs, 'blocked-origin-or-window-ended');
+  need(u.origin === origin && now() < c.intent.approvedWindowUntilUnixMs, 'blocked-origin-or-window-ended');
   if (u.pathname === auth + '/otp/send' && request.method() === 'POST') {
-    need(enrollment && ++events.sends === 1, 'unexpected-otp-send');
-    // Before mail is dispatched, verify the BFF has the specified synthetic account and real email OTP.
+    need(flow.matched() && enrollment && ++events.sends === 1, 'unexpected-otp-send');
     const m = await pendingMe();
     need(
       m.user?.id === a.accountId &&
@@ -77,25 +194,29 @@ export async function guardRequest(c, a, enrollment, request, pendingMe, events,
         m.user?.email === a.email &&
         m.user?.role === a.role &&
         m.user?.organizationType === a.role &&
+        Object.hasOwn(subjectTemplates, m.user.locale) &&
         m.otpDelivery === 'email' &&
         m.gates?.mfa === false &&
         m.gates?.responsibility === true &&
         [false, undefined].includes(m.gates?.initialNdaRequired),
       'wrong-pending-otp-actor',
     );
+    events.locale = m.user.locale;
+    events.baseline = await baseline();
+    return await debit(() => {
+      need(
+        flow.matched() && events.sends === 1 && now() < c.intent.approvedWindowUntilUnixMs,
+        'dispatch-context-changed',
+      );
+      return proceed();
+    });
   }
   if (u.pathname === auth + '/otp/verify' && request.method() === 'POST')
-    need(enrollment && ++events.verifies === 1, 'unexpected-otp-verify');
-}
-export function oidcRequest(u, origin) {
-  return (
-    u.origin === origin &&
-    u.pathname === realm + 'protocol/openid-connect/auth' &&
-    u.searchParams.get('response_type') === 'code' &&
-    u.searchParams.get('code_challenge_method') === 'S256' &&
-    /^[A-Za-z0-9_-]{43}$/.test(u.searchParams.get('code_challenge') || '') &&
-    u.searchParams.get('redirect_uri') === origin + auth + '/callback'
-  );
+    need(
+      flow.matched() && enrollment && events.codeEntered === true && ++events.verifies === 1,
+      'unexpected-otp-verify',
+    );
+  return await proceed();
 }
 async function api(ctx, origin, path, expected = 200) {
   const r = await ctx.request.get(origin + path, { maxRedirects: 0, timeout: 7000, failOnStatusCode: false });
@@ -183,19 +304,19 @@ export async function browserDriver(c) {
     return {
       me: await api(ctx, origin, auth + '/me'),
       own: c.accounts[i].role === 'manufacturer' ? await api(ctx, origin, '/api/v1/profiles/own') : null,
+      sections: c.accounts[i].role === 'manufacturer' ? await api(ctx, origin, '/api/v1/profiles/own/sections') : null,
     };
   }
-  async function login(i, device) {
+  async function login(i, device, debit) {
     const a = c.accounts[i],
       home = a.role === 'manufacturer' ? '/profile' : '/dashboard',
       enrollment = !device;
     const ctx = await browser.newContext(ctxOpts);
-    const events = { sends: 0, verifies: 0 };
+    const events = { sends: 0, verifies: 0 },
+      flow = flowObserver(origin);
     let denied = false,
       logout = false,
-      oidcPkce = false,
-      branded = false,
-      callback = false;
+      branded = false;
     try {
       if (device) await ctx.addCookies([cookie(c, device, c.deviceName, Date.now())]);
       const initial = await ctx.cookies();
@@ -210,28 +331,39 @@ export async function browserDriver(c) {
         denied = true;
         s.close();
       });
-      await ctx.route('**/*', async (route) => {
-        const request = route.request();
-        try {
-          await guardRequest(c, a, enrollment, request, () => api(ctx, origin, auth + '/me'), events);
-          await route.continue();
-        } catch {
-          denied = true;
-          await route.abort().catch(() => {});
-        }
-      });
       const page = await ctx.newPage();
       page.setDefaultTimeout(18_000);
-      page.on('request', (r) => {
-        const u = new URL(r.url());
-        if (oidcRequest(u, origin)) oidcPkce = true;
-        if (
-          u.origin === origin &&
-          u.pathname === auth + '/callback' &&
-          u.searchParams.has('code') &&
-          u.searchParams.has('state')
-        )
-          callback = true;
+      ctx.on('page', (other) => {
+        if (other !== page) flow.invalidate();
+      });
+      // Context-level request events also see redirect hops (Playwright routes alone do not).
+      ctx.on('request', (r) => {
+        let top = false;
+        try {
+          top = r.isNavigationRequest() && r.frame() === page.mainFrame();
+        } catch {}
+        flow.observe(r, top);
+      });
+      await ctx.route('**/*', async (route) => {
+        try {
+          need(!denied, 'previous-route-refusal');
+          await forwardRequest({
+            c,
+            a,
+            enrollment,
+            request: route.request(),
+            pendingMe: () => api(ctx, origin, auth + '/me'),
+            events,
+            flow,
+            baseline: async () => new Set((await list()).map((x) => x.ID)),
+            debit,
+            proceed: () => route.continue(),
+          });
+        } catch {
+          denied = true;
+          flow.invalidate();
+          await route.abort().catch(() => {});
+        }
       });
       page.on('response', (r) => {
         const u = new URL(r.url());
@@ -250,7 +382,6 @@ export async function browserDriver(c) {
         )
           logout = true;
       });
-      const old = enrollment ? new Set((await list()).map((x) => x.ID)) : null;
       need(
         (await page.goto(origin + '/login?logged_out=1', { waitUntil: 'domcontentloaded' }))?.status() === 200,
         'branded-login-unavailable',
@@ -259,17 +390,14 @@ export async function browserDriver(c) {
       const form = page.locator('#kc-form-login');
       await form.locator('#username').waitFor();
       await page.locator('img[src*="imbc-logo"]').first().waitFor();
-      const action = new URL(await form.getAttribute('action'), page.url()),
-        location = new URL(page.url());
-      need(
-        location.origin === origin &&
-          location.pathname.startsWith(realm) &&
-          action.origin === origin &&
-          action.pathname.startsWith(realm + 'login-actions/') &&
-          oidcPkce &&
-          branded &&
-          !denied,
-        'branded-pkce-not-observed',
+      checkBrandedForm(
+        origin,
+        page.url(),
+        await form.getAttribute('action'),
+        await form.getAttribute('method'),
+        flow,
+        branded,
+        denied,
       );
       await form.locator('#username').fill(a.email);
       await form.locator('#password').fill(a.password);
@@ -283,11 +411,13 @@ export async function browserDriver(c) {
         await field.waitFor();
         let code = null;
         for (let attempt = 0; attempt < 18 && !code; attempt++) {
-          code = freshCode(await list(), old, a.email);
+          code = freshCode(await list(), events.baseline, a.email, events.locale);
           if (!code) await ms(600);
         }
         need(code, 'otp-mail-not-received');
+        need(flow.matched() && !denied, 'login-flow-incomplete');
         await field.fill(code);
+        events.codeEntered = true;
         code = null;
         const [verified] = await Promise.all([
           page.waitForResponse((r) => r.url() === origin + auth + '/otp/verify' && r.request().method() === 'POST'),
@@ -297,14 +427,14 @@ export async function browserDriver(c) {
       } else await form.locator('button[type="submit"]').click();
       await page.waitForURL((u) => u.origin === origin && u.pathname === home);
       const f = await facts(ctx, i);
-      checkActor(c, i, f.me, f.own);
+      checkActor(c, i, f.me, f.own, f.sections);
       const cookies = await ctx.cookies(origin);
       const take = (name) => {
         const matches = cookies.filter((x) => x.name === name);
         need(matches.length === 1, 'missing-or-duplicate-cookie');
         return cookie(c, matches[0], name, Date.now());
       };
-      need(oidcPkce && branded && callback && !denied, 'login-flow-incomplete');
+      need(flow.matched() && branded && !denied, 'login-flow-incomplete');
       if (!enrollment) {
         need(
           events.sends === 0 && events.verifies === 0 && take(c.deviceName).value === device.value,
@@ -314,9 +444,9 @@ export async function browserDriver(c) {
           ...f,
           onlyExpectedDevice: true,
           anonymousBefore: true,
-          oidcPkce,
+          oidcPkce: flow.matched(),
           branded,
-          callback,
+          callback: flow.matched(),
           noOtp: true,
           session: take(c.cookieName),
         };
@@ -342,9 +472,9 @@ export async function browserDriver(c) {
       );
       return {
         ...f,
-        oidcPkce,
+        oidcPkce: flow.matched(),
         branded,
-        callback,
+        callback: flow.matched(),
         sent: true,
         verified: true,
         logout401: true,
@@ -357,7 +487,7 @@ export async function browserDriver(c) {
   }
   return {
     markers,
-    enroll: (i) => login(i, null),
+    enroll: (i, debit) => login(i, null, debit),
     collect: (i, d) => login(i, d),
     close,
     async recheck(i, v) {

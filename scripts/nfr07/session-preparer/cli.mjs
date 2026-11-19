@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { lstat } from 'node:fs/promises';
 import { context, hash, need, Refusal, blank, prepare } from './core.mjs';
 import { directory, readPrivate, atomic, reserve, absent } from './files.mjs';
+import { commitPrepared } from './admission.mjs';
 import { browserDriver } from './browser.mjs';
 const usage = 'node scripts/nfr07/session-preparer/cli.mjs --check-only DIR | --confirm-disposable enroll|collect DIR';
 const parse = (b) => {
@@ -88,7 +89,10 @@ export async function main(args) {
   };
   for (const n of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(n, interrupted);
   try {
-    need(await absent(dir, 'fixture.json'), 'destination-already-exists');
+    need(
+      (await absent(dir, 'fixture.json')) && (await absent(dir, 'session-commit.json')),
+      'destination-already-exists',
+    );
     let s = (await absent(dir, 'session-state.json')) ? blank(c) : parse(await readPrivate(dir, 'session-state.json'));
     const n = () => {
       need(!signalSeen, 'interrupted-reconcile-first');
@@ -114,11 +118,17 @@ export async function main(args) {
       c,
       s,
       driver: endpoint,
+      producerLock: release.id,
+      commit: () => commitPrepared(dir, release),
       now: n,
-      save: (v) => atomic(dir, 'session-state.json', v, false),
+      save: async (v) => {
+        await release.held();
+        return atomic(dir, 'session-state.json', v, false);
+      },
       publish: async (v) => {
         n();
-        await atomic(dir, 'fixture.json', v, true);
+        await release.held();
+        return await atomic(dir, 'fixture.json', v, true);
       },
     });
     await endpoint.close();
@@ -133,6 +143,10 @@ export async function main(args) {
       // reservation and tenant. No automatic retry. A quota pause is a completed safe boundary.
       if ((complete || !browserAttempted) && !signalSeen) await release();
     }
+  }
+  if (result.status === 'sealed') {
+    const at = Date.now();
+    need(at >= result.verifiedToUnixMs && at < result.useBeforeUnixMs, 'published-fixture-expired-before-handoff');
   }
   console.log(JSON.stringify(result));
 }

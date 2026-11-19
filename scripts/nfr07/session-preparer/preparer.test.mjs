@@ -5,8 +5,9 @@ import { mkdtemp, chmod, readFile, stat, symlink, link, writeFile, rm, realpath 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { context, BUILD, HOUR, DAY, MINUTE, blank, checkMarkers, checkActor, cookie, prepare, hash } from './core.mjs';
-import { checkMailPage, freshCode, oidcRequest, guardRequest } from './browser.mjs';
+import { checkMailPage, freshCode, flowObserver, forwardRequest, checkBrandedForm } from './browser.mjs';
 import { directory, readPrivate, atomic, reserve, absent } from './files.mjs';
+import { commitPrepared, preparedAdmission, refusePreparedManual } from './admission.mjs';
 import { validateFixture } from '../contract.mjs';
 const digest = (i) =>
   createHash('sha256')
@@ -100,11 +101,36 @@ function lab() {
           role: a.role,
           email: a.email,
           organizationType: a.role,
+          locale: 'ru',
         },
         gates: { mfa: true, responsibility: true },
         otpDelivery: 'email',
         homePath: i < 196 ? '/dashboard' : '/profile',
       },
+      sections:
+        i < 196
+          ? null
+          : {
+              profileId: a.profileId,
+              profileStatus: 'verified',
+              readOnly: false,
+              hasPendingChanges: false,
+              sections: [
+                {
+                  kind: 'documents',
+                  editVersion: 0,
+                  hasWorkingChanges: false,
+                  available: true,
+                  readOnly: false,
+                  profileStatus: 'verified',
+                  revisionId: uuid(i + 5000),
+                  revisionState: 'verified',
+                },
+                ...['main_information', 'contacts', 'personnel', 'products', 'production', 'certificates'].map(
+                  (kind) => ({ kind }),
+                ),
+              ],
+            },
       own:
         i < 196
           ? null
@@ -119,9 +145,12 @@ function lab() {
   };
   const driver = {
     markers: async () => markers(),
-    async enroll(i) {
+    async enroll(i, debit) {
       assert.deepEqual(s.pending, { phase: 'enroll', index: i });
-      assert.equal(s.otpIntents.length, i + 1);
+      assert.equal(s.otpDebits.length, i);
+      await debit(async () => {
+        assert.equal(s.otpDebits.length, i + 1);
+      });
       captured.enroll++;
       const d = make(c.deviceName, i);
       return {
@@ -160,12 +189,14 @@ function lab() {
       captured.closed = true;
     },
   };
-  const run = (phase) =>
+  const run = (phase, options = {}) =>
     prepare({
       phase,
       c,
       s,
       driver,
+      producerLock: 'b'.repeat(64),
+      commit: async () => {},
       now: () => t.now,
       save: async () => {
         captured.saves++;
@@ -175,12 +206,14 @@ function lab() {
         assert.deepEqual(s.pending, { phase: 'publish' });
         assert.equal(s.devices.length, 0);
         captured.outputs.push(x);
+        return { dev: '1', ino: '2', sha256: hash(JSON.stringify(x) + '\n') };
       },
+      ...options,
     });
   const prefill = () => {
     s.state = 'enrolled';
     s.devices = accounts.map((a, i) => ({ accountId: a.accountId, cookie: make(c.deviceName, i) }));
-    s.otpIntents = accounts.map(() => start - 2 * HOUR);
+    s.otpDebits = accounts.map(() => ({ before: start - 2 * HOUR, settled: start - 2 * HOUR }));
   };
   return { t, start, intent, c, plan, accounts, conditions, s, captured, driver, run, prefill, make, markers, facts };
 }
@@ -280,7 +313,7 @@ test('failure or interruption after OTP intent cannot automatically resend', asy
   };
   await assert.rejects(v.run('enroll'));
   assert.deepEqual(v.s.pending, { phase: 'enroll', index: 0 });
-  assert.equal(v.s.otpIntents.length, 1);
+  assert.equal(v.s.otpDebits.length, 0);
   await assert.rejects(v.run('enroll'), /unresolved/);
   assert.equal(v.captured.outputs.length, 0);
 });
@@ -312,62 +345,218 @@ test('final recheck mismatch, expired window, slow sweep, clock rollback, long c
     assert.equal(v.captured.outputs.length, 0);
   }
 });
-test('email-delivery guard checks MFA-pending exact actor before one dispatch, refuses capture and foreign requests', async () => {
+function sampleFlow(origin) {
+  const state = digest('unit-flow-state'),
+    path = '/kc/realms/imbc/protocol/openid-connect/auth',
+    parent = { method: () => 'GET', url: () => origin + '/api/auth/login?locale=ru' };
+  const auth = new URL(path, origin);
+  auth.search = new URLSearchParams({
+    client_id: 'imbc-bff',
+    scope: 'openid email profile',
+    response_type: 'code',
+    state,
+    code_challenge_method: 'S256',
+    code_challenge: digest('challenge'),
+    redirect_uri: origin + '/api/auth/callback',
+  });
+  const cb = new URL('/api/auth/callback', origin);
+  cb.search = new URLSearchParams({ state, code: 'unit.test-code', iss: origin + '/kc/realms/imbc' });
+  const req = (u, method = 'GET', p = parent) => ({
+    url: () => u.toString(),
+    method: () => method,
+    isNavigationRequest: () => true,
+    redirectedFrom: () => p,
+  });
+  return {
+    auth,
+    cb,
+    req,
+    observe(f) {
+      f.observe(req(auth), true);
+      f.observe(req(cb), true);
+    },
+  };
+}
+test('single immutable OIDC authorization ties actual realm/client/S256/state to its one top-frame callback', () => {
+  const { intent } = lab(),
+    o = intent.target;
+  for (const change of [
+    (x) => x.auth.searchParams.set('client_id', 'imbc-admin-api'),
+    (x) => x.auth.searchParams.delete('state'),
+    (x) => x.cb.searchParams.set('state', digest('foreign')),
+    (x) => x.cb.searchParams.append('code', 'second'),
+    (x) => x.auth.searchParams.append('client_id', 'imbc-bff'),
+    (x) => x.cb.searchParams.set('code', ''),
+    (x) => x.cb.searchParams.set('error', 'bad'),
+    (x) => x.cb.searchParams.set('iss', 'https://wrong.invalid'),
+    (x) => x.auth.searchParams.set('code_challenge_method', 'plain'),
+    (x) => x.auth.searchParams.set('redirect_uri', intent.mailpit + '/api/auth/callback'),
+  ]) {
+    const x = sampleFlow(o),
+      flow = flowObserver(o);
+    change(x);
+    x.observe(flow);
+    assert.equal(flow.matched(), false);
+  }
+  for (const mode of [
+    'valid',
+    'twoauth',
+    'twocb',
+    'cbfirst',
+    'foreignframe',
+    'wrong-parent',
+    'post',
+    'competing-client-after',
+    'competing-realm-after',
+    'foreign-request-after',
+  ]) {
+    const x = sampleFlow(o),
+      f = flowObserver(o);
+    if (mode === 'cbfirst') f.observe(x.req(x.cb), true);
+    if (mode === 'twoauth') f.observe(x.req(x.auth), true);
+    f.observe(
+      x.req(x.auth, mode === 'post' ? 'POST' : 'GET', mode === 'wrong-parent' ? null : undefined),
+      mode !== 'foreignframe',
+    );
+    f.observe(x.req(x.cb), true);
+    if (mode === 'twocb') f.observe(x.req(x.cb), true);
+    if (mode === 'competing-client-after') {
+      x.auth.searchParams.set('client_id', 'other');
+      f.observe(x.req(x.auth), true);
+    }
+    if (mode === 'competing-realm-after')
+      f.observe(x.req(new URL(x.auth.href.replace('/realms/imbc/', '/realms/foreign/'))), true);
+    if (mode === 'foreign-request-after') f.observe(x.req(new URL(intent.mailpit + '/asset')), false);
+    assert.equal(f.matched(), mode === 'valid', mode);
+    assert(!JSON.stringify(f).includes(digest('unit-flow-state')));
+  }
+});
+test('e8 theme cosmetic /login and original Keycloak URL both require real observed authorization and the same native POST action before credentials', () => {
+  const origin = lab().intent.target,
+    f = { authorized: () => true },
+    act = origin + '/kc/realms/imbc/login-actions/authenticate?tab_id=fixture';
+  for (const display of [origin + '/login', origin + '/kc/realms/imbc/protocol/openid-connect/auth?state=test']) {
+    checkBrandedForm(origin, display, act, 'post', f, true, false);
+    for (const [a, method, flow, brand] of [
+      [act, 'get', f, true],
+      [act, 'post', { authorized: () => false }, true],
+      [act, 'post', f, false],
+      [null, 'post', f, true],
+      [act.replace('imbc/', 'foreign/'), 'post', f, true],
+      [act.replace(origin, 'http://127.0.0.1:18881'), 'post', f, true],
+    ]) {
+      assert.throws(() => checkBrandedForm(origin, display, a, method, flow, brand, false));
+    }
+  }
+  assert.throws(() => checkBrandedForm(origin, origin + '/profile', act, 'post', f, true, false));
+});
+test('actual intercepted OTP POST: actor and locale before durable debit, no double dispatch or early verification', async () => {
   const v = lab(),
-    a = v.accounts[0];
-  const req = (path) => ({ url: () => v.intent.target + path, method: () => 'POST' }),
-    me = () => {
-      const m = v.facts(0).me;
-      m.gates.mfa = false;
-      return m;
-    };
-  const route = (enroll, request, read, s) => guardRequest(v.c, a, enroll, request, read, s, v.start);
+    a = v.accounts[0],
+    events = { sends: 0, verifies: 0 },
+    log = [],
+    me = v.facts(0).me;
+  me.gates.mfa = false;
+  const f = flowObserver(v.intent.target);
+  sampleFlow(v.intent.target).observe(f);
+  const send = (path, e = events, adapt = {}) =>
+    forwardRequest({
+      c: v.c,
+      a,
+      enrollment: true,
+      flow: f,
+      events: e,
+      now: () => v.start,
+      request: { url: () => v.intent.target + path, method: () => 'POST' },
+      pendingMe: async () => {
+        log.push('me');
+        return me;
+      },
+      baseline: async () => {
+        log.push('mail-baseline');
+        return new Set();
+      },
+      debit: async (fn) => {
+        log.push('durable');
+        await fn();
+      },
+      proceed: async () => log.push('continued'),
+      ...adapt,
+    });
+  await send('/api/auth/otp/send');
+  assert.deepEqual(log, ['me', 'mail-baseline', 'durable', 'continued']);
+  assert.equal(events.locale, 'ru');
+  await assert.rejects(send('/api/auth/otp/send'));
+  await assert.rejects(send('/api/auth/otp/verify'));
+  events.codeEntered = true;
+  await send('/api/auth/otp/verify');
+  await assert.rejects(send('/api/auth/otp/verify'));
   for (const change of [
     (m) => (m.user.id = uuid(333)),
-    (m) => (m.user.email = 'unbound@unit.local'),
+    (m) => (m.user.locale = 'xx'),
+    (m) => (m.user.email = 'other@unit.local'),
     (m) => (m.gates.mfa = true),
     (m) => (m.otpDelivery = 'development_code'),
   ]) {
+    const bad = structuredClone(me);
+    change(bad);
     await assert.rejects(
-      route(
-        true,
-        req('/api/auth/otp/send'),
-        async () => {
-          const m = me();
-          change(m);
-          return m;
-        },
-        { sends: 0, verifies: 0 },
+      send(
+        '/api/auth/otp/send',
+        { sends: 0 },
+        { pendingMe: async () => bad, debit: () => assert.fail('debited wrong actor') },
       ),
     );
   }
-  const e = { sends: 0, verifies: 0 };
-  await route(true, req('/api/auth/otp/send'), me, e);
-  await assert.rejects(route(true, req('/api/auth/otp/send'), me, e));
-  await route(true, req('/api/auth/otp/verify'), me, e);
-  await assert.rejects(route(true, req('/api/auth/otp/verify'), me, e));
-  await assert.rejects(route(false, req('/api/auth/otp/send'), me, { sends: 0, verifies: 0 }));
-  await assert.rejects(route(true, { url: () => v.intent.mailpit + '/x', method: () => 'GET' }, me, e));
+  await assert.rejects(send('/api/auth/otp/send', { sends: 0 }, { enrollment: false }));
+  await assert.rejects(
+    send(
+      '/api/auth/otp/send',
+      { sends: 0 },
+      {
+        debit: async () => {
+          throw new Error('fsync failed');
+        },
+        proceed: () => assert.fail('sent after failed debit'),
+      },
+    ),
+  );
 });
-test('one fresh exact-recipient OTP; reject ambiguous mail, cross-cohort copy, or substituted OIDC target', () => {
+test('only the exact e8 NOT-02 subject in pending account locale can supply a code', async () => {
   const v = lab(),
     email = v.accounts[0].email,
-    allowed = new Set(v.accounts.map((a) => a.email)),
-    m = (ID) => ({ ID, Subject: 'Fixture code: 000001', To: [{ Address: email }] });
-  assert.equal(freshCode(checkMailPage({ messages: [m('a'), m('b')] }, allowed), new Set(['a']), email), '000001');
-  assert.equal(freshCode([m('a')], new Set(['a']), email), null);
-  assert.throws(() => freshCode([m('a'), m('b')], new Set(), email));
-  assert.throws(() => checkMailPage({ messages: [{ ...m('x'), Cc: [{ Address: 'foreign@unit.invalid' }] }] }, allowed));
-  const u = new URL('/kc/realms/imbc/protocol/openid-connect/auth', v.intent.target);
-  u.search = new URLSearchParams({
-    response_type: 'code',
-    code_challenge_method: 'S256',
-    code_challenge: digest('challenge'),
-    redirect_uri: v.intent.target + '/api/auth/callback',
-  });
-  assert(oidcRequest(u, v.intent.target));
-  u.searchParams.set('redirect_uri', v.intent.mailpit + '/api/auth/callback');
-  assert(!oidcRequest(u, v.intent.target));
+    allowed = new Set(v.accounts.map((x) => x.email)),
+    m = (ID, Subject, who = email) => ({ ID, Subject, To: [{ Address: who }] });
+  const templates = {
+    en: 'IMBC Platform sign-in code: {code}',
+    kk: 'IMBC платформасына кіру коды: {code}',
+    ru: 'Код входа в платформу IMBC: {code}',
+  };
+  for (const [locale, template] of Object.entries(templates)) {
+    const subject = template.replace('{code}', '000001');
+    assert.equal(
+      freshCode(
+        checkMailPage({ messages: [m('old', 'x'), m('new', subject)] }, allowed),
+        new Set(['old']),
+        email,
+        locale,
+      ),
+      '000001',
+    );
+    for (const wrong of [
+      subject + ' ',
+      subject + '\n',
+      'Invoice 000001',
+      subject + ' 000001',
+      subject.replace(': ', ':  '),
+      ...Object.entries(templates)
+        .filter(([l]) => l !== locale)
+        .map(([, q]) => q.replace('{code}', '000001')),
+    ])
+      assert.throws(() => freshCode([m('new', wrong)], new Set(), email, locale));
+    assert.throws(() => freshCode([m('new', subject, v.accounts[1].email)], new Set(), email, locale));
+    assert.throws(() => freshCode([m('a', subject), m('b', subject)], new Set(), email, locale));
+  }
 });
 test('private file creation is all-or-nothing, non-overwriting, 0600, rejects links and competing reservation', async () => {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'nfr07-private-unit-'));
@@ -425,6 +614,232 @@ test('CLI check-only uses the real private inputs and hash bindings without a br
     assert.notEqual(bad.status, 0);
     assert(!bad.stderr.includes('DONT_PRINT_PRIVATE_SENTINEL'));
     assert(!bad.stderr.includes(dir));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+test('rolling budget uses actual dispatch and conservatively ages only from confirmed enrollment completion', async () => {
+  const v = lab(),
+    normal = v.driver.enroll;
+  let firstEnrollment = true,
+    dispatchedAt;
+  v.driver.enroll = async (i, debit) => {
+    if (!firstEnrollment) return normal(i, debit);
+    firstEnrollment = false;
+    v.t.now += 6 * MINUTE; // browser spent time on identity before hitting the real POST
+    const result = await normal(i, (fn) =>
+      debit(async () => {
+        v.t.now += 2 * MINUTE;
+        dispatchedAt = v.t.now;
+        await fn();
+      }),
+    );
+    v.t.now += MINUTE;
+    return result;
+  };
+  const stopped = await v.run('enroll');
+  assert.equal(stopped.enrolled, 100);
+  assert.equal(v.s.otpDebits[0].before, v.start + 6 * MINUTE);
+  assert.equal(dispatchedAt, v.start + 8 * MINUTE);
+  assert.equal(v.s.otpDebits[0].settled, v.start + 9 * MINUTE);
+  v.t.now = v.start + HOUR + 7 * MINUTE;
+  assert.equal((await v.run('enroll')).status, 'wait-for-otp-window');
+  assert.equal(v.captured.enroll, 100);
+  v.t.now = stopped.resumeAfterUnixMs;
+  assert.equal((await v.run('enroll')).status, 'enrolled');
+});
+test('lost debit fsync / continuation and repeated invocation retain pending cursor; never grant a second dispatch', async () => {
+  for (const failure of ['fsync', 'continue', 'replay', 'absent-debit']) {
+    const v = lab();
+    let count = 0;
+    v.driver.enroll = async (i, debit) => {
+      if (failure === 'absent-debit') return { me: v.facts(i).me };
+      await debit(async () => {
+        count++;
+        if (failure === 'continue') throw Error('uncertain continuation');
+      });
+      await debit(async () => count++);
+    };
+    await assert.rejects(
+      v.run('enroll', {
+        save: async (s) => {
+          if (failure === 'fsync' && s.otpDebits.length) throw Error('disk failure');
+        },
+      }),
+    );
+    assert.equal(count, ['continue', 'replay'].includes(failure) ? 1 : 0);
+    assert.equal(v.s.pending?.index, 0);
+    await assert.rejects(v.run('enroll'), /unresolved/);
+  }
+});
+test('all four owners need exactly one available writable documents revision on matching verified overview and on final recheck', async () => {
+  for (const [stage, change] of [
+    ['collect', (x) => (x.profileId = uuid(9999))],
+    ['collect', (x) => (x.readOnly = true)],
+    ['collect', (x) => (x.hasPendingChanges = true)],
+    ['recheck', (x) => (x.sections = [])],
+    ['recheck', (x) => x.sections.push(x.sections[0])],
+    ['recheck', (x) => (x.sections[0].available = false)],
+    ['recheck', (x) => (x.sections[0].readOnly = true)],
+    ['recheck', (x) => (x.sections[0].revisionState = 'pending')],
+    ['recheck', (x) => (x.sections[0].revisionId = null)],
+    ['recheck', (x) => (x.sections[0].revisionId = uuid(88888))],
+    ['recheck', (x) => (x.sections[0].editVersion = 1)],
+    ['recheck', (x) => (x.sections[0].hasWorkingChanges = true)],
+  ]) {
+    const v = lab();
+    v.prefill();
+    const real = v.driver[stage];
+    v.driver[stage] = async (i, ...a) => {
+      const r = await real(i, ...a);
+      if (i === 199) change(r.sections);
+      return r;
+    };
+    await assert.rejects(v.run('collect'), /editable-documents/);
+    assert.equal(v.captured.outputs.length, 0);
+  }
+});
+test('gated k6 handoff requires exact private inode+bytes, finished state and absent prior lock; rejects late publication and marker fsync', async () => {
+  for (const failure of [
+    'none',
+    'late-data',
+    'late-ready',
+    'late-commit',
+    'changed-inode',
+    'changed-bytes',
+    'stale-start',
+    'wrong-producer',
+  ]) {
+    const v = lab();
+    v.prefill();
+    const dir = await mkdtemp(join(await realpath(tmpdir()), 'nfr07-admission-unit-'));
+    const path = join(dir, 'fixture.json');
+    try {
+      await atomic(dir, 'session-intent.json', v.intent, true);
+      const creator = await reserve(dir);
+      const produce = () =>
+        v.run('collect', {
+          producerLock: creator.id,
+          commit: async () => {
+            await commitPrepared(dir, creator);
+            if (failure === 'late-commit') v.t.now += 121000;
+          },
+          save: async (j) => {
+            await atomic(dir, 'session-state.json', j, false);
+            if (j.state === 'ready' && failure === 'late-ready') v.t.now += 121_000;
+          },
+          publish: async (data) => {
+            const rec = await atomic(dir, 'fixture.json', data, true);
+            if (failure === 'late-data') v.t.now += 121_000;
+            return rec;
+          },
+        });
+      if (failure.startsWith('late')) await assert.rejects(produce(), /freshness/);
+      else assert.equal((await produce()).status, 'sealed');
+      await assert.rejects(preparedAdmission(path, { now: () => v.t.now }), /reservation/);
+      await assert.rejects(refusePreparedManual(dir), /manual-fixture/);
+      await creator();
+      if (failure === 'changed-inode') {
+        const copy = JSON.parse(await readPrivate(dir, 'fixture.json'));
+        await atomic(dir, 'fixture.json', copy, false);
+      }
+      if (failure === 'changed-bytes') {
+        const copy = JSON.parse(await readPrivate(dir, 'fixture.json'));
+        copy.sessions[0].session = digest('replacement');
+        await writeFile(path, JSON.stringify(copy) + '\n');
+      }
+      if (failure === 'wrong-producer') {
+        const j = JSON.parse(await readPrivate(dir, 'session-state.json'));
+        j.ready.producerLock = 'b'.repeat(64);
+        await atomic(dir, 'session-state.json', j, false);
+      }
+      if (!['none', 'stale-start'].includes(failure)) {
+        await assert.rejects(preparedAdmission(path, { now: () => v.t.now }));
+        continue;
+      }
+      const admitted = await preparedAdmission(path, { now: () => v.t.now });
+      try {
+        assert.equal(validateFixture(admitted.fixture).sessions.length, 200);
+        if (failure === 'stale-start') {
+          v.t.now += 121_000;
+          await assert.rejects(admitted.admit(), /no-longer-fresh/);
+        } else await admitted.admit();
+      } finally {
+        await admitted.release();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+test('actual guarded runner dispatches only a fresh acknowledged fixture; held reservation, manual downgrade, expired and changed witness never start the stub', async () => {
+  const { spawnSync } = await import('node:child_process'),
+    { fileURLToPath } = await import('node:url');
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'nfr07-runner-admission-'));
+  try {
+    const v = lab();
+    v.prefill();
+    const runner = fileURLToPath(new URL('../run.mjs', import.meta.url)),
+      fixture = join(dir, 'fixture.json'),
+      stub = join(dir, 'fake-k6'),
+      clock = join(dir, 'clock.mjs');
+    await writeFile(stub, '#!/bin/sh\ntouch "$0.seen"\nexit 17\n', { mode: 0o700 });
+    const setClock = (t) => writeFile(clock, 'Date.now=()=>' + String(t) + ';');
+    const go = (...extra) =>
+      spawnSync(
+        process.execPath,
+        [
+          '--import',
+          clock,
+          runner,
+          '--confirm-disposable',
+          '--mode',
+          'browser-companion',
+          '--fixture',
+          fixture,
+          '--k6',
+          stub,
+          ...extra,
+        ],
+        { encoding: 'utf8', timeout: 8000, env: { PATH: '/usr/bin:/bin', HOME: dir } },
+      );
+    const refused = (...extra) => {
+      const r = go(...extra);
+      assert.equal(r.status, 1);
+      assert(!r.stdout);
+    };
+    await setClock(v.start);
+    await atomic(dir, 'session-intent.json', v.intent, true);
+    const creator = await reserve(dir);
+    try {
+      await v.run('collect', {
+        producerLock: creator.id,
+        save: (s) => atomic(dir, 'session-state.json', s, false),
+        publish: (x) => atomic(dir, 'fixture.json', x, true),
+        commit: () => commitPrepared(dir, creator),
+      });
+      refused();
+      refused('--manual-fixture');
+      assert(await absent(dir, 'fake-k6.seen'));
+    } finally {
+      await creator();
+    }
+    refused('--manual-fixture');
+    assert(await absent(dir, 'fake-k6.seen'));
+    const dispatched = go();
+    assert.equal(dispatched.status, 17);
+    assert(!dispatched.stdout);
+    assert(!(await absent(dir, 'fake-k6.seen')));
+    await rm(stub + '.seen');
+    await setClock(v.start + 2 * MINUTE);
+    refused();
+    assert(await absent(dir, 'fake-k6.seen'));
+    await setClock(v.start);
+    const witness = JSON.parse(await readPrivate(dir, 'session-commit.json'));
+    witness.stateSha256 = '9'.repeat(64);
+    await atomic(dir, 'session-commit.json', witness, false);
+    refused();
+    assert(await absent(dir, 'fake-k6.seen'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

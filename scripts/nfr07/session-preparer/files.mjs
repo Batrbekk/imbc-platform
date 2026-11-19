@@ -2,7 +2,7 @@ import { constants as F } from 'node:fs';
 import { open, realpath, lstat, mkdir, rmdir, unlink, rename, link } from 'node:fs/promises';
 import { isAbsolute, resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { need, Refusal } from './core.mjs';
+import { need, Refusal, hash } from './core.mjs';
 async function syncDir(dir) {
   const d = await open(dir, F.O_RDONLY | F.O_DIRECTORY | F.O_NOFOLLOW);
   try {
@@ -21,6 +21,9 @@ export async function directory(dir) {
   return dir;
 }
 export async function readPrivate(dir, name, limit = 1024 * 1024) {
+  return (await privateRecord(dir, name, limit)).bytes;
+}
+export async function privateRecord(dir, name, limit = 1024 * 1024) {
   const f = await open(join(dir, name), F.O_RDONLY | F.O_NOFOLLOW | F.O_NONBLOCK);
   try {
     const s = await f.stat();
@@ -45,7 +48,9 @@ export async function readPrivate(dir, name, limit = 1024 * 1024) {
       n === s.size && s.size === after.size && s.ctimeMs === after.ctimeMs && s.nlink === after.nlink,
       'private-input-changed',
     );
-    return buf.subarray(0, n);
+    const bytes = buf.subarray(0, n),
+      id = await f.stat({ bigint: true });
+    return { bytes, identity: { dev: String(id.dev), ino: String(id.ino), sha256: hash(bytes) } };
   } finally {
     await f.close();
   }
@@ -62,11 +67,15 @@ export async function absent(dir, name) {
 export async function atomic(dir, name, value, createOnly) {
   const tmp = join(dir, '.nfr07-' + randomUUID()),
     out = join(dir, name);
+  const bytes = Buffer.from(JSON.stringify(value) + '\n');
+  let identity;
   const f = await open(tmp, F.O_WRONLY | F.O_CREAT | F.O_EXCL | F.O_NOFOLLOW, 0o600);
   try {
     try {
-      await f.writeFile(JSON.stringify(value) + '\n');
+      await f.writeFile(bytes);
       await f.sync();
+      const id = await f.stat({ bigint: true });
+      identity = { dev: String(id.dev), ino: String(id.ino), sha256: hash(bytes) };
     } finally {
       await f.close();
     }
@@ -77,6 +86,7 @@ export async function atomic(dir, name, value, createOnly) {
       await rename(tmp, out);
     }
     await syncDir(dir);
+    return identity;
   } finally {
     await unlink(tmp).catch((e) => {
       if (e.code !== 'ENOENT') throw e;
@@ -92,12 +102,31 @@ export async function reserve(dir) {
     throw e;
   }
   await syncDir(dir);
+  const first = await lstat(p, { bigint: true }),
+    nonce = randomUUID();
+  const id = hash(nonce);
+  await atomic(p, 'owner.json', { id }, true);
+  const held = async () => {
+    const st = await lstat(p, { bigint: true });
+    need(
+      st.dev === first.dev &&
+        st.ino === first.ino &&
+        st.isDirectory() &&
+        st.uid === BigInt(process.getuid()) &&
+        (st.mode & 511n) === 448n,
+      'reservation-replaced',
+    );
+    need(JSON.parse(await readPrivate(p, 'owner.json')).id === id, 'reservation-owner-changed');
+  };
   let closed = false;
-  return async () => {
+  const release = async () => {
     if (!closed) {
+      await held();
+      await unlink(join(p, 'owner.json'));
       await rmdir(p);
       await syncDir(dir);
       closed = true;
     }
   };
+  return Object.assign(release, { held, id });
 }

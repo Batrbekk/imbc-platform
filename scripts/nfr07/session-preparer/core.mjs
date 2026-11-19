@@ -151,21 +151,23 @@ export function context(intent, plan, accounts, conditionsBytes) {
     accounts,
     cookieName,
     deviceName: cookieName.replace(/session$/, 'device'),
-    binding: hash(
-      JSON.stringify([
-        intent.cohort,
-        BUILD,
-        intent.configSha256,
-        intent.planSha256,
-        intent.rosterSha256,
-        intent.target,
-        intent.mailpit,
-        intent.browserSha256,
-        intent.approvedWindowUntilUnixMs,
-      ]),
-    ),
+    binding: contextBinding(intent),
   };
 }
+export const contextBinding = (intent) =>
+  hash(
+    JSON.stringify([
+      intent.cohort,
+      BUILD,
+      intent.configSha256,
+      intent.planSha256,
+      intent.rosterSha256,
+      intent.target,
+      intent.mailpit,
+      intent.browserSha256,
+      intent.approvedWindowUntilUnixMs,
+    ]),
+  );
 export function checkMarkers(c, app, mail) {
   need(
     markerMatches(app, c.intent) &&
@@ -179,7 +181,16 @@ export function checkMarkers(c, app, mail) {
     'dedicated-edge-markers-required',
   );
 }
-export function checkActor(c, i, me, own) {
+const sectionKinds = [
+  'main_information',
+  'contacts',
+  'personnel',
+  'products',
+  'production',
+  'certificates',
+  'documents',
+];
+export function checkActor(c, i, me, own, overview) {
   const a = c.accounts[i];
   need(
     meMatches(me, a) &&
@@ -189,7 +200,28 @@ export function checkActor(c, i, me, own) {
       me.homePath === (a.role === 'operator' ? '/dashboard' : '/profile'),
     'actor-or-active-gates-mismatch',
   );
-  if (a.role === 'manufacturer')
+  if (a.role === 'manufacturer') {
+    const rows = overview?.sections,
+      docs = Array.isArray(rows) ? rows.filter((r) => r?.kind === 'documents') : [];
+    need(
+      overview?.profileId === a.profileId &&
+        overview.profileStatus === 'verified' &&
+        overview.readOnly === false &&
+        overview.hasPendingChanges === false &&
+        Array.isArray(rows) &&
+        rows.length === sectionKinds.length &&
+        sectionKinds.every((k) => rows.some((r) => r?.kind === k)) &&
+        docs.length === 1 &&
+        Number.isSafeInteger(docs[0].editVersion) &&
+        docs[0].editVersion >= 0 &&
+        typeof docs[0].hasWorkingChanges === 'boolean' &&
+        docs[0].available === true &&
+        docs[0].readOnly === false &&
+        docs[0].profileStatus === 'verified' &&
+        UUID.test(docs[0].revisionId) &&
+        ['working', 'verified'].includes(docs[0].revisionState),
+      'editable-documents-section-required',
+    );
     need(
       own?.profileId === a.profileId &&
         own.bin === c.plan.accounts[i].ownsSyntheticBin &&
@@ -198,6 +230,15 @@ export function checkActor(c, i, me, own) {
         own.hasPendingChanges === false,
       'editable-published-owner-required',
     );
+    return JSON.stringify([
+      a.profileId,
+      docs[0].revisionId,
+      docs[0].revisionState,
+      docs[0].editVersion,
+      docs[0].hasWorkingChanges,
+    ]);
+  }
+  return null;
 }
 export function cookie(c, row, name, now) {
   const u = new URL(c.intent.target),
@@ -223,25 +264,25 @@ export function cookie(c, row, name, now) {
   );
 }
 export const blank = (c) => ({
-  version: 1,
+  version: 2,
   binding: c.binding,
   state: 'enrolling',
   pending: null,
   devices: [],
-  otpIntents: [],
+  otpDebits: [],
   lastClock: 0,
 });
 function ledger(c, s, now) {
   need(
-    keys(s, ['version', 'binding', 'state', 'pending', 'devices', 'otpIntents', 'lastClock']) &&
-      s.version === 1 &&
+    keys(s, ['version', 'binding', 'state', 'pending', 'devices', 'otpDebits', 'lastClock']) &&
+      s.version === 2 &&
       s.binding === c.binding &&
       ['enrolling', 'enrolled', 'collecting', 'sealed'].includes(s.state) &&
       s.pending === null &&
       Array.isArray(s.devices) &&
       s.devices.length <= USER_COUNT &&
-      Array.isArray(s.otpIntents) &&
-      s.otpIntents.length === s.devices.length &&
+      Array.isArray(s.otpDebits) &&
+      s.otpDebits.length === s.devices.length &&
       Number.isSafeInteger(s.lastClock) &&
       s.lastClock <= now,
     'prior-attempt-unresolved-or-wrong-context',
@@ -252,9 +293,12 @@ function ledger(c, s, now) {
       keys(x, ['accountId', 'cookie']) &&
         x.accountId === c.accounts[i].accountId &&
         !seen.has(x.cookie?.value) &&
-        positive(s.otpIntents[i]) &&
-        s.otpIntents[i] <= now &&
-        (i === 0 || s.otpIntents[i] >= s.otpIntents[i - 1]),
+        keys(s.otpDebits[i], ['before', 'settled']) &&
+        positive(s.otpDebits[i].before) &&
+        positive(s.otpDebits[i].settled) &&
+        s.otpDebits[i].before <= s.otpDebits[i].settled &&
+        s.otpDebits[i].settled <= now &&
+        (i === 0 || s.otpDebits[i].before >= s.otpDebits[i - 1].settled),
       'device-state-invalid',
     );
     seen.add(cookie(c, x.cookie, c.deviceName, now).value);
@@ -265,7 +309,7 @@ function ledger(c, s, now) {
 function within(c, now) {
   need(positive(now) && now < c.intent.approvedWindowUntilUnixMs, 'approved-window-ended');
 }
-export async function prepare({ phase, c, s, driver, save, publish, now = Date.now }) {
+export async function prepare({ phase, c, s, driver, save, publish, commit, producerLock, now = Date.now }) {
   let last = s.lastClock;
   const clock = () => {
     const t = now();
@@ -288,8 +332,8 @@ export async function prepare({ phase, c, s, driver, save, publish, now = Date.n
     checkMarkers(c, app, mail);
   };
   const pause = (i, t) =>
-    s.otpIntents.filter((x) => x > t - HOUR).length >= 100
-      ? { status: 'wait-for-otp-window', enrolled: i, resumeAfterUnixMs: s.otpIntents[i - 100] + HOUR + 1000 }
+    s.otpDebits.filter((x) => x.settled > t - HOUR).length >= 100
+      ? { status: 'wait-for-otp-window', enrolled: i, resumeAfterUnixMs: s.otpDebits[i - 100].settled + HOUR + 1000 }
       : null;
   if (phase === 'enroll') {
     const waiting = pause(s.devices.length, clock());
@@ -305,10 +349,25 @@ export async function prepare({ phase, c, s, driver, save, publish, now = Date.n
       if (waiting) return waiting;
       await verifyMarker();
       s.pending = { phase: 'enroll', index: i };
-      s.otpIntents.push(clock());
-      await store();
-      const r = await driver.enroll(i);
-      checkActor(c, i, r.me, r.own);
+      await store(); // pre-login cursor only: never automatically replay an interrupted account
+      let authorized = false,
+        forwarded = false;
+      const debit = async (proceed) => {
+        const before = clock();
+        need(
+          !authorized && s.otpDebits.length === i && typeof proceed === 'function' && !pause(i, before),
+          'otp-dispatch-quota-or-replay',
+        );
+        authorized = true;
+        s.otpDebits.push({ before, settled: null });
+        await store(); // Persist the one-shot debit immediately before releasing the intercepted POST.
+        clock();
+        await proceed();
+        forwarded = true;
+      };
+      const r = await driver.enroll(i, debit);
+      need(authorized && forwarded && s.otpDebits[i]?.settled === null, 'otp-dispatch-not-proven');
+      checkActor(c, i, r.me, r.own, r.sections);
       need(
         [r.oidcPkce, r.branded, r.callback, r.sent, r.verified, r.logout401].every((x) => x === true) &&
           r.afterLogoutDevice === r.device.value,
@@ -316,6 +375,7 @@ export async function prepare({ phase, c, s, driver, save, publish, now = Date.n
       );
       const d = cookie(c, r.device, c.deviceName, clock());
       need(!s.devices.some((v) => v.cookie.value === d.value), 'duplicate-device');
+      s.otpDebits[i].settled = clock(); // upper bound after confirmed 202, verification, logout and context close
       s.devices.push({ accountId: c.accounts[i].accountId, cookie: d });
       s.pending = null;
       if (i + 1 === USER_COUNT) s.state = 'enrolled';
@@ -324,17 +384,19 @@ export async function prepare({ phase, c, s, driver, save, publish, now = Date.n
     return { status: 'enrolled', enrolled: USER_COUNT };
   }
   // A crashed capture is not resumed or silently reissued: server sessions may still exist.
+  need(d64(producerLock), 'missing-producer-lock');
   s.state = 'collecting';
   s.pending = { phase: 'collect' };
   await store();
   const began = clock(),
     rows = [],
+    ownerSnapshots = [],
     seen = new Set();
   for (let i = 0; i < USER_COUNT; i++) {
     need(clock() - began < 15 * MINUTE, 'cohort-capture-too-old');
     await verifyMarker();
     const r = await driver.collect(i, s.devices[i].cookie);
-    checkActor(c, i, r.me, r.own);
+    ownerSnapshots.push(checkActor(c, i, r.me, r.own, r.sections));
     need(
       [r.onlyExpectedDevice, r.oidcPkce, r.branded, r.callback, r.noOtp, r.anonymousBefore].every((x) => x === true),
       'fresh-remembered-login-not-proven',
@@ -349,13 +411,13 @@ export async function prepare({ phase, c, s, driver, save, publish, now = Date.n
   const verifiedFrom = clock();
   const fresh = () => {
     const at = clock();
-    need(at - verifiedFrom <= 2 * MINUTE && at - began <= 15 * MINUTE, 'freshness-window-elapsed');
+    need(at - verifiedFrom < 2 * MINUTE && at - began < 15 * MINUTE, 'freshness-window-elapsed');
     return at;
   };
   for (let i = 0; i < USER_COUNT; i++) {
     fresh();
     const f = await driver.recheck(i, rows[i].session);
-    checkActor(c, i, f.me, f.own);
+    need(checkActor(c, i, f.me, f.own, f.sections) === ownerSnapshots[i], 'editable-documents-snapshot-changed');
   }
   await driver.close();
   const verifiedTo = fresh();
@@ -373,12 +435,35 @@ export async function prepare({ phase, c, s, driver, save, publish, now = Date.n
   s.pending = { phase: 'publish' };
   s.state = 'publication-intent';
   s.devices = [];
-  s.otpIntents = [];
+  s.otpDebits = [];
   await store();
   fresh();
-  await publish(val);
+  const artifact = await publish(val);
+  const linkedAt = fresh(); // after the file and containing directory are synced
+  need(
+    keys(artifact, ['dev', 'ino', 'sha256']) &&
+      d64(artifact.sha256) &&
+      ['dev', 'ino'].every((k) => /^[0-9]+$/.test(artifact[k])),
+    'wrong-published-file-identity',
+  );
+  s.pending = null;
+  s.state = 'ready';
+  s.ready = {
+    producerLock,
+    artifact,
+    captureStartedAt: began,
+    verifiedFrom,
+    verifiedTo,
+    linkedAt,
+    deadline: Math.min(c.intent.approvedWindowUntilUnixMs, began + 15 * MINUTE, verifiedFrom + 2 * MINUTE),
+  };
+  await store();
+  fresh(); // journal is durable; separate exclusive create-only producer witness is still required
+  await commit();
+  fresh();
   return {
     status: 'sealed',
+    useBeforeUnixMs: s.ready.deadline,
     users: USER_COUNT,
     operators: OPERATOR_COUNT,
     manufacturers: USER_COUNT - OPERATOR_COUNT,

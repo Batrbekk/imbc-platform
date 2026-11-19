@@ -6,9 +6,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUN_TIMEOUT_MS, validateFixture } from './contract.mjs';
 import { completedReport } from './evidence.mjs';
+import { Refusal } from './session-preparer/core.mjs';
+import { preparedAdmission, refusePreparedManual } from './session-preparer/admission.mjs';
 import { writeFixturePdf } from './fixture-pdf.mjs';
 
-const usage = 'node scripts/nfr07/run.mjs --confirm-disposable --fixture /private/.../fixture.json --k6 /absolute/k6 [--mode browser-companion]';
+const usage = 'node scripts/nfr07/run.mjs --confirm-disposable --fixture /private/.../fixture.json --k6 /absolute/k6 [--mode browser-companion] [--manual-fixture]';
 
 async function privateFixture(path) {
   if (!isAbsolute(path) || (await realpath(path)) !== path) throw new Error('Use the absolute non-symlink path to the fixture.');
@@ -40,11 +42,12 @@ async function readMeasurement(path) {
 }
 
 function flags(args) {
-  let confirmed = false;
+  let confirmed = false, manual = false;
   const parsed = new Map();
   for (let i = 0; i < args.length; i++) {
     const name = args[i];
     if (name === '--confirm-disposable' && !confirmed) confirmed = true;
+    else if (name === '--manual-fixture' && !manual) manual = true;
     else if (['--fixture', '--k6', '--mode'].includes(name) && !parsed.has(name) && args[i + 1] && !args[i + 1].startsWith('--'))
       parsed.set(name, args[++i]);
     else throw new Error('Invalid or duplicate runner argument.');
@@ -52,13 +55,20 @@ function flags(args) {
   const mode = parsed.get('--mode') ?? 'http', binary = parsed.get('--k6'), fixturePath = parsed.get('--fixture');
   if (!confirmed || !['http', 'browser-companion'].includes(mode) || !fixturePath || !binary || !isAbsolute(binary))
     throw new Error('Explicit disposable opt-in, private fixture and absolute k6 binary are required.');
-  return { mode, binary, fixturePath };
+  return { mode, binary, fixturePath, manual };
 }
 
 async function run() {
   if (process.argv.slice(2).join(' ') === '--help') { console.log(usage); return; }
-  const { mode, binary, fixturePath } = flags(process.argv.slice(2));
-  const fixture = await privateFixture(fixturePath);
+  const { mode, binary, fixturePath, manual } = flags(process.argv.slice(2));
+  if (manual) await refusePreparedManual(dirname(fixturePath));
+  const prepared = manual ? null : await preparedAdmission(fixturePath);
+  try {
+    const fixture = prepared ? prepared.fixture : await privateFixture(fixturePath);
+    return await runLoad({ fixture, binary, mode, prepared, fixturePath });
+  } finally { if (prepared) await prepared.release(); }
+}
+async function runLoad({ fixture, binary, mode, prepared, fixturePath }) {
   await access(binary, constants.X_OK);
   const temporary = await mkdtemp(join(await realpath(tmpdir()), 'imbc-nfr07-'));
   try {
@@ -71,7 +81,9 @@ async function run() {
     if (mode === 'http') await writeFixturePdf(pdfPath);
     const entry = fileURLToPath(new URL('./load.k6.js', import.meta.url));
     // No caller-provided flags, proxy variables, connection secrets, exporters, or k6 cloud telemetry.
+    if (prepared) await prepared.admit(); else await refusePreparedManual(dirname(fixturePath));
     const fromUnixMs = Date.now();
+    if (prepared) prepared.attestTime();
     const child = spawn(binary, ['run', '--quiet', '--config', configPath, entry], {
       stdio: ['ignore', 'ignore', 'inherit'],
       env: {
@@ -112,7 +124,8 @@ async function run() {
 }
 
 run().catch(error => {
-  const message = error?.code ? 'Unable to read the private fixture or start the local runner.' : error?.message;
+  const message = error instanceof Refusal ? 'Prepared handoff refused: ' + error.code.replaceAll('-', ' ') + '.'
+    : error?.code || error instanceof SyntaxError ? 'Unable to read the private fixture or start the local runner.' : error?.message;
   console.error(message || 'Local NFR-07 runner failed.');
   console.error(usage);
   process.exitCode = 1;

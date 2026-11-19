@@ -163,7 +163,7 @@ test('runner is opt-in, refuses unsafe fixture permissions, scrubs ambient setti
   const input = join(dir, 'fixture.json'), fake = join(dir, 'fake-k6');
   const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
   const args = ['--fixture', input, '--k6', fake];
-  const start = (optIn) => spawnSync(process.execPath, [runner, ...(optIn ? ['--confirm-disposable'] : []), ...args], {
+  const start = (optIn) => spawnSync(process.execPath, [runner, ...(optIn ? ['--confirm-disposable', '--manual-fixture'] : []), ...args], {
     encoding: 'utf8',
     env: { ...process.env, TEST_AMBIENT_NFR07: 'must-not-reach-child', K6_HTTP_DEBUG: 'must-not-reach-child',
       HTTPS_PROXY: 'http://synthetic.invalid:8888' },
@@ -201,7 +201,7 @@ test('runner only publishes validated file evidence after the load binary exits 
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'imbc-nfr07-completion-test-'));
   const input = join(dir, 'fixture.json'), fake = join(dir, 'fake-k6'), clock = join(dir, 'clock.mjs');
   const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
-  const run = () => spawnSync(process.execPath, ['--import', clock, runner, '--confirm-disposable', '--mode', 'browser-companion',
+  const run = () => spawnSync(process.execPath, ['--import', clock, runner, '--confirm-disposable', '--manual-fixture', '--mode', 'browser-companion',
     '--fixture', input, '--k6', fake], { encoding: 'utf8', timeout: 10_000 });
   const fakeOutput = async (report, code) => {
     await writeFile(fake + '.stub-summary', JSON.stringify(report), { mode: 0o600 });
