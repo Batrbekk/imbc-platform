@@ -97,7 +97,7 @@ gzip; уже подходящий gzip сохраняет байты (прину
     "identityNode": "docker.io/library/node:22-bookworm-slim@sha256:<approved digest>",
     "keycloak": "quay.io/keycloak/keycloak:26.8.2@sha256:<approved digest>",
     "identityRuntime": "docker.io/library/amazoncorretto:21.0.13-al2023-headless@sha256:<approved digest>",
-    "rendererAlpine": "docker.io/library/alpine:3.24@sha256:<approved digest>"
+    "rendererWolfi": "cgr.dev/chainguard/wolfi-base:latest@sha256:<approved digest>"
   }
 }
 ```
@@ -110,14 +110,14 @@ Image runtime берётся из отдельного проверенного 
 проверяет точную установленную сборку headless RPM, поскольку тег Corretto
 не отражает номер исправляющего выпуска. При смене digest заново проверить
 SBOM, системное хранилище сертификатов, холодный старт и вход.
-API, web и renderer требуют `libcrypto3` и `libssl3` не ниже `3.5.9-r1`:
+API и web требуют `libcrypto3` и `libssl3` не ниже `3.5.9-r1`:
 [Alpine SecDB](https://secdb.alpinelinux.org/v3.24/main.json) подтверждает
 исправления в этой ревизии. File-cutover наследует точный образ API.
-Renderer использует одну ветку Alpine 3.24 и `sqlite-libs` не ниже `3.53.4-r0`.
-Это не закрывает проблемы, для которых [SQLite](https://sqlite.org/cves.html)
-указывает `3.54.0`. Проверять установленные версии по SBOM каждого образа;
-при смене ветки renderer также проверить запуск Node и преобразование
-PDF в PNG через Poppler и штатный Unix-сокет.
+Для renderer этот кандидат меняет Alpine/musl на Wolfi/glibc. Старые
+заключения про OpenSSL и проверки Poppler не переносятся. Образ остаётся
+прототипом до сборки, сверки обеих копий SQLite и запуска проверки PDF
+через Unix-сокет. [Пакеты, проверка отдельного образа и критерии
+приёмки](renderer-wolfi-qualification.md).
 Обычные apk, apt, Maven и транзитивные репозиторные зависимости пока
 не образуют замороженный/воспроизводимый supply chain. Квитанция намеренно
 содержит `dependencyClosureQualified: false`. Перед выпуском согласовать

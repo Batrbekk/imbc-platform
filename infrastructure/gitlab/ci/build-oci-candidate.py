@@ -35,7 +35,13 @@ BASES = {
     "identityNode": ("docker.io/library/node", "22-bookworm-slim"),
     "keycloak": ("quay.io/keycloak/keycloak", "26.8.2"),
     "identityRuntime": ("docker.io/library/amazoncorretto", "21.0.13-al2023-headless"),
-    "rendererAlpine": ("docker.io/library/alpine", "3.24"),
+    "rendererWolfi": ("cgr.dev/chainguard/wolfi-base", "latest"),
+}
+# This ABI-changing renderer prototype is scoped to one official index and its exact children.
+RENDERER_INDEX = "sha256:7135c6a5e9f29b2542aaefee63d474973312bfdea95555963aef0e648210e4d2"
+RENDERER_CHILD = {
+    "linux/amd64": "sha256:51bf938fb65a5feabc82a4a23e214c2b0aae1bd1fd385339dd3b95302cfca15d",
+    "linux/arm64": "sha256:8523536a81f67c661587457c559bbdbacc3d813e8549a374c40bb277558fa7e1",
 }
 LAYOUT_TYPE = "application/vnd.oci.image."
 OCI_COMPRESSION = "gzip"
@@ -163,6 +169,8 @@ def parse_approval(raw, expected_sha, identity):
     fields(plan["baseImages"], BASES, "approval-base-inventory")
     for name, (repo, tag) in BASES.items():
         check(approved_ref(plan["baseImages"][name], repo, tag), "base-image-not-pinned")
+    renderer = plan["baseImages"]["rendererWolfi"].rsplit("@", 1)[1]
+    check(renderer in (RENDERER_INDEX, RENDERER_CHILD[identity["platform"]]), "renderer-base-mismatch")
     return plan
 
 
@@ -330,7 +338,7 @@ def build_images(plan, client, source, temp, candidate, env, approval_sha, track
          {"IDENTITY_BUILD_IMAGE": bases["identityNode"], "KEYCLOAK_IMAGE": bases["keycloak"],
           "KEYCLOAK_RUNTIME_IMAGE": bases["identityRuntime"]}),
         ("renderer", "infrastructure/docker/technical-requirements-renderer.Dockerfile", "",
-         {"RENDERER_BASE_IMAGE": bases["rendererAlpine"]}),
+         {"RENDERER_BASE_IMAGE": bases["rendererWolfi"]}),
         ("file-cutover", "infrastructure/docker/file-cutover.Dockerfile", "", {"FILE_CUTOVER_BASE_IMAGE": "imbc-api-input"}),
     )
     exported = candidate / "images"

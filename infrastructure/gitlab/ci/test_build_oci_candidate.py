@@ -30,6 +30,7 @@ PLAN = {"version": 1, **IDENTITY,
                       "buildkitVersion": "v0.35.0", "buildkitRevision": "f" * 40},
         "baseImages": {key: f"{repo}:{tag}@sha256:" + str(i) * 64
                        for i, (key, (repo, tag)) in enumerate(LANE.BASES.items(), 1)}}
+PLAN["baseImages"]["rendererWolfi"] = "cgr.dev/chainguard/wolfi-base:latest@" + LANE.RENDERER_CHILD[IDENTITY["platform"]]
 FAKE_TOOL = r'''
 import csv
 import gzip
@@ -68,7 +69,7 @@ kinds = {
   "web": ("web.Dockerfile", {"NODE_IMAGE": "node", "NGINX_IMAGE": "nginx"}),
   "identity": ("Dockerfile", {"IDENTITY_BUILD_IMAGE": "identityNode", "KEYCLOAK_IMAGE": "keycloak",
                             "KEYCLOAK_RUNTIME_IMAGE": "identityRuntime"}),
-  "renderer": ("technical-requirements-renderer.Dockerfile", {"RENDERER_BASE_IMAGE": "rendererAlpine"}),
+  "renderer": ("technical-requirements-renderer.Dockerfile", {"RENDERER_BASE_IMAGE": "rendererWolfi"}),
   "file-cutover": ("file-cutover.Dockerfile", {}),
 }
 kind = out.name
@@ -174,6 +175,29 @@ class ApprovalTests(unittest.TestCase):
             plan["baseImages"]["node"] = base
             with self.subTest(base=base), self.assertRaisesRegex(LANE.Refused, "^base-image-not-pinned$"):
                 LANE.parse_approval(*approval_bytes(plan), IDENTITY)
+
+    def test_renderer_requires_digest_from_wolfi_and_rejects_old_approval(self):
+        for value in ("cgr.dev/chainguard/wolfi-base:latest",
+                      "docker.io/library/alpine:3.24@sha256:" + "1" * 64):
+            plan = copy.deepcopy(PLAN)
+            plan["baseImages"]["rendererWolfi"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(LANE.Refused, "^base-image-not-pinned$"):
+                LANE.parse_approval(*approval_bytes(plan), IDENTITY)
+        root = MODULE.parents[3]
+        dockerfile = (root / "infrastructure/docker/technical-requirements-renderer.Dockerfile").read_text()
+        default, = (line.split("=", 1)[1] for line in dockerfile.splitlines() if line.startswith("ARG RENDERER_BASE_IMAGE="))
+        plan = copy.deepcopy(PLAN)
+        plan["baseImages"]["rendererWolfi"] = default
+        self.assertEqual(LANE.parse_approval(*approval_bytes(plan), IDENTITY), plan)
+        self.assertTrue(default.endswith("@" + LANE.RENDERER_INDEX))
+        for wrong in (LANE.RENDERER_CHILD["linux/arm64"], "sha256:" + "1" * 64):
+            plan["baseImages"]["rendererWolfi"] = default.split("@")[0] + "@" + wrong
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(LANE.Refused, "^renderer-base-mismatch$"):
+                LANE.parse_approval(*approval_bytes(plan), IDENTITY)
+        old = copy.deepcopy(PLAN)
+        old["baseImages"]["rendererAlpine"] = old["baseImages"].pop("rendererWolfi")
+        with self.assertRaisesRegex(LANE.Refused, "^approval-base-inventory$"):
+            LANE.parse_approval(*approval_bytes(old), IDENTITY)
 
     def test_cli_suppresses_input_in_protected_ref_failure(self):
         result = subprocess.run([sys.executable, "-I", str(MODULE)], env={**CI, "CI_COMMIT_TAG": "INTERNAL_PRIVATE"},
