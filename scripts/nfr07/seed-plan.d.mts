@@ -10,3 +10,15 @@ export function createSeedPlan(cohort: string, buildSha: string, configSha256: s
 export function validateSeedPlan(value: unknown): SeedPlan;
 export function readSeedPlan(path: string | undefined): { plan: SeedPlan; sha256: string };
 export function pilotCount(value?: string): number;
+export function verifyCatalogCohort(
+  expected: ReadonlyMap<string, SeedPlan['profiles'][number]>,
+  search: (page: number, pageSize: number) => Promise<{
+    contractVersion: number;
+    view: string;
+    total: number;
+    page: number;
+    pageSize: number;
+    items: readonly { profileId: string; nameRu: string; bin: string }[];
+  }>,
+  verifyCompany: (profileId: string) => Promise<boolean>,
+): Promise<number>;

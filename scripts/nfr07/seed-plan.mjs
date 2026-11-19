@@ -82,3 +82,29 @@ export function pilotCount(value = '10') {
   if (typeof value !== 'string' || !/^(?:1[0-9]|20)$/.test(value)) throw new Error('NFR-07 pilot requires 10 to 20 profiles.');
   return Number(value);
 }
+
+/** Match every visible page against the exact profile IDs and names created by this run. */
+export async function verifyCatalogCohort(expected, search, verifyCompany) {
+  const pageSize = 100;
+  const expectedCount = expected.size;
+  if (!Number.isSafeInteger(expectedCount) || expectedCount < 1 || expectedCount > PROFILE_COUNT)
+    throw new Error('Invalid synthetic catalog size.');
+  const seen = new Set();
+  for (let page = 1; page <= Math.ceil(expectedCount / pageSize); page++) {
+    const response = await search(page, pageSize);
+    const remaining = expectedCount - (page - 1) * pageSize;
+    if (response.contractVersion !== 2 || response.view !== 'public' ||
+        response.total !== expectedCount || response.page !== page || response.pageSize !== pageSize ||
+        !Array.isArray(response.items) || response.items.length !== Math.min(pageSize, remaining))
+      throw new Error('Synthetic catalog page does not match the cohort.');
+    for (const item of response.items) {
+      const profile = expected.get(item.profileId);
+      if (!profile || seen.has(item.profileId) || item.nameRu !== profile.legalName || item.bin !== profile.syntheticBin)
+        throw new Error('Synthetic catalog profile does not match the cohort.');
+      seen.add(item.profileId);
+      if (!(await verifyCompany(item.profileId))) throw new Error('Synthetic catalog company is not fully verified.');
+    }
+  }
+  if (seen.size !== expectedCount) throw new Error('Synthetic catalog is incomplete.');
+  return seen.size;
+}

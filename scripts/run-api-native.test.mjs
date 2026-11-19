@@ -15,12 +15,17 @@ import {
   runNative,
   runNativeChild,
 } from "./run-api-native.mjs";
-test("optional NFR-07 seed requires a separate, verified pilot before Docker is touched", { skip: !/^v26\./.test(process.version) }, async () => {
-  await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened", phase: "unit_only" }), /pilot must run alone/);
-  await assert.rejects(runNative({ pilotCount: "10" }), /pilot must run alone/);
+test("optional NFR-07 seed modes require a separate, verified plan before Docker is touched", { skip: !/^v26\./.test(process.version) }, async () => {
+  await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened", phase: "unit_only" }), /must run alone/);
+  await assert.rejects(runNative({ pilotCount: "10" }), /requires a private canonical plan/);
   await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened", pilotCount: "2000" }), /10 to 20 profiles/);
   await assert.rejects(runNative({ nfr07SeedPilot: "/not/opened" }), /Invalid canonical synthetic/);
   await assert.rejects(runNative({ phase: "nfr07_seed_pilot" }), /Unknown native phase/);
+  await assert.rejects(runNative({ phase: "nfr07_seed_full" }), /Unknown native phase/);
+  await assert.rejects(runNative({ nfr07SeedFull: "/not/opened", pilotCount: "20" }), /must run alone/);
+  await assert.rejects(runNative({ nfr07SeedFull: "/not/opened", nfr07SeedPilot: "/also/not/opened" }), /must run alone/);
+  await assert.rejects(runNative({ nfr07SeedFull: "/not/opened", plan: "/not/opened" }), /must run alone/);
+  await assert.rejects(runNative({ nfr07SeedFull: "/not/opened" }), /Invalid canonical synthetic/);
 });
 test("partition rejects omitted, duplicate and unknown tests", () => {
   assert.deepEqual(
