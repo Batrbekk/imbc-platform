@@ -10,8 +10,13 @@ import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { InitialImportController } from '../src/modules/initial-import/initial-import.controller.js';
 import { InitialImportService } from '../src/modules/initial-import/initial-import.service.js';
-import { readInitialWorkbook } from '../src/modules/initial-import/workbook.js';
-import { rowPlanSchema, addDecimal } from '../src/modules/initial-import/import-plan.js';
+import { readInitialWorkbook, type OriginalRow } from '../src/modules/initial-import/workbook.js';
+import {
+  addDecimal,
+  rowPlanSchema,
+  storedRowPlanSchema,
+  validateRowPlan,
+} from '../src/modules/initial-import/import-plan.js';
 import { fixtureWorkbook, inline, numeric, fixtureZip } from './support/initial-workbook.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
@@ -220,6 +225,107 @@ describe('Bounded synthetic original XLSX evidence', () => {
     expect(wb.rows[0]!.cells[0]!.value).toBe('Invented  Name');
   });
 });
+const launchReference = 'd82d41bb-c4ce-4bc6-8a74-91fa0a1d0001';
+function lpsRow(plannedLaunch?: unknown) {
+  return {
+    outcome: 'imported',
+    reason: 'Synthetic reviewed row',
+    columnDecisions: Array.from({ length: 19 }, (_, i) => ({
+      column: String.fromCharCode(65 + i),
+      disposition: 'mapped',
+      reason: 'Synthetic decision',
+    })),
+    evidenceCells: ['I2'],
+    measureDecision: 'unresolved',
+    lps: [
+      {
+        companyKey: 'test-company',
+        companyName: 'Synthetic LPS company',
+        scopeKey: 'test-scope',
+        scopeDescription: 'Synthetic scope',
+        sourceTypeId: launchReference,
+        statusId: launchReference,
+        ...(plannedLaunch === undefined ? {} : { plannedLaunch }),
+      },
+    ],
+  };
+}
+
+describe('planned launch in approved LPS import rows', () => {
+  it.each([
+    [null, null],
+    [undefined, null],
+    [' 2031 ', '2031'],
+    ['q2 2027', 'Q2 2027'],
+    ['q4 2027/q1 2028', 'Q4 2027 / Q1 2028'],
+    [' tbd ', 'TBD'],
+  ])('preserves launch precision when parsing %s', (value, canonical) => {
+    const plan = rowPlanSchema.parse(lpsRow(value));
+    expect(plan.lps[0]?.plannedLaunch).toBe(canonical);
+  });
+
+  it.each(['after approval', 'Q5 2027', '0000', 'Q1 0000', 'Q1 2028 / Q4 2027'])(
+    'rejects %s when recording the row decision, before the SQL write',
+    (value) => {
+      const result = rowPlanSchema.safeParse(lpsRow(value));
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues).toEqual([
+          expect.objectContaining({ path: ['lps', 0, 'plannedLaunch'], message: 'planned_launch_format' }),
+        ]);
+      }
+    },
+  );
+
+  it.each(['q2 2027', ' Q2 2027 ', 'q4 2027/q1 2028', 'tbd', 'Q1 2028 / Q4 2027'])(
+    'does not normalize the already stored decision %s under its old seal',
+    (value) => {
+      const stored = lpsRow(value);
+      const original = structuredClone(stored);
+      expect(storedRowPlanSchema.safeParse(stored).success).toBe(false);
+      expect(stored).toEqual(original);
+    },
+  );
+
+  it('reuses already approved values without rewriting them', () => {
+    for (const value of [null, '2031', 'Q2 2027', 'Q4 2027 / Q1 2028', 'TBD']) {
+      const plan = rowPlanSchema.parse(lpsRow(value));
+      expect(storedRowPlanSchema.parse(plan)).toEqual(plan);
+    }
+  });
+
+  it('validates a new resolution without rewriting original workbook evidence', () => {
+    const source = 'q4 2027/q1 2028';
+    const row: OriginalRow = {
+      sheet: 'Sheet1',
+      row: 2,
+      cells: [
+        {
+          address: 'I2',
+          type: 's',
+          value: source,
+          numericLexical: null,
+          numberFormat: 'General',
+          formula: null,
+          comment: null,
+          hyperlink: null,
+        },
+      ],
+      flags: [],
+      bin: null,
+    };
+    const snapshot = structuredClone(row);
+    const plan = rowPlanSchema.parse(lpsRow(source));
+    validateRowPlan('lps', row, plan);
+    expect(storedRowPlanSchema.parse(plan).lps[0]?.plannedLaunch).toBe('Q4 2027 / Q1 2028');
+    expect(row).toEqual(snapshot);
+  });
+
+  it('does not silently read a blank string as null', () => {
+    expect(rowPlanSchema.safeParse(lpsRow('   ')).success).toBe(false);
+  });
+});
+
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
   'Initial migration on the joined PostgreSQL journal via HTTP',
   () => {

@@ -181,6 +181,22 @@ export const rowPlanSchema = z.strictObject({
   lps: z.array(lps).max(100).default([]),
   measureDecision: z.enum(['allocated', 'unresolved']).nullable().default(null),
 });
+// A saved decision is hashed in its stored form. Require the already-approved
+// representation here; only the input schema may normalize a new decision.
+const storedLaunchSchema = z
+  .string()
+  .min(1)
+  .max(10000)
+  .nullable()
+  .superRefine((value, ctx) => {
+    const canonical = lpsPlannedLaunchSchema.safeParse(value);
+    if (!canonical.success || canonical.data !== value)
+      ctx.addIssue({ code: 'custom', message: 'planned_launch_format' });
+  })
+  .default(null);
+export const storedRowPlanSchema = rowPlanSchema.extend({
+  lps: z.array(lps.extend({ plannedLaunch: storedLaunchSchema })).max(100).default([]),
+});
 export type RowPlan = z.infer<typeof rowPlanSchema>;
 export type ManufacturerPlan = z.infer<typeof manufacturer>;
 export type LpsPlan = z.infer<typeof lps>;
