@@ -11,7 +11,10 @@
 прошли на точном архиве; сверено 323 будущих удаления, из них 88 вне Git.
 [Карточка окна](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-dev-window-bb967a1/decision.json)
 связывает этот аудит, три локально собранных образа ARM64 и репетицию
-отката. [Холодный старт и вход шести ролей](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-bb967a1-native-browser-auth-receipt.json)
+отката. Новый [предпросмотр и аудит на Azure с ops `02675dd`](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-azure-preview-02675dd/receipt.json)
+повторили результат на точном архиве; рабочая версия `335ef02` продолжила
+обслуживать запросы, временное правило SSH удалено.
+[Холодный старт и вход шести ролей](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-bb967a1-native-browser-auth-receipt.json)
 на точном кандидате локально прошли. Состояние Azure `NO_GO`: нужны
 согласованное окно для Compose и K3s, полная холодная копия `T0` и её
 фактическое восстановление вне Azure VM.
