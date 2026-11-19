@@ -94,3 +94,13 @@ containerd.io находится runc 1.2.5, поэтому совпадение
 из исходного OCI-слоя; только затем запускать отдельную пробу лимитов.
 SHA-256 реестра: `70aeebb5b44c7a5cbba2d502b7c91d2d17d88fb1509f14b34a1e75ba9b65862c`.
 Проверка источников не запускала ВМ и не обращалась к Azure.
+
+[Исходный слой Docker](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-native-original-engine-4cg8sz7b/receipt.json)
+проверен по OCI digest и diffID. Семь оригинальных ARM64 ELF подтверждены
+по содержимому, включая runc 1.2.6 (`e89a299`), containerd 1.7.27 и Docker
+Engine 28.3.2. Для пробы на нативном Linux подходят эти точные бинарники;
+пакетная версия runc 1.2.5 их не заменяет. Подписанные ядро, модули, Noble
+rootfs, CLI и образ ребёнка [уже сверены и сохранены](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-native-boot-inputs-hdh7evng/CONSTRUCTION.md),
+реестр `1aaf4bf7d0326209cd3872793d7daeec19ed337433112939bda1b1cb29d44dae`.
+Следом требуется запустить отключённую от сети ВМ с этими файлами и
+подтвердить работу лимитов на одном непривилегированном контейнере.
