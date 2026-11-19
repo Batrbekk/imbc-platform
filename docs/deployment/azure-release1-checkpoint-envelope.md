@@ -63,6 +63,12 @@ SHA-256 архива и **каждого** из трёх файлов. Для э
 | `verify-release1-checkpoint.py` | `61c6b31f3579d6db464848108a24b37141d50e7ca28a169caaaea9cf25edb340` |
 | `materialize-release1-checkpoint.py` | `da67f4a9018862cd6174f3cb64fb2e99e153b0f1913ff202b1c944207726d50b` |
 
+[Проверки комплекта получателя](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-recovery-qualification-97d67b6/receiver-test-receipt.json):
+29 проверок verifier/receiver и 11 проверок writer прошли без пропусков на
+нативном Ubuntu 24.04 ARM64 с GnuPG 2.4.4, от отдельного непривилегированного
+пользователя и без сети. Astra независимо проверила код. Реальный `T0`,
+шифрование диска и восстановление содержимого этим испытанием не доказаны.
+
 Администратор на узле захвата и на стороне восстановления устанавливает
 проверенный комплект в постоянный каталог, например
 `/opt/imbc-ops/<полный Git SHA>/infrastructure/azure`. Сверить тип и
