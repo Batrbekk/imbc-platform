@@ -14,7 +14,7 @@ import { ProductionHandler } from '../../src/modules/profiles/production.handler
 import { ProductsHandler } from '../../src/modules/profiles/products.handler.js';
 import { defineSectionHandler } from '../../src/modules/profiles/section-handler.js';
 import { legacyFileVersion } from './legacy-file-schema.js';
-import { seedProfileGraph } from './profile-graph.js';
+import { seedProfileGraph, type SeedProfileGraphOptions } from './profile-graph.js';
 
 export const submissionHandlers = () => [
   defineSectionHandler(new MainInformationHandler()),
@@ -29,7 +29,7 @@ export const submissionHandlers = () => [
 let fixtureBin = 0;
 
 /** Complete producer-entered graph, while legal source fields and optional equipment details remain unknown. */
-export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: string; org: string }, options: { createdAt?: Date; ownerEmail?: string } = {}) {
+export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: string; org: string }, options: SeedProfileGraphOptions & { ownerEmail?: string } = {}) {
   const db = drizzle(pool, { schema: s, casing: 'snake_case' });
   const graph = await seedProfileGraph(pool, base, false, options);
   // Existing query fixtures keep their original BIN/identity; the default isolated fixture is unchanged.
@@ -176,17 +176,19 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     .insert(s.fileObject)
     .values({ organizationId: graph.org, purpose: 'document_file', dataClass: 'b_manufacturer' })
     .returning();
+  const currentFileModel = (await pool.query<{ present: boolean }>("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='file_version' and column_name='storage_verified_at') present")).rows[0]!.present;
+  if (options.stagePortableFile && !currentFileModel) throw new Error('Portable fixture requires the registered file model.');
+  const staged = options.stagePortableFile?.({ profileId: graph.profile, organizationId: graph.org, objectId: file!.id, purpose: 'document_file' });
   const charterVersion = {
     fileObjectId: file!.id,
     versionNumber: 1,
-    originalName: 'charter.pdf',
-    byteSize: 1,
-    declaredMediaType: 'application/pdf',
-    checksum: 'fixture',
-    storageKey: randomUUID(),
+    originalName: staged?.originalName ?? 'charter.pdf',
+    byteSize: staged?.byteSize ?? 1,
+    declaredMediaType: staged?.declaredMediaType ?? 'application/pdf',
+    checksum: staged?.checksum ?? 'fixture',
+    storageKey: staged?.storageKey ?? randomUUID(),
   };
-  const currentFileModel = (await pool.query<{ present: boolean }>("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='file_version' and column_name='storage_verified_at') present")).rows[0]!.present;
-  if (currentFileModel) await db.insert(s.fileVersion).values({ ...charterVersion, storageVerifiedAt: sql`now()` });
+  if (currentFileModel) await db.insert(s.fileVersion).values({ ...charterVersion, ...(staged ? { detectedMediaType: staged.detectedMediaType, uploadedAt: sql`now()` } : {}), storageVerifiedAt: sql`now()` });
   else await db.insert(legacyFileVersion).values({ ...charterVersion, scanState: 'passed' });
   await db.insert(s.document).values({
     sectionRevisionId: graph.revisions.documents!,

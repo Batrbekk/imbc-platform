@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
+import type { SyntheticFileMetadata, SyntheticObjectIdentity, SyntheticProfileFilePurpose } from '../../../../scripts/nfr07/portable-objects.mjs';
 export type ProfileGraphRow = Record<string, unknown>;
 export type ProfileGraph = {
   profile: string;
@@ -9,13 +10,17 @@ export type ProfileGraph = {
 };
 type Row = ProfileGraphRow;
 type Graph = ProfileGraph;
+export type SeedProfileGraphOptions = {
+  createdAt?: Date;
+  stagePortableFile?: (identity: SyntheticObjectIdentity) => SyntheticFileMetadata;
+};
 
 /** Valid graph for PostgreSQL tests, including all child links and immutable file-version snapshot. */
 export async function seedProfileGraph(
   pool: pg.Pool,
   base?: { profile: string; org: string },
   newRevisions = false,
-  options: { createdAt?: Date } = {},
+  options: SeedProfileGraphOptions = {},
 ): Promise<Graph> {
   const insert = async (table: string, values: Row): Promise<Row> => {
     const keys = Object.keys(values);
@@ -76,17 +81,20 @@ export async function seedProfileGraph(
     ? await insert('document_identity', { profile_id: g.profile, organization_id: g.org }) : null;
   // Explicit historical0–31 schemas retain their original scanner fixture fields; current33 uses registration evidence.
   const registeredModel = (await pool.query<{ present: boolean }>("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='file_version' AND column_name='storage_verified_at') present")).rows[0]!.present;
-  const file = async (purpose: string) => {
+  if (options.stagePortableFile && !registeredModel) throw new Error('Portable fixture requires the registered file model.');
+  const file = async (purpose: SyntheticProfileFilePurpose) => {
     const registeredAt = (await pool.query<{ at: string }>('SELECT now()::text as at')).rows[0]!.at;
     const object = await insert('file_object', { organization_id: g.org, purpose, data_class: 'b_manufacturer' });
+    const staged = options.stagePortableFile?.({ profileId: g.profile, organizationId: g.org, objectId: String(object.id), purpose });
     const version = await insert('file_version', {
       file_object_id: object.id,
       version_number: 1,
-      original_name: 'test.pdf',
-      byte_size: 1,
-      declared_media_type: 'application/pdf',
-      checksum: 'hash',
-      storage_key: randomUUID(),
+      original_name: staged?.originalName ?? 'test.pdf',
+      byte_size: staged?.byteSize ?? 1,
+      declared_media_type: staged?.declaredMediaType ?? 'application/pdf',
+      ...(staged ? { detected_media_type: staged.detectedMediaType } : {}),
+      checksum: staged?.checksum ?? 'hash',
+      storage_key: staged?.storageKey ?? randomUUID(),
       ...(registeredModel ? { storage_verified_at: registeredAt, uploaded_at: registeredAt } : { scan_state: 'passed' }),
     });
     return { object, version };
