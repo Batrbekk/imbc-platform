@@ -687,9 +687,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       });
     });
     it('loads separate LPS only after all source rows reviewed, retains precision and sums explicit split allocations once', async () => {
+      const rawLaunch = 'q4 2027 / q1 2028';
       const bytes = fixtureWorkbook('lps', [
         inline('B2', 'Invented LPS company') +
           inline('G2', 'Invented scope') +
+          inline('I2', rawLaunch) +
           numeric('K2', '9007199254740993.0012') +
           numeric('L2', '3'),
         inline('B3', 'Invented LPS company') + inline('G3', 'Another source for the same scope'),
@@ -710,8 +712,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const wrong = rowPlanSchema.parse({
         outcome: 'flagged',
         reason: 'Invented split',
-        evidenceCells: ['B2', 'G2'],
-        columnDecisions: columns('lps', ['B', 'G', 'K', 'L'], ['B', 'G', 'K', 'L']),
+        evidenceCells: ['B2', 'G2', 'I2'],
+        columnDecisions: columns('lps', ['B', 'G', 'I', 'K', 'L'], ['B', 'G', 'I', 'K', 'L']),
         measureDecision: 'allocated',
         lps: [
           { ...entry, scopeKey: 'one', investmentAllocation: '9007199254740993.0012', jobsAllocation: 3 },
@@ -729,20 +731,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const correct = rowPlanSchema.parse({
         outcome: 'flagged',
         reason: 'SME confirmed explicit scopes; missing optional contacts retained.',
-        evidenceCells: ['B2', 'G2'],
-        columnDecisions: columns('lps', ['B', 'G', 'K', 'L'], ['B', 'G', 'K', 'L']),
+        evidenceCells: ['B2', 'G2', 'I2'],
+        columnDecisions: columns('lps', ['B', 'G', 'I', 'K', 'L'], ['B', 'G', 'I', 'K', 'L']),
         measureDecision: 'allocated',
         lps: [
           { ...entry, scopeKey: 'one', investmentAllocation: '9007199254740993.0012', jobsAllocation: 3 },
           { ...entry, scopeKey: 'two', investmentAllocation: null, jobsAllocation: null },
         ],
       });
-      await response(
-        await http.send('POST', `/api/v1/initial-migration/${id}/rows/${row}/resolutions`, 'expert', {
-          supersedesId: null,
-          plan: correct,
-        }),
-      );
+      const resolveUrl = `/api/v1/initial-migration/${id}/rows/${row}/resolutions`;
+      const resolutionWithLaunch = (plannedLaunch: string) => ({
+        supersedesId: null,
+        plan: { ...correct, lps: correct.lps!.map((value) => ({ ...value, plannedLaunch })) },
+      });
+      const invalidLaunch = await http.send('POST', resolveUrl, 'expert', resolutionWithLaunch('Q5 2027'));
+      expect(invalidLaunch.status).toBe(400);
+      expect(await invalidLaunch.json()).toMatchObject({
+        code: 'validation',
+        errors: expect.arrayContaining([{ path: 'plan.lps.0.plannedLaunch', message: 'planned_launch_format' }]),
+      });
+      await response(await http.send('POST', resolveUrl, 'expert', resolutionWithLaunch(rawLaunch)));
+      const saved = (
+        await pool.query(
+          'select s.detail, r.raw from import_resolution s join import_row r on r.id=s.row_id where s.row_id=$1',
+          [row],
+        )
+      ).rows;
+      expect(saved).toHaveLength(1);
+      expect(saved[0].raw.cells).toEqual(expect.arrayContaining([expect.objectContaining({ address: 'I2', value: rawLaunch })]));
+      expect(saved[0].detail.lps.map((value: { plannedLaunch: string }) => value.plannedLaunch)).toEqual([
+        'Q4 2027 / Q1 2028',
+        'Q4 2027 / Q1 2028',
+      ]);
       await response(
         await http.send('POST', `/api/v1/initial-migration/${id}/rows/${mergedRow}/resolutions`, 'expert', {
           supersedesId: null,
