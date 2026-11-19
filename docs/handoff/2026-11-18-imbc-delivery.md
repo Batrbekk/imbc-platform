@@ -15,8 +15,10 @@
 повторили результат на точном архиве; рабочая версия `335ef02` продолжила
 обслуживать запросы, временное правило SSH удалено.
 [Холодный старт и вход шести ролей](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-bb967a1-native-browser-auth-receipt.json)
-на точном кандидате локально прошли. Получатель зашифрованной копии и
-архивный помощник прошли [отдельные локальные испытания](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-recovery-qualification-97d67b6/SHA256SUMS).
+на точном кандидате локально прошли. Получатель зашифрованной копии прошёл
+[испытания на Ubuntu](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-recovery-qualification-97d67b6/receiver-test-receipt.json),
+архивный помощник проверен [нативно на Azure dev](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release1-azure-native-tar-3a7f935/receipt.json)
+на двух новых синтетических томах. Рабочая версия не менялась.
 Состояние Azure `NO_GO`: нужны
 согласованное окно для Compose и K3s, полная холодная копия `T0` и её
 фактическое восстановление вне Azure VM.
