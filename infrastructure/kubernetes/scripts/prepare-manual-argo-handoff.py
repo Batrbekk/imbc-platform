@@ -189,7 +189,7 @@ def participants(config, oci_raw, acceptance_raw):
     live = document(acceptance_raw)
     fields(live, ("version", "kind", *SCOPE, "ociIntegritySha256", "journalSha256",
                   "rendererSeccompSha256", "effectiveIdentity", "gates"), "live-receipt-schema")
-    check(type(live["version"]) is int and live["version"] == 2 and live["kind"] == "imbc-live-acceptance"
+    check(type(live["version"]) is int and live["version"] == 3 and live["kind"] == "imbc-live-acceptance"
           and all(live[key] == config[key] for key in SCOPE)
           and live["ociIntegritySha256"] == pins["ociIntegritySha256"]
           and live["journalSha256"] == oci["journalSha256"]
@@ -207,11 +207,33 @@ E8_IDENTITY_MANIFEST = "sha256:bb32cfac2097943a933b6b689bae0b2ac623afacdc2c1a9f4
 # The four standard kernel-header match rules in reviewed Grype 0.122.1, or no ignore rules.
 DEFAULT_GRYPE_IGNORES = "de91806bbc574052d009c46ef8fcbe768232385cd2639ae9853cb6f73692d1d5"
 MAX_SECURITY_BLOB = 64 * 1024 * 1024
+SCA_PROFILE_SHA = "15c6f9faa297665c7e1def86234a62fcf767fd50f75e3b9ca43fc6ced618fd15"
 UTC_SECONDS = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
 def stable(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def sca_profile():
+    raw = read_local(Path(__file__).with_name("release2-sca-coverage.json"))
+    pin(raw, SCA_PROFILE_SHA, "security-sca-profile")
+    return document(raw)
+
+
+def check_sca_profile(tool, descriptor, profiles):
+    spec = profiles[tool]
+    config = obj(descriptor.get("configuration"))
+    selected = {k: config[k] for k in spec["configuration"] if k in config}
+    if tool == "syft":
+        # Host-specific cache paths have no effect: using the Go/Maven caches and Java network lookup
+        # is disabled in this pinned coverage profile. Do not include or expose local paths.
+        packages = dict(obj(selected.get("packages")))
+        for family, key in (("golang","local-mod-cache-dir"), ("java-archive","maven-localrepository-dir")):
+            opts = dict(obj(packages.get(family))); opts.pop(key,None); packages[family] = opts
+        selected["packages"] = packages
+    check(descriptor.get("name") == tool and descriptor.get("version") == spec["version"]
+          and stable(selected) == stable(spec["configuration"]), "security-sca-profile")
 
 
 def moment(value, canonical=False):
@@ -237,29 +259,69 @@ def security_blob(directory, digest):
     return raw
 
 
+def identity_route(issuer):
+    m = re.fullmatch(r"(https://([^/:]+)(?::([1-9][0-9]{0,4}))?)/(?:kc/)?realms/([A-Za-z0-9_-]{1,64})", issuer) if isinstance(issuer, str) else None
+    check(m and allowed_host(m[2]) and (not m[3] or (int(m[3]) != 443 and int(m[3]) <= 65535)), "security-effective-identity")
+    return {"OIDC_ISSUER": issuer, "OIDC_INTERNAL_URL": m[1], "KEYCLOAK_REALM": m[4]}
+
+
 def effective_identity(config, roles, live, decision, read, published):
-    keys = ("issuer", "platform", "manifestDigest", "configDigest", "providerInventorySha256")
-    fields(live, keys, "security-effective-identity")
-    issuer = re.fullmatch(r"https://([^/:]+)/(?:kc/)?realms/([A-Za-z0-9_-]{1,64})", live["issuer"]) if isinstance(live["issuer"], str) else None
-    check(issuer and allowed_host(issuer[1]) and live == decision and live["platform"] in ("linux/amd64", "linux/arm64")
-          and all(matches(DIGEST, live[k]) for k in ("manifestDigest", "configDigest")), "security-effective-identity")
+    subject = ("issuer", "internalOrigin", "adminRealm", "platform", "manifestDigest", "configDigest")
+    fields(live, (*subject, "bundledService", "routeEvidenceSha256", "providerInventorySha256"), "security-effective-identity")
+    route = identity_route(live["issuer"])
+    check(live == decision and live["internalOrigin"] == route["OIDC_INTERNAL_URL"] and live["adminRealm"] == route["KEYCLOAK_REALM"]
+          and live["platform"] in ("linux/amd64", "linux/arm64") and all(matches(DIGEST, live[k]) for k in ("manifestDigest", "configDigest")),
+          "security-effective-identity")
+    service = live["bundledService"]
     if config["identityMode"] == "bundled-keycloak":
-        check(live["platform"] == config["platform"] and all(live[k] == roles["identity"][k]
+        fields(service, ("name", "port", "containerPort"), "security-bundled-identity")
+        check(service["name"] == "keycloak" and all(type(service[k]) is int and 1 <= service[k] <= 65535 for k in ("port","containerPort"))
+              and live["platform"] == config["platform"] and all(live[k] == roles["identity"][k]
               for k in ("manifestDigest", "configDigest")), "security-bundled-identity")
+    else:
+        check(service is None, "security-bundled-identity")
+
+    def same_target(v):
+        return all(v[k] == config[k] for k in ("destination", "identityMode")) and all(v[k] == live[k] for k in subject)
+    def recent(v):
+        return published-timedelta(days=30) <= moment(v["observedAt"], True) <= published
+    common = ("kind", "destination", "identityMode", *subject, "observedAt")
     inv = document(read(live["providerInventorySha256"]))
-    fields(inv, ("kind", "destination", "platform", "identityMode", "issuer", "manifestDigest", "configDigest",
-                 "observedAt", "servingReplicas", "allServingReplicasMatch", "additionalProviderSha256",
-                 "inspectionEvidenceSha256"), "security-provider-inventory")
-    providers = inv["additionalProviderSha256"]
-    check(inv["kind"] == "imbc-effective-identity-providers.v1"
-          and all(inv[k] == config[k] for k in ("destination", "identityMode"))
-          and all(inv[k] == live[k] for k in ("issuer", "platform", "manifestDigest", "configDigest"))
-          and type(inv["servingReplicas"]) is int and 0 < inv["servingReplicas"] <= 10000 and inv["allServingReplicasMatch"] is True
-          and published-timedelta(days=30) <= moment(inv["observedAt"], True) <= published
-          and isinstance(providers, list) and len(providers) <= 256 and all(matches(HEX, x) for x in providers)
-          and len(providers) == len(set(providers)), "security-provider-inventory")
+    fields(inv, (*common, "servingReplicas", "allServingReplicasMatch", "additionalProviderSha256",
+                 "instanceReceipts", "inspectionEvidenceSha256"), "security-provider-inventory")
+    n, refs = inv["servingReplicas"], inv["instanceReceipts"]
+    check(inv["kind"] == "imbc-effective-identity-providers.v2" and same_target(inv) and recent(inv)
+          and type(n) is int and 0 < n <= 256 and inv["allServingReplicasMatch"] is True and inv["additionalProviderSha256"] == []
+          and isinstance(refs,list) and len(refs) == n and all(matches(HEX,k) for k in refs) and len(set(refs)) == n,
+          "security-provider-inventory")
     read(inv["inspectionEvidenceSha256"])
-    return len(providers)
+    instances = set()
+    for ref in refs:
+        item = document(read(ref))
+        fields(item, (*common, "instanceBindingSha256", "additionalProviderSha256", "inspectionEvidenceSha256"),
+               "security-identity-instance")
+        k = item["instanceBindingSha256"]
+        check(item["kind"] == "imbc-serving-identity-instance.v1" and same_target(item) and recent(item)
+              and item["additionalProviderSha256"] == [] and matches(HEX,k) and k != "0"*64 and k not in instances,
+              "security-identity-instance")
+        read(k)  # Private platform-native immutable instance identification; never emitted.
+        read(item["inspectionEvidenceSha256"])
+        instances.add(k)
+
+    observed = document(read(live["routeEvidenceSha256"]))
+    fields(observed, (*common, "bundledService", "providerInventorySha256", "servingInstanceBindings", "discoverySha256", "routingEvidenceSha256"),
+           "security-identity-route")
+    check(observed["kind"] == "imbc-identity-route.v1" and same_target(observed) and recent(observed)
+          and observed["bundledService"] == service and observed["providerInventorySha256"] == live["providerInventorySha256"]
+          and observed["servingInstanceBindings"] == sorted(instances),
+          "security-identity-route")
+    discovery = document(read(observed["discoverySha256"]))
+    base = live["issuer"] + "/protocol/openid-connect/"
+    endpoints = {"authorization_endpoint":"auth", "token_endpoint":"token", "jwks_uri":"certs", "end_session_endpoint":"logout"}
+    check(discovery.get("issuer") == live["issuer"] and all(discovery.get(k) == base+v for k,v in endpoints.items()),
+          "security-discovery-route")
+    read(observed["routingEvidenceSha256"])
+    return n
 
 
 def image_subject(meta, image, config, external, platform):
@@ -298,7 +360,7 @@ def guava_jars(sbom):
     return sorted(jars)
 
 
-def security_image(name, subject, config, image, read, published, guava):
+def security_image(name, subject, config, image, read, published, guava, profiles):
     fields(image, ("manifestDigest", "configDigest", "publicationEvidenceSha256", "sbomSha256", "rawScanSha256",
                    "highDispositions"), "security-image")
     check(all(image[k] == subject[k] for k in ("manifestDigest", "configDigest")), "security-image-digest")
@@ -315,6 +377,8 @@ def security_image(name, subject, config, image, read, published, guava):
           and published-timedelta(days=30) <= moment(publication["observedAt"], True) <= published, "security-publication")
     read(publication["registryEvidenceSha256"])
     sbom, scan = (document(read(image[k])) for k in ("sbomSha256", "rawScanSha256"))
+    check_sca_profile("syft", obj(sbom.get("descriptor")), profiles)
+    check_sca_profile("grype", obj(scan.get("descriptor")), profiles)
     check(sbom.get("descriptor", {}).get("name") == "syft" and sbom.get("source", {}).get("type") == "image"
           and isinstance(sbom.get("artifacts"), list) and 0 < len(sbom["artifacts"]) <= 200000
           and scan.get("source", {}).get("type") == "image", "security-sbom-scan-format")
@@ -389,7 +453,7 @@ def target_security(config, roles, live_identity, raw, evidence, now):
     decision = document(raw)
     fields(decision, ("kind", "decision", *SCOPE, "ociIntegritySha256", "liveAcceptanceSha256", "publishedAt", "expiresAt",
                       "securityOwner", "ownerReviewSha256", "effectiveIdentity", "images", "guava"), "security-decision-schema")
-    check(decision["kind"] == "imbc-target-security.v1" and decision["decision"] == "reviewed-for-manual-handoff"
+    check(decision["kind"] == "imbc-target-security.v2" and decision["decision"] == "reviewed-for-manual-handoff"
           and all(decision[k] == config[k] for k in SCOPE)
           and all(decision[k] == pins[k] for k in ("ociIntegritySha256", "liveAcceptanceSha256")), "security-decision-target")
     published, expires = (moment(decision[k], True) for k in ("publishedAt", "expiresAt"))
@@ -410,22 +474,26 @@ def target_security(config, roles, live_identity, raw, evidence, now):
             return blobs[k]
         read(decision["ownerReviewSha256"])
         identity = decision["effectiveIdentity"]
-        extras = effective_identity(config, roles, live_identity, identity, read, published)
+        instances = effective_identity(config, roles, live_identity, identity, read, published)
         g = decision["guava"]
-        fields(g, ("advisory", "disposition", "identityManifestDigest", "providerInventorySha256", "jarSha256",
+        fields(g, ("advisory", "disposition", "identityManifestDigest", "providerInventorySha256", "routeEvidenceSha256", "jarSha256",
                    "evidenceSha256", "expiresAt"), "security-guava")
         check(g["advisory"] == "CVE-2026-102554" and g["identityManifestDigest"] == identity["manifestDigest"]
-              and g["providerInventorySha256"] == identity["providerInventorySha256"] and g["expiresAt"] == decision["expiresAt"]
-              and (g["disposition"] == "fixed-bytes" or (g["disposition"] == "scoped-reviewed" and extras == 0)), "security-guava")
+              and g["providerInventorySha256"] == identity["providerInventorySha256"]
+              and g["routeEvidenceSha256"] == identity["routeEvidenceSha256"] and g["expiresAt"] == decision["expiresAt"]
+              and g["disposition"] in ("fixed-bytes","scoped-reviewed"), "security-guava")
         read(g["evidenceSha256"])
+        profiles = sca_profile()
         result = {n: security_image(n, identity if n == "identity" else roles[n], config, decision["images"][n],
-                                    read, published, g) for n in SECURITY_ROLES}
+                                    read, published, g, profiles) for n in SECURITY_ROLES}
         check(all(len({v[k] for v in result.values()}) == 5 for k in ("manifestDigest", "configDigest")),
               "security-image-inventory")
     finally:
         os.close(directory)
     return {"securityOwner": decision["securityOwner"], "expiresAt": decision["expiresAt"], "images": result,
+            "scaCoverageSha256": SCA_PROFILE_SHA,
             "guavaDisposition": g["disposition"], "providerInventorySha256": identity["providerInventorySha256"],
+            "identityRouteEvidenceSha256": identity["routeEvidenceSha256"], "servingInstances": instances,
             "targetRealityVerifiedByThisTool": False}
 
 
@@ -518,10 +586,10 @@ def check_deployment(spec, containers, config, roles, seccomp, issuer):
         role = rest.pop(name)
         if role in ("api", "worker"):
             # Explicit env wins over any envFrom (including operator-provided secrets).
-            bound = [e for e in c.get("env", []) if obj(e).get("name") == "OIDC_ISSUER"]
-            ref = {"configMapKeyRef": {"name": "imbc-config", "key": "OIDC_ISSUER"}}
-            check(bound in ([{"name": "OIDC_ISSUER", "value": issuer}],
-                            [{"name": "OIDC_ISSUER", "valueFrom": ref}]), "security-manifest-issuer")
+            for key, value in identity_route(issuer).items():
+                bound = [e for e in c.get("env", []) if obj(e).get("name") == key]
+                ref = {"configMapKeyRef": {"name": "imbc-config", "key": key}}
+                check(bound in ([{"name": key, "value": value}], [{"name": key, "valueFrom": ref}]), "security-manifest-issuer")
         check(c.get("image") == f"{config['registryPath']}/{ROLE_NAMES[role]}@{roles[role]['manifestDigest']}"
               and c.get("imagePullPolicy") in ("Always", "IfNotPresent"), "workload-immutable-image")
         context = obj(c.get("securityContext"))
@@ -539,7 +607,7 @@ def check_deployment(spec, containers, config, roles, seccomp, issuer):
                   "renderer-isolation-contract")
 
 
-def workload_inventory(bundle, config, roles, seccomp, issuer):
+def workload_inventory(bundle, config, roles, seccomp, issuer, bundled_service):
     deployments, services = dict(WORKLOADS), dict(SERVICES)
     if config["identityMode"] == "bundled-keycloak":
         deployments["imbc-keycloak"] = {"keycloak": "identity"}
@@ -554,7 +622,7 @@ def workload_inventory(bundle, config, roles, seccomp, issuer):
     }
     optional = {("policy/v1", "PodDisruptionBudget", name) for name in deployments}
     allowed = required | optional
-    found = set()
+    found, templates, keycloak_service = set(), {}, None
     for raw in bundle.values():
         check(not re.search(rb"(?:configuration-required|qualification-required|:preview)", raw, re.I),
               "preview-manifest")
@@ -564,9 +632,13 @@ def workload_inventory(bundle, config, roles, seccomp, issuer):
         found.add(key)
         group, kind, name = key
         if kind == "Deployment":
-            check_deployment(obj(resource.get("spec")), deployments[name], config, roles, seccomp, issuer)
+            spec = obj(resource.get("spec"))
+            check_deployment(spec, deployments[name], config, roles, seccomp, issuer)
+            templates[name] = spec
         if kind == "Service":
             spec = obj(resource.get("spec"))
+            if name == "keycloak":
+                keycloak_service = spec
             check(spec.get("type", "ClusterIP") == "ClusterIP" and not spec.get("externalIPs")
                   and not {"externalName", "loadBalancerClass", "loadBalancerIP", "loadBalancerSourceRanges"} & set(spec)
                   and obj(spec.get("selector")).get("app.kubernetes.io/name") == services[name]
@@ -576,12 +648,34 @@ def workload_inventory(bundle, config, roles, seccomp, issuer):
             check(resource.get("automountServiceAccountToken") is False, "service-account-token")
         if kind == "ConfigMap":
             data = obj(resource.get("data"))
-            check(data.get("OIDC_ISSUER") == issuer, "security-manifest-issuer")
+            check(all(data.get(k) == v for k,v in identity_route(issuer).items()), "security-manifest-issuer")
             check(not resource.get("binaryData") and data.get("DEV_FIXED_OTP_ENABLED") == "false"
                   and not any(re.search(r"(?:PASSWORD|TOKEN|SECRET|PRIVATE_KEY|DATABASE_URL)", name, re.I) for name in data)
                   and all(isinstance(value, str) for value in data.values()), "configmap-credential-or-fixed-otp")
     check(required <= found, "required-workloads-missing")
+    if config["identityMode"] == "bundled-keycloak":
+        check_bundled_service(templates, keycloak_service, bundled_service)
     return sorted({(api.split("/")[0] if "/" in api else "", kind) for api, kind, _ in found})
+
+
+def check_bundled_service(templates, service, qualification):
+    def labels(s):
+        return obj(obj(obj(s["template"]).get("metadata", {})).get("labels", {}))
+    def selects(selector, value):
+        return bool(selector) and all(value.get(k) == v for k,v in selector.items())
+    target = templates["imbc-keycloak"]
+    selector = service["selector"]
+    deploy_selector = obj(target.get("selector"))
+    check(set(deploy_selector) == {"matchLabels"} and selects(obj(deploy_selector["matchLabels"]), labels(target))
+          and [k for k,s in templates.items() if selects(selector, labels(s))] == ["imbc-keycloak"],
+          "security-keycloak-service-selector")
+    ports = [p for p in service["ports"] if p.get("port") == qualification["port"] and p.get("protocol","TCP") == "TCP"]
+    check(len(ports) == 1, "security-keycloak-service-port")
+    target_port = ports[0].get("targetPort",ports[0]["port"])
+    declared = target["template"]["spec"]["containers"][0].get("ports", [])
+    check(len([p for p in declared if p.get("protocol","TCP") == "TCP" and p.get("containerPort") == qualification["containerPort"]
+               and target_port == (p.get("name") if isinstance(target_port,str) else p.get("containerPort"))]) == 1,
+          "security-keycloak-service-port")
 
 
 def resource(api, kind, name, spec, namespace=None):
@@ -741,7 +835,7 @@ def prepare(args):
     security = target_security(config, roles, identity, read_local(args.security_decision), args.security_evidence,
                                datetime.now(timezone.utc))
     manifests = bundle_from_git(args.repo, config)
-    allowed = workload_inventory(manifests, config, roles, seccomp, identity["issuer"])
+    allowed = workload_inventory(manifests, config, roles, seccomp, identity["issuer"], identity["bundledService"])
     control = control_plane(config, allowed)
     bootstrap = admission_bootstrap(config, allowed)
     receipt = {

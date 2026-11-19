@@ -26,6 +26,8 @@ REGISTRY = "registry.build-fixture.kz/imbc"
 SECRET_MARKER = "SYNTHETIC_SECRET_SENTINEL"
 FINGERPRINT = "7" * 64
 ISSUER = "https://identity.cluster-fixture.kz/kc/realms/imbc"
+ROUTE = {"OIDC_ISSUER": ISSUER, "OIDC_INTERNAL_URL": "https://identity.cluster-fixture.kz", "KEYCLOAK_REALM": "imbc"}
+SERVICE = {"name":"keycloak","port":8080,"containerPort":8080}
 FIXTURE_DAY = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 BASE_CONFIG = {
     "version": 2, "environment": "production", "repositoryUrl": GIT, "releaseCommit": "b" * 40, "sourceSha": SOURCE,
@@ -68,7 +70,9 @@ def fixture_bundle(identity="external-realm"):
                   "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
                                       "capabilities": {"drop": ["ALL"]}}}
         if role in ("api", "worker"):
-            result["env"] = [{"name":"OIDC_ISSUER", "value":ISSUER}]
+            result["env"] = [{"name":k, "value":v} for k,v in ROUTE.items()]
+        if role == "identity":
+            result["ports"] = [{"name":"https-peer", "containerPort":8080}]
         if role == "renderer":
             result["securityContext"].update(runAsUser=1000, runAsGroup=1000, seccompProfile={
                 "type": "Localhost", "localhostProfile": f"imbc/renderer-{FINGERPRINT}.json"})
@@ -79,7 +83,9 @@ def fixture_bundle(identity="external-realm"):
     resources = {
         f"deployment-{name}.json": fixture_resource("apps/v1", "Deployment", name, spec={
             "replicas": 2,
-            "template": {"spec": {"nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"},
+            "selector":{"matchLabels":{"app.kubernetes.io/name":name}},
+            "template": {"metadata":{"labels":{"app.kubernetes.io/name":name}},
+                         "spec": {"nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"},
                                   "serviceAccountName": "imbc-workload", "automountServiceAccountToken": False,
                                   "containers": [pod_container(key, role) for key, role in parts.items()]}},
         }) for name, parts in deployments.items()
@@ -87,13 +93,15 @@ def fixture_bundle(identity="external-realm"):
     resources.update({f"service-{name}.json": fixture_resource("v1", "Service", name, spec={
         "selector": {"app.kubernetes.io/name": owner}, "ports": [{"port": 3001}]})
         for name, owner in services.items()})
+    if identity == "bundled-keycloak":
+        resources["service-keycloak.json"]["spec"]["ports"] = [{"name":"https-peer","port":8080,"targetPort":"https-peer"}]
     resources.update({f"pdb-{name}.json": fixture_resource("policy/v1", "PodDisruptionBudget", name, spec={})
                       for name in HANDOFF.BUDGETS})
     resources.update({f"policy-{name}.json": fixture_resource("networking.k8s.io/v1", "NetworkPolicy", name, spec={})
                       for name in HANDOFF.POLICIES})
     resources["account.json"] = fixture_resource("v1", "ServiceAccount", "imbc-workload", automountServiceAccountToken=False)
     resources["config.json"] = fixture_resource("v1", "ConfigMap", "imbc-config",
-                                                 data={"DEV_FIXED_OTP_ENABLED": "false", "OIDC_ISSUER": ISSUER})
+                                                 data={"DEV_FIXED_OTP_ENABLED": "false", **ROUTE})
     return resources
 
 
@@ -120,16 +128,32 @@ def security_fixture(config, tweak=None, external_platform="linux/amd64"):
     identity_role = "external" if config["identityMode"] == "external-realm" else "identity"
     inspection = add(b"invented inspection of effective target image, runtime mounts and providers")
     identity_platform = external_platform if identity_role=="external" else config["platform"]
-    target = {"issuer": ISSUER, "platform":identity_platform,
+    target = {"issuer": ISSUER, "internalOrigin": ROUTE["OIDC_INTERNAL_URL"], "adminRealm":ROUTE["KEYCLOAK_REALM"], "platform":identity_platform,
               "manifestDigest": image_metadata(identity_role,identity_platform)["manifestDigest"],
               "configDigest":image_metadata(identity_role,identity_platform)["imageID"]}
-    provider = {"kind": "imbc-effective-identity-providers.v1", **{k: config[k] for k in ("destination","platform","identityMode")},
-                **target, "observedAt": start, "servingReplicas":2, "allServingReplicasMatch":True,
-                "additionalProviderSha256": [], "inspectionEvidenceSha256": inspection}
+    if tweak: tweak("target",target)
+    common = {**target, **{k:config[k] for k in ("destination","identityMode")}, "observedAt":start}
+    instances=[]; refs=[]
+    for i in range(2):
+        binding = add(f"invented serving replica {i}".encode()); instances.append(binding)
+        item = {"kind":"imbc-serving-identity-instance.v1", **common, "instanceBindingSha256":binding,
+                "additionalProviderSha256":[], "inspectionEvidenceSha256":add(f"invented observed runtime {i}".encode())}
+        if tweak: tweak("instance-"+str(i),item)
+        refs.append(add(item))
+    provider = {"kind": "imbc-effective-identity-providers.v2", **common, "servingReplicas":2,"allServingReplicasMatch":True,
+                "additionalProviderSha256": [], "instanceReceipts":refs, "inspectionEvidenceSha256": inspection}
     if tweak: tweak("provider", provider)
     target["providerInventorySha256"] = add(provider)
+    target["bundledService"]=copy.deepcopy(SERVICE) if identity_role=="identity" else None
+    meta = {"issuer":ISSUER, **{k:ISSUER+"/protocol/openid-connect/"+v for k,v in
+             {"authorization_endpoint":"auth","token_endpoint":"token","jwks_uri":"certs","end_session_endpoint":"logout"}.items()}}
+    if tweak: tweak("discovery",meta)
+    observed={"kind":"imbc-identity-route.v1",**common,"bundledService":target["bundledService"],"providerInventorySha256":target["providerInventorySha256"],
+              "servingInstanceBindings":sorted(instances),"discoverySha256":add(meta),"routingEvidenceSha256":add(b"invented observation of route and backends")}
+    if tweak:tweak("route",observed)
+    target["routeEvidenceSha256"]=add(observed)
     oci = raw(oci_manifest_receipt())
-    live = {"version": 2, "kind": "imbc-live-acceptance", **scope, "ociIntegritySha256": HANDOFF.sha(oci),
+    live = {"version": 3, "kind": "imbc-live-acceptance", **scope, "ociIntegritySha256": HANDOFF.sha(oci),
             "journalSha256": "d"*64, "rendererSeccompSha256": FINGERPRINT, "effectiveIdentity": target,
             "gates": {name:"9"*64 for name in HANDOFF.GATES}}
     fake = io.BytesIO()
@@ -137,22 +161,23 @@ def security_fixture(config, tweak=None, external_platform="linux/amd64"):
         for member in ("META-INF/MANIFEST.MF","com/google/common/collect/ImmutableList.class"):
             archive.writestr(zipfile.ZipInfo(member), b"invented, non-executable test bytes")
     fixed = add(fake.getvalue())
-    decision = {"kind":"imbc-target-security.v1", "decision":"reviewed-for-manual-handoff", **scope, "ociIntegritySha256":HANDOFF.sha(oci),
+    decision = {"kind":"imbc-target-security.v2", "decision":"reviewed-for-manual-handoff", **scope, "ociIntegritySha256":HANDOFF.sha(oci),
                 "liveAcceptanceSha256":HANDOFF.sha(raw(live)), "effectiveIdentity": dict(target),
                 "securityOwner":"security-fixture", "ownerReviewSha256":add(b"invented responsible owner review"),
                 "publishedAt":start, "expiresAt":expiry, "images":{}, "guava": {
                     "advisory":"CVE-2026-102554", "disposition":"fixed-bytes", "identityManifestDigest":target["manifestDigest"],
-                    "providerInventorySha256":target["providerInventorySha256"], "expiresAt":expiry,
+                    "providerInventorySha256":target["providerInventorySha256"], "routeEvidenceSha256":target["routeEvidenceSha256"], "expiresAt":expiry,
                     "jarSha256":[fixed], "evidenceSha256":add(b"invented qualified fixed bytes review")}}
     for role in HANDOFF.SECURITY_ROLES:
         platform = identity_platform if role=="identity" else config["platform"]
         meta = image_metadata(identity_role if role=="identity" else role,platform); loc={"path":"/fixture.jar","layerID":"fixture-layer"}
-        inventory = {"descriptor":{"name":"syft"}, "source":{"type":"image","metadata":meta},
+        profile=HANDOFF.sca_profile()
+        inventory = {"descriptor":{"name":"syft", **profile["syft"]}, "source":{"type":"image","metadata":meta},
                      "artifacts":[{"id":role, "name":"guava" if role=="identity" else role, "version":"1",
                                    "type":"java-archive" if role=="identity" else "apk", "locations":[loc]}],
                      "files":[{"location":loc,"digests":[{"algorithm":"sha256","value":fixed}]}]}
-        scan = {"source":{"type":"image","target":copy.deepcopy(meta)}, "descriptor":{"name":"grype",
-                "configuration":{"only-fixed":False,"only-notfixed":False,"ignore-wontfix":False,"ignore":[],"exclude":[],"vex-documents":[],"vex-add":[]},
+        scan = {"source":{"type":"image","target":copy.deepcopy(meta)}, "descriptor":{"name":"grype","version":profile["grype"]["version"],
+                "configuration":{**profile["grype"]["configuration"],"only-fixed":False,"only-notfixed":False,"ignore-wontfix":False,"ignore":[],"exclude":[],"vex-documents":[],"vex-add":[]},
                 "db":{"status":{"valid":True,"built":start}},"timestamp":start},"matches":[]}
         if tweak: tweak(role+"-sbom", inventory); tweak(role+"-scan", scan)
         findings = {HANDOFF.sha(HANDOFF.stable(row)): {"disposition":"fixed-bytes", "evidenceSha256":decision["guava"]["evidenceSha256"]}
@@ -305,7 +330,7 @@ class TargetSecurityTests(unittest.TestCase):
     def test_no_unreviewed_high_or_automatic_guava_waiver(self):
         for issue, reason in (("missing","security-unresolved-high"),("open","security-unresolved-high"),
                               ("invented","security-high-coverage"),("guava-open","security-guava"),
-                              ("added-provider","security-guava"),("guava-other-digest","security-guava"),
+                              ("added-provider","security-provider-inventory"),("guava-other-digest","security-guava"),
                               ("different-review","security-guava-disposition"),("known-old-fixed","security-guava-known-bytes")):
             def modify(tag,v):
                 if tag=="identity-scan": v["matches"]=[self.finding("identity",guava=True)]
@@ -338,20 +363,106 @@ class TargetSecurityTests(unittest.TestCase):
         with self.assertRaisesRegex(HANDOFF.Refused,"security-guava"):
             self.inspect(unpin)
 
+    def test_explicit_backchannel_and_admin_realm_override_inherited_env(self):
+        def verify(bundle):
+            return HANDOFF.workload_inventory({k:raw(v) for k,v in bundle.items()},BASE_CONFIG,
+                                              oci_manifest_receipt()["roles"],FINGERPRINT,ISSUER,None)
+        for service in ("imbc-api","imbc-worker","imbc-str-api"):
+            for key in ("OIDC_INTERNAL_URL","KEYCLOAK_REALM"):
+                for kind in ("missing","wrong","empty","duplicate","secret-ref","wrong-map","optional"):
+                    data=fixture_bundle();c=data["deployment-"+service+".json"]["spec"]["template"]["spec"]["containers"][0]
+                    c["envFrom"]=[{"secretRef":{"name":"imbc-runtime"}}]
+                    val=next(e for e in c["env"] if e["name"]==key)
+                    if kind=="missing":c["env"].remove(val)
+                    elif kind=="wrong":val["value"]="https://different.cluster-fixture.kz" if key=="OIDC_INTERNAL_URL" else "other"
+                    elif kind=="empty":val["value"]=""
+                    elif kind=="duplicate":c["env"].append(copy.deepcopy(val))
+                    else:
+                        val.pop("value")
+                        if kind=="secret-ref":val["valueFrom"]={"secretKeyRef":{"name":"imbc-runtime","key":key}}
+                        else:val["valueFrom"]={"configMapKeyRef":{"name":"wrong" if kind=="wrong-map" else "imbc-config","key":key}}
+                        if kind=="optional":val["valueFrom"]["configMapKeyRef"]["optional"]=True
+                    with self.subTest(service=service,key=key,case=kind), self.assertRaisesRegex(HANDOFF.Refused,"security-manifest-issuer"):
+                        verify(data)
+        data=fixture_bundle()
+        for name in ("imbc-api","imbc-worker","imbc-str-api"):
+            c=data["deployment-"+name+".json"]["spec"]["template"]["spec"]["containers"][0]
+            c["envFrom"]=[{"secretRef":{"name":"imbc-runtime"}}]
+            c["env"]=[{"name":k,"valueFrom":{"configMapKeyRef":{"name":"imbc-config","key":k}}} for k in ROUTE]
+        self.assertTrue(verify(data))
+        self.assertEqual(HANDOFF.identity_route("https://sso.cluster-fixture.kz:8443/realms/another"),
+                         {"OIDC_ISSUER":"https://sso.cluster-fixture.kz:8443/realms/another",
+                          "OIDC_INTERNAL_URL":"https://sso.cluster-fixture.kz:8443","KEYCLOAK_REALM":"another"})
+
+    def test_effective_discovery_backend_set_and_per_instance_evidence(self):
+        for tag,change,why in (
+            ("target",lambda v:v.update(internalOrigin="https://other.cluster-fixture.kz"),"effective-identity"),
+            ("target",lambda v:v.update(internalOrigin=""),"effective-identity"),
+            ("target",lambda v:v.update(adminRealm="other"),"effective-identity"),
+            ("route",lambda v:v["servingInstanceBindings"].pop(),"identity-route"),
+            ("route",lambda v:v.update(providerInventorySha256="1"*64),"identity-route"),
+            ("route",lambda v:v.update(internalOrigin="https://other.cluster-fixture.kz"),"identity-route"),
+            ("route",lambda v:v.update(adminRealm="other"),"identity-route"),
+            ("discovery",lambda v:v.update(issuer=ISSUER+"/other"),"discovery-route"),
+            ("discovery",lambda v:v.update(jwks_uri="https://different.cluster-fixture.kz/certs"),"discovery-route"),
+            ("discovery",lambda v:v.update(token_endpoint=ISSUER+"/wrong-token"),"discovery-route"),
+            ("discovery",lambda v:v.pop("end_session_endpoint"),"discovery-route"),
+            ("provider",lambda v:v.update(servingReplicas=1),"provider-inventory"),
+            ("provider",lambda v:v.update(instanceReceipts=[v["instanceReceipts"][0]]*2),"provider-inventory"),
+            ("provider",lambda v:v.update(additionalProviderSha256=["1"*64]),"provider-inventory"),
+            ("instance-0",lambda v:v.update(manifestDigest="sha256:"+"1"*64),"identity-instance"),
+            ("instance-0",lambda v:v.update(additionalProviderSha256=["1"*64]),"identity-instance"),
+            ("instance-0",lambda v:v.update(observedAt="1999-01-01T00:00:00Z"),"identity-instance"),
+            ("instance-1",lambda v:v.update(instanceBindingSha256=HANDOFF.sha(b"invented serving replica 0")),"identity-instance"),
+            ("decision",lambda v:v["guava"].update(routeEvidenceSha256="1"*64),"guava"),
+        ):
+            with self.subTest(tag=tag,why=why),self.assertRaisesRegex(HANDOFF.Refused,"^security-"+why+"$"):
+                self.inspect(lambda k,v:change(v) if k==tag else None)
+
+    def test_bundled_service_selects_only_pinned_keycloak_and_qualified_port(self):
+        config={**BASE_CONFIG,"identityMode":"bundled-keycloak"}
+        for case in ("service-selector","template","deployment-selector","ambiguous-peer","service-port","target-port","protocol","container-port"):
+            d=fixture_bundle("bundled-keycloak");svc=d["service-keycloak.json"]["spec"]
+            deploy=d["deployment-imbc-keycloak.json"]["spec"];tpl=deploy["template"]
+            if case=="service-selector":svc["selector"]["extra"]="absent"
+            if case=="template":tpl["metadata"]["labels"]["app.kubernetes.io/name"]="other"
+            if case=="deployment-selector":deploy["selector"]["matchLabels"]["env"]="absent"
+            if case=="ambiguous-peer":d["deployment-imbc-web.json"]["spec"]["template"]["metadata"]["labels"]=dict(tpl["metadata"]["labels"])
+            if case=="service-port":svc["ports"][0]["port"]=9999
+            if case=="target-port":svc["ports"][0]["targetPort"]="other"
+            if case=="protocol":svc["ports"][0]["protocol"]="UDP"
+            if case=="container-port":tpl["spec"]["containers"][0]["ports"][0]["containerPort"]=9000
+            with self.subTest(case=case),self.assertRaisesRegex(HANDOFF.Refused,"security-keycloak-service-"):
+                HANDOFF.workload_inventory({k:raw(v) for k,v in d.items()},config,oci_manifest_receipt()["roles"],FINGERPRINT,ISSUER,SERVICE)
+
+    def test_narrowed_or_unknown_scanner_profiles_cannot_report_no_findings(self):
+        for tag,change in (
+            ("api-sbom",lambda d:d.update(version="0.0.0")),
+            ("api-sbom",lambda d:d["configuration"]["catalogers"]["used"].remove("java-archive-cataloger")),
+            ("api-sbom",lambda d:d["configuration"]["archive"].update({"include-indexed-archives":False})),
+            ("api-scan",lambda d:d.update(version="0.0.0")),
+            ("api-scan",lambda d:d["configuration"].update(distro="another-os")),
+            ("api-scan",lambda d:d["configuration"]["search"].update({"indexed-archives":False})),
+            ("api-scan",lambda d:d["configuration"]["match"]["stock"].update({"using-cpes":False})),
+        ):
+            with self.subTest(tag=tag),self.assertRaisesRegex(HANDOFF.Refused,"security-sca-profile"):
+                self.inspect(lambda k,v:change(v["descriptor"]) if k==tag else None)
+
+
     def test_issuer_cannot_be_switched_in_the_rendered_bundle(self):
         for name in ("config.json","deployment-imbc-worker.json","deployment-imbc-str-api.json"):
             manifests=fixture_bundle()
             if name=="config.json": manifests[name]["data"]["OIDC_ISSUER"]="https://other.cluster-fixture.kz/realms/imbc"
             else: manifests[name]["spec"]["template"]["spec"]["containers"][0]["env"]=[]
             with self.subTest(name=name), self.assertRaisesRegex(HANDOFF.Refused,"security-manifest-issuer"):
-                HANDOFF.workload_inventory({k:raw(v) for k,v in manifests.items()},BASE_CONFIG,oci_manifest_receipt()["roles"],FINGERPRINT,ISSUER)
+                HANDOFF.workload_inventory({k:raw(v) for k,v in manifests.items()},BASE_CONFIG,oci_manifest_receipt()["roles"],FINGERPRINT,ISSUER,None)
 
 
 class ManifestTests(unittest.TestCase):
     def verify(self, resources, identity="external-realm"):
         return HANDOFF.workload_inventory({name: raw(item) for name, item in resources.items()},
                                           {**BASE_CONFIG, "identityMode": identity},
-                                          oci_manifest_receipt()["roles"], FINGERPRINT, ISSUER)
+                                          oci_manifest_receipt()["roles"], FINGERPRINT, ISSUER, SERVICE if identity=="bundled-keycloak" else None)
 
     def test_minimal_namespace_privileges_cover_both_explicit_identity_modes(self):
         allowed = self.verify(fixture_bundle())

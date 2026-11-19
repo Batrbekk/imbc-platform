@@ -85,7 +85,7 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
   "identityMode": "external-realm",
   "verification": {
     "ociIntegritySha256": "<sha256 of reviewed oci-static-integrity receipt>",
-    "liveAcceptanceSha256": "<sha256 of reviewed imbc-live-acceptance v2 receipt>",
+    "liveAcceptanceSha256": "<sha256 of reviewed imbc-live-acceptance v3 receipt>",
     "securityDecisionSha256": "<sha256 of independently reviewed target security decision>"
   }
 }
@@ -99,7 +99,7 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
   migrator совпадает весь digest-набор. Самой квитанции сборки кандидатов
   недостаточно. При смене утверждённого рубежа `0060_forecast_imbc_staff_read`
   обновить профиль выпуска и заново согласовать статическую проверку.
-- **Live acceptance** — операторская квитанция версии `2` с
+- **Live acceptance** — операторская квитанция версии `3` с
   `kind: "imbc-live-acceptance"`. Повторить все 11 полей области из approval
   (`environment`…`identityMode`, без `version` и `verification`), добавить
   `ociIntegritySha256`, `journalSha256`, `rendererSeccompSha256`, `effectiveIdentity` и объект `gates`.
@@ -142,19 +142,39 @@ python3 -I infrastructure/kubernetes/scripts/prepare-manual-argo-handoff.py prep
 демонстрацию или ревью. Оно не обещает сертификацию ASVS Level 2, не вводит
 антивирусную проверку и не разрешает внешнее тестирование на проникновение.
 
-Подготовить три независимых входа: OCI integrity v1, live acceptance v2 и
-решение безопасности. В live acceptance обязательное поле
-`effectiveIdentity` содержит `issuer` (полный HTTPS issuer realm), `platform` этого Identity,
-`manifestDigest`, `configDigest` и `providerInventorySha256`. Это фактически
-обслуживающий цель Identity: при внешнем realm локальный Keycloak из OCI
-комплекта его не заменяет. Для встроенного Keycloak оба digest совпадают с
-OCI и платформа совпадает с платформой приложения. У внешнего сервиса платформа может отличаться. В утверждённом `imbc-config` указать этот `OIDC_ISSUER`; контейнерам
-API, worker и STR BFF передать его явно, значением либо обязательным
-`valueFrom.configMapKeyRef` с именем `imbc-config` и ключом `OIDC_ISSUER`.
-Так последующий `envFrom` не сможет его подменить.
+Подготовить три независимых входа: OCI integrity v1, live acceptance v3 и
+решение безопасности v2. Профиль поддерживает один маршрут Identity:
+браузер и BFF обращаются к одному публичному HTTPS origin. В обеих операторских
+квитанциях `effectiveIdentity` содержит `issuer`, `internalOrigin` (только
+origin без пути), `adminRealm`, `platform`, `manifestDigest`, `configDigest`,
+`routeEvidenceSha256`, `providerInventorySha256` и `bundledService`.
+Для внешнего сервиса последнее поле равно `null`; его платформа может отличаться
+от платформы приложения. Для встроенного Keycloak оба digest и платформа
+совпадают с OCI, а поле имеет вид
+`{"name":"keycloak","port":8080,"containerPort":8080}` с фактическими TCP-портами.
+
+В `imbc-config` и **явно** в каждом API, worker и STR BFF нужно задать три
+переменные. При issuer `https://login.company.kz/kc/realms/imbc` это:
+
+| Переменная | Значение |
+| --- | --- |
+| `OIDC_ISSUER` | `https://login.company.kz/kc/realms/imbc` |
+| `OIDC_INTERNAL_URL` | `https://login.company.kz` |
+| `KEYCLOAK_REALM` | `imbc` |
+
+Разрешено конкретное значение или обязательный `valueFrom.configMapKeyRef`
+с именем `imbc-config` и одноимённым ключом. Отсутствующее, пустое,
+дублированное, унаследованное только через `envFrom` или ссылающееся на Secret
+значение не подходит. Явная запись имеет приоритет над `envFrom`. Нестандартный
+HTTPS-порт должен входить в оба адреса. Внутренний DNS/private origin в этом
+профиле не поддерживается. OIDC-клиент e8 использует origin из `OIDC_INTERNAL_URL`
+для discovery/token/JWKS; административный клиент использует этот origin и
+`KEYCLOAK_REALM`. Поэтому одного публичного issuer недостаточно. DNS, TLS,
+фактическую маршрутизацию BFF и назначение административного клиента
+проверяет владелец в целевой среде.
 
 Полностью проверенный владельцем файл `--security-decision` имеет
-`kind: imbc-target-security.v1`, `decision: reviewed-for-manual-handoff`,
+`kind: imbc-target-security.v2`, `decision: reviewed-for-manual-handoff`,
 все 11 полей целевой области из approval, `ociIntegritySha256`,
 `liveAcceptanceSha256` и копию `effectiveIdentity`. Поля `publishedAt` и
 `expiresAt` — UTC в формате `YYYY-MM-DDTHH:MM:SSZ`; решение действует
@@ -172,10 +192,42 @@ API, worker и STR BFF передать его явно, значением ли
 | --- | --- |
 | `images` решения | Ровно `api`, `web`, `identity`, `renderer`, `file-cutover`, пять разных manifest. API, worker и migrator используют одни байты; file-cutover — отдельный операционный образ вне Argo workload. У каждой записи: `manifestDigest`, `configDigest`, `sbomSha256`, `rawScanSha256`, `publicationEvidenceSha256`, `highDispositions`. |
 | Публикация | JSON `kind: imbc-image-publication.v1`: `role`, `destination`, `platform`, `repository` без тега, оба digest, `observedAt`, `registryEvidenceSha256` байтов независимого подтверждения публикации. Для внешнего Identity допустим другой настоящий registry/repository. |
-| Инвентаризация Identity | JSON `kind: imbc-effective-identity-providers.v1`: `destination`, `platform`, `identityMode`, `issuer`, оба digest, `observedAt`, `servingReplicas` (положительное число), `allServingReplicasMatch: true`, `additionalProviderSha256` (массив digest дополнительных исполняемых providers) и `inspectionEvidenceSha256` свидетельства обследования всех обслуживающих realm экземпляров; разные digest или наборы providers не проходят. Владелец проверяет **эффективные** providers, включая mounts, плагины и SPI, а также состав установленной темы. Список только из архива локальной сборки не устанавливает состав внешнего сервиса. |
 | Исходные отчёты | Syft JSON и Grype JSON относятся к одной конечной платформе, manifest и config. Нужны встроенные manifest/config и список пакетов; для Guava — locations и SHA-256 файлов. В Grype нужны результаты, время скана, действительная база с датой сборки. Возраст базы, публикации образа и инвентаризации providers — до 30 суток на момент решения. Сканы с только исправленными/неисправленными результатами, VEX, исключениями или отдельными скрытыми совпадениями не принимаются; разрешены пустые ignore rules или точные четыре стандартных правила kernel headers ранее проверенного Grype 0.122.1. |
 | Строки High | Ключ `highDispositions` — SHA-256 UTF-8 JSON всей исходной записи Grype `matches[]`: ключи объектов отсортированы, без ASCII-экранирования Unicode и без пробелов между элементами. Значение: `{"disposition":"fixed-bytes" или "scoped-reviewed","evidenceSha256":"…"}`. Владелец обосновывает исправление в поставленных байтах или ограниченное по цели и сроку решение. При более высокой оценке связанного advisory применяется она; исходная гистограмма не меняется. Любой Critical, открытый High, пропущенная строка или лишняя запись блокируют упаковку. Все уровни и число строк остаются в результате вместе с пинами исходных отчётов. |
-| `guava` решения | Обязательные поля: `advisory: CVE-2026-102554`, `disposition`, `identityManifestDigest`, `providerInventorySha256`, `jarSha256` (отсортированные уникальные SHA-256 фактических Guava JAR из SBOM), `evidenceSha256`, `expiresAt` (тот же срок, что у решения). Правило действует **даже если сканер не напечатал CVE**. Для Guava строка High под этим CVE или GHSA-xxph-c9ww-hj94 должна содержать то же решение и ту же ссылку на свидетельство. |
+| `guava` решения | Обязательные поля: `advisory: CVE-2026-102554`, `disposition`, `identityManifestDigest`, `providerInventorySha256`, `routeEvidenceSha256`, `jarSha256` (отсортированные уникальные SHA-256 фактических Guava JAR из SBOM), `evidenceSha256`, `expiresAt` (тот же срок, что у решения). Правило действует **даже если сканер не напечатал CVE**. Для Guava строка High под этим CVE или GHSA-xxph-c9ww-hj94 должна содержать то же решение и ту же ссылку на свидетельство. |
+
+Все документы маршрута и инвентаризации повторяют одну область: `destination`,
+`identityMode`, `issuer`, `internalOrigin`, `adminRealm`, `platform`,
+`manifestDigest`, `configDigest` и `observedAt`. Пин только Digest замены образа
+или только URL не устанавливает, куда реально попал запрос.
+
+- `routeEvidenceSha256` указывает на `kind: imbc-identity-route.v1`. Документ
+  содержит `bundledService`, точный `providerInventorySha256`, отсортированный список непрозрачных
+  `servingInstanceBindings`, `discoverySha256` исходного OIDC metadata и
+  `routingEvidenceSha256` фактического наблюдения. В metadata проверяются
+  issuer и стандартные Keycloak authorization/token/JWKS/logout endpoints
+  ровно в этом realm. Владелец привязывает обнаруженные экземпляры к пути,
+  по которому действительно обслуживаются BFF и admin, включая DNS/TLS,
+  ingress/proxy или EndpointSlice. Для bundled режима селектор Service должен
+  выбирать только утверждённый шаблон Keycloak среди Deployment пакета,
+  а порт должен разрешаться в его объявленный TCP containerPort. Иные pods
+  и реальные адреса endpoint остаются частью операторского наблюдения.
+- `providerInventorySha256` указывает на `kind: imbc-effective-identity-providers.v2`.
+  Нужны `servingReplicas` (1–256), `allServingReplicasMatch: true`,
+  `additionalProviderSha256: []`, `inspectionEvidenceSha256` и `instanceReceipts` —
+  по одному хешу независимой записи на каждый экземпляр. Запись
+  `kind: imbc-serving-identity-instance.v1` включает общую область,
+  уникальный `instanceBindingSha256` (пин фактической записи неизменяемого идентификатора экземпляра), пустой список `additionalProviderSha256`
+  и `inspectionEvidenceSha256` фактического обследования образа, mounts,
+  темы и SPI. Набор экземпляров должен точно совпасть с набором маршрута.
+  Новые исполняемые providers делают **оба** варианта решения по Guava
+  неприменимыми: их отдельные байты не проверены SBOM базового образа.
+- Для сырых отчётов зафиксирован [профиль охвата Syft/Grype](../../infrastructure/kubernetes/scripts/release2-sca-coverage.json):
+  Syft 1.57.2, Grype 0.122.1, каталоги и параметры поиска пакетов/архивов,
+  хеширование файлов, distro и matchers. Профиль проверен на всех пяти
+  исходных парах e8. Исключены время и локальные пути к отключённым кэшам,
+  а не условия поиска. Новую поддерживаемую версию и её покрытие рассматривают
+  отдельно; одних имён сканеров и нуля находок недостаточно.
 
 Для `fixed-bytes` нужны непустой список JAR, их реальные байты под
 соответствующими SHA-256 и проверка исправления ответственным владельцем.
