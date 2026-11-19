@@ -1,3 +1,4 @@
+import { lpsPlannedLaunchSchema } from '@imbc/contracts';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { ProblemException } from '../../common/problem.js';
@@ -153,7 +154,7 @@ const lps = z.strictObject({
     .array(contact.omit({ focal: true }))
     .max(100)
     .default([]),
-  plannedLaunch: nullable,
+  plannedLaunch: nullable.pipe(lpsPlannedLaunchSchema),
   comment: nullable,
   lastUpdatedOn: date.nullable().default(null),
   investmentAllocation: decimal.nullable().default(null),
