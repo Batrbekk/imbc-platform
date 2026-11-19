@@ -50,6 +50,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
+require_qualified_journal() {
+  # Keep the current R1 limit aligned with the pipeline and the VM guard.
+  if ! python3 -I -B - "$ROOT/apps/api/drizzle/meta/_journal.json" <<'PYJOURNAL'
+import json
+from pathlib import Path
+import sys
+
+try:
+    entries = json.loads(Path(sys.argv[1]).read_bytes())["entries"]
+    qualified = isinstance(entries, list) and 34 <= len(entries) <= 44
+except (OSError, ValueError, KeyError, TypeError):
+    qualified = False
+raise SystemExit(0 if qualified else 1)
+PYJOURNAL
+  then
+    die 'Журнал миграций не допущен к развёртыванию на Azure dev'
+  fi
+}
+
 normalize_networks() {
   python3 - "$1" <<'PYNET'
 import ipaddress
@@ -256,9 +275,9 @@ INFO
 validate_settings
 case "${1:-up}" in
   up)
-    ensure_login; create_vm; wait_for_docker; upload_code; deploy_on_vm; publish_https; info ;;
+    require_qualified_journal; ensure_login; create_vm; wait_for_docker; upload_code; deploy_on_vm; publish_https; info ;;
   redeploy)
-    ensure_login; load_vm; upload_code; deploy_on_vm; info ;;
+    require_qualified_journal; ensure_login; load_vm; upload_code; deploy_on_vm; info ;;
   preview) ensure_login; load_vm; preview_on_vm "${2:-}" ;;
   info) ensure_login; load_vm; info ;;
   ssh) ensure_login; load_vm; remote ;;

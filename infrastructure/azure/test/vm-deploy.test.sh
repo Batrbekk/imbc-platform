@@ -100,6 +100,13 @@ make_stubs() {
   mkdir -p "$bin"
   cat > "$bin/docker" <<'STUB'
 #!/usr/bin/env bash
+if [[ "${1:-}" != --host || "${2:-}" != unix:///run/docker.sock ||
+      "${COMPOSE_PROJECT_NAME:-}" != imbc ||
+      -n "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_TLS:-}${DOCKER_TLS_VERIFY:-}${DOCKER_CERT_PATH:-}${DOCKER_API_VERSION:-}" ]]; then
+  echo 'stub: deploy Docker endpoint mismatch' >&2
+  exit 1
+fi
+shift 2
 printf '%s\n' "$*" >> "$IMBC_DEPLOY_ROOT/docker.calls"
 printf '%s\n' "$*" >> "$IMBC_DEPLOY_ROOT/sequence"
 if [[ -n "${FAKE_FAIL:-}" && " $* " == *" $FAKE_FAIL "* ]]; then echo "stub: $FAKE_FAIL failed" >&2; exit 1; fi
@@ -216,7 +223,7 @@ ENV_SUM="$(sha256sum < "$APP/.env")"
 RELAY_SUM="$(sha256sum < "$APP/infrastructure/mailpit/.env.smtp-relay.yaml")"
 mkdir -p "$R/var/log/imbc-deploy"
 for i in $(seq -w 1 25); do : > "$R/var/log/imbc-deploy/deploy-20000101T0000${i}Z-old.log"; done
-run_deploy pipeline "$SHA" Batrbekk/imbc-platform "$HOST"
+DOCKER_HOST=ssh://nonlocal.local DOCKER_CONTEXT=fixture-remote DOCKER_TLS_VERIFY=1 COMPOSE_PROJECT_NAME=fixture-other run_deploy pipeline "$SHA" Batrbekk/imbc-platform "$HOST"
 check 'результат ok с ожидаемым SHA' eval '[[ $RC -eq 0 ]] && result_is "IMBC_DEPLOY_RESULT=ok revision=$SHA"'
 check 'серверная .env не изменена (0600)' eval '[[ "$(sha256sum < "$APP/.env")" == "$ENV_SUM" ]] && mode_is "$APP/.env" 600'
 check 'relay-секрет Mailpit сохранён' eval '[[ "$(sha256sum < "$APP/infrastructure/mailpit/.env.smtp-relay.yaml")" == "$RELAY_SUM" ]]'

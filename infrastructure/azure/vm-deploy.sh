@@ -98,6 +98,14 @@ trap on_exit EXIT
 
 is_root() { [[ "$(id -u)" -eq 0 ]]; }
 
+# Must match the host guard. Environment overrides and a saved CLI context may
+# otherwise select another daemon after the local preflight passes.
+docker_local() (
+  unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION
+  export COMPOSE_PROJECT_NAME=imbc
+  command docker --host unix:///run/docker.sock "$@"
+)
+
 # Файлы приложения пишет пользователь приложения, как раньше при загрузке по SSH.
 as_app() {
   if is_root; then
@@ -217,7 +225,7 @@ preflight() {
     command -v runuser >/dev/null || die 'На VM не найдена команда runuser'
     id -u "$APP_USER" >/dev/null 2>&1 || die "Пользователь $APP_USER не существует"
   fi
-  [[ "$MODE" == preview ]] || docker compose version >/dev/null || die 'Docker Compose недоступен'
+  [[ "$MODE" == preview ]] || docker_local compose version >/dev/null || die 'Docker Compose недоступен'
   # Архив распаковывают только pipeline и preview.
   if [[ "$MODE" != local ]]; then
     python3 -c 'import sys, tarfile; sys.exit(0 if hasattr(tarfile, "data_filter") else 1)' \
@@ -455,7 +463,7 @@ preview_sync() {
   done <<< "$output"
 }
 
-compose() { (cd "$APP_DIR" && docker compose "${COMPOSE_FILES[@]}" "$@"); }
+compose() { (cd "$APP_DIR" && docker_local compose "${COMPOSE_FILES[@]}" "$@"); }
 
 # Host/admin only: reads actual DB/queue/runtime before .env or source changes. No transition,
 # process stop, implicit owner/API privilege or marker can substitute for finalized native state.

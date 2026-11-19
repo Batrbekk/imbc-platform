@@ -63,9 +63,16 @@ export async function startHttp(options: {
   const organizationId = options.organizationId ?? '00000000-0000-4000-8000-0000000000aa';
   // Идентификаторы — валидные UUID: их можно передать в столбцы uuid (аудит, записи по пользователю).
   const resolve = vi.fn(async (token: string | undefined): Promise<AuthContext | null> => {
-    if (token && options.actorsBySession && Object.hasOwn(options.actorsBySession, token)) {
-      return { sessionId: '00000000-0000-4000-8000-0000000000b1',
-        mfaPassed: true, responsibilityAccepted: true, user: options.actorsBySession[token]! };
+    const alternate = token && options.actorsBySession && Object.hasOwn(options.actorsBySession, token)
+      ? options.actorsBySession[token]
+      : undefined;
+    if (alternate) {
+      return {
+        sessionId: '00000000-0000-4000-8000-0000000000b1',
+        mfaPassed: true,
+        responsibilityAccepted: true,
+        user: alternate,
+      };
     }
     if (!token || !(ROLES as readonly string[]).includes(token)) return null;
     const role = token as Role;

@@ -7,6 +7,7 @@ import { adminSessionScope } from '../src/modules/auth/admin-session-scope.js';
 import type { AuthContext } from '../src/modules/auth/auth.types.js';
 import type { Database } from '../src/database/database.module.js';
 import { ProblemException } from '../src/common/problem.js';
+import { SessionService } from '../src/modules/auth/session.service.js';
 
 const uuid = (suffix: number) => '10000000-0000-4000-a000-' + String(suffix).padStart(12, '0');
 const admin: AuthContext = {
@@ -49,6 +50,33 @@ function stand(contexts: AuthContext[] = [admin, admin], failCommit = false) {
 }
 
 describe('administrator pull API HTTP handoff', () => {
+  it('R1 transaction wrapper delegates to the existing session lock and waits for commit before returning', async () => {
+    let release!: () => void;
+    const commit = new Promise<void>(resolve => { release = resolve; });
+    const tx = { execute: vi.fn().mockResolvedValue({ rows: [] }) } as unknown as Database;
+    const database = { transaction: vi.fn(async (run: (tx: Database) => Promise<unknown>) => {
+      const value = await run(tx);
+      await commit;
+      return value;
+    }) };
+    const sessions = new SessionService(database as unknown as Database, {} as never);
+    const unexpired = () => true;
+    const lock = vi.spyOn(sessions, 'lockCurrentSession').mockResolvedValue({ auth: admin, unexpired });
+    const run = vi.fn(async () => 'committed receipt');
+    let returned = false;
+    const result = sessions.withCurrentSession('synthetic-session-fixture', admin, run).then(value => { returned = true; return value; });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledWith(admin, tx, unexpired));
+    expect(returned).toBe(false);
+    release();
+    expect(await result).toBe('committed receipt');
+    expect(lock).toHaveBeenCalledExactlyOnceWith(tx, 'synthetic-session-fixture', admin);
+    expect(database.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'read committed' });
+    lock.mockResolvedValueOnce(null);
+    run.mockClear();
+    expect(await sessions.withCurrentSession('synthetic-session-fixture', admin, run)).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('fences writes to the scope seen by the browser and denies changed role/account before changing a key', async () => {
     const a = stand();
     const changed = { ...admin, sessionId: uuid(6) };

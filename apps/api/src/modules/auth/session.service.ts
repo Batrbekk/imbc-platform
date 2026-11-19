@@ -167,6 +167,7 @@ export class SessionService {
 
   /**
    * Revalidate the original cookie and keep auth facts stable during a brief database-only handoff.
+   * The caller receives the result only after the transaction commits.
    * No refresh, session deletion, provider calls or file reads while holding these locks.
    */
   async withCurrentSession<T>(
@@ -182,7 +183,7 @@ export class SessionService {
     }, { isolationLevel: 'read committed' });
   }
 
-  /** Same session and account locks for an existing database-only business transaction. */
+  /** Revalidate and stabilize the original cookie and account inside an existing database-only transaction. */
   async lockCurrentSession(
     tx: Database, token: string | undefined, original: AuthContext,
   ): Promise<{ auth: AuthContext; unexpired: () => boolean } | null> {

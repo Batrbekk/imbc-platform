@@ -91,6 +91,13 @@ jobs:
         run: |
           sha="$(git rev-parse HEAD)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Не удалось определить SHA"; exit 1; }
+          # Azure Compose is qualified only through Release 1 (0043).
+          # Reject a newer or missing journal before requesting Azure credentials.
+          if ! jq -e '.entries | type == "array" and (length >= 34 and length <= 44)' \
+              apps/api/drizzle/meta/_journal.json >/dev/null; then
+            echo "::error::Журнал миграций не допущен к развёртыванию на Azure dev"
+            exit 1
+          fi
           if [[ "$EVENT" == workflow_dispatch ]]; then
             # Только коммиты веток и тегов этого репозитория, не коммиты форков из общей сети.
             if [[ -z "$(git for-each-ref --contains "$sha" --count=1 refs/remotes/origin refs/tags)" ]]; then
