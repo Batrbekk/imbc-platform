@@ -1,9 +1,11 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { catalogFilterSchema, catalogPublicCompanySchema, catalogPublicPageSchema } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { it, vi } from 'vitest';
+import { createPortableObjectStager, verifyPortableObjects, writePortableObjects, type SyntheticObjectRow } from '../../../scripts/nfr07/portable-objects.mjs';
 import { pilotCount, readSeedPlan, verifyCatalogCohort } from '../../../scripts/nfr07/seed-plan.mjs';
 import { AuditService } from '../src/common/audit.service.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -12,7 +14,7 @@ import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
 import { migrateThrough } from './support/database.js';
-import { writeNativeArtifact } from './support/native-artifacts.js';
+import { nativeArtifactPath, writeNativeArtifact } from './support/native-artifacts.js';
 import { assertNativeTestUrl, nativeContext, verifyNativeCohort } from './support/native-cohort.js';
 import { seedSubmissionProfile, submissionHandlers } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
@@ -92,6 +94,7 @@ it('publishes only the selected canonical synthetic profiles through native revi
 
     stage = 'workflow-setup';
     workflow = await createVerifiedFixtureWorkflow(owner);
+    const portable = createPortableObjectStager();
     const authors = new Map(plan.accounts.flatMap(a => a.role === 'manufacturer' ? [[a.ownsSyntheticBin, a.email] as const] : []));
     const expected = new Map<string, (typeof plan.profiles)[number]>();
     const makers: { actor: AuthUser; profileId: string }[] = [];
@@ -103,7 +106,7 @@ it('publishes only the selected canonical synthetic profiles through native revi
       const profileId = (await owner.query<{ id: string }>('insert into manufacturer_profile(organization_id) values($1) returning id',
         [organizationId])).rows[0]!.id;
       const ownerEmail = authors.get(profile.syntheticBin);
-      const graph = await seedSubmissionProfile(owner, { org: organizationId, profile: profileId }, { ownerEmail });
+      const graph = await seedSubmissionProfile(owner, { org: organizationId, profile: profileId }, { ownerEmail, stagePortableFile: portable.stage });
       if (ownerEmail) {
         requirePilot(graph.actor.email === ownerEmail && graph.actor.organizationId === organizationId);
         makers.push({ actor: graph.actor, profileId });
@@ -141,6 +144,17 @@ it('publishes only the selected canonical synthetic profiles through native revi
           documents?.available && documents.revisionId && !documents.readOnly);
       }
     }
+    stage = 'portable-file-registry';
+    const registrySql = readFileSync(new URL('../../../scripts/nfr07/portable-registry.sql', import.meta.url), 'utf8');
+    const registry = (await owner.query<SyntheticObjectRow>(registrySql)).rows;
+    const bundle = portable.bindRegisteredRows(registry, { buildSha: plan.buildSha, planSha256: sha256, configSha256: plan.configSha256, profileCount: count });
+    const artifact = nativeArtifactPath('portable-objects');
+    const fileReceipt = writePortableObjects(artifact, bundle);
+    const verifiedFiles = verifyPortableObjects(artifact, fileReceipt.manifestSHA256, registry);
+    requirePilot(verifiedFiles.comparedRegistry && verifiedFiles.objects === count * 7);
+    writeNativeArtifact('nfr07-portable-objects.json', JSON.stringify({ ...verifiedFiles, runnerSha, planSha256: sha256,
+      sourceRegistryCompared: true, databaseDumpEmitted: false, objectStorageWritten: false }) + '\n');
+
     stage = 'private-receipt';
     writeNativeArtifact(full ? 'nfr07-seed-full.json' : 'nfr07-seed-pilot.json', JSON.stringify({
       version: 1, kind: full ? 'nfr07-native-seed-full' : 'nfr07-native-seed-pilot',

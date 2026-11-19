@@ -38,13 +38,16 @@ const NFR07_PRODUCT = "e8f16925196e149220a3f7dca6e7421767c68ff6";
 const NFR07_ALLOWED_COMPANION_FILES = new Set([
   "apps/api/test/nfr07-seed-pilot.native.ts",
   "apps/api/test/support/native-cohort.ts",
+  "apps/api/test/support/profile-graph.ts",
   "apps/api/test/support/profile-submit.ts",
   "apps/api/vitest.nfr07-pilot.config.ts",
   "docs/deployment/nfr07-load-acceptance.md",
   "docs/deployment/nfr07-session-preparation.md",
+  "docs/deployment/nfr07-portable-fixture.md",
   "scripts/run-api-native.mjs",
   "scripts/run-api-native.test.mjs",
-  ...["contract.test.mjs", "prepare.mjs", "run.mjs", "seed-plan.d.mts", "seed-plan.mjs", "seed-plan.test.mjs"]
+  ...["contract.test.mjs", "prepare.mjs", "run.mjs", "seed-plan.d.mts", "seed-plan.mjs", "seed-plan.test.mjs",
+    "portable-objects.d.mts", "portable-objects.mjs", "portable-objects.test.mjs", "portable-registry.sql"]
     .map((file) => "scripts/nfr07/" + file),
   ...["admission.mjs", "browser.mjs", "cli.mjs", "core.mjs", "files.mjs", "package-lock.json", "package.json", "preparer.test.mjs"]
     .map((file) => "scripts/nfr07/session-preparer/" + file),
@@ -184,6 +187,12 @@ function captureSources() {
     "apps/api/vitest.nfr07-pilot.config.ts",
     "scripts/nfr07/contract.mjs",
     "scripts/nfr07/seed-plan.mjs",
+    "apps/api/test/nfr07-seed-pilot.native.ts",
+    "apps/api/test/support/profile-graph.ts",
+    "apps/api/test/support/profile-submit.ts",
+    "scripts/nfr07/portable-objects.d.mts",
+    "scripts/nfr07/portable-objects.mjs",
+    "scripts/nfr07/portable-registry.sql",
     ".github/workflows/ci.yml",
     ".nvmrc",
   ])
