@@ -130,7 +130,10 @@ config = obj({"architecture": arch, "os": system, "config": {"Labels": labels}},
 manifest = obj({"schemaVersion": 2, "config": config, "layers": layers}, "manifest.v1+json")
 manifest["platform"] = {"architecture": arch, "os": system}
 (out / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
-(out / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [manifest]}))
+index = {"schemaVersion": 2, "manifests": [manifest]}
+if mode != "implicit-index-type":
+    index["mediaType"] = prefix + ("index" if mode == "incorrect-index-type" and kind == "api" else "index.v1+json")
+(out / "index.json").write_text(json.dumps(index))
 # BuildKit's containerd output store leaves this root dir after a successful write.
 ingest = out / "ingest"
 if mode == "ingest-symlink" and kind == "api":
@@ -292,9 +295,15 @@ class FakeBuilderTests(unittest.TestCase):
                 self.assertEqual(path.stat().st_size, item["bytes"])
                 with tarfile.open(path) as tar:
                     index = json.load(tar.extractfile("index.json"))
+                    self.assertEqual(index["mediaType"], "application/vnd.oci.image.index.v1+json")
                     self.assertEqual(index["manifests"][0]["digest"], item["digest"])
                     self.assertTrue(all(name in {"oci-layout", "index.json"} or name.startswith("blobs/sha256/")
                                         for name in tar.getnames()))
+
+    def test_allows_layout_without_optional_index_media_type(self):
+        with tempfile.TemporaryDirectory() as root:
+            candidate = self.execute(Path(root), "implicit-index-type")
+            self.assertTrue((candidate / "build-receipt.json").is_file())
 
     def test_refuses_residual_or_symlink_ingest_without_removing_it(self):
         for mode in ("residual-ingest", "ingest-symlink"):
@@ -313,6 +322,7 @@ class FakeBuilderTests(unittest.TestCase):
     def test_failed_build_never_produces_candidate_receipt(self):
         bad = {"wrong-api-base": "oci-cutover-base", "recompressed-api-base": "oci-cutover-base",
                "non-gzip-layer": "oci-descriptor", "bad-revision": "oci-revision-or-platform",
+               "incorrect-index-type": "oci-single-manifest",
                "extra-blob": "oci-blob-inventory", "builder-with-private-diagnostics": "build-identity-failed"}
         for mode, refusal in bad.items():
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as root:

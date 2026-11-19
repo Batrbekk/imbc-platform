@@ -44,6 +44,7 @@ RENDERER_CHILD = {
     "linux/arm64": "sha256:8523536a81f67c661587457c559bbdbacc3d813e8549a374c40bb277558fa7e1",
 }
 LAYOUT_TYPE = "application/vnd.oci.image."
+INDEX_TYPE = LAYOUT_TYPE + "index.v1+json"
 OCI_COMPRESSION = "gzip"
 REVISION = "org.opencontainers.image.revision"
 BASE_DIGEST = "org.opencontainers.image.base.digest"
@@ -276,7 +277,7 @@ def check_layout(path, image, plan, base):
     check(json_object(read_small(path / "oci-layout")) == {"imageLayoutVersion": "1.0.0"}, "oci-layout-version")
     index = json_object(read_small(path / "index.json"))
     manifests = index.get("manifests")
-    check(index.get("schemaVersion") == 2 and index.get("mediaType", LAYOUT_TYPE + "index") == LAYOUT_TYPE + "index"
+    check(index.get("schemaVersion") == 2 and index.get("mediaType", INDEX_TYPE) == INDEX_TYPE
           and isinstance(manifests, list) and len(manifests) == 1, "oci-single-manifest")
     contents = {}
 
