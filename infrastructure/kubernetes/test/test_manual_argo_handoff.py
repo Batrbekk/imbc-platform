@@ -1,6 +1,10 @@
 """Offline, local Git only. Receipts and manifests are invented for refusal controls."""
 
 import base64
+import atexit
+import functools
+import tarfile
+import sqlite3
 import copy
 from datetime import datetime, timedelta, timezone
 import importlib.util
@@ -42,9 +46,38 @@ def raw(value):
     return json.dumps(value, sort_keys=True).encode("utf-8")
 
 
+@functools.lru_cache()
+def signing_authority(which="approved"):
+    # Disposable keys only; never load or print a platform/operator private key.
+    d=tempfile.TemporaryDirectory(prefix="imbc-fixture-sca-key-"); atexit.register(d.cleanup)
+    key=Path(d.name)/"key"
+    subprocess.run(["/usr/bin/ssh-keygen","-q","-t","ed25519","-N","","-C","synthetic","-f",str(key)],check=True,capture_output=True)
+    pub=" ".join(key.with_suffix(".pub").read_text().split()[:2])
+    return raw({"kind":"imbc-sca-authority.v1","operator":"scan-"+which,"publicKey":pub}),key
+
+
+def sign(raw_bytes,key,namespace=HANDOFF.SCA_EXEC.NS):
+    return subprocess.run(["/usr/bin/ssh-keygen","-q","-Y","sign","-f",str(key),"-n",namespace],
+                          input=raw_bytes,capture_output=True,check=True).stdout
+
+
+def archive_parts(name,platform):
+    meta=image_metadata(name,platform); arch=platform.split("/")[1]
+    man=base64.b64decode(meta["manifest"]); cfg=base64.b64decode(meta["config"]); layer=("fake-layer-"+name).encode()
+    desc={"mediaType":HANDOFF.SCA_EXEC.MANIFEST,"size":len(man),"digest":meta["manifestDigest"],"platform":{"os":"linux","architecture":arch}}
+    index=raw({"schemaVersion":2,"mediaType":HANDOFF.SCA_EXEC.INDEX,"manifests":[desc]})
+    out=io.BytesIO()
+    with tarfile.open(fileobj=out,mode="w",format=tarfile.USTAR_FORMAT) as t:
+        files={"index.json":index,"oci-layout":raw({"imageLayoutVersion":"1.0.0"})}
+        files.update({"blobs/sha256/"+HANDOFF.sha(v):v for v in (man,cfg,layer)})
+        for n,b in sorted(files.items()):
+            entry=tarfile.TarInfo(n);entry.size=len(b);t.addfile(entry,io.BytesIO(b))
+    return out.getvalue(),HANDOFF.sha(index)
+
+
 def oci_manifest_receipt():
     roles = {n: {"manifestDigest": image_metadata(n)["manifestDigest"], "configDigest": image_metadata(n)["imageID"],
-                 "indexSha256": "e" * 64} for n in HANDOFF.SECURITY_ROLES}
+                 "indexSha256": archive_parts(n,"linux/amd64")[1]} for n in HANDOFF.SECURITY_ROLES}
     roles["worker"] = roles["migrator"] = roles["api"]
     return {"version": 1, "kind": "oci-static-integrity", "release": 2, "sourceSha": SOURCE, "platform": "linux/amd64",
             "approvalSha256": "c" * 64, "journalSha256": "d" * 64,
@@ -64,20 +97,35 @@ def fixture_bundle(identity="external-realm"):
         deployments["imbc-keycloak"] = {"keycloak": "identity"}
         services["keycloak"] = "imbc-keycloak"
 
-    def pod_container(name, role):
+    def pod_container(name, role, workload):
         result = {"name": name, "image": f"{REGISTRY}/{HANDOFF.ROLE_NAMES[role]}@{roles[role]['manifestDigest']}",
                   "imagePullPolicy": "IfNotPresent",
                   "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
                                       "capabilities": {"drop": ["ALL"]}}}
         if role in ("api", "worker"):
-            result["env"] = [{"name":k, "value":v} for k,v in ROUTE.items()]
+            result["env"] = [{"name":k,"value":v} for k,v in {**ROUTE,"NODE_ENV":"production","DEPLOYMENT_ENV":"production",
+                "DEV_FIXED_OTP_ENABLED":"false","COOKIE_SECURE":"true","PROCESS_ROLE":role,"OIDC_CLIENT_ID":"imbc-bff",
+                "KEYCLOAK_ADMIN_CLIENT_ID":"imbc-admin-api"}.items()]
+            for k in ("DATABASE_URL","S3_ACCESS_KEY","S3_SECRET_KEY","OIDC_CLIENT_SECRET","KEYCLOAK_ADMIN_CLIENT_SECRET","SESSION_SECRET","SMTP_URL"):
+                result["env"].append({"name":k,"valueFrom":{"secretKeyRef":{"name":"imbc-"+role+"-runtime","key":k}}})
+            for k in ("PUBLIC_URL","S3_ENDPOINT"):
+                result["env"].append({"name":k,"valueFrom":{"configMapKeyRef":{"name":"imbc-config","key":k}}})
+            if role=="worker":result["args"]=["node","dist/worker.js"]
+            if workload=="imbc-str-api":result["env"].append({"name":"TECHNICAL_REQUIREMENTS_RENDERER_SOCKET","value":"/run/imbc-renderer/pages.sock"})
         if role == "identity":
             result["ports"] = [{"name":"https-peer", "containerPort":8080}]
+            result["args"]=["start","--optimized"]
+            result["env"]=[{"name":k,"value":v} for k,v in {"KC_DB":"postgres","KC_HTTP_ENABLED":"true","KC_HTTP_RELATIVE_PATH":"/kc",
+               "KC_HOSTNAME":ROUTE["OIDC_INTERNAL_URL"]+"/kc","KC_PROXY_HEADERS":"xforwarded","KC_HOSTNAME_BACKCHANNEL_DYNAMIC":"false"}.items()]
+            for k in ("KC_DB_URL","KC_DB_USERNAME","KC_DB_PASSWORD"):
+                result["env"].append({"name":k,"valueFrom":{"secretKeyRef":{"name":"imbc-keycloak-db","key":k}}})
         if role == "renderer":
             result["securityContext"].update(runAsUser=1000, runAsGroup=1000, seccompProfile={
                 "type": "Localhost", "localhostProfile": f"imbc/renderer-{FINGERPRINT}.json"})
             result["command"] = ["/app/renderer-with-lock.sh"]
             result["env"] = [{"name": "RENDER_SOCKET", "value": "/run/imbc-renderer/pages.sock"}]
+        result["volumeMounts"]=[{"name":key,"mountPath":dest,**({"readOnly":True} if ro else {})}
+                                for key,(dest,ro) in HANDOFF.LAUNCH.dir_shapes(workload)[1][name].items()]
         return result
 
     resources = {
@@ -87,7 +135,10 @@ def fixture_bundle(identity="external-realm"):
             "template": {"metadata":{"labels":{"app.kubernetes.io/name":name}},
                          "spec": {"nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"},
                                   "serviceAccountName": "imbc-workload", "automountServiceAccountToken": False,
-                                  "containers": [pod_container(key, role) for key, role in parts.items()]}},
+                                  "enableServiceLinks":False,
+                                  "volumes":[{"name":k,"emptyDir":{**({"medium":m} if m else {}),"sizeLimit":size}}
+                                             for k,(size,m) in HANDOFF.LAUNCH.dir_shapes(name)[0].items()],
+                                  "containers": [pod_container(key, role, name) for key, role in parts.items()]}},
         }) for name, parts in deployments.items()
     }
     resources.update({f"service-{name}.json": fixture_resource("v1", "Service", name, spec={
@@ -101,15 +152,20 @@ def fixture_bundle(identity="external-realm"):
                       for name in HANDOFF.POLICIES})
     resources["account.json"] = fixture_resource("v1", "ServiceAccount", "imbc-workload", automountServiceAccountToken=False)
     resources["config.json"] = fixture_resource("v1", "ConfigMap", "imbc-config",
-                                                 data={"DEV_FIXED_OTP_ENABLED": "false", **ROUTE})
+                                                 data={"DEV_FIXED_OTP_ENABLED": "false","PUBLIC_URL":"https://portal.cluster-fixture.kz","S3_ENDPOINT":"https://objects.cluster-fixture.kz", **ROUTE})
     return resources
 
 
 def image_metadata(name, platform="linux/amd64"):
     arch = platform.split("/")[1]
-    config = raw({"os": "linux", "architecture": arch, "config": {"Labels": {
+    ent,cmd,wd=HANDOFF.LAUNCH.IMAGE.get(name,([],[],"/"))
+    user,environ=HANDOFF.LAUNCH.IMAGE_ENV.get(name,("1000",{}))
+    config = raw({"os": "linux", "architecture": arch, "config": {"User":user,"Env":[k+"="+v for k,v in environ.items()],"Entrypoint":ent,"Cmd":cmd,"WorkingDir":wd,"Labels": {
         "role": name, "org.opencontainers.image.revision": SOURCE if name != "external" else "d" * 40}}})
-    manifest = raw({"schemaVersion": 2, "config": {"digest": "sha256:"+HANDOFF.sha(config)}})
+    layer=("fake-layer-"+name).encode()
+    manifest=raw({"schemaVersion":2,"mediaType":HANDOFF.SCA_EXEC.MANIFEST,
+                  "config":{"mediaType":HANDOFF.SCA_EXEC.CONFIG,"size":len(config),"digest":"sha256:"+HANDOFF.sha(config)},
+                  "layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","size":len(layer),"digest":"sha256:"+HANDOFF.sha(layer)}]})
     return {"manifestDigest": "sha256:"+HANDOFF.sha(manifest), "imageID": "sha256:"+HANDOFF.sha(config),
             "manifest": base64.b64encode(manifest).decode(), "config": base64.b64encode(config).decode(),
             "architecture": arch, "os": "linux"}
@@ -161,24 +217,38 @@ def security_fixture(config, tweak=None, external_platform="linux/amd64"):
         for member in ("META-INF/MANIFEST.MF","com/google/common/collect/ImmutableList.class"):
             archive.writestr(zipfile.ZipInfo(member), b"invented, non-executable test bytes")
     fixed = add(fake.getvalue())
-    decision = {"kind":"imbc-target-security.v2", "decision":"reviewed-for-manual-handoff", **scope, "ociIntegritySha256":HANDOFF.sha(oci),
+    decision = {"kind":"imbc-target-security.v3", "decision":"reviewed-for-manual-handoff", **scope, "ociIntegritySha256":HANDOFF.sha(oci),
                 "liveAcceptanceSha256":HANDOFF.sha(raw(live)), "effectiveIdentity": dict(target),
                 "securityOwner":"security-fixture", "ownerReviewSha256":add(b"invented responsible owner review"),
                 "publishedAt":start, "expiresAt":expiry, "images":{}, "guava": {
                     "advisory":"CVE-2026-102554", "disposition":"fixed-bytes", "identityManifestDigest":target["manifestDigest"],
                     "providerInventorySha256":target["providerInventorySha256"], "routeEvidenceSha256":target["routeEvidenceSha256"], "expiresAt":expiry,
                     "jarSha256":[fixed], "evidenceSha256":add(b"invented qualified fixed bytes review")}}
+    authority,key=signing_authority(); root="/scratch/fixture-scan"
+    sql=sqlite3.connect(":memory:")
+    try:
+        sql.execute("create table synthetic_test_only(example text)")
+        synthetic_db=sql.serialize()
+    finally: sql.close()
+    common_exec={"kind":"imbc-target-sca-execution.v1","operator":"scan-approved","authoritySha256":HANDOFF.sha(authority),
+        "scope":copy.deepcopy(scope),"ociIntegritySha256":HANDOFF.sha(oci),"liveAcceptanceSha256":HANDOFF.sha(raw(live)),
+        "observedAt":start,"root":root,"environment":HANDOFF.SCA_EXEC.environment(root),"networkDenied":True,
+        "cleanScratchAndEnvironment":True,"rawOutputsUnmodified":True,"exitCodes":[0,0],"tools":copy.deepcopy(HANDOFF.SCA_EXEC.TOOLS),
+        "database":{"expandedSha256":add(synthetic_db),"schemaVersion":"v6.1.10","built":start,
+                    "vendorEvidenceSha256":add(b"synthetic vendor DB receipt")},"images":{}}
+    for scanner in ("grype","syft"):
+        assert add((SCRIPT.parent/("release2-"+scanner+".yaml")).read_bytes())==HANDOFF.SCA_EXEC.TOOLS[scanner]["configSha256"]
     for role in HANDOFF.SECURITY_ROLES:
         platform = identity_platform if role=="identity" else config["platform"]
         meta = image_metadata(identity_role if role=="identity" else role,platform); loc={"path":"/fixture.jar","layerID":"fixture-layer"}
         profile=HANDOFF.sca_profile()
-        inventory = {"descriptor":{"name":"syft", **profile["syft"]}, "source":{"type":"image","metadata":meta},
+        inventory = {"descriptor":{"name":"syft", **profile["syft"]}, "source":{"type":"image","metadata":meta,"name":"imbc/"+role,"version":meta["manifestDigest"]},
                      "artifacts":[{"id":role, "name":"guava" if role=="identity" else role, "version":"1",
                                    "type":"java-archive" if role=="identity" else "apk", "locations":[loc]}],
                      "files":[{"location":loc,"digests":[{"algorithm":"sha256","value":fixed}]}]}
         scan = {"source":{"type":"image","target":copy.deepcopy(meta)}, "descriptor":{"name":"grype","version":profile["grype"]["version"],
                 "configuration":{**profile["grype"]["configuration"],"only-fixed":False,"only-notfixed":False,"ignore-wontfix":False,"ignore":[],"exclude":[],"vex-documents":[],"vex-add":[]},
-                "db":{"status":{"valid":True,"built":start}},"timestamp":start},"matches":[]}
+                "db":{"status":{"valid":True,"built":start,"schemaVersion":"v6.1.10","path":root+"/db/6/vulnerability.db"}},"timestamp":start},"matches":[]}
         if tweak: tweak(role+"-sbom", inventory); tweak(role+"-scan", scan)
         findings = {HANDOFF.sha(HANDOFF.stable(row)): {"disposition":"fixed-bytes", "evidenceSha256":decision["guava"]["evidenceSha256"]}
                     for row in scan["matches"] if row["vulnerability"]["severity"]=="High"}
@@ -190,7 +260,16 @@ def security_fixture(config, tweak=None, external_platform="linux/amd64"):
         decision["images"][role] = {"manifestDigest":meta["manifestDigest"], "configDigest":meta["imageID"],
             "publicationEvidenceSha256":add(publication), "sbomSha256":add(inventory),
             "rawScanSha256":add(scan),"highDispositions":findings}
-    if tweak: tweak("decision", decision)
+        x=decision["images"][role]; ar, ix=archive_parts(identity_role if role=="identity" else role,platform);ar=add(ar)
+        rr={k:x[k] for k in ("manifestDigest","configDigest","sbomSha256","rawScanSha256")}
+        rr.update(platform=platform,archiveSha256=ar,indexSha256=ix)
+        rr.update(HANDOFF.SCA_EXEC.commands(root,role,platform,rr["manifestDigest"],ar))
+        if tweak:tweak(role+"-execution",rr)
+        common_exec["images"][role]=rr
+    if tweak:tweak("execution",common_exec)
+    statement=raw(common_exec)
+    decision["scanExecution"]={"authoritySha256":HANDOFF.sha(authority),"statementSha256":add(statement),"signatureSha256":add(sign(statement,key))}
+    if tweak: tweak("submitted-blobs",blobs); tweak("decision", decision)
     return oci, raw(live), raw(decision), blobs
 
 
@@ -271,7 +350,8 @@ class TargetSecurityTests(unittest.TestCase):
                 (directory/digest).write_bytes(content)
             if break_store:
                 break_store(directory, json.loads(decision))
-            return HANDOFF.target_security(config, roles, identity, decision, directory, datetime.now(timezone.utc))
+            anchor,_=signing_authority()
+            return HANDOFF.target_security(config, roles, identity, decision, directory, datetime.now(timezone.utc),anchor,HANDOFF.sha(anchor),directory)
 
     @staticmethod
     def finding(name, severity="High", guava=False):
@@ -297,6 +377,116 @@ class TargetSecurityTests(unittest.TestCase):
         self.assertEqual(self.inspect()["guavaDisposition"],"fixed-bytes")
         mixed = self.inspect(external_platform="linux/arm64")["images"]
         self.assertEqual((mixed["identity"]["platform"],mixed["api"]["platform"]),("linux/arm64","linux/amd64"))
+
+    def test_unreported_syft_exclusion_cannot_replace_the_signed_full_catalog(self):
+        # Real Syft 1.57.2 can report identical source AND descriptor with two vs one package.
+        # No findings are required: the changed inventory must fail even after repinning the security decision.
+        seen={}
+        def swap(tag,v):
+            if tag=="api-sbom":
+                v["artifacts"].append({"id":"second","name":"other","version":"1","type":"npm","locations":[]})
+            if tag=="submitted-blobs": seen["store"]=v
+            if tag=="decision":
+                role=v["images"]["api"];store=seen["store"];full=json.loads(store[role["sbomSha256"]])
+                excluded=copy.deepcopy(full);excluded["artifacts"].pop()
+                self.assertEqual((len(full["artifacts"]),len(excluded["artifacts"])),(2,1))
+                for k in ("source","descriptor"):self.assertEqual(excluded[k],full[k])
+                b=raw(excluded);role["sbomSha256"]=HANDOFF.sha(b);store[HANDOFF.sha(b)]=b
+        with self.assertRaisesRegex(HANDOFF.Refused,"security-scanner-execution"):
+            self.inspect(swap)
+
+    def test_even_signed_exclusions_unauthorized_tools_database_or_miswired_inputs_are_refused(self):
+        for tag, change in (
+            ("api-execution",lambda r:r["syftArgv"].extend(["--exclude","fixture/path"])),
+            ("renderer-execution",lambda r:r["syftArgv"].__setitem__(r["syftArgv"].index("squashed"),"all-layers")),
+            ("web-execution",lambda r:r["grypeArgv"].__setitem__(1,"sbom:/different/catalog.json")),
+            ("api-execution",lambda r:r.update(grypeStdout="/elsewhere/filtered.json")),
+            ("identity-execution",lambda r:r.update(archiveSha256="7"*64)),
+            ("web-execution",lambda r:r.update(indexSha256="7"*64)),
+            ("web-execution",lambda r:r.update(rawScanSha256="7"*64)),
+            ("web-execution",lambda r:r.update(sbomSha256="7"*64)),
+            ("api-execution",lambda r:r.update(platform="linux/arm64")),
+            ("execution",lambda a:a["database"].update(expandedSha256="7"*64)),
+            ("execution",lambda a:a["database"].update(schemaVersion="v6.99.2")),
+            ("execution",lambda a:a["database"].update(built="2000-01-01T00:00:00Z")),
+            ("execution",lambda a:a["tools"]["syft"].update(configSha256="7"*64)),
+            ("execution",lambda a:a["tools"]["grype"].update(binarySha256="7"*64)),
+            ("execution",lambda a:a["environment"].update(SYFT_EXCLUDE="fixture/path")),
+            ("execution",lambda a:a.update(networkDenied=False)),
+            ("execution",lambda a:a.update(exitCodes=[True,False])),
+            ("execution",lambda a:a["scope"].update(sourceSha="b"*40)),
+            ("execution",lambda a:a["images"].pop("identity")),
+            ("decision",lambda a:a["scanExecution"].pop("signatureSha256")),
+        ):
+            with self.subTest(tag=tag,change=change),self.assertRaisesRegex(HANDOFF.Refused,"security-scanner-execution"):
+                self.inspect(lambda t,v:change(v) if t==tag else None)
+        def bad_bytes(d,a):
+            st=json.loads((d/a["scanExecution"]["statementSha256"]).read_bytes())
+            (d/st["database"]["expandedSha256"]).write_bytes(b"SQLite format 3\0different bytes")
+        with self.assertRaisesRegex(HANDOFF.Refused,"security-scanner-execution"):
+            self.inspect(break_store=bad_bytes)
+
+    def test_wrong_operator_signature_wrong_namespace_unsigned_claim_and_external_trust_pin(self):
+        for mode in ("self-signed","namespace","tamper-statement","untrusted-authority"):
+            altered={}
+            def bad(tag,v):
+                if tag=="submitted-blobs":altered["store"]=v
+                if tag!="decision":return
+                st=v["scanExecution"];d=altered["store"];msg=d[st["statementSha256"]]
+                authority,key=signing_authority("unknown" if mode in ("self-signed","untrusted-authority") else "approved")
+                if mode=="untrusted-authority":st["authoritySha256"]=HANDOFF.sha(authority)
+                if mode=="tamper-statement":
+                    x=msg+b"\n";st["statementSha256"]=HANDOFF.sha(x);d[HANDOFF.sha(x)]=x;return
+                sig=sign(msg,key,"wrong-domain" if mode=="namespace" else HANDOFF.SCA_EXEC.NS)
+                st["signatureSha256"]=HANDOFF.sha(sig);d[HANDOFF.sha(sig)]=sig
+            with self.subTest(mode=mode),self.assertRaisesRegex(HANDOFF.Refused,"security-scanner-execution"):
+                self.inspect(bad)
+
+    def test_oci_entrypoint_user_baked_environment_and_volumes_are_part_of_effective_launch(self):
+        for n in HANDOFF.LAUNCH.IMAGE:
+            full=json.loads(base64.b64decode(image_metadata(n)["config"]))["config"]
+            self.assertTrue(HANDOFF.LAUNCH.image_defaults(n,full))
+            for k,v in (("Env",full["Env"]+["NODE_OPTIONS=--trace-warnings"]),("Env",full["Env"]+["HTTP_PROXY=http://fixture.local"]),
+                        ("User","0"),("Entrypoint",["alternative"]),("Cmd",["different"]),("Volumes",{"/opt/keycloak/providers":{}})):
+                self.assertFalse(HANDOFF.LAUNCH.image_defaults(n,{**full,k:v}))
+
+    def test_constrained_execution_cannot_overlay_providers_or_redirect_api_by_pod_overrides(self):
+        def rejected(which,change):
+            cfg={**BASE_CONFIG,"identityMode":"bundled-keycloak"}
+            b=fixture_bundle("bundled-keycloak");d=b["deployment-"+which+".json"]
+            pod=d["spec"]["template"]["spec"]; c=pod["containers"][0]
+            change(d,pod,c)
+            with self.assertRaises(HANDOFF.Refused):
+                HANDOFF.workload_inventory({k:raw(v) for k,v in b.items()},cfg,oci_manifest_receipt()["roles"],FINGERPRINT,ISSUER,SERVICE)
+        for source in ({"configMap":{"name":"extra"}},{"secret":{"secretName":"extra"}},{"projected":{"sources":[]}},{"emptyDir":{}}):
+            for dst in ("/opt/keycloak/providers/extra.jar","/opt/keycloak/providers","/opt/keycloak"):
+                def mutate(d,p,c):
+                    p["volumes"].append({"name":"overlay",**source})
+                    c["volumeMounts"].append({"name":"overlay","mountPath":dst,"subPath":"extra.jar","readOnly":True})
+                with self.subTest(source=next(iter(source)),dst=dst):rejected("imbc-keycloak",mutate)
+        for workload in ("imbc-api","imbc-worker","imbc-str-api","imbc-keycloak","imbc-web"):
+            for change in (
+                lambda d,p,c:p.update(hostAliases=[{"ip":"192.0.2.1","hostnames":["identity.cluster-fixture.kz"]}]),
+                lambda d,p,c:p.update(dnsPolicy="None",dnsConfig={"nameservers":["192.0.2.1"]}),
+                lambda d,p,c:p.update(hostname="alternate"),lambda d,p,c:p.update(subdomain="alternate"),
+                lambda d,p,c:p.update(enableServiceLinks=True),
+                lambda d,p,c:p.update(initContainers=[{"name":"setup"}]),
+                lambda d,p,c:p.update(ephemeralContainers=[{"name":"extra"}]),
+                lambda d,p,c:c.update(command=["/bin/sh"]),lambda d,p,c:c.update(args=["different"]),
+                lambda d,p,c:c.update(lifecycle={"postStart":{"exec":{"command":["different"]}}}),
+                lambda d,p,c:c.update(livenessProbe={"exec":{"command":["different"]}}),
+                lambda d,p,c:c.update(envFrom=[{"secretRef":{"name":"unbounded"}}]),
+                lambda d,p,c:c.setdefault("env",[]).append({"name":"NODE_OPTIONS","value":"--trace-warnings"}),
+                lambda d,p,c:c.update(volumeDevices=[{"name":"extra","devicePath":"/dev/extra"}]),
+                lambda d,p,c:c.update(resources={"limits":{"fixture.vendor/device":"1"}}),
+                lambda d,p,c:d["spec"]["template"]["metadata"].update(annotations={"sidecar.istio.io/inject":"true"}),
+            ):
+                with self.subTest(workload=workload,change=change):rejected(workload,change)
+        for key in ("JAVA_OPTS_APPEND","KC_SPI_THEME_CACHE_THEMES","LD_PRELOAD","JAVA_TOOL_OPTIONS"):
+            rejected("imbc-keycloak",lambda d,p,c:c["env"].append({"name":key,"value":"alternative"}))
+        for change in (lambda d,p,c:c["volumeMounts"][1].update(readOnly=False),
+                       lambda d,p,c:c["volumeMounts"][1].update(subPath="other")):
+            rejected("imbc-str-api",change)
 
     def test_binding_expiry_publication_and_provider_scope_fail_closed(self):
         for tag, mutate, reason in (
@@ -387,8 +577,8 @@ class TargetSecurityTests(unittest.TestCase):
         data=fixture_bundle()
         for name in ("imbc-api","imbc-worker","imbc-str-api"):
             c=data["deployment-"+name+".json"]["spec"]["template"]["spec"]["containers"][0]
-            c["envFrom"]=[{"secretRef":{"name":"imbc-runtime"}}]
-            c["env"]=[{"name":k,"valueFrom":{"configMapKeyRef":{"name":"imbc-config","key":k}}} for k in ROUTE]
+            c["env"]=[e for e in c["env"] if e["name"] not in ROUTE]+[
+                {"name":k,"valueFrom":{"configMapKeyRef":{"name":"imbc-config","key":k}}} for k in ROUTE]
         self.assertTrue(verify(data))
         self.assertEqual(HANDOFF.identity_route("https://sso.cluster-fixture.kz:8443/realms/another"),
                          {"OIDC_ISSUER":"https://sso.cluster-fixture.kz:8443/realms/another",
@@ -559,6 +749,7 @@ class LocalGitTests(unittest.TestCase):
         evidence = self.root / "evidence"; evidence.mkdir(exist_ok=True)
         for digest, data in blobs.items(): (evidence / digest).write_bytes(data)
         (self.root / "security.json").write_bytes(security)
+        authority,_=signing_authority(); (self.root/"scanner-authority.json").write_bytes(authority)
         for name, content in (("approval.json", config_raw), ("oci.json", oci or self.oci),
                               ("acceptance.json", live or self.live)):
             (self.root / name).write_bytes(content)
@@ -567,7 +758,8 @@ class LocalGitTests(unittest.TestCase):
                                  str(self.root / "approval.json"), "--approval-sha256", expected_sha or HANDOFF.sha(config_raw),
                                  "--oci-receipt", str(self.root / "oci.json"), "--live-receipt",
                                  str(self.root / "acceptance.json"), "--security-decision", str(self.root/"security.json"),
-                                 "--security-evidence", str(evidence), "--output", str(out)],
+                                 "--security-evidence", str(evidence),"--scanner-authority",str(self.root/"scanner-authority.json"),
+                                 "--scanner-authority-sha256",HANDOFF.sha(authority),"--scanner-materials",str(evidence),"--output", str(out)],
                                 capture_output=True, timeout=20)
         return result, out
 

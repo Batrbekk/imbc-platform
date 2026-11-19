@@ -1,0 +1,9 @@
+check-for-app-update: false
+package:
+  search-indexed-archives: true
+  search-unindexed-archives: false
+  nested-archive-max-depth: 2
+  nested-archive-max-memory-bytes: 268435456
+  nested-archive-max-disk-bytes: 2147483648
+license:
+  content: none

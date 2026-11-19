@@ -132,7 +132,9 @@ python3 -I infrastructure/kubernetes/scripts/prepare-manual-argo-handoff.py prep
   --repo "$LOCAL_GITOPS_CHECKOUT" --approval "$APPROVED_SCOPE_FILE" \
   --approval-sha256 "$APPROVED_SCOPE_SHA256" --oci-receipt "$OCI_INTEGRITY_RECEIPT" \
   --live-receipt "$ACCEPTED_PLATFORM_RECEIPT" --security-decision "$TARGET_SECURITY_DECISION" \
-  --security-evidence "$PRIVATE_CONTENT_ADDRESSED_EVIDENCE" --output "$NEW_PRIVATE_HANDOFF_DIR"
+  --security-evidence "$PRIVATE_CONTENT_ADDRESSED_EVIDENCE" --scanner-materials "$PRIVATE_OCI_AND_DB" \
+  --scanner-authority "$SEPARATELY_TRUSTED_SCANNER_PUBLIC_RECORD" --scanner-authority-sha256 "$INDEPENDENT_AUTHORITY_PIN" \
+  --output "$NEW_PRIVATE_HANDOFF_DIR"
 ```
 
 ## Решение владельца безопасности для цели
@@ -143,7 +145,7 @@ python3 -I infrastructure/kubernetes/scripts/prepare-manual-argo-handoff.py prep
 антивирусную проверку и не разрешает внешнее тестирование на проникновение.
 
 Подготовить три независимых входа: OCI integrity v1, live acceptance v3 и
-решение безопасности v2. Профиль поддерживает один маршрут Identity:
+решение безопасности v3. Профиль поддерживает один маршрут Identity:
 браузер и BFF обращаются к одному публичному HTTPS origin. В обеих операторских
 квитанциях `effectiveIdentity` содержит `issuer`, `internalOrigin` (только
 origin без пути), `adminRealm`, `platform`, `manifestDigest`, `configDigest`,
@@ -165,7 +167,7 @@ origin без пути), `adminRealm`, `platform`, `manifestDigest`, `configDige
 Разрешено конкретное значение или обязательный `valueFrom.configMapKeyRef`
 с именем `imbc-config` и одноимённым ключом. Отсутствующее, пустое,
 дублированное, унаследованное только через `envFrom` или ссылающееся на Secret
-значение не подходит. Явная запись имеет приоритет над `envFrom`. Нестандартный
+значение не подходит. В этом профиле массовый импорт окружения через `envFrom` запрещён. Нестандартный
 HTTPS-порт должен входить в оба адреса. Внутренний DNS/private origin в этом
 профиле не поддерживается. OIDC-клиент e8 использует origin из `OIDC_INTERNAL_URL`
 для discovery/token/JWKS; административный клиент использует этот origin и
@@ -174,7 +176,7 @@ HTTPS-порт должен входить в оба адреса. Внутре�
 проверяет владелец в целевой среде.
 
 Полностью проверенный владельцем файл `--security-decision` имеет
-`kind: imbc-target-security.v2`, `decision: reviewed-for-manual-handoff`,
+`kind: imbc-target-security.v3`, `decision: reviewed-for-manual-handoff`,
 все 11 полей целевой области из approval, `ociIntegritySha256`,
 `liveAcceptanceSha256` и копию `effectiveIdentity`. Поля `publishedAt` и
 `expiresAt` — UTC в формате `YYYY-MM-DDTHH:MM:SSZ`; решение действует
@@ -183,6 +185,10 @@ HTTPS-порт должен входить в оба адреса. Внутре�
 и дефисов, начало — буква) и `ownerReviewSha256` исходной записи о ревью.
 Независимый владелец сверяет полномочия и подлинность решения по согласованному
 каналу: поле с именем и совпадение хеша сами по себе не удостоверяют личность.
+Обязателен `scanExecution` с тремя SHA-256: `authoritySha256`, `statementSha256`,
+`signatureSha256`. [Порядок проверки подписи, исходных сканов и профиля запуска](kubernetes-sca-execution.md)
+описывает отдельный ключ оператора и входные файлы. Прежние отчёты без этой
+подписи не дают пакет; подписывать присланные JSON без наблюдения сканирования нельзя.
 
 В `--security-evidence` положить обычные файлы по SHA-256 их фактических байтов
 (имя — только 64 строчных hex-символа, без расширения). Квитанции остаются
@@ -225,7 +231,7 @@ HTTPS-порт должен входить в оба адреса. Внутре�
 - Для сырых отчётов зафиксирован [профиль охвата Syft/Grype](../../infrastructure/kubernetes/scripts/release2-sca-coverage.json):
   Syft 1.57.2, Grype 0.122.1, каталоги и параметры поиска пакетов/архивов,
   хеширование файлов, distro и matchers. Профиль проверен на всех пяти
-  исходных парах e8. Исключены время и локальные пути к отключённым кэшам,
+  исходных парах e8. Сами поля descriptor не отражают все опции командной строки Syft. Именно поэтому требуется подписанное исполнение и проверка его материальных входов. Исключены время и локальные пути к отключённым кэшам,
   а не условия поиска. Новую поддерживаемую версию и её покрытие рассматривают
   отдельно; одних имён сканеров и нуля находок недостаточно.
 

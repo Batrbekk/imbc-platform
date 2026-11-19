@@ -11,13 +11,18 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
+from types import SimpleNamespace
 import stat
 import subprocess
 import sys
 import tempfile
+import tarfile
 import zipfile
 
 
+SCA_EXEC = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("argo_sca_execution.py"))))
+LAUNCH = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("argo_launch_profile.py"))))
 HEX = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -442,18 +447,21 @@ def security_image(name, subject, config, image, read, published, guava, profile
                               "security-guava-jar")
                 except zipfile.BadZipFile:
                     raise Refused("security-guava-jar") from None
+    if not external and name != "file-cutover":
+        runtime = document(base64.b64decode(sbom["source"]["metadata"]["config"],validate=True))
+        check(LAUNCH.image_defaults(name,runtime.get("config",{})), "security-image-launch")
     return {"platform": platform, "manifestDigest": image["manifestDigest"], "configDigest": image["configDigest"],
             "sbomSha256": image["sbomSha256"], "rawScanSha256": image["rawScanSha256"],
             "rawRows": len(scan["matches"]), "rawBySeverity": severities, "reviewedHighRows": reviewed_rows}
 
 
-def target_security(config, roles, live_identity, raw, evidence, now):
+def target_security(config, roles, live_identity, raw, evidence, now, authority, authority_pin, materials):
     pins = config["verification"]
     pin(raw, pins["securityDecisionSha256"], "security-decision-pin")
     decision = document(raw)
     fields(decision, ("kind", "decision", *SCOPE, "ociIntegritySha256", "liveAcceptanceSha256", "publishedAt", "expiresAt",
-                      "securityOwner", "ownerReviewSha256", "effectiveIdentity", "images", "guava"), "security-decision-schema")
-    check(decision["kind"] == "imbc-target-security.v2" and decision["decision"] == "reviewed-for-manual-handoff"
+                      "securityOwner", "ownerReviewSha256", "effectiveIdentity", "images", "guava", "scanExecution"), "security-decision-schema")
+    check(decision["kind"] == "imbc-target-security.v3" and decision["decision"] == "reviewed-for-manual-handoff"
           and all(decision[k] == config[k] for k in SCOPE)
           and all(decision[k] == pins[k] for k in ("ociIntegritySha256", "liveAcceptanceSha256")), "security-decision-target")
     published, expires = (moment(decision[k], True) for k in ("publishedAt", "expiresAt"))
@@ -488,9 +496,16 @@ def target_security(config, roles, live_identity, raw, evidence, now):
                                     read, published, g, profiles) for n in SECURITY_ROLES}
         check(all(len({v[k] for v in result.values()}) == 5 for k in ("manifestDigest", "configDigest")),
               "security-image-inventory")
+        try:
+            execution = SCA_EXEC.verify(authority_raw=authority, authority_pin=authority_pin, materials=materials,
+                refs=decision["scanExecution"], decision=decision, scope_keys=SCOPE, roles=roles, reader=read,
+                parser=document, published=published, moment=moment)
+        except (SCA_EXEC.Rejected, OSError, ValueError, TypeError, KeyError, AttributeError, tarfile.TarError,
+                subprocess.TimeoutExpired, IndexError, OverflowError):
+            raise Refused("security-scanner-execution") from None
     finally:
         os.close(directory)
-    return {"securityOwner": decision["securityOwner"], "expiresAt": decision["expiresAt"], "images": result,
+    return {"scanExecution":execution, "securityOwner": decision["securityOwner"], "expiresAt": decision["expiresAt"], "images": result,
             "scaCoverageSha256": SCA_PROFILE_SHA,
             "guavaDisposition": g["disposition"], "providerInventorySha256": identity["providerInventorySha256"],
             "identityRouteEvidenceSha256": identity["routeEvidenceSha256"], "servingInstances": instances,
@@ -622,7 +637,7 @@ def workload_inventory(bundle, config, roles, seccomp, issuer, bundled_service):
     }
     optional = {("policy/v1", "PodDisruptionBudget", name) for name in deployments}
     allowed = required | optional
-    found, templates, keycloak_service = set(), {}, None
+    found, templates, keycloak_service, config_data = set(), {}, None, None
     for raw in bundle.values():
         check(not re.search(rb"(?:configuration-required|qualification-required|:preview)", raw, re.I),
               "preview-manifest")
@@ -635,6 +650,7 @@ def workload_inventory(bundle, config, roles, seccomp, issuer, bundled_service):
             spec = obj(resource.get("spec"))
             check_deployment(spec, deployments[name], config, roles, seccomp, issuer)
             templates[name] = spec
+            check(not obj(spec["template"].get("metadata",{})).get("annotations"), "security-launch-profile")
         if kind == "Service":
             spec = obj(resource.get("spec"))
             if name == "keycloak":
@@ -647,7 +663,7 @@ def workload_inventory(bundle, config, roles, seccomp, issuer, bundled_service):
         if kind == "ServiceAccount":
             check(resource.get("automountServiceAccountToken") is False, "service-account-token")
         if kind == "ConfigMap":
-            data = obj(resource.get("data"))
+            data = config_data = obj(resource.get("data"))
             check(all(data.get(k) == v for k,v in identity_route(issuer).items()), "security-manifest-issuer")
             check(not resource.get("binaryData") and data.get("DEV_FIXED_OTP_ENABLED") == "false"
                   and not any(re.search(r"(?:PASSWORD|TOKEN|SECRET|PRIVATE_KEY|DATABASE_URL)", name, re.I) for name in data)
@@ -655,6 +671,12 @@ def workload_inventory(bundle, config, roles, seccomp, issuer, bundled_service):
     check(required <= found, "required-workloads-missing")
     if config["identityMode"] == "bundled-keycloak":
         check_bundled_service(templates, keycloak_service, bundled_service)
+    for name,spec in templates.items():
+        check(spec["template"].get("metadata")=={"labels":{"app.kubernetes.io/name":name}}, "security-launch-profile")
+        try:
+            LAUNCH.verify(name,spec["template"]["spec"],config_data,identity_route(issuer))
+        except (LAUNCH.Rejected, TypeError, KeyError, AttributeError, ValueError):
+            raise Refused("security-launch-profile") from None
     return sorted({(api.split("/")[0] if "/" in api else "", kind) for api, kind, _ in found})
 
 
@@ -832,8 +854,11 @@ def write_package(path, control, bootstrap, receipt):
 def prepare(args):
     config = approved(read_local(args.approval), args.approval_sha256)
     roles, seccomp, journal, identity = participants(config, read_local(args.oci_receipt), read_local(args.live_receipt))
+    check(not args.scanner_authority.resolve().is_relative_to(args.security_evidence.resolve())
+          and not args.scanner_authority.resolve().is_relative_to(args.scanner_materials.resolve()), "security-scanner-authority")
     security = target_security(config, roles, identity, read_local(args.security_decision), args.security_evidence,
-                               datetime.now(timezone.utc))
+                               datetime.now(timezone.utc),read_local(args.scanner_authority),
+                               args.scanner_authority_sha256,args.scanner_materials)
     manifests = bundle_from_git(args.repo, config)
     allowed = workload_inventory(manifests, config, roles, seccomp, identity["issuer"], identity["bundledService"])
     control = control_plane(config, allowed)
@@ -871,6 +896,9 @@ def main():
     command.add_argument("--live-receipt", type=Path, required=True)
     command.add_argument("--security-decision", type=Path, required=True)
     command.add_argument("--security-evidence", type=Path, required=True)
+    command.add_argument("--scanner-authority", type=Path, required=True)
+    command.add_argument("--scanner-authority-sha256", required=True)
+    command.add_argument("--scanner-materials", type=Path, required=True)
     command.add_argument("--output", type=Path, required=True)
     measure = commands.add_parser("bundle-pin", help="measure a local Git bundle for independent review",
                                   allow_abbrev=False)
