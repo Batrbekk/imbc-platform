@@ -24,19 +24,21 @@ GIT_ENV = {
     'GIT_ALLOW_PROTOCOL': '', 'GIT_TERMINAL_PROMPT': '0',
 }
 CHECKS = frozenset({
-    'verifiedVisible', 'draftHidden', 'sevenVerifiedSections', 'surveyReportBound',
-    'currentRequestLinked', 'legacyMappedAndUnresolved', 'makerNdaLinked',
-    'quiescentNonemptyQueue', 'restrictedAppRole',
+    'verifiedVisible', 'draftHidden', 'sevenVerifiedSections', 'catalogRegionFacet',
+    'surveyReportBound', 'surveyNoticeLinked',
+    'currentRequestLinked', 'legacyMappedAndUnresolved', 'currentFixtureNdaLinked',
+    'quiescentFixtureQueue', 'restrictedAppRole',
 })
 MINIMUM = {
     'accounts': 5, 'profiles': 2, 'sections': 7, 'sectionRevisions': 7,
-    'catalog': 1, 'catalogSectionLinks': 7, 'dueDiligence': 1, 'files': 7,
+    'catalog': 1, 'catalogSectionLinks': 7, 'catalogFacets': 1, 'dueDiligence': 1, 'files': 7,
     'fileVersions': 7, 'survey': 1, 'surveyOperations': 1, 'surveyPublication': 1,
+    'surveyOutbox': 1, 'legacyImbcSource': 1, 'legacyOperatorSource': 1,
     'legacyCaptures': 2, 'legacyMappings': 2, 'operatorRequests': 2,
-    'operatorParties': 2, 'requestOperations': 1, 'policyRules': 83,
-    'ndaVersions': 1, 'accountNda': 1, 'profileNda': 1, 'queueJobs': 1,
+    'operatorParties': 2, 'requestOperations': 1, 'requestOutbox': 1, 'policyRules': 83,
+    'ndaVersions': 1, 'accountNda': 2, 'profileNda': 2, 'audit': 1, 'queueJobs': 1,
 }
-OPTIONAL = frozenset({'catalogFacets', 'surveyOutbox', 'imbcRequests', 'requestOutbox'})
+OPTIONAL = frozenset({'imbcRequests', 'ndaBridge'})
 
 
 class Refused(ValueError):
