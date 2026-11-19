@@ -1,13 +1,17 @@
 """Offline, local Git only. Receipts and manifests are invented for refusal controls."""
 
+import base64
 import copy
+from datetime import datetime, timedelta, timezone
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "prepare-manual-argo-handoff.py"
@@ -21,12 +25,14 @@ SERVER = "https://api.cluster-fixture.kz:6443"
 REGISTRY = "registry.build-fixture.kz/imbc"
 SECRET_MARKER = "SYNTHETIC_SECRET_SENTINEL"
 FINGERPRINT = "7" * 64
+ISSUER = "https://identity.cluster-fixture.kz/kc/realms/imbc"
+FIXTURE_DAY = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 BASE_CONFIG = {
-    "version": 1, "environment": "production", "repositoryUrl": GIT, "releaseCommit": "b" * 40, "sourceSha": SOURCE,
+    "version": 2, "environment": "production", "repositoryUrl": GIT, "releaseCommit": "b" * 40, "sourceSha": SOURCE,
     "bundlePath": BASE_PATH, "bundleSha256": "c" * 64, "platform": "linux/amd64",
     "destination": {"server": SERVER, "namespace": HANDOFF.KUBE_NAMESPACE}, "argoNamespace": "imbc-system",
     "registryPath": REGISTRY, "identityMode": "external-realm",
-    "verification": {"ociIntegritySha256": "6" * 64, "liveAcceptanceSha256": "8" * 64},
+    "verification": {"ociIntegritySha256": "6" * 64, "liveAcceptanceSha256": "8" * 64, "securityDecisionSha256": "9" * 64},
 }
 
 
@@ -35,9 +41,8 @@ def raw(value):
 
 
 def oci_manifest_receipt():
-    roles = {name: {"manifestDigest": "sha256:" + str(i) * 64, "configDigest": "sha256:" + "f" * 64,
-                    "indexSha256": "e" * 64}
-             for i, name in enumerate(("api", "web", "identity", "renderer", "file-cutover"), 1)}
+    roles = {n: {"manifestDigest": image_metadata(n)["manifestDigest"], "configDigest": image_metadata(n)["imageID"],
+                 "indexSha256": "e" * 64} for n in HANDOFF.SECURITY_ROLES}
     roles["worker"] = roles["migrator"] = roles["api"]
     return {"version": 1, "kind": "oci-static-integrity", "release": 2, "sourceSha": SOURCE, "platform": "linux/amd64",
             "approvalSha256": "c" * 64, "journalSha256": "d" * 64,
@@ -62,6 +67,8 @@ def fixture_bundle(identity="external-realm"):
                   "imagePullPolicy": "IfNotPresent",
                   "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
                                       "capabilities": {"drop": ["ALL"]}}}
+        if role in ("api", "worker"):
+            result["env"] = [{"name":"OIDC_ISSUER", "value":ISSUER}]
         if role == "renderer":
             result["securityContext"].update(runAsUser=1000, runAsGroup=1000, seccompProfile={
                 "type": "Localhost", "localhostProfile": f"imbc/renderer-{FINGERPRINT}.json"})
@@ -85,20 +92,88 @@ def fixture_bundle(identity="external-realm"):
     resources.update({f"policy-{name}.json": fixture_resource("networking.k8s.io/v1", "NetworkPolicy", name, spec={})
                       for name in HANDOFF.POLICIES})
     resources["account.json"] = fixture_resource("v1", "ServiceAccount", "imbc-workload", automountServiceAccountToken=False)
-    resources["config.json"] = fixture_resource("v1", "ConfigMap", "imbc-config", data={"DEV_FIXED_OTP_ENABLED": "false"})
+    resources["config.json"] = fixture_resource("v1", "ConfigMap", "imbc-config",
+                                                 data={"DEV_FIXED_OTP_ENABLED": "false", "OIDC_ISSUER": ISSUER})
     return resources
 
 
-def pinned_receipts(config):
+def image_metadata(name, platform="linux/amd64"):
+    arch = platform.split("/")[1]
+    config = raw({"os": "linux", "architecture": arch, "config": {"Labels": {
+        "role": name, "org.opencontainers.image.revision": SOURCE if name != "external" else "d" * 40}}})
+    manifest = raw({"schemaVersion": 2, "config": {"digest": "sha256:"+HANDOFF.sha(config)}})
+    return {"manifestDigest": "sha256:"+HANDOFF.sha(manifest), "imageID": "sha256:"+HANDOFF.sha(config),
+            "manifest": base64.b64encode(manifest).decode(), "config": base64.b64encode(config).decode(),
+            "architecture": arch, "os": "linux"}
+
+
+def security_fixture(config, tweak=None, external_platform="linux/amd64"):
+    now = FIXTURE_DAY
+    stamp = lambda value: value.strftime("%Y-%m-%dT%H:%M:%SZ")
+    start, expiry = stamp(now), stamp(now+timedelta(days=5))
+    blobs = {}
+    def add(b):
+        b = b if isinstance(b, bytes) else raw(b)
+        k = HANDOFF.sha(b); blobs[k] = b
+        return k
+    scope = {k: config[k] for k in HANDOFF.SCOPE}
+    identity_role = "external" if config["identityMode"] == "external-realm" else "identity"
+    inspection = add(b"invented inspection of effective target image, runtime mounts and providers")
+    identity_platform = external_platform if identity_role=="external" else config["platform"]
+    target = {"issuer": ISSUER, "platform":identity_platform,
+              "manifestDigest": image_metadata(identity_role,identity_platform)["manifestDigest"],
+              "configDigest":image_metadata(identity_role,identity_platform)["imageID"]}
+    provider = {"kind": "imbc-effective-identity-providers.v1", **{k: config[k] for k in ("destination","platform","identityMode")},
+                **target, "observedAt": start, "servingReplicas":2, "allServingReplicasMatch":True,
+                "additionalProviderSha256": [], "inspectionEvidenceSha256": inspection}
+    if tweak: tweak("provider", provider)
+    target["providerInventorySha256"] = add(provider)
     oci = raw(oci_manifest_receipt())
-    oci_sha = HANDOFF.sha(oci)
-    acceptance = {
-        "version": 1, "kind": "imbc-live-acceptance", **{k: config[k] for k in HANDOFF.SCOPE},
-        "ociIntegritySha256": oci_sha, "journalSha256": "d" * 64, "rendererSeccompSha256": FINGERPRINT,
-        "gates": {name: "9" * 64 for name in HANDOFF.GATES},
-    }
-    config["verification"] = {"ociIntegritySha256": oci_sha, "liveAcceptanceSha256": HANDOFF.sha(raw(acceptance))}
-    return oci, raw(acceptance)
+    live = {"version": 2, "kind": "imbc-live-acceptance", **scope, "ociIntegritySha256": HANDOFF.sha(oci),
+            "journalSha256": "d"*64, "rendererSeccompSha256": FINGERPRINT, "effectiveIdentity": target,
+            "gates": {name:"9"*64 for name in HANDOFF.GATES}}
+    fake = io.BytesIO()
+    with zipfile.ZipFile(fake,"w") as archive:
+        for member in ("META-INF/MANIFEST.MF","com/google/common/collect/ImmutableList.class"):
+            archive.writestr(zipfile.ZipInfo(member), b"invented, non-executable test bytes")
+    fixed = add(fake.getvalue())
+    decision = {"kind":"imbc-target-security.v1", "decision":"reviewed-for-manual-handoff", **scope, "ociIntegritySha256":HANDOFF.sha(oci),
+                "liveAcceptanceSha256":HANDOFF.sha(raw(live)), "effectiveIdentity": dict(target),
+                "securityOwner":"security-fixture", "ownerReviewSha256":add(b"invented responsible owner review"),
+                "publishedAt":start, "expiresAt":expiry, "images":{}, "guava": {
+                    "advisory":"CVE-2026-102554", "disposition":"fixed-bytes", "identityManifestDigest":target["manifestDigest"],
+                    "providerInventorySha256":target["providerInventorySha256"], "expiresAt":expiry,
+                    "jarSha256":[fixed], "evidenceSha256":add(b"invented qualified fixed bytes review")}}
+    for role in HANDOFF.SECURITY_ROLES:
+        platform = identity_platform if role=="identity" else config["platform"]
+        meta = image_metadata(identity_role if role=="identity" else role,platform); loc={"path":"/fixture.jar","layerID":"fixture-layer"}
+        inventory = {"descriptor":{"name":"syft"}, "source":{"type":"image","metadata":meta},
+                     "artifacts":[{"id":role, "name":"guava" if role=="identity" else role, "version":"1",
+                                   "type":"java-archive" if role=="identity" else "apk", "locations":[loc]}],
+                     "files":[{"location":loc,"digests":[{"algorithm":"sha256","value":fixed}]}]}
+        scan = {"source":{"type":"image","target":copy.deepcopy(meta)}, "descriptor":{"name":"grype",
+                "configuration":{"only-fixed":False,"only-notfixed":False,"ignore-wontfix":False,"ignore":[],"exclude":[],"vex-documents":[],"vex-add":[]},
+                "db":{"status":{"valid":True,"built":start}},"timestamp":start},"matches":[]}
+        if tweak: tweak(role+"-sbom", inventory); tweak(role+"-scan", scan)
+        findings = {HANDOFF.sha(HANDOFF.stable(row)): {"disposition":"fixed-bytes", "evidenceSha256":decision["guava"]["evidenceSha256"]}
+                    for row in scan["matches"] if row["vulnerability"]["severity"]=="High"}
+        publication = {"kind":"imbc-image-publication.v1", "role":role, "destination":config["destination"],
+            "platform":platform, "repository":config["registryPath"]+"/"+HANDOFF.ROLE_NAMES.get(role,role),
+            "manifestDigest":meta["manifestDigest"], "configDigest":meta["imageID"], "observedAt":start,
+            "registryEvidenceSha256":add(("invented publication bytes for "+role).encode())}
+        if tweak: tweak(role+"-publication", publication)
+        decision["images"][role] = {"manifestDigest":meta["manifestDigest"], "configDigest":meta["imageID"],
+            "publicationEvidenceSha256":add(publication), "sbomSha256":add(inventory),
+            "rawScanSha256":add(scan),"highDispositions":findings}
+    if tweak: tweak("decision", decision)
+    return oci, raw(live), raw(decision), blobs
+
+
+def pinned_receipts(config):
+    oci, live, decision, _ = security_fixture(config)
+    config["verification"] = {"ociIntegritySha256":HANDOFF.sha(oci), "liveAcceptanceSha256":HANDOFF.sha(live),
+                              "securityDecisionSha256":HANDOFF.sha(decision)}
+    return oci, live
 
 
 class ApprovalTests(unittest.TestCase):
@@ -158,11 +233,125 @@ class ApprovalTests(unittest.TestCase):
             HANDOFF.participants(config, raw(inspected), raw(changed_live))
 
 
+class TargetSecurityTests(unittest.TestCase):
+    def inspect(self, tweak=None, mode="external-realm", break_store=None, external_platform="linux/amd64"):
+        config = {**copy.deepcopy(BASE_CONFIG), "identityMode":mode}
+        oci, live, decision, blobs = security_fixture(config, tweak, external_platform)
+        config["verification"] = {k: HANDOFF.sha(raw_bytes) for k,raw_bytes in (
+            ("ociIntegritySha256",oci), ("liveAcceptanceSha256",live), ("securityDecisionSha256",decision))}
+        roles, _, _, identity = HANDOFF.participants(config, oci, live)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for digest, content in blobs.items():
+                (directory/digest).write_bytes(content)
+            if break_store:
+                break_store(directory, json.loads(decision))
+            return HANDOFF.target_security(config, roles, identity, decision, directory, datetime.now(timezone.utc))
+
+    @staticmethod
+    def finding(name, severity="High", guava=False):
+        return {"artifact":{"id":name, "name":"guava" if guava else name, "version":"1",
+                            "type":"java-archive" if guava else "apk"},
+                "vulnerability":{"id":"GHSA-xxph-c9ww-hj94" if guava else "FIXTURE-001", "severity":severity},
+                "relatedVulnerabilities":[{"id":"CVE-2026-102554"}] if guava else []}
+
+    def test_exact_effective_image_and_reviewed_high_stay_visible_for_both_modes(self):
+        def modify(tag, value):
+            if tag=="identity-scan": value["matches"] = [self.finding("identity",guava=True)]
+            if tag=="decision":
+                value["guava"]["disposition"] = "scoped-reviewed"
+                for review in value["images"]["identity"]["highDispositions"].values():
+                    review["disposition"] = "scoped-reviewed"
+        results = [self.inspect(modify, mode) for mode in ("external-realm","bundled-keycloak")]
+        self.assertNotEqual(results[0]["images"]["identity"]["manifestDigest"], results[1]["images"]["identity"]["manifestDigest"])
+        for result in results:
+            self.assertEqual(set(result["images"]),set(HANDOFF.SECURITY_ROLES))
+            self.assertEqual(result["images"]["identity"]["rawBySeverity"]["High"],1)
+            self.assertEqual(result["guavaDisposition"],"scoped-reviewed")
+            self.assertFalse(result["targetRealityVerifiedByThisTool"])
+        self.assertEqual(self.inspect()["guavaDisposition"],"fixed-bytes")
+        mixed = self.inspect(external_platform="linux/arm64")["images"]
+        self.assertEqual((mixed["identity"]["platform"],mixed["api"]["platform"]),("linux/arm64","linux/amd64"))
+
+    def test_binding_expiry_publication_and_provider_scope_fail_closed(self):
+        for tag, mutate, reason in (
+            ("decision", lambda v:v.update(sourceSha="d"*40),"security-decision-target"),
+            ("decision", lambda v:v["destination"].update(namespace="wrong"),"security-decision-target"),
+            ("decision", lambda v:v.update(expiresAt=v["publishedAt"]),"security-decision-window"),
+            ("decision", lambda v:v.update(publishedAt="2099-01-01T00:00:00Z"),"security-decision-window"),
+            ("decision", lambda v:v.update(securityOwner=""),"security-responsible-owner"),
+            ("decision", lambda v:v["effectiveIdentity"].update(manifestDigest="sha256:"+"a"*64),"security-effective-identity"),
+            ("decision", lambda v:v["images"].pop("file-cutover"),"security-image-inventory"),
+            ("decision", lambda v:v["images"]["identity"].update(manifestDigest=image_metadata("identity")["manifestDigest"]),"security-image-digest"),
+            ("provider", lambda v:v.update(issuer="https://different.cluster-fixture.kz/realms/imbc"),"security-provider-inventory"),
+            ("provider", lambda v:v.update(observedAt="1999-01-01T00:00:00Z"),"security-provider-inventory"),
+            ("provider", lambda v:v.update(allServingReplicasMatch=False),"security-provider-inventory"),
+            ("web-publication", lambda v:v.update(configDigest=image_metadata("api")["imageID"]),"security-publication"),
+            ("api-scan", lambda v:v["source"]["target"].update(config=image_metadata("identity")["config"]),"security-scan-subject"),
+            ("api-sbom", lambda v:v["source"]["metadata"].update(architecture="arm64"),"security-scan-subject"),
+            ("api-scan", lambda v:v["descriptor"]["configuration"].update({"only-fixed":True}),"security-filtered-scan"),
+            ("api-scan", lambda v:v.update(ignoredMatches=[{}]),"security-filtered-scan"),
+            ("api-scan", lambda v:v["descriptor"]["db"]["status"].update(built="1999-01-01T00:00:00Z"),"security-scan-date"),
+            ("api-scan", lambda v:v.update(matches=[self.finding("api","Critical")]),"security-critical"),
+            ("api-scan", lambda v:v.update(matches=[{**self.finding("api","Low"),
+                        "relatedVulnerabilities":[{"id":"FIXTURE-002","severity":"Critical"}]}]),"security-critical"),
+            ("api-scan", lambda v:v.update(matches=[{**self.finding("api","Low"),
+                        "relatedVulnerabilities":[{"id":"FIXTURE-003","severity":"High"}]}]),"security-unresolved-high"),
+            ("web-scan", lambda v:v.update(matches=[self.finding("api")]),"security-scan-package"),
+        ):
+            with self.subTest(tag=tag,reason=reason), self.assertRaisesRegex(HANDOFF.Refused,"^"+reason+"$"):
+                self.inspect(lambda k,v:mutate(v) if k==tag else None)
+
+    def test_no_unreviewed_high_or_automatic_guava_waiver(self):
+        for issue, reason in (("missing","security-unresolved-high"),("open","security-unresolved-high"),
+                              ("invented","security-high-coverage"),("guava-open","security-guava"),
+                              ("added-provider","security-guava"),("guava-other-digest","security-guava"),
+                              ("different-review","security-guava-disposition"),("known-old-fixed","security-guava-known-bytes")):
+            def modify(tag,v):
+                if tag=="identity-scan": v["matches"]=[self.finding("identity",guava=True)]
+                if issue=="added-provider" and tag=="provider": v["additionalProviderSha256"]=["1"*64]
+                if issue=="known-old-fixed" and tag=="identity-sbom": v["files"][0]["digests"][0]["value"]=HANDOFF.E8_GUAVA_JAR
+                if tag!="decision": return
+                dispos=v["images"]["identity"]["highDispositions"];ref=next(iter(dispos))
+                if issue=="missing": dispos.clear()
+                if issue=="open": dispos[ref]["disposition"]="open"
+                if issue=="invented": dispos["a"*64]=dispos[ref]
+                if issue=="guava-open": v["guava"]["disposition"]="open"
+                if issue=="added-provider": v["guava"]["disposition"]="scoped-reviewed"
+                if issue=="guava-other-digest": v["guava"]["identityManifestDigest"]=image_metadata("api")["manifestDigest"]
+                if issue=="different-review":v["guava"]["disposition"]="scoped-reviewed"
+                if issue=="known-old-fixed":v["guava"]["jarSha256"]=[HANDOFF.E8_GUAVA_JAR]
+            with self.subTest(issue=issue), self.assertRaisesRegex(HANDOFF.Refused,"^"+reason+"$"):
+                self.inspect(modify)
+
+    def test_evidence_is_required_even_for_finding_free_scan(self):
+        def change(folder,v):
+            (folder/v["images"]["web"]["rawScanSha256"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(HANDOFF.Refused,"security-evidence-bytes"):
+            self.inspect(break_store=change)
+        def remove_fixed(folder,v):
+            (folder/v["guava"]["jarSha256"][0]).unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.inspect(break_store=remove_fixed)
+        def unpin(tag,v):
+            if tag=="decision": v["guava"]["disposition"]="open"
+        with self.assertRaisesRegex(HANDOFF.Refused,"security-guava"):
+            self.inspect(unpin)
+
+    def test_issuer_cannot_be_switched_in_the_rendered_bundle(self):
+        for name in ("config.json","deployment-imbc-worker.json","deployment-imbc-str-api.json"):
+            manifests=fixture_bundle()
+            if name=="config.json": manifests[name]["data"]["OIDC_ISSUER"]="https://other.cluster-fixture.kz/realms/imbc"
+            else: manifests[name]["spec"]["template"]["spec"]["containers"][0]["env"]=[]
+            with self.subTest(name=name), self.assertRaisesRegex(HANDOFF.Refused,"security-manifest-issuer"):
+                HANDOFF.workload_inventory({k:raw(v) for k,v in manifests.items()},BASE_CONFIG,oci_manifest_receipt()["roles"],FINGERPRINT,ISSUER)
+
+
 class ManifestTests(unittest.TestCase):
     def verify(self, resources, identity="external-realm"):
         return HANDOFF.workload_inventory({name: raw(item) for name, item in resources.items()},
                                           {**BASE_CONFIG, "identityMode": identity},
-                                          oci_manifest_receipt()["roles"], FINGERPRINT)
+                                          oci_manifest_receipt()["roles"], FINGERPRINT, ISSUER)
 
     def test_minimal_namespace_privileges_cover_both_explicit_identity_modes(self):
         allowed = self.verify(fixture_bundle())
@@ -255,6 +444,10 @@ class LocalGitTests(unittest.TestCase):
 
     def run_prepare(self, config=None, oci=None, live=None, expected_sha=None, repo=None):
         config_raw = raw(config or self.config)
+        _, _, security, blobs = security_fixture(config or self.config)
+        evidence = self.root / "evidence"; evidence.mkdir(exist_ok=True)
+        for digest, data in blobs.items(): (evidence / digest).write_bytes(data)
+        (self.root / "security.json").write_bytes(security)
         for name, content in (("approval.json", config_raw), ("oci.json", oci or self.oci),
                               ("acceptance.json", live or self.live)):
             (self.root / name).write_bytes(content)
@@ -262,7 +455,8 @@ class LocalGitTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", str(SCRIPT), "prepare", "--repo", str(repo or self.repo), "--approval",
                                  str(self.root / "approval.json"), "--approval-sha256", expected_sha or HANDOFF.sha(config_raw),
                                  "--oci-receipt", str(self.root / "oci.json"), "--live-receipt",
-                                 str(self.root / "acceptance.json"), "--output", str(out)],
+                                 str(self.root / "acceptance.json"), "--security-decision", str(self.root/"security.json"),
+                                 "--security-evidence", str(evidence), "--output", str(out)],
                                 capture_output=True, timeout=20)
         return result, out
 
@@ -272,6 +466,8 @@ class LocalGitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(SECRET_MARKER.encode(), result.stdout + result.stderr)
         receipt = json.loads((out / "handoff-receipt.json").read_bytes())
+        self.assertEqual(set(receipt["security"]["images"]),set(HANDOFF.SECURITY_ROLES))
+        self.assertFalse(receipt["security"]["targetRealityVerifiedByThisTool"])
         self.assertEqual(receipt["manifestCount"], len(fixture_bundle()))
         self.assertFalse(receipt["syncAuthorized"] or receipt["deployed"] or receipt["liveAdmissionQualifiedByThisTool"])
         controls = (out / "argo-control-plane.json").read_bytes()
@@ -315,6 +511,19 @@ class LocalGitTests(unittest.TestCase):
         again, _ = self.run_prepare()
         self.assertIn(b"output-must-be-new", again.stderr)
         self.assertEqual((out / "argo-control-plane.json").read_bytes(), controls)
+
+    def test_missing_or_unpinned_security_inputs_never_create_output(self):
+        path = self.root/"never-created"
+        args = [sys.executable,"-I",str(SCRIPT),"prepare","--repo",str(self.repo),"--approval",str(self.root/"a"),
+                "--approval-sha256","0"*64,"--oci-receipt",str(self.root/"o"),"--live-receipt",str(self.root/"l"),"--output",str(path)]
+        absent = subprocess.run(args,capture_output=True,timeout=10)
+        self.assertEqual(absent.returncode,2)
+        self.assertFalse(path.exists())
+        bad = copy.deepcopy(self.config);bad["verification"]["securityDecisionSha256"]="f"*64
+        failed,out=self.run_prepare(bad)
+        self.assertEqual(failed.returncode,1)
+        self.assertIn(b"security-decision-pin",failed.stderr)
+        self.assertFalse(out.exists())
 
     def test_measurement_and_pins_cannot_trust_a_working_tree_or_an_alternate_origin(self):
         measure = subprocess.run([sys.executable, str(SCRIPT), "bundle-pin", "--repo", str(self.repo),

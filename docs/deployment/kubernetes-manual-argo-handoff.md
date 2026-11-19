@@ -68,7 +68,7 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "environment": "production",
   "repositoryUrl": "<approved https origin ending in .git>",
   "releaseCommit": "<40 hex GitOps commit>",
@@ -85,12 +85,13 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
   "identityMode": "external-realm",
   "verification": {
     "ociIntegritySha256": "<sha256 of reviewed oci-static-integrity receipt>",
-    "liveAcceptanceSha256": "<sha256 of reviewed imbc-live-acceptance receipt>"
+    "liveAcceptanceSha256": "<sha256 of reviewed imbc-live-acceptance v2 receipt>",
+    "securityDecisionSha256": "<sha256 of independently reviewed target security decision>"
   }
 }
 ```
 
-Нужны две отдельные квитанции:
+Нужны три отдельные квитанции:
 
 - **OCI integrity** — неизменённый `oci-static-integrity` от независимого
   OCI verifier, Release 2 (подготовлен в ветке верификатора OCI). Совпадают
@@ -98,15 +99,17 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
   migrator совпадает весь digest-набор. Самой квитанции сборки кандидатов
   недостаточно. При смене утверждённого рубежа `0060_forecast_imbc_staff_read`
   обновить профиль выпуска и заново согласовать статическую проверку.
-- **Live acceptance** — операторская квитанция версии `1` с
+- **Live acceptance** — операторская квитанция версии `2` с
   `kind: "imbc-live-acceptance"`. Повторить все 11 полей области из approval
   (`environment`…`identityMode`, без `version` и `verification`), добавить
-  `ociIntegritySha256`, `journalSha256`, `rendererSeccompSha256` и объект `gates`.
+  `ociIntegritySha256`, `journalSha256`, `rendererSeccompSha256`, `effectiveIdentity` и объект `gates`.
   `rendererSeccompSha256` — SHA-256 производного Localhost профиля, который
   владелец реально сверил на нодах. Каждое поле `gates` ниже содержит
   SHA-256 отдельного принятого закрытого свидетельства, а не лог или секрет.
   Составлять квитанцию только после проверки фактов и владельцев по этому
   SHA, образам, назначению и платформе.
+
+- **Target security** — заключение уполномоченного владельца об опубликованных байтах, сырых результатах SCA и фактическом Identity. Схема и ограничения приведены в следующем разделе.
 
 | Поле `gates` | Что должен принять владелец |
 | --- | --- |
@@ -118,8 +121,8 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
 | `strIsolationAndEdge` | Штатный PNG, отказ обходных сетевых путей, допуск профиля на реальных нодах и точный маршрут edge. |
 | `uatLoadAndOperations` | Приёмка IMBC, SLO/load, мониторинг, операторы и порядок открытия трафика. |
 
-Хеши доказывают соответствие выбранным файлам. Генератор не видит
-приватные свидетельства и не подтверждает правдивость их содержания;
+Хеши доказывают соответствие выбранным файлам. Генератор читает приложенные
+свидетельства безопасности и не подтверждает правдивость удалённых наблюдений;
 независимые владельцы сверяют их и согласуют SHA-256 итогового approval
 по утверждённому каналу. Нет файла или положительной приёмки — нет пакета
 для передачи. Не создавать квитанции из синтетических тестов.
@@ -128,8 +131,68 @@ JSON-квитанцию. `bundleSha256` — SHA-256 склейки записе�
 python3 -I infrastructure/kubernetes/scripts/prepare-manual-argo-handoff.py prepare \
   --repo "$LOCAL_GITOPS_CHECKOUT" --approval "$APPROVED_SCOPE_FILE" \
   --approval-sha256 "$APPROVED_SCOPE_SHA256" --oci-receipt "$OCI_INTEGRITY_RECEIPT" \
-  --live-receipt "$ACCEPTED_PLATFORM_RECEIPT" --output "$NEW_PRIVATE_HANDOFF_DIR"
+  --live-receipt "$ACCEPTED_PLATFORM_RECEIPT" --security-decision "$TARGET_SECURITY_DECISION" \
+  --security-evidence "$PRIVATE_CONTENT_ADDRESSED_EVIDENCE" --output "$NEW_PRIVATE_HANDOFF_DIR"
 ```
+
+## Решение владельца безопасности для цели
+
+Это правило упаковки релиза. [NFR-11 спецификации v1.4](../analyst/2026-11-16/specification-v1.4.ru.md)
+описывает согласованный перечень контролей ASVS и способы приёмки: тест,
+демонстрацию или ревью. Оно не обещает сертификацию ASVS Level 2, не вводит
+антивирусную проверку и не разрешает внешнее тестирование на проникновение.
+
+Подготовить три независимых входа: OCI integrity v1, live acceptance v2 и
+решение безопасности. В live acceptance обязательное поле
+`effectiveIdentity` содержит `issuer` (полный HTTPS issuer realm), `platform` этого Identity,
+`manifestDigest`, `configDigest` и `providerInventorySha256`. Это фактически
+обслуживающий цель Identity: при внешнем realm локальный Keycloak из OCI
+комплекта его не заменяет. Для встроенного Keycloak оба digest совпадают с
+OCI и платформа совпадает с платформой приложения. У внешнего сервиса платформа может отличаться. В утверждённом `imbc-config` указать этот `OIDC_ISSUER`; контейнерам
+API, worker и STR BFF передать его явно, значением либо обязательным
+`valueFrom.configMapKeyRef` с именем `imbc-config` и ключом `OIDC_ISSUER`.
+Так последующий `envFrom` не сможет его подменить.
+
+Полностью проверенный владельцем файл `--security-decision` имеет
+`kind: imbc-target-security.v1`, `decision: reviewed-for-manual-handoff`,
+все 11 полей целевой области из approval, `ociIntegritySha256`,
+`liveAcceptanceSha256` и копию `effectiveIdentity`. Поля `publishedAt` и
+`expiresAt` — UTC в формате `YYYY-MM-DDTHH:MM:SSZ`; решение действует
+с момента публикации до срока, максимум 30 суток. Обязательны идентификатор
+ответственного по безопасности `securityOwner` (3–64 строчных букв, цифр
+и дефисов, начало — буква) и `ownerReviewSha256` исходной записи о ревью.
+Независимый владелец сверяет полномочия и подлинность решения по согласованному
+каналу: поле с именем и совпадение хеша сами по себе не удостоверяют личность.
+
+В `--security-evidence` положить обычные файлы по SHA-256 их фактических байтов
+(имя — только 64 строчных hex-символа, без расширения). Квитанции остаются
+приватными. Предел — 64 МиБ на файл и 256 МиБ на весь набор. Сервер, registry и сканер не вызываются. Форматы вложений:
+
+| Вход | Обязательные значения |
+| --- | --- |
+| `images` решения | Ровно `api`, `web`, `identity`, `renderer`, `file-cutover`, пять разных manifest. API, worker и migrator используют одни байты; file-cutover — отдельный операционный образ вне Argo workload. У каждой записи: `manifestDigest`, `configDigest`, `sbomSha256`, `rawScanSha256`, `publicationEvidenceSha256`, `highDispositions`. |
+| Публикация | JSON `kind: imbc-image-publication.v1`: `role`, `destination`, `platform`, `repository` без тега, оба digest, `observedAt`, `registryEvidenceSha256` байтов независимого подтверждения публикации. Для внешнего Identity допустим другой настоящий registry/repository. |
+| Инвентаризация Identity | JSON `kind: imbc-effective-identity-providers.v1`: `destination`, `platform`, `identityMode`, `issuer`, оба digest, `observedAt`, `servingReplicas` (положительное число), `allServingReplicasMatch: true`, `additionalProviderSha256` (массив digest дополнительных исполняемых providers) и `inspectionEvidenceSha256` свидетельства обследования всех обслуживающих realm экземпляров; разные digest или наборы providers не проходят. Владелец проверяет **эффективные** providers, включая mounts, плагины и SPI, а также состав установленной темы. Список только из архива локальной сборки не устанавливает состав внешнего сервиса. |
+| Исходные отчёты | Syft JSON и Grype JSON относятся к одной конечной платформе, manifest и config. Нужны встроенные manifest/config и список пакетов; для Guava — locations и SHA-256 файлов. В Grype нужны результаты, время скана, действительная база с датой сборки. Возраст базы, публикации образа и инвентаризации providers — до 30 суток на момент решения. Сканы с только исправленными/неисправленными результатами, VEX, исключениями или отдельными скрытыми совпадениями не принимаются; разрешены пустые ignore rules или точные четыре стандартных правила kernel headers ранее проверенного Grype 0.122.1. |
+| Строки High | Ключ `highDispositions` — SHA-256 UTF-8 JSON всей исходной записи Grype `matches[]`: ключи объектов отсортированы, без ASCII-экранирования Unicode и без пробелов между элементами. Значение: `{"disposition":"fixed-bytes" или "scoped-reviewed","evidenceSha256":"…"}`. Владелец обосновывает исправление в поставленных байтах или ограниченное по цели и сроку решение. При более высокой оценке связанного advisory применяется она; исходная гистограмма не меняется. Любой Critical, открытый High, пропущенная строка или лишняя запись блокируют упаковку. Все уровни и число строк остаются в результате вместе с пинами исходных отчётов. |
+| `guava` решения | Обязательные поля: `advisory: CVE-2026-102554`, `disposition`, `identityManifestDigest`, `providerInventorySha256`, `jarSha256` (отсортированные уникальные SHA-256 фактических Guava JAR из SBOM), `evidenceSha256`, `expiresAt` (тот же срок, что у решения). Правило действует **даже если сканер не напечатал CVE**. Для Guava строка High под этим CVE или GHSA-xxph-c9ww-hj94 должна содержать то же решение и ту же ссылку на свидетельство. |
+
+Для `fixed-bytes` нужны непустой список JAR, их реальные байты под
+соответствующими SHA-256 и проверка исправления ответственным владельцем.
+Точные прежние байты Guava 33.6.0-jre из e8f1692 не становятся исправленными
+при переименовании, смене тега или новом отчёте. Для `scoped-reviewed`
+необходимо явное решение этого владельца по **этому** Identity и его
+инвентаризации с нулём дополнительных providers. Порог упаковки не удаляет
+исходную High-строку и не выдаёт исключение сам. Предыдущее локальное
+обследование e8f1692: 0 Critical, 28 High, из них Guava оставалась открытой;
+закреплённый разбор: `git show 72493e7600c06a81bc47af011b3352d98b925227:docs/handoff/2026-11-19-release2-dependency-triage.md`.
+Без нового решения для реальной цели передача остановлена.
+
+В момент ручной синхронизации владельцы повторно проверяют время, опубликованные
+digest, issuer и состав providers; смена поставленных байтов, конфигурации
+или истечение срока требуют нового решения и approval. Пакет не подтверждает
+удалённую реальность, не устанавливает политику в кластере и не разрешает sync.
+
 
 ## Разделение установки и ручного допуска
 

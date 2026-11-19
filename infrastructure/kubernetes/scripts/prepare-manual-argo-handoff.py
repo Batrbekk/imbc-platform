@@ -2,8 +2,11 @@
 """Prepare (never apply) a reviewed Release 2 Argo CD handoff from local Git objects."""
 
 import argparse
+import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -131,7 +135,7 @@ def approved(val, expected_sha):
     pin(val, expected_sha, "approval-pin-mismatch")
     config = document(val)
     fields(config, ("version", *SCOPE, "verification"), "approval-schema")
-    check(type(config["version"]) is int and config["version"] == 1 and config["environment"] == "production",
+    check(type(config["version"]) is int and config["version"] == 2 and config["environment"] == "production",
           "unsupported-environment")
     repo_host = immutable_git_source(config)
     check(matches(COMMIT, config["sourceSha"]) and config["sourceSha"] != "0" * 40, "immutable-commit-required")
@@ -149,7 +153,7 @@ def approved(val, expected_sha):
     registry = REGISTRY.fullmatch(config["registryPath"]) if isinstance(config["registryPath"], str) else None
     check(registry and allowed_host(registry[1]) and registry[2].endswith("/imbc")
           and not RESERVED.intersection(registry[2].split("/")), "invalid-registry-path")
-    fields(config["verification"], ("ociIntegritySha256", "liveAcceptanceSha256"), "verification-pin-schema")
+    fields(config["verification"], ("ociIntegritySha256", "liveAcceptanceSha256", "securityDecisionSha256"), "verification-pin-schema")
     check(all(matches(HEX, v) for v in config["verification"].values()), "verification-pin-schema")
     return config
 
@@ -184,15 +188,245 @@ def participants(config, oci_raw, acceptance_raw):
           "oci-receipt-journal")
     live = document(acceptance_raw)
     fields(live, ("version", "kind", *SCOPE, "ociIntegritySha256", "journalSha256",
-                  "rendererSeccompSha256", "gates"), "live-receipt-schema")
-    check(type(live["version"]) is int and live["version"] == 1 and live["kind"] == "imbc-live-acceptance"
+                  "rendererSeccompSha256", "effectiveIdentity", "gates"), "live-receipt-schema")
+    check(type(live["version"]) is int and live["version"] == 2 and live["kind"] == "imbc-live-acceptance"
           and all(live[key] == config[key] for key in SCOPE)
           and live["ociIntegritySha256"] == pins["ociIntegritySha256"]
           and live["journalSha256"] == oci["journalSha256"]
           and matches(HEX, live["rendererSeccompSha256"]), "live-receipt-scope")
     fields(live["gates"], GATES, "live-gate-inventory")
     check(all(matches(HEX, value) for value in live["gates"].values()), "live-gate-evidence-pin")
-    return roles, live["rendererSeccompSha256"], oci["journalSha256"]
+    return roles, live["rendererSeccompSha256"], oci["journalSha256"], live["effectiveIdentity"]
+
+
+# Supported raw evidence formats: Syft image JSON and Grype image JSON. Nothing is fetched.
+SECURITY_ROLES = ("api", "file-cutover", "identity", "renderer", "web")
+GUAVA = {"CVE-2026-102554", "GHSA-xxph-c9ww-hj94"}
+E8_GUAVA_JAR = "dc573e1fca4fd5454f4a5fd3d7da2df03002876a4175bafc14a95980dd7713b3"
+E8_IDENTITY_MANIFEST = "sha256:bb32cfac2097943a933b6b689bae0b2ac623afacdc2c1a9f43351871747f8347"
+# The four standard kernel-header match rules in reviewed Grype 0.122.1, or no ignore rules.
+DEFAULT_GRYPE_IGNORES = "de91806bbc574052d009c46ef8fcbe768232385cd2639ae9853cb6f73692d1d5"
+MAX_SECURITY_BLOB = 64 * 1024 * 1024
+UTC_SECONDS = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
+def stable(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def moment(value, canonical=False):
+    check(isinstance(value, str) and len(value) <= 40 and (not canonical or matches(UTC_SECONDS, value)),
+          "security-time")
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        check(result.tzinfo is not None, "security-time")
+        return result.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        raise Refused("security-time") from None
+
+
+def security_blob(directory, digest):
+    check(matches(HEX, digest) and digest != "0"*64, "security-evidence-ref")
+    fd = os.open(digest, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+    with os.fdopen(fd, "rb") as stream:
+        s = os.fstat(fd)
+        check(stat.S_ISREG(s.st_mode) and 0 < s.st_size <= MAX_SECURITY_BLOB, "security-evidence-size")
+        raw = stream.read(MAX_SECURITY_BLOB + 1)
+    check(len(raw) == s.st_size, "security-evidence-size")
+    pin(raw, digest, "security-evidence-bytes")
+    return raw
+
+
+def effective_identity(config, roles, live, decision, read, published):
+    keys = ("issuer", "platform", "manifestDigest", "configDigest", "providerInventorySha256")
+    fields(live, keys, "security-effective-identity")
+    issuer = re.fullmatch(r"https://([^/:]+)/(?:kc/)?realms/([A-Za-z0-9_-]{1,64})", live["issuer"]) if isinstance(live["issuer"], str) else None
+    check(issuer and allowed_host(issuer[1]) and live == decision and live["platform"] in ("linux/amd64", "linux/arm64")
+          and all(matches(DIGEST, live[k]) for k in ("manifestDigest", "configDigest")), "security-effective-identity")
+    if config["identityMode"] == "bundled-keycloak":
+        check(live["platform"] == config["platform"] and all(live[k] == roles["identity"][k]
+              for k in ("manifestDigest", "configDigest")), "security-bundled-identity")
+    inv = document(read(live["providerInventorySha256"]))
+    fields(inv, ("kind", "destination", "platform", "identityMode", "issuer", "manifestDigest", "configDigest",
+                 "observedAt", "servingReplicas", "allServingReplicasMatch", "additionalProviderSha256",
+                 "inspectionEvidenceSha256"), "security-provider-inventory")
+    providers = inv["additionalProviderSha256"]
+    check(inv["kind"] == "imbc-effective-identity-providers.v1"
+          and all(inv[k] == config[k] for k in ("destination", "identityMode"))
+          and all(inv[k] == live[k] for k in ("issuer", "platform", "manifestDigest", "configDigest"))
+          and type(inv["servingReplicas"]) is int and 0 < inv["servingReplicas"] <= 10000 and inv["allServingReplicasMatch"] is True
+          and published-timedelta(days=30) <= moment(inv["observedAt"], True) <= published
+          and isinstance(providers, list) and len(providers) <= 256 and all(matches(HEX, x) for x in providers)
+          and len(providers) == len(set(providers)), "security-provider-inventory")
+    read(inv["inspectionEvidenceSha256"])
+    return len(providers)
+
+
+def image_subject(meta, image, config, external, platform):
+    os_name, arch = platform.split("/")
+    check(isinstance(meta, dict) and meta.get("manifestDigest") == image["manifestDigest"]
+          and meta.get("imageID") == image["configDigest"] and meta.get("architecture") == arch
+          and meta.get("os") == os_name, "security-scan-subject")
+    try:
+        manifest, runtime = (base64.b64decode(meta[k], validate=True) for k in ("manifest", "config"))
+    except (KeyError, ValueError, TypeError):
+        raise Refused("security-scan-subject") from None
+    check("sha256:"+sha(manifest) == image["manifestDigest"] and "sha256:"+sha(runtime) == image["configDigest"]
+          and document(manifest).get("config", {}).get("digest") == image["configDigest"], "security-scan-subject")
+    actual = document(runtime)
+    check(actual.get("os") == os_name and actual.get("architecture") == arch
+          and (external or actual.get("config", {}).get("Labels", {}).get("org.opencontainers.image.revision") == config["sourceSha"]),
+          "security-scan-subject")
+
+
+def guava_jars(sbom):
+    packages = [a for a in sbom["artifacts"] if a.get("name") == "guava" or
+                str(a.get("purl", "")).startswith("pkg:maven/com.google.guava/guava@")]
+    files = {}
+    for f in sbom.get("files", []):
+        loc = f.get("location", {})
+        files.setdefault((loc.get("path"), loc.get("layerID")), set()).update(
+            d.get("value") for d in f.get("digests", []) if d.get("algorithm") == "sha256")
+    jars = set()
+    for pkg in packages:
+        locations = pkg.get("locations")
+        check(isinstance(locations, list) and len(locations) > 0, "security-guava-files")
+        for loc in locations:
+            found = files.get((loc.get("path"), loc.get("layerID")), set())
+            check(len(found) == 1 and all(matches(HEX, value) for value in found), "security-guava-files")
+            jars.update(found)
+    return sorted(jars)
+
+
+def security_image(name, subject, config, image, read, published, guava):
+    fields(image, ("manifestDigest", "configDigest", "publicationEvidenceSha256", "sbomSha256", "rawScanSha256",
+                   "highDispositions"), "security-image")
+    check(all(image[k] == subject[k] for k in ("manifestDigest", "configDigest")), "security-image-digest")
+    external = name == "identity" and config["identityMode"] == "external-realm"
+    platform = subject["platform"] if external else config["platform"]
+    publication = document(read(image["publicationEvidenceSha256"]))
+    fields(publication, ("kind", "role", "destination", "platform", "repository", "manifestDigest",
+                         "configDigest", "observedAt", "registryEvidenceSha256"), "security-publication")
+    registry = REGISTRY.fullmatch(publication["repository"]) if isinstance(publication["repository"], str) else None
+    check(publication["kind"] == "imbc-image-publication.v1" and publication["role"] == name
+          and registry and allowed_host(registry[1]) and publication["platform"] == platform and publication["destination"] == config["destination"]
+          and all(publication[k] == image[k] for k in ("manifestDigest", "configDigest"))
+          and (external or publication["repository"] == config["registryPath"]+"/"+ROLE_NAMES.get(name, name))
+          and published-timedelta(days=30) <= moment(publication["observedAt"], True) <= published, "security-publication")
+    read(publication["registryEvidenceSha256"])
+    sbom, scan = (document(read(image[k])) for k in ("sbomSha256", "rawScanSha256"))
+    check(sbom.get("descriptor", {}).get("name") == "syft" and sbom.get("source", {}).get("type") == "image"
+          and isinstance(sbom.get("artifacts"), list) and 0 < len(sbom["artifacts"]) <= 200000
+          and scan.get("source", {}).get("type") == "image", "security-sbom-scan-format")
+    image_subject(sbom["source"].get("metadata"), image, config, external, platform)
+    image_subject(scan["source"].get("target"), image, config, external, platform)
+    desc = scan.get("descriptor", {})
+    options, db = desc.get("configuration", {}), desc.get("db", {}).get("status", {})
+    check(desc.get("name") == "grype" and db.get("valid") is True
+          and published-timedelta(days=30) <= moment(db.get("built")) <= moment(desc.get("timestamp")) <= published,
+          "security-scan-date")
+    check(all(options.get(k) is False for k in ("only-fixed", "only-notfixed"))
+          and (options.get("ignore-wontfix") is False or options.get("ignore-wontfix") == "")
+          and all(options.get(k) == [] for k in ("exclude", "vex-documents", "vex-add"))
+          and (options.get("ignore") == [] or sha(stable(options.get("ignore"))) == DEFAULT_GRYPE_IGNORES)
+          and not scan.get("ignoredMatches") and isinstance(scan.get("matches"), list), "security-filtered-scan")
+    decisions, high = image["highDispositions"], set()
+    severities = dict.fromkeys(("Critical", "High", "Medium", "Low", "Negligible", "Unknown"), 0)
+    def package(row):
+        key = tuple(obj(row).get(k) for k in ("id", "name", "version", "type"))
+        check(all(isinstance(v, str) and v for v in key), "security-scan-package")
+        return key
+    catalog = {package(a) for a in sbom["artifacts"]}
+    check(isinstance(decisions, dict) and len(decisions) <= 4096, "security-high-coverage")
+    reviewed_rows = 0
+    for match in scan["matches"]:
+        vul = obj(match.get("vulnerability"))
+        sev = vul.get("severity")
+        check(sev in severities, "security-findings")
+        related = match.get("relatedVulnerabilities", [])
+        check(isinstance(related, list), "security-findings")
+        reported = [sev] + [obj(v)["severity"] for v in related if "severity" in obj(v)]
+        check(all(s in severities for s in reported), "security-findings")
+        check("Critical" not in reported, "security-critical")
+        check(package(match.get("artifact")) in catalog, "security-scan-package")
+        severities[sev] += 1
+        if "High" not in reported:
+            continue
+        reviewed_rows += 1
+        key = sha(stable(match)); high.add(key)
+        review = decisions.get(key)
+        fields(review, ("disposition", "evidenceSha256"), "security-unresolved-high")
+        check(review["disposition"] in ("fixed-bytes", "scoped-reviewed"), "security-unresolved-high")
+        read(review["evidenceSha256"])
+        aliases = [vul.get("id"), *(a.get("id") for a in related)]
+        if name == "identity" and any(a in GUAVA for a in aliases):
+            check(all(review[k] == guava[k] for k in review), "security-guava-disposition")
+    check(high == set(decisions), "security-high-coverage")
+    if name == "identity":
+        jars = guava_jars(sbom)
+        check(guava["jarSha256"] == jars, "security-guava-files")
+        if image["manifestDigest"] == E8_IDENTITY_MANIFEST:
+            check(E8_GUAVA_JAR in jars, "security-guava-known-bytes")
+        if guava["disposition"] == "fixed-bytes":
+            check(bool(jars) and E8_GUAVA_JAR not in jars, "security-guava-known-bytes")
+            for jar in jars:
+                try:
+                    with zipfile.ZipFile(io.BytesIO(read(jar))) as archive:
+                        names = archive.namelist()
+                        check(len(names) <= 65536 and len(names) == len(set(names)) and
+                              {"META-INF/MANIFEST.MF", "com/google/common/collect/ImmutableList.class"} <= set(names),
+                              "security-guava-jar")
+                except zipfile.BadZipFile:
+                    raise Refused("security-guava-jar") from None
+    return {"platform": platform, "manifestDigest": image["manifestDigest"], "configDigest": image["configDigest"],
+            "sbomSha256": image["sbomSha256"], "rawScanSha256": image["rawScanSha256"],
+            "rawRows": len(scan["matches"]), "rawBySeverity": severities, "reviewedHighRows": reviewed_rows}
+
+
+def target_security(config, roles, live_identity, raw, evidence, now):
+    pins = config["verification"]
+    pin(raw, pins["securityDecisionSha256"], "security-decision-pin")
+    decision = document(raw)
+    fields(decision, ("kind", "decision", *SCOPE, "ociIntegritySha256", "liveAcceptanceSha256", "publishedAt", "expiresAt",
+                      "securityOwner", "ownerReviewSha256", "effectiveIdentity", "images", "guava"), "security-decision-schema")
+    check(decision["kind"] == "imbc-target-security.v1" and decision["decision"] == "reviewed-for-manual-handoff"
+          and all(decision[k] == config[k] for k in SCOPE)
+          and all(decision[k] == pins[k] for k in ("ociIntegritySha256", "liveAcceptanceSha256")), "security-decision-target")
+    published, expires = (moment(decision[k], True) for k in ("publishedAt", "expiresAt"))
+    check(published <= now < expires <= published+timedelta(days=30), "security-decision-window")
+    check(matches(re.compile(r"[a-z][a-z0-9-]{2,63}"), decision["securityOwner"]), "security-responsible-owner")
+    fields(decision["images"], SECURITY_ROLES, "security-image-inventory")
+    directory = os.open(evidence, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        blobs = {}
+        consumed = 0
+        def read(k):
+            nonlocal consumed
+            if k not in blobs:
+                check(len(blobs) < 1024, "security-evidence-budget")
+                blobs[k] = security_blob(directory, k)
+                consumed += len(blobs[k])
+                check(consumed <= 256 * 1024 * 1024, "security-evidence-budget")
+            return blobs[k]
+        read(decision["ownerReviewSha256"])
+        identity = decision["effectiveIdentity"]
+        extras = effective_identity(config, roles, live_identity, identity, read, published)
+        g = decision["guava"]
+        fields(g, ("advisory", "disposition", "identityManifestDigest", "providerInventorySha256", "jarSha256",
+                   "evidenceSha256", "expiresAt"), "security-guava")
+        check(g["advisory"] == "CVE-2026-102554" and g["identityManifestDigest"] == identity["manifestDigest"]
+              and g["providerInventorySha256"] == identity["providerInventorySha256"] and g["expiresAt"] == decision["expiresAt"]
+              and (g["disposition"] == "fixed-bytes" or (g["disposition"] == "scoped-reviewed" and extras == 0)), "security-guava")
+        read(g["evidenceSha256"])
+        result = {n: security_image(n, identity if n == "identity" else roles[n], config, decision["images"][n],
+                                    read, published, g) for n in SECURITY_ROLES}
+        check(all(len({v[k] for v in result.values()}) == 5 for k in ("manifestDigest", "configDigest")),
+              "security-image-inventory")
+    finally:
+        os.close(directory)
+    return {"securityOwner": decision["securityOwner"], "expiresAt": decision["expiresAt"], "images": result,
+            "guavaDisposition": g["disposition"], "providerInventorySha256": identity["providerInventorySha256"],
+            "targetRealityVerifiedByThisTool": False}
 
 
 def git(repo, *cmd):
@@ -262,7 +496,7 @@ def type_and_name(resource, config):
     return api, kind, metadata["name"]
 
 
-def check_deployment(spec, containers, config, roles, seccomp):
+def check_deployment(spec, containers, config, roles, seccomp, issuer):
     check(type(spec.get("replicas")) is int and spec["replicas"] > 0, "inert-workload")
     pod = obj(obj(spec.get("template")).get("spec"))
     check(pod.get("serviceAccountName") == "imbc-workload" and pod.get("automountServiceAccountToken") is False
@@ -282,6 +516,12 @@ def check_deployment(spec, containers, config, roles, seccomp):
         name = obj(c).get("name")
         check(isinstance(name, str) and name in rest, "workload-container-inventory")
         role = rest.pop(name)
+        if role in ("api", "worker"):
+            # Explicit env wins over any envFrom (including operator-provided secrets).
+            bound = [e for e in c.get("env", []) if obj(e).get("name") == "OIDC_ISSUER"]
+            ref = {"configMapKeyRef": {"name": "imbc-config", "key": "OIDC_ISSUER"}}
+            check(bound in ([{"name": "OIDC_ISSUER", "value": issuer}],
+                            [{"name": "OIDC_ISSUER", "valueFrom": ref}]), "security-manifest-issuer")
         check(c.get("image") == f"{config['registryPath']}/{ROLE_NAMES[role]}@{roles[role]['manifestDigest']}"
               and c.get("imagePullPolicy") in ("Always", "IfNotPresent"), "workload-immutable-image")
         context = obj(c.get("securityContext"))
@@ -299,7 +539,7 @@ def check_deployment(spec, containers, config, roles, seccomp):
                   "renderer-isolation-contract")
 
 
-def workload_inventory(bundle, config, roles, seccomp):
+def workload_inventory(bundle, config, roles, seccomp, issuer):
     deployments, services = dict(WORKLOADS), dict(SERVICES)
     if config["identityMode"] == "bundled-keycloak":
         deployments["imbc-keycloak"] = {"keycloak": "identity"}
@@ -324,7 +564,7 @@ def workload_inventory(bundle, config, roles, seccomp):
         found.add(key)
         group, kind, name = key
         if kind == "Deployment":
-            check_deployment(obj(resource.get("spec")), deployments[name], config, roles, seccomp)
+            check_deployment(obj(resource.get("spec")), deployments[name], config, roles, seccomp, issuer)
         if kind == "Service":
             spec = obj(resource.get("spec"))
             check(spec.get("type", "ClusterIP") == "ClusterIP" and not spec.get("externalIPs")
@@ -336,6 +576,7 @@ def workload_inventory(bundle, config, roles, seccomp):
             check(resource.get("automountServiceAccountToken") is False, "service-account-token")
         if kind == "ConfigMap":
             data = obj(resource.get("data"))
+            check(data.get("OIDC_ISSUER") == issuer, "security-manifest-issuer")
             check(not resource.get("binaryData") and data.get("DEV_FIXED_OTP_ENABLED") == "false"
                   and not any(re.search(r"(?:PASSWORD|TOKEN|SECRET|PRIVATE_KEY|DATABASE_URL)", name, re.I) for name in data)
                   and all(isinstance(value, str) for value in data.values()), "configmap-credential-or-fixed-otp")
@@ -496,21 +737,24 @@ def write_package(path, control, bootstrap, receipt):
 
 def prepare(args):
     config = approved(read_local(args.approval), args.approval_sha256)
-    roles, seccomp, journal = participants(config, read_local(args.oci_receipt), read_local(args.live_receipt))
+    roles, seccomp, journal, identity = participants(config, read_local(args.oci_receipt), read_local(args.live_receipt))
+    security = target_security(config, roles, identity, read_local(args.security_decision), args.security_evidence,
+                               datetime.now(timezone.utc))
     manifests = bundle_from_git(args.repo, config)
-    allowed = workload_inventory(manifests, config, roles, seccomp)
+    allowed = workload_inventory(manifests, config, roles, seccomp, identity["issuer"])
     control = control_plane(config, allowed)
     bootstrap = admission_bootstrap(config, allowed)
     receipt = {
-        "version": 1, "kind": "imbc-manual-argo-handoff", "releaseCommit": config["releaseCommit"],
+        "version": 2, "kind": "imbc-manual-argo-handoff", "releaseCommit": config["releaseCommit"],
         "sourceSha": config["sourceSha"], "platform": config["platform"], "environment": config["environment"],
         "approvalSha256": args.approval_sha256, "bundleSha256": config["bundleSha256"], "journalSha256": journal,
-        "verification": config["verification"], "manifestCount": len(manifests),
+        "verification": config["verification"], "manifestCount": len(manifests), "security": security,
         "controlPlaneSha256": sha((json.dumps(control, indent=2, sort_keys=True) + "\n").encode("utf-8")),
         "admissionBootstrapSha256": sha((json.dumps(bootstrap, indent=2, sort_keys=True) + "\n").encode("utf-8")),
         "liveReceiptsPinned": True, "liveAdmissionQualifiedByThisTool": False,
         "syncAuthorized": False, "deployed": False,
     }
+    check(datetime.now(timezone.utc) < moment(security["expiresAt"], True), "security-decision-window")
     write_package(args.output, control, bootstrap, receipt)
     print("IMBC_ARGO_HANDOFF=manual-review-package")
 
@@ -531,6 +775,8 @@ def main():
     command.add_argument("--approval-sha256", required=True)
     command.add_argument("--oci-receipt", type=Path, required=True)
     command.add_argument("--live-receipt", type=Path, required=True)
+    command.add_argument("--security-decision", type=Path, required=True)
+    command.add_argument("--security-evidence", type=Path, required=True)
     command.add_argument("--output", type=Path, required=True)
     measure = commands.add_parser("bundle-pin", help="measure a local Git bundle for independent review",
                                   allow_abbrev=False)
@@ -549,7 +795,7 @@ def main():
             data = bundle_from_git(args.repo, spec)
             print(json.dumps({"kind": "imbc-bundle-measurement-only", "manifestCount": len(data),
                               "bundleSha256": sha(bundle_index(data))}, sort_keys=True))
-    except (Refused, OSError, UnicodeError, subprocess.TimeoutExpired, TypeError, KeyError) as exc:
+    except (Refused, OSError, UnicodeError, subprocess.TimeoutExpired, TypeError, KeyError, AttributeError, RecursionError) as exc:
         reason = str(exc) if isinstance(exc, Refused) else "local-input-or-git-failed"
         print(f"IMBC_ARGO_HANDOFF=refused reason={reason}", file=sys.stderr)
         return 1
