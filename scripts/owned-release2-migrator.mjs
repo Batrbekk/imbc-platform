@@ -4,6 +4,7 @@
 const id = /^[0-9a-f]{64}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
 const emulator = '/dev/.buildkit_qemu_emulator';
+const emulatorSha256 = 'dddfd008b8f70ff5d8d582318620b433f070457ba42f1a1b70865ff3011aea13';
 const phases = {
   source38: ['r1', 'source', ['--until', '0037_operator_cooperation']],
   source44: ['r1', 'source', []],
@@ -42,17 +43,18 @@ export function ownedMigrationAdapter({ nonce, engine, journal, exactImages, own
       pin.arch === (isEmulated ? 'amd64' : 'arm64') && spec.arch === pin.arch &&
       same(spec.entrypoint, [...(isEmulated ? [emulator] : []), '/sbin/tini', '--']) &&
       same(spec.cmd, ['node', spec.phase === 'demo44' ? 'dist/database/seed.js' : 'dist/database/migrate.js', ...expected[2]]));
-    const bound = await engine.assertQualified({ networkName, pin, emulatorSource: isEmulated ? emulatorSource : undefined });
+    const bound = await engine.assertQualified({ nonce, networkName, pin, emulatorSource: isEmulated ? emulatorSource : undefined });
     insist(bound.isolatedOwnedEngine === true && bound.outerEngineNotTarget === true &&
       bound.ownedInternalNetwork === true && bound.privatePostgresOnly === true && bound.freshAttempt === true &&
-      bound.networkName === networkName && id.test(bound.networkId) && bound.imageBytesValidated === true &&
+      bound.nonce === nonce && bound.networkName === networkName && id.test(bound.networkId) && bound.imageBytesValidated === true &&
       bound.importedManifest === pin.manifest && bound.importedConfig === pin.config &&
       bound.importedRevision === pin.source && bound.importedArch === pin.arch);
-    if (isEmulated) insist(bound.innerEmulatorSource === emulatorSource && /^[0-9a-f]{64}$/.test(bound.emulatorSha256));
-    return { ...bound, nonce };
+    if (isEmulated) insist(bound.innerEmulatorSource === emulatorSource && bound.emulatorSha256 === emulatorSha256);
+    return { ...bound };
   }
 
   async function createStopped(spec) {
+    spec = Object.freeze({ ...spec, entrypoint: Object.freeze([...spec.entrypoint]), cmd: Object.freeze([...spec.cmd]) });
     const bound = await boundMetadata(spec);
     insist(!requested.has(spec.phase));
     requested.add(spec.phase);
@@ -62,7 +64,8 @@ export function ownedMigrationAdapter({ nonce, engine, journal, exactImages, own
     // only the database and app-role envs. Never put the values in argv.
     insist(await ownerEnv.assertExact({ envFile, database: spec.database, role: 'imbc', appRole: 'imbc_app' }) === true);
     const name = 'imbc-upgrade-' + nonce + '-' + spec.phase;
-    return journal.dispatch('create-' + spec.phase, async () => {
+    let confirmedId;
+    const committedId = await journal.dispatch('create-' + spec.phase, async () => {
       const result = await engine.command([
         'container', 'create', '--pull', 'never', '--name', name,
         '--label', 'imbc.lab.nonce=' + nonce, '--label', 'imbc.lab.phase=' + spec.phase,
@@ -85,9 +88,12 @@ export function ownedMigrationAdapter({ nonce, engine, journal, exactImages, own
         Object.hasOwn(networks, networkName) && ['', bound.networkId].includes(networks[networkName].NetworkID) &&
         observed.networkId === bound.networkId);
       assertConfig(row, spec);
-      stagedJobs.set(cid, { spec, bound, inspectReturned: false, started: false });
+      confirmedId = cid;
       return cid;
     });
+    insist(id.test(committedId) && committedId === confirmedId && !stagedJobs.has(committedId));
+    stagedJobs.set(committedId, { spec, bound, name, inspectReturned: false, starting: false, started: false });
+    return committedId;
   }
 
   function assertConfig(row, spec) {
@@ -127,7 +133,11 @@ export function ownedMigrationAdapter({ nonce, engine, journal, exactImages, own
     const fresh = await boundMetadata(job.spec);
     insist(fresh.networkId === job.bound.networkId && fresh.importedManifest === job.bound.importedManifest);
     const row = await engine.inspect(cid);
-    insist(row.Id === cid && (row.Image === fresh.importedManifest || row.Image === fresh.importedConfig) &&
+    const networks = row.NetworkSettings?.Networks ?? {};
+    insist(row.Id === cid && row.Name === '/' + job.name &&
+      (row.Image === fresh.importedManifest || row.Image === fresh.importedConfig) &&
+      Object.keys(networks).length === 1 && Object.hasOwn(networks, networkName) &&
+      ['', fresh.networkId].includes(networks[networkName].NetworkID) &&
       row.Config?.Labels?.['imbc.lab.nonce'] === nonce && row.Config?.Labels?.['imbc.lab.phase'] === job.spec.phase);
     assertConfig(row, job.spec);
     if (!job.started) insist(row.State?.Status === 'created');
@@ -137,7 +147,8 @@ export function ownedMigrationAdapter({ nonce, engine, journal, exactImages, own
 
   async function startAndWait(cid) {
     const job = stagedJobs.get(cid);
-    insist(job?.inspectReturned && !job.started);
+    insist(job?.inspectReturned && !job.starting && !job.started);
+    job.starting = true;
     await inspect(cid);
     job.started = true;
     await journal.dispatch('start-' + job.spec.phase, async () => {
