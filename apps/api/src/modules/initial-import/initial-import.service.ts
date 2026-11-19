@@ -12,7 +12,13 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { applyInitialTargets } from './initial-targets.js';
 import { readInitialWorkbook, type OriginalRow, type SourceKind } from './workbook.js';
-import { rowPlanSchema, validateRowPlan, validateResolvedRows, type ResolvedRow } from './import-plan.js';
+import {
+  rowPlanSchema,
+  storedRowPlanSchema,
+  validateRowPlan,
+  validateResolvedRows,
+  type ResolvedRow,
+} from './import-plan.js';
 
 type Batch = {
   id: string;
@@ -260,7 +266,7 @@ export class InitialImportService {
    where r.batch_id=${batchId} order by r.excel_row_number`)
     ).rows;
     if (rows.some((r) => !r.resolutionId)) throw conflict('migration_rows_unresolved');
-    return rows.map((r) => ({ ...r, resolutionId: r.resolutionId!, plan: parseOrThrow(rowPlanSchema, r.plan) }));
+    return rows.map((r) => ({ ...r, resolutionId: r.resolutionId!, plan: parseOrThrow(storedRowPlanSchema, r.plan) }));
   }
   private async manifest(tx: Database, batchId: string) {
     return (
@@ -355,6 +361,11 @@ export class InitialImportService {
         if (prior) {
           if (!isDeepStrictEqual(prior.detail, input)) throw conflict('migration_acceptance_changed');
           return { acceptanceId: prior.id, replayed: true };
+        }
+        if (b!.source_kind === 'lps') {
+          await this.resolved(tx, batchId);
+          if ((await this.manifest(tx, batchId)).sha256 !== seal.manifest_sha256)
+            throw conflict('migration_manifest_changed');
         }
         const id = randomUUID(),
           auditId = await this.record(
