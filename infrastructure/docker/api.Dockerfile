@@ -31,8 +31,9 @@ FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 # Runtime starts with Node directly. npm and npx are only needed in the build stage.
+# Alpine 3.24 carries the OpenSSL security fixes in release 3.5.9-r1.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache tini 'zlib>=1.4-r0' && \
+    apk add --no-cache tini 'zlib>=1.4-r0' 'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' && \
     rm -rf /usr/local/lib/node_modules/npm && \
     rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=build --chown=node:node /out ./

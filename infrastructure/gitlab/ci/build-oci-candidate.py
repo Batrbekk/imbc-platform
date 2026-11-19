@@ -35,7 +35,7 @@ BASES = {
     "identityNode": ("docker.io/library/node", "22-bookworm-slim"),
     "keycloak": ("quay.io/keycloak/keycloak", "26.8.2"),
     "identityRuntime": ("docker.io/library/amazoncorretto", "21.0.13-al2023-headless"),
-    "rendererAlpine": ("docker.io/library/alpine", "3.22"),
+    "rendererAlpine": ("docker.io/library/alpine", "3.24"),
 }
 LAYOUT_TYPE = "application/vnd.oci.image."
 OCI_COMPRESSION = "gzip"

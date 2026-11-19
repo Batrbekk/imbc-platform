@@ -24,7 +24,9 @@ FROM ${NGINX_IMAGE} AS runtime
 # Страницы базового образа (index.html, 50x.html) убираются: в образе только сборка Vite.
 # Каталог принадлежит root, поэтому удаление — от root, затем прежний пользователь образа (101, без root).
 USER root
-RUN apk upgrade --no-cache && rm -rf /usr/share/nginx/html/*
+RUN apk upgrade --no-cache && \
+    apk add --no-cache 'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' && \
+    rm -rf /usr/share/nginx/html/*
 USER 101
 COPY --chmod=0644 infrastructure/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=101:101 /repo/apps/web/dist /usr/share/nginx/html
