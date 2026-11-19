@@ -12,11 +12,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[1] / "vm-deploy.sh"
 GNU_RSYNC = shutil.which("rsync") and subprocess.check_output(["rsync", "--version"]).startswith(b"rsync  version ")
+LINUX_FDINFO = unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux flock fdinfo")
 SERVER_ENV = """PUBLIC_URL=https://dev.example.test
 PUBLIC_HOST=dev.example.test
 COOKIE_SECURE=true
@@ -102,20 +104,22 @@ exit 9''')
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "accept guard")
         self.stage_fixture()
 
-    def invoke(self, mode, digest=None, baseline=None, use_held_lock=False, inherited_fd=None):
-        args = ["bash", str(DEPLOY), mode, self.revision, digest or self.digest]
+    def invoke(self, mode, digest=None, baseline=None, use_held_lock=False, inherited_fd=None,
+               script=DEPLOY, extra_args=(), extra_env=None):
+        args = ["bash", str(script), mode, self.revision, digest or self.digest]
         if mode == "verified":
             args.append("dev.example.test")
         if baseline is not None:
             args.extend(baseline)
         if use_held_lock:
             args.append("--inherited-lock")
+        args.extend(extra_args)
         if inherited_fd is not None:
-            args = ["bash", "-c", 'exec 9<&"$1"; shift; exec "$@"',
+            args = ["bash", "-c", 'exec 9<&"$1" 47<&"$1" 48</dev/null; shift; exec "$@"',
                     "fixture-fd9", str(inherited_fd), *args]
         result = subprocess.run(args, env=dict(os.environ, IMBC_DEPLOY_ROOT=str(self.root), COMPOSE_PROFILES="file-cutover",
                                               BUILDX_BUILDER="fixture-remote", BUILDKIT_HOST="fixture-remote",
-                                              PGBOSS_SCHEMA="fixture_shell_namespace"),
+                                              PGBOSS_SCHEMA="fixture_shell_namespace", **(extra_env or {})),
                                 capture_output=True, text=True, timeout=15,
                                 pass_fds=(inherited_fd,) if inherited_fd is not None else ())
         self.assertEqual(list(self.stage.iterdir()), [], result.stdout + result.stderr)
@@ -276,6 +280,210 @@ exit 9''')
         self.assertIn("IMBC_DEPLOY_RESULT=failed step=file-cutover-check", result.stdout)
         self.assertEqual((self.root / "docker").read_text(), "--host=unix:///run/docker.sock compose version\n"
                          "--host=unix:///run/docker.sock buildx inspect default\n")
+
+    def test_inherited_deploy_lock_is_explicit_and_final(self):
+        for mode, args in (("verified", ("--unknown",)), ("verified", ("--inherited-lock", "extra")),
+                           ("verified-preview", ("--inherited-lock",))):
+            with self.subTest(mode=mode, args=args):
+                result = self.invoke(mode, extra_args=args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("failed step=arguments", result.stdout)
+        self.stub("flock", 'exit 17')
+        result = self.invoke("verified", extra_env={"INHERITED_LOCK": "true", "IMBC_INHERITED_LOCK": "true"})
+        self.assertIn("failed step=lock", result.stdout)
+        # The ordinary path opened the file and attempted to acquire it.
+        self.assertTrue((self.root / "run/imbc-deploy.lock").exists())
+
+    @LINUX_FDINFO
+    def test_adoption_refuses_bad_descriptors_or_paths_before_log_preflight_or_sync(self):
+        lock = self.root / "run/imbc-deploy.lock"
+        wrong = lock.with_name("other")
+        wrong.touch(mode=0o600)
+        def refused(fd=None):
+            result = self.invoke("verified", use_held_lock=True, inherited_fd=fd)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("IMBC_DEPLOY_RESULT=failed step=lock", result.stdout)
+            self.assertFalse((self.root / "var/log/imbc-deploy").exists())
+            self.assertFalse((self.root / "docker").exists())
+            self.assertEqual((self.app / "old-file").read_text(), "untouched\n")
+            self.assertEqual((self.app / ".deployed-source-commit").read_text(), "previous\n")
+
+        refused()
+        self.assertFalse(lock.exists())  # Adoption must not even create the canonical file.
+        lock.touch(mode=0o600)
+        with lock.open("rb") as owned, lock.open("rb") as independent, wrong.open("rb") as unrelated:
+            refused(owned.fileno())
+            fcntl.flock(unrelated, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            refused(unrelated.fileno())
+            fcntl.flock(owned, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            refused(owned.fileno())
+            fcntl.flock(independent, fcntl.LOCK_SH | fcntl.LOCK_NB)  # No upgrade.
+            fcntl.flock(independent, fcntl.LOCK_UN)
+            fcntl.flock(owned, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            refused(independent.fileno())  # Right inode, lock belongs to another open description.
+            lock.chmod(0o640)
+            refused(owned.fileno())
+            self.assertEqual(lock.stat().st_mode & 0o777, 0o640)
+            lock.chmod(0o600)
+            alias = lock.with_name("alias")
+            os.link(lock, alias)
+            refused(owned.fileno())
+            lock.unlink()
+            lock.symlink_to(alias)
+            refused(owned.fileno())
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(independent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    @LINUX_FDINFO
+    def test_adopted_lock_is_retained_by_operator_but_absent_from_all_trust_boundaries(self):
+        # A verified deploy needs only its independently staged script, never the audit helper.
+        script = self.root / "ops/vm-deploy.sh"
+        script.parent.mkdir()
+        shutil.copyfile(DEPLOY, script)
+        lock = self.root / "run/imbc-deploy.lock"
+        lock.touch(mode=0o600)
+        self.stub("flock", 'exit 17')  # No fallback or explicit lock operation.
+        shell_check = '''for fd in /proc/$$/fd/*; do
+  [[ ! "$fd" -ef "$IMBC_DEPLOY_ROOT/run/imbc-deploy.lock" ]] || exit 23
+done
+[[ ! -e /proc/$$/fd/48 ]] || exit 24
+'''
+        (self.root / "bin/rsync").unlink()
+        self.stub("rsync", shell_check + f'exec {shutil.which("rsync")} "$@"')
+        docker = self.root / "bin/docker"
+        self.stub("docker", shell_check + docker.read_text())
+        self.stub("curl", shell_check + '[[ "$*" == *"/api/health/ready" ]]')
+        for name in ("check-file-deploy-state.py", "sync-realm.py"):
+            (self.repo / "infrastructure/azure" / name).write_text(
+                "from pathlib import Path\nimport os\n"
+                "lock = Path(os.environ['IMBC_DEPLOY_ROOT'])/'run/imbc-deploy.lock'\n"
+                "assert not any(p.exists() and p.samefile(lock) for p in Path('/proc/self/fd').iterdir())\n"
+                "assert not Path('/proc/self/fd/48').exists()\n")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "descriptor checks")
+        self.stage_fixture()
+        (self.app / ".env").write_text(SERVER_ENV)
+        with lock.open("rb") as owned, lock.open("rb") as contender:
+            fcntl.flock(owned, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.invoke("verified", use_held_lock=True, inherited_fd=owned.fileno(), script=script)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((self.app / ".deployed-revision").read_text(), self.revision + "\n")
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def assert_loss_stops_at(self, boundary, during=None):
+        self.accept_guard()
+        (self.app / ".env").write_text(SERVER_ENV)
+        self.stub("curl", '[[ "$*" == *"/api/health/ready" ]]')
+        notice, ack = self.root / "ready-to-release", self.root / "released"
+        realm_called = self.root / "realm-called"
+        if boundary in ("caddy-reload", "realm-sync"):
+            (self.repo / "infrastructure/azure/sync-realm.py").write_text(
+                f"from pathlib import Path\nPath({str(realm_called)!r}).touch()\n")
+            self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "record realm call")
+            self.stage_fixture()
+        # Synchronize with the actual owner, not with a child that inherited its FD.
+        signal = ("from pathlib import Path\nimport time\n"
+                  f"Path({str(notice)!r}).touch()\n"
+                  "for i in range(250):\n"
+                  f"    if Path({str(ack)!r}).exists(): break\n"
+                  "    time.sleep(.02)\n"
+                  "else: raise RuntimeError('fixture release timed out')\n")
+        if during in ("rsync", "mv", "rm"):
+            # Perform the real mutation first; release the lock before returning to vm-deploy.
+            hook = self.root / "rendezvous.py"
+            hook.write_text(signal)
+            real = shutil.which(during)
+            condition = {"rsync": '"$1" == -rlp', "mv": '"${!#}" == */.deployed-revision',
+                         "rm": '"${!#}" == */.deployed-source-commit'}[during]
+            (self.root / "bin" / during).unlink(missing_ok=True)
+            self.stub(during, f'if [[ {condition} ]]; then\n  "{real}" "$@" || exit $?\n'
+                      f'  exec python3 -I "{hook}"\nfi\nexec "{real}" "$@"')
+        elif boundary == "sync":
+            (self.repo / "infrastructure/azure/check-file-deploy-state.py").write_text(signal)
+            self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qam", "guard rendezvous")
+            self.stage_fixture()
+        else:
+            hook = self.root / "rendezvous.py"
+            hook.write_text(signal)
+            docker = self.root / "bin/docker"
+            pattern = {"compose-up": " build --builder default", "caddy-reload": " up -d --no-build --pull never ",
+                       "realm-sync": " exec -T caddy caddy reload ", "marker": " ps"}[boundary]
+            self.stub("docker", f'if [[ "$*" == *"{pattern}"* ]]; then python3 -I "{hook}" || exit 31; fi\n'
+                      + docker.read_text())
+        lock = self.root / "run/imbc-deploy.lock"
+        lock.touch(mode=0o600)
+        stop = threading.Event()
+        with lock.open("rb") as owned:
+            fcntl.flock(owned, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def release_at_notice():
+                while not stop.wait(.01):
+                    if notice.exists():
+                        fcntl.flock(owned, fcntl.LOCK_UN)
+                        ack.touch()
+                        return
+            owner = threading.Thread(target=release_at_notice)
+            owner.start()
+            try:
+                result = self.invoke("verified", use_held_lock=True, inherited_fd=owned.fileno())
+            finally:
+                stop.set()
+                owner.join()
+        self.assertTrue(ack.exists(), result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("IMBC_DEPLOY_RESULT=failed step=" + boundary, result.stdout)
+        self.assertNotIn("IMBC_DEPLOY_RESULT=ok", result.stdout)
+        if during == "rm":
+            self.assertFalse((self.app / ".deployed-source-commit").exists())
+        else:
+            self.assertEqual((self.app / ".deployed-source-commit").read_text(), "previous\n")
+        if during in ("mv", "rm"):
+            self.assertEqual((self.app / ".deployed-revision").read_text(), self.revision + "\n")
+        else:
+            self.assertFalse((self.app / ".deployed-revision").exists())
+        if boundary == "sync":
+            self.assertEqual((self.app / "old-file").exists(), during != "rsync")
+            self.assertEqual((self.app / "new-file").exists(), during == "rsync")
+            self.assertFalse((self.app / ".synced-revision.tmp").exists())
+            self.assertFalse((self.app / ".synced-revision").exists())
+        if boundary in ("sync", "compose-up"):
+            self.assertNotIn(" up -d ", (self.root / "docker").read_text())
+        if boundary in ("caddy-reload", "realm-sync"):
+            calls = (self.root / "docker").read_text()
+            self.assertIn(" up -d --no-build --pull never ", calls)
+            self.assertEqual(" exec -T caddy caddy reload " in calls, boundary == "realm-sync")
+            self.assertFalse(realm_called.exists())
+
+    @LINUX_FDINFO
+    def test_actual_lock_loss_stops_before_source_sync(self):
+        self.assert_loss_stops_at("sync")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_rsync_stops_before_writing_synced_marker(self):
+        self.assert_loss_stops_at("sync", during="rsync")
+
+    @LINUX_FDINFO
+    def test_actual_lock_loss_stops_before_compose_up(self):
+        self.assert_loss_stops_at("compose-up")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_compose_up_stops_before_caddy_reload(self):
+        self.assert_loss_stops_at("caddy-reload")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_caddy_reload_stops_before_realm_sync(self):
+        self.assert_loss_stops_at("realm-sync")
+
+    @LINUX_FDINFO
+    def test_actual_lock_loss_stops_before_publication_of_deployed_marker(self):
+        self.assert_loss_stops_at("marker")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_marker_rename_preserves_previous_marker(self):
+        self.assert_loss_stops_at("marker", during="mv")
+
+    @LINUX_FDINFO
+    def test_lock_lost_during_old_marker_removal_does_not_report_success(self):
+        self.assert_loss_stops_at("marker", during="rm")
 
     def test_server_env_cannot_enable_maintenance_profile(self):
         self.accept_guard()
