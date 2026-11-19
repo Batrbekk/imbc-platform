@@ -187,10 +187,10 @@ Mailpit и выход шести ролей. Эксперт сбросил па�
 прошли на той же поставке под эмуляцией. Повтор на той же базе Grype дал
 793 → 94 строки: 55 → 0 Critical, 285 → 42 High, 364 → 48 Medium,
 86 → 4 Low и 3 → 0 Unknown. [Исходный индекс и отчёты](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-security-comparison-amd64-ca7203d/index.json)
-сохранены без исключений. Для точного нового Identity `dd3e4d3f…` заново
-сверены [wheel, RPM и три бюллетеня Amazon](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-identity-setuptools-backports-unified-ca7203d/index.json).
-Независимое ревью бюллетеней относится к первоначальному образу; привязка
-к новому OCI проверена отдельно по фактическим байтам.
+сохранены без исключений. Для точного нового Identity `dd3e4d3f…` Astra
+независимо сверила все пять слоёв, [wheel, RPM и три бюллетеня Amazon](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-identity-setuptools-backports-unified-ca7203d/index.json).
+Все три исправления входят в установленный RPM. Флаг ожидания ревью в
+запечатанной квитанции отражает момент её создания.
 
 [Chrome на единой сборке](/Users/batyrbekkuandyk/IMBC-handoff/2026-11-19-release2-oci-amd64-ca7203d-browser-auth-receipt.json)
 прошёл на тех же digest и архивах: шесть ролей и повторный вход эксперта
@@ -198,6 +198,9 @@ Mailpit и выход шести ролей. Эксперт сбросил па�
 повтор запроса кода после cooldown и завершение сессии. В Mailpit попало
 восемь писем `.local`; браузер не делал внешних запросов. Это синтетический
 локальный прогон под эмуляцией AMD64, без worker и без приёмки IMBC.
+Astra независимо сверила привязку этой квитанции и фактические условия
+ветки OTP: `202 too_soon` не добавил письмо; после ожидания ручная
+повторная отправка вернула `202 sent:true`, и свежий код был принят.
 
 Guava 33.6.0-jre остаётся в точном Identity. [Сопровождающий community Keycloak](https://github.com/keycloak/keycloak/issues/54855#issuecomment-6836578046)
 считает поведение неприменимым к самому Keycloak и отдельно оговаривает
