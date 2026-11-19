@@ -22,3 +22,5 @@ export function verifyCatalogCohort(
   }>,
   verifyCompany: (profileId: string) => Promise<boolean>,
 ): Promise<number>;
+
+export function matchesSeededCompany(card: unknown, id: string, profile: SeedPlan['profiles'][number] | undefined, links?: { siteId: string; lineId: string }): boolean;

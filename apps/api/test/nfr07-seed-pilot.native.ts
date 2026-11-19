@@ -1,10 +1,10 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { catalogFilterSchema, catalogPublicCompanySchema, catalogPublicPageSchema } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { it, vi } from 'vitest';
-import { pilotCount, readSeedPlan, verifyCatalogCohort } from '../../../scripts/nfr07/seed-plan.mjs';
+import { matchesSeededCompany, pilotCount, readSeedPlan, verifyCatalogCohort } from '../../../scripts/nfr07/seed-plan.mjs';
 import { AuditService } from '../src/common/audit.service.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
 import * as schema from '../src/database/schema/index.js';
@@ -38,13 +38,17 @@ it('publishes only the selected canonical synthetic profiles through native revi
   let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>> | undefined;
   try {
     const context = nativeContext();
-    requirePilot(context.mode === 'nfr07-seed' && context.database === 'imbc_auth_test' && !context.mailpit);
+    requirePilot(['nfr07-seed', 'nfr07-seed-full'].includes(context.mode) && context.database === 'imbc_auth_test' && !context.mailpit);
     const connectionString = assertNativeTestUrl(process.env.TEST_DATABASE_URL, context);
     const { plan, sha256 } = readSeedPlan(process.env.IMBC_NFR07_SEED_PLAN);
     const scope = process.env.IMBC_NFR07_SEED_SCOPE;
     const full = scope === 'full';
     const count = full ? plan.profiles.length : pilotCount(process.env.IMBC_NFR07_SEED_COUNT);
     const runnerSha = process.env.IMBC_NFR07_SEED_RUNNER_SHA;
+    requirePilot(context.mode === (full ? 'nfr07-seed-full' : 'nfr07-seed'));
+    if (full) requirePilot(context.fullSeed?.cohort === plan.cohort && context.fullSeed.buildSha === plan.buildSha &&
+      context.fullSeed.runnerSha === runnerSha && context.fullSeed.configSha256 === plan.configSha256 &&
+      context.fullSeed.planSha256 === sha256 && context.fullSeed.nativeAttemptSha256 === createHash('sha256').update(context.nonce).digest('hex'));
     requirePilot((full || scope === 'pilot') && String(count) === process.env.IMBC_NFR07_SEED_COUNT &&
       sha256 === process.env.IMBC_NFR07_SEED_PLAN_SHA256 && plan.buildSha === process.env.IMBC_NFR07_SEED_BUILD_SHA &&
       runnerSha && /^[a-f0-9]{40}$/.test(runnerSha));
@@ -94,6 +98,7 @@ it('publishes only the selected canonical synthetic profiles through native revi
     workflow = await createVerifiedFixtureWorkflow(owner);
     const authors = new Map(plan.accounts.flatMap(a => a.role === 'manufacturer' ? [[a.ownsSyntheticBin, a.email] as const] : []));
     const expected = new Map<string, (typeof plan.profiles)[number]>();
+    const detailLinks = new Map<string, { siteId: string; lineId: string }>();
     const makers: { actor: AuthUser; profileId: string }[] = [];
     const started = performance.now();
     for (const profile of plan.profiles.slice(0, count)) {
@@ -118,35 +123,47 @@ it('publishes only the selected canonical synthetic profiles through native revi
       stage = 'green-diligence';
       await workflow.green(graph);
       expected.set(profileId, profile);
+      if (full) {
+        const siteId = graph.rows.production_site!.identity_id, lineId = graph.rows.product_line!.identity_id;
+        requirePilot(typeof siteId === 'string' && typeof lineId === 'string');
+        detailLinks.set(profileId, { siteId, lineId });
+      }
     }
     const seedMs = Math.round(performance.now() - started);
 
     stage = 'public-projection';
-    const verifiedProfiles = await verifyCatalogCohort(expected, search, async profileId => {
+    let pages = 0, cards = 0;
+    const verifiedProfiles = await verifyCatalogCohort(expected, async (p, size) => { const result = await search(p, size); pages++; return result; }, async profileId => {
       const company = catalogPublicCompanySchema.parse(await catalog.company(profileId, 'operator', actor));
+      cards++;
+      if (full) return matchesSeededCompany(company, profileId, expected.get(profileId), detailLinks.get(profileId));
       return company.profileId === profileId && Object.values(company.verifiedSections).every(Boolean);
     });
     requirePilot(verifiedProfiles === count);
 
     if (full) {
+      requirePilot(pages === 20 && cards === 2000 && operatorRows.length === 196);
       stage = 'maker-documents';
       const sections = new ProfileSectionsService(runtime, new AuditService(db), submissionHandlers());
       requirePilot(makers.length === 4 && new Set(makers.map(m => m.actor.id)).size === 4 &&
         new Set(makers.map(m => m.actor.organizationId)).size === 4);
       for (const maker of makers) {
         const own = await sections.overview(maker.actor);
-        const documents = own.sections.find(section => section.kind === 'documents');
+        const entries = own.sections.filter(section => section.kind === 'documents');
+        const documents = entries[0];
         requirePilot(own.profileId === maker.profileId && own.profileStatus === 'verified' &&
           !own.readOnly && !own.hasPendingChanges &&
-          documents?.available && documents.revisionId && !documents.readOnly);
+          entries.length === 1 && documents?.available && documents.revisionId && !documents.readOnly && documents.profileStatus === 'verified' &&
+          (documents.revisionState === 'working' || documents.revisionState === 'verified'));
       }
     }
     stage = 'private-receipt';
     writeNativeArtifact(full ? 'nfr07-seed-full.json' : 'nfr07-seed-pilot.json', JSON.stringify({
-      version: 1, kind: full ? 'nfr07-native-seed-full' : 'nfr07-native-seed-pilot',
+      version: full ? 2 : 1, kind: full ? 'nfr07-native-seed-full' : 'nfr07-native-seed-pilot',
       buildSha: plan.buildSha, runnerSha, configSha256: plan.configSha256,
       planSha256: sha256, plannedProfiles: plan.profiles.length, verifiedPublicProfiles: verifiedProfiles, seedMs,
-      ...(full ? { operatorDatabaseAccounts: operatorRows.length, makerDocumentsChecked: makers.length,
+      ...(full ? { cohort: plan.cohort, nativeAttemptSha256: createHash('sha256').update(context.nonce).digest('hex'),
+        publicPagesChecked: pages, detailedCardsChecked: cards, operatorDatabaseAccounts: operatorRows.length, makerDocumentsChecked: makers.length,
         acceptanceMeasured: false, snapshotEmitted: false } : {}),
     }) + '\n');
   } catch (error) {

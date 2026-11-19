@@ -18,6 +18,7 @@ import { dirname, join, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { pilotCount, readSeedPlan } from "./nfr07/seed-plan.mjs";
+import { bindFullResult, createFullLease, diskFloor, enginePin, fullJson, privateBytes, verifyConditions } from "./nfr07/native-full.mjs";
 import { PROFILE_COUNT } from "./nfr07/contract.mjs";
 const ROOT = realpathSync(fileURLToPath(new URL("../", import.meta.url))),
   API = join(ROOT, "apps/api");
@@ -44,7 +45,7 @@ const NFR07_ALLOWED_COMPANION_FILES = new Set([
   "docs/deployment/nfr07-session-preparation.md",
   "scripts/run-api-native.mjs",
   "scripts/run-api-native.test.mjs",
-  ...["contract.test.mjs", "prepare.mjs", "run.mjs", "seed-plan.d.mts", "seed-plan.mjs", "seed-plan.test.mjs"]
+  ...["contract.test.mjs", "prepare.mjs", "run.mjs", "seed-plan.d.mts", "seed-plan.mjs", "seed-plan.test.mjs", "native-full.mjs", "native-full.test.mjs"]
     .map((file) => "scripts/nfr07/" + file),
   ...["admission.mjs", "browser.mjs", "cli.mjs", "core.mjs", "files.mjs", "package-lock.json", "package.json", "preparer.test.mjs"]
     .map((file) => "scripts/nfr07/session-preparer/" + file),
@@ -138,10 +139,10 @@ function cleanEnvironment() {
       delete env[key];
   return env;
 }
-function exec(args, input) {
+function exec(args, input, env=process.env) {
   try {
     return execFileSync("docker", args, {
-      input,
+      input, env,
       encoding: "utf8",
       timeout: 20000,
       stdio: ["pipe", "pipe", "pipe"],
@@ -184,6 +185,7 @@ function captureSources() {
     "apps/api/vitest.nfr07-pilot.config.ts",
     "scripts/nfr07/contract.mjs",
     "scripts/nfr07/seed-plan.mjs",
+    "scripts/nfr07/native-full.mjs",
     ".github/workflows/ci.yml",
     ".nvmrc",
   ])
@@ -405,11 +407,11 @@ async function phaseRun(name, selected, env, dir) {
     throw error;
   }
 }
-async function ready(c, user, db) {
+async function ready(c, user, db, command=exec) {
   for (let n = 0; n < 100; n++) {
     try {
-      const comm = exec(["exec", c, "cat", "/proc/1/comm"]).trim();
-      exec(["exec", c, "pg_isready", "-U", user, "-d", db]);
+      const comm = command(["exec", c, "cat", "/proc/1/comm"]).trim();
+      command(["exec", c, "pg_isready", "-U", user, "-d", db]);
       if (comm === "postgres") return;
     } catch {}
     await new Promise((ok) => setTimeout(ok, 200));
@@ -571,6 +573,7 @@ export async function runNative(options = {}) {
   const selected = seed ? [seed.full ? NFR07_FULL_PHASE : NFR07_PILOT_PHASE] : options.phase ? [options.phase] : Object.keys(manifest.groups);
   if (!seed && selected.some((x) => !manifest.groups[x]))
     throw safeError("Unknown native phase");
+  let pinned;
   if (options.phase !== "unit_only") {
     if (
       process.env.DOCKER_HOST &&
@@ -580,6 +583,13 @@ export async function runNative(options = {}) {
     const dockerContext = JSON.parse(exec(["context", "inspect"]))[0];
     if (!dockerContext?.Endpoints?.docker?.Host?.startsWith("unix://"))
       throw safeError("Native CI requires a verified local Docker context");
+    if (seed?.full) {
+      const endpoint = dockerContext.Endpoints.docker.Host;
+      if (process.env.DOCKER_HOST && process.env.DOCKER_HOST !== endpoint) throw safeError("NFR-07 full requires one Docker endpoint");
+      const dockerEnv = { ...process.env };
+      for (const key of ["DOCKER_HOST","DOCKER_CONTEXT","DOCKER_TLS_VERIFY","DOCKER_CERT_PATH"]) delete dockerEnv[key];
+      pinned = enginePin(endpoint, (args, input) => exec(args, input, dockerEnv));
+    }
   }
   let planned;
   if (options.plan) {
@@ -595,6 +605,7 @@ export async function runNative(options = {}) {
   console.log(JSON.stringify({ status: "started", runDirectory: runDir }));
   const envBase = cleanEnvironment(),
     all = [];
+  let fullRun;
   const onSignal = () => {
     stopping = true;
     for (const child of children) {
@@ -645,13 +656,22 @@ export async function runNative(options = {}) {
         `POSTGRES_USER=${user}\nPOSTGRES_DB=${db}\nPOSTGRES_PASSWORD=${password}\n`,
         { mode: 0o600 },
       );
-      let id, mailpit;
+      let id, mailpit, fullLease, fullCleanup, fullBinding, fullReceipt, fullPart;
+      const command = pinned?.command ?? exec;
       const cleanup = [];
       try {
-        const image = JSON.parse(
-          exec(["image", "inspect", "postgres:18-alpine"]),
-        )[0].Id;
-        id = exec([
+        const cached = fullJson(command(["image", "inspect", "postgres:18-alpine"]));
+        const image = cached[0].Id;
+        if (seed?.full) {
+          diskFloor(dir);
+          if(cached.length!==1 || cached[0].Os!=="linux" || Object.keys(cached[0].Config?.Volumes??{}).some(k=>k!=="/var/lib/postgresql"))
+            throw safeError("NFR-07 full requires cached Linux Postgres without extra volumes");
+          fullBinding={cohort:seed.cohort,buildSha:seed.buildSha,runnerSha:seed.runnerSha,configSha256:seed.configSha256,
+            planSha256:seed.sha256,nativeAttemptSha256:sha(Buffer.from(nonce))};
+          fullLease=createFullLease({run:dir,pinned,label,nonce,image,binding:fullBinding});
+          fullLease.admit();
+        }
+        const createArgs = [
           "create",
           "--name",
           label + "-pg",
@@ -661,14 +681,15 @@ export async function runNative(options = {}) {
           envFile,
           "-p",
           "127.0.0.1:" + (choice?.port ?? "") + ":5432",
-          ...(seed?.full ? ["--memory", "2g", "--cpus", "2", "--pids-limit", "256"] : []),
           "--mount",
-          "type=tmpfs,destination=/var/lib/postgresql" + (seed?.full ? ",tmpfs-size=1073741824" : ""),
+          "type=tmpfs,destination=/var/lib/postgresql",
           image,
-        ]).trim();
-        exec(["start", id]);
-        await ready(id, user, db);
-        const row = JSON.parse(exec(["inspect", id]))[0],
+        ];
+        id = fullLease ? fullLease.create() : command(createArgs).trim();
+        if (fullLease) { fullLease.start(); fullLease.measure(); }
+        else command(["start", id]);
+        await ready(id, user, db, command);
+        const row = fullJson(command(["inspect", id]))[0],
           bindings = row.NetworkSettings.Ports["5432/tcp"];
         if (
           bindings.length !== 1 ||
@@ -696,7 +717,7 @@ export async function runNative(options = {}) {
         }
         const mode = SMTP_PHASES.has(name) ? "smtp" : {
           [NFR07_PILOT_PHASE]: "nfr07-seed",
-          [NFR07_FULL_PHASE]: "nfr07-seed",
+          [NFR07_FULL_PHASE]: "nfr07-seed-full",
           current_native: "current",
           release1_runtime_readiness: "current",
           initial_import: "current",
@@ -732,6 +753,7 @@ export async function runNative(options = {}) {
           connectionString,
           port,
           artifactsRoot: outputs,
+          ...(fullBinding ? {fullSeed: fullBinding} : {}),
         };
         let env = {
           ...envBase,
@@ -740,6 +762,10 @@ export async function runNative(options = {}) {
             ? "EONDIRIS_TEST_DATABASE_URL"
             : "TEST_DATABASE_URL"]: connectionString,
         };
+        if (pinned) {
+          delete env.DOCKER_CONTEXT; delete env.DOCKER_TLS_VERIFY; delete env.DOCKER_CERT_PATH;
+          env.DOCKER_HOST=pinned.host; // native-cohort checks must inspect the very same pinned Unix endpoint.
+        }
         if (seed) {
           env = {
             ...env,
@@ -814,53 +840,72 @@ export async function runNative(options = {}) {
           }
           env = { ...env, ...saveContext(c, privateDir) };
         }
-        const result = await phaseRun(name, seed ? NFR07_PILOT_FILES : manifest.groups[name], env, dir);
-        all.push({ name, mode: c.mode, ...result });
-      } finally {
-        // Captured identity and label both must match. Never use container names for removal.
-        const extraFile = join(outputs, "owned-process-containers.jsonl");
+        let capacity, capacityFailed=false;
+        if(fullLease) capacity=setInterval(()=>{try{diskFloor(dir,false);}catch{if(!capacityFailed){capacityFailed=true;onSignal();}}},3000);
         try {
-          for (const line of readFileSync(extraFile, "utf8")
-            .split("\n")
-            .filter(Boolean)) {
-            const cid = JSON.parse(line).id;
-            if (!/^[a-f0-9]{64}$/.test(cid))
-              throw safeError("Invalid captured process receipt");
-            let row;
-            try {
-              row = JSON.parse(exec(["inspect", cid]))[0];
-            } catch {
-              if (exec(["ps", "-aq", "--no-trunc"]).split(/\s+/).includes(cid))
-                throw safeError("Captured process cleanup observation failed");
-              cleanup.push({ capturedId: cid, alreadyRemoved: true });
-              continue;
+          const result = await phaseRun(name, seed ? NFR07_PILOT_FILES : manifest.groups[name], env, dir);
+          if(fullLease){diskFloor(dir,false);if(capacityFailed)throw safeError("NFR-07 capacity dropped");
+            fullReceipt=privateBytes(join(outputs,"nfr07-seed-full.json"));fullPart=result;
+            await fullLease.withVerifiedExportWindow({artifacts:outputs,receipt:fullReceipt,...result}, async source => {
+              // A separately reviewed portable exporter may run here, after business proof and before owned PostgreSQL removal.
+              // This rehearsal emits no snapshot. A future exporter must bind the source and independently verify restore.
+              source.assertLive();
+            });
+          }
+          all.push({ name, mode: c.mode, ...result });
+        } finally {if(capacity)clearInterval(capacity);}
+      } finally {
+        if (fullLease) {
+          // Ambiguous creation/start/removal leaves the cross-checkout reservation in place, including when absent twice.
+          fullCleanup=fullLease.cleanup();
+        } else if (!seed?.full) {
+          // Captured identity and label both must match. Never use container names for removal.
+          const extraFile = join(outputs, "owned-process-containers.jsonl");
+          try {
+            for (const line of readFileSync(extraFile, "utf8")
+              .split("\n")
+              .filter(Boolean)) {
+              const cid = JSON.parse(line).id;
+              if (!/^[a-f0-9]{64}$/.test(cid))
+                throw safeError("Invalid captured process receipt");
+              let row;
+              try {
+                row = JSON.parse(exec(["inspect", cid]))[0];
+              } catch {
+                if (exec(["ps", "-aq", "--no-trunc"]).split(/\s+/).includes(cid))
+                  throw safeError("Captured process cleanup observation failed");
+                cleanup.push({ capturedId: cid, alreadyRemoved: true });
+                continue;
+              }
+              if (
+                row.Id !== cid ||
+                row.Config.Labels["imbc.native.owner"] !== label
+              )
+                throw safeError("Owned process identity mismatch");
+              exec(["rm", "--force", cid]);
+              cleanup.push({ capturedId: cid, removed: true });
             }
+          } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+          }
+          for (const cid of [mailpit, id].filter(Boolean)) {
+            const row = JSON.parse(exec(["inspect", cid]))[0];
             if (
               row.Id !== cid ||
               row.Config.Labels["imbc.native.owner"] !== label
             )
-              throw safeError("Owned process identity mismatch");
+              throw safeError("Owned cleanup identity mismatch");
             exec(["rm", "--force", cid]);
             cleanup.push({ capturedId: cid, removed: true });
           }
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
+          writeFileSync(join(dir, "cleanup.json"), JSON.stringify(cleanup), {
+            mode: 0o600,
+          });
         }
-        for (const cid of [mailpit, id].filter(Boolean)) {
-          const row = JSON.parse(exec(["inspect", cid]))[0];
-          if (
-            row.Id !== cid ||
-            row.Config.Labels["imbc.native.owner"] !== label
-          )
-            throw safeError("Owned cleanup identity mismatch");
-          exec(["rm", "--force", cid]);
-          cleanup.push({ capturedId: cid, removed: true });
-        }
-        writeFileSync(join(dir, "cleanup.json"), JSON.stringify(cleanup), {
-          mode: 0o600,
-        });
       }
+      if(fullLease) fullRun={lease:fullLease,run:dir,artifacts:outputs,binding:fullBinding,receipt:fullReceipt,cleanup:fullCleanup,...fullPart};
     }
+    if(fullRun) await new Promise(resolve=>setImmediate(resolve));
     if (stopping)
       throw safeError("Interrupted native run cannot publish success");
     const after = captureSources();
@@ -877,6 +922,17 @@ export async function runNative(options = {}) {
       todo: 0,
       sourceDrift: 0,
     };
+    if(seed?.full){
+      if(!fullRun)throw safeError("NFR-07 terminal result absent");
+      const current=nfr07Options(options);
+      if(current.runnerSha!==seed.runnerSha||current.sha256!==seed.sha256||current.configSha256!==seed.configSha256)
+        throw safeError("NFR-07 source/plan changed");
+      fullRun.lease.check(fullRun.cleanup);
+      result.nfr07Seed=bindFullResult(fullRun);
+      await new Promise(resolve=>setImmediate(resolve));if(stopping)throw safeError("Interrupted full seed");
+      fullRun.lease.release(fullRun.cleanup);
+      await new Promise(resolve=>setImmediate(resolve));if(stopping)throw safeError("Interrupted full seed");
+    }
     writeFileSync(
       join(runDir, "RESULT.json"),
       JSON.stringify(result, null, 2),
@@ -898,6 +954,7 @@ function nfr07Options(options) {
   if (!path) throw safeError("NFR-07 seed mode requires a private canonical plan.");
   const count = full ? PROFILE_COUNT : pilotCount(options.pilotCount);
   const { plan, sha256 } = readSeedPlan(path);
+  if (full) verifyConditions(path,plan.configSha256);
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   function git(...args) {
     try {
@@ -915,7 +972,7 @@ function nfr07Options(options) {
     git('diff', '--no-renames', '--name-only', '-z', NFR07_PRODUCT, runnerSha)
       .split('\0').filter(Boolean).some((file) => !NFR07_ALLOWED_COMPANION_FILES.has(file))
   )) throw safeError('NFR-07 full seed tooling must preserve the exact catalog build.');
-  return { path, sha256, buildSha: plan.buildSha, runnerSha, count, full };
+  return { path, sha256, buildSha: plan.buildSha, configSha256:plan.configSha256, cohort:plan.cohort, runnerSha, count, full };
 }
 
 if (

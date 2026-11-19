@@ -108,3 +108,13 @@ export async function verifyCatalogCohort(expected, search, verifyCompany) {
   if (seen.size !== expectedCount) throw new Error('Synthetic catalog is incomplete.');
   return seen.size;
 }
+
+/** This is the public detail payload, independent of the search row. Bind two stable seeded item identities as well as values. */
+export function matchesSeededCompany(card,id,profile,links) {
+  const v=card?.verifiedSections, main=v?.main_information, products=v?.products?.lines;
+  if (!profile || !links || typeof links.siteId!=='string' || typeof links.lineId!=='string') return false;
+  return card.contractVersion===2 && card.view==='public' && card.profileId===id && card.bin===profile.syntheticBin &&
+    card.nameRu===profile.legalName && card.legalName===profile.legalName && main?.legalInformation?.legalName===profile.legalName &&
+    Array.isArray(main.sites) && main.sites.some(x=>x.identityId===links.siteId && x.address==='Factory street' && x.city==='Almaty') &&
+    Array.isArray(products) && products.some(x=>x.identityId===links.lineId && x.nameEn==='Widget' && x.nameRu==='Изделие' && x.tnVedCode==='0012345678');
+}

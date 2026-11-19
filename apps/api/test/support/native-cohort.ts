@@ -13,7 +13,8 @@ export type NativeMode =
   | "eondiris"
   | "smtp"
   | "process"
-  | "nfr07-seed";
+  | "nfr07-seed"
+  | "nfr07-seed-full";
 export interface NativeContext {
   version: 1;
   nonce: string;
@@ -28,6 +29,7 @@ export interface NativeContext {
   connectionString: string;
   port: number;
   artifactsRoot: string;
+  fullSeed?: { cohort: string; buildSha: string; runnerSha: string; configSha256: string; planSha256: string; nativeAttemptSha256: string };
   legacySeed?: { path: string; sha256: string };
   mailpit?: {
     containerId: string;
@@ -50,6 +52,7 @@ const modes: readonly string[] = [
   "smtp",
   "process",
   "nfr07-seed",
+  "nfr07-seed-full",
 ];
 export function nativeContext(): NativeContext {
   const path = process.env.IMBC_NATIVE_CONTEXT,
@@ -181,7 +184,7 @@ export async function verifyNativeCohort(
   reset = false,
 ): Promise<NativeContext> {
   const c = nativeContext();
-  if (reset && (c.mode === "no-reset31" || c.mode === "nfr07-seed")) return fail();
+  if (reset && (c.mode === "no-reset31" || c.mode === "nfr07-seed" || c.mode === "nfr07-seed-full")) return fail();
   let row: Record<string, any>;
   try {
     const rows = JSON.parse(
@@ -192,6 +195,9 @@ export async function verifyNativeCohort(
     );
     if (!Array.isArray(rows) || rows.length !== 1) return fail();
     row = rows[0];
+    if (c.mode === "nfr07-seed-full" && (row.Config?.Labels?.["imbc.native.nonce"] !== c.nonce ||
+      row.HostConfig?.Memory !== 2 * 1024 ** 3 || row.HostConfig?.MemorySwap !== 2 * 1024 ** 3 ||
+      row.HostConfig?.NanoCpus !== 2_000_000_000 || row.HostConfig?.PidsLimit !== 256 || !c.fullSeed)) return fail();
     const bindings = row.NetworkSettings?.Ports?.["5432/tcp"];
     if (
       row.Id !== c.containerId ||
