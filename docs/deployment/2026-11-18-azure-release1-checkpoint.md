@@ -371,13 +371,20 @@ OS-диск без независимой копии не является го�
 
 ## 4. Испытание восстановления и решение
 
+До восстановления получить плоские части на изолированном узле
+[командой получателя с проверкой шифротекста](azure-release1-checkpoint-envelope.md#получение-отдельных-частей-на-изолированном-узле-восстановления).
+Только после её успеха брать входные байты из нового каталога `checkpoint-<UUID>`
+на проверенном оператором зашифрованном томе (`RECEIVED_CHECKPOINT_DIR`).
+Для производных данных использовать другой закрытый каталог (`RESTORE_WORK_DIR`).
+Эта квитанция не подтверждает восстановление PostgreSQL или RustFS.
+
 1. Восстановить **этот** комплект в новый независимый PostgreSQL 18 cluster / RustFS volume и приватную сеть без публичных портов и egress. Проверить новые IDs и явное отсутствие ссылок на живые тома или K3s. Создать отдельный пустой том и запустить исходный PostgreSQL 18 image digest в самостоятельном контейнере с `POSTGRES_DB=postgres`, без Compose init mount и любых скриптов подготовки платформы. Зафиксировать имя начальной роли источника (`pg_roles.oid = 10`) при захвате и использовать **то же имя начальной роли** для `POSTGRES_USER` новой цели. До restore проверить OID 10, отсутствие обеих баз `imbc`/`keycloak` и всех прочих ролей из globals. Если условия нарушены, заменить только изолированную цель. Имя совпадает, system ID нового кластера должен отличаться. PostgreSQL 18 сохраняет `GRANTED BY` для членства в ролях; новый кластер с другим начальным администратором может отказать в воспроизведении прав, выданных от исходного grantor.
 
    Оставить `globals.sql` неизменным. [Вспомогательный скрипт](../../infrastructure/azure/derive-checkpoint-globals.py) для стандартного простого имени исключает только одну `CREATE ROLE` для уже созданной начальной роли; он сверяет наличие соответствующего `ALTER ROLE … WITH SUPERUSER` и сохраняет все остальные байты, включая `GRANTED BY` и опции членства. При отказе скрипта остановить восстановление для проверки дампа. Записать хеши исходного `globals.sql` и отдельного `globals.restore.sql` в закрытый журнал.
 
    ```bash
    python3 infrastructure/azure/derive-checkpoint-globals.py --source-bootstrap "$SOURCE_BOOTSTRAP" \
-     "$SECURE_DIR/globals.sql" "$SECURE_DIR/globals.restore.sql"
+     "$RECEIVED_CHECKPOINT_DIR/globals.sql" "$RESTORE_WORK_DIR/globals.restore.sql"
    ```
 
    Выполнять применение globals, восстановление паролей из запечатанного комплекта и `pg_restore` только через один закреплённый локальный путь. Начальная роль новой цели получает исходный пароль из запечатанной конфигурации при запуске; файл повторной установки задаёт пароли остальных ролей. `$SOURCE_PG_ID` и `$SOURCE_PG_SYSTEM_ID` уже получены от живого источника; `$RESTORE_PG_ID` и `$RESTORE_PG_SYSTEM_ID` сверены для пустой цели. Пример из отдельной Bash-сессии с `set -Eeuo pipefail`, без трассировки:
@@ -407,10 +414,10 @@ OS-диск без независимой копии не является го�
        esac
      ' sh "$RESTORE_PG_SYSTEM_ID" "$SOURCE_BOOTSTRAP" "$phase"
    }
-   restore_pg sql <"$SECURE_DIR/globals.restore.sql"
+   restore_pg sql <"$RESTORE_WORK_DIR/globals.restore.sql"
    # Здесь применить утверждённый закрытый файл установки паролей через тот же restore_pg sql.
-   restore_pg dump <"$SECURE_DIR/app.dump"
-   restore_pg dump <"$SECURE_DIR/keycloak.dump"
+   restore_pg dump <"$RECEIVED_CHECKPOINT_DIR/app.dump"
+   restore_pg dump <"$RECEIVED_CHECKPOINT_DIR/keycloak.dump"
    ```
 
    Не применять `--no-owner`, `--no-acl` или `--clean` на живой цели. Сверить владельцев, ACL и grantor/опции членства, 11 хешей/`created_at` 0000–0010 и бизнес-данные. `pg_restore --list` недостаточно.

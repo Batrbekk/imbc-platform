@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parent.parent / "verify-release1-checkpoint.py"
+RECEIVER = SCRIPT.with_name("materialize-release1-checkpoint.py")
 SPEC = importlib.util.spec_from_file_location("verify_checkpoint", SCRIPT)
 CHECKPOINT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECKPOINT)
@@ -318,6 +319,71 @@ class GpgStatusTests(unittest.TestCase):
                 status.check(0, primary)
 
 
+class PublicationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        receiver_spec = importlib.util.spec_from_file_location("checkpoint_receiver", RECEIVER)
+        cls.receiver = importlib.util.module_from_spec(receiver_spec)
+        receiver_spec.loader.exec_module(cls.receiver)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix=".imbc-publication-test-", dir=Path.home().resolve())
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.target = self.root / ("checkpoint-" + ID)
+
+    def test_late_empty_destination_is_never_replaced(self):
+        with self.assertRaisesRegex(self.receiver.Refused, "^receiver_destination_exists$"):
+            with self.receiver.materialize(self.root, ID) as sink:
+                sink.create("app.dump", 1, digest(b"a")).write(b"a")
+                self.target.mkdir(mode=0o700)
+                original = self.target.stat()
+                sink.publish()
+        self.assertTrue(os.path.samestat(original, self.target.stat()))
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_changed_output_bytes_or_new_hardlink_refuse_commit(self):
+        for change in ("bytes", "link"):
+            with self.subTest(change=change), self.assertRaises(self.receiver.Refused):
+                with self.receiver.materialize(self.root, ID) as sink:
+                    f = sink.create("app.dump", 1, digest(b"a"))
+                    f.write(b"b" if change == "bytes" else b"a")
+                    if change == "link":
+                        os.link(self.root / sink.source / "app.dump", self.root / "foreign")
+                    sink.publish()
+            self.assertFalse(self.target.exists())
+            self.assertFalse(any(self.root.glob(".imbc-receive-*")))
+        # A foreign alias is never removed to hide evidence of a local storage violation.
+        self.assertEqual((self.root / "foreign").read_bytes(), b"a")
+
+    def test_substituted_scratch_name_or_file_is_not_deleted_as_ours(self):
+        with self.assertRaisesRegex(self.receiver.Refused, "^receiver_cleanup_incomplete$"):
+            with self.receiver.materialize(self.root, ID) as sink:
+                f = sink.create("app.dump", 1, digest(b"a"))
+                f.write(b"a")
+                stage = self.root / sink.source
+                (stage / "app.dump").unlink()
+                (stage / "app.dump").write_bytes(b"unrelated replacement")
+                sink.publish()
+        self.assertFalse(self.target.exists())
+        self.assertEqual((stage / "app.dump").read_bytes(), b"unrelated replacement")
+
+    def test_fsync_failure_after_rename_reports_uncertain_without_removing_result(self):
+        real_fsync = os.fsync
+        with self.assertRaisesRegex(self.receiver.Refused, "^receiver_publication_unconfirmed$"):
+            with self.receiver.materialize(self.root, ID) as sink:
+                sink.create("app.dump", 1, digest(b"a")).write(b"a")
+                def fail_parent(fd):
+                    if fd == sink.rootfd:
+                        raise OSError("synthetic failure")
+                    real_fsync(fd)
+                with patch.object(self.receiver.os, "fsync", fail_parent):
+                    sink.publish()
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+        self.assertEqual((self.target / "app.dump").read_bytes(), b"a")
+
+
 @unittest.skipUnless(shutil.which("gpg") and shutil.which("gpgconf"), "GnuPG not installed")
 class EncryptedTests(unittest.TestCase):
     @classmethod
@@ -361,15 +427,19 @@ class EncryptedTests(unittest.TestCase):
                               stderr=subprocess.DEVNULL, timeout=25).stdout
 
     def verify(self, encrypted, manifest_bytes=None, *, recipient=None, expected_bytes=None, expected_sha=None,
-               link=False):
+               link=False, root=None):
         encrypted_path = self.home / "synthetic.gpg"
         encrypted_path.write_bytes(encrypted)
         if link:
             real = encrypted_path
             encrypted_path = self.home / "link.gpg"
             encrypted_path.symlink_to(real)
+        cli = cli_pins(manifest_bytes if manifest_bytes is not None else self.manifest_bytes)
+        if root is not None:
+            cli[2] = str(RECEIVER)
+            cli.extend(["--materialize-root", str(root)])
         return subprocess.run(
-            [*cli_pins(manifest_bytes if manifest_bytes is not None else self.manifest_bytes),
+            [*cli,
              "--ciphertext", str(encrypted_path), "--gpg-home", str(self.home),
              "--ciphertext-bytes", str(expected_bytes if expected_bytes is not None else len(encrypted)),
              "--ciphertext-sha256", expected_sha if expected_sha is not None else digest(encrypted),
@@ -386,7 +456,8 @@ class EncryptedTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, b"")
         if reason is not None:
-            self.assertEqual(result.stderr, f"IMBC_CHECKPOINT_ENVELOPE=refused reason={reason}\n".encode())
+            receipt = "IMBC_CHECKPOINT_RECEIVER" if str(RECEIVER) in result.args else "IMBC_CHECKPOINT_ENVELOPE"
+            self.assertEqual(result.stderr, f"{receipt}=refused reason={reason}\n".encode())
         self.assertNotIn(PRIVATE.encode(), result.stderr)
         for fingerprint in (self.primary, self.subkey, self.other_primary):
             self.assertNotIn(fingerprint.encode(), result.stderr)
@@ -430,6 +501,101 @@ class EncryptedTests(unittest.TestCase):
 
     def test_wrong_manifest_with_large_ciphertext_aborts_feeder_without_success(self):
         self.reject(self.verify(self.cipher, b"manifest from a different checkpoint"), "manifest_pin_mismatch")
+
+    def recovery_root(self):
+        # A real private root below trusted, non-writable ancestors (not shared /tmp).
+        tmp = tempfile.TemporaryDirectory(prefix=".imbc-receiver-test-", dir=Path.home().resolve())
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name)
+
+    def test_receiver_publishes_exact_manifest_and_all_flat_bytes_only(self):
+        root = self.recovery_root()
+        manifest, parts = fixture()
+        for key, name in CHECKPOINT.OPTIONAL.items():
+            value = archive([("nested/keep-opaque", PRIVATE.encode())])
+            manifest["recovery"][key] = True
+            manifest["parts"].append({"name": name, "bytes": len(value), "sha256": digest(value)})
+            parts.append((name, value))
+        raw = json.dumps(manifest, indent=3).encode() + b"\n"
+        encrypted = self.encrypt(bundled(raw, parts)[0], self.primary)
+        result = self.verify(encrypted, raw, root=root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, b"IMBC_CHECKPOINT_RECEIVER=materialized parts=11\n")
+        self.assertEqual(result.stderr, b"")
+        target = root / ("checkpoint-" + ID)
+        self.assertEqual(set(root.iterdir()), {target})
+        self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+        contents = dict([("manifest.json", raw), *parts])
+        self.assertEqual({f.name for f in target.iterdir()}, contents.keys())
+        for name, data in contents.items():
+            file = target / name
+            self.assertEqual((file.stat().st_mode & 0o777, file.stat().st_nlink), (0o600, 1))
+            self.assertEqual(file.read_bytes(), data)
+        self.assertEqual((self.home / "synthetic.gpg").read_bytes(), encrypted)
+
+    def test_verifier_remains_read_only_and_receiver_omits_undeclared_parts(self):
+        root = self.recovery_root()
+        self.accept(self.verify(self.cipher))
+        self.assertEqual(list(root.iterdir()), [])
+        result = self.verify(self.cipher, root=root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, b"IMBC_CHECKPOINT_RECEIVER=materialized parts=8\n")
+        self.assertEqual({f.name for f in (root / ("checkpoint-" + ID)).iterdir()},
+                         {"manifest.json", *CHECKPOINT.REQUIRED})
+
+    def test_receiver_rejects_late_auth_transport_and_archive_errors_without_publication(self):
+        root = self.recovery_root()
+        manifest, parts = fixture()
+        body, raw = bundled(manifest, parts)
+        bad_part = bundled(raw, parts[:-1] + [(parts[-1][0], b"X" * len(parts[-1][1]))])[0]
+        occupied = sum(BLOCK + len(data) + (-len(data) % BLOCK) for _, data in [("manifest.json", raw), *parts])
+        for encrypted, opts in [
+                (self.other_cipher, {}), (self.cipher, {"expected_sha": "0" * 64}),
+                (self.cipher, {"expected_bytes": len(self.cipher) + 1}),
+                (self.cipher[:-1], {}), (self.two_recipient_cipher, {}),
+                (self.encrypt(bad_part, self.primary), {}), (self.encrypt(body[:occupied + BLOCK], self.primary), {}),
+                (self.encrypt(body + b"x", self.primary), {})]:
+            with self.subTest(size=len(encrypted), fields=tuple(opts)):
+                self.reject(self.verify(encrypted, root=root, **opts))
+                self.assertEqual(list(root.iterdir()), [])
+        args = cli_pins(raw)
+        args[2] = str(RECEIVER)
+        self.reject(subprocess.run([*args, "--materialize-root", str(root)], input=body, capture_output=True),
+                    "incomplete_ciphertext_mode")
+        bad_cli = subprocess.run([*args, "--materialize-root", str(root), PRIVATE], capture_output=True)
+        self.assertEqual((bad_cli.returncode, bad_cli.stdout, bad_cli.stderr),
+                         (2, b"", b"IMBC_CHECKPOINT_RECEIVER=refused reason=invalid_arguments\n"))
+
+    def test_receiver_refuses_occupied_destination_and_insecure_or_symlink_root(self):
+        base = self.recovery_root()
+        root = base / "approved"
+        root.mkdir(mode=0o700)
+        target = root / ("checkpoint-" + ID)
+        target.mkdir(mode=0o700)
+        self.reject(self.verify(self.cipher, root=root), "receiver_destination_exists")
+        self.assertEqual(list(target.iterdir()), [])
+        target.rmdir()
+        target.symlink_to(base / "absent")
+        self.reject(self.verify(self.cipher, root=root), "receiver_destination_exists")
+        self.assertTrue(target.is_symlink())
+        target.unlink()
+        alias = base / "link"
+        alias.symlink_to(root)
+        self.reject(self.verify(self.cipher, root=alias))
+        root.chmod(0o750)
+        self.reject(self.verify(self.cipher, root=root), "receiver_path_permissions")
+        root.chmod(0o700)
+        base.chmod(0o770)
+        self.reject(self.verify(self.cipher, root=root), "receiver_path_permissions")
+        base.chmod(0o700)
+        alias.unlink()
+        other_name = self.home / "synthetic-hardlink"
+        os.link(self.home / "synthetic.gpg", other_name)
+        try:
+            self.reject(self.verify(self.cipher, root=root), "invalid_ciphertext_file")
+        finally:
+            other_name.unlink()
+        self.assertEqual(list(root.iterdir()), [])
 
 
 if __name__ == "__main__":

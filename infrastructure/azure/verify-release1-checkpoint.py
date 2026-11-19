@@ -158,21 +158,27 @@ def tar_padding(stream, size):
         raise Refused("invalid_tar_padding")
 
 
-def verify_archive(stream, checkpoint_id, t0, manifest_sha):
+def verify_archive(stream, checkpoint_id, t0, manifest_sha, receiver=None):
     size = tar_header(stream, "manifest.json")
     if not 0 < size <= MAX_MANIFEST:
         raise Refused("invalid_manifest_size")
-    parts = parse_manifest(read_exact(stream, size), checkpoint_id, t0, manifest_sha)
+    raw = read_exact(stream, size)
+    parts = parse_manifest(raw, checkpoint_id, t0, manifest_sha)
     tar_padding(stream, size)
+    if receiver is not None:
+        receiver.create("manifest.json", size, manifest_sha).write(raw)
     for part in parts:
         size = tar_header(stream, part["name"])
         if size != part["bytes"]:
             raise Refused("part_size_mismatch")
         digest = hashlib.sha256()
+        output = receiver.create(part["name"], size, part["sha256"]) if receiver is not None else None
         remaining = size
         while remaining:
             chunk = read_exact(stream, min(remaining, CHUNK))
             digest.update(chunk)
+            if output is not None:
+                output.write(chunk)
             remaining -= len(chunk)
         if not hmac.compare_digest(digest.hexdigest(), part["sha256"]):
             raise Refused("part_digest_mismatch")
@@ -289,11 +295,13 @@ class CiphertextTransfer:
 
 
 def verify_ciphertext(path, gpg_home, expected_bytes, expected_sha, expected_recipient,
-                      checkpoint_id, t0, manifest_sha):
+                      checkpoint_id, t0, manifest_sha, receiver=None):
     encrypted = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(encrypted, "rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_CIPHERTEXT:
+            raise Refused("invalid_ciphertext_file")
+        if receiver is not None and info.st_nlink != 1:
             raise Refused("invalid_ciphertext_file")
         if info.st_size != expected_bytes:
             raise Refused("ciphertext_size_mismatch")
@@ -324,7 +332,7 @@ def verify_ciphertext(path, gpg_home, expected_bytes, expected_sha, expected_rec
                     started.append(reader)
                     writer.start()
                     started.append(writer)
-                    archive_result = verify_archive(process.stdout, checkpoint_id, t0, manifest_sha)
+                    archive_result = verify_archive(process.stdout, checkpoint_id, t0, manifest_sha, receiver)
                     returncode = process.wait()
                 except BaseException:
                     # Closing the only pipe reader breaks a blocked feeder; it then closes stdin.
@@ -343,8 +351,16 @@ def verify_ciphertext(path, gpg_home, expected_bytes, expected_sha, expected_rec
                     os.close(fd)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(materializer=None):
+    if materializer is None:
+        parser = argparse.ArgumentParser(description=__doc__)
+        receipt = "IMBC_CHECKPOINT_ENVELOPE"
+    else:
+        class ReceiverParser(argparse.ArgumentParser):
+            def error(self, _message):
+                self.exit(2, "IMBC_CHECKPOINT_RECEIVER=refused reason=invalid_arguments\n")
+        parser = ReceiverParser(description=__doc__, allow_abbrev=False)
+        receipt = "IMBC_CHECKPOINT_RECEIVER"
     parser.add_argument("--checkpoint-id", required=True, help="expected UUID from the restricted capture receipt")
     parser.add_argument("--t0", required=True, help="expected UTC YYYY-MM-DDTHH:MM:SSZ from that receipt")
     parser.add_argument("--manifest-sha256", required=True, help="expected SHA-256 of exact manifest.json bytes")
@@ -353,6 +369,10 @@ def main():
     parser.add_argument("--ciphertext-bytes", help="exact positive ciphertext length from the capture receipt")
     parser.add_argument("--ciphertext-sha256", help="exact ciphertext SHA-256 from the capture receipt")
     parser.add_argument("--recipient-primary-fingerprint", help="approved recovery primary key fingerprint")
+    if materializer is not None:
+        parser.description = "Verify ciphertext and publish flat parts under a private recovery root."
+        parser.add_argument("--materialize-root", type=Path, required=True,
+                            help="existing private directory on operator-verified encrypted storage")
     args = parser.parse_args()
     ciphertext_fields = (args.ciphertext, args.gpg_home, args.ciphertext_bytes, args.ciphertext_sha256,
                          args.recipient_primary_fingerprint)
@@ -361,7 +381,7 @@ def main():
                 or not matches(SHA, args.manifest_sha256)):
             raise Refused("invalid_capture_receipt_pins")
         pins = (args.checkpoint_id, args.t0, args.manifest_sha256)
-        if any(value is not None for value in ciphertext_fields):
+        if materializer is not None or any(value is not None for value in ciphertext_fields):
             if any(value is None for value in ciphertext_fields):
                 raise Refused("incomplete_ciphertext_mode")
             recipient = args.recipient_primary_fingerprint.encode("ascii", "replace")
@@ -370,18 +390,25 @@ def main():
                     or int(args.ciphertext_bytes) > MAX_CIPHERTEXT
                     or not matches(SHA, args.ciphertext_sha256)):
                 raise Refused("invalid_ciphertext_receipt_pins")
-            count = verify_ciphertext(args.ciphertext, args.gpg_home, int(args.ciphertext_bytes),
-                                      args.ciphertext_sha256, recipient.upper(), *pins)
+            arguments = (args.ciphertext, args.gpg_home, int(args.ciphertext_bytes),
+                         args.ciphertext_sha256, recipient.upper(), *pins)
+            if materializer is not None:
+                with materializer(args.materialize_root, args.checkpoint_id) as receiver:
+                    count = verify_ciphertext(*arguments, receiver=receiver)
+                    receiver.publish()
+                print(f"IMBC_CHECKPOINT_RECEIVER=materialized parts={count}")
+                return 0
+            count = verify_ciphertext(*arguments)
             protection = "openpgp_integrity_verified"
         else:
             count = verify_archive(sys.stdin.buffer, *pins)
             protection = "plaintext_stream_only"
     except KeyboardInterrupt:
-        print("IMBC_CHECKPOINT_ENVELOPE=refused reason=verification_interrupted", file=sys.stderr)
+        print(f"{receipt}=refused reason=verification_interrupted", file=sys.stderr)
         return 130
     except (Refused, OSError) as error:
         reason = str(error) if isinstance(error, Refused) else "checkpoint_io_failed"
-        print(f"IMBC_CHECKPOINT_ENVELOPE=refused reason={reason}", file=sys.stderr)
+        print(f"{receipt}=refused reason={reason}", file=sys.stderr)
         return 1
     print(f"IMBC_CHECKPOINT_ENVELOPE=verified mode={protection} parts={count}")
     return 0
