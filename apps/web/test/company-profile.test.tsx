@@ -934,4 +934,136 @@ describe("шапка оболочки схлопывается во время �
     });
     expect(scrollTo).not.toHaveBeenCalled();
   });
+
+  // m4: страницу сдвинула не шапка (полоса прокрутки, find-in-page) — поправка не тянет её обратно к разделу.
+  it("во время удержания страницу увели полосой прокрутки за раздел — смена высоты шапки не поправляет (OPR-09)", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "auto" }));
+    // Цель ещё не достигнута (удержание идёт), а страницу утащили ниже раздела: ни колеса, ни касания, ни клавиш.
+    scrollWindow(2600);
+    await frame();
+    scrollTo.mockClear();
+
+    resizeShell(44);
+    await frame();
+    expect(scrollTo).not.toHaveBeenCalled();
+    resizeShell(98);
+    await frame();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("раздел достигнут, полоса прокрутки и смена высоты шапки в одном кадре — поправки нет (OPR-09)", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "auto" }));
+    scrollWindow(1500 - (98 + 50 + 16));
+    await frame();
+    scrollTo.mockClear();
+
+    // Кадр прокрутки ещё не пришёл, а наблюдатель размера уже сообщил о новой высоте шапки.
+    scrollWindow(700);
+    resizeShell(44);
+    await frame();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("возврат во вкладку: профиль остаётся на месте (OPR-09, R18)", () => {
+  // Повторное подтверждение сеанса (`refetchOnWindowFocus: "always"`) показывает скелет и монтирует рамку заново:
+  // позиция той же записи истории восстанавливается, `?tab=` второй раз не применяется.
+  const DOCS = { top: 1500 - (60 + 50 + 16), behavior: "auto" };
+  const frame = () =>
+    act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+  const meResponse = () =>
+    new Response(JSON.stringify(me("operator")), { status: 200, headers: { "content-type": "application/json" } });
+  /** Me отвечает сразу; после `hold()` — когда тест отпустит (`release()`). */
+  function stubSlowMe() {
+    const pending: (() => void)[] = [];
+    let held = false;
+    stubApi({
+      "GET /api/auth/me": () =>
+        held ? new Promise<Response>((resolve) => pending.push(() => resolve(meResponse()))) : meResponse(),
+      [`GET ${API}`]: { body: operatorCard() },
+    });
+    return {
+      hold: () => {
+        held = true;
+      },
+      release: () => {
+        held = false;
+        for (const resolve of pending.splice(0)) resolve();
+      },
+    };
+  }
+  async function revalidate(me: ReturnType<typeof stubSlowMe>) {
+    me.hold();
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    // Скелет: рамка размонтирована. Страница схлопнулась — браузер прижал прокрутку к нулю.
+    await waitFor(() => expect(document.querySelector('section[data-screen="OP-03"]')).toBeNull());
+    scrollWindow(0);
+    await frame();
+    await act(async () => {
+      me.release();
+    });
+    await screen.findByRole("heading", { level: 1 });
+  }
+  const calls = (value: unknown) => scrollTo.mock.calls.filter(([arg]: unknown[]) => JSON.stringify(arg) === JSON.stringify(value)).length;
+
+  it("та же запись истории: позиция восстанавливается, к «Документам» не прокручивает", async () => {
+    stubLayout();
+    const slow = stubSlowMe();
+    renderRoute(`/companies/${ID}?tab=docs`, { locale: "en" });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(DOCS));
+    scrollWindow(700);
+    await frame();
+    scrollTo.mockClear();
+
+    await revalidate(slow);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: "auto" }));
+    await frame();
+    await frame();
+    expect(calls(DOCS)).toBe(0);
+    expect(calls({ top: 0, behavior: "auto" })).toBe(0);
+  });
+
+  it("другая запись истории: `?tab=` применяется", async () => {
+    stubLayout();
+    stubSlowMe();
+    const { router } = renderRoute(`/companies/${ID}?tab=docs`, { locale: "en" });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(DOCS));
+    scrollWindow(700);
+    await frame();
+    // Ушли и вернулись ссылкой — новая запись истории с тем же адресом.
+    await act(() => router.navigate("/no-such-page"));
+    Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 0 });
+    scrollTo.mockClear();
+    await act(() => router.navigate(`/companies/${ID}?tab=docs`));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(DOCS));
+    expect(calls({ top: 700, behavior: "auto" })).toBe(0);
+  });
+
+  it("StrictMode, первый вход: `?tab=` применяется один раз", async () => {
+    stubLayout();
+    stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: { body: operatorCard() } });
+    renderRoute(`/companies/${ID}?tab=docs`, { locale: "en", strict: true });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(DOCS));
+    await frame();
+    await frame();
+    expect(calls(DOCS)).toBe(1);
+    expect(current(mainNav())).toBe("docs");
+  });
 });

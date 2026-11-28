@@ -2,7 +2,7 @@
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
 import { can, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
 import { type ReactNode, useRef } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { useCatalogDownload } from "@/features/catalog-downloads/actions";
@@ -62,8 +62,17 @@ function ProfileFrame({
   const page = useRef<HTMLElement>(null);
   const header = useRef<HTMLElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  // `?tab=` читается один раз, при входе: неизвестное значение — «Сведения».
-  const spy = useProfileSpy({ tabs: PROFILE_TABS, initialTab: isProfileTab(tab) ? tab : "about", header, bar, page });
+  // `?tab=` применяется при монтировании рамки в записи истории без сохранённой позиции (неизвестное значение —
+  // «Сведения»); повторное монтирование в той же записи возвращает прежнюю позицию (R18).
+  const { key: locationKey } = useLocation();
+  const spy = useProfileSpy({
+    tabs: PROFILE_TABS,
+    initialTab: isProfileTab(tab) ? tab : "about",
+    memory: `${locationKey}|${company.profileId}`,
+    header,
+    bar,
+    page,
+  });
   // Одно скачивание PDF на страницу: обе кнопки (шапка, панель) делят его; сообщение — у той, что на виду.
   const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
   const role = session?.user.role;

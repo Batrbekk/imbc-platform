@@ -1,7 +1,11 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+import { forgetProfilePositions } from "@/features/company-profile/use-profile-spy";
+
 afterEach(cleanup);
+// Позиции профиля компании живут в памяти модуля (R18); у memory-роутера первая запись всегда с ключом `default`.
+afterEach(forgetProfilePositions);
 
 // В jsdom нет matchMedia, а его читает useIsMobile (компонент sidebar).
 if (typeof window !== "undefined" && !window.matchMedia) {

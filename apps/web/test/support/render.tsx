@@ -1,5 +1,6 @@
 import { DEFAULT_LOCALE, type Locale } from "@imbc/contracts";
 import { render } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { createMemoryRouter, createPath, RouterProvider, type RouteObject } from "react-router";
 import { afterEach } from "vitest";
@@ -28,7 +29,7 @@ afterEach(() => {
  */
 export function renderRoute(
   entry: string,
-  options: { locale?: Locale; routes?: RouteObject[] } = {},
+  options: { locale?: Locale; routes?: RouteObject[]; strict?: boolean } = {},
 ): {
   router: ReturnType<typeof createMemoryRouter>;
   user: UserEvent;
@@ -48,10 +49,12 @@ export function renderRoute(
   router.subscribe((state) => window.history.replaceState(null, "", createPath(state.location)));
   document.documentElement.lang = locale;
   const user = userEvent.setup();
-  render(
+  const tree = (
     <Providers initialLocale={locale} initialMessages={MESSAGES[locale]} queryClient={queryClient}>
       <RouterProvider router={router} />
-    </Providers>,
+    </Providers>
   );
+  // `strict` — как в main.tsx: эффекты монтируются, снимаются и монтируются снова.
+  render(options.strict ? <StrictMode>{tree}</StrictMode> : tree);
   return { router, user, queryClient };
 }
