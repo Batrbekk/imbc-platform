@@ -320,12 +320,13 @@ describe("внутренняя выдача эксперта (OPR-06, IMBC-22)",
   it("эксперт без dashboard.read получает регионы из справочника", async () => {
     const api = stub(EXPERT, internal({}));
     const { user: actor } = renderRoute("/catalog", { locale: "ru" });
-    await actor.click(await screen.findByRole("button", { name: new RegExp(ru.catalog.region) }));
-    const options = await screen.findAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual([
+    await actor.click(await screen.findByRole("button", { name: ru.portal.catalogue.region }));
+    const options = await screen.findAllByRole("checkbox");
+    // Фильтр показывает варианты по подписи (дизайн: `sortedOptions`), а не в порядке справочника.
+    expect(options.map((o) => o.closest("label")!.textContent)).toEqual([
+      "Акмолинская область",
       "Атырауская область",
       "Мангистауская область",
-      "Акмолинская область",
     ]);
     expect(api.mock.calls.some(([url]) => String(url) === "/api/v1/dashboard")).toBe(false);
   });

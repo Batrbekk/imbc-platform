@@ -1,0 +1,234 @@
+// «Ещё фильтры» каталога OP-02: `catalogueAdvanced` (shared-views.js:3114-3145) и поля API, которых нет в прототипе
+// (ОКЭД, численность «от», границы дат, флажок истёкших сертификатов, точное сотрудничество, актуальность) — в том же оформлении.
+// Панель всегда в разметке: закрытая — `inert` и `aria-hidden`, как `catalogueMore` прототипа (OPR-02, OPR-03).
+import { UPDATE_STATUSES } from "@imbc/contracts";
+import { type ReactNode, useState } from "react";
+import { useTranslations } from "use-intl";
+
+import { buttonClass } from "@/portal/ui/button";
+import { inputClass } from "@/portal/ui/field";
+import { Filter } from "@/portal/ui/filter";
+import { FilterChoice } from "@/portal/ui/filter-choice";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+
+import { advancedCount, cooperationOf, EMPTY_ADVANCED, worksWithFor } from "./catalogue-filters";
+import type { CatalogueSearch } from "./use-catalogue-search";
+import { useDictionaryFilter } from "./use-dictionary-filter";
+
+const WORKS_WITH = ["0", "1", "2", "3"] as const;
+
+/** `field` прототипа: подпись, элемент и строка ошибки поля (`data-advanced-error`). */
+function AdvancedField({ id, label, error = "", children }: { id: string; label: string; error?: string; children: ReactNode }) {
+  return (
+    <div className="catalogue-advanced-field">
+      <label htmlFor={id}>{label}</label>
+      {children}
+      <p className="text-xs text-red-700" data-advanced-error role="status">
+        {error}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Целое неотрицательное число. Неверный ввод (отрицательное, дробное) остаётся в поле с ошибкой и в адрес не пишется;
+ * черновик живёт, пока не изменился адрес (`stamp`): «Сбросить» и «Назад» возвращают поле к адресу (OPR-05).
+ */
+function HeadcountField({
+  id, label, placeholder, value, stamp, onCommit,
+}: {
+  id: string; label: string; placeholder?: string; value: number | null; stamp: string; onCommit: (value: number | null) => void;
+}) {
+  const t = useTranslations("portal.catalogue");
+  const [draft, setDraft] = useState<{ text: string; stamp: string } | null>(null);
+  const invalid = draft !== null && draft.stamp === stamp;
+  const change = (text: string) => {
+    if (text === "" || /^\d+$/.test(text)) {
+      setDraft(null);
+      onCommit(text === "" ? null : Number(text));
+    } else setDraft({ text, stamp });
+  };
+  return (
+    <AdvancedField id={id} label={label} error={invalid ? t("headcountError") : ""}>
+      <input
+        id={id}
+        name={id}
+        type="number"
+        min={0}
+        step={1}
+        className={inputClass}
+        value={invalid ? draft.text : value === null ? "" : String(value)}
+        placeholder={placeholder}
+        aria-invalid={invalid || undefined}
+        onChange={(event) => change(event.target.value)}
+      />
+    </AdvancedField>
+  );
+}
+
+export function CatalogueAdvanced({ search, open }: { search: CatalogueSearch; open: boolean }) {
+  const t = useTranslations("portal.catalogue");
+  const filterText = useTranslations("catalog.filters");
+  const status = useTranslations("catalog.status");
+  const format = usePortalFormat();
+  const { filters, set, setText, shown, requestAuthority } = search;
+  const oked = useDictionaryFilter({
+    authority: requestAuthority,
+    kind: "oked",
+    selected: filters.oked,
+    enabled: open || filters.oked.length > 0,
+  });
+  const cooperation = cooperationOf(filters.worksWith);
+  const unified = filters.unifiedRegister === null ? "any" : filters.unifiedRegister ? "in" : "no";
+  const verifiedOn = filters.verifiedFrom === filters.verifiedTo ? filters.verifiedFrom : "";
+  const dateField = (id: string, label: string, value: string, change: (value: string) => void) => (
+    <AdvancedField id={id} label={label}>
+      <input id={id} name={id} type="date" className={inputClass} value={value} onChange={(event) => change(event.target.value)} />
+    </AdvancedField>
+  );
+  return (
+    <div id="catalogue-advanced-collapse" className="catalogue-advanced-collapse" data-open={String(open)} aria-hidden={!open} inert={!open}>
+      <div className="catalogue-advanced-clip">
+        <div id="catalogue-advanced-panel" className="catalogue-advanced-panel" role="group" aria-label={t("advancedGroup")}>
+          <div className="catalogue-advanced-grid">
+            <AdvancedField id="catalogue-tnved-prefix" label={t("tnvedPrefix")}>
+              <input
+                id="catalogue-tnved-prefix"
+                name="tnvedPrefix"
+                className={inputClass}
+                value={filters.tnved}
+                placeholder={t("codePlaceholder")}
+                inputMode="numeric"
+                maxLength={10}
+                onChange={(event) => setText({ tnved: event.target.value.replace(/\D/g, "").slice(0, 10) })}
+              />
+            </AdvancedField>
+            <AdvancedField id="catalogue-kpved-prefix" label={t("kpvedPrefix")}>
+              <input
+                id="catalogue-kpved-prefix"
+                name="kpvedPrefix"
+                className={inputClass}
+                value={filters.kpved}
+                placeholder={t("codePlaceholder")}
+                inputMode="decimal"
+                maxLength={12}
+                onChange={(event) => setText({ kpved: event.target.value.replace(/[^\d.]/g, "").slice(0, 12) })}
+              />
+            </AdvancedField>
+            <AdvancedField id="catalogue-cooperation" label={t("cooperation")}>
+              <FilterChoice
+                id="catalogue-cooperation"
+                value={cooperation}
+                options={[
+                  { value: "any", label: t("cooperationAny") },
+                  { value: "has", label: t("cooperationHas") },
+                  { value: "no", label: t("cooperationNo") },
+                ]}
+                onChange={(value) => set({ worksWith: worksWithFor(value as "any" | "has" | "no") })}
+                label={t("cooperation")}
+                emptyValue="any"
+                idleText={cooperation === "any" ? t("cooperationAny") : undefined}
+              />
+            </AdvancedField>
+            <HeadcountField
+              id="catalogue-headcount-max"
+              label={t("headcountMax")}
+              placeholder={t("headcountMaxPlaceholder")}
+              value={filters.headcountMax}
+              stamp={shown}
+              onCommit={(headcountMax) => setText({ headcountMax })}
+            />
+            {dateField("catalogue-cert-until", t("certificateUntil"), filters.certValidUntil, (certValidUntil) => set({ certValidUntil }))}
+            <AdvancedField id="catalogue-unified-register" label={t("unifiedRegister")}>
+              <FilterChoice
+                id="catalogue-unified-register"
+                value={unified}
+                options={[
+                  { value: "any", label: t("unifiedAny") },
+                  { value: "in", label: t("unifiedIn") },
+                  { value: "no", label: t("unifiedNo") },
+                ]}
+                onChange={(value) => set({ unifiedRegister: value === "any" ? null : value === "in" })}
+                label={t("unifiedRegister")}
+                emptyValue="any"
+                idleText={t("unifiedAny")}
+              />
+            </AdvancedField>
+            {dateField("catalogue-verified-on", t("verifiedOn"), verifiedOn, (value) =>
+              set({ verifiedFrom: value, verifiedTo: value }),
+            )}
+            {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
+            <AdvancedField id="catalogue-oked-filter" label={filterText("oked")}>
+              <div id="catalogue-oked-filter">
+                <Filter
+                  id="catalogue|oked"
+                  label={filterText("oked")}
+                  options={oked.options}
+                  value={filters.oked}
+                  onChange={(values) => set({ oked: values.map(String) })}
+                  query={oked.query}
+                  status={oked.status}
+                />
+              </div>
+            </AdvancedField>
+            <HeadcountField
+              id="catalogue-headcount-min"
+              label={filterText("headcountMin")}
+              value={filters.headcountMin}
+              stamp={shown}
+              onCommit={(headcountMin) => setText({ headcountMin })}
+            />
+            {dateField("catalogue-verified-from", filterText("verifiedFrom"), filters.verifiedFrom, (verifiedFrom) => set({ verifiedFrom }))}
+            {dateField("catalogue-verified-to", filterText("verifiedTo"), filters.verifiedTo, (verifiedTo) => set({ verifiedTo }))}
+            <AdvancedField id="catalogue-works-with-filter" label={filterText("worksWith")}>
+              <div id="catalogue-works-with-filter">
+                <Filter
+                  id="catalogue|worksWith"
+                  label={filterText("worksWith")}
+                  options={WORKS_WITH.map((value) => ({ value, label: filterText("worksWithValue", { count: format.number(Number(value)) }) }))}
+                  value={filters.worksWith}
+                  onChange={(values) => set({ worksWith: WORKS_WITH.filter((value) => values.includes(value)) })}
+                />
+              </div>
+            </AdvancedField>
+            <AdvancedField id="catalogue-update-status-filter" label={filterText("updateStatus")}>
+              <div id="catalogue-update-status-filter">
+                <Filter
+                  id="catalogue|updateStatus"
+                  label={filterText("updateStatus")}
+                  options={UPDATE_STATUSES.map((value) => ({ value, label: status(value) }))}
+                  value={filters.updateStatus}
+                  onChange={(values) => set({ updateStatus: UPDATE_STATUSES.filter((value) => values.includes(value)) })}
+                />
+              </div>
+            </AdvancedField>
+            <div className="catalogue-advanced-field">
+              <label className="inline-flex items-center gap-2 text-[13px] text-slate-800">
+                <input
+                  type="checkbox"
+                  className="w-3.5 h-3.5 accent-blue-600"
+                  checked={filters.certAnyStatus === true}
+                  onChange={(event) => set({ certAnyStatus: event.target.checked ? true : null })}
+                />
+                {filterText("certAnyStatus")}
+              </label>
+            </div>
+          </div>
+          <div className="catalogue-advanced-footer">
+            {advancedCount(filters) > 0 ? (
+              <button
+                type="button"
+                className={`catalogue-advanced-reset ${buttonClass()}`}
+                data-fa="catalogue-reset-advanced"
+                data-fv=""
+                onClick={() => set(EMPTY_ADVANCED)}
+              >
+                <span>{t("resetAdvanced")}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -78,8 +78,10 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2&pageSize=20"]));
     const search = api.mock.calls.find(([url]) => String(url).startsWith("/api/v1/catalog/search"));
     expect(new Headers(search?.[1]?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(catalogDownloadContext(OBSERVER.user));
-    const tier = screen.getByRole("button", { name: new RegExp(`^${en.catalog.tier}`) });
-    expect(within(tier).getByText("1")).toBeTruthy();
+    const tier = screen.getByRole("button", {
+      name: `${en.portal.catalogue.tierLabel}: ${en.portal.catalogue.tier.tier_2}`,
+    });
+    expect(tier.textContent).toContain(en.portal.catalogue.tier.tier_2);
   });
 
   it("ответ прежней версии API без tier: плиток тира нет, остальные на месте, без экрана ошибки", async () => {

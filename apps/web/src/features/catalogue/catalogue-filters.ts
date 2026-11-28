@@ -35,10 +35,38 @@ export function catalogueFilterCount(filters: CatalogueFilters): number {
   return count;
 }
 
-/** Число заданных «дополнительных» фильтров: по одному на ключ, массив считается за один. */
+/** Число заданных «дополнительных» фильтров: по одному на ключ, массив считается за один; равные границы «Даты проверки IMBC» — один фильтр. */
 export function advancedCount(filters: CatalogueFilters): number {
-  return ADVANCED_KEYS.filter((key) => isSet(filters[key])).length;
+  const count = ADVANCED_KEYS.filter((key) => isSet(filters[key])).length;
+  return filters.verifiedFrom && filters.verifiedFrom === filters.verifiedTo ? count - 1 : count;
 }
+
+/** Пустые значения всех ключей выбора (без `q`, `sort`, `page`, `pageSize`): «Сбросить» шторки сохраняет поиск, сортировку и размер страницы. */
+export const EMPTY_FILTERS = {
+  region: [],
+  group: [],
+  type: [],
+  cert: [],
+  tier: [],
+  surveyed: null,
+  unifiedRegister: null,
+  tnved: "",
+  kpved: "",
+  oked: [],
+  worksWith: [],
+  headcountMin: null,
+  headcountMax: null,
+  certValidUntil: "",
+  certAnyStatus: null,
+  verifiedFrom: "",
+  verifiedTo: "",
+  updateStatus: [],
+} satisfies Record<Exclude<keyof CatalogueFilters, "q" | "sort" | "page" | "pageSize">, unknown>;
+
+/** «Сбросить доп. фильтры»: только ключи, которые прячет «Ещё фильтры». */
+export const EMPTY_ADVANCED = Object.fromEntries(
+  ADVANCED_KEYS.map((key) => [key, EMPTY_FILTERS[key]]),
+) as Pick<typeof EMPTY_FILTERS, (typeof ADVANCED_KEYS)[number]>;
 
 const HAS = ["1", "2", "3"] as const;
 

@@ -7,6 +7,7 @@ import {
   type Dashboard,
 } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -87,6 +88,12 @@ function stubCatalog(page: CatalogPage = { items: [ITEM], total: 1, page: 1, pag
 const searches = (api: Mock<typeof fetch>) =>
   api.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/catalog/search"));
 
+/** Раскрывает «Ещё фильтры»: панель закрыта (inert), пока в адресе нет расширенных ключей. */
+async function openMore(user: UserEvent, locale: "en" | "ru" | "kk" = "en") {
+  const text = { en, ru, kk }[locale].portal.catalogue;
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^${text.more}`) }));
+}
+
 describe("каталог (OPR-04, OPR-05)", () => {
   it("фильтры из адреса уходят в API тем же query string", async () => {
     const query = "?region=KZ-ATY,KZ-MAN&group=A,B&surveyed=true&sort=verified_at&page=2";
@@ -103,25 +110,29 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const { router } = renderRoute("/catalog?region=KZ-ATY%2CKZ-MAN");
 
     await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY,KZ-MAN&pageSize=20"]));
-    // Оба региона выбраны: счётчик на кнопке фильтра.
-    const region = screen.getByRole("button", { name: new RegExp(kk.catalog.region) });
+    // Оба региона выбраны: в сводке два значения и счётчик на кнопке фильтра.
+    const region = await screen.findByRole("button", { name: `${kk.portal.catalogue.region}: KZ-ATY, KZ-MAN` });
     expect(within(region).getByText("2")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/catalog");
   });
 
   it("селект показывает подпись, а не значение из адреса", async () => {
     stubCatalog();
-    renderRoute("/catalog?surveyed=true", { locale: "ru" });
+    const { user } = renderRoute("/catalog?surveyed=true", { locale: "ru" });
 
-    const surveyed = (await screen.findByText(`${ru.catalog.surveyed}:`)).closest("button")!;
-    expect(surveyed.textContent).toContain(ru.common.yes);
+    const surveyed = await screen.findByRole("button", {
+      name: `${ru.portal.catalogue.survey}: ${ru.portal.catalogue.surveyYes}`,
+    });
+    expect(surveyed.textContent).toContain(ru.portal.catalogue.surveyYes);
     expect(surveyed.textContent).not.toContain("true");
-    const unified = screen.getByText(`${ru.catalog.unifiedRegister}:`).closest("button")!;
-    expect(unified.textContent).toContain(ru.common.any);
+    // «Единый реестр» — в «Ещё фильтры»: без значения показывает «Любое значение».
+    await openMore(user, "ru");
+    const unified = screen.getByRole("button", { name: ru.portal.catalogue.unifiedRegister });
+    expect(unified.textContent).toContain(ru.portal.catalogue.unifiedAny);
     expect(unified.textContent).not.toContain("any");
-    // Сортировка по умолчанию — подпись «По названию», а не значение name.
-    const sort = screen.getAllByRole("combobox").at(-1)!;
-    expect(sort.textContent).toContain(ru.catalog.sortName);
+    // Сортировка по умолчанию — подпись «Компания», а не значение name.
+    const sort = screen.getByRole("button", { name: `Сортировка: ${ru.portal.catalogue.columns.name}` });
+    expect(sort.textContent).toContain(ru.portal.catalogue.columns.name);
     expect(sort.textContent).not.toContain("name");
   });
 
@@ -129,12 +140,14 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?page=3", { locale: "en" });
 
-    await user.click(await screen.findByText(`${en.catalog.unifiedRegister}:`));
-    await user.click(await screen.findByRole("option", { name: en.common.no }));
+    await openMore(user);
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.unifiedRegister }));
+    await user.click(await screen.findByRole("option", { name: en.portal.catalogue.unifiedNo }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?unifiedRegister=false"));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?unifiedRegister=false&pageSize=20"));
-    expect(screen.getByText(`${en.catalog.unifiedRegister}:`).closest("button")!.textContent).toContain(en.common.no);
+    expect(screen.getByRole("button", { name: `${en.portal.catalogue.unifiedRegister}: ${en.portal.catalogue.unifiedNo}` }).textContent)
+      .toContain(en.portal.catalogue.unifiedNo);
   });
 
   it("сеанс истёк после смены фильтра — возврат на вход с новыми фильтрами (OPR-05)", async () => {
@@ -153,8 +166,9 @@ describe("каталог (OPR-04, OPR-05)", () => {
     });
     const { router, user } = renderRoute("/catalog", { locale: "en" });
 
-    await user.click(await screen.findByText(`${en.catalog.unifiedRegister}:`));
-    await user.click(await screen.findByRole("option", { name: en.common.no }));
+    await openMore(user);
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.unifiedRegister }));
+    await user.click(await screen.findByRole("option", { name: en.portal.catalogue.unifiedNo }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(router.state.location.search).toBe(
@@ -179,7 +193,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     stubCatalog();
     const { user } = renderRoute("/catalog?region=KZ-ATY", { locale: "en" });
 
-    await user.type(await screen.findByPlaceholderText(en.catalog.query), "труба");
+    await user.type(await screen.findByPlaceholderText(en.portal.catalogue.search), "труба");
     await user.click(screen.getByRole("button", { name: en.catalog.copyLink }));
 
     expect(await screen.findByText(en.catalog.linkCopied)).toBeTruthy();
@@ -193,7 +207,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const { router, user } = renderRoute("/catalog", { locale: "en" });
     await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?pageSize=20"]));
 
-    await user.type(await screen.findByPlaceholderText(en.catalog.query), "steel");
+    await user.type(await screen.findByPlaceholderText(en.portal.catalogue.search), "steel");
     // Пока адрес не записан (задержка 350 мс), новых запросов нет.
     expect(searches(api)).toHaveLength(1);
 
@@ -208,7 +222,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     stubCatalog();
     const { user } = renderRoute("/catalog?region=KZ-ATY", { locale: "en" });
 
-    await user.type(await screen.findByPlaceholderText(en.catalog.query), "pipe");
+    await user.type(await screen.findByPlaceholderText(en.portal.catalogue.search), "pipe");
     await user.click(screen.getByRole("button", { name: en.catalog.copyLink }));
 
     expect(await screen.findByText(en.catalog.linkCopied)).toBeTruthy();
@@ -234,12 +248,13 @@ describe("каталог (OPR-04, OPR-05)", () => {
     stubCatalog();
     const { router, user } = renderRoute("/catalog?q=steel&tnved=72", { locale: "en" });
 
-    const query = (await screen.findByPlaceholderText(en.catalog.query)) as HTMLInputElement;
-    const tnved = screen.getByPlaceholderText(en.catalog.tnved) as HTMLInputElement;
+    const query = (await screen.findByPlaceholderText(en.portal.catalogue.search)) as HTMLInputElement;
+    // Расширенный ключ в адресе — «Ещё фильтры» открыты сразу.
+    const tnved = document.getElementById("catalogue-tnved-prefix") as HTMLInputElement;
     expect(query.value).toBe("steel");
     expect(tnved.value).toBe("72");
 
-    await user.click(screen.getByRole("button", { name: en.common.reset }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.reset }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
     expect(query.value).toBe("");
     expect(tnved.value).toBe("");
@@ -255,21 +270,25 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(tnved.value).toBe("730");
   });
 
-  it("у селектов есть доступные имена — текст видимой подписи", async () => {
+  it("у фильтров есть доступные имена — текст видимой подписи", async () => {
     stubCatalog();
     renderRoute("/catalog", { locale: "ru" });
 
-    expect(await screen.findByRole("combobox", { name: ru.catalog.surveyed })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: ru.catalog.unifiedRegister })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: ru.catalog.sort })).toBeTruthy();
+    const text = ru.portal.catalogue;
+    expect(await screen.findByRole("button", { name: text.survey })).toBeTruthy();
+    expect(screen.getByRole("button", { name: text.tierLabel })).toBeTruthy();
+    expect(screen.getByRole("button", { name: text.certificate })).toBeTruthy();
+    expect(screen.getByRole("button", { name: text.region })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Сортировка: ${text.columns.name}` })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: text.searchLabel })).toBeTruthy();
   });
 
   it("множественный выбор группы — OR внутри фильтра (OPR-04)", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?group=A", { locale: "en" });
 
-    await user.click(await screen.findByRole("button", { name: new RegExp(en.catalog.group) }));
-    await user.click(await screen.findByRole("option", { name: "Group C" }));
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${en.portal.catalogue.group}`) }));
+    await user.click(await screen.findByRole("checkbox", { name: "Group C" }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A,C"));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,C&pageSize=20"));
@@ -279,11 +298,11 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?region=KZ-ATY&surveyed=false&sort=region");
 
-    await user.click(await screen.findByRole("button", { name: kk.common.reset }));
+    await user.click(await screen.findByRole("button", { name: kk.portal.ui.reset }));
 
     await waitFor(() => expect(router.state.location.search).toBe(""));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=20"));
-    expect(screen.queryByRole("button", { name: kk.common.reset })).toBeNull();
+    expect(screen.queryByRole("button", { name: kk.portal.ui.reset })).toBeNull();
   });
 
   it("дата верификации — в формате языка (LANG-04)", async () => {
@@ -350,25 +369,25 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(searches(api)).toHaveLength(2);
   });
 
-  it("фильтр «Тир» — множественный выбор после товарных групп; выбор уходит в адрес и в API (OPR-02, OPR-04)", async () => {
+  it("селект «Уровень»: Все, Tier 1, Tier 2; выбор заменяет значение в адресе и в API (OPR-02)", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?tier=tier_1", { locale: "en" });
 
-    const tier = await screen.findByRole("button", { name: new RegExp(`^${en.catalog.tier}`) });
-    const group = screen.getByRole("button", { name: new RegExp(en.catalog.group) });
-    // Поле тира стоит сразу после поля товарных групп.
-    expect(group.nextElementSibling).toBe(tier);
-    expect(within(tier).getByText("1")).toBeTruthy();
-
+    const tier = await screen.findByRole("button", {
+      name: `${en.portal.catalogue.tierLabel}: ${en.portal.catalogue.tier.tier_1}`,
+    });
     await user.click(tier);
     const options = await screen.findAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual([en.catalog.tierValue.tier_1, en.catalog.tierValue.tier_2]);
-    await user.click(screen.getByRole("option", { name: en.catalog.tierValue.tier_2 }));
+    expect(options.map((o) => o.textContent)).toEqual([
+      en.portal.catalogue.tierAll,
+      en.portal.catalogue.tier.tier_1,
+      en.portal.catalogue.tier.tier_2,
+    ]);
+    await user.click(screen.getByRole("option", { name: en.portal.catalogue.tier.tier_2 }));
 
-    await waitFor(() => expect(router.state.location.search).toBe("?tier=tier_1,tier_2"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?tier=tier_1,tier_2&pageSize=20"));
+    await waitFor(() => expect(router.state.location.search).toBe("?tier=tier_2"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?tier=tier_2&pageSize=20"));
     expect(catalogFilterSchema.parse({ tier: router.state.location.search.slice("?tier=".length) }).tier).toEqual([
-      "tier_1",
       "tier_2",
     ]);
   });
@@ -379,8 +398,10 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     expect(await screen.findByText("ТОО Сталь")).toBeTruthy();
     expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&tier=tier_2&pageSize=20"]);
-    const tier = screen.getByRole("button", { name: new RegExp(`^${en.catalog.tier}`) });
-    expect(within(tier).getByText("1")).toBeTruthy();
+    const tier = screen.getByRole("button", {
+      name: `${en.portal.catalogue.tierLabel}: ${en.portal.catalogue.tier.tier_2}`,
+    });
+    expect(tier.textContent).toContain(en.portal.catalogue.tier.tier_2);
   });
 
   it("плашка Tier в ячейке «Проверка и Tier» — у каждой строки, и у unresponsive (OPR-06)", async () => {
@@ -469,13 +490,33 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?region=KZ-ATY&sort=verified_at&pageSize=20"));
   });
 
-  it("регионы фильтра — из дашборда, по алфавиту до справочника регионов (ADM-08)", async () => {
-    stubCatalog();
+  it("регионы фильтра — коды из дашборда с подписями справочника, порядок по подписи (ADM-08)", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": () => Response.json({ items: [ITEM], total: 1, page: 1, pageSize: 25 }),
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      "GET /api/v1/dictionaries/region/choices": {
+        body: {
+          items: [
+            { id: "00000000-0000-4000-8000-000000000031", code: "KZ-ATY", name: "Atyrau region", parentCode: null },
+            { id: "00000000-0000-4000-8000-000000000032", code: "KZ-MAN", name: "Aktau region", parentCode: null },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 100,
+        },
+      },
+    });
     const { user } = renderRoute("/catalog", { locale: "en" });
 
-    await user.click(await screen.findByRole("button", { name: new RegExp(en.catalog.region) }));
-    const options = await screen.findAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["KZ-ATY", "KZ-MAN"]);
+    // Дашборд даёт KZ-ATY, KZ-MAN; по подписям порядок обратный: Aktau, Atyrau.
+    await waitFor(() => expect(screen.getByRole("button", { name: en.portal.catalogue.region })).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.region }));
+    const panel = await screen.findByRole("checkbox", { name: "Aktau region" });
+    const names = within(panel.closest(".thin-scroll") as HTMLElement)
+      .getAllByRole("checkbox")
+      .map((box) => box.closest("label")!.textContent);
+    expect(names).toEqual(["Aktau region", "Atyrau region"]);
   });
 });
 
@@ -602,9 +643,9 @@ describe("контракт адреса каталога и catalogFilterSchema 
       },
     });
     const { router, user } = renderRoute("/catalog?page=3", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.catalog.filters.type }));
-    await user.click(await screen.findByRole("option", { name: "Pipes" }));
-    await user.click(await screen.findByRole("option", { name: "Fittings" }));
+    await user.click(await screen.findByRole("button", { name: en.portal.catalogue.type }));
+    await user.click(await screen.findByRole("checkbox", { name: "Pipes" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Fittings" }));
     await waitFor(() => expect(router.state.location.search).toBe("?type=A-01,A-02"));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?type=A-01,A-02&pageSize=20"));
   });

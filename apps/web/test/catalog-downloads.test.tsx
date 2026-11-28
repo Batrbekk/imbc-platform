@@ -595,7 +595,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     await user.click(await screen.findByRole("menuitem", { name: text.csv }));
     await screen.findByText(text.preparing);
     if (changed === "filters") {
-      await user.type(screen.getByPlaceholderText(en.catalog.query), " plate");
+      await user.type(screen.getByPlaceholderText(en.portal.catalogue.search), " plate");
       await waitFor(() => expect(signal?.aborted).toBe(true));
     } else {
       const another = me("operator");

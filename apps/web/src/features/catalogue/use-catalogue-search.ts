@@ -1,5 +1,5 @@
 // Поиск каталога: фильтры в адресе, запрос к API и условие готовности выгрузки (OPR-05, OPR-06).
-// Перенос `CatalogResults` из catalog-view.tsx без изменения логики; новое — только размер страницы.
+// Перенос прежнего `CatalogResults` без изменения логики; новое — только размер страницы.
 import { catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createLoader, debounce, useQueryStates } from "nuqs";
