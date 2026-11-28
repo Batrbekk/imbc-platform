@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import type { Me, useLogout } from "@/lib/session";
 import brandMark from "@/portal/assets/brand.svg";
 import { Icon } from "@/portal/ui/icon";
+import { ToastStack } from "@/portal/ui/toast";
 
 import { AccountMenu } from "./account-menu";
 import { LanguageMenu } from "./language-menu";
@@ -238,6 +239,7 @@ export function PortalShell({
           menus.close();
         }}
       />
+      <ToastStack />
     </div>
   );
 }

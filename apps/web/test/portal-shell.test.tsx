@@ -117,6 +117,11 @@ describe("оболочка портала", () => {
     // Знак рядом с названием декоративный: название читается один раз.
     expect(header.querySelector(".shell-brand-mark")?.getAttribute("alt")).toBe("");
     expect(byId("current-role-badge").textContent).toBe(ru.portal.roles.operator);
+    // Контейнер тостов — последний блок оболочки, как в index.html прототипа.
+    const toasts = byId("sonner-toast");
+    expect(toasts.className).toBe("toast-stack");
+    expect(toasts.getAttribute("aria-live")).toBe("polite");
+    expect(toasts.parentElement?.lastElementChild).toBe(toasts);
 
     const desktop = byId("desktop-role-nav");
     expect(desktop.tagName).toBe("NAV");

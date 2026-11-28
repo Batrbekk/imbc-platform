@@ -1,0 +1,198 @@
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { useTranslations } from "use-intl";
+
+import { Button, GhostButton } from "./button";
+import { DiscardConfirmation } from "./discard-confirmation";
+import { Icon } from "./icon";
+
+/** Корень `#final-overlay` из прототипа: окна лежат в нём, от него зависит CSS (мобильные таблицы, печать). */
+function overlayRoot(): HTMLElement {
+  let root = document.getElementById("final-overlay");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "final-overlay";
+    document.body.appendChild(root);
+  }
+  return root;
+}
+
+const FOCUSABLE = "button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],summary";
+const CLOSE_ACTIONS = '[data-fa="close-panel"],[data-fa="panel-close"]';
+
+export type PanelProps = {
+  open: boolean;
+  title: string;
+  /** Вызывается, когда закрытие подтверждено (сразу, если правок нет). */
+  onClose: () => void;
+  /** Есть несохранённые правки; ввод в форме внутри панели тоже считается правкой (`F.markPanelDirty`). */
+  dirty?: boolean;
+  /** Кнопки подвала; по умолчанию «Закрыть». Кнопка с `data-fa="close-panel"` закрывает панель. */
+  footer?: ReactNode;
+  children: ReactNode;
+  catalogue?: boolean;
+  subscription?: boolean;
+  profile?: boolean;
+  kind?: string;
+  alert?: boolean;
+  icon?: string;
+  eyebrow?: string;
+};
+
+/**
+ * `F.panel`: `.final-backdrop > section.final-dialog` в `#final-overlay` с шапкой, телом и подвалом.
+ * Защита от потери правок — `F.closePanel`; фокус возвращается на открывший элемент, прокрутка страницы
+ * блокируется на время показа. Диалог shadcn здесь не подходит: Portal/Backdrop/Popup Base UI оборачивают
+ * окно своими элементами, а CSS прототипа ждёт `#final-overlay > .final-backdrop > .final-dialog`.
+ */
+export function Panel({ open, ...props }: PanelProps) {
+  return open ? <PanelDialog {...props} /> : null;
+}
+
+function PanelDialog({
+  title,
+  onClose,
+  dirty,
+  footer,
+  children,
+  catalogue,
+  subscription,
+  profile,
+  kind,
+  alert,
+  icon,
+  eyebrow,
+}: Omit<PanelProps, "open">) {
+  const t = useTranslations("portal.ui");
+  const [root] = useState(overlayRoot);
+  // Элемент, открывший панель (`panelOrigin`): читается до первого кадра, пока фокус ещё на нём.
+  const [origin] = useState(() => document.activeElement);
+  const [touched, setTouched] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const discardOrigin = useRef<Element | null>(null);
+  const dialog = useRef<HTMLElement>(null);
+
+  const keepEditing = () => {
+    setConfirming(false);
+    const previous = discardOrigin.current;
+    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+  };
+  const requestClose = () => {
+    if (confirming) return;
+    if (dirty || touched) {
+      discardOrigin.current = document.activeElement;
+      setConfirming(true);
+    } else onClose();
+  };
+
+  const keydown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      // Открытая всплывающая панель закрывается первой (её обработчик в `popover.tsx`).
+      if (!confirming && document.getElementById("final-popover")?.firstElementChild) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (confirming) keepEditing();
+      else requestClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const scope = document.getElementById("discard-confirmation") ?? root;
+    const focusable = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (element) => element.getClientRects().length && !element.closest("[inert]"),
+    );
+    const index = focusable.indexOf(document.activeElement as HTMLElement);
+    if (event.shiftKey && index <= 0) {
+      event.preventDefault();
+      focusable.at(-1)?.focus();
+    } else if (!event.shiftKey && index === focusable.length - 1) {
+      event.preventDefault();
+      focusable[0]?.focus();
+    }
+  });
+  useEffect(() => {
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, []);
+
+  useEffect(() => {
+    document.body.style.overflow = "hidden";
+    const frame = requestAnimationFrame(() => {
+      const element = dialog.current;
+      if (element?.isConnected && !element.contains(document.activeElement))
+        (element.querySelector<HTMLElement>("[autofocus]") ?? element.querySelector("button"))?.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.body.style.overflow = "";
+      if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
+    };
+  }, [origin]);
+
+  // «Отмена» среди нескольких кнопок подвала уходит влево (`dialog-cancel`).
+  useEffect(() => {
+    const buttons = [...(dialog.current?.querySelectorAll<HTMLElement>(":scope > footer button") ?? [])];
+    const cancel = buttons.find((button) => ["Отмена", t("cancel")].includes(button.textContent?.trim() ?? ""));
+    if (cancel && buttons.length > 1) cancel.classList.add("dialog-cancel");
+  });
+
+  const onClick = (event: MouseEvent) => {
+    const control = (event.target as Element).closest<HTMLButtonElement>(CLOSE_ACTIONS);
+    if (control && !control.disabled) requestClose();
+  };
+
+  return createPortal(
+    <>
+      <div
+        className="final-backdrop"
+        data-final-backdrop=""
+        inert={confirming}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) requestClose();
+        }}
+        onInput={(event) => (event.target as Element).closest("form") && setTouched(true)}
+        onChange={(event) => (event.target as Element).closest("form") && setTouched(true)}
+      >
+        {/* Закрытие по data-fa — делегирование, как в прототипе. */}
+        <section
+          ref={dialog}
+          className={`dialog final-dialog ${catalogue ? "final-dialog-catalogue" : ""} ${subscription ? "final-dialog-subscription" : ""} ${profile ? "profile-dialog" : ""}`}
+          data-panel-kind={kind}
+          role={alert ? "alertdialog" : "dialog"}
+          aria-modal="true"
+          aria-labelledby="final-panel-title"
+          onClick={onClick}
+        >
+          <header className="px-6 py-4 border-b border-border flex items-center justify-between gap-4 shrink-0 bg-white">
+            <div className="flex items-center gap-3 min-w-0">
+              {icon ? (
+                <span className="w-9 h-9 bg-primary-soft text-primary rounded-[8px] flex items-center justify-center shrink-0">
+                  <Icon name={icon} />
+                </span>
+              ) : null}
+              <div className="min-w-0">
+                {eyebrow ? <p className="text-xs text-slate-500 mb-1">{eyebrow}</p> : null}
+                <h2 id="final-panel-title" className="font-heading text-[20px] font-bold text-slate-900 break-words">
+                  {title}
+                </h2>
+              </div>
+            </div>
+            <GhostButton icon="x" label={t("closeWindow")} data-fa="close-panel" />
+          </header>
+          <div className="dialog-body final-dialog-body flex-1 overflow-y-auto thin-scroll px-6 py-5 min-h-0">{children}</div>
+          <footer className="px-6 py-4 border-t border-border flex flex-wrap items-center justify-end gap-3 shrink-0">
+            {footer || <Button label={t("close")} data-fa="close-panel" />}
+          </footer>
+        </section>
+      </div>
+      {confirming ? <DiscardConfirmation onKeep={keepEditing} onDiscard={onClose} /> : null}
+    </>,
+    root,
+  );
+}
