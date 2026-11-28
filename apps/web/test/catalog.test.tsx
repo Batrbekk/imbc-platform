@@ -6,10 +6,11 @@ import {
   type CompanyPage,
   type Dashboard,
 } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
+import { CataloguePage } from "@/features/catalogue/catalogue-page";
 import { catalogParsers } from "@/lib/catalog-params";
 import type { Me } from "@/lib/session";
 
@@ -410,6 +411,9 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const unresponsive = tierCell("ТОО Труба");
     expect(within(unresponsive).getByText(ru.portal.catalogue.tier.tier_2)).toBeTruthy();
     expect(within(unresponsive).getByText(ru.portal.catalogue.verified)).toBeTruthy();
+    // Длинная подпись остаётся в фильтре: в таблице только короткая плашка.
+    expect(within(screen.getByRole("table")).queryByText(ru.catalog.tierValue.tier_2)).toBeNull();
+    expect(unresponsive.querySelector('.badge')).toBeTruthy();
     // «Без ответа» — отдельная плашка (UPD-06), не «Требуется обновление».
     const row = screen.getByText("ТОО Труба").closest("tr")!;
     expect(within(row).getByText(ru.portal.catalogue.freshUnresponsive)).toBeTruthy();
@@ -473,6 +477,49 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const options = await screen.findAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual(["KZ-ATY", "KZ-MAN"]);
   });
+});
+
+describe("заголовок и счётчик при неподтверждённом сеансе (OPR-05, OPR-08)", () => {
+  it("после 409 catalog_context_changed подзаголовка с числом нет", async () => {
+    let stage: "open" | "changed" = "open";
+    stubApi({
+      // После смены контекста проверка сеанса не завершается: данные поиска прежнего контекста остаются в кэше.
+      "GET /api/auth/me": () => (stage === "open" ? Response.json(OPERATOR) : (new Promise<Response>(() => {}) as unknown as Response)),
+      "GET /api/v1/catalog/search": () => Response.json({ items: [ITEM], total: 1, page: 1, pageSize: 25 }),
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      // 409 приходит от другого чтения каталога (справочник), поиск остаётся в кэше.
+      "GET /api/v1/dictionaries/region/choices": () =>
+        stage === "open"
+          ? Response.json({ items: [], total: 0, page: 1, pageSize: 100 })
+          : Response.json({ code: "catalog_context_changed" }, { status: 409 }),
+    });
+    const { queryClient } = renderRoute("/catalog", { locale: "en" });
+    expect(await screen.findByText("1 company in the selection")).toBeTruthy();
+
+    stage = "changed";
+    await act(async () => {
+      await queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === "dictionary" && queryKey[4] === "region" });
+    });
+    await waitFor(() => expect(screen.queryByText("1 company in the selection")).toBeNull());
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  // Страница без оболочки: она сама отвечает за заголовок, пока сеанс не подтверждён.
+  const bare = (name: string, me: () => Response | Promise<Response>) =>
+    it(name, async () => {
+      stubApi({ "GET /api/auth/me": me });
+      renderRoute("/catalog", { locale: "en", routes: [{ path: "/catalog", element: <CataloguePage /> }] });
+      expect(await screen.findByRole("heading", { level: 1, name: en.portal.catalogue.title })).toBeTruthy();
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(document.title).toBe(`${en.portal.catalogue.title} · ${en.common.appName}`);
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("button", { name: en.catalog.copyLink })).toBeNull();
+      expect(document.querySelector('section[data-screen="OP-02"] .page-header .section-subtitle')).toBeNull();
+      expect(document.querySelector('section[data-screen="OP-02"] .page-header button, section[data-screen="OP-02"] .page-header a')).toBeNull();
+    });
+  bare("сеанс проверяется — один заголовок, без таблицы и действий", () => new Promise<Response>(() => {}) as unknown as Response);
+  bare("403 — один заголовок и сообщение", () => Response.json({ status: 403, code: "forbidden", title: "forbidden" }, { status: 403 }));
+  bare("шлюзы входа не пройдены — один заголовок и сообщение", () => Response.json({ ...OPERATOR, gates: { mfa: false, responsibility: false } }));
 });
 
 /**

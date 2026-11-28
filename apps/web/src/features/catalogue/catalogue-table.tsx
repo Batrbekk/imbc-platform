@@ -66,7 +66,7 @@ export function CatalogueTable({
     <Pagination
       scope="catalogue"
       page={page}
-      pageSize={pageSize}
+      pageSize={data.pageSize || pageSize}
       total={data.total}
       onPage={onPage}
       onPageSize={(size) => onPageSize(SIZES.find((value) => value === size) ?? pageSize)}
@@ -147,7 +147,7 @@ export function CatalogueTable({
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
             {data.items.length ? (
               data.items.map((row) => (
-                <CatalogueRowCells key={row.profileId} row={row} search={search} labels={labels} role={role} />
+                <CatalogueRowCells key={row.profileId} row={row} search={search} labels={labels} role={role} small={false} />
               ))
             ) : (
               <tr>

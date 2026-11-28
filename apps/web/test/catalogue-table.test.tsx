@@ -129,15 +129,24 @@ describe("размер страницы (OPR-06)", () => {
     expect(router.state.location.search).toBe("?region=KZ-ATY");
   });
 
-  it("выбранный размер страницы попадает в адрес и в запрос, страница сбрасывается", async () => {
+  it("выбранный размер страницы попадает в адрес, в запрос и в ссылку; страница сбрасывается", async () => {
     const api = stub(OPERATOR, publicPage([ITEM], 90));
     const { router, user: actor } = renderRoute("/catalog?page=3", { locale: "ru" });
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?page=3&pageSize=20"]));
+    // Без выбора размера ссылка его не содержит.
+    await actor.click(await screen.findByRole("button", { name: ru.catalog.copyLink }));
+    expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/catalog?page=3`);
 
     await actor.click(await screen.findByRole("button", { name: /^20$/ }));
     await actor.click(await screen.findByRole("option", { name: "50" }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?pageSize=50"));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=50"));
+    // Один запрос на смену размера: промежуточного «?page=3&pageSize=50» нет.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(searches(api)).toEqual(["/api/v1/catalog/search?page=3&pageSize=20", "/api/v1/catalog/search?pageSize=50"]);
+    await actor.click(screen.getByRole("button", { name: ru.catalog.copyLink }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/catalog?pageSize=50`));
   });
 
   it("неизвестный размер из адреса отбрасывается", async () => {
@@ -344,11 +353,70 @@ describe("телефон: карточки вместо таблицы (NFR-14)"
     expect(bin.getByText(ru.portal.catalogue.verified)).toBeTruthy();
   });
 
-  it("пустой результат — карточка «Производители не найдены», загрузка — заготовки", async () => {
+  it("пустой результат — карточка «Производители не найдены»", async () => {
     mockSmallScreen(true);
     stub(OPERATOR, publicPage([], 0));
     renderRoute("/catalog?q=none", { locale: "ru" });
     expect(await screen.findByText(ru.portal.catalogue.emptyTitle)).toBeTruthy();
     expect(document.querySelector("li.mobile-row-card")?.textContent).toContain(ru.portal.catalogue.emptyTitle);
+  });
+
+  it("загрузка — заготовки карточек", async () => {
+    mockSmallScreen(true);
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": () => new Promise<Response>(() => {}) as unknown as Response,
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      ...DICTIONARIES,
+    });
+    renderRoute("/catalog", { locale: "ru" });
+    const skeleton = await screen.findByRole("status", { name: ru.portal.ui.loading });
+    expect(skeleton.querySelectorAll("li.mobile-row-card[aria-hidden]")).toHaveLength(3);
+    expect(document.querySelector("#main-content table")).toBeNull();
+  });
+
+  it("карточка по прототипу: регион — всё содержимое ячейки; второй значок — Tier у непроверенной строки", async () => {
+    mockSmallScreen(true);
+    stub(EXPERT, {
+      contractVersion: 2, view: "internal", total: 1, page: 1, pageSize: 10,
+      items: [{ ...ITEM, view: "internal", productSummary: undefined, profileStatus: "draft", published: false, verifiedAt: null, tier: "tier_2" }],
+    } as unknown as InternalCatalogPage);
+    renderRoute("/catalog", { locale: "ru" });
+    const card = (await screen.findByRole("link", { name: /ТОО Сталь/ })).closest("li")! as HTMLElement;
+    expect(within(card).getByText(ru.portal.catalogue.moreRegions.replace("{count}", "1"))).toBeTruthy();
+    const badges = [...card.querySelectorAll(".mobile-card-statuses .badge")].map((b) => b.textContent);
+    expect(badges).toEqual([ru.portal.catalogue.freshActive, ru.portal.catalogue.tier.tier_2]);
+    expect(within(card).queryByText(ru.portal.catalogue.verified)).toBeNull();
+  });
+});
+
+describe("справочники недоступны", () => {
+  it("подписи кодами, таблица работает", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": () => Response.json(publicPage()),
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+    });
+    renderRoute("/catalog", { locale: "ru" });
+    const row = await rowOf("ТОО Сталь");
+    await waitFor(() => expect(within(row).getByText("KZ-ATY")).toBeTruthy());
+    expect(within(row).getByRole("link", { name: "ST-KZ" }).getAttribute("href")).toBe(`/companies/${ID}?tab=docs`);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("загрузка на компьютере", () => {
+  it("скелет таблицы — 6 строк по 7 ячеек", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": () => new Promise<Response>(() => {}) as unknown as Response,
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      ...DICTIONARIES,
+    });
+    renderRoute("/catalog", { locale: "ru" });
+    const skeleton = await screen.findByRole("status", { name: ru.portal.ui.loading });
+    const rows = skeleton.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(6);
+    for (const row of rows) expect(row.querySelectorAll("td")).toHaveLength(7);
   });
 });

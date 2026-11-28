@@ -49,8 +49,11 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   const { search } = useLocation();
   const loaded = loadCatalog(search);
   // 20 на компьютере и 10 на телефоне; в адрес умолчание не попадает, в API уходит всегда (OPR-06).
-  const pageSize = filters.pageSize ?? (small ? 10 : 20);
-  const query = serializeCatalog({ ...loaded, pageSize });
+  const defaultSize = small ? 10 : 20;
+  const pageSize = filters.pageSize ?? defaultSize;
+  // Запрос — из записанного адреса целиком, включая размер страницы: оптимистичное состояние nuqs
+  // не даёт промежуточного запроса «?page=3&pageSize=50».
+  const query = serializeCatalog({ ...loaded, pageSize: loaded.pageSize ?? defaultSize });
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
   const requestAuthority = { identity, proof };
 

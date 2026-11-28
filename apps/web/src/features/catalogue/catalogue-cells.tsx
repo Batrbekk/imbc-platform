@@ -17,7 +17,6 @@ import { linkClass } from "@/portal/ui/field";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { MobileRowCard } from "@/portal/ui/mobile-cards";
 import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
-import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import type { CatalogueLabels } from "./catalogue-labels";
@@ -66,11 +65,23 @@ export function RegionText({ row, labels }: { row: CatalogueRow; labels: Catalog
   return codes[0] ? labels.region(codes[0]) : <Missing />;
 }
 
+/** Содержимое ячейки «Регион»: первый регион и «Ещё регионов: N» (в карточке телефона — всё содержимое ячейки). */
+function RegionCellContent({ row, labels }: { row: CatalogueRow; labels: CatalogueLabels }) {
+  const t = useTranslations("portal.catalogue");
+  const { number } = usePortalFormat();
+  const count = row.regions?.length ? row.regions.length : row.region ? 1 : 0;
+  return (
+    <>
+      <RegionText row={row} labels={labels} />
+      {count > 1 ? <div className="text-xs text-slate-500 mt-0.5">{t("moreRegions", { count: number(count - 1) })}</div> : null}
+    </>
+  );
+}
+
 /** Меню строки: «Открыть профиль» и, у оператора на компьютере, «Запросить данные» (GEN-08: права проверяет сервер). */
-export function CompanyRowMenu({ row, search, role }: { row: CatalogueRow; search: string; role: Role }) {
+export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow; search: string; role: Role; small: boolean }) {
   const t = useTranslations("portal.ui.rowActions");
   const navigate = useNavigate();
-  const small = useSmallScreen();
   const items: RowMenuItem[] = [
     {
       id: "company-open",
@@ -96,17 +107,18 @@ export function CatalogueRowCells({
   search,
   labels,
   role,
+  small,
 }: {
   row: CatalogueRow;
   search: string;
   labels: CatalogueLabels;
   role: Role;
+  small: boolean;
 }) {
   const t = useTranslations("portal.catalogue");
   const pending = useTranslations("catalog");
   const { date, number } = usePortalFormat();
   const line = useProductLine(row);
-  const regions = row.regions?.length ? row.regions : row.region ? [row.region] : [];
   const verified = isVerified(row);
   const tier = row.tier ? t(`tier.${row.tier}`) : "";
   const certificates = row.certificateTypes.map(labels.certificate).join(", ");
@@ -138,10 +150,7 @@ export function CatalogueRowCells({
         </div>
       </td>
       <td className={`${TD} text-slate-800`}>
-        <RegionText row={row} labels={labels} />
-        {regions.length > 1 ? (
-          <div className="text-xs text-slate-500 mt-0.5">{t("moreRegions", { count: number(regions.length - 1) })}</div>
-        ) : null}
+        <RegionCellContent row={row} labels={labels} />
       </td>
       <td className={TD}>
         <div className="font-medium text-slate-900">{line.type || <Missing />}</div>
@@ -195,7 +204,7 @@ export function CatalogueRowCells({
         {row.pendingChanges ? <div className="catalogue-update-date">{pending("pending")}</div> : null}
       </td>
       <td className="row-actions-cell">
-        <CompanyRowMenu row={row} search={search} role={role} />
+        <CompanyRowMenu row={row} search={search} role={role} small={small} />
       </td>
     </tr>
   );
@@ -223,12 +232,17 @@ export function CatalogueCard({
       open={{ to: profilePath(row), state: { from: search }, fa: "company-open", fv: `${row.profileId}|about` }}
       badges={[
         row.updateStatus ? <FreshnessBadge key="fresh" row={row} /> : null,
-        isVerified(row) ? <Badge key="verified" label={t("verified")} tone="success" /> : null,
+        // Второй значок — первый `.badge` ячейки проверки: «Проверен», а у непроверенной внутренней строки — Tier.
+        isVerified(row) ? (
+          <Badge key="verified" label={t("verified")} tone="success" />
+        ) : row.tier ? (
+          <Badge key="tier" label={t(`tier.${row.tier}`)} tone="info" />
+        ) : null,
       ]}
-      menu={<CompanyRowMenu row={row} search={search} role={role} />}
+      menu={<CompanyRowMenu row={row} search={search} role={role} small />}
       fields={[
         { label: columns("bin"), value: <CopyValue value={row.bin} copyLabel={t("copyBin")} /> },
-        { label: t("columns.region"), value: <RegionText row={row} labels={labels} /> },
+        { label: t("columns.region"), value: <RegionCellContent row={row} labels={labels} /> },
         { label: t("columns.product"), value: line.type || <Missing /> },
       ]}
     />

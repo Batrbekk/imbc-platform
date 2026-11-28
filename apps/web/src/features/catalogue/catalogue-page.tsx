@@ -8,6 +8,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { LinkIcon, SearchIcon, XIcon } from "lucide-react";
+import { type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -23,6 +24,7 @@ import { CreateSubscriptionAction } from "@/features/export-subscriptions/create
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
+import { ErrorState } from "@/portal/ui/error-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { CatalogAdvancedFilters } from "@/routes/app/catalog-advanced-filters";
 import { CatalogDictionaryPick, MultiPick } from "@/routes/app/catalog-pickers";
@@ -37,6 +39,19 @@ const tri = (v: boolean | null): Tri => (v === null ? "any" : v ? "true" : "fals
 const fromTri = (v: string): boolean | null => (v === "any" ? null : v === "true");
 
 /** OP-02: гейты сеанса — как у прежнего `CatalogView`; результаты — в `CatalogueWorkspace` с ключом по владельцу. */
+/** Рамка экрана OP-02: единственный `PageTitle` и шапка в любом состоянии страницы, в том числе до подтверждения сеанса. */
+function CatalogueFrame({ subtitle, actions, children }: { subtitle?: string; actions?: ReactNode; children?: ReactNode }) {
+  const portal = useTranslations("portal.catalogue");
+  return (
+    <section data-screen="OP-02" className="space-y-5">
+      <PageTitle title={portal("title")} />
+      <PortalPageTitle title={portal("title")} subtitle={subtitle} actions={actions} />
+      {children}
+    </section>
+  );
+}
+
+/** OP-02: гейты сеанса — как у прежнего `CatalogView`; результаты — в `CatalogueWorkspace` с ключом по владельцу. */
 export function CataloguePage() {
   const t = useTranslations("common");
   const client = useQueryClient();
@@ -44,13 +59,14 @@ export function CataloguePage() {
   const invalidated = useCatalogSessionInvalidated(client);
   const session = me.data;
   if (me.error instanceof ApiError && [401, 403].includes(me.error.status))
-    return <p role="alert">{t("error")}</p>;
-  if (!session) return me.isError ? <p role="alert">{t("error")}</p> : <p role="status">{t("loading")}</p>;
+    return <CatalogueFrame><p role="alert">{t("error")}</p></CatalogueFrame>;
+  if (!session)
+    return <CatalogueFrame>{me.isError ? <p role="alert">{t("error")}</p> : <p role="status">{t("loading")}</p>}</CatalogueFrame>;
   if (!session.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired)
-    return <p role="alert">{t("error")}</p>;
+    return <CatalogueFrame><p role="alert">{t("error")}</p></CatalogueFrame>;
   const { role, organizationType } = session.user;
   if (!can(role, "catalog.search") || organizationType !== (role === "operator" || role === "observer" ? role : "imbc"))
-    return <p role="alert">{t("error")}</p>;
+    return <CatalogueFrame><p role="alert">{t("error")}</p></CatalogueFrame>;
   const identity = catalogDownloadContext(session.user);
   // Preserve same-owner write intent through a transient Me check; each new proof rereads private data.
   const authority = me.isSuccess && me.fetchStatus === "idle" && !invalidated;
@@ -124,18 +140,12 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   );
 
   return (
-    <section data-screen="OP-02" className="space-y-5">
-      <PageTitle title={portal("title")} />
-      <PortalPageTitle
-        title={portal("title")}
-        subtitle={rows && valid ? portal("subtitle", { count: rows.total, total: format.number(rows.total) }) : undefined}
-        actions={actions}
-      />
+    <CatalogueFrame
+      subtitle={authority && rows && valid ? portal("subtitle", { count: rows.total, total: format.number(rows.total) }) : undefined}
+      actions={actions}
+    >
       {!authority && (sessionError ? (
-        <div className="flex items-center gap-2">
-          <p role="alert">{common("error")}</p>
-          <Button type="button" variant="outline" onClick={() => void refresh()}>{common("retry")}</Button>
-        </div>
+        <ErrorState title={common("error")} onRetry={() => void refresh()} />
       ) : <p role="status">{common("loading")}</p>)}
       {/* Прежняя строка фильтров — до задачи 5 переносится как есть. */}
       <div className="flex flex-col gap-4">
@@ -283,6 +293,6 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
           />
         </div>
       )}
-    </section>
+    </CatalogueFrame>
   );
 }
