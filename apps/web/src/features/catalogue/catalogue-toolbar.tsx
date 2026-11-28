@@ -2,11 +2,11 @@
 // (shared-views.js:3217-3252). На телефоне (≤768 px) та же панель — нижняя шторка `MobileFilterDrawer` (NFR-14).
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
 import { COMMODITY_GROUPS } from "@imbc/contracts";
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
-import { type CatalogueFilters, serializeCatalog } from "@/lib/catalog-params";
+import type { CatalogueFilters } from "@/lib/catalog-params";
 import { Choice, Chevron } from "@/portal/ui/choice";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { Filter } from "@/portal/ui/filter";
@@ -22,7 +22,7 @@ import { CatalogueChips } from "./catalogue-chips";
 import { advancedCount, catalogueFilterCount, EMPTY_FILTERS, inactiveShown, toggleInactive } from "./catalogue-filters";
 import type { CatalogueLabels } from "./catalogue-labels";
 import { useAdvancedSummary } from "./use-advanced-summary";
-import type { CatalogueSearch } from "./use-catalogue-search";
+import { type CatalogueSearch, loadCatalog } from "./use-catalogue-search";
 import { useDictionaryFilter } from "./use-dictionary-filter";
 
 /** Коды из адреса, которых нет среди вариантов, остаются в списке (подписаны кодом) и снимаются (OPR-04). */
@@ -41,25 +41,17 @@ const SORTS = [
 const isGroup = (value: string | number): value is (typeof COMMODITY_GROUPS)[number] =>
   (COMMODITY_GROUPS as readonly (string | number)[]).includes(value);
 
-/** Сеанс шторки: ушла ли в историю запись, `q` при открытии и до какого момента отложенная запись текста ещё может дойти до адреса. */
-type Session = {
-  pushed: boolean;
-  /** Запись в историю пришла только от набора текста и ещё ждёт отправки (отмена её снимает, и записи нет). */
-  textPush: boolean;
-  textUntil: number;
-  q: string;
-  page: number;
-};
-
-/** Запись текста откладывается на 350 мс (`setText`); окно чуть шире, чтобы не пропустить её. */
-const TEXT_DELAY = 450;
+/**
+ * Сеанс шторки телефона: снимок записанного адреса при открытии и признак, что за сеанс что-то писали. Шторка не пишет в историю
+ * браузера: каждая запись — `replace`, отмена возвращает снимок одной записью, «Применить» фиксирует текущее состояние.
+ */
+type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
 export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; labels: CatalogueLabels }) {
   const t = useTranslations("portal.catalogue");
   const format = useFormat();
-  const navigate = useNavigate();
   const { filters, set, setText } = search;
   // Панель открыта, если в адресе есть расширенный ключ (кроме актуальности: её пишет и переключатель списка) — при входе и
   // когда ключ появляется позже (Назад, ссылка внутри приложения); пока пользователь не закрыл её в этом визите.
@@ -71,37 +63,15 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
     setWasKeyed(keyed);
     if (keyed && !closedByUser) setOpen(true);
   }
-  // Сеанс шторки: каждая запись за сеанс идёт через `write`/`writeText`. Первое настоящее изменение адреса — новая запись истории
-  // (push), следующие — замена. Отмена не пишет снимок: если запись была, возвращается ровно на один шаг назад (OPR-05).
+  // Сеанс шторки: все записи за него — `replace` (на компьютере сеанса нет, и запись обычная: push, текст с задержкой 350 мс).
   const session = useRef<Session | null>(null);
-  // Шаг назад после отмены: помечается, чтобы не сработать после ухода со страницы или нового сеанса шторки.
-  const back = useRef<symbol | null>(null);
-  useEffect(() => () => void (back.current = null), []);
-  const changes = (patch: Partial<CatalogueFilters>) =>
-    serializeCatalog({ ...filters, ...patch, page: patch.page ?? 1 }) !== serializeCatalog(filters);
-  const history = (patch: Partial<CatalogueFilters>, text: boolean) => {
-    const current = session.current;
-    if (!current) return undefined;
-    const waiting = Date.now() < current.textUntil;
-    if (!current.pushed && !changes(patch)) return { history: "replace" as const };
-    if (text) {
-      // nuqs берёт `history` последнего вызова очереди: пока запись не ушла, каждый вызов просит push.
-      const push = waiting || !current.pushed;
-      if (push && !current.pushed) current.textPush = true;
-      if (push) current.pushed = true;
-      current.textUntil = Date.now() + TEXT_DELAY;
-      return { history: push ? ("push" as const) : ("replace" as const) };
-    }
-    // Запись пришла от текста и ещё не в адресе: настоящую запись истории создаёт это изменение.
-    const push = !current.pushed || (current.textPush && waiting);
-    if (push) {
-      current.pushed = true;
-      current.textPush = false;
-    }
-    return { history: push ? ("push" as const) : ("replace" as const) };
+  const { search: location } = useLocation();
+  const options = () => {
+    if (session.current) session.current.dirty = true;
+    return session.current ? { history: "replace" as const } : undefined;
   };
-  const write: Writer = (patch) => set(patch, history(patch, false));
-  const writeText: Writer = (patch) => setText(patch, history(patch, true));
+  const write: Writer = (patch) => set(patch, options());
+  const writeText: Writer = (patch) => setText(patch, options());
   const type = useDictionaryFilter({ authority: search.requestAuthority, kind: "commodity_type", selected: filters.type, enabled: true });
   const summary = useAdvancedSummary(filters);
   const extra = advancedCount(filters);
@@ -167,30 +137,20 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
         extras={listControls}
         panelProps={{ "data-catalogue-toolbar": "" }}
         onOpen={() => {
-          back.current = null;
-          session.current = { pushed: false, textPush: false, textUntil: 0, q: filters.q, page: filters.page };
+          // Снимок — из записанного адреса, а не из оптимистичного состояния: оно может содержать неотправленный текст.
+          session.current = { snapshot: loadCatalog(location), dirty: false };
         }}
         onApply={() => {
+          const current = session.current;
           session.current = null;
+          // Текущее состояние одной неотложенной записью: текст, набранный меньше 350 мс назад, ложится сразу.
+          if (current?.dirty) void search.commit(filters);
         }}
         onCancel={() => {
           const current = session.current;
           session.current = null;
-          if (!current?.pushed) return;
-          // Запись шторки — одна: один шаг назад. Отложенный текст сначала снимается (иначе он лёг бы на страницу, куда вернулись).
-          const token = Symbol("cancel");
-          back.current = token;
-          const path = window.location.pathname;
-          const step = () => {
-            if (back.current !== token || window.location.pathname !== path) return;
-            back.current = null;
-            void navigate(-1);
-          };
-          const waiting = Date.now() < current.textUntil;
-          // Если запись истории была только от ещё не отправленного текста, после его отмены записи нет и шаг назад не нужен.
-          const needsStep = !(waiting && current.textPush);
-          if (waiting) void search.settleText(current.q, current.page).then(needsStep ? step : () => void (back.current = null));
-          else step();
+          // Снимок одной неотложенной записью: она же снимает отложенные записи любых полей.
+          if (current?.dirty) void search.commit(current.snapshot);
         }}
         onReset={() => write(EMPTY_FILTERS)}
       >

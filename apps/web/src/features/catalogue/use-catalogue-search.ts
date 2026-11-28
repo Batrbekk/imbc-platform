@@ -10,7 +10,7 @@ import { type CatalogueFilters, catalogParsers, serializeCatalog } from "@/lib/c
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 /** Фильтры из записанного адреса страницы — теми же парсерами, что у полей. */
-const loadCatalog = createLoader(catalogParsers);
+export const loadCatalog = createLoader(catalogParsers);
 
 export type CatalogueHistory = { history?: "push" | "replace" };
 
@@ -21,8 +21,13 @@ export type CatalogueSearch = {
   /** То же для текстовых полей: адрес записывается с задержкой 350 мс. */
   setText(patch: Partial<CatalogueFilters>, options?: CatalogueHistory): void;
   reset(): void;
-  /** Снимает отложенную запись `q` и `page` (очередь nuqs прерывается обычной записью ключа; `setText` откладывает оба) и пишет их прежние значения; разрешается, когда адрес записан. */
-  settleText(q: string, page: number): Promise<unknown>;
+  /**
+   * Записывает состояние целиком одним замещением, не отложенным: каждый ключ парсеров, у отсутствующих — `null`.
+   * Запись ключа без задержки прерывает отложенную запись этого ключа в очереди nuqs (`debounceController.abort`,
+   * nuqs/dist/index.js `setState`, nuqs/dist/debounce-*.js `DebounceController.abort`), поэтому набранный, но ещё не записанный текст
+   * ни одного поля не ляжет в адрес позже. Шторка телефона: «Применить» — текущее состояние, отмена — снимок.
+   */
+  commit(state: CatalogueFilters): Promise<unknown>;
   /** Строка запроса к API: адрес страницы с размером страницы. */
   query: string;
   /** Адрес, который видит пользователь, включая текст, набранный меньше 350 мс назад. */
@@ -85,8 +90,11 @@ export function useCatalogueSearch({ identity, proof, authority }: {
     set,
     setText,
     reset: () => void setFilters(null),
-    // Обычная (не отложенная) запись ключа прерывает его отложенную запись в очереди nuqs: набранный текст не дойдёт до адреса.
-    settleText: (q, page) => setFilters({ q, page }, { history: "replace" }),
+      commit: (state) =>
+      setFilters(
+        Object.fromEntries(Object.keys(catalogParsers).map((key) => [key, state[key as keyof CatalogueFilters] ?? null])),
+        { history: "replace" },
+      ),
     query,
     shown,
     valid,

@@ -395,209 +395,124 @@ describe("чистые функции панели фильтров", () => {
 });
 
 describe("шторка фильтров на телефоне (NFR-14)", () => {
-  /**
-   * В браузере `pushState` от nuqs и `navigate(-1)` роутера видят одну историю; у memory-роутера своя. Чтобы «Назад» в тесте
-   * вёл туда же, где он повёл бы в браузере, запись nuqs (pushState + replace-навигация) повторяется в роутере как push.
-   */
-  function mirrorNuqsPushes(router: ReturnType<typeof renderRoute>["router"]) {
-    let pushed = false;
-    const original = window.history.pushState;
-    const spy = vi.spyOn(window.history, "pushState").mockImplementation(function (this: History, ...args) {
-      pushed = true;
-      return Reflect.apply(original, this, args);
-    });
-    onTestFinished(() => spy.mockRestore());
-    const navigate = router.navigate.bind(router) as (to: unknown, options?: { replace?: boolean }) => Promise<void>;
-    (router as { navigate: unknown }).navigate = (to: unknown, options?: { replace?: boolean }) => {
-      if (typeof to !== "number" && pushed && options?.replace) {
-        pushed = false;
-        return navigate(to, { ...options, replace: false });
-      }
-      return navigate(to, options);
-    };
-  }
+  type Rendered = ReturnType<typeof renderRoute>;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** Дольше задержки текста (350 мс) и троттлинга записи nuqs. */
+  const DEBOUNCE = 800;
 
   /** Каталог с `?group=A`, открытый со страницы дашборда: «Назад» за пределами каталога ведёт на `/dashboard`. */
-  async function openCatalogue() {
+  async function openCatalogue(url = "/catalog?group=A", size = 10) {
     const media = mockSmallScreen(true);
     const api = stubCatalog();
     const rendered = renderRoute("/dashboard");
-    mirrorNuqsPushes(rendered.router);
-    await rendered.router.navigate("/catalog?group=A");
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
+    await rendered.router.navigate(url);
+    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search${new URL(url, "http://x").search}&pageSize=${size}`));
     return { api, media, ...rendered };
   }
-  const openDrawer = async (user: ReturnType<typeof renderRoute>["user"]) => {
+  const openDrawer = async (user: Rendered["user"]) => {
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${en.portal.ui.filters}`) }));
     return screen.findByRole("dialog");
   };
-  const chooseGroupB = async (user: ReturnType<typeof renderRoute>["user"], drawer: HTMLElement) => {
+  const chooseGroupB = async (user: Rendered["user"], drawer: HTMLElement) => {
     await user.click(within(drawer).getByRole("button", { name: new RegExp(`^${text.group}`) }));
     await user.click(await screen.findByRole("checkbox", { name: "Group B" }));
     await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
   };
-  const expectBackOutOfCatalogue = async (router: ReturnType<typeof renderRoute>["router"]) => {
+  const searchField = () => screen.getByRole("searchbox", { name: text.searchLabel }) as HTMLInputElement;
+  const expectBackOutOfCatalogue = async (router: Rendered["router"]) => {
     await router.navigate(-1);
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(router.state.location.search).toBe("");
   };
 
-  it("закрытие шторки без «Применить» возвращает фильтры и адрес; «Назад» уходит из каталога (Escape)", async () => {
-    const { api, router, user } = await openCatalogue();
-    const drawer = await openDrawer(user);
-    await user.click(within(drawer).getByRole("button", { name: new RegExp(`^${text.group}`) }));
-    await user.click(await screen.findByRole("checkbox", { name: "Group B" }));
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,B&pageSize=10"));
-
-    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
-    await user.keyboard("{Escape}");
-
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // Один шаг назад: адрес до каталога, а не «?group=A» и не «?group=A,B».
-    await expectBackOutOfCatalogue(router);
-  });
-
-  it.each([
-    ["крестик", () => screen.getByRole("button", { name: en.portal.ui.close })],
-    ["фон", () => document.querySelector<HTMLElement>(".mobile-filter-backdrop")!],
-  ])("отмена шторки: %s — тот же откат на один шаг", async (_name, target) => {
-    const { router, user } = await openCatalogue();
+  const cancels: [string, (user: Rendered["user"], media: { set(matches: boolean): void }) => Promise<void> | void, number][] = [
+    ["Escape", async (user) => void (await user.keyboard("{Escape}")), 10],
+    ["крестик", async (user) => void (await user.click(screen.getByRole("button", { name: en.portal.ui.close }))), 10],
+    ["фон", async (user) => void (await user.click(document.querySelector<HTMLElement>(".mobile-filter-backdrop")!)), 10],
+    ["переход на ширину компьютера", (_user, media) => media.set(false), 20],
+  ];
+  it.each(cancels)("отмена (%s): группа и набранный текст откатываются одним замещением, «Назад» уходит из каталога", async (_name, cancel, size) => {
+    const { api, media, router, user } = await openCatalogue();
+    const writes = historyWrites();
+    const length = window.history.length;
     const drawer = await openDrawer(user);
     await chooseGroupB(user, drawer);
     await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
-
-    await user.click(target());
-
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await expectBackOutOfCatalogue(router);
-  });
-
-  it("два изменения за сеанс и отмена — всё равно один шаг назад", async () => {
-    const { api, router, user } = await openCatalogue();
-    const drawer = await openDrawer(user);
-    await chooseGroupB(user, drawer);
-    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&updateStatus=active,outdated"));
-
-    await user.keyboard("{Escape}");
-
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
-    await expectBackOutOfCatalogue(router);
-  });
-
-  it("отмена без изменений ничего не откатывает: «Назад» сразу уходит из каталога", async () => {
-    const { router, user } = await openCatalogue();
-    await openDrawer(user);
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(router.state.location.search).toBe("?group=A");
-    await expectBackOutOfCatalogue(router);
-  });
-
-  it("два переключения, вернувшие прежний адрес, и отмена — один шаг назад", async () => {
-    const { router, user } = await openCatalogue();
-    const drawer = await openDrawer(user);
-    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
-    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await expectBackOutOfCatalogue(router);
-  });
-
-  it("отмена сразу после ввода текста: отложенная запись не доходит ни до каталога, ни до другой страницы", async () => {
-    const { api, router, user } = await openCatalogue();
-    const drawer = await openDrawer(user);
-    await chooseGroupB(user, drawer);
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+    await user.type(searchField(), "ab");
     const before = searches(api).length;
 
-    // Текст набран после изменения (запись — replace), отмена — сразу, без ожидания задержки 350 мс.
-    await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
-    await user.keyboard("{Escape}");
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-
-    expect(router.state.location.pathname).toBe("/catalog");
-    expect(router.state.location.search).toBe("?group=A");
-    expect(searches(api).slice(before).some((url) => url.includes("q="))).toBe(false);
-    await expectBackOutOfCatalogue(router);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(router.state.location.pathname).toBe("/dashboard");
-    expect(router.state.location.search).toBe("");
-    expect(window.location.search).toBe("");
-  });
-
-  it("шаг назад после отмены не срабатывает, если пользователь уже открыл другую страницу", async () => {
-    const { router, user } = await openCatalogue();
-    const drawer = await openDrawer(user);
-    await chooseGroupB(user, drawer);
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
-    await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
-    await user.keyboard("{Escape}");
-
-    await router.navigate("/companies/00000000-0000-4000-8000-000000000099");
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-
-    expect(router.state.location.pathname).toBe("/companies/00000000-0000-4000-8000-000000000099");
-    expect(router.state.location.search).toBe("");
-  });
-
-  it("переход на ширину компьютера при открытой шторке — отмена: адрес и запрос возвращаются, шаг назад выходит из каталога", async () => {
-    const { api, media, router, user } = await openCatalogue();
-    const drawer = await openDrawer(user);
-    await chooseGroupB(user, drawer);
-    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
-
-    media.set(false);
+    await cancel(user, media);
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search?group=A&pageSize=${size}`));
+    expect(searchField().value).toBe("");
+    // Отложенная запись текста снята: время идёт, адрес и запросы прежние.
+    await sleep(DEBOUNCE);
+    expect(router.state.location.search).toBe("?group=A");
+    expect(searches(api).slice(before).some((url) => url.includes("q="))).toBe(false);
+    expect(writes.pushes()).toEqual([]);
+    expect(window.history.length).toBe(length);
     await expectBackOutOfCatalogue(router);
   });
 
-  it("поиск в строке шторки идёт через сеанс шторки: отмена снимает набранный текст, записи истории нет", async () => {
+  it("за сеанс шторки pushState не вызывается, как бы ни менялись фильтры и текст", async () => {
+    const { router, user } = await openCatalogue();
+    const writes = historyWrites();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
+    await user.type(searchField(), "abc");
+    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
+    await user.type(searchField(), "d");
+    await sleep(DEBOUNCE);
+    await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&q=abcd"));
+    expect(writes.pushes()).toEqual([]);
+  });
+
+  it("«Применить» сразу после ввода записывает и группу, и текст без ожидания задержки; «Назад» уходит из каталога", async () => {
+    const { api, router, user } = await openCatalogue();
+    const writes = historyWrites();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await user.type(searchField(), "ab");
+
+    await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
+
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&q=ab"), { timeout: 300 });
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=ab&group=A,B&pageSize=10"));
+    await sleep(DEBOUNCE);
+    expect(searches(api).filter((url) => url.includes("q=ab"))).toHaveLength(1);
+    expect(writes.pushes()).toEqual([]);
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it("отмена с отложенной записью в текстовом поле расширенных фильтров: ТН ВЭД не доходит до адреса", async () => {
     const { api, router, user } = await openCatalogue();
     await openDrawer(user);
-    await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
+    // На телефоне CSS прячет кнопку и панель; jsdom CSS не считает, поэтому поле достижимо.
+    await user.click(document.getElementById("catalogue-more-button")!);
+    await user.type(document.getElementById("catalogue-tnved-prefix")!, "72");
+    const before = searches(api).length;
 
     await user.keyboard("{Escape}");
 
-    // Набранный текст не дошёл до адреса (записи истории от него нет), отмена оставляет адрес снимка.
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    expect(vi.mocked(window.history.pushState).mock.calls).toEqual([]);
-    expect(router.state.location.pathname).toBe("/catalog");
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
+    await sleep(DEBOUNCE);
     expect(router.state.location.search).toBe("?group=A");
-    expect(searches(api).some((url) => url.includes("q="))).toBe(false);
-    await waitFor(() =>
-      expect((screen.getByRole("searchbox", { name: text.searchLabel }) as HTMLInputElement).value).toBe(""),
-    );
-    await expectBackOutOfCatalogue(router);
+    expect(searches(api).slice(before).some((url) => url.includes("tnved"))).toBe(false);
   });
 
-  it("шторка: «Применить» оставляет изменения; следующие изменения заменяют запись, а не добавляют", async () => {
-    mockSmallScreen(true);
-    stubCatalog();
-    const { router, user } = renderRoute("/catalog");
+  it("отмена без изменений ничего не пишет, «Назад» сразу уходит из каталога", async () => {
+    const { router, user } = await openCatalogue();
     const writes = historyWrites();
-    await user.click(await screen.findByRole("button", { name: new RegExp(`^${en.portal.ui.filters}`) }));
-    const drawer = await screen.findByRole("dialog");
-    const toggle = within(drawer).getByRole("switch", { name: text.inactive });
-
-    await user.click(toggle);
-    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
-    expect(writes.pushes()).toEqual(["?updateStatus=active,outdated"]);
-    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
-    await waitFor(() => expect(router.state.location.search).toBe(""));
-    expect(writes.pushes()).toHaveLength(1);
-    expect(writes.replaces().at(-1)).toBe("");
-
-    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
-    await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
+    await openDrawer(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes.replaces()).toEqual([]);
+    expect(writes.pushes()).toEqual([]);
+    expect(router.state.location.search).toBe("?group=A");
+    await expectBackOutOfCatalogue(router);
   });
 
   it("шторка: «Фильтры (n)» считает значения, «Сбросить» сохраняет поиск", async () => {
@@ -707,5 +622,20 @@ describe("фильтры каталога: разное (OPR-02, OPR-05, NFR-14)
       expect(target, field.textContent ?? "").toBeTruthy();
       expect(["INPUT", "BUTTON", "SELECT", "TEXTAREA"]).toContain(target!.tagName);
     }
+  });
+
+  it("компьютер: каждое изменение фильтра — одна запись истории, текст пишется с задержкой 350 мс", async () => {
+    stubCatalog();
+    const { router, user } = renderRoute("/catalog?group=A");
+    const writes = historyWrites();
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${text.group}`) }));
+    await user.click(await screen.findByRole("checkbox", { name: "Group B" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+    expect(writes.pushes()).toEqual(["?group=A,B"]);
+
+    await user.type(await screen.findByRole("searchbox", { name: text.searchLabel }), "ab");
+    expect(router.state.location.search).toBe("?group=A,B");
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&q=ab"));
+    expect(writes.pushes()).toHaveLength(2);
   });
 });
