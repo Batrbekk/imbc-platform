@@ -1,0 +1,338 @@
+import { catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useRef, useState } from "react";
+import { Link } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+
+import { PageTitle } from "@/components/app/page-title";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { type CatalogAuthority, readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
+import { useFormat } from "@/i18n/format";
+import { serializeCatalog } from "@/lib/catalog-params";
+import { meKey, useMe } from "@/lib/session";
+import { ErrorState } from "@/portal/ui/error-state";
+import { Filter } from "@/portal/ui/filter";
+import { Icon } from "@/portal/ui/icon";
+import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+
+import { AgarOverview } from "./agar-overview";
+import { MapLegend, MapStage, type RegionCount, RegionsList } from "./overview-map";
+import { REGIONS } from "./region-codes";
+
+type Criteria = {
+  region: string[];
+  group: CommodityGroup[];
+  type: string[];
+  includeInactive: boolean;
+};
+const EMPTY: Criteria = { region: [], group: [], type: [], includeInactive: true };
+const queryFor = (s: Criteria) => serializeCatalog({
+  region: s.region, group: s.group, type: s.type, updateStatus: s.includeInactive ? [] : ["active", "outdated"],
+});
+const toggle = <T,>(items: T[], item: T) => items.includes(item) ? items.filter((v) => v !== item) : [...items, item];
+const isGroup = (value: string): value is CommodityGroup => COMMODITY_GROUPS.some((group) => group === value);
+const GROUP_COLOR: Record<CommodityGroup, string> = { A: "#2563EB", B: "#7C3AED", C: "#0EA5E9", D: "#F59E0B", E: "#10B981" };
+type ProductType = CatalogOverview["production"]["types"][number];
+
+function overviewFrame(title: string, subtitle: string, children: ReactNode, catalogue?: ReactNode, mobile = false) {
+  return (
+    <section id="view-op01" data-screen="OP-01" data-mobile-dashboard={mobile || undefined} className="space-y-5">
+      <PageTitle title={title} />
+      <div className="page-header flex flex-wrap items-center justify-between gap-4">
+        <div><h1 className="page-title">{title}</h1><p className="section-subtitle">{subtitle}</p></div>
+        {catalogue}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function OperatorOverview() {
+  const t = useTranslations("portal.overview");
+  const common = useTranslations("common");
+  const client = useQueryClient();
+  const me = useMe({ revalidateSensitiveView: true });
+  const invalidated = useCatalogSessionInvalidated(client);
+  const session = me.data;
+  if (me.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void me.refetch()} />);
+  if (!session || !me.isSuccess || me.fetchStatus !== "idle" || invalidated) {
+    return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>);
+  }
+  if (session.user.role !== "operator" || session.user.organizationType !== "operator" ||
+    !session.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired) {
+    return overviewFrame(t("title"), t("subtitle"), <p role="alert">{common("error")}</p>);
+  }
+  const identity = catalogDownloadContext(session.user);
+  const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
+  return <OverviewWorkspace key={identity} authority={{ identity, proof }} />;
+}
+
+function useOverview(authority: CatalogAuthority, query: string, enabled = true) {
+  const client = useQueryClient();
+  const locale = useLocale();
+  const params = new URLSearchParams(query);
+  params.set("lang", locale);
+  return useQuery({
+    queryKey: ["catalog", authority.identity, authority.proof, "overview", query, locale],
+    queryFn: async ({ signal }) => catalogOverviewSchema.parse(await readCatalog(client, authority, `/v1/dashboard/overview?${params}`, signal)),
+    enabled,
+    gcTime: 0,
+  });
+}
+
+function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
+  const t = useTranslations("portal.overview");
+  const common = useTranslations("common");
+  const fmt = useFormat();
+  const mobile = useSmallScreen();
+  const [criteria, set] = useState(EMPTY);
+  const snapshot = useRef<Criteria | null>(null);
+  const query = queryFor(criteria);
+  const base = useOverview(authority, "");
+  const filtered = useOverview(authority, query, !!query);
+  const results = query ? filtered : base;
+  const selected = results.data;
+  const all = base.data;
+  const patch = (diff: Partial<Criteria>) => set((value) => ({ ...value, ...diff }));
+  const toggleRegion = (code: string) => set((value) => ({ ...value, region: toggle(value.region, code) }));
+  const toggleGroup = (group: CommodityGroup) => set((value) => ({ ...value, group: toggle(value.group, group) }));
+  const toggleType = (type: string) => set((value) => ({ ...value, type: toggle(value.type, type) }));
+  const href = `/catalog${query}`;
+  const catalogLink = <Link className="section-nav-btn" id="op01-catalogue-btn" to={href} data-selection-active={!!query}>
+    <span>{query && selected ? t("filtered", { total: fmt.number(selected.total) }) : t("catalogue")}</span>
+    <Icon name="arrow-right" className="text-[15px]" />
+  </Link>;
+
+  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />);
+  if (!all) return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>);
+
+  const regionName = (code: string) => {
+    const id = Object.keys(REGIONS).find((key) => REGIONS[key]?.includes(code));
+    return id ? t(`regions.${id}`) : code;
+  };
+  const regionCounts = new Map(selected?.byRegion.map(({ region, count }) => [region, count]));
+  const regions: RegionCount[] = [...new Set([...all.byRegion.map(({ region }) => region), ...criteria.region])]
+    .map((code) => ({ code, label: regionName(code), count: regionCounts.get(code) ?? 0 }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const filters = (
+    <div className="overview-filter-row">
+      <div className="overview-filter-controls">
+        <Filter id="op01-region" label={t("region")} options={regions.map(({ code, label }) => ({ value: code, label }))}
+          value={criteria.region} onChange={(values) => patch({ region: values.map(String) })} />
+        <Filter id="op01-group" label={t("group")} options={COMMODITY_GROUPS.map((value) => ({ value, label: t(`groups.${value}`) }))}
+          value={criteria.group} onChange={(values) => patch({ group: values.map(String).filter(isGroup) })} />
+        <Filter id="op01-type" label={t("type")} options={all.production.types.map(({ code, label }) => ({ value: code, label }))}
+          value={criteria.type} onChange={(values) => patch({ type: values.map(String) })} />
+        {!!query && !mobile && <button id="op01-reset-btn" type="button" className="filter-reset filter-reset-static" onClick={() => set(EMPTY)}>
+          <Icon name="x" className="text-[14px]" /><span>{t("reset")}</span>
+        </button>}
+      </div>
+      <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+        <Switch id="toggle-inactive-btn" className="overview-inactive-switch" aria-label={t("inactive")} checked={criteria.includeInactive}
+          onCheckedChange={(includeInactive) => patch({ includeInactive })} />
+        <span className="text-[13px] font-medium text-slate-700">{t("inactive")}</span>
+      </label>
+    </div>
+  );
+
+  return overviewFrame(t("title"), t("subtitle"), <>
+    <MobileFilterDrawer scope="overview" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
+      search={null} panelProps={{ className: "overview-filter-panel" }}
+      onOpen={() => { snapshot.current = criteria; }} onApply={() => { snapshot.current = null; }}
+      onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
+      onReset={() => set(EMPTY)}>{() => filters}</MobileFilterDrawer>
+    {results.isError ? <ErrorState title={common("error")} onRetry={() => void results.refetch()} /> :
+      !selected ? <p role="status">{common("loading")}</p> : (
+        <>
+          <OverviewKpis data={selected} all={all.total} coverage={criteria.region.map(regionName).join(", ") || t("nationwide")} query={query} />
+          <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
+            {!mobile && (
+              <section className="imbc-card p-5 flex flex-col">
+                <ChartHeading title={t("regionsTitle")} hint={t("regionsHint")} />
+                <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} />
+              </section>
+            )}
+            <section className={`imbc-card p-5 flex flex-col justify-between relative${mobile ? " mobile-region-card" : ""}`}>
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <ChartHeading title={t("map")} hint={t("mapHint")} />
+                {!mobile && <span id="map-selection-pill" className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium whitespace-nowrap">
+                  <Icon name="cursor-click" className="text-[13px]" />{t("multiselect")}
+                </span>}
+              </div>
+              <MapStage rows={regions} selected={criteria.region} toggle={toggleRegion} mobile={mobile} />
+              <MapLegend mobile={mobile} />
+              {mobile && <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} />}
+            </section>
+            <CommodityGroups rows={selected.production.groups} chosen={criteria.group} toggle={toggleGroup} />
+          </div>
+          <CommodityTypes all={all.production.types} rows={selected.production.types} chosen={criteria.type}
+            toggle={toggleType} href={href} />
+          {selected.agar && <AgarOverview data={selected.agar} />}
+          <RegistrySummary data={selected} query={query} />
+        </>
+      )}
+  </>, catalogLink, mobile);
+}
+
+/** v1.4 requires these counters even though the approved main KPI panel omits them. */
+function RegistrySummary({ data, query }: { data: CatalogOverview; query: string }) {
+  const t = useTranslations("portal.overview");
+  const dashboard = useTranslations("dashboard");
+  const format = useFormat();
+  const metrics = [
+    { label: dashboard("unifiedRegister"), value: data.unifiedRegister, filter: ["unifiedRegister", "true"] as const },
+    { label: dashboard("tier1"), value: data.tier.tier_1, filter: ["tier", "tier_1"] as const },
+    { label: dashboard("tier2"), value: data.tier.tier_2, filter: ["tier", "tier_2"] as const },
+    { label: dashboard("active"), value: data.updateStatus.active, filter: ["updateStatus", "active"] as const },
+    { label: dashboard("outdated"), value: data.updateStatus.outdated, filter: ["updateStatus", "outdated"] as const },
+    { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
+  ];
+  return (
+    <details className="imbc-card p-4">
+      <summary className="text-sm font-semibold cursor-pointer">{t("registrySummary")}</summary>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-3">
+        {metrics.map(({ label, value, filter }) => {
+          const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
+          return <Link className="border border-border rounded-lg p-3" key={label} to={`/catalog?${params}`}>
+            <span className="block text-xs text-slate-600">{label}</span><strong>{format.number(value)}</strong>
+          </Link>;
+        })}
+      </div>
+      <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
+    </details>
+  );
+}
+
+function ChartHeading({ title, hint }: { title: string; hint: string }) {
+  return <div className="mb-2"><h2 className="font-heading text-[15.5px] font-bold text-slate-900">{title}</h2>
+    <p className="text-xs text-slate-500 mt-0.5">{hint}</p></div>;
+}
+
+function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; all: number; coverage: string; query: string }) {
+  const t = useTranslations("portal.overview");
+  const fmt = useFormat();
+  const pct = t("percent", { value: fmt.number(all ? Math.round(1000 * data.total / all) / 10 : 0) });
+  const addFilter = (key: string, value: string) => {
+    const params = new URLSearchParams(query);
+    params.set(key, value);
+    return `/catalog?${params}`;
+  };
+  const tiles = [
+    { id: "region-name", label: t("coverage"), value: coverage, caption: t("coverageShare", { share: pct }), icon: "map-pin" },
+    { id: "manufacturers", label: t("manufacturers"), value: fmt.number(data.total), caption: t("currentSelection"), icon: "buildings" },
+    { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "package" },
+    { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(data.production.groups.length) }), icon: "squares-four" },
+    { id: "audited", label: t("audited"), value: fmt.number(data.siteSurveyed), caption: <span className="mt-1 flex flex-wrap gap-1">
+      <Link className="text-primary" to={addFilter("surveyed", "true")}>{t("showAudited")}</Link>
+      {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums"
+        to={addFilter("productTier3", "true")}>{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</Link>}
+    </span>, icon: "shield-check" },
+    { id: "catalogue-share", label: t("share"), value: pct, caption: t("shareOf", { total: fmt.number(all) }), icon: "chart-pie" },
+  ];
+  return (
+    <div id="op01-kpi-grid" className="overview-kpi-grid">
+      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} className="kpi-card flex flex-col justify-between min-h-[116px]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="overview-kpi-label">{label}</span>
+          <span className="w-8 h-8 rounded-[8px] bg-blue-50 text-primary flex items-center justify-center shrink-0"><Icon name={icon} className="text-[17px]" /></span>
+        </div>
+        <div className="mt-2"><div id={`kpi-${id}`} className={id === "region-name"
+          ? "font-heading text-[22px] font-bold text-primary tracking-tight leading-snug"
+          : "kpi-number text-[32px] font-bold text-slate-900 tabular-nums leading-none tracking-tight"}>{value}</div>
+          <div className="text-xs text-slate-500 mt-1.5">{caption}</div>
+        </div>
+      </div>)}
+    </div>
+  );
+}
+
+function CommodityGroups({ rows, chosen, toggle: select }: { rows: CatalogOverview["production"]["groups"]; chosen: CommodityGroup[]; toggle: (value: CommodityGroup) => void }) {
+  const t = useTranslations("portal.overview");
+  const fmt = useFormat();
+  const counts = new Map(rows.map(({ group, count }) => [group, count]));
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  const circumference = 2 * Math.PI * 66;
+  const segments = COMMODITY_GROUPS.map((group, index) => ({
+    group,
+    count: counts.get(group) ?? 0,
+    offset: COMMODITY_GROUPS.slice(0, index).reduce((n, g) => n + (counts.get(g) ?? 0), 0),
+  }));
+  return (
+    <section className="imbc-card p-5 flex flex-col justify-between">
+      <ChartHeading title={t("groupsTitle")} hint={t("groupsHint")} />
+      <div className="flex items-center justify-center my-2.5 relative">
+        <svg width="166" height="166" viewBox="0 0 180 180" className="overflow-visible" aria-hidden="true">
+          <g id="donut-slices-layer" transform="rotate(-90 90 90)">
+            {segments.filter(({ count }) => count > 0).map(({ group, count, offset }) => {
+              const len = count / total * circumference;
+              const visible = Math.max(0, len - 3.2);
+              return <circle key={group} data-group-click={group} className="donut-slice" cx="90" cy="90" r="66" fill="none"
+                stroke={GROUP_COLOR[group]} strokeWidth={chosen.includes(group) ? 23 : 19} strokeDasharray={`${visible} ${circumference - visible}`}
+                strokeDashoffset={-offset / total * circumference} onClick={() => select(group)} />;
+            })}
+          </g>
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
+          <span id="donut-center-value" className="kpi-number text-[26px] font-bold text-slate-900 tabular-nums leading-none">{fmt.number(total)}</span>
+          <span id="donut-center-label" className="text-[11px] text-slate-500 mt-1">{t("positions")}</span>
+        </div>
+      </div>
+      <div id="donut-group-rows" className="space-y-1.5">
+        {segments.map(({ group, count }) => (
+          <button type="button" key={group} aria-pressed={chosen.includes(group)} onClick={() => select(group)}
+            className={`group-row-btn w-full flex items-center gap-2 rounded-[7px] px-2 py-1.5 text-xs hover:bg-slate-50${chosen.includes(group) ? " bg-primary-soft" : ""}`}>
+            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: GROUP_COLOR[group] }} />
+            <span className="flex-1 text-left truncate" title={t(`groups.${group}`)}>{t(`groups.${group}`)}</span>
+            <strong className="tabular-nums">{fmt.number(count)}</strong>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CommodityTypes({ all, rows, chosen, toggle: select, href }: { all: ProductType[]; rows: ProductType[]; chosen: string[]; toggle: (value: string) => void; href: string }) {
+  const t = useTranslations("portal.overview");
+  const fmt = useFormat();
+  const [search, set] = useState("");
+  const max = Math.max(1, ...rows.map(({ count }) => count));
+  const top = [...rows.slice(0, 8), ...all.filter(({ code }) => chosen.includes(code) && !rows.slice(0, 8).some((row) => row.code === code)).map((type) => ({ ...type, count: rows.find(({ code }) => code === type.code)?.count ?? 0 }))];
+  return (
+    <section className="imbc-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <ChartHeading title={t("topTypes")} hint={t("topTypesHint")} />
+        <Dialog onOpenChange={(open) => { if (!open) set(""); }}>
+          <DialogTrigger className="overview-type-trigger inline-flex items-center gap-1.5 h-8 px-3 rounded-[7px] bg-slate-50 hover:bg-slate-100 border border-border text-xs font-medium text-primary"
+            id="op01-all-types-btn">{t("allTypes", { total: fmt.number(all.length) })}<Icon name="arrow-right" className="text-[14px]" /></DialogTrigger>
+          <DialogContent className="max-h-[80dvh] overflow-auto" data-portal-surface>
+            <DialogHeader><DialogTitle>{t("topTypes")}</DialogTitle><DialogDescription>{t("topTypesHint")}</DialogDescription></DialogHeader>
+            <input type="search" value={search} onChange={(event) => set(event.target.value)} aria-label={t("findType")}
+              placeholder={t("findType")} className="h-9 px-3 rounded border border-border" />
+            <div className="max-h-[45dvh] overflow-auto">
+              {all.filter(({ label }) => label.toLowerCase().includes(search.trim().toLowerCase())).map(({ code, label }) =>
+                <label key={code} className="flex items-center gap-2 px-2 py-1">
+                  <input type="checkbox" checked={chosen.includes(code)} onChange={() => select(code)} />{label}
+                </label>)}
+            </div>
+            <Link className="section-nav-btn w-fit" to={href}>{t("catalogue")} <Icon name="arrow-right" /></Link>
+          </DialogContent>
+        </Dialog>
+      </div>
+      {top.length ? <div id="commodity-types-grid" className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5">
+        {top.map(({ code, label, group, count }) => (
+          <button key={code} data-type-bar={code} type="button" aria-pressed={chosen.includes(code)} onClick={() => select(code)}
+            className={`type-bar-row w-full text-left px-2.5 py-2 rounded-[8px] border transition-all cursor-pointer ${chosen.includes(code) ? "bg-primary-soft border-primary-border" : "bg-white border-transparent hover:bg-slate-50"}`}>
+            <span className="flex items-center justify-between gap-2 text-[13px] mb-1.5">
+              <span className="truncate" title={label}>{label}</span><strong>{fmt.number(count)}</strong>
+            </span>
+            <span className="block rounded-full h-2 bg-slate-100 overflow-hidden">
+              <span className="block h-full rounded-full" style={{ width: `${count / max * 100}%`, backgroundColor: group ? GROUP_COLOR[group] : "var(--primary)" }} />
+            </span>
+          </button>
+        ))}
+      </div> : <p className="section-subtitle">{t("emptyTypes")}</p>}
+    </section>
+  );
+}

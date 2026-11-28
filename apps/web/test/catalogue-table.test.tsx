@@ -160,6 +160,30 @@ describe("размер страницы (OPR-06)", () => {
 });
 
 describe("ячейки по прототипу (OPR-06)", () => {
+  it("desktop cards reuse the result page, copy its URL and open the profile without reading files", async () => {
+    const api = stub(OPERATOR);
+    const { router, user: actor } = renderRoute("/catalog?region=KZ-ATY", { locale: "ru" });
+    await rowOf(ITEM.nameRu);
+    const toggle = screen.getByRole("group", { name: ru.portal.catalogue.view.label });
+    expect(within(toggle).getByRole("button", { name: ru.portal.catalogue.view.table }).getAttribute("aria-pressed")).toBe("true");
+    await actor.click(within(toggle).getByRole("button", { name: ru.portal.catalogue.view.cards }));
+    const card = await screen.findByRole("article");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(card).queryByRole("img")).toBeNull();
+    expect(within(card).getByText("Трубы")).toBeTruthy();
+    expect(within(card).getByText(ru.portal.catalogue.view.items.replace("{count}", "3"))).toBeTruthy();
+    await waitFor(() => expect(card.textContent).toContain("Атырауская область, Мангистауская область"));
+    expect(within(card).getByRole("button", { name: ru.portal.catalogue.copyBin })).toBeTruthy();
+    expect(within(card).getByRole("link", { name: ITEM.nameRu }).getAttribute("href")).toBe(`/companies/${ID}`);
+    expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&pageSize=20"]);
+    expect(api.mock.calls.some(([url]) => /\/v1\/(companies|files|catalog\/companies)\//.test(String(url)))).toBe(false);
+    await actor.click(screen.getByRole("button", { name: ru.portal.catalogue.copyLink }));
+    expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/catalog?region=KZ-ATY&view=cards`);
+    await actor.click(within(card).getByRole("link", { name: ru.portal.ui.rowActions.profile }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/companies/${ID}`));
+    expect(router.state.location.state).toEqual({ from: "?region=KZ-ATY&view=cards" });
+  });
+
   it("регион, продукция и сертификаты подписаны справочниками и ведут во вкладки профиля", async () => {
     stub(OPERATOR);
     renderRoute("/catalog", { locale: "ru" });
@@ -339,11 +363,13 @@ describe("телефон: карточки вместо таблицы (NFR-14)"
   it("список карточек, ссылка открытия, поле «БИН» с копированием", async () => {
     mockSmallScreen(true);
     stub(OPERATOR);
-    renderRoute("/catalog?region=KZ-ATY", { locale: "ru" });
+    renderRoute("/catalog?region=KZ-ATY&view=cards", { locale: "ru" });
 
     const link = await screen.findByRole("link", { name: /ТОО Сталь/ });
     const main = document.querySelector("#main-content")!;
     expect(main.querySelector("table")).toBeNull();
+    expect(main.querySelector(".view-toggle")).toBeNull();
+    expect(main.querySelector("article")).toBeNull();
     const card = main.querySelector("ul.mobile-card-list > li.mobile-row-card")!;
     expect(card).toBeTruthy();
     expect(main.querySelector("[data-mobile-cards-viewport]")?.contains(card)).toBe(true);

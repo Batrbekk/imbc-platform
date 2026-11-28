@@ -4,6 +4,7 @@ import {
   type Action,
   can,
   catalogFilterSchema,
+  createExportSubscriptionSchema,
   catalogFilterToSearchParams,
   catalogItemSchema,
   catalogPublicItemSchema,
@@ -711,6 +712,20 @@ describe('фильтры каталога (OPR-02…05)', () => {
     expect(() => catalogFilterSchema.parse({ tier: 'tier_1,tier_3' })).toThrow();
     expect(catalogFilterSchema.parse({ tier: '' }).tier).toBeUndefined();
     expect(catalogFilterSchema.parse({}).tier).toBeUndefined();
+  });
+
+  it('accepts annual AGAR and exact product Tier 3 filters for one-off reads only', () => {
+    const filters = { agarYear: '2026', agarStatus: 'under_assessment', productTier3: 'true' };
+    const schedule = {
+      expectedAccountId: '00000000-0000-4000-8000-000000000001',
+      expectedOrganizationId: '00000000-0000-4000-8000-000000000002',
+      operationId: '00000000-0000-4000-8000-000000000003',
+      name: 'Qualified catalogue', period: 'weekly', format: 'csv',
+    };
+    expect(catalogFilterSchema.parse(filters)).toMatchObject({ ...filters, agarYear: 2026, productTier3: true });
+    expect(catalogFilterSchema.safeParse({ agarStatus: filters.agarStatus }).success).toBe(false);
+    expect(createExportSubscriptionSchema.safeParse({ ...schedule, filters }).success).toBe(false);
+    expect(createExportSubscriptionSchema.safeParse({ ...schedule, filters: { tier: 'tier_2' } }).success).toBe(true);
   });
 });
 

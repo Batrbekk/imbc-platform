@@ -383,8 +383,8 @@ export class LpsService {
       if (input.locations.some((value) => value.id) || input.contacts.some((value) => value.id)) throw childScope();
       const result = await tx.execute<{
         id: string;
-      }>(sql`insert into lps_entry(lps_company_id,source_type_id,scope_description,status_id,planned_launch,comment,investment_usd,new_jobs,last_updated_on,created_by,updated_by)
-        values(${input.companyId},${sourceTypeId},${input.scopeDescription},${input.statusId},${input.plannedLaunch},${input.comment},${input.investmentUsd}::numeric,${input.newJobs},${input.lastUpdatedOn}::date,${context.actor.id},${context.actor.id}) returning id`);
+      }>(sql`insert into lps_entry(lps_company_id,source_type_id,scope_description,status_id,localization_potential,manufacturer_profile_id,planned_launch,comment,investment_usd,new_jobs,last_updated_on,created_by,updated_by)
+        values(${input.companyId},${sourceTypeId},${input.scopeDescription},${input.statusId},${input.potential ?? null},${input.manufacturerProfileId ?? null},${input.plannedLaunch},${input.comment},${input.investmentUsd}::numeric,${input.newJobs},${input.lastUpdatedOn}::date,${context.actor.id},${context.actor.id}) returning id`);
       const id = result.rows[0]!.id;
       await this.saveChildren(tx, id, input);
       const after = await this.entry(tx, id);
@@ -408,6 +408,9 @@ export class LpsService {
       await tx.execute(sql`select id from lps_entry where id=${id} for update`);
       const before = await this.entry(tx, id),
         sourceTypeId = input.sourceTypeId ?? before.sourceType.id;
+      const profileId = input.manufacturerProfileId === undefined
+        ? before.company.id === input.companyId ? before.manufacturerProfileId ?? null : null
+        : input.manufacturerProfileId;
       await this.entryChoices(tx, input, sourceTypeId, before);
       const ownedLocations = new Set(before.locations.map((value) => value.id)),
         ownedContacts = new Set(before.contacts.map((value) => value.id));
@@ -417,7 +420,7 @@ export class LpsService {
       )
         throw childScope();
       await tx.execute(
-        sql`update lps_entry set lps_company_id=${input.companyId},source_type_id=${sourceTypeId},scope_description=${input.scopeDescription},status_id=${input.statusId},planned_launch=${input.plannedLaunch},comment=${input.comment},investment_usd=${input.investmentUsd}::numeric,new_jobs=${input.newJobs},last_updated_on=${input.lastUpdatedOn}::date,updated_at=clock_timestamp(),updated_by=${context.actor.id} where id=${id}`,
+        sql`update lps_entry set lps_company_id=${input.companyId},source_type_id=${sourceTypeId},scope_description=${input.scopeDescription},status_id=${input.statusId},localization_potential=${input.potential === undefined ? before.potential ?? null : input.potential},manufacturer_profile_id=${profileId},planned_launch=${input.plannedLaunch},comment=${input.comment},investment_usd=${input.investmentUsd}::numeric,new_jobs=${input.newJobs},last_updated_on=${input.lastUpdatedOn}::date,updated_at=clock_timestamp(),updated_by=${context.actor.id} where id=${id}`,
       );
       await this.saveChildren(tx, id, input);
       const after = await this.entry(tx, id);
@@ -431,6 +434,8 @@ export class LpsService {
     sourceTypeId: string,
     before: Awaited<ReturnType<LpsService['entry']>> | null,
   ) {
+    if (input.manufacturerProfileId && !(await tx.execute(sql`select id from manufacturer_profile where id=${input.manufacturerProfileId} for key share`)).rows.length)
+      throw new ProblemException(400, 'validation', 'Профиль производителя не найден');
     const choices = [
       { id: sourceTypeId, dictionary: 'programme', prior: sourceTypeId === before?.sourceType.id },
       { id: input.statusId, dictionary: 'lps_status', prior: input.statusId === before?.status.id },

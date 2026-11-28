@@ -1,0 +1,28 @@
+// Additive schema for OP-04 after migration 0061_lps_localization_projects.
+// Identity anchors and existing columns are shown only to document the new fields and relationships.
+// The pinned Abay DBML and archive DBML remain unchanged.
+
+Table manufacturer_profile {
+  id uuid [pk]
+}
+
+Table dictionary_entry {
+  id uuid [pk]
+}
+
+Table lps_entry {
+  id uuid [pk]
+  status_id uuid [not null, note: 'Existing stage: lps_status dictionary codes planning, in_process, localized, on_hold.']
+  deleted_at timestamptz [note: 'Existing soft-deletion marker.']
+  localization_potential text [note: 'Nullable; high, medium or low. Null means unclassified.']
+  manufacturer_profile_id uuid [note: 'Nullable. Exposed by the operator API only if the linked profile is currently visible in the catalog and the role can read it.']
+
+  indexes {
+    (status_id, localization_potential) [name: 'lps_entry_localization_potential_idx', note: 'Partial: WHERE deleted_at IS NULL.']
+    manufacturer_profile_id [name: 'lps_entry_manufacturer_profile_idx', note: 'Partial: WHERE manufacturer_profile_id IS NOT NULL.']
+  }
+  Note: 'Partial index predicates and lps_entry_potential_ck are implemented by the SQL migration.'
+}
+
+Ref: lps_entry.status_id > dictionary_entry.id
+Ref lps_entry_manufacturer_profile_fk: lps_entry.manufacturer_profile_id > manufacturer_profile.id [delete: set null]

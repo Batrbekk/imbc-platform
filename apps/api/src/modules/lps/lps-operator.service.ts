@@ -1,4 +1,4 @@
-import { lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema, lpsOperatorListSchema, lpsOperatorQuerySchema, lpsUuidSchema, type LpsOperatorFilters } from '@imbc/contracts';
+import { lpsProjectQuerySchema, lpsProjectOverviewQuerySchema, lpsProjectOverviewSchema, lpsProjectSchema, lpsProjectListSchema, type LpsProjectOverviewQuery, lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema, lpsOperatorListSchema, lpsOperatorQuerySchema, lpsUuidSchema, type LpsOperatorFilters } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -10,6 +10,7 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { LPS_AUDIT_ROUTES, type LpsAuditRoute } from './lps-audit-routes.js';
 import { lpsOperatorCounts, lpsOperatorPage, lpsOperatorReferences, publicOperatorReference } from './lps-operator-query.js';
+import { readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
 import { readLpsOperatorEntries } from './lps-operator-read.js';
 
 type Context={actor:AuthUser;ip:string|null};
@@ -32,9 +33,9 @@ export class LpsOperatorService {
       throw error;
     }
   }
-  private async filterReferences(tx:Database,filters:LpsOperatorFilters){
+  private async filterReferences(tx:Database,filters:LpsOperatorFilters & Partial<LpsProjectOverviewQuery>){
     const expected=new Map<string,string>();
-    for(const [values,dictionary] of [[filters.statusIds,'lps_status'],[filters.commodityGroupIds,'commodity_group'],[filters.regionIds,'region']] as const)
+    for(const [values,dictionary] of [[filters.statusIds,'lps_status'],[filters.commodityGroupIds,'commodity_group'],[filters.regionIds,'region'],[filters.commodityTypeIds??[],'commodity_type']] as const)
       for(const id of values)if(id!=='unknown'){
         if(expected.has(id)&&expected.get(id)!==dictionary)throw new ProblemException(400,'validation','Недопустимый фильтр');
         expected.set(id,dictionary);
@@ -51,11 +52,42 @@ export class LpsOperatorService {
     const row=(await readLpsOperatorEntries(tx,[id],locale)).get(id);if(!row)throw notFound();return lpsOperatorEntrySchema.parse(row);
   });}
   dashboard(c:Context,rawQuery:unknown){const {locale,...filters}=lpsOperatorDashboardQuerySchema.parse(rawQuery);return this.run(c,'lps.dashboard',LPS_AUDIT_ROUTES.operatorDashboard,async tx=>{
-    await this.filterReferences(tx,filters);const counts=await lpsOperatorCounts(tx,filters),refs=await lpsOperatorReferences(tx,[...new Set(counts.flatMap(row=>row.id?[row.id]:[]))],locale);
+    await this.filterReferences(tx,filters);return this.dashboardData(tx,filters,locale);
+  });}
+  private async dashboardData(tx:Database,filters:LpsOperatorFilters & Partial<LpsProjectOverviewQuery>,locale:string){const counts=await lpsOperatorCounts(tx,filters),refs=await lpsOperatorReferences(tx,[...new Set(counts.flatMap(row=>row.id?[row.id]:[]))],locale);
     const buckets=(kind:'status'|'group'|'region')=>counts.filter(row=>row.kind===kind).map(row=>({reference:row.id?publicOperatorReference(refs.get(row.id)!):null,count:row.count})).sort((a,b)=>{
       if(!a.reference)return b.reference?1:0;if(!b.reference)return -1;
       return refs.get(a.reference.id)!.referenceOrder-refs.get(b.reference.id)!.referenceOrder;
     });
     return lpsOperatorDashboardSchema.parse({totalEntries:counts.find(row=>row.kind==='total')!.count,totalCompanies:counts.find(row=>row.kind==='company')!.count,statuses:buckets('status'),commodityGroups:buckets('group'),regions:buckets('region')});
-  });}
+   }
+
+  private async canLinkCatalog(tx: Database) {
+    const scope = (await policyForTransaction(tx)).can('operator', 'catalog.search', 'a_register');
+    return scope === 'all' || scope === 'visible';
+  }
+  projects(c:Context,rawQuery:unknown) {
+    const query=lpsProjectQuerySchema.parse(rawQuery);
+    return this.run(c,'lps.read',LPS_AUDIT_ROUTES.operatorProjects,async tx=>{
+      await this.filterReferences(tx,query);
+      const page=await lpsOperatorPage(tx,query),graph=await readLpsProjects(tx,page.ids,query.locale,await this.canLinkCatalog(tx));
+      return lpsProjectListSchema.parse({total:page.total,offset:query.offset,limit:query.limit,items:page.ids.map(id=>graph.get(id))});
+    });
+  }
+  project(c:Context,rawId:unknown,locale='kk') {
+    const id=lpsUuidSchema.parse(rawId);
+    return this.run(c,'lps.read',LPS_AUDIT_ROUTES.operatorProject,async tx=>{
+      const row=(await readLpsProjects(tx,[id],locale,await this.canLinkCatalog(tx))).get(id);
+      if(!row)throw notFound();
+      return lpsProjectSchema.parse(row);
+    });
+  }
+  projectOverview(c:Context,rawQuery:unknown) {
+    const query=lpsProjectOverviewQuerySchema.parse(rawQuery);
+    return this.run(c,'lps.dashboard',LPS_AUDIT_ROUTES.operatorProjectOverview,async tx=>{
+      await this.filterReferences(tx,query);
+      const counts=await this.dashboardData(tx,{...query,statusIds:[],potentials:[]},query.locale);
+      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query)});
+    });
+  }
 }

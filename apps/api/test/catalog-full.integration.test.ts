@@ -124,6 +124,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const page=await catalog.search(filter(),'visible',actors.operator);expect(page.total).toBe(1);expect(page.items[0]!.regions).toEqual(['catalog_R2','submit_region']);
   const dash=await catalog.dashboard(filter(),actors.operator);expect(dash.total).toBe(1);expect(dash.byRegion).toEqual([{region:'catalog_R2',count:1},{region:'submit_region',count:1}]);
  });
+ it('OP-01 annual AGAR roster counts only current published profiles and drills into the same protected catalogue',async()=>{
+  const year=(await pool.query("select extract(year from current_timestamp at time zone 'Asia/Almaty')::int as year")).rows[0].year;
+  await pool.query("insert into agar_program_participant(program_year,profile_id,status,source_reference) values ($1,$2,'under_assessment','fixture-source'), ($1,$3,'ceased','fixture-hidden'), ($1-1,$2,'recommendations_issued','fixture-earlier')",[year,g.profile,draft.profile]);
+  try {
+   const operator=await catalog.overview(filter(),actors.operator);
+   expect(operator.total).toBe(1);
+   expect(operator.production.products).toBe(2);
+   expect(operator.tier3Manufacturers).toBe(0);
+   expect(operator.agar).toEqual({year,total:1,counts:{under_assessment:1,recommendations_issued:0,in_implementation:0,ceased:0}});
+   expect((await catalog.overview(filter({region:'unknown'}),actors.operator)).agar).toEqual(operator.agar);
+   expect(ids(await catalog.search(filter({agarYear:year,agarStatus:'under_assessment'}),'visible',actors.operator))).toEqual([g.profile]);
+   expect(ids(await catalog.search(filter({agarYear:year,agarStatus:'ceased'}),'visible',actors.operator))).toEqual([]);
+   expect(ids(await catalog.search(filter({productTier3:true}),'visible',actors.operator))).toEqual([]);
+   expect(ids(await catalog.search(filter({productTier3:false}),'visible',actors.operator))).toEqual([g.profile]);
+   const observer=await catalog.overview(filter(),actors.observer);
+   expect(observer).not.toHaveProperty('agar');
+   expect(observer).not.toHaveProperty('tier3Manufacturers');
+   await expect(catalog.search(filter({agarYear:year}),'visible',actors.observer)).rejects.toMatchObject({status:403});
+   await expect(catalog.search(filter({productTier3:false}),'visible',actors.observer)).rejects.toMatchObject({status:403});
+   await expect(app.query('select source_reference from agar_program_participant')).rejects.toMatchObject({code:'42501'});
+   await expect(app.query('delete from agar_program_participant')).rejects.toMatchObject({code:'42501'});
+  } finally {
+   await pool.query('delete from agar_program_participant where profile_id in ($1,$2)',[g.profile,draft.profile]);
+  }
+ });
  it('C01 same certificate type/date must match one evidence row',async()=>{
   expect(ids(await catalog.search(filter({cert:'A-certificate',certValidUntil:'2030-01-01',certAnyStatus:true}),'visible',actors.operator))).toEqual([]);
   expect(ids(await catalog.search(filter({cert:'B-certificate',certValidUntil:'2030-01-01'}),'visible',actors.operator))).toEqual([g.profile]);

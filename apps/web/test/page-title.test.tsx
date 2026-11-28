@@ -78,6 +78,19 @@ describe("заголовок вкладки", () => {
           generatedAt: "2026-11-11T10:00:00Z",
         },
       },
+      "GET /api/v1/dashboard/overview": {
+        body: {
+          total: 0,
+          byRegion: [],
+          byCommodityGroup: [],
+          siteSurveyed: 0,
+          unifiedRegister: 0,
+          updateStatus: { active: 0, outdated: 0, unresponsive: 0 },
+          tier: { tier_1: 0, tier_2: 0 },
+          generatedAt: "2026-11-11T10:00:00Z",
+          production: { products: 0, groups: [], types: [] },
+        },
+      },
     });
     const { router } = renderRoute("/catalog");
 
@@ -85,8 +98,8 @@ describe("заголовок вкладки", () => {
     expect(titles()).toEqual([`${kk.portal.catalogue.title} · ${kk.common.appName}`]);
 
     await router.navigate("/dashboard");
-    expect(await screen.findByRole("heading", { name: kk.dashboard.title })).toBeTruthy();
-    expect(titles()).toEqual([`${kk.dashboard.title} · ${kk.common.appName}`]);
+    expect(await screen.findByRole("heading", { name: kk.portal.overview.title })).toBeTruthy();
+    expect(titles()).toEqual([`${kk.portal.overview.title} · ${kk.common.appName}`]);
   });
 
   it("второй фактор, ответственность и профиль компании — свой заголовок вкладки, как у карточки", async () => {

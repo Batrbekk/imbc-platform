@@ -5,6 +5,9 @@ import {
   type CompanyPage,
   companyCardDataSchema,
   type Dashboard,
+  type CatalogOverview,
+  type Locale,
+  catalogOverviewSchema,
   dashboardSchema,
   normalizeCompanyName,
   type Role,
@@ -32,6 +35,7 @@ import { catalogInternalCte } from './catalog-internal-query.js';
 import { catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { assertOverviewFiltersAllowed, hasCurrentTier3, overviewFacts } from './catalog-overview.js';
 
 const t = catalogVisible;
 const DASHBOARD_TTL_S = 60;
@@ -136,6 +140,14 @@ export class CatalogService {
     }
     if (f.surveyed !== undefined) where.push(eq(sql`${mode==='public'?publicSurvey():t.siteSurveyed}`,f.surveyed));
     if (f.tier?.length) where.push(inArray(sql`${mode==='public'?publicTier():t.tier}`,f.tier));
+    if (f.productTier3 !== undefined) where.push(eq(hasCurrentTier3(t.profileId),f.productTier3));
+    if (f.agarYear !== undefined) {
+      const status=f.agarStatus?sql`and a.status=${f.agarStatus}`:sql``;
+      where.push(sql`catalog_projection_current(${t.profileId}) and exists (
+        select 1 from agar_program_participant a where a.profile_id=${t.profileId}
+          and a.program_year=${f.agarYear} ${status}
+      )`);
+    }
     if (f.tnved) where.push(sql`exists (select 1 from unnest(${t.tnvedCodes}) c where c like ${`${f.tnved}%`})`);
     if (f.kpved) where.push(sql`exists (select 1 from unnest(${t.kpvedCodes}) c where c like ${`${f.kpved}%`})`);
     if (f.oked?.length) where.push(arrayOverlaps(t.okedCodes, f.oked));
@@ -160,6 +172,7 @@ export class CatalogService {
   async search(f: CatalogFilter, scope: Scope, actor?: AuthUser): Promise<CatalogPage|InternalCatalogPage> {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
+      assertOverviewFiltersAllowed(f,!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register')));
       if(actual==='all'&&v2){
         if(!auth?.policy.can(actor!.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
         const conditions=this.buildConditions(f,'internal'),where=conditions.length?and(...conditions)!:sql`true`,cte=catalogInternalCte();
@@ -334,9 +347,13 @@ export class CatalogService {
     return page;
   }
 
-  private async dashboardV2(f:CatalogFilter,actor?:AuthUser):Promise<Dashboard>{
+  private async dashboardV2(f:CatalogFilter,actor?:AuthUser):Promise<Dashboard>;
+  private async dashboardV2(f:CatalogFilter,actor:AuthUser,overview:true,lang?:Locale):Promise<CatalogOverview>;
+  private async dashboardV2(f:CatalogFilter,actor?:AuthUser,overview=false,lang?:Locale):Promise<Dashboard|CatalogOverview>{
     if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
-    return catalogSnapshot(this.db,this.audit,actor,'dashboard.read','/v1/dashboard',async(tx)=>{
+    return catalogSnapshot(this.db,this.audit,actor,'dashboard.read',overview?'/v1/dashboard/overview':'/v1/dashboard',async(tx,auth)=>{
+      const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
+      assertOverviewFiltersAllowed(f,canReadProducts);
       const conditions=[...this.buildConditions(f,'public'),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
       const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${where})
         select count(*)::int as total,count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
@@ -346,7 +363,10 @@ export class CatalogService {
           join catalog_profile_facet f on f.profile_id=m.profile_id and f.facet='region' group by f.code) r) as "byRegion",
         (select coalesce(jsonb_agg(g order by g.group),'[]'::jsonb) from(select c as "group",count(distinct m.profile_id)::int as count from matched m,unnest(m.commodity_groups) c group by c) g) as "byCommodityGroup"
         from matched`)).rows[0]!;
-      return dashboardSchema.parse({...result,generatedAt:new Date().toISOString()});
+      const base={...result,generatedAt:new Date().toISOString()};
+      return overview
+        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,where,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts)})
+        : dashboardSchema.parse(base);
     });
   }
 
@@ -355,6 +375,12 @@ export class CatalogService {
    * unresponsive остаётся на карте и в счётчиках по статусу (OPR-33), счётчики по тиру — OPR-32.
    * Кеш Valkey на 60 секунд; запись не той формы или не JSON не отдаётся и перезаписывается.
    */
+  async overview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {
+    if(!await catalogV2Available(this.db))
+      throw new ProblemException(503,'busy','Обзор временно недоступен');
+    return this.dashboardV2(f,actor,true,lang);
+  }
+
   async dashboard(f?:CatalogFilter,actor?:AuthUser): Promise<Dashboard> {
     // The archived dashboard adapter has no database checkout or current actor. Its validated cache
     // remains usable in isolation; every connected runtime checks the actual schema and authority.
@@ -363,6 +389,7 @@ export class CatalogService {
       if(detachedCached)return detachedCached;
     }
     if(await catalogV2Available(this.db))return this.dashboardV2(f??{sort:'name',page:1,pageSize:25},actor);
+    if (f) assertOverviewFiltersAllowed(f,false);
     const cached = cachedDashboard(await this.valkey.get(DASHBOARD_CACHE_KEY).catch(() => null));
     if (cached) return cached;
 

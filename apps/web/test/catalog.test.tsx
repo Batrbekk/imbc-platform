@@ -98,6 +98,25 @@ async function openMore(user: UserEvent, locale: "en" | "ru" | "kk" = "en") {
 }
 
 describe("каталог (OPR-04, OPR-05)", () => {
+  it("исправляет номер исчезнувшей страницы без потери фильтра и без новой записи истории", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": (url) => {
+        const page = Number(url.searchParams.get("page") ?? 1);
+        return Response.json({ items: page === 1 ? [ITEM] : [], total: 11, page, pageSize: 20 });
+      },
+    });
+    const { router } = renderRoute("/catalog?q=Steel&page=2", { locale: "en" });
+
+    expect(await screen.findByRole("link", { name: ITEM.nameRu })).toBeTruthy();
+    expect(router.state.location.search).toBe("?q=Steel");
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(searches(api)).toEqual([
+      "/api/v1/catalog/search?q=Steel&page=2&pageSize=20",
+      "/api/v1/catalog/search?q=Steel&pageSize=20",
+    ]);
+  });
+
   it("фильтры из адреса уходят в API тем же query string", async () => {
     const query = "?region=KZ-ATY,KZ-MAN&group=A,B&surveyed=true&sort=verified_at&page=2";
     const api = stubCatalog();
@@ -343,7 +362,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await user.click(screen.getByRole("button", { name: en.portal.ui.nextPage }));
     await waitFor(() => expect(router.state.location.search).toBe("?page=2"));
     expect(await screen.findByText("2 / 3")).toBeTruthy();
-    expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?page=2&pageSize=20");
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?page=2&pageSize=20"));
 
     await router.navigate("/catalog?q=none");
     expect(await screen.findByText(en.portal.catalogue.emptyTitle)).toBeTruthy();
@@ -372,7 +391,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(searches(api)).toHaveLength(2);
   });
 
-  it("селект «Уровень»: Все, Tier 1, Tier 2; выбор заменяет значение в адресе и в API (OPR-02)", async () => {
+  it("селект «Уровень»: профильные Tier 1/2 и отдельная квалификация продукции Tier 3 (OPR-02)", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?tier=tier_1", { locale: "en" });
 
@@ -385,6 +404,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
       en.portal.catalogue.tierAll,
       en.portal.catalogue.tier.tier_1,
       en.portal.catalogue.tier.tier_2,
+      en.portal.catalogue.tier.tier_3,
     ]);
     await user.click(screen.getByRole("option", { name: en.portal.catalogue.tier.tier_2 }));
 
@@ -393,6 +413,11 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(catalogFilterSchema.parse({ tier: router.state.location.search.slice("?tier=".length) }).tier).toEqual([
       "tier_2",
     ]);
+    await user.click(screen.getByRole("button", { name: `${en.portal.catalogue.tierLabel}: ${en.portal.catalogue.tier.tier_2}` }));
+    await user.click(await screen.findByRole("option", { name: en.portal.catalogue.tier.tier_3 }));
+    await waitFor(() => expect(router.state.location.search).toBe("?productTier3=true"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?productTier3=true&pageSize=20"));
+
   });
 
   it("неизвестный тир в адресе не ломает страницу: значение отбрасывается до запроса", async () => {
@@ -586,6 +611,9 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   cert: "ST-KZ,ISO",
   surveyed: "true",
   tier: "tier_1,tier_2",
+  productTier3: "true",
+  agarYear: "2026",
+  agarStatus: "under_assessment",
   unifiedRegister: "false",
   tnved: "7308",
   kpved: "25.1",

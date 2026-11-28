@@ -1,3 +1,5 @@
+import { LPS_POTENTIALS, lpsPotentialSchema } from "@imbc/contracts";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { lpsEntryWriteSchema, type LpsCompanyRead, type LpsEntryRead } from "@imbc/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -15,13 +17,14 @@ import { LpsDialog, LpsError } from "./feedback";
 export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange, onPendingChange }: {
   retry: () => void; initial: LpsEntryRead | null; onClose: () => void; onSaved: (entry: LpsEntryRead) => void; onDirtyChange: (value: boolean) => void; onPendingChange: (value: boolean) => void;
 }) {
+  const p = useTranslations("lpsProjects");
   const t = useTranslations("lps"), format = useFormat(), client = useQueryClient(), authority = useLpsAuthority();
   const [draft, setDraft] = useState(() => lpsEntryDraft(initial)), [company, setCompany] = useState<LpsCompanyRead | null>(initial?.company ?? null);
   const [companyEditor, setCompanyEditor] = useState(false), [companyDirty, setCompanyDirty] = useState(false), [companyPending, setCompanyPending] = useState(false), [issues, setIssues] = useState<Set<string>>(new Set());
   const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial));
   useEffect(() => { onDirtyChange(dirty || companyDirty); }, [dirty, companyDirty, onDirtyChange]);
   const save = useMutation({ mutationFn: async () => {
-    const parsed = lpsEntryWriteSchema.safeParse(lpsDraftInput(draft));
+    const parsed = lpsEntryWriteSchema.safeParse(lpsDraftInput(draft, initial));
     if (!parsed.success) { setIssues(new Set(parsed.error.issues.map((issue) => issue.path.join(".")))); return null; }
     setIssues(new Set()); return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
@@ -35,13 +38,24 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={remove}>{t("remove")}</Button></div>;
   return <><LpsDialog title={t(initial ? "editEntry" : "newEntry")} description={t("entryDescription")} dirty={authority.visible && dirty} pending={authority.visible && disabled} onClose={onClose}>
     {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <form className="min-w-0 space-y-5 [&>*]:min-w-0" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
-      <LpsCompanyPicker value={draft.companyId} selected={company} error={error("companyId")} disabled={disabled} onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "" }); }} />
+      <LpsCompanyPicker value={draft.companyId} selected={company} error={error("companyId")} disabled={disabled} onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "", ...(draft.companyId!==value?.id && {manufacturerProfileId:""}) }); }} />
       <Button type="button" variant="outline" disabled={disabled} onClick={() => setCompanyEditor(true)}>{t("newCompany")}</Button>
       <div className="grid gap-4 sm:grid-cols-2"><LpsReferencePicker kind="programme" label={t("columns.sourceType")} value={draft.sourceTypeId ?? null} selected={initial ? [initial.sourceType] : []} hint={initial ? undefined : t("defaultLps")} disabled={disabled} onChange={(value) => patch({ sourceTypeId: value ?? initial?.sourceType.id })} />
         <LpsReferencePicker kind="lps_status" label={t("statusRequired")} error={error("statusId")} value={draft.statusId || null} selected={initial ? [initial.status] : []} disabled={disabled} onChange={(value) => patch({ statusId: value ?? "" })} /></div>
       <LpsField label={t("scopeRequired")} error={error("scopeDescription")} multiline value={draft.scopeDescription} disabled={disabled} onChange={(value) => patch({ scopeDescription: value })} />
       <LpsReferenceList kind="commodity_type" label={t("columns.commodityTypes")} ids={draft.commodityTypeIds} selected={initial?.commodityTypes} disabled={disabled} onChange={(value) => patch({ commodityTypeIds: value })} />
       <p className="text-sm text-muted-foreground">{t("groupsDerived")}</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5"><p className="text-sm font-medium">{p("potential")}</p>
+          <Select value={draft.potential ?? "none"} disabled={disabled}
+            items={["none", ...LPS_POTENTIALS].map(value=>({value,label:p(`levels.${value}`)}))}
+            onValueChange={value=>{const potential=lpsPotentialSchema.safeParse(value);if(value==="none"||potential.success)patch({potential:potential.data??null});}}>
+            <SelectTrigger aria-label={p("potential")}><SelectValue/></SelectTrigger>
+            <SelectContent>{(["none", ...LPS_POTENTIALS] as const).map(value=><SelectItem key={value} value={value}>{p(`levels.${value}`)}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <LpsField label={p("profileId")} hint={p("profileHint")} value={draft.manufacturerProfileId} error={error("manufacturerProfileId")} disabled={disabled} onChange={manufacturerProfileId=>patch({manufacturerProfileId})}/>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2"><LpsField label={t("columns.plannedLaunch")} error={error("plannedLaunch")} value={draft.plannedLaunch} hint={t("launchHint")} disabled={disabled} onChange={(value) => patch({ plannedLaunch: value })} />
         <LpsField label={t("columns.lastUpdatedOn")} error={error("lastUpdatedOn")} type="date" value={draft.lastUpdatedOn} hint={t("businessDateHint")} disabled={disabled} onChange={(value) => patch({ lastUpdatedOn: value })} />
         <LpsField label={t("columns.investmentUsd")} error={error("investmentUsd")} value={draft.investmentUsd} inputMode="decimal" hint={t("amountHint")} disabled={disabled} onChange={(value) => patch({ investmentUsd: value })} />

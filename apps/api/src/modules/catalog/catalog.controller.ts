@@ -1,4 +1,4 @@
-import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogFilterSchema } from '@imbc/contracts';
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
 import { Controller, Get, Headers, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -33,6 +33,14 @@ export class CatalogController {
     @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
     requireCatalogContext(auth, expected);
     return this.catalog.company(parseOrThrow(z.uuid(), profileId), auth.user.role, auth.user);
+  }
+
+  @Get('dashboard/overview')
+  @Can('dashboard.read')
+  overview(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    requireCatalogContext(auth, expected);
+    return this.catalog.overview(parseOrThrow(catalogFilterSchema,query),auth.user,parseOrThrow(z.enum(LOCALES).optional(),query.lang));
   }
 
   @Get('dashboard')

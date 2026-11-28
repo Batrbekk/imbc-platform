@@ -5,9 +5,11 @@ const format = z.enum(['csv', 'xlsx']);
 const period = z.enum(['daily', 'weekly', 'monthly']);
 const pauseReason = z.enum(['user', 'inactive_account']);
 const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
-const { page: _page, pageSize: _pageSize, ...savedFilterFields } = catalogFilterFields;
+// Keep the scheduled-filter contract aligned with the durable PostgreSQL execution allowlist.
+const { productTier3: _productTier3, agarYear: _agarYear, agarStatus: _agarStatus, ...scheduledFilterFields } = catalogFilterFields;
+const { page: _page, pageSize: _pageSize, ...savedFilterFields } = scheduledFilterFields;
 
-const strictCatalogFilters = z.strictObject(catalogFilterFields).superRefine(validateCatalogRanges);
+const strictCatalogFilters = z.strictObject(scheduledFilterFields).superRefine(validateCatalogRanges);
 export const savedExportFilterSchema = z.strictObject(savedFilterFields)
   .superRefine((filter, context) => validateCatalogRanges({ ...filter, page: 1, pageSize: 25 }, context));
 

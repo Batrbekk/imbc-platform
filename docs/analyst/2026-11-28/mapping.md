@@ -4,7 +4,7 @@
 
 Заполнены только строки с однозначным соответствием, найденным в `apps/api/src/database/schema/`. Остальные сущности — «уточняется в фазе N»; номер фазы — по порядку работ из спеки (раздел 7), предварительный. Таблица пополняется по мере работы фаз.
 
-Сущностей в DBML-2: 68; сопоставлено: 13.
+Сущностей в DBML-2: 68; сопоставлено (включая проекции и частичные соответствия): 17.
 
 | Сущность DBML-2 | Таблица в коде | Примечание |
 | --- | --- | --- |
@@ -57,12 +57,12 @@
 | `site_inspections` | — | уточняется в фазе 4 |
 | `agar_requests` | — | уточняется в фазе 3 |
 | `agar_cdp_records` | — | уточняется в фазе 3 |
-| `agar_program_participants` | — | уточняется в фазе 3 |
+| `agar_program_participants` | `agar_program_participant` | Миграция 0062; `company_id` → `profile_id` производителя. Год, Tier при вступлении, статус и метка источника. [Рабочая DBML](portal-agar.dbml). |
 | `sme_tasks` | — | уточняется в фазе 4 |
 | `sme_task_revisions` | — | уточняется в фазе 4 |
-| `localization_projects` | — | уточняется в фазе 1 |
-| `localization_project_regions` | — | уточняется в фазе 1 |
-| `localization_project_products` | — | уточняется в фазе 1 |
+| `localization_projects` | `lps_entry`, `lps_company` | Стадия из текущего `lps_status`, потенциал и необязательная связь с производителем — миграция 0061. [Рабочая DBML](portal-lps.dbml). |
+| `localization_project_regions` | `lps_location` | Регионы уже входят в действующую операторскую проекцию. |
+| `localization_project_products` | `lps_entry_commodity` | Действующие товарные группы и типы; связь с производителем отдельно в `lps_entry.manufacturer_profile_id`. |
 | `localization_project_internal` | — | уточняется в фазе 1 |
 | `localization_project_attachments` | — | уточняется в фазе 1 |
 | `operator_company_relations` | — | уточняется в фазе 1 |

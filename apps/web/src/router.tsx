@@ -137,8 +137,8 @@ export const routes: RouteObject[] = [
           },
           {
             path: "lps/operator",
-            handle: { title: "lpsOperator.title" } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/lps-operator"), (m) => m.OperatorLpsPage),
+            handle: { title: "lpsProjects.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/routes/app/lps-operator"), (m) => m.OperatorLpsProjectsPage),
           },
           {
             path: "lps",

@@ -108,6 +108,8 @@ interface EntryRow extends Record<string, unknown> {
   companyId: string;
   sourceTypeId: string;
   statusId: string;
+  potential: string | null;
+  manufacturerProfileId: string | null;
   scopeDescription: string;
   plannedLaunch: string | null;
   comment: string | null;
@@ -143,7 +145,7 @@ export async function readLpsEntries(
   const commodities: { entryId: string; typeId: string }[] = [];
   for (const batch of chunks([...new Set(requestedIds)])) {
     const roots = await tx.execute<EntryRow>(
-      sql`select e.id,e.lps_company_id "companyId",e.source_type_id "sourceTypeId",e.status_id "statusId",e.scope_description "scopeDescription",e.planned_launch "plannedLaunch",e.comment,e.investment_usd "investmentUsd",e.new_jobs "newJobs",to_char(e.last_updated_on,'YYYY-MM-DD') "lastUpdatedOn",e.created_at "createdAt",e.created_by "createdBy",e.updated_at "updatedAt",e.updated_by "updatedBy" from lps_entry e join lps_company c on c.id=e.lps_company_id where e.id=any(${sql.param(batch)}::uuid[]) and e.deleted_at is null and c.deleted_at is null`,
+      sql`select e.id,e.lps_company_id "companyId",e.source_type_id "sourceTypeId",e.status_id "statusId",e.localization_potential potential,e.manufacturer_profile_id "manufacturerProfileId",e.scope_description "scopeDescription",e.planned_launch "plannedLaunch",e.comment,e.investment_usd "investmentUsd",e.new_jobs "newJobs",to_char(e.last_updated_on,'YYYY-MM-DD') "lastUpdatedOn",e.created_at "createdAt",e.created_by "createdBy",e.updated_at "updatedAt",e.updated_by "updatedBy" from lps_entry e join lps_company c on c.id=e.lps_company_id where e.id=any(${sql.param(batch)}::uuid[]) and e.deleted_at is null and c.deleted_at is null`,
     );
     const places = await tx.execute<LocationRow>(
       sql`select id,lps_entry_id "entryId",city,region_id "regionId" from lps_location where lps_entry_id=any(${sql.param(batch)}::uuid[]) order by sort_order,id`,
@@ -201,7 +203,7 @@ export async function readLpsEntries(
     people = byEntry(contacts),
     types = byEntry(commodities);
   return new Map(
-    entries.map(({ companyId, sourceTypeId, statusId, ...row }) => {
+    entries.map(({ companyId, sourceTypeId, statusId, potential, manufacturerProfileId, ...row }) => {
       const commodityTypes = (types.get(row.id) ?? [])
         .map((type) => references.get(type.typeId)!)
         .sort(compareLpsReferences(locale));
@@ -220,6 +222,8 @@ export async function readLpsEntries(
           company: companies.get(companyId),
           sourceType: references.get(sourceTypeId),
           status: references.get(statusId),
+          ...(potential !== null && { potential }),
+          ...(manufacturerProfileId !== null && { manufacturerProfileId }),
           commodityTypes,
           commodityGroups: groups,
           locations: (places.get(row.id) ?? []).map(({ id, city, regionId }) => ({

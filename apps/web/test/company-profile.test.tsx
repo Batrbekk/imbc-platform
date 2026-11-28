@@ -273,7 +273,7 @@ describe("профиль компании: рамка по прототипу (O
       en.portal.catalogue.tier.tier_2,
       company.eondirisData,
       en.portal.catalogue.freshActive,
-      company.surveyNotDone,
+      company.surveyUnconfirmed,
       en.company.pending,
     ]);
     expect(Array.from(statuses!.children).map((badge) => badge.className.match(/badge--(\w+)/)?.[1])).toEqual([

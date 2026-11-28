@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LOCALES } from './enums.js';
+import { lpsPotentialSchema } from './lps-projects.js';
 import {
   lpsContactEmailSchema,
   lpsContactPhoneSchema,
@@ -15,6 +16,7 @@ import {
 export * from './lps-fields.js';
 export * from './lps-evidence.js';
 export * from './lps-operator.js';
+export * from './lps-projects.js';
 
 const uuidList = z.array(lpsUuidSchema).superRefine((values, ctx) => {
   const seen = new Set<string>();
@@ -59,6 +61,8 @@ export const lpsEntryWriteSchema = z
     sourceTypeId: lpsUuidSchema.optional(),
     scopeDescription: lpsRequiredTextSchema,
     statusId: lpsUuidSchema,
+    potential: lpsPotentialSchema.nullable().optional(),
+    manufacturerProfileId: lpsUuidSchema.nullable().optional(),
     plannedLaunch: lpsPlannedLaunchSchema.default(null),
     comment: lpsOptionalTextSchema.default(null),
     investmentUsd: lpsInvestmentSchema.default(null),
@@ -126,6 +130,8 @@ export const lpsEntryReadSchema = z.strictObject({
   sourceType: lpsReferenceSchema,
   scopeDescription: z.string(),
   status: lpsReferenceSchema,
+  potential: lpsPotentialSchema.optional(),
+  manufacturerProfileId: lpsUuidSchema.optional(),
   plannedLaunch: lpsPlannedLaunchSchema,
   comment: z.string().nullable(),
   investmentUsd: lpsInvestmentSchema,

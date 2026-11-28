@@ -171,7 +171,7 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
         ) : company.siteSurveyed ? (
           t("kv.surveyDone")
         ) : (
-          <span className="profile-unconfirmed">{t("kv.surveyNotConducted")}</span>
+          <span className="profile-unconfirmed">{t("kv.surveyUnconfirmed")}</span>
         )}
       </Kv>
       <Kv label={t("kv.largeOperators")}>{old("worksWithValue", { count: format.number(company.worksWithCount) })}</Kv>
@@ -197,7 +197,7 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
       <Kv label={t("kv.oked")}>{oked}</Kv>
       <Kv label={t("kv.leader")}>{legal.directorFullName}</Kv>
       {legal.founders.length ? <Kv label={editor("founders")}>{legal.founders.join(" · ")}</Kv> : null}
-      {hasLegal ? <p className="profile-card-footnote">{t("adataSource")}</p> : null}
+      {hasLegal ? <p className="profile-card-footnote">{t("legalProfileSource")}</p> : null}
     </>
   ) : null;
 

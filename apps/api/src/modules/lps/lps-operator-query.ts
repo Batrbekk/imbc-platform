@@ -1,4 +1,4 @@
-import type { LpsOperatorFilters, LpsOperatorQuery, LpsOperatorReference } from '@imbc/contracts';
+import type { LpsOperatorFilters, LpsOperatorQuery, LpsOperatorReference, LpsProjectOverviewQuery, LpsProjectQuery } from '@imbc/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 
@@ -12,7 +12,7 @@ const label = (entry: SQL, locale: string) => sql`coalesce(
 const key = (entry: SQL, locale: string) => sql`row(${entry}.sort_order,coalesce(${label(sql`${entry}.id`, locale)},${entry}.code),${entry}.code,${entry}.id)`;
 
 /** Search and every predicate use exclusively the seven approved fields. */
-export function lpsOperatorWhere(filters: LpsOperatorFilters) {
+export function lpsOperatorWhere(filters: LpsOperatorFilters & Partial<LpsProjectOverviewQuery>) {
   const values = [sql`e.deleted_at is null`, sql`c.deleted_at is null`];
   if (filters.q) {
     const pattern = `%${filters.q.replace(/[\\%_]/g, '\\$&')}%`;
@@ -28,6 +28,12 @@ export function lpsOperatorWhere(filters: LpsOperatorFilters) {
       join dictionary_entry dt on dt.id=ec.commodity_type_id where ec.lps_entry_id=e.id and dt.parent_entry_id is not null)`);
     values.push(sql`(${join(alternatives, sql` or `, sql`false`)})`);
   }
+  if (filters.potentials?.length) values.push(sql`e.localization_potential=any(${sql.param(filters.potentials)}::text[])`);
+  if (filters.commodityTypeIds?.length) {
+    const alternatives = [sql`exists(select 1 from lps_entry_commodity ec where ec.lps_entry_id=e.id and ec.commodity_type_id=any(${sql.param(actualIds(filters.commodityTypeIds))}::uuid[]))`];
+    if (filters.commodityTypeIds.includes('unknown')) alternatives.push(sql`not exists(select 1 from lps_entry_commodity ec where ec.lps_entry_id=e.id)`);
+    values.push(sql`(${join(alternatives, sql` or `, sql`false`)})`);
+  }
   if (filters.regionIds.length) {
     const alternatives = [sql`exists(select 1 from lps_location l where l.lps_entry_id=e.id and l.region_id=any(${sql.param(actualIds(filters.regionIds))}::uuid[]))`];
     if (filters.regionIds.includes('unknown')) alternatives.push(sql`not exists(select 1 from lps_location l where l.lps_entry_id=e.id and l.region_id is not null)`);
@@ -35,7 +41,7 @@ export function lpsOperatorWhere(filters: LpsOperatorFilters) {
   }
   return join(values, sql` and `, sql`true`);
 }
-export function lpsOperatorOrder(query: LpsOperatorQuery): SQL {
+export function lpsOperatorOrder(query: LpsOperatorQuery | LpsProjectQuery): SQL {
   const dir = query.direction === 'asc' ? sql`asc` : sql`desc`;
   if (query.sort === 'plannedLaunch') {
     const lo = sql`case when e.planned_launch ~ '^[0-9]{4}$' then e.planned_launch::int*4
@@ -48,15 +54,18 @@ export function lpsOperatorOrder(query: LpsOperatorQuery): SQL {
   if (query.sort === 'company') return sql`c.name ${dir},e.id asc`;
   if (query.sort === 'scopeDescription') return sql`e.scope_description ${dir},e.id asc`;
   if (query.sort === 'lastUpdatedOn') return sql`e.last_updated_on ${dir} nulls last,e.id asc`;
+  if (query.sort === 'potential') return sql`case e.localization_potential when 'low' then 1 when 'medium' then 2 when 'high' then 3 else null end ${dir} nulls last,e.id asc`;
   if (query.sort === 'status') return sql`(select ${key(sql`d`, query.locale)} from dictionary_entry d where d.id=e.status_id) ${dir},e.id asc`;
   const relation = query.sort === 'commodityGroups'
     ? sql`dictionary_entry d where d.id in(select dt.parent_entry_id from lps_entry_commodity ec join dictionary_entry dt on dt.id=ec.commodity_type_id where ec.lps_entry_id=e.id)`
-    : sql`dictionary_entry d where d.id in(select l.region_id from lps_location l where l.lps_entry_id=e.id and l.region_id is not null)`;
+    : query.sort === 'commodityTypes'
+      ? sql`dictionary_entry d where d.id in(select ec.commodity_type_id from lps_entry_commodity ec where ec.lps_entry_id=e.id)`
+      : sql`dictionary_entry d where d.id in(select l.region_id from lps_location l where l.lps_entry_id=e.id and l.region_id is not null)`;
   const ordered = sql`array(select ${key(sql`d`, query.locale)} from ${relation}
     order by d.sort_order,coalesce(${label(sql`d.id`, query.locale)},d.code),d.code,d.id)`;
   return sql`cardinality(${ordered})=0 asc,${ordered} ${dir},e.id asc`;
 }
-export async function lpsOperatorPage(tx: Database, query: LpsOperatorQuery) {
+export async function lpsOperatorPage(tx: Database, query: LpsOperatorQuery | LpsProjectQuery) {
   const where = lpsOperatorWhere(query);
   const total = await tx.execute<{ count: number }>(sql`select count(*)::int count from lps_entry e join lps_company c on c.id=e.lps_company_id where ${where}`);
   const rows = await tx.execute<{ id: string }>(sql`select e.id from lps_entry e join lps_company c on c.id=e.lps_company_id
@@ -84,7 +93,7 @@ export async function lpsOperatorReferences(tx: Database, ids: string[], locale:
   return result;
 }
 /** One count per entry/bucket, deduplication independent of hidden city/type/location ordering. */
-export async function lpsOperatorCounts(tx: Database, filters: LpsOperatorFilters) {
+export async function lpsOperatorCounts(tx: Database, filters: LpsOperatorFilters & Partial<LpsProjectOverviewQuery>) {
   const regionFilter=filters.regionIds.length?sql`and l.region_id=any(${sql.param(actualIds(filters.regionIds))}::uuid[])`:sql``;
   const groupFilter=filters.commodityGroupIds.length?sql`and dt.parent_entry_id=any(${sql.param(actualIds(filters.commodityGroupIds))}::uuid[])`:sql``;
   return (await tx.execute<{ kind: 'total' | 'company' | 'status' | 'group' | 'region'; id: string | null; count: number }>(sql`

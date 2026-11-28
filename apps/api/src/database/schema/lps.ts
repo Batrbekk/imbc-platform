@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { id } from './_shared.js';
 import { userAccounts } from './access.js';
+import { manufacturerProfile } from './profile.js';
 import { dictionaryEntry } from './reference.js';
 
 const authored = () => ({
@@ -60,6 +61,8 @@ export const lpsEntry = pgTable(
     statusId: uuid('status_id')
       .notNull()
       .references(() => dictionaryEntry.id),
+    localizationPotential: text('localization_potential'),
+    manufacturerProfileId: uuid('manufacturer_profile_id').references(() => manufacturerProfile.id, { onDelete: 'set null' }),
     plannedLaunch: text('planned_launch'),
     comment: text('comment'),
     investmentUsd: numeric('investment_usd'),
@@ -74,6 +77,9 @@ export const lpsEntry = pgTable(
     index('lps_entry_company_status_idx').on(t.companyId, t.statusId),
     index('lps_entry_status_idx').on(t.statusId),
     index('lps_entry_last_updated_idx').on(t.lastUpdatedOn),
+    index('lps_entry_localization_potential_idx').on(t.statusId, t.localizationPotential).where(sql`${t.deletedAt} is null`),
+    index('lps_entry_manufacturer_profile_idx').on(t.manufacturerProfileId).where(sql`${t.manufacturerProfileId} is not null`),
+    check('lps_entry_potential_ck', sql`${t.localizationPotential} in ('high', 'medium', 'low')`),
     check(
       'lps_entry_scope_ck',
       sql`${t.scopeDescription} <> '' and ${t.scopeDescription} = btrim(${t.scopeDescription})`,

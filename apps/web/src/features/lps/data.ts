@@ -11,6 +11,7 @@ export function lpsEntryDraft(entry: LpsEntryRead | null, companyId = "") {
   return {
     companyId: entry?.company.id ?? companyId, sourceTypeId: entry?.sourceType.id ?? undefined,
     scopeDescription: entry?.scopeDescription ?? "", statusId: entry?.status.id ?? "",
+    potential: entry?.potential ?? null, manufacturerProfileId: entry?.manufacturerProfileId ?? "",
     plannedLaunch: entry?.plannedLaunch ?? "", comment: entry?.comment ?? "", investmentUsd: entry?.investmentUsd ?? "",
     newJobs: entry?.newJobs == null ? "" : String(entry.newJobs), lastUpdatedOn: entry?.lastUpdatedOn ?? "",
     commodityTypeIds: entry?.commodityTypes.map((value) => value.id) ?? [],
@@ -19,8 +20,13 @@ export function lpsEntryDraft(entry: LpsEntryRead | null, companyId = "") {
   };
 }
 export type LpsDraft = ReturnType<typeof lpsEntryDraft>;
-export function lpsDraftInput(draft: LpsDraft) {
-  return { ...draft, plannedLaunch: draft.plannedLaunch || null, comment: draft.comment || null, investmentUsd: draft.investmentUsd || null,
+export function lpsDraftInput(draft: LpsDraft, initial?: LpsEntryRead | null) {
+  const { potential, manufacturerProfileId, ...existing } = draft;
+  // Keep the legacy payload when these new optional values were never set.
+  // If editing an existing classification/link, null explicitly clears it.
+  return { ...existing,
+    ...(potential !== null || initial?.potential !== undefined ? { potential } : {}),
+    ...(manufacturerProfileId || initial?.manufacturerProfileId ? { manufacturerProfileId: manufacturerProfileId || null } : {}), plannedLaunch: draft.plannedLaunch || null, comment: draft.comment || null, investmentUsd: draft.investmentUsd || null,
     newJobs: draft.newJobs === "" ? null : /^\d+$/.test(draft.newJobs) ? Number(draft.newJobs) : draft.newJobs,
     lastUpdatedOn: draft.lastUpdatedOn || null,
     locations: draft.locations.map(({ id, city, regionId }) => ({ id, city: city || null, regionId })),

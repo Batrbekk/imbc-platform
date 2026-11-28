@@ -1,5 +1,6 @@
 import { can, catalogDownloadContext, type Role } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
+import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
@@ -21,6 +22,9 @@ import { useCatalogueLabels } from "./catalogue-labels";
 import { CatalogueTable } from "./catalogue-table";
 import { CatalogueToolbar } from "./catalogue-toolbar";
 import { useCatalogueSearch } from "./use-catalogue-search";
+
+// Presentation only: retained on return from a profile, absent from search, subscriptions and exports.
+const viewParser = parseAsStringLiteral(["table", "cards"] as const).withDefault("table").withOptions({ history: "replace", shallow: false });
 
 /** Рамка экрана OP-02: единственный `PageTitle` и шапка в любом состоянии страницы, в том числе до подтверждения сеанса. */
 function CatalogueFrame({ subtitle, actions, children }: { subtitle?: string; actions?: ReactNode; children?: ReactNode }) {
@@ -71,6 +75,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const subscriptionOwner = ownerScope(session);
   const role: Role = session.user.role;
   const search = useCatalogueSearch({ identity, proof, authority });
+  const [view, setView] = useQueryState("view", viewParser);
   const { filters, set, reset, query, shown, valid, pageSize, result, ready, requestAuthority } = search;
   const labels = useCatalogueLabels(requestAuthority, role, authority);
 
@@ -79,7 +84,9 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const copyLink = async () => {
     try {
       // Адрес строит URL, как и сам браузер: абсолютный, не-ASCII символы закодированы (OPR-05).
-      await navigator.clipboard.writeText(new URL(pathname + shown, window.location.origin).href);
+      const url = new URL(pathname + shown, window.location.origin);
+      if (view === "cards") url.searchParams.set("view", view);
+      await navigator.clipboard.writeText(url.href);
       toast(t("linkCopied"), { type: "success" });
     } catch {
       // Буфер обмена недоступен (нет разрешения, не HTTPS): сообщение вместо необработанной ошибки.
@@ -111,7 +118,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
       {!authority && (sessionError ? (
         <ErrorState title={common("error")} onRetry={() => void refresh()} />
       ) : <p role="status">{common("loading")}</p>)}
-      {authority && <CatalogueToolbar search={search} labels={labels} />}
+      {authority && <CatalogueToolbar search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
+        view={view} onViewChange={(next) => void setView(next)} />}
       {authority && !valid && (
         <p role="alert" className="text-xs text-red-700">
           {filterText("invalid")}
@@ -120,6 +128,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
 
       {authority && valid && (
         <CatalogueTable
+          view={view}
           busy={result.isFetching}
           data={rows}
           error={result.isError}

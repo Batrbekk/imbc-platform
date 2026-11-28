@@ -10,6 +10,9 @@ export const LPS_AUDIT_ROUTES = {
   operatorEntries: '/api/v1/lps/operator/entries',
   operatorEntry: '/api/v1/lps/operator/entries/:id',
   operatorDashboard: '/api/v1/lps/operator/dashboard',
+  operatorProjects: '/api/v1/lps/operator/projects',
+  operatorProject: '/api/v1/lps/operator/projects/:id',
+  operatorProjectOverview: '/api/v1/lps/operator/projects/overview',
   audit: '/api/v1/lps/audit',
 } as const;
 
@@ -31,7 +34,7 @@ const legacyRead = [
 const legacyEdit = [route.companies, route.company, route.entries, route.entry, route.sourceResolutions] as const;
 const legacyDashboard = [route.dashboard, route.operatorDashboard] as const;
 export const LPS_AUDIT_ROUTES_BY_ACTION = {
-  'lps.read': { current: [...legacyRead, route.audit], legacy: legacyRead },
+  'lps.read': { current: [...legacyRead, route.audit, route.operatorProjects, route.operatorProject], legacy: legacyRead },
   'lps.edit': { current: legacyEdit, legacy: legacyEdit },
-  'lps.dashboard': { current: legacyDashboard, legacy: legacyDashboard },
+  'lps.dashboard': { current: [...legacyDashboard, route.operatorProjectOverview], legacy: legacyDashboard },
 } as const satisfies Record<LpsAuditAction, { current: readonly LpsAuditRoute[]; legacy: readonly LpsAuditRoute[] }>;

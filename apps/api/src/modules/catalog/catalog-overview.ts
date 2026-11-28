@@ -1,0 +1,70 @@
+import type { CatalogFilter, Locale } from '@imbc/contracts';
+import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { ProblemException } from '../../common/problem.js';
+import type { Database } from '../../database/database.module.js';
+
+/** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
+export function assertOverviewFiltersAllowed(f: CatalogFilter, allowed: boolean) {
+  if (!allowed && (f.productTier3 !== undefined || f.agarYear !== undefined))
+    throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
+}
+
+/** Current qualification is both in the public projection and in the exact verified producer graph. */
+export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
+  catalog_projection_current(${profile}) and exists (
+    select 1 from catalog_tier3_product t
+    join lateral agar_cdp_expected_tier3(t.profile_id) e on e.product_line_identity_id=t.product_line_identity_id
+    where t.profile_id=${profile}
+  ))`;
+
+export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean) {
+  const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number }>(sql`
+    with matched as materialized (
+      select profile_id, organization_id from catalog_visible where ${where}
+    ), lines as materialized (
+      select l.id, e.code, g.code as "group", coalesce(primary_label.name, russian_label.name, e.code) as label
+      from matched m
+      join profile_section s on s.profile_id=m.profile_id and s.organization_id=m.organization_id and s.kind='products'
+      join section_revision r on r.id=s.verified_revision_id and r.profile_section_id=s.id
+        and r.organization_id=s.organization_id and r.state='verified'
+      join product_line l on l.section_revision_id=r.id and l.organization_id=r.organization_id
+      join product_line_identity i on i.id=l.identity_id and i.profile_id=m.profile_id and i.organization_id=m.organization_id
+      left join dictionary_entry e on e.id=l.commodity_type_id
+      left join dictionary_entry g on g.id=e.parent_entry_id and g.code in ('A','B','C','D','E')
+      left join dictionary_entry_translation primary_label on primary_label.dictionary_entry_id=e.id and primary_label.language=${locale}
+      left join dictionary_entry_translation russian_label on russian_label.dictionary_entry_id=e.id and russian_label.language='ru'
+      where true
+        ${f.group?.length ? sql`and g.code=any(${sql.param(f.group)}::text[])` : sql``}
+        ${f.type?.length ? sql`and e.code=any(${sql.param(f.type)}::text[])` : sql``}
+
+    )
+    select (select count(*)::int from lines) as products,
+      (select coalesce(jsonb_agg(g order by g."group"),'[]'::jsonb)
+        from(select "group",count(*)::int as count from lines where "group" is not null group by "group") g) as groups,
+      (select coalesce(jsonb_agg(t order by t.count desc,t.code),'[]'::jsonb)
+        from(select code,"group",label,count(*)::int as count from lines where code is not null group by code,"group",label) t) as types
+      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasCurrentTier3(sql`m.profile_id`)}) as "tier3Manufacturers"`:sql``}
+    `)).rows;
+  if (!production) throw new Error('Missing overview aggregate');
+  const { tier3Manufacturers, ...facts } = production;
+  if (!canReadProducts) return { production: facts };
+  // This denominator is the visible annual roster, independent of the temporary dashboard filters.
+  // Draft/withdrawn profiles must not affect the year, the public aggregate or the catalogue drill-down.
+  const [agar] = (await tx.execute(sql`
+    with visible as materialized (
+      select a.program_year,a.status from agar_program_participant a
+      join catalog_visible c on c.profile_id=a.profile_id and catalog_projection_current(c.profile_id)
+      where a.program_year<=extract(year from current_timestamp at time zone 'Asia/Almaty')::integer
+    ), cohort as (
+      select coalesce(max(program_year),extract(year from current_timestamp at time zone 'Asia/Almaty')::integer) as year
+      from visible
+    )
+    select y.year,count(v.status)::int as total,
+      jsonb_build_object('under_assessment',count(*) filter (where v.status='under_assessment'),
+        'recommendations_issued',count(*) filter (where v.status='recommendations_issued'),
+        'in_implementation',count(*) filter (where v.status='in_implementation'),
+        'ceased',count(*) filter (where v.status='ceased')) as counts
+    from cohort y left join visible v on v.program_year=y.year group by y.year
+  `)).rows;
+  return { production: facts, tier3Manufacturers, agar };
+}

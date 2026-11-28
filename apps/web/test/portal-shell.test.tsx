@@ -78,6 +78,7 @@ function stub(user: Me, extra: Parameters<typeof stubApi>[0] = {}) {
   return stubApi({
     "GET /api/auth/me": { body: user },
     "GET /api/v1/dashboard": { body: DASHBOARD },
+    "GET /api/v1/dashboard/overview": { body: { ...DASHBOARD, production: { products: 0, groups: [], types: [] } } },
     "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
     ...extra,
   });
@@ -109,7 +110,7 @@ describe("оболочка портала", () => {
     stub(me("operator", "Олег Ахметов"));
     renderRoute("/dashboard", { locale: "ru" });
 
-    expect(await screen.findByRole("heading", { level: 1, name: ru.dashboard.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title })).toBeTruthy();
     const header = byId("portal-header");
     expect(header.tagName).toBe("HEADER");
     expect(header.querySelector(".shell-topbar")).toBeTruthy();
@@ -145,7 +146,7 @@ describe("оболочка портала", () => {
     expect(main.id).toBe("main-content");
     expect(main.classList.contains("shell-content")).toBe(true);
     expect(main.getAttribute("tabindex")).toBe("-1");
-    expect(within(main).getByRole("heading", { level: 1, name: ru.dashboard.title })).toBeTruthy();
+    expect(within(main).getByRole("heading", { level: 1, name: ru.portal.overview.title })).toBeTruthy();
     // Инициалы имени на аватаре, имя — в названии кнопки.
     expect(byId("avatar-initials").textContent).toBe("ОА");
     expect(byId("shell-account-btn").getAttribute("aria-label")).toBe(`${ru.portal.shell.account} — Олег Ахметов`);
@@ -154,7 +155,7 @@ describe("оболочка портала", () => {
   it("активный пункт — класс active и aria-current; на /companies/… активны производители", async () => {
     stub(me("operator"));
     const { router, user } = renderRoute("/dashboard", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title });
 
     const active = () =>
       desktopLinks()
@@ -181,7 +182,7 @@ describe("оболочка портала", () => {
   it("меню языка: три языка, выбор меняет язык страницы", async () => {
     stub(me("operator"));
     const { user } = renderRoute("/dashboard", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title });
 
     const trigger = byId("lang-trigger-btn");
     const menu = byId("lang-menu");
@@ -203,7 +204,7 @@ describe("оболочка портала", () => {
     expect(document.activeElement).toBe(options[0]);
 
     await user.click(options[2]!);
-    expect(await screen.findByRole("heading", { level: 1, name: en.dashboard.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: en.portal.overview.title })).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
     expect(byId("current-lang-label").textContent).toBe("ENG");
     expect(byId("lang-menu").hidden).toBe(true);
@@ -213,7 +214,7 @@ describe("оболочка портала", () => {
   it("меню закрывается по Escape (фокус — на кнопку) и по щелчку вне его; открыто одно меню", async () => {
     stub(me("operator"));
     const { user } = renderRoute("/dashboard", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title });
 
     await user.click(byId("shell-account-btn"));
     expect(byId("account-menu").hidden).toBe(false);
@@ -227,7 +228,7 @@ describe("оболочка портала", () => {
 
     await user.click(byId("shell-account-btn"));
     expect(byId("account-menu").hidden).toBe(false);
-    await user.click(screen.getByRole("heading", { level: 1, name: ru.dashboard.title }));
+    await user.click(screen.getByRole("heading", { level: 1, name: ru.portal.overview.title }));
     expect(byId("account-menu").hidden).toBe(true);
     expect(byId("shell-account-btn").getAttribute("aria-expanded")).toBe("false");
   });

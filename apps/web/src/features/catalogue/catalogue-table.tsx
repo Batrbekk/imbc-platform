@@ -8,13 +8,15 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { MobileCardEmpty, MobileCardList, MobileCardSkeleton } from "@/portal/ui/mobile-cards";
 import { Pagination } from "@/portal/ui/pagination";
-import { SkeletonTable } from "@/portal/ui/skeleton";
+import { SkeletonCards, SkeletonTable } from "@/portal/ui/skeleton";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
-import { CatalogueCard, CatalogueRowCells } from "./catalogue-cells";
+import { CatalogueCard, CatalogueGridCard, CatalogueRowCells } from "./catalogue-cells";
 import type { CatalogueLabels } from "./catalogue-labels";
+import type { CatalogueView } from "./catalogue-view-switch";
 
 export type CatalogueTableProps = {
+  view: CatalogueView;
   /** `undefined` — загрузка. */
   data: CatalogPage | InternalCatalogPage | undefined;
   error: boolean;
@@ -50,7 +52,7 @@ const WIDTHS = [22, 12, 18, 15, 12, 14, 7];
 const SIZES = [10, 20, 50, 100] as const;
 
 export function CatalogueTable({
-  data, error, onRetry, search, labels, role, sort, onSort, page, pageSize, onPage, onPageSize, onReset, busy,
+  view, data, error, onRetry, search, labels, role, sort, onSort, page, pageSize, onPage, onPageSize, onReset, busy,
 }: CatalogueTableProps) {
   const card = `imbc-card overflow-hidden${busy ? " opacity-70 transition-opacity" : ""}`;
   const t = useTranslations("portal.catalogue");
@@ -63,7 +65,7 @@ export function CatalogueTable({
         <ErrorState onRetry={onRetry} />
       </div>
     );
-  if (!data) return small ? <MobileCardSkeleton cards={3} /> : <SkeletonTable rows={6} columns={7} />;
+  if (!data) return small ? <MobileCardSkeleton cards={3} /> : view === "cards" ? <SkeletonCards /> : <SkeletonTable rows={6} columns={7} />;
 
   const footer = (
     <Pagination
@@ -95,6 +97,18 @@ export function CatalogueTable({
         </div>
         {footer}
       </div>
+    );
+
+  if (view === "cards")
+    return (
+      <>
+        {data.items.length ? (
+          <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5${busy ? " opacity-70 transition-opacity" : ""}`} aria-busy={busy || undefined}>
+            {data.items.map((row) => <CatalogueGridCard key={row.profileId} row={row} search={search} labels={labels} />)}
+          </div>
+        ) : empty}
+        <div className="imbc-card">{footer}</div>
+      </>
     );
 
   return (

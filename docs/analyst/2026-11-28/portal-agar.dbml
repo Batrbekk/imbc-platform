@@ -1,0 +1,23 @@
+// Additive schema for OP-01 after migration 0062_agar_program_participant.
+// Reference documents imbc-platform-2.dbml and SOURCE.json remain unchanged.
+Table manufacturer_profile {
+  id uuid [pk]
+  Note: 'Existing verified producer graph and identity; key included here for the relationship.'
+}
+
+Table agar_program_participant {
+  program_year smallint [not null, check: `program_year between 2000 and 9999`]
+  profile_id uuid [not null]
+  tier_at_entry smallint [not null, default: 3, check: `tier_at_entry = 3`]
+  status text [not null, check: `status in ('under_assessment', 'recommendations_issued', 'in_implementation', 'ceased')`]
+  source_reference text
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (program_year, profile_id) [pk]
+  }
+
+  Note: 'Yearly roster, distinct from per-product AGAR/CDP assessment. Runtime read columns: program_year, profile_id, status.'
+}
+
+Ref: agar_program_participant.profile_id > manufacturer_profile.id [delete: restrict]

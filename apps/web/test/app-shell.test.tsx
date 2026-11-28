@@ -128,7 +128,7 @@ const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts", SME_AGAR_INBOX],
   administrator: [ADMIN_ACCOUNTS],
   director: ["/api/v1/dashboard"],
-  operator: ["/api/v1/dashboard"],
+  operator: ["/api/v1/dashboard/overview?lang=kk"],
   observer: ["/api/v1/dashboard"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
@@ -144,6 +144,8 @@ const DASHBOARD: Dashboard = {
   tier: { tier_1: 0, tier_2: 0 },
   generatedAt: "2026-11-11T10:00:00Z",
 };
+
+const OVERVIEW = { ...DASHBOARD, production: { products: 0, groups: [], types: [] } };
 
 const OWN_PROFILE_BODY: OwnProfile = {
   profileId: "00000000-0000-4000-8000-000000000010",
@@ -163,6 +165,7 @@ function stubWorkspace(user: Me) {
     "GET /api/auth/me": { body: user },
     "GET /api/v1/catalog/search": { body: EMPTY_PAGE },
     "GET /api/v1/dashboard": { body: DASHBOARD },
+    "GET /api/v1/dashboard/overview": { body: OVERVIEW },
     [`GET ${OWN_PROFILE}`]: { body: OWN_PROFILE_BODY },
     [`GET ${OWN_SECTIONS}`]: { body: overview({ profileId: OWN_PROFILE_BODY.profileId, profileStatus: "draft", completenessPct: 0 }) },
     "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
@@ -588,14 +591,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(activeHrefs()).toEqual(["/dashboard"]);
   });
 
-  it("дашборд: сбой запроса — сообщение и повтор вместо вечного skeleton (OPR-08); плитки ведут в каталог (OPR-35)", async () => {
+  it("обзор: сбой запроса — сообщение и повтор; переходы сохраняют выбор (OPR-08, OPR-35)", async () => {
     let fail = true;
+    const fixture = { ...OVERVIEW, total: 7, siteSurveyed: 7, byRegion: [{ region: "KZ-ATY", count: 7 }] };
     stubApi({
       "GET /api/auth/me": { body: me("operator") },
-      "GET /api/v1/dashboard": () =>
+      "GET /api/v1/dashboard/overview": () =>
         fail
           ? Response.json({ status: 503, code: "unavailable", title: "unavailable" }, { status: 503 })
-          : Response.json({ ...DASHBOARD, siteSurveyed: 7, byRegion: [{ region: "KZ-ATY", count: 7 }] }),
+          : Response.json(fixture),
     });
     const { user } = renderRoute("/dashboard", { locale: "en" });
 
@@ -603,9 +607,11 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     fail = false;
     await user.click(screen.getByRole("button", { name: en.common.retry }));
 
-    const surveyed = (await screen.findByText(en.dashboard.siteSurveyed)).closest("a")!;
+    const surveyed = await screen.findByRole("link", { name: en.portal.overview.showAudited });
     expect(surveyed.getAttribute("href")).toBe("/catalog?surveyed=true");
-    expect(screen.getByText("KZ-ATY").closest("a")!.getAttribute("href")).toBe("/catalog?region=KZ-ATY");
+    const map = screen.getByRole("group", { name: en.portal.overview.map });
+    await user.click(within(map).getByRole("button", { name: "Atyrau Region: 7" }));
+    expect((await screen.findByRole("link", { name: "Show selection (7)" })).getAttribute("href")).toBe("/catalog?region=KZ-ATY");
     expect(screen.queryByText(en.common.error)).toBeNull();
   });
 

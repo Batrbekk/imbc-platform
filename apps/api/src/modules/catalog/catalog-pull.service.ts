@@ -1,3 +1,4 @@
+import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {Inject,Injectable} from '@nestjs/common';
 import {createHash,randomBytes} from 'node:crypto';
 import {sql,and,type SQL} from 'drizzle-orm';
@@ -112,6 +113,7 @@ export class CatalogPullService{
  }
  company(authorization:string|undefined,id:string){return this.read(authorization,tx=>this.catalog.publicCompany(tx,id,'operator'));}
  search(authorization:string|undefined,f:CatalogFilter){return this.read(authorization,async (tx,_organizationId,policy)=>{
+   assertOverviewFiltersAllowed(f,!!policy.can('operator','tier.read_products','a_register'));
    const where=and(...this.catalog.buildConditions(f,'public'),sql`catalog_projection_current(catalog_visible.profile_id)`)!;
    const total=(await tx.execute<{total:number}>(sql`select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
    const ids=(await tx.execute<{id:string}>(sql`select profile_id as id from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort,'public'),sql`, `)}

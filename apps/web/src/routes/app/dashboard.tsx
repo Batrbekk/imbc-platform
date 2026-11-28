@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
+import { OperatorOverview } from "@/features/operator-overview/operator-overview";
+import { useMe } from "@/lib/session";
+
 import { PageTitle } from "@/components/app/page-title";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +42,8 @@ const TILES: { label: string; value: (data: DashboardAnswer) => number | undefin
 
 export function DashboardPage() {
   const t = useTranslations("dashboard");
+  const me = useMe();
+  if (me.data?.user.role === "operator") return <OperatorOverview />;
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-4">
       <PageTitle title={t("title")} />

@@ -525,6 +525,42 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await expectBackOutOfCatalogue(router);
   });
 
+  it("Back and Forward between catalogue entries dismiss the drawer and preserve the destination's filters", async () => {
+    mockSmallScreen(true);
+    const api = stubCatalog();
+    const { router, user } = render("/catalog?q=drill", { locale: "en", browserHistory: true });
+    await screen.findByRole("searchbox", { name: text.searchLabel });
+    await act(() => router.navigate("/catalog?q=pump"));
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await waitFor(() => expect(param(router.state.location.search, "group")).toBe("B"));
+    const later = router.state.location.search;
+    // A facet popover is open and nuqs still has a debounced write when Back is pressed.
+    fireEvent.change(searchField(), { target: { value: "unfinished" } });
+    await user.click(within(drawer).getByRole("button", { name: new RegExp(`^${text.group}`) }));
+    expect(await screen.findByRole("checkbox", { name: "Group B" })).toBeTruthy();
+    const writes = historyWrites();
+
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(router.state.location.search).toBe("?q=drill"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector("#final-popover [data-final-pop]")).toBeNull();
+    await sleep(DEBOUNCE);
+    expect(searchField().value).toBe("drill");
+    expect(searches(api).some((url) => url.includes("unfinished"))).toBe(false);
+    expect(writes.replaces()).toEqual([]);
+
+    const earlier = await openDrawer(user);
+    await user.click(within(earlier).getByRole("switch", { name: text.inactive }));
+    await waitFor(() => expect(param(router.state.location.search, "updateStatus")).toBe("active,outdated"));
+    const before = writes.replaces().length;
+    await act(() => router.navigate(1));
+    await waitFor(() => expect(router.state.location.search).toBe(later));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(searchField().value).toBe("pump");
+    expect(writes.replaces().slice(before)).toEqual([]);
+  });
+
   it("шторка: «Фильтры (n)» считает значения, «Сбросить» сохраняет поиск", async () => {
     mockSmallScreen(true);
     const api = stubCatalog();

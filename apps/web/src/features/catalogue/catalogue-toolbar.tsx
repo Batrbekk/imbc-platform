@@ -24,6 +24,7 @@ import type { CatalogueLabels } from "./catalogue-labels";
 import { useAdvancedSummary } from "./use-advanced-summary";
 import { type CatalogueSearch, loadCatalog } from "./use-catalogue-search";
 import { useDictionaryFilter } from "./use-dictionary-filter";
+import { CatalogueViewSwitch, type CatalogueView } from "./catalogue-view-switch";
 
 /** Коды из адреса, которых нет среди вариантов, остаются в списке (подписаны кодом) и снимаются (OPR-04). */
 const withSelected = (options: readonly FilterOption[], selected: readonly string[]): FilterOption[] => [
@@ -49,7 +50,10 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; labels: CatalogueLabels }) {
+export function CatalogueToolbar({ search, labels, canReadProductTier, view, onViewChange }: {
+  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean;
+  view: CatalogueView; onViewChange: (view: CatalogueView) => void;
+}) {
   const t = useTranslations("portal.catalogue");
   const format = useFormat();
   const { filters, set, setText } = search;
@@ -65,6 +69,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
   }
   // Сеанс шторки: все записи за него — `replace` (на компьютере сеанса нет, и запись обычная: push, текст с задержкой 350 мс).
   const session = useRef<Session | null>(null);
+  const [drawerEntry, setDrawerEntry] = useState(0);
   const { search: location, pathname } = useLocation();
   // Адрес каталога, на котором смонтирована панель: с ним сверяется отмена при размонтировании.
   const [home] = useState(pathname);
@@ -78,7 +83,20 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
     session.current = null;
     if (current?.dirty && window.location.pathname === home) void search.commit(current.snapshot);
   });
-  useEffect(() => () => cancelOnTeardown(), []);
+  useEffect(() => {
+    // Back/Forward can change only the query. The destination owns its URL; never replace it with
+    // the previous entry's snapshot. Remount the drawer to dismiss any nested facet popover too.
+    const onHistoryTraversal = () => {
+      if (!session.current) return;
+      session.current = null;
+      setDrawerEntry((entry) => entry + 1);
+    };
+    window.addEventListener("popstate", onHistoryTraversal, true);
+    return () => {
+      window.removeEventListener("popstate", onHistoryTraversal, true);
+      cancelOnTeardown();
+    };
+  }, []);
   const options = () => {
     if (session.current) session.current.dirty = true;
     return session.current ? { history: "replace" as const } : undefined;
@@ -94,7 +112,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
     { value: "", label: t("certificateAll") },
     ...withSelected(labels.certificateOptions, filters.cert.length === 1 ? filters.cert : []),
   ];
-  const tier = filters.tier.length === 1 ? filters.tier[0]! : "";
+  const tier = filters.productTier3 === true && canReadProductTier ? "tier_3" : filters.tier.length === 1 ? filters.tier[0]! : "";
   const groups = COMMODITY_GROUPS.map((value) => ({ value, label: t("groupValue", { group: value }) }));
   const sort = SORTS.find((item) => item.value === filters.sort) ?? SORTS[0];
   const hasFilters = search.shown !== "";
@@ -137,6 +155,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
           iconSvg={<SortGlyph direction={sort.dir} size={16} />}
           extraClass="sort-control"
         />
+        <CatalogueViewSwitch view={view} onChange={onViewChange} />
       </div>
     </div>
   );
@@ -144,6 +163,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
   return (
     <>
       <MobileFilterDrawer
+        key={drawerEntry}
         scope="catalogue"
         count={catalogueFilterCount(filters)}
         search={searchField}
@@ -221,8 +241,12 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
                   { value: "", label: t("tierAll") },
                   { value: "tier_1", label: t("tier.tier_1") },
                   { value: "tier_2", label: t("tier.tier_2") },
+                  ...(canReadProductTier ? [{ value: "tier_3", label: t("tier.tier_3") }] : []),
                 ]}
-                onChange={(value) => write({ tier: value === "tier_1" || value === "tier_2" ? [value] : [] })}
+                onChange={(value) => write({
+                  tier: value === "tier_1" || value === "tier_2" ? [value] : [],
+                  productTier3: value === "tier_3" && canReadProductTier ? true : null,
+                })}
                 label={t("tierLabel")}
               />
               <button
@@ -256,6 +280,14 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
           </>
         )}
       </MobileFilterDrawer>
+      {canReadProductTier && filters.agarYear !== null && (
+        <div className="catalogue-selection-chips" aria-label={t("agarChip", { year: String(filters.agarYear) })}>
+          <button type="button" className="catalogue-extra-condition" onClick={() => write({ agarYear: null, agarStatus: null })}>
+            {t("agarChip", { year: String(filters.agarYear) })}{filters.agarStatus && ` · ${t(`agarStatuses.${filters.agarStatus}`)}`}
+            <Icon name="x" />
+          </button>
+        </div>
+      )}
       <CatalogueChips
         filters={filters}
         labels={labels}

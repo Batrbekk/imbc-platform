@@ -115,6 +115,7 @@ function stubWorkspace() {
     "GET /api/auth/me": { body: OPERATOR },
     "GET /api/v1/catalog/search": { body: { items: [ITEM], total: 1234, page: 1, pageSize: 25 } },
     "GET /api/v1/dashboard": { body: DASHBOARD },
+    "GET /api/v1/dashboard/overview": { body: { ...DASHBOARD, production: { products: 1200, groups: [], types: [] } } },
   });
 }
 
@@ -132,12 +133,12 @@ describe("казахский интерфейс без данных kk в ICU б
     stubWorkspace();
     renderRoute("/dashboard");
 
-    const total = (await screen.findByText(kk.dashboard.total)).closest("a")!;
-    expect(spaces(total.textContent)).toContain("1 234 567");
-    expect(spaces(screen.getByText("KZ-ATY").closest("a")!.textContent)).toContain("2 500");
-    expect(spaces(screen.getByText(kk.dashboard.tier1).closest("a")!.textContent)).toContain("1 200");
-    // 10:00 UTC — 15:00 в Алматы.
-    expect(screen.getByText(`${kk.dashboard.generatedAt.replace("{time}", "11.11.2026, 15:00")}`)).toBeTruthy();
+    await screen.findByRole("heading", { name: kk.portal.overview.regionsTitle });
+    expect(spaces(document.getElementById("kpi-manufacturers")?.textContent)).toBe("1 234 567");
+    expect(spaces(document.querySelector('[data-bar-region="KZ-ATY"]')?.textContent)).toContain("2 500");
+    expect(spaces(document.getElementById("kpi-listings")?.textContent)).toBe("1 200");
+    // 10:00 UTC — 15:00 in Almaty; existing v1.4 indicators are available in the register summary.
+    expect(screen.getByText(kk.dashboard.generatedAt.replace("{time}", "11.11.2026, 15:00"))).toBeTruthy();
     expect(kazakhRequests).toEqual([]);
   });
 

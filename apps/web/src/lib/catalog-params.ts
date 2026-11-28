@@ -1,4 +1,4 @@
-import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
+import { AGAR_PROGRAM_STATUSES, COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   type inferParserType,
@@ -24,6 +24,9 @@ export const catalogParsers = {
   cert: parseAsArrayOf(parseAsString).withDefault([]),
   // Тир профиля (OPR-02); неизвестное значение (tier_3) парсер отбрасывает, и в API оно не уходит.
   tier: parseAsArrayOf(parseAsStringLiteral(PROFILE_TIERS)).withDefault([]),
+  productTier3: parseAsBoolean,
+  agarYear: parseAsInteger,
+  agarStatus: parseAsStringLiteral(AGAR_PROGRAM_STATUSES),
   surveyed: parseAsBoolean,
   unifiedRegister: parseAsBoolean,
   tnved: parseAsString.withDefault(""),

@@ -1,16 +1,24 @@
-import { lpsOperatorQuerySchema,type LpsOperatorQuery } from "@imbc/contracts";
+import { lpsOperatorQuerySchema,lpsProjectQuerySchema,type LpsOperatorQuery,type LpsProjectQuery } from "@imbc/contracts";
+
 const arrays=["statusIds","commodityGroupIds","regionIds"] as const;
+const projectArrays=["potentials","commodityTypeIds"] as const;
 const singles=["q","lastUpdatedFrom","lastUpdatedTo","sort","direction","offset","limit"] as const;
-export function readOperatorLpsParams(search:URLSearchParams,locale:string){
+
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode: true): ReturnType<typeof lpsProjectQuerySchema.safeParse>;
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode?: false): ReturnType<typeof lpsOperatorQuerySchema.safeParse>;
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode: boolean): ReturnType<typeof lpsProjectQuerySchema.safeParse> | ReturnType<typeof lpsOperatorQuerySchema.safeParse>;
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode=false) {
   const raw:Record<string,unknown>={locale};
-  for(const [key] of search)if(![...arrays,...singles,"view"].some(allowed=>allowed===key))raw[key]=search.get(key);
-  for(const key of arrays)if(search.has(key))raw[key]=search.getAll(key);
+  const keys=projectMode?[...arrays,...projectArrays]:arrays;
+  for(const [key] of search)if(![...keys,...singles,"view"].some(allowed=>allowed===key))raw[key]=search.get(key);
+  for(const key of keys)if(search.has(key))raw[key]=search.getAll(key);
   for(const key of singles)if(search.has(key))raw[key]=search.getAll(key).length===1?search.get(key):search.getAll(key);
-  if(search.has("view")&&(search.getAll("view").length!==1||!["table","dashboard"].includes(search.get("view")!)))raw.view=search.getAll("view");
-  return lpsOperatorQuerySchema.safeParse(raw);
+  if(search.has("view")&&(search.getAll("view").length!==1||!(projectMode?["table","dashboard","cards"]:["table","dashboard"]).includes(search.get("view")!)))raw.view=search.getAll("view");
+  return projectMode?lpsProjectQuerySchema.safeParse(raw):lpsOperatorQuerySchema.safeParse(raw);
 }
-export function operatorLpsRequest(query:LpsOperatorQuery,dashboard=false){
+export function operatorLpsRequest(query:LpsOperatorQuery|LpsProjectQuery,dashboard=false){
   const p=new URLSearchParams();for(const key of arrays)for(const id of query[key])p.append(key,id);
+  if("potentials" in query)for(const key of projectArrays)for(const id of query[key])p.append(key,id);
   for(const key of ["q","lastUpdatedFrom","lastUpdatedTo"] as const)if(query[key])p.set(key,query[key]);p.set("locale",query.locale);
   if(!dashboard)for(const key of ["sort","direction","offset","limit"] as const)p.set(key,String(query[key]));return p.toString();
 }

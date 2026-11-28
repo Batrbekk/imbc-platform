@@ -33,7 +33,7 @@ const OPERATOR: Me = {
 function stubWorkspace() {
   stubApi({
     "GET /api/auth/me": { body: OPERATOR },
-    "GET /api/v1/catalog/search": () => Response.json({ items: [], total: 0, page: 1, pageSize: 25 }),
+    "GET /api/v1/catalog/search": () => Response.json({ items: [], total: 25, page: 1, pageSize: 20 }),
     "GET /api/v1/dashboard": {
       body: {
         total: 0,
@@ -44,6 +44,19 @@ function stubWorkspace() {
         updateStatus: { active: 0, outdated: 0, unresponsive: 0 },
         tier: { tier_1: 0, tier_2: 0 },
         generatedAt: "2026-11-11T10:00:00Z",
+      },
+    },
+    "GET /api/v1/dashboard/overview": {
+      body: {
+        total: 0,
+        byRegion: [],
+        byCommodityGroup: [],
+        siteSurveyed: 0,
+        unifiedRegister: 0,
+        updateStatus: { active: 0, outdated: 0, unresponsive: 0 },
+        tier: { tier_1: 0, tier_2: 0 },
+        generatedAt: "2026-11-11T10:00:00Z",
+        production: { products: 0, groups: [], types: [] },
       },
     },
   });
@@ -63,8 +76,8 @@ describe("объявление смены страницы", () => {
     expect(announcer().textContent).toBe("");
 
     await router.navigate("/dashboard");
-    expect(await screen.findByRole("heading", { name: ru.dashboard.title })).toBeTruthy();
-    await waitFor(() => expect(announcer().textContent).toBe(`${ru.dashboard.title} · ${ru.common.appName}`));
+    expect(await screen.findByRole("heading", { name: ru.portal.overview.title })).toBeTruthy();
+    await waitFor(() => expect(announcer().textContent).toBe(`${ru.portal.overview.title} · ${ru.common.appName}`));
   });
 
   it("два перехода подряд с одинаковым заголовком объявляются оба раза: область очищается перед записью", async () => {
@@ -115,7 +128,7 @@ describe("объявление смены страницы", () => {
   it("смена только query string (фильтры каталога) не объявляется", async () => {
     stubWorkspace();
     const { router } = renderRoute("/dashboard", { locale: "ru" });
-    expect(await screen.findByRole("heading", { name: ru.dashboard.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: ru.portal.overview.title })).toBeTruthy();
 
     await router.navigate("/catalog");
     expect(await screen.findByRole("heading", { name: ru.portal.catalogue.title })).toBeTruthy();

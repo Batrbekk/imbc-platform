@@ -1,8 +1,9 @@
 // Поиск каталога: фильтры в адресе, запрос к API и условие готовности выгрузки (OPR-05, OPR-06).
-// Перенос прежнего `CatalogResults` без изменения логики; новое — только размер страницы.
+// Размер страницы зависит от экрана, если он не закреплён в адресе.
 import { catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createLoader, debounce, useQueryStates } from "nuqs";
+import { useEffect } from "react";
 import { useLocation } from "react-router";
 
 import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
@@ -78,12 +79,22 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   const setText: CatalogueSearch["setText"] = (patch, options) =>
     void setFilters({ ...patch, page: 1 }, { ...options, limitUrlUpdates: debounce(350) });
   const shown = serializeCatalog(filters);
-  const ready =
+  const settled =
+    authority &&
     valid &&
     serializeCatalog({ ...filters, pageSize }) === query &&
     result.isSuccess &&
     result.fetchStatus === "idle" &&
     !result.isPlaceholderData;
+  const lastPage = settled && result.data && result.data.total > 0 && result.data.items.length === 0
+    ? Math.ceil(result.data.total / pageSize)
+    : filters.page;
+  // Смена размера экрана или состава выдачи может оставить номер уже несуществующей страницы.
+  // Исправляем только текущий адрес, не теряя фильтры и не добавляя шаг к истории.
+  const needsPageCorrection = filters.page > lastPage;
+  useEffect(() => {
+    if (needsPageCorrection) void setFilters({ page: lastPage }, { history: "replace" });
+  }, [lastPage, needsPageCorrection, setFilters]);
 
   return {
     filters,
@@ -100,7 +111,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
     valid,
     pageSize,
     result,
-    ready,
+    ready: settled && !needsPageCorrection,
     requestAuthority,
   };
 }

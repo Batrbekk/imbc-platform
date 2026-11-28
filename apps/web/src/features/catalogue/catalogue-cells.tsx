@@ -12,8 +12,10 @@ import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Badge } from "@/portal/ui/badge";
+import { buttonClass } from "@/portal/ui/button";
 import { CopyValue } from "@/portal/ui/copy-value";
 import { linkClass } from "@/portal/ui/field";
+import { Icon } from "@/portal/ui/icon";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { MobileRowCard } from "@/portal/ui/mobile-cards";
 import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
@@ -54,6 +56,46 @@ function useProductLine(row: CatalogueRow) {
 
 export function FreshnessBadge({ row }: { row: CatalogueRow }) {
   return row.updateStatus ? <FreshnessStatusBadge status={row.updateStatus} /> : null;
+}
+
+/** Desktop `catalogueCards`: the reference shows a large company logo when the row has no preview image. */
+export function CatalogueGridCard({ row, search, labels }: { row: CatalogueRow; search: string; labels: CatalogueLabels }) {
+  const t = useTranslations("portal.catalogue");
+  const action = useTranslations("portal.ui.rowActions");
+  const { number } = usePortalFormat();
+  const product = useProductLine(row);
+  const codes = row.regions?.length ? row.regions : row.region ? [row.region] : [];
+  const link = { to: profilePath(row), state: { from: search } };
+  return (
+    <article className="imbc-card overflow-hidden hover:shadow-cardHover transition-all flex flex-col">
+      <div className="relative h-44 flex items-center justify-center border-b border-slate-100 bg-slate-50">
+        <CompanyLogo name={row.nameRu} large />
+      </div>
+      <div className="p-5 space-y-3 flex flex-col flex-1">
+        <div>
+          <Link {...link} className={`${linkClass} text-left`} data-fa="company-open" data-fv={`${row.profileId}|about`}>{row.nameRu}</Link>
+          <div className="mt-1"><CopyValue value={row.bin} copyLabel={t("copyBin")} /></div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isVerified(row) ? <Badge label={t("verified")} tone="success" /> : null}
+          {row.tier ? <Badge label={t(`tier.${row.tier}`)} tone="info" /> : null}
+          <FreshnessBadge row={row} />
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-slate-500">
+          <Icon name="map-pin" />{codes.length ? codes.map(labels.region).join(", ") : <Missing />}
+        </div>
+        <div className="text-[13px] text-slate-800">
+          {product.type || <Missing />}
+          {product.count > 1 ? <div className="text-xs text-slate-500 mt-1">{t("view.items", { count: number(product.count) })}</div> : null}
+        </div>
+        <div className="pt-2 mt-auto">
+          <Link {...link} className={buttonClass()} data-fa="company-open" data-fv={row.profileId}>
+            <span>{action("profile")}</span><Icon name="arrow-right" />
+          </Link>
+        </div>
+      </div>
+    </article>
+  );
 }
 
 export function RegionText({ row, labels }: { row: CatalogueRow; labels: CatalogueLabels }) {

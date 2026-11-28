@@ -30,6 +30,10 @@ const boolish = z.preprocess((value) => {
   return value;
 }, z.boolean().optional());
 
+export const AGAR_PROGRAM_STATUSES = [
+  'under_assessment', 'recommendations_issued', 'in_implementation', 'ceased',
+] as const;
+
 export const catalogFilterFields = {
     // Обычные фильтры
     q: z.string().trim().max(200).optional(),
@@ -39,6 +43,10 @@ export const catalogFilterFields = {
     cert: csv(z.string().max(64)),
     surveyed: boolish,
     tier: csv(z.enum(PROFILE_TIERS)),
+    /** Tier 3 is an exact verified product qualification, outside PROFILE_TIERS. */
+    productTier3: boolish,
+    agarYear: z.coerce.number().int().min(2000).max(9999).optional(),
+    agarStatus: z.enum(AGAR_PROGRAM_STATUSES).optional(),
     // Расширенные фильтры
     tnved: z
       .string()
@@ -69,6 +77,8 @@ export const validateCatalogRanges = (
   filter: z.infer<typeof catalogFilterObject>,
   context: z.RefinementCtx,
 ) => {
+    if (filter.agarStatus && filter.agarYear === undefined)
+      context.addIssue({ code: 'custom', path: ['agarYear'], message: 'agarYear is required with agarStatus' });
     if (
       filter.headcountMin !== undefined &&
       filter.headcountMax !== undefined &&
@@ -159,6 +169,31 @@ export const dashboardSchema = z.object({
   generatedAt: z.iso.datetime(),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
+
+export const catalogOverviewSchema = dashboardSchema.extend({
+  production: z.object({
+    products: count,
+    groups: z.array(z.object({ group: z.enum(COMMODITY_GROUPS), count })),
+    types: z.array(z.object({
+      code: z.string(),
+      group: z.enum(COMMODITY_GROUPS).nullable(),
+      label: z.string(),
+      count,
+    })),
+  }),
+  tier3Manufacturers: count.optional(),
+  agar: z.object({
+    year: z.number().int(),
+    total: count,
+    counts: z.object({
+      under_assessment: count,
+      recommendations_issued: count,
+      in_implementation: count,
+      ceased: count,
+    }),
+  }).optional(),
+});
+export type CatalogOverview = z.infer<typeof catalogOverviewSchema>;
 
 /** Сериализация фильтров в query string (для API-клиента и ссылок в письмах). */
 export function catalogFilterToSearchParams(filter: Partial<CatalogFilter>): URLSearchParams {

@@ -1,4 +1,4 @@
-import { can,LPS_OPERATOR_SORT_COLUMNS,type LpsOperatorEntry } from "@imbc/contracts";
+import { can,LPS_OPERATOR_SORT_COLUMNS,type LpsOperatorEntry,type LpsOperatorQuery,type LpsOperatorDashboard,type LpsProject,type LpsProjectOverview } from "@imbc/contracts";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { useSearchParams } from "react-router";
@@ -12,15 +12,19 @@ import { Select,SelectContent,SelectItem,SelectTrigger,SelectValue } from "@/com
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { meKey,useMe,type Me } from "@/lib/session";
-import { lpsOperatorApi } from "./api";
+import { lpsOperatorApi,lpsProjectsApi } from "./api";
 import { OperatorLpsDashboard } from "./dashboard";
 import { OperatorLpsFilters } from "./filters";
 import { changeOperatorLpsParams,operatorLpsRequest,readOperatorLpsParams } from "./params";
 import { OperatorLpsTable } from "./table";
 import { OperatorLpsValue } from "./values";
+import { LocalizationProjects,ProjectDetails } from "./projects";
+const isProject=(value:LpsOperatorEntry|LpsProject):value is LpsProject=>'potential' in value;
+const isProjectOverview=(value:LpsOperatorDashboard|LpsProjectOverview):value is LpsProjectOverview=>'potentialByStatus' in value;
 const terminal=(error:unknown)=>error instanceof ApiError&&[401,403,404].includes(error.status);
-export function OperatorLpsPage(){
-  const me=useMe(),client=useQueryClient(),t=useTranslations('lpsOperator'),locale=useLocale(),format=useFormat(),[search,setSearch]=useSearchParams();
+export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
+  const api=projectMode?lpsProjectsApi:lpsOperatorApi;
+  const me=useMe(),client=useQueryClient(),t=useTranslations('lpsOperator'),p=useTranslations('lpsProjects'),locale=useLocale(),format=useFormat(),[search,setSearch]=useSearchParams();
   const [epoch,setEpoch]=useState(0),[lifetime]=useState(()=>crypto.randomUUID()),[selected,setSelected]=useState<string|null>(null),trigger=useRef<HTMLElement|null>(null);
   const [refusal,setRefusal]=useState<{error:unknown;detailId:string|null}|null>(null),refusalRef=useRef<typeof refusal>(null),refusalVersion=useRef(0);
   const [recovering,setRecovering]=useState(false),[recoveryError,setRecoveryError]=useState<unknown>(null),epochRef=useRef(0),alive=useRef(true),intent=useRef(0),recoverySequence=useRef(0),recoveryAbort=useRef<AbortController|null>(null);
@@ -41,18 +45,18 @@ export function OperatorLpsPage(){
     if(actualError&&terminal(event.query.state.error))refuse(event.query.state.error,event.query.queryKey[2]==='detail'?String(event.query.queryKey[3]):null);
   }),[client,lifetime,advance,refuse]);
   const allowed=!!user&&user.role==='operator'&&user.organizationType==='operator'&&me.data!.gates.mfa&&me.data!.gates.responsibility&&!!can(user.role,'lps.read');
-  const proof=`${scope}:${lifetime}:${epoch}`,parsed=readOperatorLpsParams(search,locale),query=parsed.success?parsed.data:null;
-  const enabled=allowed&&!me.isError&&!me.isFetching&&!!query,view=search.get('view')==='dashboard'?'dashboard':'table';
-  const table=useQuery({queryKey:['lps-operator',proof,'entries',query],enabled:enabled&&view==='table',retry:false,gcTime:0,queryFn:({signal})=>lpsOperatorApi.entries(operatorLpsRequest(query!),signal)});
-  const dashboard=useQuery({queryKey:['lps-operator',proof,'dashboard',query&&operatorLpsRequest(query,true)],enabled:enabled&&view==='dashboard',retry:false,gcTime:0,queryFn:({signal})=>lpsOperatorApi.dashboard(operatorLpsRequest(query!,true),signal)});
-  const facets=useQuery({queryKey:['lps-operator',proof,'facets',locale],enabled,retry:false,gcTime:0,queryFn:({signal})=>lpsOperatorApi.dashboard(new URLSearchParams({locale}).toString(),signal)});
-  const details=useQuery({queryKey:['lps-operator',proof,'detail',selected,locale],enabled:enabled&&!!selected,retry:false,gcTime:0,queryFn:({signal})=>lpsOperatorApi.entry(selected!,locale,signal)});
+  const proof=`${scope}:${lifetime}:${epoch}`,parsed=readOperatorLpsParams(search,locale,projectMode),query=parsed.success?parsed.data:null;
+  const enabled=allowed&&!me.isError&&!me.isFetching&&!!query,view=!projectMode&&search.get('view')==='dashboard'?'dashboard':'table';
+  const table=useQuery({queryKey:['lps-operator',proof,'entries',query],enabled:enabled&&view==='table',retry:false,gcTime:0,queryFn:({signal})=>api.entries(operatorLpsRequest(query!),signal)});
+  const dashboard=useQuery({queryKey:['lps-operator',proof,'dashboard',query&&operatorLpsRequest(query,true)],enabled:enabled&&(projectMode||view==='dashboard'),retry:false,gcTime:0,queryFn:({signal})=>api.dashboard(operatorLpsRequest(query!,true),signal)});
+  const facets=useQuery({queryKey:['lps-operator',proof,'facets',locale],enabled,retry:false,gcTime:0,queryFn:({signal})=>api.dashboard(new URLSearchParams({locale}).toString(),signal)});
+  const details=useQuery({queryKey:['lps-operator',proof,'detail',selected,locale],enabled:enabled&&!!selected,retry:false,gcTime:0,queryFn:({signal})=>api.entry(selected!,locale,signal)});
   const failed=[table,dashboard,facets,details].find(result=>result.isError&&terminal(result.error));
   const failedError=failed?.error,failedDetailId=details===failed?selected:null;
   useEffect(()=>{if(failedError&&!refusalRef.current)refuse(failedError,failedDetailId);},[failedError,failedDetailId,refuse]);
-  const change=(patch:Record<string,string|string[]|null>,reset=true)=>setSearch(changeOperatorLpsParams(search,patch,reset));
+  const change=(patch:Record<string,string|string[]|null>,reset=true)=>setSearch(current=>changeOperatorLpsParams(current,patch,reset));
   const close=()=>{setSelected(null);queueMicrotask(()=>trigger.current?.focus());};
-  const title=<PageTitle title={t('title')}/>;
+  const title=<PageTitle title={projectMode?p('title'):t('title')}/>;
   const retry=async()=>{
     if(!query||recovering)return;
     const sequence=++recoverySequence.current,controller=new AbortController();recoveryAbort.current?.abort();recoveryAbort.current=controller;
@@ -71,8 +75,9 @@ export function OperatorLpsPage(){
         epochRef.current===checkedEpoch&&refusalVersion.current===version;
       if(!valid())return;
       // A retained failed detail must also be proven. Me200/list200 alone cannot clear it.
-      const reads:Promise<unknown>[]=[view==='table'?lpsOperatorApi.entries(operatorLpsRequest(query),controller.signal):lpsOperatorApi.dashboard(operatorLpsRequest(query,true),controller.signal),lpsOperatorApi.dashboard(new URLSearchParams({locale}).toString(),controller.signal)];
-      if(heldDetail)reads.push(lpsOperatorApi.entry(heldDetail,locale,controller.signal));
+      const reads:Promise<unknown>[]=[view==='table'?api.entries(operatorLpsRequest(query),controller.signal):api.dashboard(operatorLpsRequest(query,true),controller.signal),api.dashboard(new URLSearchParams({locale}).toString(),controller.signal)];
+      if(projectMode)reads.push(api.dashboard(operatorLpsRequest(query,true),controller.signal));
+      if(heldDetail)reads.push(api.entry(heldDetail,locale,controller.signal));
       // A current terminal response revokes access immediately, without waiting
       // for a slower sibling. Cancel only this obsolete recovery proof group.
       const guardedReads=reads.map(read=>read.catch(error=>{
@@ -98,12 +103,26 @@ export function OperatorLpsPage(){
   if(!allowed)return <>{title}<Alert variant="destructive"><AlertDescription>{t('forbidden')}</AlertDescription></Alert></>;
   if(refusal||failed)return <>{title}{failure(refusal?.error??failed!.error)}</>;
   if(!query)return <>{title}<h1 className="text-2xl font-semibold">{t('title')}</h1><Alert variant="destructive"><AlertDescription>{t('invalidFilters')}</AlertDescription></Alert><Button onClick={()=>setSearch({})}>{t('clear')}</Button></>;
+  if(projectMode&&'potentials' in query) {
+    const terminalDetail=details.data&&isProject(details.data)?details.data:null;
+    const projectItems=table.data?.items.filter(isProject)??[];
+    const projectOverview=dashboard.data&&isProjectOverview(dashboard.data)?dashboard.data:null;
+    const projectFacets=facets.data&&isProjectOverview(facets.data)?facets.data:null;
+    const projectError=(table.isError&&table.error)||(dashboard.isError&&dashboard.error)||(facets.isError&&facets.error)||recoveryError;
+    return <>{title}<LocalizationProjects
+      query={query} items={projectItems} total={table.data?.total}
+      overview={projectOverview} facets={projectFacets} pending={table.isPending||dashboard.isPending||facets.isPending}
+      cards={search.get('view')==='cards'} change={change} clear={()=>setSearch({})}
+      open={(id,element)=>{trigger.current=element;setSelected(id);}} error={projectError?failure(projectError):null}
+    />{selected&&<ProjectDetails row={terminalDetail} close={close} status={details.isError?failure(details.error):null}/>}</>;
+  }
+  const legacyQuery=query as LpsOperatorQuery;
   const result=view==='table'?table:dashboard;
   const detailData:LpsOperatorEntry|undefined=details.data;
   return <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-4">{title}<header><h1 className="text-2xl font-semibold">{t('title')}</h1><p className="mt-2 text-sm text-muted-foreground">{t('description')}</p></header><div className="flex flex-wrap gap-2"><Button variant={view==='table'?'default':'outline'} aria-pressed={view==='table'} onClick={()=>change({view:'table'},false)}>{t('table')}</Button><Button variant={view==='dashboard'?'default':'outline'} aria-pressed={view==='dashboard'} onClick={()=>change({view:'dashboard'},false)}>{t('dashboard')}</Button></div>
     {recoveryError?failure(recoveryError):null}
-    {facets.isError?failure(facets.error):facets.data?<OperatorLpsFilters key={`${query.q}:${query.lastUpdatedFrom}:${query.lastUpdatedTo}`} query={query} facets={facets.data} change={change} clear={()=>setSearch(view==='dashboard'?{view:'dashboard'}:{})}/>:<p role="status">{t('loading')}</p>}
-    {result.isError?failure(result.error):result.isPending?<p role="status">{t('loading')}</p>:view==='dashboard'&&dashboard.data?<OperatorLpsDashboard data={dashboard.data} drilldown={(key,id)=>change({[key]:[id],view:'table'})}/>:table.data?<><p role="status">{t('found',{count:table.data.total,total:format.number(table.data.total)})}</p>{table.data.items.length?<OperatorLpsTable rows={table.data.items} query={query} sort={column=>change({sort:column,direction:query.sort===column&&query.direction==='asc'?'desc':'asc'})} open={(id,element)=>{trigger.current=element;setSelected(id);}}/>:<p className="rounded-lg border border-dashed p-6">{t('empty')}</p>}<div className="flex flex-wrap items-center justify-between gap-3"><span>{t('page',{page:format.number(Math.floor(query.offset/query.limit)+1),pages:format.number(Math.max(1,Math.ceil(table.data.total/query.limit)))})}</span><div className="flex flex-wrap items-center gap-2"><Select value={query.limit} items={[...new Set([25,50,100,200,query.limit])].map(value=>({value,label:format.number(value)}))} onValueChange={value=>{if(value!==null)change({limit:String(value)});}}><SelectTrigger aria-label={t('pageSize')}><SelectValue/></SelectTrigger><SelectContent>{[...new Set([25,50,100,200,query.limit])].map(value=><SelectItem value={value} key={value}>{format.number(value)}</SelectItem>)}</SelectContent></Select><Button variant="outline" disabled={table.isFetching||query.offset===0} onClick={()=>change({offset:String(Math.max(0,query.offset-query.limit))},false)}>{t('previous')}</Button><Button variant="outline" disabled={table.isFetching||query.offset+query.limit>=table.data.total} onClick={()=>change({offset:String(query.offset+query.limit)},false)}>{t('next')}</Button></div></div></>:null}
+    {facets.isError?failure(facets.error):facets.data?<OperatorLpsFilters key={`${query.q}:${query.lastUpdatedFrom}:${query.lastUpdatedTo}`} query={legacyQuery} facets={facets.data} change={change} clear={()=>setSearch(view==='dashboard'?{view:'dashboard'}:{})}/>:<p role="status">{t('loading')}</p>}
+    {result.isError?failure(result.error):result.isPending?<p role="status">{t('loading')}</p>:view==='dashboard'&&dashboard.data?<OperatorLpsDashboard data={dashboard.data} drilldown={(key,id)=>change({[key]:[id],view:'table'})}/>:table.data?<><p role="status">{t('found',{count:table.data.total,total:format.number(table.data.total)})}</p>{table.data.items.length?<OperatorLpsTable rows={table.data.items} query={legacyQuery} sort={column=>change({sort:column,direction:query.sort===column&&query.direction==='asc'?'desc':'asc'})} open={(id,element)=>{trigger.current=element;setSelected(id);}}/>:<p className="rounded-lg border border-dashed p-6">{t('empty')}</p>}<div className="flex flex-wrap items-center justify-between gap-3"><span>{t('page',{page:format.number(Math.floor(query.offset/query.limit)+1),pages:format.number(Math.max(1,Math.ceil(table.data.total/query.limit)))})}</span><div className="flex flex-wrap items-center gap-2"><Select value={query.limit} items={[...new Set([25,50,100,200,query.limit])].map(value=>({value,label:format.number(value)}))} onValueChange={value=>{if(value!==null)change({limit:String(value)});}}><SelectTrigger aria-label={t('pageSize')}><SelectValue/></SelectTrigger><SelectContent>{[...new Set([25,50,100,200,query.limit])].map(value=><SelectItem value={value} key={value}>{format.number(value)}</SelectItem>)}</SelectContent></Select><Button variant="outline" disabled={table.isFetching||query.offset===0} onClick={()=>change({offset:String(Math.max(0,query.offset-query.limit))},false)}>{t('previous')}</Button><Button variant="outline" disabled={table.isFetching||query.offset+query.limit>=table.data.total} onClick={()=>change({offset:String(query.offset+query.limit)},false)}>{t('next')}</Button></div></div></>:null}
     {selected&&<Dialog open onOpenChange={open=>{if(!open)close();}}><DialogContent showCloseButton={false} className="min-w-0 grid-cols-[minmax(0,1fr)] max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-3xl [&>*]:min-w-0"><DialogHeader><DialogTitle>{t('details')}</DialogTitle><DialogDescription>{t('description')}</DialogDescription></DialogHeader>{details.isError?failure(details.error):detailData?<dl className="grid min-w-0 gap-4 sm:grid-cols-2">{LPS_OPERATOR_SORT_COLUMNS.map(column=><div key={column} className="min-w-0"><dt className="text-sm text-muted-foreground">{t(`columns.${column}`)}</dt><dd className="mt-1 whitespace-pre-wrap wrap-anywhere"><OperatorLpsValue row={detailData} column={column}/></dd></div>)}</dl>:<p role="status">{t('loading')}</p>}<Button variant="outline" onClick={close}>{t('close')}</Button></DialogContent></Dialog>}
   </div>;
 }

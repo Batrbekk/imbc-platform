@@ -305,7 +305,7 @@ afterEach(() => {
 });
 
 describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
-  it("строки карточек из verifiedSections; описания и собственных площадок нет; сноска Adata", async () => {
+  it("строки карточек из verifiedSections; описания и собственных площадок нет; сноска об источнике без неподтверждённой ссылки на Adata", async () => {
     open("operator", operatorCard());
     await ready();
     const about = section("about");
@@ -342,7 +342,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(kvValue(legalCard, k.legalForm).textContent).toBe("LLP");
     expect(kvValue(legalCard, k.oked).textContent).toBe("25.11 Metal structures");
     expect(kvValue(legalCard, k.leader).textContent).toBe("Director Person");
-    expect(legalCard.querySelector("p.profile-card-footnote")?.textContent).toBe(P.adataSource);
+    expect(legalCard.querySelector("p.profile-card-footnote")?.textContent).toBe(P.legalProfileSource);
     expect(kvValue(legalCard, en.profileEditor.founders).textContent).toBe("Founder One · Founder Two");
     // e-Ondiris.
     expect(kvValue(about, k.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
@@ -354,7 +354,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(within(extract).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(103)}/content?version=3`);
   });
 
-  it("сноска Adata не выводится, если ОПФ, ОКЭД и руководитель не заданы", async () => {
+  it("сноска об источнике не выводится, если ОПФ, ОКЭД и руководитель не заданы", async () => {
     const empty = sections();
     empty.main_information.legalInformation = { ...empty.main_information.legalInformation, legalForm: null, directorFullName: null, oked: [] } as never;
     open("operator", operatorCard({ verifiedSections: empty }));
@@ -387,7 +387,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
   it("обследование без отчёта: «Проведено» / «Не проводилось» по признаку", async () => {
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false }));
     await ready();
-    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.kv.surveyNotConducted);
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.kv.surveyUnconfirmed);
     cleanup();
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: true }));
     await ready();

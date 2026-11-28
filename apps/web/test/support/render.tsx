@@ -2,7 +2,7 @@ import { DEFAULT_LOCALE, type Locale } from "@imbc/contracts";
 import { render } from "@testing-library/react";
 import { StrictMode } from "react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { createMemoryRouter, createPath, RouterProvider, type RouteObject } from "react-router";
+import { createBrowserRouter, createMemoryRouter, createPath, RouterProvider, type RouteObject } from "react-router";
 import { afterEach } from "vitest";
 
 import { Providers } from "@/components/app/providers";
@@ -29,7 +29,7 @@ afterEach(() => {
  */
 export function renderRoute(
   entry: string,
-  options: { locale?: Locale; routes?: RouteObject[]; strict?: boolean } = {},
+  options: { locale?: Locale; routes?: RouteObject[]; strict?: boolean; browserHistory?: boolean } = {},
 ): {
   router: ReturnType<typeof createMemoryRouter>;
   user: UserEvent;
@@ -41,12 +41,13 @@ export function renderRoute(
     ...queryClient.getDefaultOptions(),
     queries: { ...queryClient.getDefaultOptions().queries, retry: false },
   });
-  const router = createMemoryRouter(options.routes ?? appRoutes, { initialEntries: [entry] });
-  routers.add(router);
   // nuqs (адаптер React Router) читает и пишет адрес окна, а не роутера. В браузере они совпадают;
   // здесь окно повторяет адрес memory-роутера, чтобы фильтры каталога видели тот же адрес.
   window.history.replaceState(null, "", entry);
-  router.subscribe((state) => window.history.replaceState(null, "", createPath(state.location)));
+  const routeObjects = options.routes ?? appRoutes;
+  const router = options.browserHistory ? createBrowserRouter(routeObjects) : createMemoryRouter(routeObjects, { initialEntries: [entry] });
+  routers.add(router);
+  if (!options.browserHistory) router.subscribe((state) => window.history.replaceState(null, "", createPath(state.location)));
   document.documentElement.lang = locale;
   const user = userEvent.setup();
   const tree = (

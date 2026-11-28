@@ -82,3 +82,21 @@
   justify-content: center;
   font-size: 28px;
 }
+
+/* OP-01: semantic links and the Base UI switch keep the prototype's visual states. */
+[data-screen="OP-01"] .overview-inactive-switch[data-size="default"] {
+  width: 36px;
+  height: 20px;
+  background: var(--slate-soft);
+}
+[data-screen="OP-01"] .overview-inactive-switch[data-checked] { background: var(--primary); }
+[data-screen="OP-01"] .overview-inactive-switch [data-slot="switch-thumb"] {
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 2px;
+  background: var(--card);
+}
+[data-screen="OP-01"] .overview-inactive-switch[data-checked] [data-slot="switch-thumb"] { transform: translateX(15px); }
+[data-screen="OP-01"] a.agar-kpi:hover { background: var(--surface-muted); }
+[data-screen="OP-01"] .agar-dashboard a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+[data-screen="OP-01"] a.agar-segment { display: block; }

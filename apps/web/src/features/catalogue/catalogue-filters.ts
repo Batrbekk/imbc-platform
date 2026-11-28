@@ -18,7 +18,7 @@ const ADVANCED_KEYS = [
 ] as const satisfies readonly (keyof CatalogueFilters)[];
 
 /** Ключи не про выбор: поиск, сортировка, страница и её размер. */
-const NOT_COUNTED = new Set<keyof CatalogueFilters>(["q", "sort", "page", "pageSize"]);
+const NOT_COUNTED = new Set<keyof CatalogueFilters>(["q", "sort", "page", "pageSize", "agarStatus"]);
 
 const isSet = (value: unknown) =>
   Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && value !== "";
@@ -57,6 +57,9 @@ export const EMPTY_FILTERS = {
   type: [],
   cert: [],
   tier: [],
+  productTier3: null,
+  agarYear: null,
+  agarStatus: null,
   surveyed: null,
   unifiedRegister: null,
   tnved: "",

@@ -12,6 +12,7 @@ import kk from '../messages/kk.json';
 import { stubApi,type ApiReply } from './support/api';
 import { createMemoryRouter,Link,Outlet,RouterProvider } from 'react-router';
 import { useMe } from '@/lib/session';
+import { mockSmallScreen } from './support/media';
 import { renderRoute } from './support/render';
 import { Providers } from '@/components/app/providers';
 import { createQueryClient } from '@/lib/query-client';
@@ -20,6 +21,12 @@ const id='00000000-0000-4000-8000-000000000001',r='00000000-0000-4000-8000-00000
 const ref={id:r,code:'A',names:{en:'Group Alpha',ru:'Группа Альфа',kk:'Альфа тобы'}};
 const row={id,company:{id:r,name:'Fixture permitted company'},scopeDescription:'Full permitted product description\n'+ 'Long scope text. '.repeat(35),status:{...ref,code:'planning'},commodityGroups:[ref],regions:[],plannedLaunch:'Q4 2027 / Q1 2028',lastUpdatedOn:'2026-11-01'};
 const list={items:[row],total:1,offset:0,limit:50},dashboard={totalEntries:1,totalCompanies:1,statuses:[{reference:row.status,count:1}],commodityGroups:[{reference:ref,count:1}],regions:[{reference:null,count:1}]};
+const project={...row,potential:'high',manufacturerProfileId:null,commodityTypes:[ref]};
+const projectEndpoints={
+ 'GET /api/v1/lps/operator/projects':{body:{...list,items:[project]}},
+ 'GET /api/v1/lps/operator/projects/overview':{body:{...dashboard,commodityTypes:[{reference:ref,count:1}],potentialByStatus:[{statusId:row.status.id,potential:'high',count:1}]}},
+ [`GET /api/v1/lps/operator/projects/${id}`]:{body:project},
+};
 const me=(role:Role='operator',patch={})=>({user:{id,email:'fixture@lps.local',fullName:null,role,organizationId:r,organizationType:role==='operator'?'operator':role==='manufacturer'?'manufacturer':role==='observer'?'observer':'imbc',locale:'en',...patch},gates:{mfa:true,responsibility:true},homePath:role==='operator'?'/dashboard':'/catalog'});
 const routes=[{path:'/lps/operator',Component:OperatorLpsPage}];
 const stub=(role:Role='operator',extra:Record<string,ApiReply>={})=>stubApi({'GET /api/auth/me':{body:me(role)},'GET /api/v1/lps/operator/entries':{body:list},'GET /api/v1/lps/operator/dashboard':{body:dashboard},[`GET /api/v1/lps/operator/entries/${id}`]:{body:row},...extra});
@@ -31,7 +38,7 @@ describe('Human-approved LPS7 operator route',()=>{
         const abort=()=>{aborts++;clearTimeout(timer);reject(new DOMException('Cancelled transport','AbortError'));};
         if(init!.signal!.aborted)abort();else init!.signal!.addEventListener('abort',abort,{once:true});
       }),
-      'GET /api/v1/lps/operator/entries':{body:list},'GET /api/v1/lps/operator/dashboard':{body:dashboard},
+      ...projectEndpoints,
     });
     const client=createQueryClient();client.setDefaultOptions({queries:{retry:false}});const router=createMemoryRouter(applicationRoutes,{initialEntries:['/lps/operator']});
     try{
@@ -70,7 +77,37 @@ describe('Human-approved LPS7 operator route',()=>{
     const calls=stub(role);renderRoute('/lps/operator',{routes,locale:'en'});await screen.findByText(en.lpsOperator.forbidden);expect(calls.mock.calls.filter(([url])=>String(url).includes('/v1/lps'))).toHaveLength(0);
   });
   it('normal AppShell navigation opens the independent compact route, preserving existing staff routes',async()=>{
-    const calls=stub();renderRoute('/lps/operator',{locale:'en'});await screen.findByRole('table');const link=screen.getByRole('link',{name:en.portal.shell.localization});expect(link.getAttribute('href')).toBe('/lps/operator');expect(calls.mock.calls.some(([url])=>/^\/api\/v1\/lps\/(entries|companies|dashboard)/.test(String(url)))).toBe(false);
+    const calls=stub('operator',projectEndpoints);renderRoute('/lps/operator',{locale:'en'});await screen.findByRole('table');const link=screen.getByRole('link',{name:en.portal.shell.localization});expect(link.getAttribute('href')).toBe('/lps/operator');expect(calls.mock.calls.some(([url])=>/^\/api\/v1\/lps\/(entries|companies|dashboard)/.test(String(url)))).toBe(false);
+  });
+  it('the actual OP-04 route drills down to a stage and rating, without disclosing an unlinked profile',async()=>{
+    const calls=stub('operator',projectEndpoints),{user,router}=renderRoute('/lps/operator?q=Fixture',{locale:'en'});
+    await screen.findByRole('heading',{name:en.lpsProjects.title});
+    await user.click(await screen.findByRole('button',{name:'Group Alpha, High, 1'}));
+    const params=new URLSearchParams(router.state.location.search);
+    expect(params.get('q')).toBe('Fixture');expect(params.getAll('statusIds')).toEqual([r]);expect(params.getAll('potentials')).toEqual(['high']);
+    const table=await screen.findByRole('table');
+    await user.click(within(table).getByRole('button',{name:en.lpsOperator.openDetails.replace('{company}',row.company.name)}));
+    const sheet=await screen.findByRole('dialog',{name:row.company.name});
+    expect(within(sheet).getByText(en.lpsProjects.noProfile)).toBeTruthy();expect(within(sheet).queryByRole('link')).toBeNull();
+    expect(calls.mock.calls.some(([url])=>String(url).includes('potentials=high'))).toBe(true);
+  });
+  it('OP-04 mobile shows cards and applies stage or potential filters only on confirmation',async()=>{
+    mockSmallScreen(true);
+    stub('operator',projectEndpoints);const {user,router}=renderRoute('/lps/operator',{locale:'en'});
+    await screen.findByText(row.company.name);expect(screen.queryByRole('table')).toBeNull();
+    const selectHigh=async()=>{
+      await user.click(screen.getByRole('button',{name:en.portal.ui.filters}));
+      const drawer=await screen.findByRole('dialog',{name:en.portal.ui.filters});
+      await user.click(within(drawer).getByRole('button',{name:en.lpsProjects.potential}));
+      await user.click(await screen.findByRole('checkbox',{name:en.lpsProjects.levels.high}));
+      await user.click(screen.getByRole('button',{name:en.portal.ui.done}));
+      return drawer;
+    };
+    const cancelDrawer=await selectHigh();expect(router.state.location.search).not.toContain('potentials');
+    await user.click(within(cancelDrawer).getByRole('button',{name:en.portal.ui.close}));
+    expect(router.state.location.search).not.toContain('potentials');
+    const applyDrawer=await selectHigh();await user.click(within(applyDrawer).getByRole('button',{name:en.portal.ui.apply}));
+    expect(new URLSearchParams(router.state.location.search).getAll('potentials')).toEqual(['high']);
   });
   it('copied hidden filters are explicit invalid links and never become a broad request',async()=>{
     const calls=stub(),{user}=renderRoute('/lps/operator?cities=SECRET&sort=investmentUsd',{routes,locale:'en'});await screen.findByText(en.lpsOperator.invalidFilters);expect(calls.mock.calls.filter(([url])=>String(url).includes('/v1/lps'))).toHaveLength(0);await user.click(screen.getByRole('button',{name:en.lpsOperator.clear}));await screen.findByRole('table');

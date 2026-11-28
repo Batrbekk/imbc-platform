@@ -18,4 +18,10 @@ export class LpsOperatorController {
   entry(@Auth() auth:AuthContext,@Req() req:Request,@Param('id') id:string,@Query() query:unknown){return this.lps.entry({actor:auth.user,ip:auditIp(req)},id,localeQuery.parse(query).locale);}
   @Get('dashboard') @Can('lps.dashboard')
   dashboard(@Auth() auth:AuthContext,@Req() req:Request,@Query() query:unknown){return this.lps.dashboard({actor:auth.user,ip:auditIp(req)},query);}
+  @Get('projects') @Can('lps.read')
+  projects(@Auth() auth:AuthContext,@Req() req:Request,@Query() query:unknown){return this.lps.projects({actor:auth.user,ip:auditIp(req)},query);}
+  @Get('projects/overview') @Can('lps.dashboard')
+  projectOverview(@Auth() auth:AuthContext,@Req() req:Request,@Query() query:unknown){return this.lps.projectOverview({actor:auth.user,ip:auditIp(req)},query);}
+  @Get('projects/:id') @Can('lps.read')
+  project(@Auth() auth:AuthContext,@Req() req:Request,@Param('id') id:string,@Query() query:unknown){return this.lps.project({actor:auth.user,ip:auditIp(req)},id,localeQuery.parse(query).locale);}
 }

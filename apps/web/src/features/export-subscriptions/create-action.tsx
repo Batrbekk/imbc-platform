@@ -33,6 +33,7 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   const navigate = useNavigate();
   const nameId = useId();
   const draft = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(currentSearch)));
+  const unsupported = draft.success && (draft.data.productTier3 !== undefined || draft.data.agarYear !== undefined);
   const [snapshot, setSnapshot] = useState<{ url: string; operationId: string } | null>(null);
   const [name, setName] = useState("");
   const [format, setFormat] = useState<ExportSubscription["format"]>("xlsx");
@@ -81,19 +82,25 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   return <Dialog open={snapshot !== null} onOpenChange={open => {
     if (mutation.isPending) return;
     if (open) {
-      if (!draft.success) return;
+      if (!draft.success || unsupported) return;
       setName(""); setFormat("xlsx"); setPeriod("weekly"); setInvalid(false); mutation.reset();
       setSnapshot({ url: currentSearch, operationId: crypto.randomUUID() });
     } else setSnapshot(null);
   }}>
     {trigger === "portal" ? (
       // Телефон: прототип прячет подписку (`[data-mobile-desktop-only]`, NFR-14).
-      <DialogTrigger render={<button type="button" className={buttonClass({})} data-fa="catalogue-subscribe"
-        data-mobile-desktop-only="" disabled={!draft.success} />}>
-        <Icon name="calendar-blank" /><span>{portal("subscribe")}</span>
-      </DialogTrigger>
+      <>
+        <DialogTrigger render={<button type="button" className={buttonClass({})} data-fa="catalogue-subscribe"
+          data-mobile-desktop-only="" disabled={!draft.success || unsupported}
+          aria-describedby={unsupported ? `${nameId}-unavailable` : undefined} />}>
+          <Icon name="calendar-blank" /><span>{portal("subscribe")}</span>
+        </DialogTrigger>
+        {unsupported && <small id={`${nameId}-unavailable`} className="basis-full text-slate-600" data-mobile-desktop-only="">
+          {portal("subscriptionFilterUnavailable")}
+        </small>}
+      </>
     ) : (
-      <DialogTrigger render={<Button variant="outline" disabled={!draft.success} />}>
+      <DialogTrigger render={<Button variant="outline" disabled={!draft.success || unsupported} />}>
         <FilePlusIcon />{t("subscribe")}
       </DialogTrigger>
     )}

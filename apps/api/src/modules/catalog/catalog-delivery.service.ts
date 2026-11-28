@@ -1,3 +1,4 @@
+import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {catalogAuthorityStream} from './catalog-authority-stream.js';
 import { Inject, Injectable } from '@nestjs/common';
 import type { CatalogFilter } from '@imbc/contracts';
@@ -29,6 +30,7 @@ export class CatalogDeliveryService{
  async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',budget?:CatalogExportWorkBudget){
    const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
+   assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'));
    const conditions=this.catalog.buildConditions(filters,scope==='all'?'internal':'public');
    if(scope==='visible')conditions.push(sql`catalog_projection_current(catalog_visible.profile_id)`);
    const where=conditions.length?and(...conditions)!:sql`true`;

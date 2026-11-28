@@ -42,8 +42,8 @@ function StatusBadge({ status }: { status: ProfileStatus }) {
       return <Badge label={t("eondirisData")} tone="info" />;
     case "fresh":
       return <FreshnessStatusBadge status={status.status} />;
-    case "surveyNotDone":
-      return <Badge label={t("surveyNotDone")} tone="neutral" />;
+    case "surveyUnconfirmed":
+      return <Badge label={t("surveyUnconfirmed")} tone="neutral" />;
     case "pending":
       return <Badge label={company("pending")} tone="warning" />;
   }

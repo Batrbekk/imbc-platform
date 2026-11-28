@@ -25,7 +25,7 @@ export type ProfileStatus =
   | { kind: "tier"; tier: ProfileTier }
   | { kind: "eondiris" }
   | { kind: "fresh"; status: UpdateStatus }
-  | { kind: "surveyNotDone" }
+  | { kind: "surveyUnconfirmed" }
   | { kind: "pending" };
 
 export type ProfileView = {
@@ -61,7 +61,7 @@ function statusesOf(company: CompanyPage | CatalogPublicCompany, verified: Catal
   ];
   if (verified?.main_information.registry.registered === true) items.push({ kind: "eondiris" });
   items.push({ kind: "fresh", status: company.updateStatus });
-  if (company.siteSurveyed === false) items.push({ kind: "surveyNotDone" });
+  if (company.siteSurveyed === false) items.push({ kind: "surveyUnconfirmed" });
   // Показаны последние проверенные значения (OPR-11); в прототипе такой плашки нет.
   if (company.pendingChanges) items.push({ kind: "pending" });
   return items;

@@ -1,6 +1,6 @@
 import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
-import { ROLES,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
+import { ROLES,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsProjectSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll,afterEach,beforeAll,beforeEach,describe,expect,it } from 'vitest';
@@ -51,7 +51,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
   });
   afterEach(async()=>{await pool.query("update policy_rule set effect='allow' where role='operator' and action in('lps.read','lps.dashboard')");await pool.query("update user_accounts set role='operator',state='active',organization_id=$2 where id=$1",[accounts.operator,org]);await pool.query("update organizations set type='operator' where id=$1",[org]);});
   afterAll(async()=>{await op?.close();await staff?.close();await pool?.end();});
-  const body=async(response:Response)=>{expect(response.status).toBeLessThan(300);return await response.json();};
+  const body=async(response:Response)=>{
+    const result=await response.json();
+    const problem=result as {code?:string;errors?:{path:string;message:string}[]}|null;
+    const fields=Array.isArray(problem?.errors)?problem.errors.map(({path,message})=>path||(/^Unrecognized keys?:/.test(message)?message:'<root>')).join(','):'';
+    expect(response.status,`LPS request failed: ${problem?.code??''} ${fields}`).toBeLessThan(300);
+    return result;
+  };
   const create=async(input:unknown)=>lpsEntryReadSchema.parse(await body(await staff.send('POST','/api/v1/lps/entries','expert',input)));
   const list=async(query='')=>lpsOperatorListSchema.parse(await body(await op.get(`${root}/entries?${query}`,'operator')));
   const dashboard=async(query='')=>lpsOperatorDashboardSchema.parse(await body(await op.get(`${root}/dashboard?${query}`,'operator')));
@@ -100,6 +106,44 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
   it('wrong dictionary IDs, malformed UUIDs, reversed dates and out-of-range pages fail closed',async()=>{
     for(const query of [`regionIds=${refs.KZ}`,`commodityGroupIds=${refs.A1}`,'statusIds=no','lastUpdatedFrom=2026-11-20&lastUpdatedTo=2026-11-01','limit=201','offset=-1'])expect((await op.get(root+'/entries?'+query,'operator')).status).toBe(400);
     expect((await op.get(`${root}/entries/00000000-0000-4000-8000-000000000099`,'operator')).status).toBe(404);
+  });
+  it('filters and counts authorized project rows without widening the historical seven-field API',async()=>{
+    const updated=lpsEntryReadSchema.parse(await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),potential:'high'})));
+    expect(updated.potential).toBe('high');
+    const projects=async(query='')=>lpsProjectListSchema.parse(await body(await op.get(`${root}/projects?${query}`,'operator')));
+    const filtered=await projects(`potentials=high&commodityTypeIds=${refs.A2}&statusIds=${refs.planning}`);
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0]).toMatchObject({
+      id:first.id,potential:'high',manufacturerProfileId:null,commodityTypes:expect.arrayContaining([expect.objectContaining({code:'A2'})]),
+    });
+    expect(JSON.stringify(filtered)).not.toMatch(/HIDDEN_|investmentUsd|newJobs|hidden@fixture\.local/);
+    expect((await projects('potentials=medium')).items).toEqual([]);
+    expect((await projects('commodityTypeIds=unknown')).items.map(row=>row.id)).toEqual([unknown.id]);
+    expect((await op.get(`${root}/projects?commodityTypeIds=${refs.A}`,'operator')).status).toBe(400);
+    const overview=lpsProjectOverviewSchema.parse(await body(await op.get(`${root}/projects/overview?commodityTypeIds=${refs.A1}&statusIds=${refs.planning}&potentials=high`,'operator')));
+    expect(overview.totalEntries).toBe(2);
+    expect(overview.potentialByStatus).toEqual(expect.arrayContaining([
+      {statusId:refs.planning,potential:'high',count:1},{statusId:refs.localized,potential:null,count:1},
+    ]));
+    const detail=lpsProjectSchema.parse(await body(await op.get(`${root}/projects/${first.id}`,'operator')));
+    expect(detail.potential).toBe('high');
+    expect(await list()).not.toMatchObject({items:expect.arrayContaining([expect.objectContaining({potential:'high'})])});
+    expect((await op.get(`${root}/entries?potentials=high`,'operator')).status).toBe(400);
+    expect((await op.get(`${root}/projects`,'observer')).status).toBe(403);
+    expect((await op.get(`${root}/projects/overview`,'expert')).status).toBe(403);
+    await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',write(first)));
+    expect((await projects('potentials=high')).total).toBe(1);
+    await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),potential:null}));
+    expect((await projects('potentials=high')).total).toBe(0);
+  });
+  it('does not reveal the linked draft profile ID to an operator',async()=>{
+    const manufacturer=(await pool.query("select organization_id from user_accounts where id=$1",[accounts.manufacturer])).rows[0].organization_id;
+    const profile=(await pool.query("insert into manufacturer_profile(organization_id) values($1) returning id",[manufacturer])).rows[0].id;
+    const revised=lpsEntryReadSchema.parse(await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),manufacturerProfileId:profile})));
+    expect(revised.manufacturerProfileId).toBe(profile);
+    const response=await body(await op.get(`${root}/projects/${first.id}`,'operator'));
+    expect(lpsProjectSchema.parse(response).manufacturerProfileId).toBeNull();
+    expect(JSON.stringify(response)).not.toContain(profile);
   });
   it('staff logical deletion removes compact rows and counts without revealing history or children',async()=>{
     expect((await staff.send('DELETE',`/api/v1/lps/entries/${first.id}`,'administrator')).status).toBe(204);expect((await list()).total).toBe(2);expect((await op.get(`${root}/entries/${first.id}`,'operator')).status).toBe(404);expect((await op.get(`${root}/entries/${first.id}/history`,'operator')).status).toBe(404);

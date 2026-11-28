@@ -428,6 +428,20 @@
       "when": 1795001050000,
       "tag": "0060_forecast_imbc_staff_read",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795932000000,
+      "tag": "0061_lps_localization_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795932010000,
+      "tag": "0062_agar_program_participant",
+      "breakpoints": true
     }
   ]
 }
