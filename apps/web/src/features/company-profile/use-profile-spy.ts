@@ -86,6 +86,9 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
     }
     function spy() {
       frame = 0;
+      // Высота шапки оболочки меняется при прокрутке (compact) и по ходу перехода: перемеряем на каждом кадре, чтобы
+      // `--topbar-height` панели не отставал от неё.
+      measure();
       syncSticky();
       const items = Array.from(page.current?.querySelectorAll<HTMLElement>("[data-profile-section]") ?? []);
       if (!items.length) {

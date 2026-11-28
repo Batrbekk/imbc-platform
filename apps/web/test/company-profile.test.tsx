@@ -15,7 +15,7 @@ import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
-import { stubApi } from "./support/api";
+import { problem, stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
 import { renderRoute } from "./support/render";
 
@@ -650,5 +650,134 @@ describe("внутренняя карточка без публикации и �
     expect(document.title).toBe(`${ru.company.title} · ${ru.common.appName}`);
     expect(document.querySelectorAll("title")).toHaveLength(1);
     expect(screen.queryAllByRole("heading", { level: 1 })).toHaveLength(0);
+  });
+});
+
+describe("ширина страницы и состояния (OPR-09)", () => {
+  /** Рамка страницы — прямой потомок контейнера маршрута `#view-final`, без обёртки `max-w-5xl` между ними. */
+  const expectFullWidth = () => {
+    const view = document.getElementById("view-final") as HTMLElement;
+    const frame = view.querySelector("section.profile-page, section[data-screen='OP-03']") as HTMLElement;
+    expect(frame.parentElement).toBe(view);
+    expect(view.querySelector(".max-w-5xl")).toBeNull();
+  };
+
+  it("профиль на всю ширину во всех состояниях", async () => {
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    expectFullWidth();
+    cleanup();
+
+    open("director", internalCard(null));
+    await screen.findByRole("heading", { level: 1 });
+    expectFullWidth();
+    cleanup();
+
+    stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: problem(404, "not_found") });
+    renderRoute(`/companies/${ID}`, { locale: "en" });
+    // Не найдено: карточка прототипа и ссылка «Вернуться в каталог» на /catalog.
+    expect((await screen.findByRole("link", { name: company.backToCatalogue })).getAttribute("href")).toBe("/catalog");
+    expectFullWidth();
+    cleanup();
+
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      [`GET ${API}`]: () => Response.json({ status: 503, code: "unavailable", title: "unavailable" }, { status: 503 }),
+    });
+    renderRoute(`/companies/${ID}`, { locale: "en" });
+    await screen.findByRole("alert");
+    expectFullWidth();
+    cleanup();
+
+    stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: () => new Promise<Response>(() => {}) });
+    renderRoute(`/companies/${ID}`, { locale: "en" });
+    await waitFor(() => expect(document.querySelector(".profile-page .skeleton-line")).toBeTruthy());
+    expectFullWidth();
+  });
+});
+
+describe("короткая страница и высота шапки оболочки", () => {
+  it("страница без прокрутки: активна «Сведения», а не последний раздел", async () => {
+    stubLayout();
+    // Документ не прокручивается: высота равна нулю, окно не сдвинуто.
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 100 });
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    scrollWindow(0);
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(current(mainNav())).toBe("about");
+  });
+
+  it("--topbar-height следует за высотой шапки оболочки на каждом кадре", async () => {
+    stubLayout();
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    const page = document.querySelector('section[data-screen="OP-03"]') as HTMLElement;
+    await waitFor(() => expect(page.style.getPropertyValue("--topbar-height")).toBe("60px"));
+    layout.shell = 98;
+    scrollWindow(10);
+    await waitFor(() => expect(page.style.getPropertyValue("--topbar-height")).toBe("98px"));
+  });
+});
+
+describe("одна загрузка PDF на страницу (OPR-13)", () => {
+  const PDF = `${API}/pdf`;
+  const barButton = () => stickyBar().querySelector('[data-fa="profile-pdf-download"]') as HTMLElement;
+  const showBar = async () => {
+    layout.headerBottom = 20;
+    scrollWindow(700);
+    await waitFor(() => expect(stickyBar().getAttribute("data-visible")).toBe("true"));
+  };
+  const hideBar = async () => {
+    layout.headerBottom = 300;
+    scrollWindow(0);
+    await waitFor(() => expect(stickyBar().getAttribute("data-visible")).toBe("false"));
+  };
+
+  it("щелчок по кнопке шапки, затем панели — один запрос", async () => {
+    stubLayout();
+    let release!: (response: Response) => void;
+    const api = stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      [`GET ${API}`]: { body: operatorCard() },
+      [`GET ${PDF}`]: () => new Promise<Response>((resolve) => (release = resolve)),
+    });
+    const { user } = renderRoute(`/companies/${ID}`, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: company.downloadPdf }));
+    await waitFor(() => expect(api.mock.calls.filter(([url]) => url === PDF)).toHaveLength(1));
+    await showBar();
+    // Скачивание идёт: кнопка панели занята тем же состоянием и щелчок запроса не добавляет.
+    expect(barButton().hasAttribute("disabled")).toBe(true);
+    await user.click(barButton());
+    expect(api.mock.calls.filter(([url]) => url === PDF)).toHaveLength(1);
+    // «Подготавливаем…» — одно, под панелью, которая на виду.
+    expect(document.querySelectorAll('[role="status"][data-download-message]')).toHaveLength(1);
+    expect(stickyBar().querySelector("[data-download-message]")).toBeTruthy();
+    release(new Response("x", { status: 500 }));
+    await waitFor(() => expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1));
+  });
+
+  it("сбой после возврата наверх виден: одна ошибка под кнопкой шапки, не в скрытой панели", async () => {
+    stubLayout();
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      [`GET ${API}`]: { body: operatorCard() },
+      [`GET ${PDF}`]: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return new Response("x", { status: 500 });
+      },
+    });
+    const { user } = renderRoute(`/companies/${ID}`, { locale: "en" });
+    await screen.findByRole("heading", { level: 1 });
+    await showBar();
+    await user.click(barButton());
+    await hideBar();
+    const alert = await screen.findByRole("alert");
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(stickyBar().contains(alert)).toBe(false);
+    expect(alert.textContent).toBe(en.catalogDownload.failed);
   });
 });

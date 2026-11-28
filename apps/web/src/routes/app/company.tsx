@@ -75,8 +75,9 @@ export function CompanyPage() {
     (result.error instanceof ApiError && (result.error.status === 404 || result.error.status === 400));
 
   const onCardUnavailable = () => void client.resetQueries({ queryKey: cardKey, exact: true });
+  // Без обёртки: `section[data-screen="OP-03"]` — прямой потомок `#view-final`, как в прототипе (во всю ширину содержимого).
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <>
       <PageTitle title={company ? companyNames(company, locale)[0] : internal ? internalProfileName(internal) ?? t("title") : t("title")} />
       {company || internal ? (
         <ProfilePage company={company ?? undefined} internal={internal} session={session} back={back} onCardUnavailable={onCardUnavailable}>
@@ -89,7 +90,7 @@ export function CompanyPage() {
       ) : (
         <ProfileLoading />
       )}
-    </div>
+    </>
   );
 }
 

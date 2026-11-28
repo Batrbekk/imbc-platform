@@ -5,6 +5,7 @@ import { type ReactNode, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
+import { useCatalogDownload } from "@/features/catalog-downloads/actions";
 import { useFormat } from "@/i18n/format";
 import type { Me } from "@/lib/session";
 import { buttonClass } from "@/portal/ui/button";
@@ -62,9 +63,11 @@ function ProfileFrame({
   const bar = useRef<HTMLDivElement>(null);
   // `?tab=` читается один раз, при входе: неизвестное значение — «Сведения».
   const spy = useProfileSpy({ tabs: PROFILE_TABS, initialTab: isProfileTab(tab) ? tab : "about", header, bar, page });
+  // Одно скачивание PDF на страницу: обе кнопки (шапка, панель) делят его; сообщение — у той, что на виду.
+  const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
   const actions = (compact: boolean) => (
-    <ProfileHeaderActions profileId={company.profileId} session={session} internal={internal} compact={compact}
-      onCardUnavailable={onCardUnavailable} />
+    <ProfileHeaderActions profileId={company.profileId} role={session?.user.role} download={internal ? null : download}
+      compact={compact} messages={compact === spy.stickyVisible} />
   );
   return (
     <section ref={page} data-screen="OP-03" data-company={company.profileId} className="profile-page">

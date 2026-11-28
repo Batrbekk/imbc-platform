@@ -1,11 +1,10 @@
-import { can } from "@imbc/contracts";
+import { can, type Role } from "@imbc/contracts";
 import type { ReactNode, RefObject } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
-import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
+import { CatalogDownloadControl, type CatalogDownload } from "@/features/catalog-downloads/actions";
 import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
-import type { Me } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { CopyValue } from "@/portal/ui/copy-value";
 import { linkClass } from "@/portal/ui/field";
@@ -106,25 +105,26 @@ export function ProfileStatuses({ statuses }: { statuses: ProfileStatus[] }) {
 /**
  * `profileHeaderAction`. Оператор с `operator_request.send` — «Запросить данные»; оператору и наблюдателю
  * публичной карточки — PDF (OPR-13; у Оператора прототипа PDF нет, решение плана — оба). Сотруднику IMBC ни того,
- * ни другого. Права решает сервер, интерфейс только прячет (GEN-08).
+ * ни другого. Права решает сервер, интерфейс только прячет (GEN-08). Скачивание одно на страницу (`download`):
+ * кнопки шапки и панели его делят, а сообщение о ходе и сбое показывает та из них, что на виду (`messages`).
  */
 export function ProfileHeaderActions({
   profileId,
-  session,
-  internal,
+  role,
+  download,
   compact = false,
-  onCardUnavailable,
+  messages,
 }: {
   profileId: string;
-  session: Me | undefined;
-  internal: boolean;
+  role: Role | undefined;
+  /** `null` — внутренняя карточка: PDF не предлагается. */
+  download: CatalogDownload | null;
   compact?: boolean;
-  onCardUnavailable: () => void;
+  messages: boolean;
 }) {
   const t = useTranslations("portal.company");
-  const role = session?.user.role;
   const request = role === "operator" && can(role, "operator_request.send") !== null;
-  if (!request && internal) return null;
+  if (!request && !download) return null;
   return (
     <div className="flex items-start gap-2 shrink-0">
       {request ? (
@@ -139,16 +139,15 @@ export function ProfileHeaderActions({
           {t("requestData")}
         </Link>
       ) : null}
-      {internal ? null : (
-        <CatalogDownloadAction
+      {download ? (
+        <CatalogDownloadControl
+          download={download}
           kind="company"
-          me={session}
           target={profileId}
-          ready
           appearance={compact ? "profileCompact" : "profile"}
-          onCardUnavailable={onCardUnavailable}
+          messages={messages}
         />
-      )}
+      ) : null}
     </div>
   );
 }

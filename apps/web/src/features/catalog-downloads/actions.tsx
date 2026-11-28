@@ -203,11 +203,14 @@ export function useCatalogDownload(
 
 /**
  * `menu` — прежний вид (кнопка shadcn; выпадающий список форматов в каталоге); `profile` и `profileCompact` —
- * кнопка `profile-primary` шапки профиля компании и её липкой панели (`profileHeaderAction` прототына:
+ * кнопка `profile-primary` шапки профиля компании и её липкой панели (`profileHeaderAction` прототипа:
  * значок `file-pdf`, `data-fa="profile-pdf-download"`). В каталоге выгрузку открывает `CatalogueExportButton`,
  * а не `kind="catalog"`.
  */
 export type DownloadAppearance = "menu" | "profile" | "profileCompact";
+
+/** Результат `useCatalogDownload`: его можно передать нескольким кнопкам, чтобы страница вела одно скачивание. */
+export type CatalogDownload = ReturnType<typeof useCatalogDownload>;
 
 export function CatalogDownloadAction({
   me,
@@ -224,9 +227,29 @@ export function CatalogDownloadAction({
   onCardUnavailable?: () => void;
   appearance?: DownloadAppearance;
 }) {
+  const download = useCatalogDownload(me, kind, target, ready, onCardUnavailable);
+  return <CatalogDownloadControl download={download} target={target} kind={kind} appearance={appearance} />;
+}
+
+/**
+ * Кнопка и сообщения по готовому `download`. `messages={false}` прячет «Подготавливаем…» и ошибку: страница с двумя
+ * кнопками (шапка и липкая панель профиля) показывает их один раз, у той, что сейчас на виду.
+ */
+export function CatalogDownloadControl({
+  download,
+  target,
+  kind,
+  appearance = "menu",
+  messages = true,
+}: {
+  download: CatalogDownload;
+  target: string;
+  kind: Kind;
+  appearance?: DownloadAppearance;
+  messages?: boolean;
+}) {
   const t = useTranslations("catalogDownload");
   const company = useTranslations("portal.company");
-  const download = useCatalogDownload(me, kind, target, ready, onCardUnavailable);
   if (!download.visible) return null;
   const disabled = download.disabled || download.busy;
   const compact = appearance === "profileCompact";
@@ -261,12 +284,12 @@ export function CatalogDownloadAction({
           {company("downloadPdf")}
         </button>
       )}
-      {download.busy && (
+      {messages && download.busy && (
         <p role="status" className="text-sm text-muted-foreground" data-download-message="">
           {t("preparing")}
         </p>
       )}
-      {download.failure && (
+      {messages && download.failure && (
         <p role="alert" className="text-sm text-destructive" data-download-message="">
           {t(download.failure)}
         </p>
