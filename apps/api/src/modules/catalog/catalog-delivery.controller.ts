@@ -36,7 +36,9 @@ export class CatalogDeliveryController{
   requireCatalogContext(auth,expected);const f=await this.delivery.pdf(auth.user,parseOrThrow(z.uuid(),id),req.method==='HEAD');
   return new StreamableFile(f.body,{type:f.mediaType,length:f.body.length,disposition:contentDisposition(f.filename)});}
  @Post('exports/preview') @Can('catalog.export')
- preview(@Auth()auth:AuthContext,@Body()input:unknown){const f=parseOrThrow(catalogFilterSchema,input);return this.delivery.preview(auth.user,f);}
+ preview(@Auth()auth:AuthContext,@Body()input:unknown,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
+  // OPR-14, GEN-08: the export dialog's counts belong to the identity the page was rendered for, as the export does.
+  requireCatalogContext(auth,expected);const f=parseOrThrow(catalogFilterSchema,input);return this.delivery.preview(auth.user,f);}
  @Post('exports') @Can('catalog.export')
  async export(@Auth()auth:AuthContext,@Body()input:unknown,@Req()req:Request,@Res({passthrough:true})res:Response,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
   requireCatalogContext(auth,expected);
