@@ -57,7 +57,8 @@ describe("portal messages", () => {
   });
 
   it("плейсхолдеры одинаковы во всех языках", () => {
-    const names = (value: string) => [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+    // Множество имён: в ICU-формах plural один и тот же {total} стоит в каждой форме (kk — только в other).
+    const names = (value: string) => [...new Set([...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
     for (const [key, value] of Object.entries(portal.ru)) {
       expect(names(portal.kk[key] ?? ""), key).toEqual(names(value));
       expect(names(portal.en[key] ?? ""), key).toEqual(names(value));
@@ -70,6 +71,82 @@ describe("portal messages", () => {
     expect(portal.ru["shell.navigation"]).toBe("Меню");
     expect(portal.ru["shell.help"]).toBe("Справка");
     expect(portal.ru["roles.expert"]).toBe("Специалист IMBC");
+  });
+
+  describe("portal.catalogue и portal.company — тексты каталога и профиля (LANG-02, OPR-06, OPR-10)", () => {
+    const group = (entries: Record<string, string>, name: string) =>
+      Object.keys(entries)
+        .filter((key) => key.startsWith(`${name}.`))
+        .sort();
+    const names = (value: string) => [...new Set([...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
+
+    it("ключи каталога и профиля на трёх языках", () => {
+      for (const name of ["catalogue", "company"]) {
+        const expected = group(portal.ru, name);
+        expect(expected.length, name).toBeGreaterThan(20);
+        expect(group(portal.kk, name), `kk: ${name}`).toEqual(expected);
+        expect(group(portal.en, name), `en: ${name}`).toEqual(expected);
+        for (const key of expected) {
+          for (const [locale, entries] of Object.entries(portal)) {
+            expect(entries[key]?.trim(), `${locale}: portal.${key}`).toBeTruthy();
+            expect(names(entries[key] ?? ""), `${locale}: portal.${key}`).toEqual(names(portal.ru[key] ?? ""));
+          }
+        }
+      }
+      for (const key of ["filters", "filtersCount"]) {
+        for (const entries of Object.values(portal)) expect(entries, key).toHaveProperty(`ui.${key}`);
+      }
+    });
+
+    it("ключи, названные в плане, на месте", () => {
+      for (const key of [
+        "catalogue.subtitle",
+        "catalogue.export",
+        "catalogue.exportDialog.submit",
+        "catalogue.tier.tier_1",
+        "catalogue.columns.verification",
+        "catalogue.freshUnresponsive",
+        "company.tab.contacts",
+        "company.card.eondiris",
+        "company.kv.legalName",
+        "company.productCount",
+        "company.focal",
+        "company.downloadPdf",
+      ]) {
+        expect(portal.ru, key).toHaveProperty(key);
+      }
+    });
+
+    it("строки дословно по прототипу", () => {
+      expect(portal.ru["catalogue.title"]).toBe("Производители");
+      expect(portal.en["catalogue.emptyTitle"]).toBe("No Manufacturers Found");
+      expect(portal.kk["catalogue.freshActive"]).toBe("Деректер өзекті");
+      expect(portal.en["company.requestData"]).toBe("Request Information");
+      expect(portal.kk["company.sections"]).toBe("Профиль бөлімдері");
+    });
+
+    it("значения, взятые из существующих ключей, совпадают с ними", () => {
+      const existing = {
+        "catalogue.copyLink": ["catalog", "copyLink"],
+        "catalogue.freshUnresponsive": ["catalog", "status", "unresponsive"],
+      } as const;
+      const read = (root: unknown, path: readonly string[]) =>
+        path.reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], root);
+      for (const [key, path] of Object.entries(existing)) {
+        expect(portal.ru[key]).toBe(read(ru, path));
+        expect(portal.kk[key]).toBe(read(kk, path));
+        expect(portal.en[key]).toBe(read(en, path));
+      }
+    });
+
+    it("нет форматирования чисел и дат в сообщениях", () => {
+      for (const [locale, entries] of Object.entries(portal)) {
+        for (const [key, value] of Object.entries(entries)) {
+          if (!key.startsWith("catalogue.") && !key.startsWith("company.")) continue;
+          expect(value, `${locale}: portal.${key}`).not.toMatch(/#|, ?number|, ?date/);
+        }
+      }
+    });
   });
 
   describe("portal.auth — тексты экранов входа (js/locales/auth.js прототипа)", () => {
