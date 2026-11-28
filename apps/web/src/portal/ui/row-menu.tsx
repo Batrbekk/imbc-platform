@@ -58,8 +58,10 @@ export function RowMenu({ name, items }: { name: string; items: RowMenuItem[] })
                 {...(item.disabledReason ? { disabled: true } : { "data-fa": item.id })}
                 className={`w-full text-left px-3 py-2 text-xs rounded-[7px] ${item.danger ? "text-red-700" : "text-slate-700"} hover:bg-slate-50 flex items-center gap-2`}
                 onClick={() => {
-                  item.onSelect();
+                  // Фокус — на кнопку до onSelect: панель из пункта запомнит её как «открывший элемент».
                   setOpen(false);
+                  anchor?.focus({ preventScroll: true });
+                  item.onSelect();
                 }}
               >
                 {item.icon ? <Icon name={item.icon} /> : null}

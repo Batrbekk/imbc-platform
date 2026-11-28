@@ -12,17 +12,8 @@ import { useTranslations } from "use-intl";
 import { Button, GhostButton } from "./button";
 import { DiscardConfirmation } from "./discard-confirmation";
 import { Icon } from "./icon";
-
-/** Корень `#final-overlay` из прототипа: окна лежат в нём, от него зависит CSS (мобильные таблицы, печать). */
-function overlayRoot(): HTMLElement {
-  let root = document.getElementById("final-overlay");
-  if (!root) {
-    root = document.createElement("div");
-    root.id = "final-overlay";
-    document.body.appendChild(root);
-  }
-  return root;
-}
+import { overlayRoot } from "./panel-stack";
+import { usePanelSlot } from "./use-panel-stack";
 
 const FOCUSABLE = "button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],summary";
 const CLOSE_ACTIONS = '[data-fa="close-panel"],[data-fa="panel-close"]';
@@ -32,7 +23,11 @@ export type PanelProps = {
   title: string;
   /** Вызывается, когда закрытие подтверждено (сразу, если правок нет). */
   onClose: () => void;
-  /** Есть несохранённые правки; ввод в форме внутри панели тоже считается правкой (`F.markPanelDirty`). */
+  /**
+   * Есть несохранённые правки. Если задано (true или false) — решает оно, в том числе без `<form>`
+   * (отступление от `F.closePanel`, где нужна форма). Если нет — ввод в форме внутри панели
+   * считается правкой (`F.markPanelDirty`); признак сбрасывается при каждом открытии.
+   */
   dirty?: boolean;
   /** Кнопки подвала; по умолчанию «Закрыть». Кнопка с `data-fa="close-panel"` закрывает панель. */
   footer?: ReactNode;
@@ -77,6 +72,10 @@ function PanelDialog({
   const [touched, setTouched] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const discardOrigin = useRef<Element | null>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
+  const slot = usePanelSlot();
+  // `#final-panel-title` в документе один: у нижних окон id уникальный (CSS и aria-labelledby ждут канонический у верхнего).
+  const titleId = slot.covered ? `final-panel-title-${slot.id}` : "final-panel-title";
   const dialog = useRef<HTMLElement>(null);
 
   const keepEditing = () => {
@@ -86,13 +85,14 @@ function PanelDialog({
   };
   const requestClose = () => {
     if (confirming) return;
-    if (dirty || touched) {
+    if (dirty ?? touched) {
       discardOrigin.current = document.activeElement;
       setConfirming(true);
     } else onClose();
   };
 
   const keydown = useEffectEvent((event: KeyboardEvent) => {
+    if (!slot.isTop()) return;
     if (event.key === "Escape") {
       // Открытая всплывающая панель закрывается первой (её обработчик в `popover.tsx`).
       if (!confirming && document.getElementById("final-popover")?.firstElementChild) return;
@@ -103,7 +103,7 @@ function PanelDialog({
       return;
     }
     if (event.key !== "Tab") return;
-    const scope = document.getElementById("discard-confirmation") ?? root;
+    const scope = (confirming ? confirmation.current : dialog.current) ?? root;
     const focusable = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
       (element) => element.getClientRects().length && !element.closest("[inert]"),
     );
@@ -122,7 +122,6 @@ function PanelDialog({
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = "hidden";
     const frame = requestAnimationFrame(() => {
       const element = dialog.current;
       if (element?.isConnected && !element.contains(document.activeElement))
@@ -130,7 +129,6 @@ function PanelDialog({
     });
     return () => {
       cancelAnimationFrame(frame);
-      document.body.style.overflow = "";
       if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
     };
   }, [origin]);
@@ -152,7 +150,7 @@ function PanelDialog({
       <div
         className="final-backdrop"
         data-final-backdrop=""
-        inert={confirming}
+        inert={confirming || slot.covered}
         onClick={(event) => {
           if (event.target === event.currentTarget) requestClose();
         }}
@@ -166,7 +164,7 @@ function PanelDialog({
           data-panel-kind={kind}
           role={alert ? "alertdialog" : "dialog"}
           aria-modal="true"
-          aria-labelledby="final-panel-title"
+          aria-labelledby={titleId}
           onClick={onClick}
         >
           <header className="px-6 py-4 border-b border-border flex items-center justify-between gap-4 shrink-0 bg-white">
@@ -178,7 +176,7 @@ function PanelDialog({
               ) : null}
               <div className="min-w-0">
                 {eyebrow ? <p className="text-xs text-slate-500 mb-1">{eyebrow}</p> : null}
-                <h2 id="final-panel-title" className="font-heading text-[20px] font-bold text-slate-900 break-words">
+                <h2 id={titleId} className="font-heading text-[20px] font-bold text-slate-900 break-words">
                   {title}
                 </h2>
               </div>
@@ -191,7 +189,7 @@ function PanelDialog({
           </footer>
         </section>
       </div>
-      {confirming ? <DiscardConfirmation onKeep={keepEditing} onDiscard={onClose} /> : null}
+      {confirming ? <DiscardConfirmation rootRef={confirmation} onKeep={keepEditing} onDiscard={onClose} /> : null}
     </>,
     root,
   );

@@ -143,9 +143,32 @@ describe("RowMenu (F.menu)", () => {
     await userEvent.keyboard("{End}");
     expect(danger).toHaveFocus();
     // Tab закрывает меню и ставит фокус на кнопку; дальше браузер сам переводит его по странице.
-    await userEvent.keyboard("{Tab}");
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("выбор пункта возвращает фокус на кнопку до onSelect: панель из пункта возвращает фокус на неё", async () => {
+    function Row() {
+      const [panel, setPanel] = useState(false);
+      return (
+        <>
+          <RowMenu name="Р" items={[{ id: "open", label: "Открыть панель", onSelect: () => setPanel(true) }]} />
+          <Panel open={panel} title="Из меню" onClose={() => setPanel(false)}>
+            <p>тело</p>
+          </Panel>
+        </>
+      );
+    }
+    render(intl(<Row />));
+    const trigger = screen.getByRole("button", { name: /Действия/ });
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("menuitem"));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Закрыть окно" })).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it("без пунктов меню не открывается", async () => {
@@ -308,10 +331,13 @@ describe("Panel (F.panel, F.closePanel)", () => {
       expect(screen.queryByRole("alertdialog", { name: "Отменить изменения?" })).toBeNull();
       expect(document.querySelector("[data-final-backdrop]")).not.toHaveAttribute("inert");
       expect(onClose).not.toHaveBeenCalled();
+      const closeButton = screen.getByRole("button", { name: "Закрыть окно" });
+      expect(closeButton).toHaveFocus();
 
       await close();
       await userEvent.click(screen.getByRole("button", { name: "Продолжить редактирование" }));
       expect(onClose).not.toHaveBeenCalled();
+      expect(closeButton).toHaveFocus();
       expect(screen.getByRole("dialog", { name: "Правка" })).toBeInTheDocument();
 
       await close();
@@ -356,6 +382,122 @@ describe("Panel (F.panel, F.closePanel)", () => {
     unmount();
     expect(document.body.style.overflow).toBe("");
     expect(document.querySelector("#final-overlay")?.childElementCount ?? 0).toBe(0);
+  });
+});
+
+describe("Panel: стек окон, признак изменений", () => {
+  const two = (a: () => void, b: () => void) =>
+    intl(
+      <>
+        <Panel open title="Нижнее" onClose={a}>
+          <p>a</p>
+        </Panel>
+        <Panel open title="Верхнее" onClose={b}>
+          <p>b</p>
+        </Panel>
+      </>,
+    );
+
+  it("Escape закрывает только верхнее окно; нижнее закрыто для фокуса (inert)", async () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    render(two(a, b));
+    const backdrops = document.querySelectorAll("[data-final-backdrop]");
+    expect(backdrops[0]).toHaveAttribute("inert");
+    expect(backdrops[1]).not.toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    expect(b).toHaveBeenCalledTimes(1);
+    expect(a).not.toHaveBeenCalled();
+  });
+
+  it("Tab замыкается в верхнем окне, а не во всём #final-overlay", async () => {
+    render(two(vi.fn(), vi.fn()));
+    const top = screen.getByRole("dialog", { name: "Верхнее", hidden: true });
+    const buttons = within(top).getAllByRole("button");
+    await vi.waitFor(() => expect(buttons[0]).toHaveFocus()); // начальный фокус в кадре анимации
+    buttons.at(-1)!.focus();
+    await userEvent.tab();
+    expect(buttons[0]).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(buttons.at(-1)).toHaveFocus();
+  });
+
+  it("прокрутка: закрытие верхнего оставляет блокировку, закрытие последнего возвращает прежнее значение", () => {
+    document.body.style.overflow = "scroll";
+    const view = (upper: boolean, lower: boolean) =>
+      intl(
+        <>
+          <Panel open={lower} title="Нижнее" onClose={vi.fn()}>
+            <p>a</p>
+          </Panel>
+          <Panel open={upper} title="Верхнее" onClose={vi.fn()}>
+            <p>b</p>
+          </Panel>
+        </>,
+      );
+    const { rerender } = render(view(true, true));
+    expect(document.body.style.overflow).toBe("hidden");
+    rerender(view(false, true));
+    expect(document.body.style.overflow).toBe("hidden");
+    rerender(view(false, false));
+    expect(document.body.style.overflow).toBe("scroll");
+  });
+
+  it("размонтирование открытых окон освобождает место в стеке и блокировку", async () => {
+    document.body.style.overflow = "scroll";
+    const a = vi.fn();
+    const first = render(two(a, vi.fn()));
+    first.unmount();
+    expect(document.body.style.overflow).toBe("scroll");
+    // Новое окно снова верхнее и отвечает на Escape: в стеке не осталось чужих записей.
+    const b = vi.fn();
+    render(intl(<Panel open title="Новое" onClose={b}><p>n</p></Panel>));
+    await userEvent.keyboard("{Escape}");
+    expect(b).toHaveBeenCalledTimes(1);
+  });
+
+  function Form({ dirty }: { dirty?: boolean }) {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Снова
+        </button>
+        <Panel open={open} title="Форма" dirty={dirty} onClose={() => setOpen(false)}>
+          <form>
+            <input aria-label="Поле" />
+          </form>
+        </Panel>
+      </>
+    );
+  }
+
+  it("dirty={false} сильнее набранного текста", async () => {
+    render(intl(<Form dirty={false} />));
+    await userEvent.type(screen.getByLabelText("Поле"), "а");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("без dirty признак ставится вводом и сбрасывается при повторном открытии", async () => {
+    render(intl(<Form />));
+    await userEvent.type(screen.getByLabelText("Поле"), "а");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Отменить изменения" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Снова" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("dirty={true} спрашивает подтверждение и без формы", async () => {
+    const onClose = vi.fn();
+    render(intl(<Panel open title="Без формы" dirty onClose={onClose}><p>x</p></Panel>));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog", { name: "Отменить изменения?" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
