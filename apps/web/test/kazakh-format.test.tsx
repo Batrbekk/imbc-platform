@@ -140,4 +140,17 @@ describe("казахский интерфейс без данных kk в ICU б
     expect(screen.getByText(`${kk.dashboard.generatedAt.replace("{time}", "11.11.2026, 15:00")}`)).toBeTruthy();
     expect(kazakhRequests).toEqual([]);
   });
+
+  it("dateNumeric: dd.MM.yyyy по Алматы без обращения к Intl с локалью kk", async () => {
+    const { useFormat } = await import("@/i18n/format");
+    const { I18nProvider } = await import("@/i18n/provider");
+    const { renderHook } = await import("@testing-library/react");
+    const { result } = renderHook(() => useFormat(), {
+      wrapper: ({ children }) => <I18nProvider initialLocale="kk" initialMessages={kk}>{children}</I18nProvider>,
+    });
+    expect(result.current.dateNumeric("2026-10-15")).toBe("15.10.2026");
+    expect(result.current.dateNumeric("2026-11-28T20:30:00Z")).toBe("29.11.2026");
+    expect(result.current.dateNumeric("not a date")).toBe("—");
+    expect(kazakhRequests).toEqual([]);
+  });
 });

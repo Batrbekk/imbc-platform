@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dateOrNotSpecified, formatDate, formatNumber, initials, personInitials } from "@/portal/ui/format";
+import { initials, personInitials } from "@/portal/ui/format";
 import { formatPhone, isValidEmail, isValidPhone } from "@/portal/ui/validate";
 
 describe("formatPhone (js/ui.js)", () => {
@@ -48,26 +48,5 @@ describe("initials / personInitials", () => {
   it("инициалы человека", () => {
     expect(personInitials("  айгуль Нурлан ")).toBe("АН");
     expect(personInitials(undefined)).toBe("");
-  });
-});
-
-describe("formatDate / formatNumber", () => {
-  it("дата ДД.ММ.ГГГГ без сдвига часового пояса", () => {
-    expect(formatDate("2026-11-28", "ru")).toBe("28.11.2026");
-    expect(formatDate("2026-11-28", "kk")).toBe("28.11.2026");
-    expect(formatDate("2026-11-28", "en")).toBe("28.11.2026");
-  });
-  it("пустое и нечитаемое", () => {
-    expect(formatDate("", "ru")).toBe("—");
-    expect(formatDate(null, "ru")).toBe("—");
-    expect(formatDate("не дата", "ru")).toBe("не дата");
-  });
-  it("dateOrNotSpecified", () => {
-    expect(dateOrNotSpecified("", "ru", "Не указано")).toBe("Не указано");
-    expect(dateOrNotSpecified("2026-11-28", "ru", "Не указано")).toBe("28.11.2026");
-  });
-  it("число", () => {
-    expect(formatNumber(1234567, "ru")).toBe(new Intl.NumberFormat("ru-RU").format(1234567));
-    expect(formatNumber(0.5, "en", { style: "percent" })).toBe("50%");
   });
 });

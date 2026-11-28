@@ -13,6 +13,8 @@ export const NO_DATE = "—";
 export interface AppFormat {
   /** Дата без времени: «15.10.2026» (kk), «15 окт. 2026 г.» (ru), «Oct 15, 2026» (en); неверная — «—». */
   date(value: DateInput): string;
+  /** Дата цифрами, как `formatDate` прототипа: «15.10.2026» на kk, ru и en; «чистая» YYYY-MM-DD — тот же день; неверная — «—». */
+  dateNumeric(value: DateInput): string;
   /** Дата и время: «15.10.2026, 14:30» (kk, ru), «10/15/26, 2:30 PM» (en); неверная — «—». */
   dateTime(value: DateInput): string;
   /** Число: «1 234 567,5» (kk, ru), «1,234,567.5» (en). */
@@ -37,6 +39,7 @@ export function useFormat(): AppFormat {
   if (locale === "kk") return KAZAKH;
   return {
     date: (value) => withDate(value, (date) => format.dateTime(date, { dateStyle: "medium" })),
+    dateNumeric,
     dateTime: (value) => withDate(value, (date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" })),
     number: (value) => format.number(value),
     decimal: (value) => exactDecimal(value, locale),
@@ -48,6 +51,20 @@ function withDate(value: DateInput, render: (date: Date) => string): string {
   if (value === null || value === undefined) return NO_DATE;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? NO_DATE : render(date);
+}
+
+/**
+ * Дата dd.MM.yyyy на любом языке (прототип: `formatDate(value)` без параметров собирает день, месяц и год
+ * через точку). Момент — по часам Алматы; строка YYYY-MM-DD — календарный день без сдвига пояса.
+ */
+function dateNumeric(value: DateInput): string {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const day = new Date(`${value}T00:00:00Z`);
+    if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value) return NO_DATE;
+    const [year, month, date] = value.split("-");
+    return `${date}.${month}.${year}`;
+  }
+  return withDate(value, (date) => almatyFields(date).date);
 }
 
 const DAY_MS = 86_400_000;
@@ -139,6 +156,7 @@ function kazakhNumber(value: number): string {
 }
 
 const KAZAKH: AppFormat = {
+  dateNumeric,
   date: (value) => withDate(value, (date) => almatyFields(date).date),
   dateTime: (value) =>
     withDate(value, (instant) => {

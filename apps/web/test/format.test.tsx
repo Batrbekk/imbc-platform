@@ -75,4 +75,30 @@ describe("useFormat", () => {
       for (const value of [0, -1234.5, 1000, 1234567]) expect(format.number(value)).toBe(intl.format(value));
     }
   });
+
+  // dateNumeric — `formatDate(value)` прототипа без параметров (js/i18n.js): dd.MM.yyyy на всех трёх языках.
+  it("dateNumeric: dd.MM.yyyy на kk, ru и en", () => {
+    for (const locale of ["kk", "ru", "en"] as const) {
+      expect(formatFor(locale).dateNumeric("2026-10-15"), locale).toBe("15.10.2026");
+    }
+  });
+
+  it("dateNumeric: момент — по Алматы (UTC+5), «чистая» дата YYYY-MM-DD — тот же календарный день", () => {
+    for (const locale of ["kk", "ru", "en"] as const) {
+      const format = formatFor(locale);
+      expect(format.dateNumeric("2026-11-28T20:30:00Z"), locale).toBe("29.11.2026");
+      expect(format.dateNumeric("2026-11-28T18:59:00Z"), locale).toBe("28.11.2026");
+      expect(format.dateNumeric(new Date("2026-12-31T19:30:00Z")), locale).toBe("01.01.2027");
+      expect(format.dateNumeric("2026-11-28"), locale).toBe("28.11.2026");
+    }
+  });
+
+  it("dateNumeric: нет даты или она неверна — «—»", () => {
+    for (const locale of ["kk", "ru", "en"] as const) {
+      const format = formatFor(locale);
+      for (const value of [null, undefined, "", "not a date", "2026-02-30", Number.NaN, new Date("x")]) {
+        expect(format.dateNumeric(value), `${locale} ${String(value)}`).toBe("—");
+      }
+    }
+  });
 });
