@@ -1,0 +1,74 @@
+import type { ReactNode } from "react";
+import { useTranslations } from "use-intl";
+
+import { Missing } from "@/features/catalogue/catalogue-cells";
+import { Icon } from "@/portal/ui/icon";
+
+import { contactHref } from "./profile-data";
+
+/** `profileCard`: карточка раздела с заголовком, необязательным описанием и действием в шапке. */
+export function ProfileCard({
+  title,
+  action,
+  description,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="profile-card">
+      <header className="profile-card-header">
+        <div className="min-w-0">
+          <h2>{title}</h2>
+          {description ? (
+            <p className="profile-work-description" title={description}>
+              {description}
+            </p>
+          ) : null}
+        </div>
+        {action}
+      </header>
+      <div className="profile-card-body">{children}</div>
+    </section>
+  );
+}
+
+/** `profileKv`: строка «подпись — значение»; пустое значение — прочерк. */
+export function Kv({ label, children }: { label: string; children?: ReactNode }) {
+  const empty = children === null || children === undefined || children === false || children === "";
+  return (
+    <div className="kv-row">
+      <span className="kv-label">{label}</span>
+      <div className="kv-value">{empty ? <Missing /> : children}</div>
+    </div>
+  );
+}
+
+/** Подпись под значением строки (`span.block.text-xs.text-slate-500.mt-0.5`). */
+export function KvNote({ children }: { children: ReactNode }) {
+  return <span className="block text-xs text-slate-500 mt-0.5">{children}</span>;
+}
+
+/** `profileContactLink`: безопасная ссылка или значение с пометкой «Контакт недоступен». */
+export function ContactLink({ value, kind }: { value: string; kind: "email" | "website" }) {
+  const t = useTranslations("portal.company");
+  const href = contactHref(value, kind);
+  return href ? (
+    <a
+      className="profile-value-link"
+      href={href}
+      {...(kind === "website" ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+    >
+      {value}
+      <Icon name={kind === "email" ? "envelope-simple" : "arrow-up-right"} />
+    </a>
+  ) : (
+    <span className="profile-contact-unavailable">
+      {value}
+      <span className="block">{t("contactUnavailable")}</span>
+    </span>
+  );
+}

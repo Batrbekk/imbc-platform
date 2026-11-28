@@ -303,10 +303,10 @@ describe("Site Survey exact read projections", () => {
       await screen.findByRole("heading", { name: "Demo public company" });
       if (["expert", "director"].includes(role)) await screen.findByRole("link", { name: messages.en.openSurveys });
       if (["expert", "director", "operator", "observer"].includes(role))
-        await screen.findByText(messages.en.companyEvidence);
+        await screen.findByText(messages.en.report, { selector: "h3" });
       const link = screen.queryByRole("link", { name: messages.en.openSurveys });
       expect(Boolean(link)).toBe(["expert", "director"].includes(role));
-      expect(Boolean(screen.queryByText(messages.en.companyEvidence))).toBe(
+      expect(Boolean(screen.queryByText(messages.en.report, { selector: "h3" }))).toBe(
         ["expert", "director", "operator", "observer"].includes(role),
       );
       if (link) expect(link.getAttribute("href")).toBe(URL);
@@ -329,11 +329,13 @@ describe("Site Survey exact read projections", () => {
         },
       });
       renderRoute(`/companies/${PROFILE}`, { locale });
-      await screen.findByText(messages[locale].companyEvidence);
-      const report = within(screen.getByRole("region", { name: messages[locale].report }));
+      // Отчёт обследования — карточка в «Документах» профиля (OPR-09, OPR-10); даты — в «Категория и подтверждения».
+      const report = within(
+        (await screen.findByText(messages[locale].report, { selector: "h3" })).closest("article") as HTMLElement,
+      );
       expect(report.getByText("Demo signed report v11.pdf")).toBeTruthy();
       expect(report.getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${file().fileId}/content?version=11`);
-      expect(screen.getByText(messages[locale].noExpiry)).toBeTruthy();
+      expect(screen.getByText(`${messages[locale].expiresOn}: ${messages[locale].noExpiry}`)).toBeTruthy();
       expect(screen.queryByRole("link", { name: messages[locale].openSurveys })).toBeNull();
       expect(screen.queryByRole("button", { name: messages[locale].newRecord })).toBeNull();
       expect(screen.queryByRole("button", { name: messages[locale].editRecord })).toBeNull();
@@ -355,7 +357,7 @@ describe("Site Survey exact read projections", () => {
       });
       renderRoute(`/companies/${PROFILE}`, { locale: "en" });
       await screen.findByRole("heading", { name: company.nameEn });
-      expect(screen.queryByText(messages.en.companyEvidence)).toBeNull();
+      expect(screen.queryByText(messages.en.report, { selector: "h3" })).toBeNull();
       expect(screen.getAllByRole("link").some((link) => link.getAttribute("href")?.includes("/files/"))).toBe(false);
       expect(api.mock.calls.some(([url]) => String(url).includes("/site-surveys"))).toBe(false);
     },

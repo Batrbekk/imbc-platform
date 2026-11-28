@@ -1,0 +1,704 @@
+// Разделы профиля компании (OP-03): «Сведения», «Продукция», «Производство», «Документы», «Контакты»
+// (OPR-09, OPR-10, OPR-12, OPR-13, GEN-08, GEN-13, IMBC-22, NFR-14). Данные — свои, синтетические.
+import {
+  can,
+  catalogInternalCompanySchema,
+  catalogObserverCompanySchema,
+  catalogPublicCompanySchema,
+  companyPageSchema,
+  SECTION_KINDS,
+} from "@imbc/contracts";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { contactHref, fileUrl, profileView } from "@/features/company-profile/profile-data";
+import type { Me } from "@/lib/session";
+
+import en from "../messages/en.json";
+import kk from "../messages/kk.json";
+import ru from "../messages/ru.json";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+import { renderRoute } from "./support/render";
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ID = uuid(10);
+const API = `/api/v1/catalog/companies/${ID}`;
+const P = en.portal.company;
+const PDF = "application/pdf";
+
+type Role = "operator" | "observer" | "expert" | "director";
+
+function me(role: Role): Me {
+  return {
+    user: {
+      id: uuid(1),
+      email: `${role}@example.local`,
+      fullName: null,
+      role,
+      organizationId: uuid(2),
+      organizationType: role === "operator" || role === "observer" ? role : "imbc",
+      locale: "en",
+    },
+    gates: { mfa: true, responsibility: true },
+    homePath: "/dashboard",
+    otpDelivery: "email",
+  };
+}
+
+const names = (en_: string, ru_: string | null = null) => ({ kk: null, ru: ru_, en: en_ });
+const file = (n: number, over: Record<string, unknown> = {}) => ({
+  fileId: uuid(100 + n),
+  versionId: uuid(200 + n),
+  versionNumber: n,
+  originalName: `file-${n}.pdf`,
+  byteSize: 2 * 1024 * 1024,
+  mediaType: PDF,
+  contentAvailable: true,
+  canDownload: true,
+  ...over,
+});
+const lockedFile = (n: number, over: Record<string, unknown> = {}) =>
+  file(n, { versionId: null, versionNumber: null, contentAvailable: false, canDownload: false, byteSize: null, ...over });
+const image = (n: number, name: string) => file(n, { originalName: name, mediaType: "image/png", byteSize: 1024 });
+
+const line = (id: string, over: Record<string, unknown> = {}) => ({
+  identityId: id,
+  source: "manual" as const,
+  nameEn: null,
+  nameRu: null,
+  commodityTypeId: null,
+  tnVedCode: null,
+  tnVedEntryId: null,
+  kpved: [],
+  capacityQuantity: null,
+  capacityUnitId: null,
+  capacityText: null,
+  inCountryValueShare: null,
+  enstruCode: null,
+  enstruName: null,
+  unifiedRegisterRegistrationNumber: null,
+  unifiedRegisterActive: null,
+  unifiedRegisterIncludedOn: null,
+  productionSiteIdentityId: null,
+  note: null,
+  certificateIdentityIds: [],
+  ...over,
+});
+const group = { id: uuid(81), code: "A", names: names("Group A"), retired: false };
+const TYPE = { id: uuid(80), code: "valves", names: names("Valves"), retired: false, group };
+const UNIT = { id: uuid(82), code: "pcs", names: names("pcs per year"), retired: false };
+const A = uuid(60);
+const B = uuid(61);
+const REMOVED = uuid(62);
+const SITE = uuid(70);
+const REGION = uuid(40);
+
+const lines = () => [
+  line(A, {
+    nameEn: "Alpha valve",
+    nameRu: "Задвижка Альфа",
+    commodityTypeId: TYPE.id,
+    tnVedCode: "8481800000",
+    kpved: [{ code: "28.14", sourceName: "Taps", entryId: null }],
+    capacityQuantity: "1500.5",
+    capacityUnitId: UNIT.id,
+    inCountryValueShare: "42.5",
+    enstruCode: "E-1",
+    enstruName: "Enstru name",
+    unifiedRegisterRegistrationNumber: "REG-77",
+    unifiedRegisterActive: true,
+    unifiedRegisterIncludedOn: "2026-02-03",
+    productionSiteIdentityId: SITE,
+    note: "Synthetic note",
+    certificateIdentityIds: [uuid(31)],
+  }),
+  line(B, { nameEn: "Beta pump", nameRu: null, capacityText: "by order" }),
+];
+
+const sections = (over: Record<string, unknown> = {}) => ({
+  main_information: {
+    legalInformation: {
+      legalName: "Synthetic Works LLP",
+      alternativeName: "Synthetic Works EN",
+      legalForm: "LLP",
+      directorFullName: "Director Person",
+      stateRegisteredOn: "2015-05-06",
+      legalAddress: "Legal street 1",
+      founders: ["Founder One", "Founder Two"],
+      oked: [{ code: "25.11", name: "Metal structures" }],
+    },
+    website: "https://works.example.org",
+    companyPhone: "+7 700 000 00 01",
+    contactEmail: "info@works.kz",
+    registry: { registered: true, firstInclusionOn: "2024-01-02" },
+    regions: [{ id: REGION, code: "KZ-ATY", names: names("Atyrau Region") }],
+    sites: [{ identityId: SITE, address: "Plant road 5", city: "Atyrau", regionId: REGION, regionCode: "KZ-ATY" }],
+  },
+  contacts: {
+    contacts: Array.from({ length: 7 }, (_, i) => ({
+      fullName: `Contact Person ${i + 1}`,
+      position: `Position ${i + 1}`,
+      email: i === 1 ? "bad@example.com" : `person${i + 1}@works.kz`,
+      phone: `+7 701 000 00 0${i + 1}`,
+      roleId: null,
+      role: i === 0 ? { id: uuid(90), code: "sales", names: names("Sales"), retired: false } : null,
+    })),
+  },
+  personnel: {
+    managersCount: 3,
+    engineersCount: 20,
+    productionWorkersCount: 100,
+    nonresidentCount: 4,
+    totalHeadcount: 123,
+    organisationCharts: [file(1, { originalName: "chart.pdf" })],
+    cvs: [lockedFile(2, { originalName: "cv.pdf" })],
+  },
+  products: {
+    lines: lines(),
+    selectedReferences: { commodityTypes: [TYPE], tnVed: [], kpved: [], units: [UNIT] },
+    extract: file(3, { originalName: "extract.pdf" }),
+  },
+  production: {
+    areaSqm: "1234.5",
+    workshopCount: 4,
+    utilisationPercent: "77.25",
+    processes: [{ id: uuid(91), code: "weld", names: names("Welding"), retired: false }],
+    photos: [image(4, "shop floor.png"), lockedFile(5, { originalName: "locked.png", mediaType: "image/png" }), file(6, { originalName: "plan.pdf" })],
+    equipment: [
+      {
+        name: "Press 1",
+        typeId: null,
+        quantity: 2,
+        productIdentityIds: [A],
+        type: { id: uuid(92), code: "press", names: names("Press"), retired: false },
+        photo: image(7, "press.png"),
+      },
+    ],
+  },
+  certificates: {
+    certificates: [
+      {
+        identityId: uuid(31),
+        group: "company",
+        certificateType: null,
+        customTypeName: "ISO 9001",
+        notHeld: false,
+        number: "C-1",
+        issuingBody: "Issuer Body",
+        issuedOn: "2025-01-02",
+        expiresOn: "2027-11-12",
+        verified: true,
+        validity: "valid",
+        file: file(8, { originalName: "iso.pdf" }),
+      },
+      {
+        identityId: uuid(32),
+        group: "product",
+        certificateType: null,
+        customTypeName: "Lapsed cert",
+        notHeld: false,
+        number: null,
+        issuingBody: null,
+        issuedOn: null,
+        expiresOn: null,
+        verified: false,
+        validity: "expired",
+        file: null,
+      },
+    ],
+  },
+  documents: {
+    documents: [
+      { identityId: uuid(33), documentType: null, customName: "Charter doc", verified: true, file: file(9, { originalName: "charter.docx", mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }) },
+      { identityId: uuid(34), documentType: null, customName: "Hidden doc", verified: false, file: lockedFile(10) },
+    ],
+  },
+  ...over,
+});
+const FOCAL = { fullName: "Focal Person", position: "Commercial director", email: "focal@works.kz", phone: "+7 702 000 00 00" };
+const base = (over: Record<string, unknown> = {}) => ({
+  profileId: ID,
+  bin: "900000000001",
+  nameEn: "Synthetic Works EN",
+  nameRu: "ТОО «Синтетик Воркс»",
+  region: "KZ-ATY",
+  commodityGroups: ["A", "C"],
+  tnvedCodes: ["8481800000"],
+  mainTnved: "8481800000",
+  headcountTotal: 123,
+  certificates: [],
+  siteSurveyed: true,
+  tier: "tier_2",
+  unifiedRegister: true,
+  worksWithCount: 2,
+  updateStatus: "active",
+  pendingChanges: false,
+  verifiedAt: "2026-11-11T20:00:00Z",
+  companyPhone: "+7 700 000 00 01",
+  companyEmail: "info@works.kz",
+  focalPoint: FOCAL,
+  diligence: { checkedOn: "2026-10-01", enhancedDone: true },
+  siteSurvey: { visitStartedOn: "2026-09-01", visitEndedOn: "2026-09-03", expiresOn: null, report: { ...file(11, { originalName: "survey.pdf" }), uploadedAt: "2026-09-04T10:00:00.000Z" } },
+  tier3Products: [
+    { productLineIdentityId: A, nameEn: "Alpha valve", nameRu: null },
+    { productLineIdentityId: REMOVED, nameEn: null, nameRu: null },
+  ],
+  contractVersion: 2,
+  view: "public",
+  legalName: "Synthetic Works LLP",
+  suppliedNameEn: null,
+  profileRegisteredAt: "2026-11-01T00:00:00.000Z",
+  regions: ["KZ-ATY"],
+  verifiedSections: sections(),
+  ...over,
+});
+const operatorCard = (over: Record<string, unknown> = {}) => catalogPublicCompanySchema.parse(base(over));
+const omit = (value: Record<string, unknown>, keys: string[]) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+const observerCard = (over: Record<string, unknown> = {}) =>
+  catalogObserverCompanySchema.parse(omit(base(over), ["focalPoint", "tier3Products"]));
+const internalCard = (published: ReturnType<typeof operatorCard> | null) =>
+  catalogInternalCompanySchema.parse({
+    contractVersion: 2,
+    view: "internal",
+    profileId: ID,
+    organizationId: uuid(3),
+    bin: "900000000001",
+    profileStatus: "verified",
+    profileRegisteredAt: "2026-11-01T00:00:00.000Z",
+    verifiedAt: "2026-11-11T20:00:00Z",
+    published,
+    selectedSections: SECTION_KINDS.map((kind) => ({ kind, revisionId: null, basis: "missing", state: null, data: null })),
+  });
+
+function open(role: Role, body: unknown, locale: "en" | "ru" | "kk" = "en") {
+  stubApi({ "GET /api/auth/me": { body: me(role) }, [`GET ${API}`]: { body } });
+  return renderRoute(`/companies/${ID}`, { locale });
+}
+const section = (tab: string) => document.getElementById(`sec-${tab}`) as HTMLElement;
+const ready = () => screen.findByRole("heading", { level: 1 });
+const kvValue = (root: HTMLElement, label: string) =>
+  within(root).getByText(label, { selector: ".kv-label" }).nextElementSibling as HTMLElement;
+const rowOf = (name: string) => screen.getByRole("button", { name }).closest("tr") as HTMLTableRowElement;
+/** Карточка раздела «Сведения» по заголовку: подписи `leader` и `oked` есть в двух карточках. */
+const cardOf = (title: string) =>
+  within(section("about")).getByRole("heading", { level: 2, name: title }).closest(".profile-card") as HTMLElement;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
+  it("строки карточек из verifiedSections; описания и собственных площадок нет; сноска Adata", async () => {
+    open("operator", operatorCard());
+    await ready();
+    const about = section("about");
+    const grid = about.querySelector(".profile-info-grid") as HTMLElement;
+    expect(grid).toBeTruthy();
+    expect(Array.from(grid.querySelectorAll("h2")).map((h) => h.textContent)).toEqual([
+      P.card.company, P.card.category, P.card.legal, P.card.eondiris,
+    ]);
+    const k = P.kv;
+    expect(kvValue(about, k.legalName).querySelector("[translate=no]")?.textContent).toBe("Synthetic Works LLP");
+    expect(kvValue(about, k.englishName).textContent).toBe("Synthetic Works EN");
+    expect(kvValue(about, k.bin).textContent).toContain("900000000001");
+    expect(kvValue(cardOf(P.card.company), k.leader).textContent).toBe("Director Person");
+    expect(kvValue(about, k.registeredOn).textContent).toBe("06.05.2015");
+    expect(kvValue(about, k.activity).textContent).toBe("25.11 Metal structures");
+    expect(kvValue(about, k.legalName).querySelector("span")?.getAttribute("translate")).toBe("no");
+    expect(kvValue(about, k.legalAddress).textContent).toBe("Legal street 1");
+    expect(kvValue(about, k.productionSite).textContent).toBe("Atyrau Region, Atyrau, Plant road 5");
+    expect(kvValue(about, k.website).querySelector("a")).toBeNull();
+    expect(kvValue(about, k.website).textContent).toContain(P.contactUnavailable);
+    expect(kvValue(about, k.companyPhone).textContent).toContain("+7 700 000 00 01");
+    expect(kvValue(about, k.contactEmail).querySelector("a")?.getAttribute("href")).toBe("mailto:info@works.kz");
+    const staff = kvValue(about, k.employees);
+    expect(staff.textContent).toContain("123 total");
+    expect(staff.textContent).toContain("Engineers: 20, production: 100");
+    expect(staff.textContent).toContain(`${en.profilePersonnel.managersCount}: 3, ${en.profilePersonnel.nonresidentCount}: 4`);
+    expect(Array.from(kvValue(about, k.productGroups).querySelectorAll(".badge")).map((b) => b.textContent)).toEqual([
+      "Group A", "Group C",
+    ]);
+    expect(within(about).queryByText(k.ownedSites)).toBeNull();
+    expect(within(about).queryByText(k.about)).toBeNull();
+    // Юридические сведения: ОПФ, ОКЭД, руководитель, учредители, сноска.
+    const legalCard = cardOf(P.card.legal);
+    expect(kvValue(legalCard, k.legalForm).textContent).toBe("LLP");
+    expect(kvValue(legalCard, k.oked).textContent).toBe("25.11 Metal structures");
+    expect(kvValue(legalCard, k.leader).textContent).toBe("Director Person");
+    expect(legalCard.querySelector("p.profile-card-footnote")?.textContent).toBe(P.adataSource);
+    expect(kvValue(legalCard, en.profileEditor.founders).textContent).toBe("Founder One · Founder Two");
+    // e-Ondiris.
+    expect(kvValue(about, k.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
+    expect(kvValue(about, k.includedOn).textContent).toBe("02.01.2024");
+    for (const absent of [k.source, k.recordNumber, k.codes, k.binStatus]) expect(within(about).queryByText(absent)).toBeNull();
+    const extract = about.querySelector(".profile-doc-row") as HTMLElement;
+    expect(extract.textContent).toContain("extract.pdf");
+    expect(within(extract).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(103)}/content?version=3`);
+  });
+
+  it("сноска Adata не выводится, если ОПФ, ОКЭД и руководитель не заданы", async () => {
+    const empty = sections();
+    empty.main_information.legalInformation = { ...empty.main_information.legalInformation, legalForm: null, directorFullName: null, oked: [] } as never;
+    open("operator", operatorCard({ verifiedSections: empty }));
+    await ready();
+    expect(section("about").querySelector("p.profile-card-footnote")).toBeNull();
+  });
+
+  it("сводка DD, дата регистрации профиля и обследование с датами в «Категория и подтверждения» (OPR-10)", async () => {
+    open("operator", operatorCard());
+    await ready();
+    const about = section("about");
+    const k = P.kv;
+    expect(kvValue(about, k.verified).textContent).toContain(P.verifiedImbc);
+    expect(kvValue(about, k.verified).textContent).toContain("12.11.2026");
+    expect(kvValue(about, k.tier).textContent).toBe("Tier 2");
+    const survey = kvValue(about, k.survey);
+    expect(survey.textContent).toContain(en.portal.catalogue.surveyed);
+    expect(survey.textContent).toContain(`${en.siteSurvey.visitStartedOn}: 01.09.2026`);
+    expect(survey.textContent).toContain(`${en.siteSurvey.visitEndedOn}: 03.09.2026`);
+    expect(survey.textContent).toContain(`${en.siteSurvey.expiresOn}: ${en.siteSurvey.noExpiry}`);
+    expect(kvValue(about, k.largeOperators).textContent).toBe("2 of 3");
+    expect(kvValue(about, k.profileUpdates).textContent).toContain(en.portal.catalogue.freshActive);
+    expect(kvValue(about, k.profileUpdates).textContent).toContain("Updated 12.11.2026");
+    expect(kvValue(about, en.profile.registeredAt).textContent).toBe("01.11.2026");
+    expect(kvValue(about, en.catalogCompany.lastDiligence).textContent).toBe("01.10.2026");
+    expect(kvValue(about, en.catalogCompany.enhancedDiligence).textContent).toBe(en.common.yes);
+    expect(within(about).queryByText(k.cooperation)).toBeNull();
+  });
+
+  it("обследование без отчёта: «Проведено» / «Не проводилось» по признаку", async () => {
+    open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false }));
+    await ready();
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.kv.surveyNotConducted);
+    cleanup();
+    open("operator", operatorCard({ siteSurvey: null, siteSurveyed: true }));
+    await ready();
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.kv.surveyDone);
+  });
+
+  it("старая карточка без contractVersion — разделы с тем, что есть в companyPageSchema", async () => {
+    const old = omit(
+      base({ certificates: [{ type: "ISO 9001", validUntil: "2027-11-12" }, { type: "API 6D", validUntil: null }] }),
+      ["contractVersion", "view", "legalName", "suppliedNameEn", "profileRegisteredAt", "regions", "verifiedSections"],
+    );
+    open("operator", companyPageSchema.parse(old));
+    await ready();
+    const about = section("about");
+    expect(kvValue(about, P.kv.bin).textContent).toContain("900000000001");
+    expect(kvValue(about, P.kv.companyPhone).textContent).toContain("+7 700 000 00 01");
+    expect(kvValue(about, P.kv.contactEmail).textContent).toContain("info@works.kz");
+    expect(kvValue(about, P.kv.employees).textContent).toBe("123");
+    expect(kvValue(about, P.kv.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
+    // Продукция — коды ТН ВЭД одной строкой (основной первым), документы — типы сертификатов.
+    expect(section("products").textContent).toContain("8481800000");
+    const docs = section("docs");
+    expect(within(docs).getByText("ISO 9001")).toBeTruthy();
+    expect(within(docs).getByText("API 6D").closest("article")?.textContent).toContain(P.validityNone);
+    expect(within(docs).getByText("ISO 9001").closest("article")?.textContent).toContain("Valid until 12.11.2027");
+    expect(section("contacts").textContent).toContain(`${FOCAL.fullName}`);
+  });
+});
+
+describe("«Продукция» (OPR-09, IMBC-22, GEN-08)", () => {
+  it("сортировка, плашки групп и Tier 3 только у оператора", async () => {
+    const { user } = open("operator", operatorCard());
+    await ready();
+    const products = section("products");
+    const table = products.querySelector("table.profile-product-table") as HTMLTableElement;
+    expect(table).toBeTruthy();
+    const body = () => Array.from(table.tBodies[0]!.rows).map((r) => r.querySelector("button.profile-product-description")?.textContent ?? r.cells[0]!.textContent);
+    expect(body()).toEqual(["Alpha valve", "Beta pump", `${en.agarCdp.removedProduct}Tier 3`]);
+    const alpha = rowOf("Alpha valve");
+    expect(Array.from(alpha.cells[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
+    expect(alpha.cells[1]!.textContent).toContain("Valves");
+    expect(alpha.cells[1]!.textContent).toContain("8481800000");
+    expect(alpha.cells[1]!.textContent).toContain("28.14");
+    expect(alpha.cells[2]!.textContent).toBe("1,500.5 pcs per year");
+    expect(Array.from(rowOf("Beta pump").cells[0]!.querySelectorAll(".badge"))).toHaveLength(0);
+    expect(within(products).getByText(en.portal.company.tab.products, { selector: "h2" })).toBeTruthy();
+    // Сортировка по «Мощность»: по возрастанию, затем в обратную сторону.
+    const sortBy = (name: string) => within(table).getByRole("button", { name: en.portal.ui.sortByColumn.replace("{name}", name) });
+    await user.click(sortBy(P.capacity));
+    const capacityAsc = body();
+    await user.click(sortBy(P.capacity));
+    const capacityDesc = body();
+    expect(capacityDesc.slice(0, 2)).toEqual([...capacityAsc.slice(0, 2)].reverse());
+    expect(table.querySelectorAll("th[aria-sort=descending]")).toHaveLength(1);
+    cleanup();
+
+    for (const role of ["observer", "expert"] as const) {
+      open(role, role === "observer" ? observerCard() : internalCard(operatorCard()));
+      await ready();
+      expect(within(section("products")).queryByText("Tier 3")).toBeNull();
+      expect(within(section("products")).queryByText(en.agarCdp.removedProduct)).toBeNull();
+      expect(within(section("products")).getByText("Alpha valve")).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("диалог продукции показывает все поля позиции и закрывается с возвратом фокуса", async () => {
+    const { user } = open("operator", operatorCard());
+    await ready();
+    const opener = screen.getByRole("button", { name: "Alpha valve" });
+    await user.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    const text = dialog.textContent ?? "";
+    for (const value of [
+      "Alpha valve", "Group A", "Tier 3", "Valves", "1,500.5 pcs per year", "8481800000", "28.14 Taps", "Atyrau Region",
+      "Задвижка Альфа", "42.5", "E-1 · Enstru name", "REG-77", "03.02.2026", "Synthetic note", "ISO 9001 · C-1",
+      "Atyrau Region, Atyrau, Plant road 5", en.profileProducts.yes,
+    ])
+      expect(text).toContain(value);
+    for (const label of [P.productType, P.capacity, P.kv.tnved, P.kv.kpved, P.productRegion, en.profileProducts.nameRu, en.profileProducts.dvc,
+      en.profileProducts.enstru, en.profileProducts.registration, en.profileProducts.registerActive, en.profileProducts.includedOn,
+      en.profileProducts.site, en.profileProducts.certificates, en.profileProducts.note])
+      expect(within(dialog).getByText(label)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: `${P.copy}: ${P.kv.tnved}` })).toBeTruthy();
+    await user.click(within(dialog).getAllByRole("button", { name: en.portal.ui.close })[0]!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(opener);
+    // Через меню строки то же окно.
+    await user.click(screen.getByRole("button", { name: en.portal.ui.rowActions.forRow.replace("{name}", "Alpha valve") }));
+    await user.click(await screen.findByRole("menuitem", { name: en.portal.ui.rowActions.product }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("«Производство» и галерея", () => {
+  it("значения производства, десятичные числа через формат; оборудование с изделиями", async () => {
+    open("operator", operatorCard(), "ru");
+    await ready();
+    const prod = section("production");
+    expect(kvValue(prod, ru.profileProduction.areaSqm).textContent).toBe("1\u00a0234,5");
+    expect(kvValue(prod, ru.profileProduction.workshopCount).textContent).toBe("4");
+    expect(kvValue(prod, ru.profileProduction.utilisationPercent).textContent).toBe("77,25");
+    expect(kvValue(prod, ru.profileProduction.processes).textContent).toBe("Welding");
+    const equipment = kvValue(prod, ru.portal.company.kv.equipment).textContent ?? "";
+    expect(equipment).toContain("Press 1 · Press · 2");
+    expect(equipment).toContain(`${ru.profileProduction.products}: Задвижка Альфа`);
+    expect(within(prod).queryByText(P.kv.site)).toBeNull();
+    expect(within(prod).queryByText(P.kv.capacities)).toBeNull();
+  });
+
+  it("галерея: только изображения с доступным файлом; предыдущее и следующее по кругу", async () => {
+    const { user } = open("operator", operatorCard());
+    await ready();
+    const grid = section("production").querySelector(".profile-gallery-grid") as HTMLElement;
+    const previews = Array.from(grid.querySelectorAll<HTMLButtonElement>("button.profile-gallery-preview"));
+    // «shop floor.png» и «press.png»; «locked.png» без доступа и PDF — не в галерее.
+    expect(previews.map((b) => b.getAttribute("aria-label"))).toEqual([
+      P.galleryOpen.replace("{name}", "shop floor.png"),
+      P.galleryOpen.replace("{name}", "press.png"),
+    ]);
+    expect(previews.map((b) => b.dataset.fv)).toEqual(["0", "1"]);
+    expect(previews[0]!.querySelector("img.profile-gallery-art")?.getAttribute("src")).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
+    expect(previews[0]!.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+    await user.click(previews[0]!);
+    const dialog = await screen.findByRole("dialog");
+    const view = () => dialog.querySelector(".profile-gallery-view img")?.getAttribute("src");
+    expect(view()).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
+    expect(dialog.textContent).toContain("1 / 2");
+    await user.click(within(dialog).getByRole("button", { name: P.galleryNext }));
+    expect(view()).toBe(`/api/v1/files/${uuid(107)}/content?version=7`);
+    await user.click(within(dialog).getByRole("button", { name: P.galleryNext }));
+    expect(view()).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
+    await user.click(within(dialog).getByRole("button", { name: P.galleryPrev }));
+    expect(view()).toBe(`/api/v1/files/${uuid(107)}/content?version=7`);
+    await user.click(within(dialog).getAllByRole("button", { name: en.portal.ui.close })[0]!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(previews[0]);
+  });
+
+  it("без снимков — пустая галерея", async () => {
+    const s = sections();
+    s.production = { ...s.production, photos: [], equipment: [] } as never;
+    open("operator", operatorCard({ verifiedSections: s }));
+    await ready();
+    expect(section("production").querySelector(".profile-gallery-empty")?.textContent).toContain(P.galleryEmpty);
+  });
+});
+
+describe("«Документы» (OPR-13, GEN-08)", () => {
+  it("ссылки на /api/v1/files/… только у доступных файлов, иначе «Файл недоступен»", async () => {
+    open("operator", operatorCard());
+    await ready();
+    const docs = section("docs");
+    const items = Array.from(docs.querySelectorAll("article.profile-document-item"));
+    const titles = items.map((a) => a.querySelector("h3")?.textContent);
+    expect(titles).toEqual([
+      "ISO 9001 · C-1", "Lapsed cert", "Charter doc", "Hidden doc",
+      en.profilePersonnel.organisationCharts, en.profilePersonnel.cvs,
+      en.profileProduction.photos, en.profileProduction.photos, // снимок без доступа и PDF — не в галерее
+      en.siteSurvey.report,
+    ]);
+    const links = Array.from(docs.querySelectorAll("a[data-fa=profile-document-download]"));
+    expect(links.every((a) => a.tagName === "A" && !a.closest("button"))).toBe(true);
+    const hrefs = links.map((a) => a.getAttribute("href"));
+    expect(hrefs).toContain(`/api/v1/files/${uuid(108)}/content?version=8`);
+    expect(hrefs).toContain(`/api/v1/files/${uuid(111)}/content?version=11`);
+    expect(hrefs.every((h) => /^\/api\/v1\/files\/[0-9a-f-]+\/content\?version=\d+$/.test(h!))).toBe(true);
+    expect(links[0]!.getAttribute("data-fv")).toBe(uuid(108));
+    expect(links[0]!.className).toContain("button--secondary");
+    expect(screen.queryByRole("button", { name: P.download })).toBeNull();
+    const hidden = items.find((a) => a.querySelector("h3")?.textContent === "Hidden doc")!;
+    expect(hidden.querySelector("a")).toBeNull();
+    expect(hidden.querySelector(".profile-file-unavailable")?.textContent).toContain(P.fileUnavailable);
+    expect(hidden.querySelector(".profile-file-unavailable")?.getAttribute("title")).toBe(P.fileUnavailableHint);
+    const iso = items[0]!;
+    expect(iso.textContent).toContain("Valid until 12.11.2027");
+    expect(iso.textContent).toContain(`${en.profileCertificates.issuer}: Issuer Body`);
+    expect(iso.textContent).toContain(`${en.profileCertificates.issuedOn}: 02.01.2025`);
+    expect(iso.textContent).toContain("PDF");
+    expect(iso.textContent).toContain("2 MB");
+    expect(items[1]!.textContent).toContain(en.catalogCompany.certificateValidity.expired);
+    expect(items[2]!.textContent).toContain("DOCX");
+    expect(docs.querySelector(".profile-documents-toolbar")?.textContent).toBe("9 documents");
+    expect(items[8]!.textContent).toContain("01.09.2026 — 03.09.2026");
+    expect(items[8]!.textContent).toContain("survey.pdf");
+    expect(items[8]!.textContent).toContain("9/4/26");
+  });
+
+  it("счётчики навигации равны числу позиций, документов и контактов", async () => {
+    open("operator", operatorCard());
+    await ready();
+    const counts = Array.from(document.querySelectorAll('[data-profile-tabs="main"] a')).map((a) => a.textContent);
+    const docCount = section("docs").querySelectorAll("article.profile-document-item").length;
+    const contactCount = section("contacts").querySelectorAll("article.profile-contact-card").length;
+    const productRows = section("products").querySelectorAll("tbody tr").length;
+    expect(counts).toContain(`${P.tab.products} (${productRows})`);
+    expect(counts).toContain(`${P.tab.docs} (${docCount})`);
+    expect(counts).toContain(`${P.tab.contacts} (${contactCount})`);
+    expect(contactCount).toBe(8); // основной + 7
+    cleanup();
+    open("observer", observerCard());
+    await ready();
+    const obs = Array.from(document.querySelectorAll('[data-profile-tabs="main"] a')).map((a) => a.textContent);
+    expect(obs).toContain(`${P.tab.contacts} (7)`);
+    expect(obs).toContain(`${P.tab.products} (2)`);
+    expect(profileView(operatorCard(), "en", { focalPoint: true, tier3: true }).counts.contacts).toBe(8);
+    expect(profileView(operatorCard(), "en").counts.contacts).toBe(7);
+  });
+});
+
+describe("«Контакты» (GEN-08, GEN-13)", () => {
+  it("основной первым, шесть видны, остальные по кнопке; mailto только для допустимого адреса", async () => {
+    const { user } = open("operator", operatorCard());
+    await ready();
+    const contacts = section("contacts");
+    const root = contacts.querySelector("[data-profile-contacts]") as HTMLElement;
+    expect(root.querySelector(".profile-section-heading h2")?.textContent).toBe(P.tab.contacts);
+    const cards = () => Array.from(root.querySelectorAll("article.profile-contact-card"));
+    const visible = Array.from(root.querySelectorAll(":scope > .profile-contacts-grid article.profile-contact-card"));
+    expect(visible).toHaveLength(6);
+    expect(cards()[0]!.classList.contains("profile-contact-primary")).toBe(true);
+    expect(cards()[0]!.querySelector(".profile-contact-primary-badge")?.textContent).toBe(P.focal);
+    expect(cards()[0]!.querySelector("h3")?.textContent).toBe(FOCAL.fullName);
+    expect(cards()[0]!.querySelector(".profile-contact-avatar")?.textContent).toBe("FP");
+    const extra = root.querySelector("[data-contacts-extra]") as HTMLElement;
+    expect(extra.hasAttribute("hidden")).toBe(true);
+    expect(extra.hasAttribute("inert")).toBe(true);
+    const toggle = within(root).getByRole("button", { name: P.showAllContacts.replace("{count}", "2") });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBe(extra.id);
+    await user.click(toggle);
+    expect(extra.hasAttribute("hidden")).toBe(false);
+    expect(extra.hasAttribute("inert")).toBe(false);
+    expect(within(root).getByRole("button", { name: P.collapse }).getAttribute("aria-expanded")).toBe("true");
+    // Адрес на example.com: «Контакт недоступен», без «Написать».
+    const bad = cards().find((c) => c.querySelector("h3")?.textContent === "Contact Person 2")!;
+    expect(bad.textContent).toContain(P.contactUnavailable);
+    expect(within(bad as HTMLElement).queryByText(P.write)).toBeNull();
+    const good = cards().find((c) => c.querySelector("h3")?.textContent === "Contact Person 1")!;
+    expect(within(good as HTMLElement).getByText(P.write).closest("a")?.getAttribute("href")).toBe("mailto:person1@works.kz");
+    expect(good.querySelector("p")?.textContent).toBe("Position 1 · Sales");
+    await user.click(within(good as HTMLElement).getByRole("button", { name: P.copy }));
+    expect(await navigator.clipboard.readText()).toBe("+77010000001");
+  });
+
+  it("контактное лицо — только роли с focal_point.read и ответ с ключом focalPoint", async () => {
+    open("operator", operatorCard());
+    await ready();
+    expect(within(section("contacts")).getByText(FOCAL.fullName)).toBeTruthy();
+    cleanup();
+    // Наблюдатель: ключа нет (GEN-13); даже если сервер ошибочно прислал — матрица прав прячет.
+    open("observer", observerCard());
+    await ready();
+    expect(screen.queryByText(FOCAL.fullName)).toBeNull();
+    expect(section("contacts").querySelector(".profile-contact-primary")).toBeNull();
+    // Эксперт: право на чтение контакта решает матрица; ответ внутренней карточки с ключом focalPoint.
+    cleanup();
+    open("expert", internalCard(operatorCard()));
+    await ready();
+    expect(Boolean(screen.queryByText(FOCAL.fullName))).toBe(can("expert", "focal_point.read") !== null);
+  });
+
+  it("нет контактов — «Контактные лица» с пояснением", async () => {
+    const s = sections();
+    s.contacts = { contacts: [] };
+    open("operator", operatorCard({ verifiedSections: s, focalPoint: null }));
+    await ready();
+    expect(section("contacts").textContent).toContain(P.contactsEmpty);
+    expect(section("contacts").textContent).toContain(P.contactsEmptyHint);
+  });
+});
+
+describe("contactHref и fileUrl", () => {
+  it("contactHref отклоняет javascript:, логин в адресе и зарезервированные хосты", () => {
+    expect(contactHref("javascript:alert(1)", "website")).toBe("");
+    expect(contactHref("https://user:pw@works.kz", "website")).toBe("");
+    expect(contactHref("https://works.example.com", "website")).toBe("");
+    expect(contactHref("works.localhost", "website")).toBe("");
+    expect(contactHref("ftp://works.kz", "website")).toBe("");
+    expect(contactHref("a@example.org", "email")).toBe("");
+    expect(contactHref("a@host.test", "email")).toBe("");
+    expect(contactHref("a b@works.kz", "email")).toBe("");
+    expect(contactHref("a@works.kz\nbcc:x@y.kz", "email")).toBe("");
+    expect(contactHref(null, "email")).toBe("");
+    expect(contactHref("works.kz", "website")).toBe("https://works.kz/");
+    expect(contactHref("a@works.kz", "email")).toBe("mailto:a@works.kz");
+  });
+
+  it("fileUrl — только скачиваемый и доступный файл с закреплённой версией", () => {
+    const f = file(5) as never;
+    expect(fileUrl(f)).toBe(`/api/v1/files/${uuid(105)}/content?version=5`);
+    expect(fileUrl(file(5, { canDownload: false }) as never)).toBeNull();
+    expect(fileUrl(file(5, { contentAvailable: false, canDownload: false }) as never)).toBeNull();
+    expect(fileUrl(lockedFile(5) as never)).toBeNull();
+    expect(fileUrl(null)).toBeNull();
+  });
+});
+
+describe("телефон (NFR-14)", () => {
+  it("продукция карточками, в профиле нет table", async () => {
+    mockSmallScreen(true);
+    open("operator", operatorCard());
+    await ready();
+    const main = document.getElementById("main-content") as HTMLElement;
+    expect(main.querySelector("table")).toBeNull();
+    const viewport = section("products").querySelector(".profile-card [data-mobile-cards-viewport]") as HTMLElement;
+    expect(viewport).toBeTruthy();
+    const cards = Array.from(viewport.querySelectorAll("li.mobile-row-card"));
+    expect(cards.length).toBe(3);
+    expect(cards[0]!.textContent).toContain(P.capacity);
+    expect(cards[0]!.textContent).toContain(P.productType);
+    expect(cards[0]!.textContent).toContain("Valves");
+    expect(Array.from(cards[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
+    expect(cards[0]!.querySelector("button.mobile-card-open")?.getAttribute("data-fa")).toBe("profile-product-details");
+    expect(cards[0]!.querySelector("[data-row-menu]")).toBeTruthy();
+  });
+});
+
+describe("тексты на трёх языках", () => {
+  it("kk и ru: даты и название разделов", async () => {
+    open("operator", operatorCard(), "kk");
+    await ready();
+    expect(kvValue(section("about"), kk.portal.company.kv.registeredOn).textContent).toBe("06.05.2015");
+    cleanup();
+    open("operator", operatorCard(), "ru");
+    await ready();
+    expect(within(section("products")).getByText(ru.portal.company.tab.products, { selector: "h2" })).toBeTruthy();
+  });
+});
+

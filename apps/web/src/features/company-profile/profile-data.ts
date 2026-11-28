@@ -1,5 +1,6 @@
 // Модель профиля компании (OP-03) для рамки и разделов: чистая, без React (OPR-09, OPR-11).
 import {
+  can,
   type CatalogInternalCompany,
   type CatalogPublicCompany,
   type CatalogVerifiedSections,
@@ -7,6 +8,7 @@ import {
   entryDisplayName,
   type Locale,
   type ProfileTier,
+  type Role,
   type UpdateStatus,
 } from "@imbc/contracts";
 
@@ -65,7 +67,144 @@ function statusesOf(company: CompanyPage | CatalogPublicCompany, verified: Catal
   return items;
 }
 
-export function profileView(company: CompanyPage | CatalogPublicCompany, locale: Locale): ProfileView {
+/** «Tier 3» — язык-нейтральная метка, как «Tier 1» и «Tier 2» (в словарях её нет). */
+export const TIER_3 = "Tier 3";
+
+/** Файл проекции видимых профилей (публичный — без `uploadedAt`; файл отчёта обследования структурно подходит). */
+export type FileRef = CatalogVerifiedSections["personnel"]["cvs"][number];
+type Certificate = CatalogVerifiedSections["certificates"]["certificates"][number];
+type ProfileDocument = CatalogVerifiedSections["documents"]["documents"][number];
+
+/**
+ * Права, которые интерфейс только отражает (GEN-08): контактное лицо — роль с `focal_point.read` и ключ `focalPoint`
+ * в ответе (GEN-13); продукция Tier 3 — оператор оператор-организации с `tier.read_products` и ключ `tier3Products`
+ * (IMBC-22). Решает сервер: наблюдателю ключей в ответе нет.
+ */
+export type ProfileRights = { focalPoint: boolean; tier3: boolean };
+export const NO_RIGHTS: ProfileRights = { focalPoint: false, tier3: false };
+
+export function profileRights(
+  company: CompanyPage | CatalogPublicCompany,
+  user: { role: Role; organizationType: string } | undefined,
+): ProfileRights {
+  if (!user) return NO_RIGHTS;
+  return {
+    focalPoint: can(user.role, "focal_point.read") !== null && "focalPoint" in company && company.focalPoint !== undefined,
+    tier3:
+      user.role === "operator" &&
+      user.organizationType === "operator" &&
+      can(user.role, "tier.read_products", "a_register") !== null &&
+      (company.tier3Products?.length ?? 0) > 0,
+  };
+}
+
+/** Ссылка на файл: только скачиваемый, доступный файл с закреплённой версией. */
+export function fileUrl(file: FileRef | null | undefined): string | null {
+  if (!file || !file.canDownload || !file.contentAvailable || !file.versionId || file.versionNumber === null) return null;
+  return `/api/v1/files/${encodeURIComponent(file.fileId)}/content?version=${file.versionNumber}`;
+}
+
+/** Формат файла: расширение имени, иначе подтип `mediaType` (прописными); не определён — `null`. */
+export function fileFormat(file: FileRef): string | null {
+  const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.originalName ?? "")?.[1];
+  const subtype = file.mediaType?.split("/")[1]?.split(/[+;]/)[0];
+  const value = extension ?? subtype;
+  return value ? value.toUpperCase() : null;
+}
+
+/** Изображение для галереи: `image/*` и доступная ссылка. */
+export const isGalleryImage = (file: FileRef | null | undefined): file is FileRef =>
+  file !== null && file !== undefined && file.mediaType?.startsWith("image/") === true && fileUrl(file) !== null;
+
+export type GalleryImage = { key: string; src: string; title: string };
+
+/** Снимки производства и фото оборудования, которые можно показать (`media`): сначала производство, затем оборудование. */
+export function galleryImages(verified: CatalogVerifiedSections | null, fallbackTitle: string): GalleryImage[] {
+  if (!verified) return [];
+  const images: GalleryImage[] = [];
+  verified.production.photos.forEach((file, index) => {
+    if (isGalleryImage(file)) images.push({ key: `photo-${index}`, src: fileUrl(file)!, title: file.originalName ?? fallbackTitle });
+  });
+  verified.production.equipment.forEach((item, index) => {
+    if (isGalleryImage(item.photo))
+      images.push({ key: `equipment-${index}`, src: fileUrl(item.photo)!, title: item.photo.originalName ?? item.name ?? fallbackTitle });
+  });
+  return images;
+}
+
+/** Элемент сетки «Документы» (`companyDocuments`); заголовки и подписи собирает компонент. */
+export type DocumentItem =
+  | { kind: "certificate"; key: string; certificate: Certificate }
+  | { kind: "document"; key: string; document: ProfileDocument }
+  | { kind: "chart" | "cv" | "photo" | "equipmentPhoto"; key: string; file: FileRef; name?: string | null }
+  | { kind: "survey"; key: string; survey: NonNullable<CompanyPage["siteSurvey"]> }
+  | { kind: "legacy"; key: string; type: string; validUntil: string | null };
+
+/** Порядок по таблице: сертификаты, документы, схемы, резюме, фото вне галереи, отчёт обследования. */
+export function documentItems(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null): DocumentItem[] {
+  const items: DocumentItem[] = [];
+  if (verified) {
+    for (const certificate of verified.certificates.certificates)
+      items.push({ kind: "certificate", key: `certificate-${certificate.identityId}`, certificate });
+    for (const document of verified.documents.documents)
+      items.push({ kind: "document", key: `document-${document.identityId}`, document });
+    verified.personnel.organisationCharts.forEach((file, index) => items.push({ kind: "chart", key: `chart-${index}`, file }));
+    verified.personnel.cvs.forEach((file, index) => items.push({ kind: "cv", key: `cv-${index}`, file }));
+    verified.production.photos.forEach((file, index) => {
+      if (!isGalleryImage(file)) items.push({ kind: "photo", key: `photo-${index}`, file });
+    });
+    verified.production.equipment.forEach((item, index) => {
+      if (item.photo && !isGalleryImage(item.photo))
+        items.push({ kind: "equipmentPhoto", key: `equipment-photo-${index}`, file: item.photo, name: item.name });
+    });
+  } else {
+    company.certificates.forEach((item, index) =>
+      items.push({ kind: "legacy", key: `legacy-${index}`, type: item.type, validUntil: item.validUntil }));
+  }
+  if (company.siteSurvey) items.push({ kind: "survey", key: "survey", survey: company.siteSurvey });
+  return items;
+}
+
+/** Позиции Tier 3, которых нет среди строк продукции (товар убран): выводятся отдельными строками (IMBC-22). */
+export function extraTier3(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null) {
+  const ids = new Set((verified?.products.lines ?? []).map((line) => line.identityId.toLowerCase()));
+  return (company.tier3Products ?? []).filter((product) => !ids.has(product.productLineIdentityId.toLowerCase()));
+}
+
+/** Список контактов, показанных этой роли: основной (если права есть) и контакты раздела. */
+export function contactCount(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null, rights: ProfileRights) {
+  return (rights.focalPoint && company.focalPoint ? 1 : 0) + (verified?.contacts.contacts.length ?? 0);
+}
+
+/** `contactHref` прототипа: безопасная ссылка `mailto:`/`https:` или пустая строка (`shared-views.js:3782`). */
+export function contactHref(value: string | null, kind: "email" | "website"): string {
+  const text = String(value ?? "").trim();
+  if (!text || /[\r\n]/.test(text)) return "";
+  const reserved = (host: string) =>
+    /(?:^|\.)(?:invalid|test|example|localhost)$|(?:^|\.)example\.(?:com|net|org)$/i.test(host);
+  if (kind === "email") {
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(text) || reserved(text.split("@")[1] ?? "")) return "";
+    return "mailto:" + encodeURIComponent(text).replace(/%40/g, "@");
+  }
+  if (/^[a-z][a-z\d+.-]*:/i.test(text) && !/^https?:\/\//i.test(text)) return "";
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : "https://" + text);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password && !reserved(url.hostname) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Инициалы аватара контакта: первые буквы первых двух слов имени. */
+export function personInitials(name: string | null): string {
+  return (name ?? "").split(/\s+/).slice(0, 2).map((part) => [...part][0] ?? "").join("") || "—";
+}
+
+export function profileView(
+  company: CompanyPage | CatalogPublicCompany,
+  locale: Locale,
+  rights: ProfileRights = NO_RIGHTS,
+): ProfileView {
   const verified = "verifiedSections" in company ? company.verifiedSections : null;
   const labels = verified?.main_information.regions.map((region) => entryDisplayName(region.names, locale, region.code)) ?? [];
   const codes = "regions" in company && company.regions.length ? company.regions : company.region ? [company.region] : [];
@@ -75,13 +214,107 @@ export function profileView(company: CompanyPage | CatalogPublicCompany, locale:
     regions: labels.length ? labels : codes,
     statuses: statusesOf(company, verified),
     counts: {
-      products: verified?.products.lines.length ?? 0,
-      // Документы профиля и действующие сертификаты (у старой карточки — перечень типов сертификатов).
-      docs: verified
-        ? verified.documents.documents.length + verified.certificates.certificates.filter((item) => !item.notHeld).length
-        : company.certificates.length,
-      contacts: verified?.contacts.contacts.length ?? 0,
+      // Строки таблицы: позиции профиля и (для оператора) убранные позиции Tier 3.
+      products:
+        (verified ? verified.products.lines.length : company.tnvedCodes.length ? 1 : 0) +
+        (rights.tier3 ? extraTier3(company, verified).length : 0),
+      // Ровно то, что выводится в сетке «Документы».
+      docs: documentItems(company, verified).length,
+      contacts: contactCount(company, verified, rights),
     },
     verified,
   };
+}
+
+/** Подпись записи справочника на языке интерфейса; нет записи — `null`. */
+export function refLabel(
+  entry: { names: Partial<Record<Locale, string | null>>; code: string } | null | undefined,
+  locale: Locale,
+): string | null {
+  return entry ? entryDisplayName(entry.names, locale, entry.code) : null;
+}
+
+/** Непустые части через разделитель; ничего нет — `null`. */
+export function joinParts(parts: readonly (string | null | undefined)[], separator = " · "): string | null {
+  return parts.filter(Boolean).join(separator) || null;
+}
+
+/** Название позиции на языке интерфейса: en — `nameEn`, иначе `nameRu`; запасное — второе. */
+export function lineName(line: { nameEn: string | null; nameRu: string | null }, locale: string): string | null {
+  return (locale === "en" ? (line.nameEn ?? line.nameRu) : (line.nameRu ?? line.nameEn)) || null;
+}
+
+type ProductLine = CatalogVerifiedSections["products"]["lines"][number];
+
+/** Строка таблицы «Продукция»: позиция профиля (`line`), убранная позиция Tier 3 (`extra`) или коды старой карточки. */
+export type ProductRow = {
+  id: string;
+  kind: "line" | "extra" | "legacy";
+  line: ProductLine | null;
+  name: string | null;
+  group: string | null;
+  tier3: boolean;
+  type: string | null;
+  tnved: string | null;
+  kpved: string[];
+  capacity: string | null;
+};
+
+/**
+ * Строки продукции (`profileProductsFor`): позиции `verifiedSections.products.lines`, затем позиции Tier 3 без строки
+ * (только при праве `tier3`, IMBC-22); у старой карточки — один ряд из `tnvedCodes` (основной код первым).
+ */
+export function productRows(
+  company: CompanyPage | CatalogPublicCompany,
+  verified: CatalogVerifiedSections | null,
+  rights: ProfileRights,
+  locale: Locale,
+  decimal: (value: string | null) => string,
+): ProductRow[] {
+  const lines = verified?.products.lines ?? [];
+  const selectedReferences = verified?.products.selectedReferences;
+  const tier3 = new Set(rights.tier3 ? (company.tier3Products ?? []).map((item) => item.productLineIdentityId.toLowerCase()) : []);
+  const rows: ProductRow[] = lines.map((line) => {
+    const type = selectedReferences?.commodityTypes.find((item) => item.id === line.commodityTypeId);
+    const unit = selectedReferences?.units.find((item) => item.id === line.capacityUnitId);
+    const capacity =
+      line.capacityQuantity === null
+        ? line.capacityText
+        : joinParts([decimal(line.capacityQuantity), refLabel(unit, locale)], " ");
+    return {
+      id: line.identityId,
+      kind: "line",
+      line,
+      name: lineName(line, locale),
+      group: type?.group?.code ?? null,
+      tier3: tier3.has(line.identityId.toLowerCase()),
+      type: refLabel(type, locale),
+      tnved: line.tnVedCode,
+      kpved: line.kpved.map((item) => item.code),
+      capacity,
+    };
+  });
+  if (!verified) {
+    // Старая карточка: коды ТН ВЭД одной строкой, основной первым.
+    const codes = company.mainTnved
+      ? [company.mainTnved, ...company.tnvedCodes.filter((code) => code !== company.mainTnved)]
+      : company.tnvedCodes;
+    if (codes.length)
+      rows.push({ id: "legacy", kind: "legacy", line: null, name: null, group: null, tier3: false, type: null, tnved: codes.join(", "), kpved: [], capacity: null });
+  }
+  if (rights.tier3)
+    for (const product of extraTier3(company, verified))
+      rows.push({
+        id: product.productLineIdentityId,
+        kind: "extra",
+        line: null,
+        name: lineName(product, locale),
+        group: null,
+        tier3: true,
+        type: null,
+        tnved: null,
+        kpved: [],
+        capacity: null,
+      });
+  return rows;
 }

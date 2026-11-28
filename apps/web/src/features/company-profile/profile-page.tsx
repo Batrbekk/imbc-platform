@@ -1,6 +1,6 @@
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
-// и пять якорных разделов. Содержимое разделов — задача 8; до неё в «Сведения» выводится прежняя карточка (children).
-import { PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
+// и пять якорных разделов (`profile-about` … `profile-contacts`).
+import { can, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
 import { type ReactNode, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -15,7 +15,12 @@ import { Icon } from "@/portal/ui/icon";
 import { SkeletonCards } from "@/portal/ui/skeleton";
 import { Badge } from "@/portal/ui/badge";
 
-import { internalProfileName, isProfileTab, PROFILE_TABS, profileView } from "./profile-data";
+import { ProfileAbout } from "./profile-about";
+import { ProfileContacts } from "./profile-contacts";
+import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, profileRights, profileView } from "./profile-data";
+import { ProfileDocuments } from "./profile-documents";
+import { ProfileProducts } from "./profile-products";
+import { ProfileProduction } from "./profile-production";
 import { ProfileBreadcrumbs, ProfileHeader, ProfileHeaderActions, ProfileHeaderFrame, ProfileStickyBar } from "./profile-header";
 import { ProfileLinks } from "./profile-links";
 import { useProfileSpy } from "./use-profile-spy";
@@ -27,21 +32,17 @@ type Props = {
   /** Адрес каталога с фильтрами, с которыми открыли страницу. */
   back: string;
   onCardUnavailable: () => void;
-  /** Временно, до задачи 8: прежний вывод карточки в разделе «Сведения». */
-  children?: ReactNode;
 };
 
 /**
  * Карточка компании: публичная (оператор, наблюдатель) или внутренняя с публикацией — полная рамка; внутренняя без
  * публикации — рамка без навигации и одна карточка «Сведения».
  */
-export function ProfilePage({ company, internal, session, back, onCardUnavailable, children }: Props) {
+export function ProfilePage({ company, internal, session, back, onCardUnavailable }: Props) {
   if (company)
     return (
       <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
-        back={back} onCardUnavailable={onCardUnavailable}>
-        {children}
-      </ProfileFrame>
+        back={back} onCardUnavailable={onCardUnavailable} />
     );
   return internal ? <InternalProfile company={internal} back={back} /> : null;
 }
@@ -52,10 +53,10 @@ function ProfileFrame({
   session,
   back,
   onCardUnavailable,
-  children,
 }: Omit<Props, "internal"> & { company: CompanyPage | CatalogPublicCompany; internal: boolean }) {
   const t = useTranslations("portal.company");
-  const view = profileView(company, useLocale() as Locale);
+  const rights = profileRights(company, session?.user);
+  const view = profileView(company, useLocale() as Locale, rights);
   const [params] = useSearchParams();
   const tab = params.get("tab");
   const page = useRef<HTMLElement>(null);
@@ -65,6 +66,8 @@ function ProfileFrame({
   const spy = useProfileSpy({ tabs: PROFILE_TABS, initialTab: isProfileTab(tab) ? tab : "about", header, bar, page });
   // Одно скачивание PDF на страницу: обе кнопки (шапка, панель) делят его; сообщение — у той, что на виду.
   const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
+  const role = session?.user.role;
+  const canRequestData = role === "operator" && can(role, "operator_request.send") !== null;
   const actions = (compact: boolean) => (
     <ProfileHeaderActions profileId={company.profileId} role={session?.user.role} download={internal ? null : download}
       compact={compact} messages={compact === spy.stickyVisible} />
@@ -80,7 +83,11 @@ function ProfileFrame({
         {PROFILE_TABS.map((key) => (
           <section key={key} id={`sec-${key}`} className="profile-anchor-section" data-profile-section={key}
             aria-label={t(`tab.${key}`)}>
-            {key === "about" ? children : null}
+            {key === "about" ? <ProfileAbout company={company} view={view} /> : null}
+            {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
+            {key === "production" ? <ProfileProduction view={view} /> : null}
+            {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} /> : null}
+            {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}
       </div>

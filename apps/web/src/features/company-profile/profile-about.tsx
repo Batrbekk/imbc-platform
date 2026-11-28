@@ -1,0 +1,221 @@
+// «Сведения» (`profileOverview`): четыре карточки по verifiedSections и карточке компании (OPR-09, OPR-10, OPR-12, IMBC-22).
+import type { CatalogPublicCompany, CompanyPage, Locale } from "@imbc/contracts";
+import type { ReactNode } from "react";
+import { useLocale, useTranslations } from "use-intl";
+
+import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
+import { useFormat } from "@/i18n/format";
+import { Badge } from "@/portal/ui/badge";
+import { GhostButton } from "@/portal/ui/button";
+import { CopyValue, useCopyValue } from "@/portal/ui/copy-value";
+import { Icon } from "@/portal/ui/icon";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+
+import { ContactLink, Kv, KvNote, ProfileCard } from "./profile-card";
+import { ProfileFile } from "./profile-documents";
+import { joinParts, refLabel, type ProfileView } from "./profile-data";
+
+const Source = ({ value }: { value: string | null }) => (value ? <span translate="no">{value}</span> : null);
+
+export function ProfileAbout({ company, view }: { company: CompanyPage | CatalogPublicCompany; view: ProfileView }) {
+  const t = useTranslations("portal.company");
+  const catalogue = useTranslations("portal.catalogue");
+  const old = useTranslations("company");
+  const profile = useTranslations("profile");
+  const card = useTranslations("catalogCompany");
+  const survey = useTranslations("siteSurvey");
+  const personnelText = useTranslations("profilePersonnel");
+  const editor = useTranslations("profileEditor");
+  const common = useTranslations("common");
+  const locale = useLocale() as Locale;
+  const format = useFormat();
+  const portal = usePortalFormat();
+  const copy = useCopyValue();
+  const verified = view.verified;
+  const main = verified?.main_information ?? null;
+  const legal = main?.legalInformation ?? null;
+  const yesNo = (value: boolean) => (value ? common("yes") : common("no"));
+  const count = (value: number | null | undefined) => (value === null || value === undefined ? "—" : format.number(value));
+
+  const phone = main?.companyPhone ?? company.companyPhone;
+  const email = main?.contactEmail ?? company.companyEmail;
+  const personnel = verified?.personnel ?? null;
+  const total = personnel?.totalHeadcount ?? company.headcountTotal;
+  const registered = main ? main.registry.registered : company.unifiedRegister;
+  const oked = legal ? joinParts(legal.oked.map((item) => joinParts([item.code, item.name], " ")), " · ") : null;
+  const sites = main?.sites ?? [];
+  const surveyReport = company.siteSurvey ?? null;
+  const hasLegal = legal ? Boolean(legal.legalForm || oked || legal.directorFullName) : false;
+
+  const staffNote = personnel
+    ? [
+        <KvNote key="engineers">
+          {t("staffBreakdown", { engineers: count(personnel.engineersCount), staff: count(personnel.productionWorkersCount) })}
+        </KvNote>,
+        personnel.managersCount !== null || personnel.nonresidentCount !== null ? (
+          <KvNote key="others">
+            {[
+              personnel.managersCount !== null ? `${personnelText("managersCount")}: ${count(personnel.managersCount)}` : null,
+              personnel.nonresidentCount !== null ? `${personnelText("nonresidentCount")}: ${count(personnel.nonresidentCount)}` : null,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          </KvNote>
+        ) : null,
+      ]
+    : null;
+
+  const companyBody: ReactNode = (
+    <>
+      <Kv label={t("kv.legalName")}>
+        <Source value={legal?.legalName ?? ("legalName" in company ? company.legalName : null) ?? company.nameRu} />
+      </Kv>
+      <Kv label={t("kv.englishName")}>
+        <Source value={legal?.alternativeName ?? ("suppliedNameEn" in company ? company.suppliedNameEn : null) ?? company.nameEn} />
+      </Kv>
+      <Kv label={t("kv.bin")}>
+        <CopyValue value={company.bin} copyLabel={catalogue("copyBin")} />
+      </Kv>
+      {legal ? (
+        <>
+          <Kv label={t("kv.leader")}>
+            <Source value={legal.directorFullName} />
+          </Kv>
+          <Kv label={t("kv.registeredOn")}>{legal.stateRegisteredOn ? portal.date(legal.stateRegisteredOn) : null}</Kv>
+          <Kv label={t("kv.activity")}>{oked}</Kv>
+          <Kv label={t("kv.legalAddress")}>
+            <Source value={legal.legalAddress} />
+          </Kv>
+          <Kv label={t("kv.productionSite")}>
+            {sites.length
+              ? sites.map((site) => (
+                  <span key={site.identityId} className="block">
+                    {joinParts(
+                      [
+                        refLabel(main?.regions.find((region) => region.id === site.regionId), locale) ?? site.regionCode,
+                        site.city,
+                        site.address,
+                      ],
+                      ", ",
+                    )}
+                  </span>
+                ))
+              : null}
+          </Kv>
+        </>
+      ) : null}
+      {main ? <Kv label={t("kv.website")}>{main.website ? <ContactLink value={main.website} kind="website" /> : null}</Kv> : null}
+      <Kv label={t("kv.companyPhone")}>
+        {phone ? (
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            {phone}
+            <GhostButton icon="copy" data-fa="copy" data-fv={phone} label={t("copyPhone")} onClick={() => void copy(phone)} />
+          </span>
+        ) : null}
+      </Kv>
+      <Kv label={t("kv.contactEmail")}>{email ? <ContactLink value={email} kind="email" /> : null}</Kv>
+      <Kv label={t("kv.employees")}>
+        {total === null || total === undefined ? null : (
+          <>
+            {personnel ? t("staffTotal", { count: format.number(total) }) : format.number(total)}
+            {staffNote}
+          </>
+        )}
+      </Kv>
+      <Kv label={t("kv.productGroups")}>
+        {company.commodityGroups.length ? (
+          <span className="inline-flex flex-wrap gap-1">
+            {company.commodityGroups.map((group) => (
+              <Badge key={group} label={catalogue("groupValue", { group })} tone="info" />
+            ))}
+          </span>
+        ) : null}
+      </Kv>
+    </>
+  );
+
+  const categoryBody: ReactNode = (
+    <>
+      <Kv label={t("kv.verified")}>
+        <Badge label={t("verifiedImbc")} tone="success" />
+        <KvNote>{portal.date(company.verifiedAt)}</KvNote>
+      </Kv>
+      <Kv label={t("kv.tier")}>
+        <Badge label={catalogue(`tier.${company.tier}`)} tone="info" />
+      </Kv>
+      <Kv label={t("kv.survey")}>
+        {surveyReport ? (
+          <>
+            <Badge label={catalogue("surveyed")} tone="success" />
+            <KvNote>{survey("visitStartedOn")}: {portal.date(surveyReport.visitStartedOn)}</KvNote>
+            <KvNote>
+              {survey("visitEndedOn")}: {surveyReport.visitEndedOn === null ? survey("notProvided") : portal.date(surveyReport.visitEndedOn)}
+            </KvNote>
+            <KvNote>
+              {survey("expiresOn")}: {surveyReport.expiresOn === null ? survey("noExpiry") : portal.date(surveyReport.expiresOn)}
+            </KvNote>
+          </>
+        ) : company.siteSurveyed ? (
+          t("kv.surveyDone")
+        ) : (
+          <span className="profile-unconfirmed">{t("kv.surveyNotConducted")}</span>
+        )}
+      </Kv>
+      <Kv label={t("kv.largeOperators")}>{old("worksWithValue", { count: format.number(company.worksWithCount) })}</Kv>
+      <Kv label={t("kv.profileUpdates")}>
+        <FreshnessStatusBadge status={company.updateStatus} />
+        <KvNote>{catalogue("updated", { date: portal.date(company.verifiedAt) })}</KvNote>
+      </Kv>
+      {"profileRegisteredAt" in company ? (
+        <Kv label={profile("registeredAt")}>{portal.date(company.profileRegisteredAt)}</Kv>
+      ) : null}
+      {company.diligence ? (
+        <>
+          <Kv label={card("lastDiligence")}>{company.diligence.checkedOn ? portal.date(company.diligence.checkedOn) : null}</Kv>
+          <Kv label={card("enhancedDiligence")}>{yesNo(company.diligence.enhancedDone)}</Kv>
+        </>
+      ) : null}
+    </>
+  );
+
+  const legalBody: ReactNode = legal ? (
+    <>
+      <Kv label={t("kv.legalForm")}>{legal.legalForm}</Kv>
+      <Kv label={t("kv.oked")}>{oked}</Kv>
+      <Kv label={t("kv.leader")}>{legal.directorFullName}</Kv>
+      {legal.founders.length ? <Kv label={editor("founders")}>{legal.founders.join(" · ")}</Kv> : null}
+      {hasLegal ? <p className="profile-card-footnote">{t("adataSource")}</p> : null}
+    </>
+  ) : null;
+
+  const registryBody: ReactNode = (
+    <>
+      <Kv label={t("kv.recordStatus")}>
+        {registered === null ? null : (
+          <Badge label={registered ? catalogue("unifiedIn") : catalogue("unifiedNo")} tone={registered ? "success" : "neutral"} />
+        )}
+      </Kv>
+      {main ? <Kv label={t("kv.includedOn")}>{main.registry.firstInclusionOn ? portal.date(main.registry.firstInclusionOn) : null}</Kv> : null}
+      {verified?.products.extract ? (
+        <div className="profile-doc-row">
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <Icon name="file-pdf" />
+            <span>{verified.products.extract.originalName ?? t("fileUnavailable")}</span>
+          </span>
+          <ProfileFile file={verified.products.extract} name={t("kv.recordStatus")} />
+        </div>
+      ) : null}
+    </>
+  );
+
+  return (
+    <div className="profile-info-grid">
+      <ProfileCard title={t("card.company")}>{companyBody}</ProfileCard>
+      <div className="profile-column">
+        <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>
+      </div>
+      <div className="profile-column">{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
+      <ProfileCard title={t("card.eondiris")}>{registryBody}</ProfileCard>
+    </div>
+  );
+}

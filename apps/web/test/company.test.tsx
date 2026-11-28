@@ -78,9 +78,11 @@ function stubCompany(role: "operator" | "observer", body: CompanyPage | ReturnTy
   });
 }
 
-/** Значение строки «подпись — значение» в карточке раздела «Сведения» (шапка профиля подписи «БИН» тоже содержит). */
+/** Значение строки «подпись — значение» в карточках раздела «Сведения» (шапка профиля подписи «БИН» тоже содержит). */
 const field = (label: string) =>
-  within(document.getElementById("sec-about") as HTMLElement).getByText(label).nextElementSibling?.textContent;
+  within(document.getElementById("sec-about") as HTMLElement).getByText(label, { selector: ".kv-label" }).nextElementSibling
+    ?.textContent;
+const section = (tab: string) => document.getElementById(`sec-${tab}`) as HTMLElement;
 
 describe("страница компании (OPR-09, OPR-10)", () => {
   it("оператор видит реквизиты, сертификаты, тир, статус и focal point", async () => {
@@ -95,23 +97,27 @@ describe("страница компании (OPR-09, OPR-10)", () => {
     expect(statuses.getByText(ru.portal.catalogue.freshActive)).toBeTruthy();
     expect(screen.queryByText(ru.company.pending)).toBeNull();
 
-    expect(field(ru.company.bin)).toBe("240100000001");
-    expect(field(ru.company.region)).toBe("KZ-ATY");
-    expect(field(ru.company.headcount)).toMatch(/^1\s240$/);
-    // Основной код ТН ВЭД — первым.
-    expect(field(ru.company.tnved)).toBe("7308909809, 7308100000");
-    expect(field(ru.company.unifiedRegister)).toBe(ru.common.yes);
-    expect(field(ru.company.siteSurveyed)).toBe(ru.common.yes);
-    expect(field(ru.company.worksWith)).toBe("2 из 3");
+    const k = ru.portal.company.kv;
+    expect(field(k.bin)).toContain("240100000001");
+    // Регион — в мета-строке шапки профиля.
+    expect(document.querySelector(".profile-meta")?.textContent).toContain("KZ-ATY");
+    expect(field(k.employees)).toMatch(/^1\s240$/);
+    // Основной код ТН ВЭД — первым (раздел «Продукция»).
+    expect(section("products").textContent).toContain("7308909809, 7308100000");
+    expect(field(k.recordStatus)).toBe(ru.portal.catalogue.unifiedIn);
+    expect(field(k.survey)).toBe(k.surveyDone);
+    expect(field(k.largeOperators)).toBe("2 из 3");
 
-    const certificates = screen.getByRole("table");
-    expect(within(certificates).getByText("ISO 9001")).toBeTruthy();
-    expect(within(certificates).getByText("API 6D").closest("tr")?.textContent).toContain("—");
+    const docs = within(section("docs"));
+    expect(docs.getByText("ISO 9001").closest("article")?.textContent).toContain("Действует до 12.11.2027");
+    expect(docs.getByText("API 6D").closest("article")?.textContent).toContain(ru.portal.company.validityNone);
 
-    expect(field(ru.company.companyPhone)).toBe(OPERATOR_PAGE.companyPhone);
-    expect(field(ru.company.companyEmail)).toBe(OPERATOR_PAGE.companyEmail);
-    const focal = field(ru.company.focalPoint);
-    for (const value of Object.values(FOCAL_POINT)) expect(focal).toContain(value);
+    expect(field(k.companyPhone)).toContain(OPERATOR_PAGE.companyPhone);
+    expect(field(k.contactEmail)).toContain(OPERATOR_PAGE.companyEmail);
+    // Контактное лицо — в «Контактах», основным.
+    const focal = section("contacts").querySelector(".profile-contact-primary") as HTMLElement;
+    expect(focal.querySelector(".profile-contact-primary-badge")?.textContent).toBe(ru.portal.company.focal);
+    for (const value of Object.values(FOCAL_POINT)) expect(focal.textContent).toContain(value);
 
     // Меню: на странице компании активен пункт «Производители» (каталог).
     // Ссылка с тем же названием есть и в крошках профиля: меню — остальные.
@@ -132,10 +138,10 @@ describe("страница компании (OPR-09, OPR-10)", () => {
 
       expect(await screen.findByRole("heading", { level: 1, name: OBSERVER_PAGE.nameEn })).toBeTruthy();
       expect(screen.getByText(OBSERVER_PAGE.nameRu)).toBeTruthy();
-      expect(field(en.company.companyPhone)).toBe(OBSERVER_PAGE.companyPhone);
-      expect(field(en.company.companyEmail)).toBe(OBSERVER_PAGE.companyEmail);
-      expect(screen.getByText(en.portal.catalogue.tier.tier_2)).toBeTruthy();
-      expect(screen.queryByText(en.company.focalPoint)).toBeNull();
+      expect(field(en.portal.company.kv.companyPhone)).toContain(OBSERVER_PAGE.companyPhone);
+      expect(field(en.portal.company.kv.contactEmail)).toContain(OBSERVER_PAGE.companyEmail);
+      expect(screen.getAllByText(en.portal.catalogue.tier.tier_2).length).toBeGreaterThan(0);
+      expect(section("contacts").querySelector(".profile-contact-primary")).toBeNull();
       expect(screen.queryByText(FOCAL_POINT.fullName)).toBeNull();
       cleanup();
     }
@@ -146,9 +152,10 @@ describe("страница компании (OPR-09, OPR-10)", () => {
     renderRoute(`/companies/${ID}`, { locale: "en" });
 
     expect(await screen.findByText(en.company.pending)).toBeTruthy();
-    // Нет контактного лица и email — «не указано».
-    expect(field(en.company.focalPoint)).toBe(en.company.notProvided);
-    expect(field(en.company.companyEmail)).toBe(en.company.notProvided);
+    // Нет контактного лица и email: строка email — прочерк, «Контакты» — пустое состояние (карточки-заглушки нет).
+    expect(field(en.portal.company.kv.contactEmail)).toBe("—");
+    expect(section("contacts").textContent).toContain(en.portal.company.contactsEmpty);
+    expect(section("contacts").querySelector("article")).toBeNull();
   });
 
   it("дата верификации через useFormat на kk", async () => {
@@ -157,9 +164,9 @@ describe("страница компании (OPR-09, OPR-10)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: OPERATOR_PAGE.nameRu })).toBeTruthy();
     // 20:00 UTC 11.11 — уже 12.11 в Алматы.
-    expect(field(kk.company.verifiedAt)).toBe("12.11.2026");
-    expect(field(kk.company.headcount)).toMatch(/^1\s240$/);
-    expect(screen.getByText(kk.company.noCertificates)).toBeTruthy();
+    expect(field(kk.portal.company.kv.verified)).toContain("12.11.2026");
+    expect(field(kk.portal.company.kv.employees)).toMatch(/^1\s240$/);
+    expect(section("docs").textContent).toContain(kk.portal.company.documentsEmpty);
   });
 
   it("404 — пусто со ссылкой в каталог, сбой — сообщение и повтор (OPR-08)", async () => {
