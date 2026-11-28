@@ -126,6 +126,7 @@
       "test/agar-cdp-receipt.test.ts",
       "test/astra-file-upstream-cancel.test.ts",
       "test/catalog-download.http.test.ts",
+      "test/catalog-product-summary.test.ts",
       "test/catalog-pull-admin.test.ts",
       "test/catalog-subscription-xlsx.test.ts",
       "test/catalog.http.test.ts",
