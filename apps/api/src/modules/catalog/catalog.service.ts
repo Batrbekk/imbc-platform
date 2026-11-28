@@ -11,7 +11,7 @@ import {
   type Scope,
   type InternalCatalogPage, type CatalogInternalCompany, type CatalogPublicCompany,
   catalogInternalCompanySchema, catalogPublicCompanySchema, catalogObserverCompanySchema, SECTION_KINDS, type SectionKind,
-  internalCatalogPageSchema,catalogPublicPageSchema,
+  internalCatalogPageSchema,catalogPublicPageSchema,type CatalogProductSummary,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, arrayOverlaps, asc, desc, eq, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
@@ -165,6 +165,10 @@ export class CatalogService {
       const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
       const rows=await tx.select({profileId:t.profileId,bin:t.bin,nameEn:t.nameEn,nameRu:t.nameRu,region:t.region,
         ...(v2?{regions:sql<string[]>`array(select code from catalog_profile_facet f where f.profile_id=${t.profileId} and f.facet='region' order by code)`}:{}),
+        ...(v2?{productSummary:sql<CatalogProductSummary>`(select jsonb_build_object('count',coalesce(jsonb_array_length(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines}')='array' then ${t.card} #> '{verifiedSections,products,lines}' end),0),
+          'first',case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines,0}')='object' then jsonb_build_object('nameRu',${t.card} #> '{verifiedSections,products,lines,0,nameRu}','nameEn',${t.card} #> '{verifiedSections,products,lines,0,nameEn}',
+            'commodityType',(select jsonb_build_object('code',ct->'code','names',ct->'names') from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}')='array' then ${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}' else '[]'::jsonb end) ct
+              where ct->>'id'=${t.card} #>> '{verifiedSections,products,lines,0,commodityTypeId}' limit 1)) end))`}:{}),
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?sql<'tier_1'|'tier_2'>`${publicTier()}`:t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
         .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);

@@ -6,6 +6,8 @@ import {
   catalogFilterSchema,
   catalogFilterToSearchParams,
   catalogItemSchema,
+  catalogPublicItemSchema,
+  internalCatalogItemSchema,
   changeEmailSchema,
   changeRoleSchema,
   checkBin,
@@ -754,6 +756,49 @@ describe('строка результата каталога (OPR-06)', () => {
         updateStatus: 'inactive',
       }),
     ).toThrow();
+  });
+});
+
+describe('сводка продукции в публичной строке (OPR-06)', () => {
+  const base = {
+    profileId: '00000000-0000-4000-8000-000000000001',
+    bin: '240100000001',
+    nameEn: 'Test LLP',
+    nameRu: 'ТОО «Тест»',
+    region: 'KZ-ATY',
+    commodityGroups: ['A'],
+    mainTnved: null,
+    certificateTypes: [],
+    siteSurveyed: true,
+    verifiedAt: '2026-11-01T00:00:00.000Z',
+    pendingChanges: false,
+    worksWithCount: 0,
+    tier: 'tier_1',
+    updateStatus: 'active',
+    view: 'public',
+    regions: ['KZ-ATY'],
+  };
+
+  it('публичная строка принимает сводку продукции и без неё', () => {
+    expect(catalogPublicItemSchema.parse(base)).not.toHaveProperty('productSummary');
+    expect(catalogPublicItemSchema.parse({ ...base, productSummary: { count: 0, first: null } }).productSummary).toEqual({ count: 0, first: null });
+    const full = {
+      count: 2,
+      first: {
+        nameRu: 'Труба',
+        nameEn: null,
+        commodityType: { code: 'PIPE', names: { kk: null, ru: 'Трубы', en: 'Pipes' } },
+      },
+    };
+    expect(catalogPublicItemSchema.parse({ ...base, productSummary: full }).productSummary).toEqual(full);
+    expect(() =>
+      catalogPublicItemSchema.parse({ ...base, productSummary: { count: 1, first: { nameRu: null, nameEn: null, commodityType: null, extra: 1 } } }),
+    ).toThrow();
+  });
+
+  it('внутренняя строка сводку продукции не принимает', () => {
+    const internal = { ...base, view: 'internal', profileStatus: 'verified', published: true, productSummary: { count: 0, first: null } };
+    expect(() => internalCatalogItemSchema.parse(internal)).toThrow();
   });
 });
 

@@ -6,7 +6,7 @@ import {Readable} from 'node:stream';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
-import {catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,ownMainInformationSchema} from '@imbc/contracts';
+import {catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
 import type {AuthUser} from '../src/modules/auth/auth.types.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -475,5 +475,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    expect(items[0]!.siteSurvey?.report.originalName).toBe('Older public survey.pdf');
    expect(JSON.stringify(items[0])).not.toContain('PRIVATE SURVEY');
   }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+ });
+
+ // OPR-06: the public row carries the first verified product line, its commodity type and the line count, read only from the projection card.
+ const expectedSummary=async()=>{const products=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)).verifiedSections.products,first=products.lines[0]!,type=products.selectedReferences.commodityTypes.find(c=>c.id===first.commodityTypeId);
+  return{count:products.lines.length,first:{nameRu:first.nameRu,nameEn:first.nameEn,commodityType:type?{code:type.code,names:type.names}:null}};};
+ it('P01 public search item carries the first verified product line and its count from the projection card',async()=>{
+  const page=await catalog.search(filter(),'visible',actors.operator);catalogPublicPageSchema.parse(page);
+  const item=page.items.find(i=>i.profileId===g.profile)!,expected=await expectedSummary();
+  expect(expected.count).toBe(2);expect(expected.first.commodityType).not.toBeNull();
+  expect(item).toHaveProperty('productSummary');expect((item as {productSummary?:unknown}).productSummary).toEqual(expected);
+ });
+ it('P02 a working products draft does not change the summary until it is verified',async()=>{
+  const before=(await catalog.search(filter(),'visible',actors.operator)).items.find(i=>i.profileId===g.profile) as {productSummary?:unknown},
+   core=new ProfileSectionsService(pool,new AuditService(w.db),submissionHandlers()),current=ownProductsSchema.parse(await core.read(g.actor,'products'));
+  expect(before.productSummary).toBeDefined();
+  const data={...current.data.editable,products:current.data.editable.products.map((p,i)=>i===0?{...p,nameRu:'PENDING PRODUCT DRAFT',nameEn:'PENDING PRODUCT DRAFT'}:p)};
+  await core.save(g.actor,'products',{editVersion:current.editVersion,data});
+  const after=(await catalog.search(filter(),'visible',actors.operator)).items.find(i=>i.profileId===g.profile) as {productSummary?:unknown};
+  expect(after.productSummary).toEqual(before.productSummary);expect(JSON.stringify(after.productSummary)).not.toContain('PENDING PRODUCT DRAFT');
+ });
+ it('P03 internal staff search has no product summary',async()=>{
+  const page=await catalog.search(filter(),'all',actors.expert);expect((page as {view?:string}).view).toBe('internal');expect(page.items.length).toBeGreaterThan(0);
+  for(const item of page.items)expect(item).not.toHaveProperty('productSummary');
  });
 });

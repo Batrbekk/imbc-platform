@@ -121,7 +121,20 @@ export const internalCatalogItemSchema = catalogItemSchema.extend({view:z.litera
 export const internalCatalogPageSchema=z.strictObject({contractVersion:z.literal(2),view:z.literal('internal'),items:z.array(internalCatalogItemSchema),total:z.number().int().nonnegative(),
   page:z.number().int().positive(),pageSize:z.number().int().positive()});
 export type InternalCatalogPage=z.infer<typeof internalCatalogPageSchema>;
-export const catalogPublicItemSchema=catalogItemSchema.extend({view:z.literal('public'),regions:z.array(z.string()),verifiedAt:z.iso.datetime()}).strict();
+/** Сводка продукции в строке публичной выдачи (OPR-06): первая верифицированная линия, её тип товара и число линий. Читается из проекции. */
+export const catalogProductSummarySchema = z.strictObject({
+  count: z.number().int().nonnegative(),
+  first: z.strictObject({
+    nameRu: z.string().nullable(),
+    nameEn: z.string().nullable(),
+    commodityType: z.strictObject({
+      code: z.string(),
+      names: z.strictObject({ kk: z.string().nullable(), ru: z.string().nullable(), en: z.string().nullable() }),
+    }).nullable(),
+  }).nullable(),
+});
+export type CatalogProductSummary = z.infer<typeof catalogProductSummarySchema>;
+export const catalogPublicItemSchema=catalogItemSchema.extend({view:z.literal('public'),regions:z.array(z.string()),verifiedAt:z.iso.datetime(),productSummary:catalogProductSummarySchema.optional()}).strict();
 export const catalogPublicPageSchema=z.strictObject({contractVersion:z.literal(2),view:z.literal('public'),items:z.array(catalogPublicItemSchema),total:z.number().int().nonnegative(),page:z.number().int().positive(),pageSize:z.number().int().positive()});
 /** Current responses are discriminated before parsing historical fixtures; old reads cannot infer internal capability. */
 export const catalogSearchReadSchema=z.discriminatedUnion('view',[catalogPublicPageSchema,internalCatalogPageSchema]);
