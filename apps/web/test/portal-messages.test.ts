@@ -1,4 +1,5 @@
 // Тексты оболочки и общих компонентов утверждённого портала на трёх языках (LANG-02).
+import { createTranslator } from "use-intl";
 import { describe, expect, it } from "vitest";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -57,11 +58,16 @@ describe("portal messages", () => {
   });
 
   it("плейсхолдеры одинаковы во всех языках", () => {
-    // Множество имён: в ICU-формах plural один и тот же {total} стоит в каждой форме (kk — только в other).
-    const names = (value: string) => [...new Set([...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
+    // Кратность проверяется для всех ключей; для plural-ключей — множество имён
+    // (один и тот же {total} стоит в каждой форме ru и в единственной форме kk).
+    const names = (value: string, unique: boolean) => {
+      const all = [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+      return (unique ? [...new Set(all)] : all).sort();
+    };
     for (const [key, value] of Object.entries(portal.ru)) {
-      expect(names(portal.kk[key] ?? ""), key).toEqual(names(value));
-      expect(names(portal.en[key] ?? ""), key).toEqual(names(value));
+      const unique = value.includes("plural,");
+      expect(names(portal.kk[key] ?? "", unique), key).toEqual(names(value, unique));
+      expect(names(portal.en[key] ?? "", unique), key).toEqual(names(value, unique));
     }
   });
 
@@ -78,7 +84,10 @@ describe("portal messages", () => {
       Object.keys(entries)
         .filter((key) => key.startsWith(`${name}.`))
         .sort();
-    const names = (value: string) => [...new Set([...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
+    const names = (value: string, unique: boolean) => {
+      const all = [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+      return (unique ? [...new Set(all)] : all).sort();
+    };
 
     it("ключи каталога и профиля на трёх языках", () => {
       for (const name of ["catalogue", "company"]) {
@@ -89,7 +98,10 @@ describe("portal messages", () => {
         for (const key of expected) {
           for (const [locale, entries] of Object.entries(portal)) {
             expect(entries[key]?.trim(), `${locale}: portal.${key}`).toBeTruthy();
-            expect(names(entries[key] ?? ""), `${locale}: portal.${key}`).toEqual(names(portal.ru[key] ?? ""));
+            const unique = (portal.ru[key] ?? "").includes("plural,");
+            expect(names(entries[key] ?? "", unique), `${locale}: portal.${key}`).toEqual(
+              names(portal.ru[key] ?? "", unique),
+            );
           }
         }
       }
@@ -102,7 +114,9 @@ describe("portal messages", () => {
       for (const key of [
         "catalogue.subtitle",
         "catalogue.export",
-        "catalogue.exportDialog.submit",
+        ...["title", "companies", "rows", "format", "hint", "submit", "submitting", "empty", "failed"].map(
+          (name) => `catalogue.exportDialog.${name}`,
+        ),
         "catalogue.tier.tier_1",
         "catalogue.columns.verification",
         "catalogue.freshUnresponsive",
@@ -137,6 +151,31 @@ describe("portal messages", () => {
         expect(portal.kk[key]).toBe(read(kk, path));
         expect(portal.en[key]).toBe(read(en, path));
       }
+    });
+
+    it("plural-сообщения отображаются реальным форматтером (ru: 1, 2, 5, 21; kk: 1, 5)", () => {
+      const render = (locale: "ru" | "kk", messages: unknown, key: string, count: number) =>
+        (
+          createTranslator({ locale, messages: messages as never } as never) as unknown as (
+            key: string,
+            values: Record<string, unknown>,
+          ) => string
+        )(`portal.${key}`, { count, total: String(count) });
+      for (const [key, forms] of Object.entries({
+        "catalogue.subtitle": ["компания", "компании", "компаний", "компания"],
+        "company.productCount": ["позиция", "позиции", "позиций", "позиция"],
+      })) {
+        const suffix = key === "catalogue.subtitle" ? " в выборке" : "";
+        expect(render("ru", ru, key, 1)).toBe(`1 ${forms[0]}${suffix}`);
+        expect(render("ru", ru, key, 2)).toBe(`2 ${forms[1]}${suffix}`);
+        expect(render("ru", ru, key, 5)).toBe(`5 ${forms[2]}${suffix}`);
+        expect(render("ru", ru, key, 21)).toBe(`21 ${forms[3]}${suffix}`);
+      }
+      expect(render("kk", kk, "catalogue.subtitle", 1)).toBe("1 компания іріктелді");
+      expect(render("kk", kk, "catalogue.subtitle", 5)).toBe("5 компания іріктелді");
+      expect(render("kk", kk, "company.productCount", 1)).toBe("1 позиция");
+      expect(render("kk", kk, "company.documentCount", 5)).toBe("5 құжат");
+      expect(render("kk", kk, "company.contactCount", 5)).toBe("5 байланыс");
     });
 
     it("нет форматирования чисел и дат в сообщениях", () => {
