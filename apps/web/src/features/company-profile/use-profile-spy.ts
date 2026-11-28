@@ -96,8 +96,11 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
     function syncSticky() {
       if (!header.current || !bar.current) return;
       const rect = header.current.getBoundingClientRect();
-      // Шапка без размеров (скрыта или ещё без вёрстки) не «ушла вверх»: панель остаётся скрытой.
-      const next = rect.height > 0 && rect.bottom <= shellHeight() + 0.5;
+      // Шапка без размеров (скрыта или ещё без вёрстки) не «ушла вверх»: панель остаётся скрытой. На телефоне панель
+      // скрыта стилем (`display: none`, mobile-cards.css), поэтому «на виду» она не бывает никогда: иначе сообщение о
+      // скачивании PDF оказалось бы в панели, которой не видно (NFR-14, OPR-13).
+      const phone = Boolean(window.matchMedia?.(SMALL_SCREEN_QUERY).matches);
+      const next = !phone && rect.height > 0 && rect.bottom <= shellHeight() + 0.5;
       if (next === visible) return;
       visible = next;
       if (!next && bar.current.contains(document.activeElement))

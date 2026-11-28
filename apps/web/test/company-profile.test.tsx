@@ -780,6 +780,27 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
     expect(stickyBar().contains(alert)).toBe(false);
     expect(alert.textContent).toBe(en.catalogDownload.failed);
   });
+
+  it("телефон: панель скрыта стилем, поэтому сообщение остаётся под кнопкой шапки, даже когда шапка ушла вверх (NFR-14, OPR-13)", async () => {
+    stubLayout();
+    mockSmallScreen(true);
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      [`GET ${API}`]: { body: operatorCard() },
+      [`GET ${PDF}`]: () => new Promise<Response>(() => {}),
+    });
+    const { user } = renderRoute(`/companies/${ID}`, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: company.downloadPdf }));
+    layout.headerBottom = 20;
+    scrollWindow(700);
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(stickyBar().getAttribute("data-visible")).toBe("false");
+    const messages = document.querySelectorAll('[role="status"][data-download-message]');
+    expect(messages).toHaveLength(1);
+    expect(stickyBar().contains(messages[0]!)).toBe(false);
+  });
 });
 
 describe("шапка оболочки схлопывается во время прокрутки к разделу (OPR-09)", () => {

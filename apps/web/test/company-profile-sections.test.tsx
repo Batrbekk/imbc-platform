@@ -758,9 +758,11 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
     const row = section("about").querySelector(".profile-doc-row") as HTMLElement;
     expect(row.textContent).toContain("extract.pdf");
     expect(row.textContent).toContain("2 MB");
-    expect(within(row).getByRole("link").getAttribute("aria-label")).toBe(
-      `${en.profileAttachments.download.replace("{version}", "3")}: ${en.profileProducts.extract}`,
-    );
+    // Имя ссылки — без «(необязательно)» из подписи поля загрузки (OPR-09, OPR-13).
+    const label = within(row).getByRole("link").getAttribute("aria-label");
+    expect(label).toBe(`${en.profileAttachments.download.replace("{version}", "3")}: ${P.registryExtract}`);
+    expect(label).not.toMatch(/optional/i);
+    for (const locale of [en, ru, kk]) expect(locale.portal.company.registryExtract).not.toMatch(/optional|необязательно|міндетті емес/i);
     cleanup();
     open("operator", withSections((v) => {
       v.products.extract = { ...v.products.extract!, originalName: null } as never;
@@ -789,6 +791,14 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
     open("operator", operatorCard({ tnvedCodes: ["111", "222", "333"], mainTnved: "222" }));
     await ready();
     expect(kvValue(cardOf(P.card.company), en.company.tnved).textContent).toBe("222, 111, 333");
+  });
+
+  it("карточка v2 без кодов ТН ВЭД: строка остаётся, значение — прочерк (OPR-09, OPR-10)", async () => {
+    open("operator", operatorCard({ tnvedCodes: [], mainTnved: null }));
+    await ready();
+    const value = kvValue(cardOf(P.card.company), en.company.tnved);
+    expect(value.textContent).toBe("—");
+    expect(value.querySelector(".catalogue-missing")).toBeTruthy();
   });
 
   it("галерея: размер и ссылка «Скачать» для текущего снимка", async () => {

@@ -142,7 +142,6 @@ export function ProfileHeaderActions({
       {download ? (
         <CatalogDownloadControl
           download={download}
-          kind="company"
           target={profileId}
           appearance={compact ? "profileCompact" : "profile"}
           messages={messages}

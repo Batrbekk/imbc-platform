@@ -30,7 +30,6 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
   const editor = useTranslations("profileEditor");
   const common = useTranslations("common");
   const attachments = useTranslations("profileAttachments");
-  const products = useTranslations("profileProducts");
   const size = useFileSize();
   const locale = useLocale() as Locale;
   const format = useFormat();
@@ -144,7 +143,7 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
           </span>
         ) : null}
       </Kv>
-      {verified && tnved.length ? <Kv label={old("tnved")}>{tnved.join(", ")}</Kv> : null}
+      {verified ? <Kv label={old("tnved")}>{tnved.length ? tnved.join(", ") : null}</Kv> : null}
     </>
   );
 
@@ -219,7 +218,7 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
               <KvNote>{size(verified.products.extract)}</KvNote>
             </span>
           </span>
-          <ProfileFile file={verified.products.extract} name={products("extract")} />
+          <ProfileFile file={verified.products.extract} name={t("registryExtract")} />
         </div>
       ) : null}
     </>

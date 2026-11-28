@@ -90,7 +90,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
     set,
     setText,
     reset: () => void setFilters(null),
-      commit: (state) =>
+    commit: (state) =>
       setFilters(
         Object.fromEntries(Object.keys(catalogParsers).map((key) => [key, state[key as keyof CatalogueFilters] ?? null])),
         { history: "replace" },

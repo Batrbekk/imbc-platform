@@ -597,10 +597,6 @@
     }
   },
   "catalogCompany": {
-    "registry": "Unified Register inclusion",
-    "registryDate": "First inclusion in the Unified Register",
-    "commodityGroup": "Commodity group",
-    "validity": "Validity",
     "verified": "Verified",
     "certificateValidity": {
       "valid": "Valid",
@@ -614,8 +610,6 @@
   },
   "catalogDownload": {
     "catalog": "Export search results",
-    "csv": "Download CSV",
-    "xlsx": "Download XLSX",
     "pdf": "Download company PDF",
     "preparing": "Preparing download…",
     "notAvailable": "This download is no longer available. Reload the page to check access.",
@@ -623,16 +617,10 @@
   },
   "catalog": {
     "filters": {
-      "advanced": "Advanced filters",
-      "type": "Commodity type",
-      "cert": "Certificate type",
-      "kpved": "KPVED prefix",
       "oked": "OKED code",
       "worksWith": "Major operator cooperation",
       "worksWithValue": "{count} of 3",
       "headcountMin": "Minimum headcount",
-      "headcountMax": "Maximum headcount",
-      "certValidUntil": "Certificate valid through",
       "verifiedFrom": "Verified from",
       "verifiedTo": "Verified through",
       "updateStatus": "Data freshness",
@@ -644,10 +632,7 @@
       "choicesMore": "Search by name or code to find more choices."
     },
     "title": "Manufacturer catalog",
-    "query": "Name or BIN",
     "region": "Region",
-    "group": "Commodity group",
-    "groupValue": "Group {group}",
     "tier": "Tier",
     "tierValue": {
       "tier_1": "Tier 1 — verified",
@@ -657,30 +642,12 @@
       "tier_1": "Tier 1",
       "tier_2": "Tier 2"
     },
-    "surveyed": "Site survey",
-    "unifiedRegister": "In the unified register",
-    "tnved": "HS (TN VED) code",
-    "tnvedHint": "Code prefix",
-    "sort": "Sort",
-    "sortName": "By name",
-    "sortVerified": "By verification date",
-    "sortRegion": "By region",
-    "found": "{count, plural, one {{total} company found} other {{total} companies found}}",
-    "empty": "Nothing found. Change the filters.",
     "copyLink": "Copy link",
     "linkCopied": "Link with filters copied",
     "linkCopyFailed": "Could not copy the link. Copy it from the address bar.",
     "columns": {
-      "mainTnved": "Main HS code",
-      "surveyed": "Site survey",
-      "name": "Company",
       "bin": "BIN",
-      "region": "Region",
-      "groups": "Groups",
-      "certificates": "Certificates",
-      "tier": "Tier",
-      "verifiedAt": "Verified",
-      "status": "Freshness"
+      "tier": "Tier"
     },
     "status": {
       "active": "Up to date",
@@ -689,34 +656,16 @@
     },
     "pending": "Changes under review",
     "prev": "Previous",
-    "next": "Next",
-    "page": "Page {page} of {pages}"
+    "next": "Next"
   },
   "company": {
     "title": "Company page",
-    "back": "Back to catalog",
-    "details": "Company details",
     "bin": "BIN",
-    "region": "Region",
-    "headcount": "Headcount",
-    "groups": "Commodity groups",
     "tnved": "HS (TN VED) codes",
-    "unifiedRegister": "In the unified register",
     "verifiedAt": "Verified on",
-    "certificates": "Certificates",
-    "certType": "Type",
-    "validUntil": "Valid until",
-    "noCertificates": "No certificates",
-    "imbc": "IMBC information",
-    "siteSurveyed": "Site survey",
-    "worksWith": "Major operators working with the company",
     "worksWithValue": "{count} of 3",
     "pending": "Changes are awaiting IMBC verification",
-    "contacts": "Contacts",
-    "companyPhone": "Company phone",
-    "companyEmail": "Company email",
     "focalPoint": "Focal point",
-    "notProvided": "Not provided",
     "notFound": "The company was not found or is not available to you.",
     "loadError": "Could not load the company page."
   },
@@ -3051,6 +3000,7 @@
       "validityNone": "Valid until —",
       "fileUnavailable": "File Unavailable",
       "fileUnavailableHint": "The document for this company is unavailable",
+      "registryExtract": "Unified register extract",
       "download": "Download",
       "contactUnavailable": "Contact Details Unavailable",
       "write": "Send Message",

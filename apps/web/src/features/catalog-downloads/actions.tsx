@@ -6,12 +6,6 @@ import { UNSAFE_DataRouterContext, useNavigation } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import type { Me } from "@/lib/session";
 
 import { Icon } from "@/portal/ui/icon";
@@ -202,10 +196,10 @@ export function useCatalogDownload(
 }
 
 /**
- * `menu` — прежний вид (кнопка shadcn; выпадающий список форматов в каталоге); `profile` и `profileCompact` —
+ * `menu` — прежний вид (кнопка shadcn «PDF»); `profile` и `profileCompact` —
  * кнопка `profile-primary` шапки профиля компании и её липкой панели (`profileHeaderAction` прототипа:
- * значок `file-pdf`, `data-fa="profile-pdf-download"`). В каталоге выгрузку открывает `CatalogueExportButton`,
- * а не `kind="catalog"`.
+ * значок `file-pdf`, `data-fa="profile-pdf-download"`). Выгрузка каталога сюда не относится: её открывает
+ * `CatalogueExportButton` (диалог), у кнопки есть только PDF карточки компании.
  */
 export type DownloadAppearance = "menu" | "profile" | "profileCompact";
 
@@ -228,7 +222,7 @@ export function CatalogDownloadAction({
   appearance?: DownloadAppearance;
 }) {
   const download = useCatalogDownload(me, kind, target, ready, onCardUnavailable);
-  return <CatalogDownloadControl download={download} target={target} kind={kind} appearance={appearance} />;
+  return <CatalogDownloadControl download={download} target={target} appearance={appearance} />;
 }
 
 /**
@@ -238,13 +232,11 @@ export function CatalogDownloadAction({
 export function CatalogDownloadControl({
   download,
   target,
-  kind,
   appearance = "menu",
   messages = true,
 }: {
   download: CatalogDownload;
   target: string;
-  kind: Kind;
   appearance?: DownloadAppearance;
   messages?: boolean;
 }) {
@@ -255,18 +247,7 @@ export function CatalogDownloadControl({
   const compact = appearance === "profileCompact";
   return (
     <div className="flex flex-col items-start gap-1" data-profile-download={compact ? "compact" : undefined}>
-      {kind === "catalog" ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger disabled={disabled} render={<Button type="button" variant="outline" />}>
-            <DownloadIcon aria-hidden="true" />
-            {t("catalog")}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onClick={() => void download.start("csv")}>{t("csv")}</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void download.start("xlsx")}>{t("xlsx")}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : appearance === "menu" ? (
+      {appearance === "menu" ? (
         <Button type="button" variant="outline" disabled={disabled} onClick={() => void download.start("pdf")}>
           <DownloadIcon aria-hidden="true" />
           {t("pdf")}
