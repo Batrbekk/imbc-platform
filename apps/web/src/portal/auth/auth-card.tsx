@@ -14,12 +14,15 @@ export function AuthCard({
   hint,
   wide,
   back,
+  icon,
   children,
 }: {
   title: string;
   hint?: string;
   wide?: boolean;
   back?: boolean;
+  /** Значок успеха над заголовком — `div.auth-success-icon` из `reset` прототипа. */
+  icon?: string;
   children?: ReactNode;
 }) {
   const t = useTranslations("portal.auth");
@@ -32,6 +35,11 @@ export function AuthCard({
         </Link>
       )}
       <section className="imbc-card auth-card">
+        {icon && (
+          <div className="auth-success-icon">
+            <Icon name={icon} />
+          </div>
+        )}
         <header className="auth-heading">
           <h1>{title}</h1>
           {hint && <p>{hint}</p>}

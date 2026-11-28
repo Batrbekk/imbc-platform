@@ -13,12 +13,15 @@ export function AuthSubmit({
   pending,
   pendingLabel,
   disabled,
+  describedBy,
 }: {
   label: string;
   icon?: string;
   pending?: boolean;
   pendingLabel?: string;
   disabled?: boolean;
+  /** Элемент, объясняющий, почему кнопка недоступна (`aria-describedby`). */
+  describedBy?: string;
 }) {
   return (
     <button
@@ -26,6 +29,7 @@ export function AuthSubmit({
       className="button button--primary auth-submit"
       disabled={pending || disabled}
       aria-busy={pending ? "true" : undefined}
+      aria-describedby={describedBy}
     >
       <span>{pending && pendingLabel ? pendingLabel : label}</span>
       <Icon name={icon} />
@@ -95,6 +99,7 @@ export function AuthAgree({
   onChange,
   disabled,
   error,
+  hint,
   children,
 }: {
   name: string;
@@ -102,6 +107,8 @@ export function AuthAgree({
   onChange: ChangeEventHandler<HTMLInputElement>;
   disabled?: boolean;
   error?: string;
+  /** Пояснение под подписью (вне `label`, чтобы не попасть в имя галочки): `p.auth-strength`. */
+  hint?: string;
   children: ReactNode;
 }) {
   return (
@@ -115,11 +122,16 @@ export function AuthAgree({
           checked={checked}
           onChange={onChange}
           disabled={disabled}
-          aria-describedby={`auth-${name}-error`}
+          aria-describedby={hint ? `auth-${name}-hint auth-${name}-error` : `auth-${name}-error`}
           aria-invalid={error ? "true" : undefined}
         />
         {children}
       </label>
+      {hint && (
+        <p id={`auth-${name}-hint`} className="auth-strength">
+          {hint}
+        </p>
+      )}
       <AuthError id={`auth-${name}-error`}>{error}</AuthError>
     </div>
   );

@@ -62,6 +62,8 @@ const describedBy = (element: HTMLElement) =>
     .split(" ")
     .filter(Boolean)
     .map((id) => document.getElementById(id)?.textContent ?? "");
+/** Сообщения об ошибках: пустые `p.auth-error[role=alert]` карточки (как в прототипе) не считаются. */
+const filledAlerts = () => screen.getAllByRole("alert").filter((alert) => alert.textContent);
 const registrationPosts = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls.filter(([url, init]) => String(url) === "/api/v1/registrations" && init?.method === "POST");
 
@@ -432,14 +434,14 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
 
     for (const name of [kk.register.acceptPlatformTerms, kk.register.acceptPersonalData, ndaLabel(kk)]) {
       const checkbox = await screen.findByRole("checkbox", { name });
-      expect(checkbox.getAttribute("aria-checked"), name).toBe("false");
+      expect((checkbox as HTMLInputElement).checked, name).toBe(false);
 
       await user.click(screen.getByText(name));
-      expect(checkbox.getAttribute("aria-checked"), name).toBe("true");
+      expect((checkbox as HTMLInputElement).checked, name).toBe(true);
 
       checkbox.focus();
       await user.keyboard(" ");
-      expect(checkbox.getAttribute("aria-checked"), name).toBe("false");
+      expect((checkbox as HTMLInputElement).checked, name).toBe(false);
     }
     expect(document.title).toBe(`${kk.register.title} · ${kk.common.appName}`);
   });
@@ -480,7 +482,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       expect(await screen.findByText(error), skip).toBeTruthy();
       expect(field().getAttribute("aria-invalid"), skip).toBe("true");
       expect(describedBy(field()), skip).toContain(error);
-      expect(screen.getAllByRole("alert"), skip).toHaveLength(1);
+      expect(filledAlerts(), skip).toHaveLength(1);
       expect(registrationPosts(api), skip).toHaveLength(0);
       cleanup();
     }
@@ -554,7 +556,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(read));
     // Чтение текста галочку не ставит.
-    expect(screen.getByRole("checkbox", { name: ndaLabel(ru) }).getAttribute("aria-checked")).toBe("false");
+    expect((screen.getByRole("checkbox", { name: ndaLabel(ru) }) as HTMLInputElement).checked).toBe(false);
   });
 
   it("409 nda_version_changed — термины перечитаны (второй вызов заглушки), галочка NDA снята, сообщение", async () => {
@@ -579,14 +581,14 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
 
     const nda = await screen.findByRole("checkbox", { name: ndaLabel(kk, 2) });
     expect(termsCalls).toBe(2);
-    expect(nda.getAttribute("aria-checked")).toBe("false");
+    expect((nda as HTMLInputElement).checked).toBe(false);
     expect(describedBy(nda)).toContain(kk.register.errors.nda_version_changed);
     await waitFor(() => expect(document.activeElement).toBe(nda));
     // Остальное, что человек ввёл и отметил, на месте.
     expect((screen.getByLabelText(kk.register.companyName) as HTMLInputElement).value).toBe("ТОО Тест");
     expect((screen.getByLabelText(kk.register.heardAboutUs) as HTMLInputElement).value).toBe("Выставка");
     for (const name of [kk.register.acceptPlatformTerms, kk.register.acceptPersonalData])
-      expect(screen.getByRole("checkbox", { name }).getAttribute("aria-checked"), name).toBe("true");
+      expect((screen.getByRole("checkbox", { name }) as HTMLInputElement).checked, name).toBe(true);
 
     await user.click(nda);
     expect(screen.queryByText(kk.register.errors.nda_version_changed)).toBeNull();
@@ -742,11 +744,11 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       await returnToTabLater();
 
       const nda = await screen.findByRole("checkbox", { name: ndaLabel(kk, 2) });
-      expect(nda.getAttribute("aria-checked")).toBe("false");
+      expect((nda as HTMLInputElement).checked).toBe(false);
       expect(describedBy(nda)).toContain(kk.register.errors.nda_version_changed);
 
       await user.click(nda);
-      expect(nda.getAttribute("aria-checked")).toBe("true");
+      expect((nda as HTMLInputElement).checked).toBe(true);
       expect(screen.queryByText(kk.register.errors.nda_version_changed)).toBeNull();
     } finally {
       focusManager.setFocused(undefined);
@@ -772,7 +774,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       await returnToTabLater();
 
       expect(await screen.findByText(kk.register.termsLoadError)).toBeTruthy();
-      expect(screen.getByRole("checkbox", { name: ndaLabel(kk) }).getAttribute("aria-checked")).toBe("true");
+      expect((screen.getByRole("checkbox", { name: ndaLabel(kk) }) as HTMLInputElement).checked).toBe(true);
       expect(screen.getByRole("button", { name: readLabel(kk, ndaTitle(kk)) })).toBeTruthy();
       // Показанная версия — из последнего удачного ответа; устаревшую отвергнет сервер (409).
       expect(submitButton().disabled).toBe(false);
@@ -781,11 +783,11 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       const retry = screen.getByRole("button", { name: kk.common.retry }) as HTMLButtonElement;
       await user.click(retry);
       await waitFor(() => expect(retry.disabled).toBe(true));
-      expect(retry.querySelector('[data-slot="spinner"]')).toBeTruthy();
+      expect(retry.getAttribute("aria-busy")).toBe("true");
 
       release();
       await waitFor(() => expect(screen.queryByText(kk.register.termsLoadError)).toBeNull());
-      expect(screen.getByRole("checkbox", { name: ndaLabel(kk) }).getAttribute("aria-checked")).toBe("true");
+      expect((screen.getByRole("checkbox", { name: ndaLabel(kk) }) as HTMLInputElement).checked).toBe(true);
     } finally {
       focusManager.setFocused(undefined);
     }
@@ -802,7 +804,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     await user.clear(screen.getByLabelText(kk.register.companyName));
     await user.click(submitButton());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(kk.register.companyName)));
-    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    expect(filledAlerts()).toHaveLength(2);
     cleanup();
 
     stubApi({ ...terms(), "POST /api/v1/registrations": problem(409, "bin_exists") });
@@ -874,7 +876,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     });
     // Неудачная отправка не стирает введённое и отмеченное.
     expect((screen.getByLabelText(kk.register.companyName) as HTMLInputElement).value).toBe("ТОО Тест");
-    expect(screen.getByRole("checkbox", { name: ndaLabel(kk) }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("checkbox", { name: ndaLabel(kk) }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("без согласия и с неверным БИН форма не уходит на сервер", async () => {

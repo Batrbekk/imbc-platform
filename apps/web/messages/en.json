@@ -540,6 +540,7 @@
   "register": {
     "title": "Manufacturer registration",
     "subtitle": "After registration you will receive a link to set your password (valid for 72 hours)",
+    "sectionCompany": "Company",
     "companyName": "Company name",
     "bin": "BIN",
     "binHint": "12 digits",

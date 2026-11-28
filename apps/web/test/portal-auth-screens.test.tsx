@@ -1,5 +1,6 @@
 // Экраны входа приложения на карточках утверждённого дизайна: вход, код, ответственность, NDA, юридический текст.
 // Прототип (js/auth.js) этих трёх шагов не знает: они собраны по образцу карточек invite/reset.
+import { computeBinCheckDigit } from "@imbc/contracts";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -59,7 +60,10 @@ describe("/login — карточка по login прототипа", () => {
 
     const primary = card.querySelector<HTMLAnchorElement>("a.button.button--primary.auth-submit")!;
     expect(primary.getAttribute("href")).toBe("/api/auth/login?returnTo=%2Fcatalog&locale=ru&prompt=login");
-    expect(Array.from(primary.children).map((c) => c.tagName + "." + c.className)).toEqual(["SPAN.", "I.ph ph-arrow-right"]);
+    expect(Array.from(primary.children).map((c) => c.tagName + "." + c.className)).toEqual([
+      "SPAN.",
+      "I.ph ph-arrow-right",
+    ]);
     expect(primary.textContent).toBe(ru.login.useAnotherEmail);
 
     const entry = card.querySelector(":scope > .auth-entry-links")!;
@@ -109,7 +113,12 @@ describe("/auth/verify — код из письма", () => {
 
     const form = card.querySelector("form")!;
     const input = form.querySelector<HTMLInputElement>("div.form-field.auth-field input.form-input#auth-code")!;
-    expect([input.inputMode, input.autocomplete, input.maxLength, input.name]).toEqual(["numeric", "one-time-code", 6, "code"]);
+    expect([input.inputMode, input.autocomplete, input.maxLength, input.name]).toEqual([
+      "numeric",
+      "one-time-code",
+      6,
+      "code",
+    ]);
     expect(form.querySelector("label[for=auth-code]")!.textContent).toBe(ru.verify.codeLabel);
     expect(card.querySelector("[data-slot=input-otp]")).toBeNull();
     const submit = form.querySelector<HTMLButtonElement>("button[type=submit].button.button--primary.auth-submit")!;
@@ -128,7 +137,10 @@ describe("/auth/verify — код из письма", () => {
       "POST /api/auth/otp/send": { body: { sent: true, retryAfter: 60 } },
       "POST /api/auth/otp/verify": () => {
         calls++;
-        return Response.json({ type: "about:blank", title: "otp_invalid", status: 400, code: "otp_invalid" }, { status: 400 });
+        return Response.json(
+          { type: "about:blank", title: "otp_invalid", status: 400, code: "otp_invalid" },
+          { status: 400 },
+        );
       },
     });
     const { user } = renderRoute("/auth/verify", { locale: "ru" });
@@ -228,7 +240,11 @@ describe("LegalDialog на Panel", () => {
   const dialogs = () => (
     <Providers initialLocale="ru" initialMessages={ru}>
       <button type="button">до</button>
-      <LegalDialog title="Условия" body={"ВРЕМЕННЫЙ ТЕКСТ — заглушка.\n\nВторой абзац."} trigger={<button type="button">открыть</button>} />
+      <LegalDialog
+        title="Условия"
+        body={"ВРЕМЕННЫЙ ТЕКСТ — заглушка.\n\nВторой абзац."}
+        trigger={<button type="button">открыть</button>}
+      />
       <button type="button">после</button>
     </Providers>
   );
@@ -308,5 +324,123 @@ describe("рамка берёт экран из маршрута (handle.authVie
     expect(q(".auth-content").getAttribute("data-auth-view")).toBe(view);
     expect(document.body.dataset.auth).toBe(view);
     cleanup();
+  });
+});
+
+// Регистрация производителя на карточке `register` прототипа. Состав полей, согласий и поток — прежние
+// (решение владельца 28.11.2026): без поиска в Adata, ФИО, телефона, пароля и единого согласия.
+describe("/register — карточка по register прототипа с прежними полями", () => {
+  const TERMS = { "GET /api/v1/registrations/terms": { body: { nda: { version: 2, body: "NDA body" } } } };
+  const SENT = { "POST /api/v1/registrations": { status: 202, body: { status: "accepted" } } };
+  const R = ru.register;
+
+  it("карточка .auth-wide, ссылка «назад», h1 и пояснение, два раздела .auth-form-section с h2", async () => {
+    stubApi(TERMS);
+    renderRoute("/register", { locale: "ru" });
+    await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
+    const card = expectCard(R.title, { wide: true, hint: R.subtitle });
+    expect(card.parentElement!.querySelector(":scope > a.auth-back")!.getAttribute("href")).toBe("/login");
+
+    const form = card.querySelector<HTMLFormElement>("form#auth-register-form")!;
+    expect(form.noValidate).toBe(true);
+    const sections = form.querySelectorAll(":scope > section.auth-form-section");
+    expect(sections).toHaveLength(2);
+    expect(Array.from(sections, (s) => s.querySelector(":scope > h2")!.textContent)).toEqual([
+      R.sectionCompany,
+      ru.portal.auth.account,
+    ]);
+    expect(Array.from(sections[0]!.querySelectorAll<HTMLInputElement>("input"), (i) => i.name)).toEqual([
+      "companyName",
+      "bin",
+    ]);
+    expect(
+      Array.from(sections[1]!.querySelectorAll<HTMLInputElement>("input:not([type=checkbox])"), (i) => i.name),
+    ).toEqual(["email", "heardAboutUs"]);
+    // Прототипных полей, которых в нашем потоке нет.
+    expect(
+      form.querySelector("input[type=password], input[name=phone], input[name=name], [data-auth-find]"),
+    ).toBeNull();
+    expect(form.querySelectorAll("input.form-input")).toHaveLength(4);
+  });
+
+  it("три отдельных согласия: label.auth-agree, ошибка p.auth-error, «Прочитать» — button.auth-link вне label", async () => {
+    stubApi(TERMS);
+    renderRoute("/register", { locale: "ru" });
+    await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
+    const agrees = document.querySelectorAll("label.auth-agree");
+    expect(Array.from(agrees, (l) => l.textContent)).toEqual([
+      R.acceptPlatformTerms,
+      R.acceptPersonalData,
+      R.acceptNda.replace("{version}", "2"),
+    ]);
+    for (const label of agrees) {
+      const box = label.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+      const row = label.parentElement!;
+      expect(row.querySelector(`p.auth-error[role=alert]#${box.id}-error`)).toBeTruthy();
+      const read = row.parentElement!.querySelector(`button.auth-link[type=button]`);
+      expect(read).toBeTruthy();
+      expect(label.contains(read)).toBe(false);
+      expect(read!.textContent).toBe(R.read);
+    }
+    // Пояснение NDA привязано к галочке.
+    const nda = document.querySelector<HTMLInputElement>("#auth-acceptNda")!;
+    expect(
+      nda
+        .getAttribute("aria-describedby")!
+        .split(" ")
+        .map((id) => document.getElementById(id)!.textContent),
+    ).toContain(R.ndaHint);
+  });
+
+  it("подсказки БИН и почты — p.auth-strength, привязаны к полям вместе с ошибкой", async () => {
+    stubApi(TERMS);
+    renderRoute("/register", { locale: "ru" });
+    await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
+    for (const [name, hint] of [
+      ["bin", R.binHint],
+      ["email", R.emailHint],
+    ] as const) {
+      const input = q<HTMLInputElement>(`#auth-${name}`);
+      const ids = input.getAttribute("aria-describedby")!.split(" ");
+      expect(ids).toEqual([`auth-${name}-hint`, `auth-${name}-error`]);
+      const p = document.getElementById(ids[0]!)!;
+      expect(p.tagName).toBe("P");
+      expect(classes(p)).toBe("auth-strength");
+      expect(p.textContent).toBe(hint);
+    }
+  });
+
+  it("кнопка отправки — button.button--primary.auth-submit; ссылка «Уже зарегистрированы?» в .auth-entry-links", async () => {
+    stubApi(TERMS);
+    renderRoute("/register", { locale: "ru" });
+    await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
+    const submit = q<HTMLButtonElement>("form#auth-register-form > button.button.button--primary.auth-submit");
+    expect(submit.type).toBe("submit");
+    expect(submit.textContent).toBe(R.submit);
+    const links = q(".auth-entry-links");
+    expect(links.querySelector("span")!.textContent).toBe(R.alreadyRegistered);
+    expect(links.querySelector("a.auth-link")!.getAttribute("href")).toBe("/login");
+  });
+
+  it("«письмо отправлено»: карточка с .auth-success-icon, один h1, повтор с отсчётом и ссылка ко входу", async () => {
+    stubApi({ ...TERMS, ...SENT });
+    const { user } = renderRoute("/register", { locale: "ru" });
+    await user.type(await screen.findByLabelText(R.companyName), "ТОО Тест");
+    await user.type(screen.getByLabelText(R.bin), `98054000038${computeBinCheckDigit("98054000038")}`);
+    await user.type(screen.getByLabelText(R.email), "owner@company.local");
+    await user.type(screen.getByLabelText(R.heardAboutUs), "Выставка");
+    for (const name of [R.acceptPlatformTerms, R.acceptPersonalData, R.acceptNda.replace("{version}", "2")])
+      await user.click(screen.getByRole("checkbox", { name }));
+    await user.click(screen.getByRole("button", { name: R.submit }));
+    await screen.findByRole("heading", { level: 1, name: R.successTitle });
+
+    const card = expectCard(R.successTitle);
+    expect(card.querySelector(":scope > .auth-success-icon > i")).toBeTruthy();
+    expect(card.querySelector("form")).toBeNull();
+    expect(card.textContent).toContain("owner@company.local");
+    const resend = card.querySelector<HTMLButtonElement>("button.button.button--secondary.auth-submit")!;
+    expect(resend.disabled).toBe(true);
+    expect(resend.textContent).toBe(R.resendIn.replace("{seconds}", "60"));
+    expect(card.querySelector("a.button.button--primary.auth-submit")!.getAttribute("href")).toBe("/login");
   });
 });

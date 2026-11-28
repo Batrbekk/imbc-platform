@@ -143,9 +143,9 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
           value={code}
           onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
           error={verify.isError ? verifyMessage : undefined}
+          hint={t("expiryHint")}
           inputProps={{ inputMode: "numeric", maxLength: 6, pattern: "[0-9]*", autoFocus: true }}
         />
-        <p>{t("expiryHint")}</p>
         <AuthSubmit
           label={t("button")}
           pending={verify.isPending}

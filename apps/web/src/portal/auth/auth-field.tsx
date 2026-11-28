@@ -6,6 +6,8 @@ import { contactPlaceholder } from "./contact-placeholder";
  * Поле формы входа — `field` прототипа без пароля (формы приложения пароль не принимают, AUTH-01).
  * Работает управляемо (`value`/`onChange`), неуправляемо (`defaultValue`) и с `register(...)`
  * react-hook-form через `inputProps`. Текст ошибки — готовая строка; пустая — `<p>` остаётся, как в прототипе.
+ * `hint` — пояснение под полем: `p.auth-strength` (единственная подсказка поля в прототипе — под паролем, без шкалы
+ * надёжности); идёт в `aria-describedby` перед ошибкой.
  */
 export function AuthField({
   name,
@@ -18,6 +20,7 @@ export function AuthField({
   defaultValue,
   onChange,
   error,
+  hint,
   inputProps,
 }: {
   name: string;
@@ -30,6 +33,7 @@ export function AuthField({
   defaultValue?: string;
   onChange?: ChangeEventHandler<HTMLInputElement>;
   error?: string;
+  hint?: string;
   inputProps?: InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> };
 }) {
   const id = `auth-${name}`;
@@ -55,13 +59,18 @@ export function AuthField({
         required={!readOnly}
         autoComplete={autoComplete}
         placeholder={contactPlaceholder(type)}
-        aria-describedby={`${id}-error`}
+        aria-describedby={hint ? `${id}-hint ${id}-error` : `${id}-error`}
         aria-invalid={error ? "true" : undefined}
         value={value}
         defaultValue={defaultValue}
         onChange={onChange}
         {...inputProps}
       />
+      {hint && (
+        <p id={`${id}-hint`} className="auth-strength">
+          {hint}
+        </p>
+      )}
       <p id={`${id}-error`} className="auth-error" role="alert">
         {error}
       </p>
