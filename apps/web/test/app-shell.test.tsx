@@ -3,7 +3,7 @@ import { can, type Dashboard, type OwnProfile, ROLES, roleHome } from "@imbc/con
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import type { NonIndexRouteObject, RouteObject } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { leaveApp } from "@/lib/leave-app";
 import type { Me } from "@/lib/session";
@@ -21,6 +21,40 @@ vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
 afterEach(() => {
   vi.clearAllMocks();
 });
+
+// В jsdom у <dialog> нет showModal и close: открытие — атрибут open, закрытие — событие close.
+const dialogProto = HTMLDialogElement.prototype;
+const dialogMethods = { showModal: dialogProto.showModal, close: dialogProto.close };
+beforeAll(() => {
+  dialogProto.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  dialogProto.close = function (this: HTMLDialogElement) {
+    if (!this.hasAttribute("open")) return;
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+});
+afterAll(() => {
+  dialogProto.showModal = dialogMethods.showModal;
+  dialogProto.close = dialogMethods.close;
+});
+
+/** Пункты меню роли в шапке портала. */
+const menu = () => Array.from(document.querySelectorAll<HTMLAnchorElement>("#desktop-role-nav a"));
+const menuHrefs = () => menu().map((link) => link.getAttribute("href"));
+/** Подсвеченный пункт — класс active и aria-current="page", как syncActiveNavigation прототипа. */
+const activeHrefs = () =>
+  menu()
+    .filter((link) => link.classList.contains("active") && link.getAttribute("aria-current") === "page")
+    .map((link) => link.getAttribute("href"));
+/** Открывает меню аккаунта в шапке и возвращает его панель. */
+async function openAccountMenu(user: ReturnType<typeof renderRoute>["user"]) {
+  await user.click(document.getElementById("shell-account-btn")!);
+  const panel = document.getElementById("account-menu")!;
+  expect(panel.hidden).toBe(false);
+  return panel;
+}
 
 const HOME: Record<Me["user"]["role"], string> = {
   manufacturer: "/profile",
@@ -184,10 +218,11 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(page.getByRole("link", { name: kk.nav.account }).getAttribute("href")).toBe("/account");
     expect(page.queryByRole("button", { name: kk.nav.account })).toBeNull();
     expect(document.title).toBe(`${kk.nav.profile} · ${kk.common.appName}`);
-    // Меню производителя — профиль компании и аккаунт, без каталога и дашборда.
-    expect(screen.getByRole("link", { name: kk.nav.profile }).getAttribute("href")).toBe("/profile");
-    expect(screen.queryByRole("link", { name: kk.nav.catalog })).toBeNull();
-    expect(screen.queryByRole("link", { name: kk.nav.dashboard })).toBeNull();
+    // Меню производителя — профиль компании, без каталога и дашборда.
+    expect(screen.getByRole("link", { name: kk.portal.shell.companyProfile }).getAttribute("href")).toBe("/profile");
+    expect(menuHrefs()).toContain("/profile");
+    expect(menuHrefs()).not.toContain("/catalog");
+    expect(menuHrefs()).not.toContain("/dashboard");
 
     cleanup();
     stubWorkspace(me("administrator"));
@@ -205,9 +240,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       await waitFor(() => expect(router.state.location.pathname).toBe(HOME[role]));
       expect(HOME[role]).toBe(roleHome(role));
       await screen.findAllByText(`${role}@${role}.local`);
-      const first = screen.getAllByRole("link").find((link) => link.dataset.sidebar === "menu-button")!;
+      const first = menu()[0]!;
       expect(first.getAttribute("href")).toBe(HOME[role]);
-      expect(first.hasAttribute("data-active")).toBe(true);
+      expect(activeHrefs()).toEqual([HOME[role]]);
       await expectStartRequestsOnly(api, role);
     },
   );
@@ -251,27 +286,28 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     await waitFor(() => expect(router.state.location.pathname).toBe("/reviews"));
     expect(await screen.findByRole("heading", { name: kk.reviews.title })).toBeTruthy();
     await expectStartRequestsOnly(api, "expert");
-    expect(screen.queryByRole("link", { name: kk.nav.adminAccounts })).toBeNull();
+    expect(menuHrefs()).not.toContain("/admin/accounts");
+    expect(screen.queryByRole("link", { name: kk.portal.shell.users })).toBeNull();
   });
 
-  it("меню администратора: аккаунты, аудит, справочники и мой аккаунт; на /admin/accounts активен только пункт «Аккаунты»", async () => {
+  it("меню администратора: пользователи, контент, система и API, журнал аудита; на /admin/accounts активен только «Пользователи»", async () => {
     stubWorkspace(me("administrator"));
     const { router, user } = renderRoute("/admin/accounts", { locale: "en" });
 
     await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
-    const menu = () => screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu().map((link) => link.textContent)).toEqual([en.nav.adminAccounts, en.migrationInvitations.title, en.nav.reviewAssignments, en.forecastAdmin.title, en.ndaAdmin.title, en.technicalRequirementsAdmin.title, en.nav.lps, en.audit.title, en.nav.references, en.manufacturerForecast.title, en.technicalRequirements.title, en.nav.account]);
-    expect(menu().map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/imbc/forecast", "/technical-requirements", "/account"]);
-    expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/admin/accounts"]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.users, en.portal.shell.content, en.portal.shell.systemApi, en.portal.shell.auditLog]);
+    expect(menuHrefs()).toEqual(["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]);
+    expect(activeHrefs()).toEqual(["/admin/accounts"]);
 
-    // «Мой аккаунт» по-прежнему открыт администратору; подсвечен только он.
-    await user.click(screen.getByRole("link", { name: en.nav.account }));
+    // «Мой профиль» (аккаунт) по-прежнему открыт администратору — из меню аккаунта; пунктов роли на нём не подсвечено.
+    const account = await openAccountMenu(user);
+    await user.click(within(account).getByRole("button", { name: en.portal.shell.myProfile }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
     expect(await screen.findByRole("heading", { name: en.account.title })).toBeTruthy();
-    expect(menu().filter((link) => link.hasAttribute("data-active")).map((link) => link.getAttribute("href"))).toEqual(["/account"]);
+    expect(activeHrefs()).toEqual([]);
   });
 
-  it("пункт «Справочники» — у администратора и директора (reference.read), у остальных ролей его нет; страница закрыта им шлюзом (ADM-08, GEN-08)", async () => {
+  it("справочники — у администратора и директора (reference.read): пункт меню у администратора, директору — по адресу; остальным страница закрыта шлюзом (ADM-08, GEN-08)", async () => {
     for (const role of ROLES) {
       stubWorkspace(me(role));
       const { router } = renderRoute("/references", { locale: "ru" });
@@ -281,20 +317,20 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       if (allowed) {
         expect(await screen.findByRole("heading", { level: 1, name: ru.references.title }), role).toBeTruthy();
         expect(router.state.location.pathname, role).toBe("/references");
-        const link = screen.getByRole("link", { name: ru.nav.references });
-        expect(link.getAttribute("href"), role).toBe("/references");
-        // На странице справочников подсвечен только её пункт.
-        const active = screen
-          .getAllByRole("link")
-          .filter((item) => item.dataset.sidebar === "menu-button" && item.hasAttribute("data-active"));
-        expect(
-          active.map((item) => item.getAttribute("href")),
-          role,
-        ).toEqual(["/references"]);
+        if (role === "administrator") {
+          // У администратора справочники — пункт «Система и API»; на странице подсвечен только он.
+          const link = screen.getByRole("link", { name: ru.portal.shell.systemApi });
+          expect(link.getAttribute("href"), role).toBe("/references");
+          expect(activeHrefs(), role).toEqual(["/references"]);
+        } else {
+          // У директора пункта в меню прототипа нет: страница открыта по адресу, подсвеченных пунктов нет.
+          expect(menuHrefs(), role).not.toContain("/references");
+          expect(activeHrefs(), role).toEqual([]);
+        }
       } else {
         await waitFor(() => expect(router.state.location.pathname, role).toBe(HOME[role]));
         await screen.findAllByText(`${role}@${role}.local`);
-        expect(screen.queryByRole("link", { name: ru.nav.references }), role).toBeNull();
+        expect(menuHrefs(), role).not.toContain("/references");
       }
       cleanup();
     }
@@ -307,24 +343,22 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
     expect(await screen.findByRole("heading", { name: kk.dashboard.title })).toBeTruthy();
     await expectStartRequestsOnly(api, "director");
-    expect(screen.queryByRole("link", { name: kk.nav.reviews })).toBeNull();
+    expect(menuHrefs()).not.toContain("/reviews");
   });
 
-  it("меню SME: очередь проверки, заявки на обследование, каталог, аудит LPS, аккаунт", async () => {
+  it("меню SME: задачи, производители, локализация, прогноз и STR, запросы", async () => {
     stubWorkspace(me("expert"));
     const { router, user } = renderRoute("/reviews", { locale: "en" });
 
     await screen.findByRole("heading", { level: 1, name: en.reviews.title });
-    const menu = screen.getAllByRole("link").filter((link) => link.dataset.sidebar === "menu-button");
-    expect(menu.map((link) => link.textContent)).toEqual([en.nav.reviews, en.nav.siteSurveyRequests, en.nav.catalog, en.nav.lps, en.audit.lpsTitle, en.nav.operatorRequests, en.manufacturerForecast.title, en.technicalRequirements.title, en.nav.account]);
-    expect(menu.map((link) => link.getAttribute("href"))).toEqual(["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/imbc/forecast", "/technical-requirements", "/account"]);
-    expect(menu[0]!.hasAttribute("data-active")).toBe(true);
-    expect(menu[1]!.hasAttribute("data-active")).toBe(false);
+    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.tasks, en.portal.shell.manufacturers, en.portal.shell.localizationShort, en.portal.shell.forecastAndStr, en.portal.shell.requests]);
+    expect(menuHrefs()).toEqual(["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]);
+    expect(activeHrefs()).toEqual(["/reviews"]);
 
-    await user.click(screen.getByRole("link", { name: en.nav.catalog }));
+    await user.click(screen.getByRole("link", { name: en.portal.shell.manufacturers }));
     expect(router.state.location.pathname).toBe("/catalog");
     expect(await screen.findByRole("heading", { name: en.catalog.title })).toBeTruthy();
-    expect(screen.getByRole("link", { name: en.nav.reviews }).hasAttribute("data-active")).toBe(false);
+    expect(activeHrefs()).toEqual(["/catalog"]);
   });
 
   it("эксперт на /dashboard/ уходит на /reviews; /catalog/ ему открыт", async () => {
@@ -393,7 +427,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
       expect(await screen.findByRole("heading", { name: kk.notFound.title })).toBeTruthy();
       expect(router.state.location.pathname).toBe("/CATALOG");
-      expect(document.querySelector('[data-sidebar="sidebar"]')).toBeNull();
+      expect(document.getElementById("portal-header")).toBeNull();
       expect(apiCalls(api)).toEqual([]);
       cleanup();
     }
@@ -438,57 +472,56 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
   });
 
   it("меню по матрице прав; стартовая страница каждой роли — первый пункт (GEN-10, OPR-31)", async () => {
-    // Ожидаемые пункты; сверяются и с PolicyMatrix, чтобы тест не разошёлся с ней.
+    // Ожидаемые пункты — состав прототипа (js/rbac.js) с маршрутами приложения; сверяются и с PolicyMatrix
+    // по условиям старой оболочки для тех же маршрутов, чтобы тест не разошёлся с ней.
     const expected: [Me["user"]["role"], string[]][] = [
-      ["operator", ["/dashboard", "/catalog", "/catalog/subscriptions", "/lps/operator", "/operator/requests", "/account"]],
-      ["observer", ["/dashboard", "/catalog", "/account"]],
-      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/nda", "/admin/audit", "/references", "/imbc/requests", "/imbc/forecast", "/technical-requirements", "/account"]],
-      ["expert", ["/reviews", "/imbc/site-survey-requests", "/catalog", "/lps", "/lps/audit", "/imbc/requests", "/imbc/forecast", "/technical-requirements", "/account"]],
-      ["manufacturer", ["/profile", "/manufacturer/forecast", "/manufacturer/requests", "/technical-requirements", "/account"]],
-      ["administrator", ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews", "/admin/forecast", "/admin/nda", "/admin/technical-requirements", "/lps", "/admin/audit", "/references", "/imbc/forecast", "/technical-requirements", "/account"]],
+      ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions"]],
+      ["observer", ["/dashboard", "/catalog"]],
+      ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
+      ["expert", ["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]],
+      ["manufacturer", ["/profile", "/manufacturer/forecast", "/technical-requirements", "/manufacturer/requests"]],
+      ["administrator", ["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
+    const PROTOTYPE: Record<Me["user"]["role"], string[]> = {
+      operator: ["overview", "manufacturers", "localization", "requests", "subscriptions"],
+      observer: ["overview", "manufacturers", "localization"],
+      director: ["overview", "manufacturers", "localization", "audit"],
+      expert: ["tasks", "manufacturers", "localization", "forecast", "requests"],
+      manufacturer: ["profile", "forecast", "standards", "requests"],
+      administrator: ["users", "content", "system", "audit"],
+    };
     for (const [role, hrefs] of expected) {
-      const fromPolicy = [
-        can(role, "dashboard.read") && "/dashboard",
-        can(role, "review.take") && "/reviews",
-        role === "expert" && can(role, "imbc_records.read") && "/imbc/site-survey-requests",
-        can(role, "catalog.search") && "/catalog",
-        role === "operator" && can(role, "subscriptions.manage", "d_operator") && "/catalog/subscriptions",
-        can(role, "profile.edit") && "/profile",
-        role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
-        can(role, "accounts.manage") && "/admin/accounts",
-        can(role, "migration.invite", "e_administration") && "/admin/migration-invitations",
-        can(role, "review.assign") && "/admin/reviews",
-        role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
-        role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/nda",
-        role === "director" && can(role, "forecast.read", "f_forecast") && "/imbc/nda",
-        role === "administrator" && can(role, "forecast.manage", "f_forecast") && "/admin/technical-requirements",
-        role === "administrator" && can(role, "lps.read") && "/lps",
-        can(role, "audit.read", "e_administration") && "/admin/audit",
-        role === "expert" && can(role, "lps.read", "g_lps") && "/lps/audit",
-        can(role, "reference.read") && "/references",
-        can(role,"imbc_request.read","d_operator") && "/operator/requests",
-        can(role,"imbc_request.read","c_imbc") && "/imbc/requests",
-        role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast",
-        (role === "director" || role === "expert" || role === "administrator") && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
-        can(role,"operator_request.read","b_manufacturer") && "/manufacturer/requests",
-        (role === "manufacturer" || role === "expert" || role === "administrator" || role === "director") &&
-          can(role, "forecast.read", "f_forecast") && "/technical-requirements",
-        "/account",
-      ].filter(Boolean);
+      const organizationType = me(role).user.organizationType;
+      const route: Record<string, string | false | null> = {
+        overview: can(role, "dashboard.read") && "/dashboard",
+        tasks: can(role, "review.take") && "/reviews",
+        manufacturers: can(role, "catalog.search") && "/catalog",
+        localization: role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
+        requests:
+          role === "operator" ? can(role, "imbc_request.read", "d_operator") && "/operator/requests"
+          : role === "manufacturer" ? can(role, "operator_request.read", "b_manufacturer") && "/manufacturer/requests"
+          : can(role, "imbc_request.read", "c_imbc") && "/imbc/requests",
+        subscriptions: role === "operator" && organizationType === "operator" && can(role, "subscriptions.manage", "d_operator") && "/catalog/subscriptions",
+        profile: can(role, "profile.edit") && "/profile",
+        forecast:
+          role === "manufacturer" ? organizationType === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast"
+          : organizationType === "imbc" && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
+        standards: role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/technical-requirements",
+        users: can(role, "accounts.manage") && "/admin/accounts",
+        content: role === "administrator" && organizationType === "imbc" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
+        system: can(role, "reference.read") && "/references",
+        audit: organizationType === "imbc" && can(role, "audit.read", "e_administration") && "/admin/audit",
+      };
+      const fromPolicy = PROTOTYPE[role].map((id) => route[id]).filter(Boolean);
       expect(fromPolicy, role).toEqual(hrefs);
 
       stubWorkspace(me(role));
       renderRoute(HOME[role]);
       await screen.findAllByText(`${role}@${role}.local`);
-      const menu = screen
-        .getAllByRole("link")
-        .filter((link) => link.dataset.sidebar === "menu-button")
-        .map((link) => link.getAttribute("href"));
-      expect(menu[0], role).toBe(HOME[role]);
-      expect(menu, role).toEqual(hrefs);
-      const requirementsLink = screen.queryByRole("link", { name: kk.technicalRequirements.title });
+      expect(menuHrefs()[0], role).toBe(HOME[role]);
+      expect(menuHrefs(), role).toEqual(hrefs);
+      const requirementsLink = screen.queryByRole("link", { name: kk.portal.shell.standards });
       expect(requirementsLink?.getAttribute("href") ?? null, role).toBe(
         hrefs.includes("/technical-requirements") ? "/technical-requirements" : null,
       );
@@ -496,15 +529,19 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("шапка оболочки по-русски: кнопка меню и мобильная панель переведены, логотип декоративный (LANG-02)", async () => {
+  it("шапка оболочки по-русски: кнопки меню, языка, аккаунта и бренда переведены, знак декоративный (LANG-02)", async () => {
     stubWorkspace(me("observer"));
     renderRoute("/catalog", { locale: "ru" });
 
-    expect(await screen.findByRole("button", { name: ru.nav.toggleSidebar })).toBeTruthy();
-    // Название платформы читается один раз — из sr-only, логотип рядом без alt.
+    expect(await screen.findByRole("button", { name: ru.portal.shell.navigation })).toBeTruthy();
+    expect(screen.getByRole("button", { name: ru.portal.shell.language })).toBeTruthy();
+    expect(screen.getByRole("button", { name: ru.portal.shell.account })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: ru.portal.shell.sections.replace("{role}", ru.portal.roles.observer) })).toBeTruthy();
+    // Название читается один раз — из подписи ссылки бренда; знак рядом без alt.
+    const brand = screen.getByRole("link", { name: ru.portal.shell.home });
+    expect(brand.getAttribute("href")).toBe("/dashboard");
+    expect(brand.querySelector("img")?.getAttribute("alt")).toBe("");
     expect(screen.queryByRole("img", { name: ru.common.logoAlt })).toBeNull();
-    expect(screen.getByText(ru.common.appName, { selector: ".sr-only" })).toBeTruthy();
-    expect(document.querySelector('[data-sidebar="header"] img')?.getAttribute("alt")).toBe("");
   });
 
   it("рабочая область сужается до окна: широкая таблица каталога прокручивается внутри, а не растягивает страницу", async () => {
@@ -513,44 +550,42 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { name: kk.catalog.title });
     // jsdom не считает раскладку: проверяется класс, который снимает min-width: auto у flex-элемента.
-    expect(document.querySelector('main[data-slot="sidebar-inset"]')?.classList.contains("min-w-0")).toBe(true);
+    // .shell-content прототипа задаёт min-width: 0.
+    expect(document.querySelector("main#main-content")?.classList.contains("shell-content")).toBe(true);
   });
 
-  it("на телефоне меню — панель с переведёнными заголовком и описанием (NFR-14)", async () => {
-    const matchMedia = window.matchMedia;
-    window.matchMedia = (query: string) => ({ ...matchMedia(query), matches: true });
-    try {
-      stubWorkspace(me("observer"));
-      const { user } = renderRoute("/catalog", { locale: "ru" });
+  it("на телефоне меню — лист с переведённым заголовком и пунктами роли (NFR-14)", async () => {
+    stubWorkspace(me("observer"));
+    const { user } = renderRoute("/catalog", { locale: "ru" });
 
-      await user.click(await screen.findByRole("button", { name: ru.nav.toggleSidebar }));
-      const panel = await screen.findByRole("dialog", { name: ru.nav.sheetTitle });
-      expect(within(panel).getByText(ru.nav.sheetDescription)).toBeTruthy();
-      expect(within(panel).getByRole("link", { name: ru.nav.catalog }).getAttribute("href")).toBe("/catalog");
-      expect(screen.queryByText("Sidebar")).toBeNull();
-    } finally {
-      window.matchMedia = matchMedia;
-    }
+    await user.click(await screen.findByRole("button", { name: ru.portal.shell.navigation }));
+    const panel = await screen.findByRole("dialog", { name: ru.portal.shell.navigation });
+    expect(panel.id).toBe("mobile-nav-sheet");
+    expect(within(panel).getByText(ru.portal.roles.observer)).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: ru.portal.shell.manufacturers }).getAttribute("href")).toBe("/catalog");
+    expect(within(panel).getByRole("button", { name: ru.portal.shell.close })).toBeTruthy();
+    expect(screen.queryByText("Sidebar")).toBeNull();
   });
 
-  it("меню наблюдателя: каталог, дашборд, аккаунт — без профиля компании", async () => {
+  it("меню наблюдателя: производители и обзор, аккаунт — в меню аккаунта; без профиля компании", async () => {
     stubWorkspace(me("observer"));
     const { router, user } = renderRoute("/catalog", { locale: "en" });
 
-    const catalog = await screen.findByRole("link", { name: en.nav.catalog });
+    const catalog = await screen.findByRole("link", { name: en.portal.shell.manufacturers });
     expect(catalog.getAttribute("href")).toBe("/catalog");
-    expect(catalog.hasAttribute("data-active")).toBe(true);
-    expect(screen.getByRole("link", { name: en.nav.dashboard }).getAttribute("href")).toBe("/dashboard");
-    expect(screen.getByRole("link", { name: en.nav.account }).getAttribute("href")).toBe("/account");
-    expect(screen.queryByRole("link", { name: en.nav.profile })).toBeNull();
+    expect(activeHrefs()).toEqual(["/catalog"]);
+    expect(screen.getByRole("link", { name: en.portal.shell.overview }).getAttribute("href")).toBe("/dashboard");
+    const account = await openAccountMenu(user);
+    expect(within(account).getByRole("button", { name: en.portal.shell.myProfile })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("link", { name: en.portal.shell.companyProfile })).toBeNull();
     expect(document.querySelector('a[href="/profile"]')).toBeNull();
 
-    await user.click(screen.getByRole("link", { name: en.nav.dashboard }));
+    await user.click(screen.getByRole("link", { name: en.portal.shell.overview }));
     expect(router.state.location.pathname).toBe("/dashboard");
     expect(await screen.findByRole("heading", { name: en.dashboard.title })).toBeTruthy();
     expect(document.title).toBe(`${en.dashboard.title} · ${en.common.appName}`);
-    expect(screen.getByRole("link", { name: en.nav.dashboard }).hasAttribute("data-active")).toBe(true);
-    expect(screen.getByRole("link", { name: en.nav.catalog }).hasAttribute("data-active")).toBe(false);
+    expect(activeHrefs()).toEqual(["/dashboard"]);
   });
 
   it("дашборд: сбой запроса — сообщение и повтор вместо вечного skeleton (OPR-08); плитки ведут в каталог (OPR-35)", async () => {
@@ -580,14 +615,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     expect(await screen.findByRole("heading", { name: ru.account.title })).toBeTruthy();
     expect(document.title).toBe(`${ru.account.title} · ${ru.common.appName}`);
-    expect(screen.getByText(ru.roles.operator)).toBeTruthy();
-    expect(screen.getByText("Иван Петров")).toBeTruthy();
-    const reset = screen.getByRole("link", { name: ru.account.resetPassword });
+    const page = within(screen.getByRole("main"));
+    expect(page.getByText(ru.roles.operator)).toBeTruthy();
+    expect(page.getByText("Иван Петров")).toBeTruthy();
+    const reset = page.getByRole("link", { name: ru.account.resetPassword });
     expect(reset.getAttribute("href")).toBe("/api/auth/password-reset?returnTo=%2Faccount&locale=ru");
     // Ссылка-кнопка outline с рамкой: прозрачной рамки в строке классов нет.
     expect(reset.className.split(/\s+/)).not.toContain("border-transparent");
     expect(reset.className.split(/\s+/)).toContain("border-border");
-    expect(screen.getByRole("button", { name: ru.auth.signOut })).toBeTruthy();
+    expect(page.getByRole("button", { name: ru.auth.signOut })).toBeTruthy();
   });
 
   it("выход: POST /api/auth/logout и уход на redirectTo через leaveApp", async () => {
@@ -599,8 +635,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     });
     const { user } = renderRoute("/catalog");
 
-    const footer = await screen.findByText("observer@observer.local");
-    await user.click(footer.closest("button")!);
+    await screen.findByRole("heading", { name: kk.catalog.title });
+    const account = await openAccountMenu(user);
+    await user.click(within(account).getByRole("button", { name: kk.nav.signOutAs.replace("{email}", "observer@observer.local") }));
 
     await waitFor(() => expect(leaveApp).toHaveBeenCalledWith("/kc/realms/imbc/protocol/openid-connect/logout?x=1"));
     expect(api.mock.calls.some(([url, init]) => String(url) === "/api/auth/logout" && init?.method === "POST")).toBe(
@@ -608,7 +645,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     );
   });
 
-  it("сбой выхода — сообщение в подвале меню", async () => {
+  it("сбой выхода — сообщение в меню аккаунта", async () => {
     stubApi({
       "GET /api/auth/me": { body: me("observer") },
       "GET /api/v1/catalog/search": { body: EMPTY_PAGE },
@@ -617,27 +654,32 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     });
     const { user } = renderRoute("/catalog");
 
-    await user.click((await screen.findByText("observer@observer.local")).closest("button")!);
+    await screen.findByRole("heading", { name: kk.catalog.title });
+    const account = await openAccountMenu(user);
+    await user.click(within(account).getByRole("button", { name: kk.nav.signOutAs.replace("{email}", "observer@observer.local") }));
 
-    const alert = await screen.findByRole("alert");
+    const alert = await within(account).findByRole("alert");
     expect(within(alert).getByText(kk.auth.logoutError)).toBeTruthy();
     expect(leaveApp).not.toHaveBeenCalled();
   });
 
-  it("кнопка выхода в подвале меню называет действие и содержит видимый адрес (WCAG 2.5.3)", async () => {
+  it("кнопка выхода в меню аккаунта называет действие и содержит видимые подпись и адрес из сводки (WCAG 2.5.3)", async () => {
     for (const [locale, messages] of [
       ["kk", kk],
       ["ru", ru],
       ["en", en],
     ] as const) {
       stubWorkspace(me("observer"));
-      renderRoute("/catalog", { locale });
+      const { user } = renderRoute("/catalog", { locale });
 
-      const visible = await screen.findByText("observer@observer.local");
-      const button = visible.closest("button")!;
+      await screen.findByRole("heading", { name: messages.catalog.title });
+      const account = await openAccountMenu(user);
+      const visible = within(account).getByText("observer@observer.local");
+      expect(visible.getAttribute("translate")).toBe("no");
       const name = messages.nav.signOutAs.replace("{email}", "observer@observer.local");
-      expect(screen.getByRole("button", { name })).toBe(button);
-      expect(name).toContain(messages.common.signOut);
+      const button = within(account).getByRole("button", { name });
+      expect(button.textContent).toBe(messages.portal.shell.logout);
+      expect(name).toContain(button.textContent);
       expect(name).toContain(visible.textContent);
       cleanup();
     }

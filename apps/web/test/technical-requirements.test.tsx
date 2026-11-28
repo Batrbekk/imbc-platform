@@ -188,7 +188,8 @@ describe("published technical requirements for IMBC staff", () => {
     });
     const { user } = renderRoute(route, { locale: "en" });
     await screen.findByText("Synthetic empty product");
-    expect(screen.getByRole("link", { name: en.technicalRequirements.title }).getAttribute("href")).toBe(route);
+    // У сотрудников IMBC пункта STR и KTRE в меню прототипа нет: страница открыта по адресу.
+    expect(document.querySelector(`#desktop-role-nav a[href="${route}"]`)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open STR for Synthetic valve" }));
     const dialog = await screen.findByRole("dialog");
     const image = await within(dialog).findByRole("img", { name: "STR, page 1" });
@@ -206,7 +207,7 @@ describe("published technical requirements for IMBC staff", () => {
     });
     const { router } = renderRoute(route, { locale: "en" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
-    expect(screen.queryByRole("link", { name: en.technicalRequirements.title })).toBeNull();
+    expect(document.querySelector(`a[href="${route}"]`)).toBeNull();
     expect(fetch.mock.calls.some(([url]) => String(url).includes("technical-requirements"))).toBe(false);
   });
 

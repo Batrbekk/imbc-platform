@@ -1,0 +1,137 @@
+// Состав меню роли — из js/rbac.js прототипа; пункт есть, только если открыт его маршрут (GEN-08, GEN-10).
+import * as contracts from "@imbc/contracts";
+import { type OrganizationType, type Role, ROLES } from "@imbc/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import ru from "../messages/ru.json";
+import { isNavActive, portalNav } from "@/portal/shell/portal-nav";
+
+vi.mock("@imbc/contracts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@imbc/contracts")>();
+  return { ...actual, can: vi.fn(actual.can) };
+});
+
+const actual = await vi.importActual<typeof import("@imbc/contracts")>("@imbc/contracts");
+afterEach(() => {
+  vi.mocked(contracts.can).mockImplementation(actual.can);
+});
+
+const ORGANIZATION: Record<Role, OrganizationType> = {
+  manufacturer: "manufacturer",
+  operator: "operator",
+  observer: "observer",
+  expert: "imbc",
+  director: "imbc",
+  administrator: "imbc",
+};
+
+const nav = (role: Role, profilePublished = true) =>
+  portalNav(role, { profilePublished, organizationType: ORGANIZATION[role] });
+
+const EXPECTED: Record<Role, [string, string][]> = {
+  operator: [
+    ["overview", "/dashboard"],
+    ["manufacturers", "/catalog"],
+    ["localization", "/lps/operator"],
+    ["requests", "/operator/requests"],
+    ["subscriptions", "/catalog/subscriptions"],
+  ],
+  observer: [
+    ["overview", "/dashboard"],
+    ["manufacturers", "/catalog"],
+  ],
+  director: [
+    ["overview", "/dashboard"],
+    ["manufacturers", "/catalog"],
+    ["localization", "/lps"],
+    ["audit", "/admin/audit"],
+  ],
+  manufacturer: [
+    ["profile", "/profile"],
+    ["forecast", "/manufacturer/forecast"],
+    ["standards", "/technical-requirements"],
+    ["requests", "/manufacturer/requests"],
+  ],
+  expert: [
+    ["tasks", "/reviews"],
+    ["manufacturers", "/catalog"],
+    ["localization", "/lps"],
+    ["forecast", "/imbc/forecast"],
+    ["requests", "/imbc/requests"],
+  ],
+  administrator: [
+    ["users", "/admin/accounts"],
+    ["content", "/admin/forecast"],
+    ["system", "/references"],
+    ["audit", "/admin/audit"],
+  ],
+};
+
+describe("portalNav: меню роли по прототипу и матрице прав", () => {
+  it.each(ROLES)("%s: пункты и маршруты в порядке прототипа", (role) => {
+    expect(nav(role).map((item) => [item.id, item.to])).toEqual(EXPECTED[role]);
+  });
+
+  it("первый пункт каждой роли — её стартовая страница (OPR-31)", () => {
+    for (const role of ROLES) expect(nav(role)[0]?.to, role).toBe(contracts.roleHome(role));
+  });
+
+  it("подписи — ключи portal.shell.* из словаря, иконки — из js/rbac.js", () => {
+    const shell = ru.portal.shell as Record<string, string>;
+    for (const role of ROLES) {
+      for (const item of nav(role)) {
+        expect(item.labelKey, `${role}/${item.id}`).toMatch(/^portal\.shell\./);
+        expect(shell[item.labelKey.replace("portal.shell.", "")], `${role}/${item.id}`).toBeTruthy();
+        expect(item.icon, `${role}/${item.id}`).toMatch(/^[a-z-]+$/);
+      }
+    }
+    expect(nav("expert").map((item) => item.labelKey)).toEqual([
+      "portal.shell.tasks",
+      "portal.shell.manufacturers",
+      "portal.shell.localizationShort",
+      "portal.shell.forecastAndStr",
+      "portal.shell.requests",
+    ]);
+    expect(nav("administrator").map((item) => [item.labelKey, item.icon])).toEqual([
+      ["portal.shell.users", "users"],
+      ["portal.shell.content", "books"],
+      ["portal.shell.systemApi", "gear"],
+      ["portal.shell.auditLog", "clipboard-text"],
+    ]);
+    expect(nav("director").find((item) => item.id === "audit")?.labelKey).toBe("portal.shell.audit");
+    expect(nav("manufacturer")[0]).toMatchObject({ labelKey: "portal.shell.companyProfile", icon: "factory" });
+  });
+
+  it("производитель без опубликованного профиля: только профиль и запросы", () => {
+    expect(nav("manufacturer", false).map((item) => item.id)).toEqual(["profile", "requests"]);
+  });
+
+  it("пункт исключается, если can() запрещает его маршрут", () => {
+    // Директору аудит открыт; без права audit.read пункта нет, остальные на месте.
+    vi.mocked(contracts.can).mockImplementation((role, action, dataClass) =>
+      action === "audit.read" ? null : actual.can(role, action, dataClass),
+    );
+    expect(nav("director").map((item) => item.id)).toEqual(["overview", "manufacturers", "localization"]);
+    // У наблюдателя нет lps.read: проекты по локализации из js/rbac.js в меню не попадают.
+    expect(actual.can("observer", "lps.read")).toBeNull();
+    expect(nav("observer").map((item) => item.id)).not.toContain("localization");
+  });
+
+  it("условия старой оболочки сохраняются: подписки — только организации-оператору, аудит — только IMBC", () => {
+    const operator = portalNav("operator", { profilePublished: true, organizationType: "imbc" });
+    expect(operator.map((item) => item.id)).not.toContain("subscriptions");
+    const director = portalNav("director", { profilePublished: true, organizationType: "operator" });
+    expect(director.map((item) => item.id)).not.toContain("audit");
+  });
+
+  it("активный пункт: начало адреса; каталог не активен на подписках, производители — на /companies", () => {
+    const [overview, manufacturers, , , subscriptions] = nav("operator");
+    expect(isNavActive(manufacturers!, "/catalog")).toBe(true);
+    expect(isNavActive(manufacturers!, "/catalog/123")).toBe(true);
+    expect(isNavActive(manufacturers!, "/companies/00000000-0000-4000-8000-000000000010")).toBe(true);
+    expect(isNavActive(manufacturers!, "/catalog/subscriptions")).toBe(false);
+    expect(isNavActive(subscriptions!, "/catalog/subscriptions")).toBe(true);
+    expect(isNavActive(overview!, "/catalog")).toBe(false);
+    expect(isNavActive(overview!, "/dashboard")).toBe(true);
+  });
+});

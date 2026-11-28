@@ -1,0 +1,380 @@
+// Оболочка портала по утверждённому дизайну: шапка, меню роли, язык, аккаунт и мобильный лист.
+import type { Dashboard, Role } from "@imbc/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { leaveApp } from "@/lib/leave-app";
+import type { Me } from "@/lib/session";
+import * as nav from "@/portal/shell/portal-nav";
+
+import en from "../messages/en.json";
+import kk from "../messages/kk.json";
+import ru from "../messages/ru.json";
+import { stubApi } from "./support/api";
+import { renderRoute } from "./support/render";
+
+vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
+vi.mock("@/portal/shell/portal-nav", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/portal/shell/portal-nav")>();
+  return { ...actual, portalNav: vi.fn(actual.portalNav) };
+});
+const actualNav = await vi.importActual<typeof import("@/portal/shell/portal-nav")>("@/portal/shell/portal-nav");
+
+// В jsdom у <dialog> нет showModal и close: открытие — атрибут open, закрытие — событие close, как в браузере.
+const dialogProto = HTMLDialogElement.prototype;
+const original = { showModal: dialogProto.showModal, close: dialogProto.close };
+beforeAll(() => {
+  dialogProto.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  dialogProto.close = function (this: HTMLDialogElement) {
+    if (!this.hasAttribute("open")) return;
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+});
+afterAll(() => {
+  dialogProto.showModal = original.showModal;
+  dialogProto.close = original.close;
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(nav.portalNav).mockImplementation(actualNav.portalNav);
+});
+
+const DASHBOARD: Dashboard = {
+  total: 0,
+  byRegion: [],
+  byCommodityGroup: [],
+  siteSurveyed: 0,
+  unifiedRegister: 0,
+  updateStatus: { active: 0, outdated: 0, unresponsive: 0 },
+  tier: { tier_1: 0, tier_2: 0 },
+  generatedAt: "2026-11-11T10:00:00Z",
+};
+
+function me(role: Role, fullName: string | null = null): Me {
+  return {
+    user: {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: `${role}@${role}.local`,
+      fullName,
+      role,
+      organizationId: "00000000-0000-4000-8000-000000000002",
+      organizationType: role === "manufacturer" || role === "operator" || role === "observer" ? role : "imbc",
+      locale: "ru",
+    },
+    gates: { mfa: true, responsibility: true },
+    homePath: "/dashboard",
+    otpDelivery: "email",
+  };
+}
+
+function stub(user: Me, extra: Parameters<typeof stubApi>[0] = {}) {
+  return stubApi({
+    "GET /api/auth/me": { body: user },
+    "GET /api/v1/dashboard": { body: DASHBOARD },
+    "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+    ...extra,
+  });
+}
+
+const byId = (id: string) => document.getElementById(id)!;
+const desktopLinks = () => Array.from(byId("desktop-role-nav").querySelectorAll("a"));
+
+describe("оболочка портала", () => {
+  it("оператор: шапка, бренд, роль, пять пунктов меню и область содержимого", async () => {
+    stub(me("operator", "Олег Ахметов"));
+    renderRoute("/dashboard", { locale: "ru" });
+
+    expect(await screen.findByRole("heading", { level: 1, name: ru.dashboard.title })).toBeTruthy();
+    const header = byId("portal-header");
+    expect(header.tagName).toBe("HEADER");
+    expect(header.querySelector(".shell-topbar")).toBeTruthy();
+    expect(header.querySelector(".shell-brand .brand-wordmark")?.textContent).toBe("IMBC");
+    // Знак рядом с названием декоративный: название читается один раз.
+    expect(header.querySelector(".shell-brand-mark")?.getAttribute("alt")).toBe("");
+    expect(byId("current-role-badge").textContent).toBe(ru.portal.roles.operator);
+
+    const desktop = byId("desktop-role-nav");
+    expect(desktop.tagName).toBe("NAV");
+    expect(desktop.classList.contains("shell-nav-inner")).toBe(true);
+    expect(desktop.getAttribute("aria-label")).toBe(
+      ru.portal.shell.sections.replace("{role}", ru.portal.roles.operator),
+    );
+    expect(desktopLinks().map((a) => [a.dataset.view, a.getAttribute("href"), a.textContent])).toEqual([
+      ["overview", "/dashboard", ru.portal.shell.overview],
+      ["manufacturers", "/catalog", ru.portal.shell.manufacturers],
+      ["localization", "/lps/operator", ru.portal.shell.localization],
+      ["requests", "/operator/requests", ru.portal.shell.requests],
+      ["subscriptions", "/catalog/subscriptions", ru.portal.shell.subscriptions],
+    ]);
+    for (const a of desktopLinks()) {
+      expect(a.className).toMatch(/^top-nav-tab nav-item( active)?$/);
+      expect(a.querySelector("i.ph")?.getAttribute("aria-hidden")).toBe("true");
+    }
+
+    const main = screen.getByRole("main");
+    expect(main.id).toBe("main-content");
+    expect(main.classList.contains("shell-content")).toBe(true);
+    expect(main.getAttribute("tabindex")).toBe("-1");
+    expect(within(main).getByRole("heading", { level: 1, name: ru.dashboard.title })).toBeTruthy();
+    // Инициалы имени на аватаре, имя — в названии кнопки.
+    expect(byId("avatar-initials").textContent).toBe("ОА");
+    expect(byId("shell-account-btn").getAttribute("aria-label")).toBe(`${ru.portal.shell.account} — Олег Ахметов`);
+  });
+
+  it("активный пункт — класс active и aria-current; на /companies/… активны производители", async () => {
+    stub(me("operator"));
+    const { router, user } = renderRoute("/dashboard", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+
+    const active = () =>
+      desktopLinks()
+        .filter((a) => a.classList.contains("active"))
+        .map((a) => a.dataset.view);
+    const current = () =>
+      desktopLinks()
+        .filter((a) => a.getAttribute("aria-current") === "page")
+        .map((a) => a.dataset.view);
+    expect(active()).toEqual(["overview"]);
+    expect(current()).toEqual(["overview"]);
+
+    await user.click(screen.getByRole("link", { name: ru.portal.shell.subscriptions }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/catalog/subscriptions"));
+    // Каталог не подсвечен на подписках, хотя адрес начинается с /catalog.
+    expect(active()).toEqual(["subscriptions"]);
+    expect(current()).toEqual(["subscriptions"]);
+
+    await router.navigate("/companies/00000000-0000-4000-8000-000000000010");
+    await waitFor(() => expect(active()).toEqual(["manufacturers"]));
+    expect(current()).toEqual(["manufacturers"]);
+  });
+
+  it("меню языка: три языка, выбор меняет язык страницы", async () => {
+    stub(me("operator"));
+    const { user } = renderRoute("/dashboard", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+
+    const trigger = byId("lang-trigger-btn");
+    const menu = byId("lang-menu");
+    expect(byId("current-lang-label").textContent).toBe("РУС");
+    expect(trigger.getAttribute("aria-label")).toBe(ru.portal.shell.language);
+    expect(menu.hidden).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(trigger);
+    expect(menu.hidden).toBe(false);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>("button.shell-menu-option.lang-opt"));
+    expect(options.map((o) => [o.dataset.lang, o.lang, o.textContent, o.getAttribute("aria-pressed")])).toEqual([
+      ["kk", "kk", "ҚазақшаҚАЗ", "false"],
+      ["ru", "ru", "РусскийРУС", "true"],
+      ["en", "en", "EnglishENG", "false"],
+    ]);
+    // Фокус переходит в меню — на первый вариант, как `changeMenu` прототипа.
+    expect(document.activeElement).toBe(options[0]);
+
+    await user.click(options[2]!);
+    expect(await screen.findByRole("heading", { level: 1, name: en.dashboard.title })).toBeTruthy();
+    expect(document.documentElement.lang).toBe("en");
+    expect(byId("current-lang-label").textContent).toBe("ENG");
+    expect(byId("lang-menu").hidden).toBe(true);
+    expect(document.activeElement).toBe(byId("lang-trigger-btn"));
+  });
+
+  it("меню закрывается по Escape (фокус — на кнопку) и по щелчку вне его; открыто одно меню", async () => {
+    stub(me("operator"));
+    const { user } = renderRoute("/dashboard", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+
+    await user.click(byId("shell-account-btn"));
+    expect(byId("account-menu").hidden).toBe(false);
+    await user.click(byId("lang-trigger-btn"));
+    expect(byId("account-menu").hidden).toBe(true);
+    expect(byId("lang-menu").hidden).toBe(false);
+
+    await user.keyboard("{Escape}");
+    expect(byId("lang-menu").hidden).toBe(true);
+    expect(document.activeElement).toBe(byId("lang-trigger-btn"));
+
+    await user.click(byId("shell-account-btn"));
+    expect(byId("account-menu").hidden).toBe(false);
+    await user.click(screen.getByRole("heading", { level: 1, name: ru.dashboard.title }));
+    expect(byId("account-menu").hidden).toBe(true);
+    expect(byId("shell-account-btn").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("меню аккаунта: имя, роль SME, адрес; «Мой профиль», «Обзор», «Выйти»", async () => {
+    stub(me("expert", "Айгерим Сапарова"), {
+      "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
+      "GET /api/v1/reviews/queue/experts": { body: [] },
+    });
+    const { router, user } = renderRoute("/reviews", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.reviews.title });
+
+    await user.click(byId("shell-account-btn"));
+    const menu = byId("account-menu");
+    const summary = menu.querySelector(".shell-account-summary")!;
+    expect(Array.from(summary.children).map((c) => [c.tagName, c.textContent])).toEqual([
+      ["STRONG", "Айгерим Сапарова"],
+      ["SPAN", ru.portal.shell.smeAccount],
+      ["SPAN", "expert@expert.local"],
+    ]);
+    expect(summary.lastElementChild!.getAttribute("translate")).toBe("no");
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>("button.shell-menu-option"));
+    expect(options.map((o) => [o.dataset.shellAction, o.textContent])).toEqual([
+      ["profile", ru.portal.shell.myProfile],
+      ["home", ru.portal.shell.overview],
+      ["logout", ru.portal.shell.logout],
+    ]);
+    expect(options.map((o) => o.querySelector("i")?.className)).toEqual([
+      "ph ph-user-circle",
+      "ph ph-squares-four",
+      "ph ph-sign-out",
+    ]);
+
+    await user.click(options[0]!);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
+    expect(byId("account-menu").hidden).toBe(true);
+
+    await user.click(byId("shell-account-btn"));
+    await user.click(within(byId("account-menu")).getByRole("button", { name: ru.portal.shell.overview }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/reviews"));
+  });
+
+  it("меню аккаунта администратора: вторая строка — «IMBC · Администратор»; у оператора её нет", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: me("administrator") },
+      "GET /api/v1/admin/accounts": { body: { organizations: [] } },
+    });
+    renderRoute("/admin/accounts", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.adminAccounts.title });
+    const summary = byId("account-menu").querySelector(".shell-account-summary")!;
+    // Имени нет — вместо него название роли.
+    expect(Array.from(summary.children).map((c) => c.textContent)).toEqual([
+      ru.portal.roles.administrator,
+      ru.portal.shell.adminAccount,
+      "administrator@administrator.local",
+    ]);
+  });
+
+  it("«Выйти» — POST /api/auth/logout и уход на redirectTo; сбой — сообщение в меню", async () => {
+    let fail = true;
+    const api = stub(me("observer"), {
+      "POST /api/auth/logout": () =>
+        fail
+          ? Response.json({ status: 503, code: "unavailable", title: "unavailable" }, { status: 503 })
+          : Response.json({ redirectTo: "/kc/logout?x=1" }),
+    });
+    const { user } = renderRoute("/catalog", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.catalog.title });
+
+    await user.click(byId("shell-account-btn"));
+    const menu = byId("account-menu");
+    // Имя кнопки называет действие и адрес видимой строки меню (WCAG 2.5.3).
+    const logout = within(menu).getByRole("button", {
+      name: ru.nav.signOutAs.replace("{email}", "observer@observer.local"),
+    });
+    expect(logout.textContent).toBe(ru.portal.shell.logout);
+    await user.click(logout);
+
+    expect(within(menu).getByRole("alert").textContent).toBe(ru.auth.logoutError);
+    expect(menu.hidden).toBe(false);
+    expect(leaveApp).not.toHaveBeenCalled();
+
+    fail = false;
+    await user.click(logout);
+    await waitFor(() => expect(leaveApp).toHaveBeenCalledWith("/kc/logout?x=1"));
+    expect(api.mock.calls.filter(([url, init]) => String(url) === "/api/auth/logout" && init?.method === "POST")).toHaveLength(2);
+  });
+
+  it("мобильный лист: кнопка открывает dialog с теми же пунктами; переход закрывает лист", async () => {
+    stub(me("director"));
+    const { router, user } = renderRoute("/dashboard", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+
+    const trigger = byId("mobile-nav-trigger");
+    const sheet = byId("mobile-nav-sheet") as HTMLDialogElement;
+    expect(sheet.tagName).toBe("DIALOG");
+    expect(trigger.getAttribute("aria-label")).toBe(ru.portal.shell.navigation);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(sheet.hasAttribute("open")).toBe(false);
+
+    await user.click(trigger);
+    expect(sheet.hasAttribute("open")).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(byId("mobile-nav-title").textContent).toBe(ru.portal.shell.navigation);
+    expect(byId("mobile-role-badge").textContent).toBe(ru.portal.roles.director);
+    const mobile = Array.from(byId("mobile-role-nav").querySelectorAll("a"));
+    expect(mobile.map((a) => [a.dataset.view, a.getAttribute("href"), a.className])).toEqual(
+      desktopLinks().map((a) => [a.dataset.view, a.getAttribute("href"), a.className.replace("top-nav-tab nav-item", "mobile-nav-item")]),
+    );
+    expect(mobile.map((a) => a.dataset.view)).toEqual(["overview", "manufacturers", "localization", "audit"]);
+
+    await user.click(mobile[1]!);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/catalog"));
+    expect(sheet.hasAttribute("open")).toBe(false);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    // Закрыть — кнопкой в шапке листа.
+    await user.click(trigger);
+    await user.click(byId("mobile-nav-close"));
+    expect(sheet.hasAttribute("open")).toBe(false);
+  });
+
+  it("мобильный лист: язык — в нижнем листе, выход — в настройках", async () => {
+    stub(me("observer"), { "POST /api/auth/logout": { body: { redirectTo: "/kc/logout" } } });
+    const { user } = renderRoute("/dashboard", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+
+    await user.click(byId("mobile-nav-trigger"));
+    const languageTrigger = byId("mobile-language-trigger");
+    expect(byId("mobile-current-language").textContent).toBe("РУС");
+    await user.click(languageTrigger);
+    const drawer = byId("mobile-language-drawer");
+    expect(drawer.hasAttribute("open")).toBe(true);
+    expect(languageTrigger.getAttribute("aria-expanded")).toBe("true");
+    const options = Array.from(byId("mobile-language-options").querySelectorAll<HTMLButtonElement>(".lang-opt"));
+    expect(options.map((o) => o.dataset.lang)).toEqual(["kk", "ru", "en"]);
+    await user.click(options[0]!);
+    expect(await screen.findByRole("heading", { level: 1, name: kk.dashboard.title })).toBeTruthy();
+    expect(drawer.hasAttribute("open")).toBe(false);
+    expect(languageTrigger.getAttribute("aria-expanded")).toBe("false");
+
+    const settings = byId("mobile-nav-sheet").querySelector(".mobile-nav-settings")!;
+    // Переключателя ролей, «экрана входа» и справки в оболочке нет: это демо-функции прототипа.
+    expect(settings.querySelector("#mobile-role-switch, #mobile-help-btn, [data-shell-action='login']")).toBeNull();
+    await user.click(settings.querySelector<HTMLButtonElement>("[data-shell-action='logout']")!);
+    await waitFor(() => expect(leaveApp).toHaveBeenCalledWith("/kc/logout"));
+  });
+
+  it("роль без доступных пунктов: оболочка рисуется, меню пустое, выход доступен", async () => {
+    vi.mocked(nav.portalNav).mockImplementation(() => []);
+    stub(me("observer"), { "POST /api/auth/logout": { body: { redirectTo: "/kc/logout" } } });
+    const { user } = renderRoute("/dashboard", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+
+    expect(byId("desktop-role-nav").children).toHaveLength(0);
+    expect(byId("mobile-role-nav").children).toHaveLength(0);
+    await user.click(byId("shell-account-btn"));
+    await user.click(within(byId("account-menu")).getByRole("button", { name: /observer@observer\.local/ }));
+    await waitFor(() => expect(leaveApp).toHaveBeenCalledWith("/kc/logout"));
+  });
+
+  it("длинные подписи по-казахски не убирают пункты из DOM", async () => {
+    stub(me("director"));
+    renderRoute("/dashboard", { locale: "kk" });
+    await screen.findByRole("heading", { level: 1, name: kk.dashboard.title });
+
+    expect(desktopLinks().map((a) => a.textContent)).toEqual([
+      kk.portal.shell.overview,
+      kk.portal.shell.manufacturers,
+      kk.portal.shell.localization,
+      kk.portal.shell.audit,
+    ]);
+    expect(byId("mobile-role-nav").querySelectorAll("a")).toHaveLength(4);
+    expect(byId("current-role-badge").textContent).toBe(kk.portal.roles.director);
+  });
+});

@@ -53,7 +53,7 @@ describe("Root v5 shared routes, company actions and role navigation compose tog
     expect(await screen.findByText("Permitted operator product")).toBeTruthy();
     expect(screen.queryByRole("link", { name: en.agarCdp.open })).toBeNull();
     expect(screen.getByRole("link", { name: en.operatorNotes.title })).toBeTruthy();
-    await user.click(screen.getByRole("link", { name: en.nav.lps }));
+    await user.click(screen.getByRole("link", { name: en.portal.shell.localization }));
     await screen.findByText(entry.company.name); expect(router.state.location.pathname).toBe("/lps/operator");
     expect(within(screen.getByRole("table")).getAllByRole("columnheader")).toHaveLength(8);
     expect(calls.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/entries"))).toBe(false);
@@ -67,12 +67,12 @@ describe("Root v5 shared routes, company actions and role navigation compose tog
     await waitFor(() => expect(screen.queryByText("Permitted operator product")).toBeNull());
     expect(screen.queryByRole("link", { name: en.agarCdp.open })).toBeNull();
     expect(screen.queryByRole("link", { name: en.operatorNotes.title })).toBeNull();
-    expect(screen.queryByRole("link", { name: en.nav.lps })).toBeNull();
+    expect(screen.queryByRole("link", { name: en.portal.shell.localization })).toBeNull();
   });
-  it("administrator receives one full-staff LPS menu action and normal companies editor", async () => {
+  it("administrator opens full-staff LPS by address (no menu item in the portal design) and the normal companies editor", async () => {
     stubLps("administrator"); const { user } = renderRoute("/lps", { locale: "en" }); await screen.findByRole("table");
-    const links = screen.getAllByRole("link", { name: en.nav.lps }); expect(links).toHaveLength(1);
-    expect(links[0].getAttribute("href")).toBe("/lps"); await user.click(screen.getByRole("link", { name: en.lps.companies })); await screen.findByRole("heading", { level: 1, name: en.lps.companies }); expect(await screen.findByRole("button", { name: en.lps.newCompany })).toBeTruthy();
+    // Меню администратора по прототипу — без проектов по локализации; страница открыта по адресу.
+    expect(document.querySelector('#desktop-role-nav a[href^="/lps"]')).toBeNull(); await user.click(screen.getByRole("link", { name: en.lps.companies })); await screen.findByRole("heading", { level: 1, name: en.lps.companies }); expect(await screen.findByRole("button", { name: en.lps.newCompany })).toBeTruthy();
   });
   it("actual merged AGAR route handle preserves dirty editor through whole AppShell Me503 until scoped Retry", async () => {
     let unavailable = false;

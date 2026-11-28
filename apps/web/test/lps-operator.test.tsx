@@ -70,7 +70,7 @@ describe('Human-approved LPS7 operator route',()=>{
     const calls=stub(role);renderRoute('/lps/operator',{routes,locale:'en'});await screen.findByText(en.lpsOperator.forbidden);expect(calls.mock.calls.filter(([url])=>String(url).includes('/v1/lps'))).toHaveLength(0);
   });
   it('normal AppShell navigation opens the independent compact route, preserving existing staff routes',async()=>{
-    const calls=stub();renderRoute('/lps/operator',{locale:'en'});await screen.findByRole('table');const link=screen.getByRole('link',{name:en.nav.lps});expect(link.getAttribute('href')).toBe('/lps/operator');expect(calls.mock.calls.some(([url])=>/^\/api\/v1\/lps\/(entries|companies|dashboard)/.test(String(url)))).toBe(false);
+    const calls=stub();renderRoute('/lps/operator',{locale:'en'});await screen.findByRole('table');const link=screen.getByRole('link',{name:en.portal.shell.localization});expect(link.getAttribute('href')).toBe('/lps/operator');expect(calls.mock.calls.some(([url])=>/^\/api\/v1\/lps\/(entries|companies|dashboard)/.test(String(url)))).toBe(false);
   });
   it('copied hidden filters are explicit invalid links and never become a broad request',async()=>{
     const calls=stub(),{user}=renderRoute('/lps/operator?cities=SECRET&sort=investmentUsd',{routes,locale:'en'});await screen.findByText(en.lpsOperator.invalidFilters);expect(calls.mock.calls.filter(([url])=>String(url).includes('/v1/lps'))).toHaveLength(0);await user.click(screen.getByRole('button',{name:en.lpsOperator.clear}));await screen.findByRole('table');

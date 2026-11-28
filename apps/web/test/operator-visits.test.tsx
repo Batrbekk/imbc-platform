@@ -14,6 +14,8 @@ import { renderRoute } from "./support/render";
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
 import kk from "../messages/kk.json";
+// Имя пользователя есть и в меню аккаунта оболочки; проверки имени автора — по странице, без него.
+const PAGE = { ignore: "script, style, #account-menu *" };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   P = id(1700),
   O = id(1701),
@@ -107,7 +109,7 @@ afterEach(() => {
   focusManager.setFocused(undefined);
 });
 async function openCreate(user: ReturnType<typeof renderRoute>["user"]) {
-  await screen.findByText("Visit author");
+  await screen.findByText("Visit author", PAGE);
   await user.click(screen.getByRole("button", { name: en.operatorVisits.create }));
   return within(await screen.findByRole("dialog"));
 }
@@ -117,7 +119,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
     async (locale) => {
       const mock = fixture();
       renderRoute(url, { locale });
-      await screen.findByText("Visit author");
+      await screen.findByText("Visit author", PAGE);
       expect(screen.getByRole("button", { name: messages[locale].create })).toBeTruthy();
       expect(screen.queryByText(messages[locale].decision)).toBeNull();
       expect(screen.queryByText(messages[locale].states.waiting)).toBeNull();
@@ -128,11 +130,11 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
     const mock = fixture(role);
     renderRoute(role === "operator" ? url : staffUrl, { locale: "en" });
     if (["operator", "expert", "director"].includes(role)) {
-      await screen.findByText("Visit author");
+      await screen.findByText("Visit author", PAGE);
       expect(!!screen.queryByRole("button", { name: en.operatorVisits.create })).toBe(role === "operator");
     } else {
       await waitFor(() => expect(mock.mock.calls.some(([u]) => String(u).includes("/auth/me"))).toBe(true));
-      expect(screen.queryByText("Visit author")).toBeNull();
+      expect(screen.queryByText("Visit author", PAGE)).toBeNull();
       expect(mock.mock.calls.filter(([u]) => String(u).includes("/operator-visit"))).toHaveLength(0);
     }
   });
@@ -167,7 +169,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       },
     });
     const { user } = renderRoute(staffUrl, { locale: "en" });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     await user.click(screen.getByRole("button", { name: en.operatorVisits.details }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText("Historic visit.pdf")).toBeTruthy();
@@ -259,7 +261,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       },
     });
     const { user } = renderRoute(staffUrl, { locale: "en" });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     await user.click(screen.getByRole("button", { name: en.operatorVisits.details }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("button", { name: en.operatorVisits.states.validated }));
@@ -299,7 +301,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       },
     });
     const { user } = renderRoute(staffUrl, { locale: "en" });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     await user.click(screen.getByRole("button", { name: en.operatorVisits.details }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("button", { name: en.operatorVisits.states.rejected }));
@@ -358,7 +360,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       },
     });
     const { user } = renderRoute(staffUrl, { locale: "en" });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     await user.click(screen.getByRole("button", { name: en.operatorVisits.details }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("button", { name: en.operatorVisits.states.validated }));
@@ -388,7 +390,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       const heldDestination = new Promise<void>(resolve => { completeDestination = resolve; });
       const suspend = (items: RouteObject[]): RouteObject[] => items.map(route => route.index ? route : ({...route, ...(route.path === "catalog" ? {loader: () => heldDestination} : {}), children: route.children ? suspend(route.children) : undefined}));
       const { user, router } = renderRoute(role === "operator" ? url : staffUrl, { locale: "en", routes: suspend(routes) });
-      await screen.findByText("Visit author");
+      await screen.findByText("Visit author", PAGE);
       await user.click(
         screen.getByRole("button", {
           name: role === "operator" ? en.operatorVisits.create : en.operatorVisits.details,
@@ -424,7 +426,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
     );
     await dialog.findByText(en.operatorVisits.errors.forbidden);
     expect(dialog.queryByRole("button", { name: en.operatorVisits.save })).toBeNull();
-    expect(screen.queryByText("Visit author")).toBeNull();
+    expect(screen.queryByText("Visit author", PAGE)).toBeNull();
   });
   it("same UID organisation move fences delayed upload201 and preserves the independently fresh global Me", async () => {
     let release!: (r: Response) => void;
@@ -491,7 +493,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
     const { user, router } = renderRoute("/reviews?q=Fixture&status=submitted", { locale: "en" });
     await screen.findByText(REVIEW_NAME);
     await user.click(screen.getByRole("link", { name: en.operatorVisits.title }));
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     expect(router.state.location.pathname).toBe(`/imbc/profiles/${p}/operator-visits`);
     expect(screen.getByRole("link", { name: en.operatorVisits.backReviews }).getAttribute("href")).toBe(
       "/reviews?q=Fixture&status=submitted",
@@ -534,13 +536,13 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       },
     });
     const { user, router } = renderRoute(url, { locale: "en" });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     await user.click(screen.getByRole("button", { name: en.operatorVisits.next }));
     await waitFor(() => expect(pending).toBe(true));
     await act(async () => {
       await router.navigate(url + "?offset=0");
     });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     expect(screen.queryByText(en.operatorVisits.errors.internal)).toBeNull();
     expect(mock.mock.calls.some(([, init]) => init?.signal?.aborted)).toBe(true);
   });
@@ -565,7 +567,7 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
       locale: "en",
       routes: routes.map((route) => ({ ...route, element: <StrictMode>{route.element}</StrictMode> })),
     });
-    await screen.findByText("Visit author");
+    await screen.findByText("Visit author", PAGE);
     expect(screen.queryByText(en.operatorVisits.errors.internal)).toBeNull();
     expect(mock.mock.calls.some(([, init]) => !!init?.signal)).toBe(true);
   });

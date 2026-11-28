@@ -110,8 +110,11 @@ describe("страница компании (OPR-09, OPR-10)", () => {
     const focal = field(ru.company.focalPoint);
     for (const value of Object.values(FOCAL_POINT)) expect(focal).toContain(value);
 
-    // Меню: на странице компании активен пункт «Каталог».
-    expect(screen.getByRole("link", { name: ru.nav.catalog }).hasAttribute("data-active")).toBe(true);
+    // Меню: на странице компании активен пункт «Производители» (каталог).
+    const manufacturers = screen.getByRole("link", { name: ru.portal.shell.manufacturers });
+    expect(manufacturers.getAttribute("href")).toBe("/catalog");
+    expect(manufacturers.classList.contains("active")).toBe(true);
+    expect(manufacturers.getAttribute("aria-current")).toBe("page");
   });
 
   it("наблюдатель: телефон и email компании есть, focal point нет (GEN-13)", async () => {

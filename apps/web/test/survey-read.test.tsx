@@ -1,5 +1,5 @@
 import { can, ROLES, type SiteSurveyCurrentReport } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Link } from "react-router";
 import { SurveyPage } from "@/features/site-survey/collection";
@@ -256,15 +256,19 @@ describe("Site Survey exact read projections", () => {
     const api = stubSurvey("director");
     renderRoute("/imbc/site-survey-requests", { locale: "en" });
     await screen.findByText(messages.en.errors.forbidden);
-    expect(screen.queryByRole("link", { name: en.nav.siteSurveyRequests })).toBeNull();
+    expect(document.querySelector('a[href="/imbc/site-survey-requests"]')).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).includes("site-survey-requests"))).toBe(false);
   });
-  it("the SME sidebar opens the real request route and retains the review queue navigation", async () => {
+  it("the SME opens the real request route by address and retains the review queue navigation", async () => {
     const api = stubSurvey("expert");
-    const { user, router } = renderRoute(URL, { locale: "en" });
+    const { router } = renderRoute(URL, { locale: "en" });
     await screen.findByText("Demo original survey comment");
-    expect(screen.getByRole("link", { name: en.nav.reviews }).getAttribute("href")).toBe("/reviews");
-    await user.click(screen.getByRole("link", { name: en.nav.siteSurveyRequests }));
+    expect(screen.getByRole("link", { name: en.portal.shell.tasks }).getAttribute("href")).toBe("/reviews");
+    // В меню SME по прототипу пункта заявок на обследование нет: маршрут открыт по адресу.
+    expect(document.querySelector('#desktop-role-nav a[href="/imbc/site-survey-requests"]')).toBeNull();
+    await act(async () => {
+      await router.navigate("/imbc/site-survey-requests");
+    });
     await screen.findByRole("heading", { name: messages.en.requestsTitle });
     expect(router.state.location.pathname).toBe("/imbc/site-survey-requests");
     expect(api.mock.calls.some(([url]) => String(url).includes("/v1/site-survey-requests?offset=0&limit=50"))).toBe(

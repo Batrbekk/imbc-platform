@@ -10,6 +10,8 @@ import { stubApi, type ApiReply } from "./support/api";
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
 import kk from "../messages/kk.json";
+// Имя пользователя есть и в меню аккаунта оболочки; проверки имени автора — по странице, без него.
+const PAGE = { ignore: "script, style, #account-menu *" };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   A = id(9001),
   O = id(9002),
@@ -124,7 +126,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
       await screen.findByText(role === "manufacturer" ? "Anonymous operator question" : "Original request message");
       if (role === "manufacturer") {
         expect(screen.queryByText("Private operator organization")).toBeNull();
-        expect(screen.queryByText("Private requester")).toBeNull();
+        expect(screen.queryByText("Private requester", PAGE)).toBeNull();
       }
     } else {
       await waitFor(() => expect(mock.mock.calls.some(([u]) => String(u).includes("/auth/me"))).toBe(true));

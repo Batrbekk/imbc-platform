@@ -49,7 +49,8 @@ describe("ADM-04 migration invitations", () => {
     const { user } = renderRoute(page, { locale: "en" });
     expect(await screen.findByText("No approved sign-in email.")).toBeTruthy();
     expect(screen.getByText("Migration fixture B")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Migration invitations" })).toBeTruthy();
+    // В меню администратора по прототипу пункта нет: страница открыта по адресу.
+    expect(document.querySelector('#desktop-role-nav a[href="/admin/migration-invitations"]')).toBeNull();
     expect(screen.getByRole("table").textContent).not.toContain("@");
     for (const [, init] of fetch.mock.calls.filter(([path]) => String(path).includes(endpoint)))
       expect(new Headers(init?.headers).get(MIGRATION_INVITATION_ACCOUNT_HEADER)).toBe(admin.user.id);
@@ -158,7 +159,7 @@ describe("ADM-04 migration invitations", () => {
     });
     const { router } = renderRoute(page, { locale: "en" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
-    expect(screen.queryByRole("link", { name: "Migration invitations" })).toBeNull();
+    expect(document.querySelector('a[href="/admin/migration-invitations"]')).toBeNull();
     expect(fetch.mock.calls.some(([path]) => String(path).includes(endpoint))).toBe(false);
   });
 });
