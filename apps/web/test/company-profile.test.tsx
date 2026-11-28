@@ -840,12 +840,60 @@ describe("шапка оболочки схлопывается во время �
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "smooth" });
 
     resizeShell(44);
-    await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (44 + 50 + 16), behavior: "auto" }));
+    await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (44 + 50 + 16), behavior: "smooth" }));
     scrollWindow(1500 - (44 + 50 + 16));
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
     });
     bothNavs("docs");
+  });
+
+  const frame = () =>
+    act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+
+  // Порядок настоящего браузера: мгновенная прокрутка приходит к цели раньше, чем оболочка успевает схлопнуть шапку.
+  it("?tab=docs: шапка схлопнулась уже после того, как раздел достигнут, — поправка всё равно делается", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "auto" }));
+    scrollWindow(1500 - (98 + 50 + 16));
+    await frame();
+    scrollTo.mockClear();
+
+    // Высота шапки меняется с переходом: поправка идёт за каждым промежуточным значением до конечного.
+    for (const height of [90, 76, 61, 50, 44]) resizeShell(height);
+    expect(scrollTo).toHaveBeenCalledTimes(5);
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (44 + 50 + 16), behavior: "auto" });
+    await frame();
+    bothNavs("docs");
+    scrollWindow(1500 - (44 + 50 + 16));
+    await frame();
+    bothNavs("docs");
+  });
+
+  it("раздел достигнут, человек прокрутил страницу сам — схлопнувшаяся шапка страницу не возвращает", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "auto" }));
+    scrollWindow(1500 - (98 + 50 + 16));
+    await frame();
+    // Полоса прокрутки: ни колеса, ни касания, ни клавиш.
+    scrollWindow(700);
+    await frame();
+    scrollTo.mockClear();
+
+    resizeShell(44);
+    await frame();
+    expect(scrollTo).not.toHaveBeenCalled();
+    bothNavs("products");
   });
 
   it("колесо во время удержания снимает цель: поправки нет", async () => {

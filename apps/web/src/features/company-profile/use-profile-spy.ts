@@ -49,9 +49,12 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
     let mountFrame = 0;
     let target: ProfileTab | "" = "";
     let until = 0;
-    // Отступ, с которым страница выровнена по цели, и число поправок: оболочка меняет высоту шапки при прокрутке.
+    // Раздел, к которому вела последняя прокрутка: помнится до конца удержания и после того, как он достигнут, —
+    // мгновенная прокрутка приходит к цели раньше, чем оболочка успевает схлопнуть шапку. И отступ, с которым
+    // страница выровнена по нему.
+    let anchor: ProfileTab | "" = "";
     let aligned = 0;
-    let corrections = 0;
+    let motion: ScrollBehavior = "auto";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let observer: ResizeObserver | undefined;
 
@@ -64,19 +67,23 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
       clearTimeout(timer);
       timer = undefined;
       target = "";
+      anchor = "";
       until = 0;
-      corrections = 0;
     }
-    // Пока цель удерживается, а высота шапки оболочки или панели изменилась (шапка схлопывается 98 → 44 px после
-    // первой прокрутки), прежний отступ выравнивает раздел не там: поправляем мгновенно. Прототип этого не делает.
+    // Пока раздел помнится, а высота шапки оболочки или панели изменилась (шапка схлопывается 98 → 44 px после
+    // первой прокрутки), прежний отступ выравнивает раздел не там: поправляем тем же способом, каким шла прокрутка
+    // к цели (плавная не обрывается скачком, а получает новую конечную точку), и снова удерживаем цель, пока
+    // поправка не дойдёт. Высота шапки меняется с переходом (`.shell-topbar { transition: height }`), поэтому
+    // поправок столько, сколько кадров идёт переход; их ограничивает время удержания. Поправка идёт в ту же сторону,
+    // что и прокрутка, и состояния шапки не меняет. Прототип этого не делает.
     function realign() {
-      if (!target || target === tabs[0] || performance.now() >= until || corrections >= 3) return;
-      const goal = section(target);
+      if (!anchor || anchor === tabs[0] || performance.now() >= until) return;
+      const goal = section(anchor);
       const offset = anchorOffset();
       if (!goal || offset === aligned) return;
       aligned = offset;
-      corrections += 1;
-      window.scrollTo({ top: Math.max(0, goal.getBoundingClientRect().top + window.scrollY - offset), behavior: "auto" });
+      target = anchor;
+      window.scrollTo({ top: Math.max(0, goal.getBoundingClientRect().top + window.scrollY - offset), behavior: motion });
     }
     function markActive(tab: ProfileTab) {
       current = tab;
@@ -117,7 +124,14 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
         const reached =
           target === tabs[0] ? window.scrollY <= 3 : goal && Math.abs(goal.getBoundingClientRect().top - offset) <= 3;
         if (!reached && performance.now() < until) return;
-        clearTarget();
+        // Достигнутая цель отпускает подсветку, но раздел помнится до конца удержания — на случай поправки.
+        if (reached) target = "";
+        else clearTarget();
+      } else if (anchor && anchor !== tabs[0]) {
+        // Страница ушла от раздела при той же шапке — её прокрутили сами (полоса прокрутки не даёт ни колеса,
+        // ни касания, ни клавиш): поправка больше не нужна.
+        const goal = items.find((item) => item.dataset.profileSection === anchor);
+        if (!goal || Math.abs(goal.getBoundingClientRect().top - aligned) > 3) anchor = "";
       }
       let found = items[0]!;
       for (const item of items) {
@@ -141,6 +155,7 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
       measure();
       markActive(tab);
       target = tab;
+      anchor = tab;
       until = performance.now() + TARGET_MS;
       timer = setTimeout(() => {
         clearTarget();
@@ -149,7 +164,8 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
       aligned = anchorOffset();
       const top = index === 0 ? 0 : Math.max(0, goal.getBoundingClientRect().top + window.scrollY - aligned);
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      window.scrollTo({ top, behavior: reduced ? "auto" : behavior });
+      motion = reduced ? "auto" : behavior;
+      window.scrollTo({ top, behavior: motion });
       queueSpy();
     }
     controller.current = { scrollTo };
