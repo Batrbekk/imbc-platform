@@ -71,4 +71,72 @@ describe("portal messages", () => {
     expect(portal.ru["shell.help"]).toBe("Справка");
     expect(portal.ru["roles.expert"]).toBe("Специалист IMBC");
   });
+
+  describe("portal.auth — тексты экранов входа (js/locales/auth.js прототипа)", () => {
+    const authKeys = (entries: Record<string, string>) =>
+      Object.keys(entries)
+        .filter((key) => key.startsWith("auth."))
+        .sort();
+
+    it("набор ключей portal.auth.* не пуст и совпадает в kk, ru и en", () => {
+      const expected = authKeys(portal.ru);
+      expect(expected).toHaveLength(70);
+      expect(authKeys(portal.kk)).toEqual(expected);
+      expect(authKeys(portal.en)).toEqual(expected);
+    });
+
+    it("демо-ключей прототипа нет (карточки ролей, демо-личности, данные-заглушки Adata)", () => {
+      const demo = [
+        "roles",
+        "demo",
+        "entrance.invite",
+        "entrance.register",
+        "entrance.system",
+        "identity.operator",
+        "identity.observer",
+        "identity.director",
+        "identity.manufacturer",
+        "identity.sme",
+        "identity.admin",
+        "ministry",
+        "displayLogin",
+        "defaultForm",
+        "fixtureName",
+        "fixtureName2",
+        "fixtureNameOther",
+        "fixtureDirector",
+        "fixtureAddress",
+        "fixtureActivity",
+        // совпадают с portal.roles.* во всех языках — не дублируются
+        "role.operator",
+        "role.observer",
+        "role.manufacturer",
+        // ключи прототипа с нашими кодами ролей
+        "role.sme",
+        "role.admin",
+      ];
+      for (const [locale, entries] of Object.entries(portal)) {
+        for (const key of demo) {
+          expect(entries, `${locale}: portal.auth.${key}`).not.toHaveProperty(`auth.${key}`);
+        }
+      }
+    });
+
+    it("подписи ролей приглашения — с нашими кодами ролей", () => {
+      for (const key of ["role.director", "role.expert", "role.administrator"]) {
+        expect(portal.ru, key).toHaveProperty(`auth.${key}`);
+      }
+    });
+
+    it("русские значения совпадают с прототипом", () => {
+      expect(portal.ru["auth.login"]).toBe("Вход в портал");
+      expect(portal.ru["auth.signIn"]).toBe("Войти");
+      expect(portal.ru["auth.forgot"]).toBe("Забыли пароль?");
+      expect(portal.ru["auth.register"]).toBe("Регистрация производителя");
+      expect(portal.ru["auth.resetSend"]).toBe("Отправить ссылку для сброса");
+      expect(portal.ru["auth.resetSent"]).toBe(
+        "Если аккаунт существует, письмо со ссылкой для сброса отправлено на {email}",
+      );
+    });
+  });
 });
