@@ -50,6 +50,10 @@ jobs:
       # Собранный CSS: классы utilities.css прототипа выпускает только он, Tailwind 4 — ни один, а стили
       # прототипа не трогают свойства --tw-* Tailwind 4 (спека дизайна портала, 5.1). Нужна сборка выше.
       - run: node --test scripts/portal-css-isolation.test.mjs
+      # Страницы сервиса идентификации (infrastructure/keycloak/identity): стили, шрифты и знак — побайтные копии
+      # apps/web/src/portal, Tailwind и shadcn/ui в пакете нет, каждый класс экранов есть в скопированных стилях.
+      # Без node_modules темы и без сборки.
+      - run: node --test scripts/identity-theme-styles.test.mjs
       # Скрипты развёртывания dev-стенда (deploy-dev.yml, deploy.sh, setup-github-deploy.sh, sync-realm.py):
       # аргументы, синхронизация, строка результата, порядок настройки, профиль пользователя realm.
       # Docker, curl, az и gh — заглушки, несколько секунд.

@@ -1,0 +1,9 @@
+/* Стили утверждённого дизайна портала для страниц сервиса идентификации. Копии apps/web/src/portal/
+   (scripts/identity-theme-styles.test.mjs сверяет их побайтно); порядок — как в <link> прототипа (index.html). */
+@import "./fonts/fonts.css";
+@import "./fonts/phosphor-regular.css";
+@import "./styles/utilities.css";
+@import "./styles/tokens.css";
+@import "./styles/components.css";
+@import "./styles/mobile.css";
+@import "./styles/auth.css";

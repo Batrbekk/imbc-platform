@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import brandMark from "../portal/assets/brand.svg";
+import type { KcContext } from "./KcContext";
+import { Icon } from "./parts";
+import { languageOrder, languages, type Copy, type Locale } from "./translations";
+
+/**
+ * Рамка страниц сервиса идентификации — разметка, которую `show` прототипа (js/auth.js) кладёт в `#auth-screen`,
+ * та же, что AuthFrame приложения (apps/web/src/portal/auth/auth-frame.tsx; сверяет
+ * apps/web/test/auth-frame-parity.test.ts). `body[data-auth]` (его ждёт auth.css) ставится на время показа.
+ */
+export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale: Locale; children: ReactNode }) {
+  const { view, kc, t, locale, children } = props;
+  useEffect(() => {
+    document.body.dataset.auth = view;
+    return () => {
+      delete document.body.dataset.auth;
+    };
+  }, [view]);
+
+  return (
+    <main id="main-content">
+      <section id="auth-screen" data-i18n-ignore="">
+        <div className="auth-bar">
+          <div className="auth-bar-inner">
+            <span className="shell-brand auth-brand">
+              <img src={brandMark} width={28} height={28} alt="" />
+              <span className="brand-wordmark">IMBC</span>
+            </span>
+            <AuthLanguage kc={kc} t={t} locale={locale} />
+          </div>
+        </div>
+        <div className="auth-content" data-auth-view={view}>
+          {children}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/**
+ * Меню языка — `languageControl` прототипа и обработчики `bindScreen`/`closeLanguages`. Язык страницы меняет сервис
+ * идентификации: у каждого языка свой адрес (kc.locale.supported[].url), поэтому вариант — ссылка
+ * `a.shell-menu-option` с той же разметкой, а текущий язык отмечен `aria-current="page"` (у ссылки aria-pressed
+ * недопустим). Без второго языка меню не показывается.
+ */
+export function AuthLanguage({ kc, t, locale }: { kc: KcContext; t: Copy; locale: Locale }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const urls = new Map((kc.locale?.supported ?? []).map((language) => [language.languageTag, language.url]));
+  const options = languageOrder.filter((id) => urls.has(id));
+
+  // Открытие переводит фокус на текущий язык.
+  useEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+  }, [open]);
+
+  // Escape внутри экрана закрывает меню с возвратом фокуса; щелчок вне `.auth-language` — без фокуса.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(event.target instanceof Element) || !event.target.closest("#auth-screen")) return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".auth-language")) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("click", onClick);
+    };
+  }, [open]);
+
+  if (options.length < 2) return null;
+  return (
+    <div className="auth-language">
+      <button
+        ref={trigger}
+        className="shell-language-trigger"
+        data-auth-language-toggle=""
+        aria-expanded={open}
+        aria-controls="auth-languages"
+        aria-label={t.lang}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Icon name="globe" />
+        <span>{languages[locale].code}</span>
+        <Icon name="caret-down" />
+      </button>
+      <div id="auth-languages" className="shell-menu" hidden={!open} ref={menu}>
+        {options.map((id) => (
+          <a
+            key={id}
+            className="shell-menu-option"
+            href={urls.get(id)}
+            lang={id}
+            data-auth-lang={id}
+            aria-current={id === locale ? "page" : undefined}
+            onClick={(event) => {
+              // Текущий язык: только закрыть меню, как в прототипе; другой — переход на адрес сервиса.
+              if (id !== locale) return;
+              event.preventDefault();
+              setOpen(false);
+              trigger.current?.focus();
+            }}
+          >
+            <span>{languages[id].label}</span>
+            {id === locale && <Icon name="check" />}
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}

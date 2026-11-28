@@ -173,6 +173,5 @@
     "MAN-94": 1,
     "MAN-95": 1,
     "MAN-96": 1
-  },
-  "infrastructure/keycloak/identity/src/styles.css": { "NFR-60": 1 }
+  }
 }

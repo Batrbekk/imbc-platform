@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { KcContext } from "./login/KcContext";
 import KcPage from "./login/KcPage";
-import "./styles.css";
+import "./portal/portal.css";
 
 // The tab icon is served by the web app on the same origin. It is set here because the theme build
 // rewrites root-absolute links in index.html to the theme's own resource path.
@@ -32,6 +32,6 @@ async function start() {
       // Address cleanup must never prevent the native sign-in form from rendering.
     }
   }
-  createRoot(document.getElementById("root")!).render(<StrictMode>{kcContext ? <KcPage kcContext={kcContext} /> : <main className="grid min-h-svh place-items-center bg-background p-6 text-foreground"><a className="text-primary underline" href="/api/auth/login">IMBC — Кіру / Войти / Sign in</a></main>}</StrictMode>);
+  createRoot(document.getElementById("root")!).render(<StrictMode>{kcContext ? <KcPage kcContext={kcContext} /> : <main id="main-content" className="grid min-h-screen"><a className="auth-link" style={{ margin: "auto" }} href="/api/auth/login">IMBC — Кіру / Войти / Sign in</a></main>}</StrictMode>);
 }
 void start();

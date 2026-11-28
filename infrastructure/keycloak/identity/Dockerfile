@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# React/shadcn login screens packaged as an IMBC theme; password processing remains native.
+# React login screens in the approved portal design packaged as an IMBC theme; password processing remains native.
 ARG IDENTITY_BUILD_IMAGE=node:22-bookworm-slim
 ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.2
 ARG KEYCLOAK_RUNTIME_IMAGE=docker.io/library/amazoncorretto:21.0.13-al2023-headless@sha256:71b005271e4df1a2fb44f6d261bad4318e66aff82ea7541b4d2968a9a31357d7
