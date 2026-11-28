@@ -781,3 +781,88 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
     expect(alert.textContent).toBe(en.catalogDownload.failed);
   });
 });
+
+describe("шапка оболочки схлопывается во время прокрутки к разделу (OPR-09)", () => {
+  // Оболочка сжимает `#portal-header` (98 → 44 px) после первой прокрутки: отступ якоря, посчитанный заранее,
+  // оказывается больше нужного, и по окончании удержания цели вкладка сбивается на предыдущий раздел.
+  const callbacks: (() => void)[] = [];
+  const stubObserver = () => {
+    callbacks.length = 0;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  };
+  const resizeShell = (height: number) => {
+    layout.shell = height;
+    act(() => {
+      for (const callback of callbacks) callback();
+    });
+  };
+  const bothNavs = (tab: string) => {
+    expect(current(mainNav())).toBe(tab);
+    expect(current(stickyBar())).toBe(tab);
+  };
+
+  it("?tab=docs: поправка отступа и вкладка не сбивается", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "auto" }));
+
+    resizeShell(44);
+    await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (44 + 50 + 16), behavior: "auto" }));
+    scrollWindow(1500 - (44 + 50 + 16));
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+    bothNavs("docs");
+  });
+
+  it("щелчок по вкладке с верха страницы: та же поправка", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    const { user } = open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" }));
+    scrollTo.mockClear();
+    await user.click(mainTab("docs"));
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "smooth" });
+
+    resizeShell(44);
+    await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 1500 - (44 + 50 + 16), behavior: "auto" }));
+    scrollWindow(1500 - (44 + 50 + 16));
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+    bothNavs("docs");
+  });
+
+  it("колесо во время удержания снимает цель: поправки нет", async () => {
+    stubLayout();
+    stubObserver();
+    layout.shell = 98;
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (98 + 50 + 16), behavior: "auto" }));
+    act(() => {
+      window.dispatchEvent(new Event("wheel"));
+    });
+    scrollTo.mockClear();
+    resizeShell(44);
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});

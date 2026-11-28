@@ -49,6 +49,9 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
     let mountFrame = 0;
     let target: ProfileTab | "" = "";
     let until = 0;
+    // Отступ, с которым страница выровнена по цели, и число поправок: оболочка меняет высоту шапки при прокрутке.
+    let aligned = 0;
+    let corrections = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let observer: ResizeObserver | undefined;
 
@@ -62,6 +65,18 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
       timer = undefined;
       target = "";
       until = 0;
+      corrections = 0;
+    }
+    // Пока цель удерживается, а высота шапки оболочки или панели изменилась (шапка схлопывается 98 → 44 px после
+    // первой прокрутки), прежний отступ выравнивает раздел не там: поправляем мгновенно. Прототип этого не делает.
+    function realign() {
+      if (!target || target === tabs[0] || performance.now() >= until || corrections >= 3) return;
+      const goal = section(target);
+      const offset = anchorOffset();
+      if (!goal || offset === aligned) return;
+      aligned = offset;
+      corrections += 1;
+      window.scrollTo({ top: Math.max(0, goal.getBoundingClientRect().top + window.scrollY - offset), behavior: "auto" });
     }
     function markActive(tab: ProfileTab) {
       current = tab;
@@ -95,6 +110,7 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
         clearTarget();
         return;
       }
+      realign();
       const offset = anchorOffset();
       if (target) {
         const goal = items.find((item) => item.dataset.profileSection === target);
@@ -130,7 +146,8 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
         clearTarget();
         queueSpy();
       }, TARGET_MS);
-      const top = index === 0 ? 0 : Math.max(0, goal.getBoundingClientRect().top + window.scrollY - anchorOffset());
+      aligned = anchorOffset();
+      const top = index === 0 ? 0 : Math.max(0, goal.getBoundingClientRect().top + window.scrollY - aligned);
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       window.scrollTo({ top, behavior: reduced ? "auto" : behavior });
       queueSpy();
@@ -167,6 +184,7 @@ export function useProfileSpy({ tabs, initialTab, header, bar, page }: Options):
       if (typeof ResizeObserver === "function") {
         observer = new ResizeObserver(() => {
           measure();
+          realign();
           queueSpy();
         });
         for (const element of [header.current, bar.current, document.getElementById("portal-header")])
