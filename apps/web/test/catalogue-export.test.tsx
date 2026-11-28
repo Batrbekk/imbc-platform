@@ -1,6 +1,7 @@
 // Каталог OP-02: действия шапки и диалог «Выгрузить производителей» (OPR-05, OPR-14, OPR-15, GEN-08).
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER } from "@imbc/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { meKey, type Me } from "@/lib/session";
@@ -67,6 +68,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  focusManager.setFocused(undefined);
   vi.restoreAllMocks();
   dismissAllToasts();
 });
@@ -348,5 +350,180 @@ describe("кнопки шапки по ролям (GEN-08)", () => {
     expect(subscribe.hasAttribute("data-mobile-desktop-only")).toBe(true);
     expect(subscribe.querySelector("i.ph-calendar-blank")).toBeTruthy();
     expect(subscribe.classList.contains("button--secondary")).toBe(true);
+  });
+});
+
+// Возврат в окно браузера: Me перепроверяется (чувствительный вид), доказательство сеанса меняется (GEN-08, OPR-14).
+const refocus = () =>
+  act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+const counts = (dialog: HTMLElement) => [...dialog.querySelectorAll("strong.tabular-nums")].map((node) => node.textContent);
+
+describe("окно выгрузки и повторное подтверждение сеанса (OPR-14, GEN-08)", () => {
+  function reverifiable(next: () => Response) {
+    let reverify = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const previews: { headers: Headers; target: string }[] = [];
+    const api = stubApi({
+      "GET /api/auth/me": async () => {
+        if (!reverify) return Response.json(me("operator"));
+        await gate;
+        return next();
+      },
+      "GET /api/v1/catalog/search": emptySearch,
+      [`POST ${previewApi}`]: (url, init) => {
+        previews.push({ headers: new Headers(init?.headers), target: String(init?.body) });
+        const second = previews.length > 1;
+        return Response.json({ ...previewBody().body, rowCount: second ? 7 : 3, profileCount: second ? 5 : 2 });
+      },
+      [`POST ${exportApi}`]: () => file("manufacturers-2026-11-18.xlsx", xlsx),
+    });
+    return { api, previews, start: () => { reverify = true; }, release: () => act(async () => release()) };
+  }
+
+  it("переподтверждение того же пользователя: окно открыто, счётчики прочитаны заново, файл сохранён один раз", async () => {
+    const ctl = reverifiable(() => Response.json(me("operator")));
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    const dialog = await openDialog(user);
+    expect(counts(dialog)).toEqual(["2", "3"]);
+
+    ctl.start();
+    await refocus();
+    // Сеанс проверяется: окно на месте, кнопка недоступна, прежние счётчики не показаны как действующие.
+    await waitFor(() => expect(screen.queryByRole("button", { name: portal.export })).toBeNull());
+    expect(screen.getByRole("dialog", { name: dialogText.title })).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: dialogText.submit }).hasAttribute("disabled")).toBe(true);
+    expect(counts(dialog)).toEqual(["", ""]);
+    expect(dialog.querySelector("[aria-busy=true]")).toBeTruthy();
+
+    await ctl.release();
+    await waitFor(() => expect(counts(dialog)).toEqual(["5", "7"]));
+    expect(ctl.previews).toHaveLength(2);
+    for (const call of ctl.previews)
+      expect(call.headers.get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(`${person}:${org}:operator:operator`);
+    const submit = within(dialog).getByRole("button", { name: dialogText.submit });
+    await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
+    await user.click(submit);
+    await waitFor(() => expect(saved).toEqual(["manufacturers-2026-11-18.xlsx"]));
+    expect(posts(ctl.api, exportApi)).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("переподтверждение в другого пользователя: окно закрыто, ничего не сохранено и не запрошено", async () => {
+    const stranger = me("operator");
+    stranger.user.id = other;
+    const ctl = reverifiable(() => Response.json(stranger));
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    await openDialog(user);
+
+    ctl.start();
+    await refocus();
+    await ctl.release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ctl.previews).toHaveLength(1);
+    expect(posts(ctl.api, exportApi)).toHaveLength(0);
+    expect(saved).toEqual([]);
+  });
+
+  it("фильтры сменились во время подтверждения: окно закрыто, предпросмотра по старым нет", async () => {
+    const ctl = reverifiable(() => Response.json(me("operator")));
+    const { user, router } = renderRoute("/catalog?q=steel", { locale: "en" });
+    await openDialog(user);
+
+    ctl.start();
+    await refocus();
+    await act(() => router.navigate("/catalog?q=plate"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await ctl.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ctl.previews).toHaveLength(1);
+    expect(saved).toEqual([]);
+  });
+
+  it("после закрытия окна (Escape) фокус на кнопке «Выгрузить»", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/v1/catalog/search": emptySearch,
+      [`POST ${previewApi}`]: previewBody(),
+    });
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    await openDialog(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: portal.export })));
+  });
+
+  it("две отправки в одном такте — один запрос файла; окно закрывается один раз, по сохранению", async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const api = stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/v1/catalog/search": emptySearch,
+      [`POST ${previewApi}`]: previewBody(),
+      [`POST ${exportApi}`]: () => pending,
+    });
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    const dialog = await openDialog(user);
+    const form = dialog.querySelector("form")!;
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    await within(dialog).findByRole("button", { name: dialogText.submitting });
+    expect(screen.getByRole("dialog", { name: dialogText.title })).toBe(dialog);
+    expect(posts(api, exportApi)).toHaveLength(1);
+
+    await act(async () => {
+      finish(file("manufacturers-2026-11-18.xlsx", xlsx));
+      await pending;
+    });
+    await waitFor(() => expect(saved).toEqual(["manufacturers-2026-11-18.xlsx"]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each(["filters", "actor"] as const)("поздний ответ предпросмотра после смены %s: окна и счётчиков нет", async (changed) => {
+    let answer!: (response: Response) => void;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const api = stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/v1/catalog/search": emptySearch,
+      [`POST ${previewApi}`]: () => late,
+      [`POST ${exportApi}`]: () => file("manufacturers-2026-11-18.xlsx", xlsx),
+    });
+    const { user, router, queryClient } = renderRoute("/catalog?q=steel", { locale: "en" });
+    const button = await screen.findByRole("button", { name: portal.export });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(posts(api, previewApi)).toHaveLength(1));
+
+    if (changed === "filters") await act(() => router.navigate("/catalog?q=plate"));
+    else {
+      const next = me("operator");
+      next.user.id = other;
+      await act(async () => {
+        queryClient.setQueryData(meKey, next);
+      });
+    }
+    await act(async () => {
+      answer(Response.json(previewBody().body));
+      await late;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(dialogText.companies)).toBeNull();
+    expect(posts(api, exportApi)).toHaveLength(0);
+    expect(saved).toEqual([]);
   });
 });

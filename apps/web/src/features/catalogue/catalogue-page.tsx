@@ -98,7 +98,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
         <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))} trigger="portal"
           scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent={authority} />
       )}
-      {authority && <CatalogueExportButton session={session} authority={requestAuthority} target={query} ready={ready} />}
+      {/* Выше проверки `authority`: окно выгрузки переживает повторное подтверждение сеанса того же владельца. */}
+      <CatalogueExportButton session={session} authority={requestAuthority} confirmed={authority} target={query} ready={ready} />
     </>
   );
 

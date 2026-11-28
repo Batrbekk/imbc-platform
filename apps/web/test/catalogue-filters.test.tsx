@@ -546,6 +546,8 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
 
     const exportButton = await screen.findByRole("button", { name: en.portal.catalogue.export });
     expect(exportButton.closest("[data-mobile-desktop-only]")).toBeTruthy();
+    // Обёртка строки отказа тоже скрыта: в шапке на телефоне не остаётся пустого элемента.
+    expect(exportButton.parentElement?.hasAttribute("data-mobile-desktop-only")).toBe(true);
     const subscribe = screen.getByRole("button", { name: en.portal.catalogue.subscribe });
     expect(subscribe.closest("[data-mobile-desktop-only]")).toBeTruthy();
     // «Скопировать ссылку» остаётся и на телефоне; ссылки «Подписки» в шапке больше нет.

@@ -631,8 +631,8 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     });
     expect(signal?.aborted).toBe(true);
     expect(saved).toEqual([]);
-    // Диалог смены фильтров или учётной записи не переживает (OPR-14).
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // Окно не переживает смену фильтров или учётной записи (OPR-14): пока адрес не сменился, оно ждёт готовности.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it.each(["operator", "administrator", "director"] as const)(

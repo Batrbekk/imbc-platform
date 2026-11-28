@@ -183,7 +183,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     stubCatalog();
     const { user } = renderRoute("/catalog?region=KZ-ATY,KZ-MAN&surveyed=true", { locale: "en" });
 
-    await user.click(await screen.findByRole("button", { name: en.catalog.copyLink }));
+    await user.click(await screen.findByRole("button", { name: en.portal.catalogue.copyLink }));
 
     expect(await screen.findByText(en.catalog.linkCopied)).toBeTruthy();
     // Абсолютный адрес, как его даёт сам браузер.
@@ -197,7 +197,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const { user } = renderRoute("/catalog?region=KZ-ATY", { locale: "en" });
 
     await user.type(await screen.findByPlaceholderText(en.portal.catalogue.search), "труба");
-    await user.click(screen.getByRole("button", { name: en.catalog.copyLink }));
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.copyLink }));
 
     expect(await screen.findByText(en.catalog.linkCopied)).toBeTruthy();
     expect(await navigator.clipboard.readText()).toBe(
@@ -226,7 +226,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const { user } = renderRoute("/catalog?region=KZ-ATY", { locale: "en" });
 
     await user.type(await screen.findByPlaceholderText(en.portal.catalogue.search), "pipe");
-    await user.click(screen.getByRole("button", { name: en.catalog.copyLink }));
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.copyLink }));
 
     expect(await screen.findByText(en.catalog.linkCopied)).toBeTruthy();
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/catalog?q=pipe&region=KZ-ATY`);
@@ -240,7 +240,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
       .spyOn(navigator.clipboard, "writeText")
       .mockRejectedValue(new DOMException("denied", "NotAllowedError"));
 
-    await user.click(await screen.findByRole("button", { name: ru.catalog.copyLink }));
+    await user.click(await screen.findByRole("button", { name: ru.portal.catalogue.copyLink }));
 
     expect(await screen.findByText(ru.catalog.linkCopyFailed)).toBeTruthy();
     expect(writeText).toHaveBeenCalledTimes(1);
@@ -557,7 +557,7 @@ describe("заголовок и счётчик при неподтверждён
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       expect(document.title).toBe(`${en.portal.catalogue.title} · ${en.common.appName}`);
       expect(screen.queryByRole("table")).toBeNull();
-      expect(screen.queryByRole("button", { name: en.catalog.copyLink })).toBeNull();
+      expect(screen.queryByRole("button", { name: en.portal.catalogue.copyLink })).toBeNull();
       expect(document.querySelector('section[data-screen="OP-02"] .page-header .section-subtitle')).toBeNull();
       expect(document.querySelector('section[data-screen="OP-02"] .page-header button, section[data-screen="OP-02"] .page-header a')).toBeNull();
     });

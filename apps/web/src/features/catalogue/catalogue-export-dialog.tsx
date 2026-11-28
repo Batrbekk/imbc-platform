@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { type DownloadResult, useCatalogDownload } from "@/features/catalog-downloads/actions";
 import { type CatalogExportPreview, previewCatalogExport } from "@/features/catalog-downloads/preview";
 import type { CatalogAuthority } from "@/features/catalog-downloads/session-proof";
 import { ApiError } from "@/lib/api";
-import type { Me } from "@/lib/session";
+import { meKey, type Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
 import { toast } from "@/portal/ui/toast-store";
@@ -24,9 +24,12 @@ const FORMATS: readonly { value: FileFormat; label: string }[] = [
  * выбор формата и «Сформировать файл». Само скачивание — `useCatalogDownload` (сеанс, заголовок контекста,
  * отмена при смене условий), окно только просит его начать.
  */
-function CatalogueExportPanel({ preview, onSubmit, onClose }: {
-  preview: CatalogExportPreview;
-  onSubmit: (format: FileFormat) => Promise<DownloadResult>;
+function CatalogueExportPanel({ preview, canSubmit, onSubmit, onClose }: {
+  /** Счётчики, прочитанные для текущего сеанса; `null` — идёт повторное подтверждение, значения не показываются. */
+  preview: CatalogExportPreview | null;
+  canSubmit: boolean;
+  /** `retry` — результат устарел, но окно остаётся (сеанс подтверждается заново). */
+  onSubmit: (format: FileFormat) => Promise<DownloadResult | "retry">;
   onClose: () => void;
 }) {
   const t = useTranslations("portal.catalogue.exportDialog");
@@ -35,16 +38,20 @@ function CatalogueExportPanel({ preview, onSubmit, onClose }: {
   const [format, setFormat] = useState<FileFormat>("xlsx");
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Две отправки в одном такте видят одно и то же состояние: защита — в ссылке.
+  const sending = useRef(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (sending.current || !canSubmit) return;
+    sending.current = true;
     setSubmitting(true);
     setFailed(false);
     const result = await onSubmit(format);
+    sending.current = false;
     // Окно могло закрыться само (смена фильтров, учётной записи): тогда это состояние уже не показывается.
-    if (result === "failed") {
-      setFailed(true);
+    if (result === "failed" || result === "retry") {
+      setFailed(result === "failed");
       setSubmitting(false);
     } else onClose();
   }
@@ -69,7 +76,7 @@ function CatalogueExportPanel({ preview, onSubmit, onClose }: {
             form="final-catalogue-export"
             id="catalogue-export-save"
             className="inline-flex items-center gap-2 h-9 px-4 rounded-[8px] bg-primary hover:bg-primary-dark text-white text-[13px] font-medium shadow-xs disabled:opacity-60"
-            disabled={submitting}
+            disabled={submitting || !canSubmit}
           >
             {submitting ? t("submitting") : t("submit")}
           </button>
@@ -77,12 +84,15 @@ function CatalogueExportPanel({ preview, onSubmit, onClose }: {
       }
     >
       <div className="space-y-5">
-        <div className="rounded-[10px] border border-border bg-slate-50/70 p-4 flex items-center justify-between text-[13px]">
+        <div
+          className="rounded-[10px] border border-border bg-slate-50/70 p-4 flex items-center justify-between text-[13px]"
+          aria-busy={preview ? undefined : true}
+        >
           <span>
-            {t("companies")} <strong className="tabular-nums">{number(preview.profileCount)}</strong>
+            {t("companies")} <strong className="tabular-nums">{preview ? number(preview.profileCount) : ""}</strong>
           </span>
           <span>
-            {t("rows")} <strong className="tabular-nums">{number(preview.rowCount)}</strong>
+            {t("rows")} <strong className="tabular-nums">{preview ? number(preview.rowCount) : ""}</strong>
           </span>
         </div>
         <form id="final-catalogue-export" onSubmit={(event) => void submit(event)} aria-busy={submitting || undefined}>
@@ -115,14 +125,20 @@ function CatalogueExportPanel({ preview, onSubmit, onClose }: {
 }
 
 /**
- * Кнопка «Выгрузить» в шапке каталога (OPR-14). Видна, пока у роли есть выгрузка каталога (`visible` хука: те же
- * условия, что были у прежнего меню); права проверяет сервер (GEN-08). Нажатие читает предпросмотр с заголовком
- * контекста каталога; окно закрывается само, как только меняется ключ выгрузки (фильтры, учётная запись, маршрут)
- * или результаты на экране перестают соответствовать адресу (`ready`), и не показывает чужих счётчиков.
+ * Кнопка «Выгрузить» в шапке каталога (OPR-14) и её окно. Живёт в `CatalogueWorkspace` (ключ — владелец) НАД
+ * проверкой `confirmed`: повторное подтверждение сеанса того же владельца (возврат фокуса в окно браузера) окно не
+ * закрывает. Пока сеанс не подтверждён или результаты не готовы, окно открыто, «Сформировать файл» недоступна, счётчики
+ * не показаны; когда оба условия вернулись, предпросмотр читается заново с новым заголовком контекста, и кнопка
+ * включается только после его ответа. Закрывается окно: сменой адреса, перемонтированием (другая учётная запись или
+ * организация), отказом (401/403/404/409), пользователем, после сохранения файла. Счётчики показываются только для
+ * сеанса-владельца, а файл просит сам хук скачивания по его нынешним ключу и доказательству. Видимость кнопки — `visible`
+ * хука (те же условия, что у прежнего меню); права проверяет сервер (GEN-08).
  */
-export function CatalogueExportButton({ session, authority, target, ready }: {
+export function CatalogueExportButton({ session, authority, confirmed, target, ready }: {
   session: Me;
   authority: CatalogAuthority;
+  /** Сеанс подтверждён: можно читать каталог и показывать кнопку. */
+  confirmed: boolean;
   target: string;
   ready: boolean;
 }) {
@@ -130,75 +146,103 @@ export function CatalogueExportButton({ session, authority, target, ready }: {
   const download = useTranslations("catalogDownload");
   const client = useQueryClient();
   const exporter = useCatalogDownload(session, "catalog", target, ready);
-  const [dialog, setDialog] = useState<{ target: string; preview: CatalogExportPreview } | null>(null);
-  const [checking, setChecking] = useState(false);
+  // `shown` — окно показано (после первого непустого предпросмотра); `preview` помнит, под каким доказательством прочитан.
+  const [dialog, setDialog] = useState<{
+    target: string;
+    shown: boolean;
+    preview: { proof: number; data: CatalogExportPreview } | null;
+  } | null>(null);
   const [lookup, setLookup] = useState<{ target: string; failure: "notAvailable" | "failed" } | null>(null);
-  const looking = useRef<AbortController | null>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const wasShown = useRef(false);
+  const { identity, proof } = authority;
 
-  // Предпросмотр в пути теряет силу вместе с условиями, по которым он запрошен.
-  useLayoutEffect(
-    () => () => {
-      looking.current?.abort();
-      looking.current = null;
-    },
-    [target, exporter.disabled],
-  );
+  // Окно не переживает смену адреса и отказ в доступе.
+  if (dialog && (dialog.target !== target || exporter.failure === "notAvailable")) setDialog(null);
 
-  // Окно живёт, пока выгрузка доступна именно для этого адреса; вернувшаяся готовность его не воскрешает.
-  const open = dialog !== null && dialog.target === target && !exporter.disabled;
-  if (dialog && !open) setDialog(null);
+  // Счётчики действуют, только пока сеанс подтверждён, результаты готовы и прочитаны под нынешним доказательством.
+  const fresh = confirmed && ready && dialog?.preview?.proof === proof ? dialog.preview.data : null;
+  const needsPreview = dialog !== null && confirmed && ready && !exporter.disabled && !fresh;
+  useEffect(() => {
+    if (!needsPreview) return;
+    const controller = new AbortController();
+    previewCatalogExport(client, { identity, proof }, target, controller.signal).then(
+      (data) => {
+        if (controller.signal.aborted) return;
+        if (data.rowCount === 0) {
+          setDialog(null);
+          toast(t("exportDialog.empty"), { type: "info" });
+        } else setDialog((value) => (value && value.target === target ? { ...value, shown: true, preview: { proof, data } } : value));
+      },
+      (error: unknown) => {
+        // Условия или сеанс сменились (отмена) либо сеанс не подтверждён (409 catalog_context_changed): страница уже
+        // закрыла доступ, сообщение не нужно.
+        if (controller.signal.aborted) return;
+        setDialog(null);
+        if (error instanceof ApiError && error.code === "catalog_context_changed") return;
+        setLookup({
+          target,
+          failure: error instanceof ApiError && [401, 403, 404, 409].includes(error.status) ? "notAvailable" : "failed",
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [needsPreview, client, identity, proof, target, t]);
+
+  // Кнопка могла быть убрана на время подтверждения сеанса: после закрытия окна фокус возвращается на неё.
+  const shown = dialog?.shown ?? false;
+  useEffect(() => {
+    if (wasShown.current && !shown) {
+      const trigger = wrapper.current?.querySelector("button");
+      const active = document.activeElement;
+      if (trigger && !trigger.disabled && (!active || active === document.body || !active.isConnected)) trigger.focus({ preventScroll: true });
+    }
+    wasShown.current = shown;
+  }, [shown]);
 
   if (!exporter.visible) return null;
   const denied = exporter.failure === "notAvailable" || (lookup?.target === target && lookup.failure === "notAvailable");
   const message = denied ? "notAvailable" : lookup?.target === target ? lookup.failure : null;
-
-  async function openDialog() {
-    if (exporter.disabled || exporter.busy || checking || denied) return;
-    const controller = new AbortController();
-    looking.current = controller;
-    setChecking(true);
-    setLookup(null);
-    try {
-      const preview = await previewCatalogExport(client, authority, target, controller.signal);
-      if (controller.signal.aborted) return;
-      if (preview.rowCount === 0) toast(t("exportDialog.empty"), { type: "info" });
-      else setDialog({ target, preview });
-    } catch (error) {
-      // Условия сменились или сеанс не подтверждён (409 catalog_context_changed): страница уже закрыла доступ.
-      if (controller.signal.aborted || (error instanceof ApiError && error.code === "catalog_context_changed")) return;
-      setLookup({
-        target,
-        failure: error instanceof ApiError && [401, 403, 404, 409].includes(error.status) ? "notAvailable" : "failed",
-      });
-    } finally {
-      if (looking.current === controller) looking.current = null;
-      setChecking(false);
-    }
-  }
+  const checking = dialog !== null && !dialog.shown;
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <Button
-        primary
-        icon="download-simple"
-        label={t("export")}
-        data-fa="catalogue-export"
-        data-mobile-desktop-only=""
-        disabled={exporter.disabled || exporter.busy || checking || denied}
-        onClick={() => void openDialog()}
-      />
-      {message && (
-        <p role="alert" className="text-sm text-destructive">
-          {download(message)}
-        </p>
+    <>
+      {confirmed && (
+        // Обёртка нужна строке отказа; на телефоне прячется целиком, чтобы в шапке не оставалось пустого элемента.
+        <div ref={wrapper} className="flex flex-col items-end gap-1" data-mobile-desktop-only="">
+          <Button
+            primary
+            icon="download-simple"
+            label={t("export")}
+            data-fa="catalogue-export"
+            data-mobile-desktop-only=""
+            disabled={exporter.disabled || exporter.busy || denied}
+            aria-disabled={checking || undefined}
+            onClick={() => {
+              if (exporter.disabled || exporter.busy || denied || dialog) return;
+              setLookup(null);
+              setDialog({ target, shown: false, preview: null });
+            }}
+          />
+          {message && (
+            <p role="alert" className="text-sm text-destructive">
+              {download(message)}
+            </p>
+          )}
+        </div>
       )}
-      {open && dialog && (
+      {dialog?.shown && (
         <CatalogueExportPanel
-          preview={dialog.preview}
-          onSubmit={(format) => exporter.start(format)}
-          onClose={() => setDialog((value) => (value === dialog ? null : value))}
+          preview={fresh}
+          canSubmit={Boolean(fresh) && confirmed && !exporter.disabled && !exporter.busy}
+          onSubmit={async (format) => {
+            const result = await exporter.start(format);
+            // Устаревший итог без отказа сеанса (повторное подтверждение) окно не закрывает; отказ сервера (`refuse`) помечает Me.
+            return result === "stale" && client.getQueryState(meKey)?.isInvalidated !== true ? "retry" : result;
+          }}
+          onClose={() => setDialog((value) => (value && value.target === dialog.target ? null : value))}
         />
       )}
-    </div>
+    </>
   );
 }

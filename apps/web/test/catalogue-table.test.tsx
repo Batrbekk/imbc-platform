@@ -137,7 +137,7 @@ describe("размер страницы (OPR-06)", () => {
     const { router, user: actor } = renderRoute("/catalog?page=3", { locale: "ru" });
     await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?page=3&pageSize=20"]));
     // Без выбора размера ссылка его не содержит.
-    await actor.click(await screen.findByRole("button", { name: ru.catalog.copyLink }));
+    await actor.click(await screen.findByRole("button", { name: ru.portal.catalogue.copyLink }));
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/catalog?page=3`);
 
     await actor.click(await screen.findByRole("button", { name: /^20$/ }));
@@ -148,7 +148,7 @@ describe("размер страницы (OPR-06)", () => {
     // Один запрос на смену размера: промежуточного «?page=3&pageSize=50» нет.
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(searches(api)).toEqual(["/api/v1/catalog/search?page=3&pageSize=20", "/api/v1/catalog/search?pageSize=50"]);
-    await actor.click(screen.getByRole("button", { name: ru.catalog.copyLink }));
+    await actor.click(screen.getByRole("button", { name: ru.portal.catalogue.copyLink }));
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/catalog?pageSize=50`));
   });
 
