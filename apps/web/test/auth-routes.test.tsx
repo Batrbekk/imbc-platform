@@ -133,12 +133,10 @@ describe("вход (ADR-04, AUTH-01)", () => {
       "/api/auth/password-reset?returnTo=%2F&locale=kk",
     );
     expect(document.title).toBe(`${kk.login.title} · ${kk.common.appName}`);
-    // Логотип IMBC (NFR-15) один и декоративный: имя ссылки — название платформы на языке интерфейса.
-    const home = screen.getByRole("link", { name: kk.common.appName });
-    expect(home.getAttribute("href")).toBe("/login");
-    expect(home.querySelector("img")?.getAttribute("alt")).toBe("");
-    expect(document.querySelectorAll('img[src*="imbc-logo"]')).toHaveLength(1);
-    expect(screen.queryByRole("img", { name: kk.common.logoAlt })).toBeNull();
+    // Рамка утверждённого дизайна: бренд один, декоративный и не ссылка (как `span.auth-brand` прототипа).
+    expect(document.querySelectorAll(".auth-brand img")).toHaveLength(1);
+    expect(document.querySelector(".auth-brand img")?.getAttribute("alt")).toBe("");
+    expect(document.querySelector(".auth-brand")?.closest("a")).toBeNull();
 
     await user.click(screen.getByRole("link", { name: kk.common.register }));
     expect(router.state.location.pathname).toBe("/register");
@@ -159,8 +157,8 @@ describe("вход (ADR-04, AUTH-01)", () => {
   });
 });
 
-describe("рамка экранов входа: две колонки (NFR-15, LANG-01)", () => {
-  it("у экранов входа один логотип и нет видимого текста с названием платформы; ссылка логотипа названа по-прежнему (kk, ru, en)", async () => {
+describe("рамка экранов входа по утверждённому дизайну (LANG-01)", () => {
+  it("у экранов входа один бренд IMBC в верхней строке, меню языка на трёх языках и нет правой панели реестра (kk, ru, en)", async () => {
     for (const [locale, messages] of [
       ["kk", kk],
       ["ru", ru],
@@ -169,39 +167,15 @@ describe("рамка экранов входа: две колонки (NFR-15, L
       renderRoute("/login?error=no_account", { locale });
 
       expect(await screen.findByRole("heading", { level: 1, name: messages.login.title })).toBeTruthy();
-      const home = screen.getByRole("link", { name: messages.common.appName });
-      expect(home.getAttribute("href")).toBe("/login");
-      expect(home.textContent).toBe("");
-      expect(document.querySelectorAll('img[src*="imbc-logo"]')).toHaveLength(1);
-      // Название платформы — только имя ссылки; ни рядом с логотипом, ни подписью «IMBC» его нет.
-      expect(screen.queryByText(messages.common.appName)).toBeNull();
-      expect(screen.queryByText("IMBC")).toBeNull();
-      // Пояснение под заголовком (в теме там бывает длинный адрес почты) переносится в любом месте и не шире колонки.
-      const description = screen.getByText(messages.login.subtitle);
-      expect(description.classList.contains("wrap-anywhere")).toBe(true);
-      expect(description.classList.contains("max-w-full")).toBe(true);
+      expect(document.querySelectorAll(".auth-bar .auth-brand img")).toHaveLength(1);
+      expect(document.querySelector(".auth-brand .brand-wordmark")?.textContent).toBe("IMBC");
+      expect(document.querySelector("[data-auth-language-toggle]")?.getAttribute("aria-label")).toBe(
+        messages.portal.auth.lang,
+      );
+      expect(document.querySelector("aside")).toBeNull();
+      expect(screen.queryByText(messages.authLayout.title)).toBeNull();
       cleanup();
     }
-  });
-
-  it("панель реестра: заголовок, пояснение, строка о безопасности и строка подвала — в правой панели; на узком экране панель скрыта от программ чтения", async () => {
-    renderRoute("/login?error=no_account", { locale: "ru" });
-
-    const title = await screen.findByText(ru.authLayout.title);
-    expect(title.tagName).not.toBe("H1");
-    const panel = title.closest("aside");
-    expect(panel).toBeTruthy();
-    // Ориентир назван заголовком панели.
-    expect(screen.getByRole("complementary", { name: ru.authLayout.title })).toBe(panel);
-    for (const text of [ru.authLayout.description, ru.authLayout.security, ru.authLayout.footer]) {
-      expect(panel?.contains(screen.getByText(text))).toBe(true);
-    }
-    // jsdom не раскладывает страницу: ниже lg панель скрыта display: none — и для программ чтения тоже.
-    expect(panel?.classList.contains("hidden")).toBe(true);
-    expect(panel?.classList.contains("lg:flex")).toBe(true);
-    expect(panel?.querySelector("img")).toBeNull();
-    // Подвала под страницей больше нет: его строка стоит в панели.
-    expect(document.querySelector("footer")).toBeNull();
   });
 
   it("у каждого экрана (вход, регистрация, код, ответственность) один h1 и нет карточки с тенью", async () => {

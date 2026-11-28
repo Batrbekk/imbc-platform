@@ -1,0 +1,118 @@
+import type { ChangeEventHandler, ReactNode } from "react";
+import { Link } from "react-router";
+
+import { Icon } from "@/portal/ui/icon";
+
+/** Кнопка отправки — `primary`. Пока `pending`, подпись заменяется на `pendingLabel` («checking»/«saving») и кнопка недоступна. */
+export function AuthSubmit({
+  label,
+  icon = "arrow-right",
+  pending,
+  pendingLabel,
+}: {
+  label: string;
+  icon?: string;
+  pending?: boolean;
+  pendingLabel?: string;
+}) {
+  return (
+    <button
+      type="submit"
+      className="button button--primary auth-submit"
+      disabled={pending}
+      aria-busy={pending ? "true" : undefined}
+    >
+      <span>{pending && pendingLabel ? pendingLabel : label}</span>
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+/** Ссылка в конце карточки — `footerLink`: внутренний адрес (`to`) или внешний (`href`). */
+export function AuthLink({ to, href, label }: { to?: string; href?: string; label: string }) {
+  const content = (
+    <>
+      {label}
+      <Icon name="arrow-right" />
+    </>
+  );
+  return to ? (
+    <Link className="auth-link" to={to}>
+      {content}
+    </Link>
+  ) : (
+    <a className="auth-link" href={href}>
+      {content}
+    </a>
+  );
+}
+
+/** Список «название — значение» — `details`. */
+export function AuthDetails({ entries }: { entries: [string, string][] }) {
+  return (
+    <dl className="auth-details">
+      {entries.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Найденная запись — `resultMarkup`: заголовок со значком и список. */
+export function AuthRecord({ title, entries }: { title: string; entries: [string, string][] }) {
+  return (
+    <div className="auth-record">
+      <h3>
+        <Icon name="seal-check" />
+        {title}
+      </h3>
+      <AuthDetails entries={entries} />
+    </div>
+  );
+}
+
+/** Сообщение об ошибке поля — `p.auth-error[role=alert]`; для полей `AuthField` оно уже есть внутри. */
+export function AuthError({ id, children }: { id: string; children?: ReactNode }) {
+  return (
+    <p id={id} className="auth-error" role="alert">
+      {children}
+    </p>
+  );
+}
+
+/** Согласие с правилами — блок `label.auth-agree` и ошибка из `register` прототипа. */
+export function AuthAgree({
+  name,
+  checked,
+  onChange,
+  error,
+  children,
+}: {
+  name: string;
+  checked: boolean;
+  onChange: ChangeEventHandler<HTMLInputElement>;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <label className="auth-agree">
+        <input
+          type="checkbox"
+          name={name}
+          id={`auth-${name}`}
+          required
+          checked={checked}
+          onChange={onChange}
+          aria-describedby={`auth-${name}-error`}
+          aria-invalid={error ? "true" : undefined}
+        />
+        {children}
+      </label>
+      <AuthError id={`auth-${name}-error`}>{error}</AuthError>
+    </div>
+  );
+}

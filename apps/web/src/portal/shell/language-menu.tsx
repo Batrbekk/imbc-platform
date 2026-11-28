@@ -1,17 +1,10 @@
-import type { Locale } from "@imbc/contracts";
 import { useEffect, useRef } from "react";
 import { useTranslations } from "use-intl";
 
 import { useLocaleSwitch } from "@/i18n/provider";
 import { Icon } from "@/portal/ui/icon";
 
-/** Языки и их коды — как `languages` в js/app.js прототипа; названия — самоназвания, не переводятся. */
-const LANGUAGES: Record<Locale, { code: string; label: string }> = {
-  kk: { code: "ҚАЗ", label: "Қазақша" },
-  ru: { code: "РУС", label: "Русский" },
-  en: { code: "ENG", label: "English" },
-};
-const ORDER: Locale[] = ["kk", "ru", "en"];
+import { LANGUAGES, LANGUAGE_ORDER as ORDER } from "./languages";
 
 /** Код текущего языка — `#current-lang-label` и `#mobile-current-language` прототипа. */
 export function CurrentLanguageCode() {

@@ -48,9 +48,9 @@ describe("стили утверждённого дизайна", () => {
     const onDisk = (readdirSync(portal, { recursive: true, withFileTypes: true }) as Dirent[])
       .filter((e) => e.isFile())
       .map((e) => relative(portal, join(e.parentPath, e.name)).split(sep).join("/"))
-      // Код оболочки и компонентов портала (src/portal/shell, src/portal/ui) написан здесь, а не скопирован;
+      // Код оболочки и компонентов портала (src/portal/shell, src/portal/ui, src/portal/auth) написан здесь, а не скопирован;
       // любой другой файл вне SOURCE.json, в том числе код в папках стилей, шрифтов и assets, — ошибка.
-      .filter((p) => !authored.has(p) && !/^(shell|ui)\/[^/]+\.tsx?$/.test(p))
+      .filter((p) => !authored.has(p) && !/^(shell|ui|auth)\/[^/]+\.tsx?$/.test(p))
       .sort();
     expect(onDisk).toEqual(Object.keys(source).sort());
   });
