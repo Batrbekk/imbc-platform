@@ -13,9 +13,11 @@ import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import { ContactLink, Kv, KvNote, ProfileCard } from "./profile-card";
 import { ProfileFile } from "./profile-documents";
+import { useFileSize } from "./use-file-size";
 import { joinParts, refLabel, type ProfileView } from "./profile-data";
 
-const Source = ({ value }: { value: string | null }) => (value ? <span translate="no">{value}</span> : null);
+/** Значение источника (`sourceText`): пустое — `null`, чтобы строка показала «—». */
+const source = (value: string | null | undefined) => (value ? <span translate="no">{value}</span> : null);
 
 export function ProfileAbout({ company, view }: { company: CompanyPage | CatalogPublicCompany; view: ProfileView }) {
   const t = useTranslations("portal.company");
@@ -27,6 +29,9 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
   const personnelText = useTranslations("profilePersonnel");
   const editor = useTranslations("profileEditor");
   const common = useTranslations("common");
+  const attachments = useTranslations("profileAttachments");
+  const products = useTranslations("profileProducts");
+  const size = useFileSize();
   const locale = useLocale() as Locale;
   const format = useFormat();
   const portal = usePortalFormat();
@@ -47,7 +52,12 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
   const surveyReport = company.siteSurvey ?? null;
   const hasLegal = legal ? Boolean(legal.legalForm || oked || legal.directorFullName) : false;
 
-  const staffNote = personnel
+  const breakdown = personnel
+    ? [personnel.engineersCount, personnel.productionWorkersCount, personnel.managersCount, personnel.nonresidentCount].some(
+        (value) => value !== null,
+      )
+    : false;
+  const staffNote = breakdown && personnel
     ? [
         <KvNote key="engineers">
           {t("staffBreakdown", { engineers: count(personnel.engineersCount), staff: count(personnel.productionWorkersCount) })}
@@ -64,14 +74,19 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
         ) : null,
       ]
     : null;
+  const staffShown = (total !== null && total !== undefined) || breakdown;
+  // Коды ТН ВЭД компании, основной первым (Release 2: `company.tnved`).
+  const tnved = company.mainTnved
+    ? [company.mainTnved, ...company.tnvedCodes.filter((code) => code !== company.mainTnved)]
+    : company.tnvedCodes;
 
   const companyBody: ReactNode = (
     <>
       <Kv label={t("kv.legalName")}>
-        <Source value={legal?.legalName ?? ("legalName" in company ? company.legalName : null) ?? company.nameRu} />
+        {source(legal?.legalName ?? ("legalName" in company ? company.legalName : null) ?? company.nameRu)}
       </Kv>
       <Kv label={t("kv.englishName")}>
-        <Source value={legal?.alternativeName ?? ("suppliedNameEn" in company ? company.suppliedNameEn : null) ?? company.nameEn} />
+        {source(legal?.alternativeName ?? ("suppliedNameEn" in company ? company.suppliedNameEn : null) ?? company.nameEn)}
       </Kv>
       <Kv label={t("kv.bin")}>
         <CopyValue value={company.bin} copyLabel={catalogue("copyBin")} />
@@ -79,12 +94,12 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
       {legal ? (
         <>
           <Kv label={t("kv.leader")}>
-            <Source value={legal.directorFullName} />
+            {source(legal.directorFullName)}
           </Kv>
           <Kv label={t("kv.registeredOn")}>{legal.stateRegisteredOn ? portal.date(legal.stateRegisteredOn) : null}</Kv>
           <Kv label={t("kv.activity")}>{oked}</Kv>
           <Kv label={t("kv.legalAddress")}>
-            <Source value={legal.legalAddress} />
+            {source(legal.legalAddress)}
           </Kv>
           <Kv label={t("kv.productionSite")}>
             {sites.length
@@ -114,14 +129,12 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
         ) : null}
       </Kv>
       <Kv label={t("kv.contactEmail")}>{email ? <ContactLink value={email} kind="email" /> : null}</Kv>
-      <Kv label={t("kv.employees")}>
-        {total === null || total === undefined ? null : (
-          <>
-            {personnel ? t("staffTotal", { count: format.number(total) }) : format.number(total)}
-            {staffNote}
-          </>
-        )}
-      </Kv>
+      {staffShown ? (
+        <Kv label={t("kv.employees")}>
+          {total === null || total === undefined ? null : personnel ? t("staffTotal", { count: format.number(total) }) : format.number(total)}
+          {staffNote}
+        </Kv>
+      ) : null}
       <Kv label={t("kv.productGroups")}>
         {company.commodityGroups.length ? (
           <span className="inline-flex flex-wrap gap-1">
@@ -131,6 +144,7 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
           </span>
         ) : null}
       </Kv>
+      {verified && tnved.length ? <Kv label={old("tnved")}>{tnved.join(", ")}</Kv> : null}
     </>
   );
 
@@ -200,9 +214,12 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
         <div className="profile-doc-row">
           <span className="inline-flex items-center gap-2 min-w-0">
             <Icon name="file-pdf" />
-            <span>{verified.products.extract.originalName ?? t("fileUnavailable")}</span>
+            <span>
+              {verified.products.extract.originalName ?? attachments("unnamed")}
+              <KvNote>{size(verified.products.extract)}</KvNote>
+            </span>
           </span>
-          <ProfileFile file={verified.products.extract} name={t("kv.recordStatus")} />
+          <ProfileFile file={verified.products.extract} name={products("extract")} />
         </div>
       ) : null}
     </>

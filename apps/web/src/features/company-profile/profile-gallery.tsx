@@ -7,12 +7,16 @@ import { Button, GhostButton } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 
+import { ProfileFile } from "./profile-documents";
+import { useFileSize } from "./use-file-size";
+
 import type { GalleryImage } from "./profile-data";
 
 export function ProfileGallery({ images, companyName }: { images: GalleryImage[]; companyName: string }) {
   const t = useTranslations("portal.company");
   const ui = useTranslations("portal.ui");
   const format = useFormat();
+  const size = useFileSize();
   const [index, setIndex] = useState<number | null>(null);
   if (!images.length)
     return (
@@ -68,6 +72,10 @@ export function ProfileGallery({ images, companyName }: { images: GalleryImage[]
           <div className="profile-gallery-view">
             <img src={current.src} alt={current.title} className="profile-gallery-art" />
             <p className="text-xs text-slate-500 mt-3">{companyName}</p>
+            <div className="flex flex-wrap items-center gap-3 mt-3">
+              <span className="text-xs text-slate-500 tabular-nums">{size(current.file)}</span>
+              <ProfileFile file={current.file} name={current.title} />
+            </div>
           </div>
         </Panel>
       ) : null}

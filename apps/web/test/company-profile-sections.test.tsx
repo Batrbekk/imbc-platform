@@ -11,7 +11,7 @@ import {
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { contactHref, fileUrl, profileView } from "@/features/company-profile/profile-data";
+import { contactHref, fileUrl, profileRights, profileView } from "@/features/company-profile/profile-data";
 import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
@@ -631,7 +631,9 @@ describe("«Контакты» (GEN-08, GEN-13)", () => {
     cleanup();
     open("expert", internalCard(operatorCard()));
     await ready();
-    expect(Boolean(screen.queryByText(FOCAL.fullName))).toBe(can("expert", "focal_point.read") !== null);
+    // Эксперту IMBC право `focal_point.read` выдано: основной контакт показан.
+    expect(can("expert", "focal_point.read")).not.toBeNull();
+    expect(screen.getByText(FOCAL.fullName)).toBeTruthy();
   });
 
   it("нет контактов — «Контактные лица» с пояснением", async () => {
@@ -682,7 +684,7 @@ describe("телефон (NFR-14)", () => {
     const cards = Array.from(viewport.querySelectorAll("li.mobile-row-card"));
     expect(cards.length).toBe(3);
     expect(cards[0]!.textContent).toContain(P.capacity);
-    expect(cards[0]!.textContent).toContain(P.productType);
+    expect(cards[0]!.textContent).toContain(P.kv.productCategory);
     expect(cards[0]!.textContent).toContain("Valves");
     expect(Array.from(cards[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
     expect(cards[0]!.querySelector("button.mobile-card-open")?.getAttribute("data-fa")).toBe("profile-product-details");
@@ -702,3 +704,124 @@ describe("тексты на трёх языках", () => {
   });
 });
 
+describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-12)", () => {
+  const withSections = (patch: (value: ReturnType<typeof sections>) => void) => {
+    const value = sections();
+    patch(value);
+    return operatorCard({ verifiedSections: value });
+  };
+  const docItem = (title: string) =>
+    within(section("docs")).getByText(title, { selector: "h3" }).closest("article") as HTMLElement;
+
+  it("имя файла сертификата и документа; без имени — запасной текст; версия в имени ссылки", async () => {
+    open("operator", withSections((v) => {
+      v.documents.documents[0]!.file = { ...v.documents.documents[0]!.file!, originalName: null } as never;
+    }));
+    await ready();
+    expect(docItem("ISO 9001 · C-1").textContent).toContain("iso.pdf");
+    expect(docItem("Charter doc").textContent).toContain(en.profileAttachments.unnamed);
+    const link = docItem("ISO 9001 · C-1").querySelector("a")!;
+    expect(link.textContent).toBe(P.download);
+    expect(link.getAttribute("aria-label")).toBe(`${en.profileAttachments.download.replace("{version}", "8")}: ISO 9001 · C-1`);
+  });
+
+  it("статус сертификата сохраняется со сроком и без него", async () => {
+    const cert = (id: number, name: string, validity: string, expiresOn: string | null) => ({
+      identityId: uuid(id), group: "company", certificateType: null, customTypeName: name, notHeld: false, number: null,
+      issuingBody: null, issuedOn: null, expiresOn, verified: true, validity, file: null,
+    });
+    const V = en.catalogCompany.certificateValidity;
+    open("operator", withSections((v) => {
+      v.certificates.certificates = [
+        cert(41, "C valid open", "valid", null),
+        cert(42, "C valid dated", "valid", "2027-01-02"),
+        cert(43, "C expired dated", "expired", "2025-01-02"),
+        cert(44, "C expired open", "expired", null),
+        cert(45, "C absence", "absence", null),
+        cert(46, "C unverified", "unverified", "2027-03-04"),
+      ] as never;
+    }));
+    await ready();
+    expect(docItem("C valid open").textContent).toContain(`${V.valid} · ${P.validityNone}`);
+    expect(docItem("C valid dated").textContent).toContain("Valid until 02.01.2027");
+    expect(docItem("C expired dated").textContent).toContain(V.expired);
+    expect(docItem("C expired dated").textContent).toContain(`${en.profileCertificates.expiresOn}: 02.01.2025`);
+    expect(docItem("C expired open").textContent).toContain(V.expired);
+    expect(docItem("C absence").textContent).toContain(V.absence);
+    expect(docItem("C unverified").textContent).toContain(V.unverified);
+    expect(docItem("C unverified").textContent).toContain(`${en.profileCertificates.expiresOn}: 04.03.2027`);
+  });
+
+  it("выписка реестра: имя, размер и ссылка со своей подписью; без имени — «unnamed»", async () => {
+    open("operator", operatorCard());
+    await ready();
+    const row = section("about").querySelector(".profile-doc-row") as HTMLElement;
+    expect(row.textContent).toContain("extract.pdf");
+    expect(row.textContent).toContain("2 MB");
+    expect(within(row).getByRole("link").getAttribute("aria-label")).toBe(
+      `${en.profileAttachments.download.replace("{version}", "3")}: ${en.profileProducts.extract}`,
+    );
+    cleanup();
+    open("operator", withSections((v) => {
+      v.products.extract = { ...v.products.extract!, originalName: null } as never;
+    }));
+    await ready();
+    const unnamed = section("about").querySelector(".profile-doc-row") as HTMLElement;
+    expect(unnamed.textContent).toContain(en.profileAttachments.unnamed);
+    expect(unnamed.querySelector(".profile-file-unavailable")).toBeNull();
+  });
+
+  it("разбивка персонала выводится и без общей численности; строка скрыта, когда нет ни одного числа", async () => {
+    open("operator", { ...withSections((v) => { (v.personnel as { totalHeadcount: number | null }).totalHeadcount = null; }), headcountTotal: null });
+    await ready();
+    const staff = kvValue(section("about"), P.kv.employees).textContent ?? "";
+    expect(staff).toContain("Engineers: 20, production: 100");
+    expect(staff).not.toContain("total");
+    cleanup();
+    open("operator", { ...withSections((v) => {
+      Object.assign(v.personnel as Record<string, unknown>, { totalHeadcount: null, managersCount: null, engineersCount: null, productionWorkersCount: null, nonresidentCount: null });
+    }), headcountTotal: null });
+    await ready();
+    expect(within(section("about")).queryByText(P.kv.employees, { selector: ".kv-label" })).toBeNull();
+  });
+
+  it("коды ТН ВЭД компании: основной первым, в карточке «О компании»", async () => {
+    open("operator", operatorCard({ tnvedCodes: ["111", "222", "333"], mainTnved: "222" }));
+    await ready();
+    expect(kvValue(cardOf(P.card.company), en.company.tnved).textContent).toBe("222, 111, 333");
+  });
+
+  it("галерея: размер и ссылка «Скачать» для текущего снимка", async () => {
+    const { user } = open("operator", operatorCard());
+    await ready();
+    await user.click(section("production").querySelector("button.profile-gallery-preview") as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("0.001 MB");
+    const link = within(dialog).getByRole("link", { name: new RegExp(en.profileAttachments.download.replace("{version}", "4")) });
+    expect(link.getAttribute("href")).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
+    expect(link.tagName).toBe("A");
+  });
+
+  it("пустые значения источника показывают прочерк", async () => {
+    const v = sections();
+    v.main_information.legalInformation = { ...v.main_information.legalInformation, legalName: null, alternativeName: null, directorFullName: null, legalAddress: null } as never;
+    open("operator", operatorCard({ verifiedSections: v, legalName: null, nameRu: "ТОО Имя", nameEn: "Name EN" }));
+    await ready();
+    expect(kvValue(cardOf(P.card.company), P.kv.leader).textContent).toBe("—");
+    expect(kvValue(cardOf(P.card.company), P.kv.legalAddress).textContent).toBe("—");
+    expect(kvValue(cardOf(P.card.company), P.kv.leader).querySelector(".catalogue-missing")).toBeTruthy();
+  });
+
+  it("права: Tier 3 — только оператор организации-оператора; контакт — по матрице", () => {
+    const card = operatorCard();
+    expect(profileRights(card, { role: "operator", organizationType: "operator" })).toEqual({ focalPoint: true, tier3: true });
+    expect(profileRights(card, { role: "operator", organizationType: "imbc" }).tier3).toBe(false);
+    expect(profileRights(card, { role: "expert", organizationType: "imbc" })).toEqual({ focalPoint: true, tier3: false });
+    expect(profileRights(card, { role: "director", organizationType: "imbc" }).tier3).toBe(false);
+    expect(profileRights(card, undefined)).toEqual({ focalPoint: false, tier3: false });
+    const observer = observerCard();
+    expect(profileRights(observer, { role: "observer", organizationType: "observer" })).toEqual({ focalPoint: false, tier3: false });
+    // Оператор не-оператор-организации не видит плашку: строки продукции без Tier 3 (виды строк — по правам).
+    expect(profileView(card, "en", { focalPoint: false, tier3: false }).counts.products).toBe(2);
+  });
+});

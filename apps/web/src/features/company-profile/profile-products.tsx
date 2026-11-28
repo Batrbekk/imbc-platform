@@ -90,7 +90,7 @@ export function ProfileProducts({
                     badges={badges(row).filter(Boolean)}
                     menu={openable(row) ? menu(row, name) : undefined}
                     fields={[
-                      { label: t("productType"), value: <Category row={row} /> },
+                      { label: t("kv.productCategory"), value: <Category row={row} /> },
                       { label: labels.capacity, value: row.capacity },
                     ]}
                   />
@@ -187,7 +187,6 @@ export function ProfileProducts({
         <ProfileProductDetails
           row={ordered.find((row) => row.id === openId)}
           view={view}
-          company={company}
           onClose={() => setOpenId(null)}
         />
       ) : null}

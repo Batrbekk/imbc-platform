@@ -116,18 +116,18 @@ export function fileFormat(file: FileRef): string | null {
 export const isGalleryImage = (file: FileRef | null | undefined): file is FileRef =>
   file !== null && file !== undefined && file.mediaType?.startsWith("image/") === true && fileUrl(file) !== null;
 
-export type GalleryImage = { key: string; src: string; title: string };
+export type GalleryImage = { key: string; src: string; title: string; file: FileRef };
 
 /** Снимки производства и фото оборудования, которые можно показать (`media`): сначала производство, затем оборудование. */
 export function galleryImages(verified: CatalogVerifiedSections | null, fallbackTitle: string): GalleryImage[] {
   if (!verified) return [];
   const images: GalleryImage[] = [];
   verified.production.photos.forEach((file, index) => {
-    if (isGalleryImage(file)) images.push({ key: `photo-${index}`, src: fileUrl(file)!, title: file.originalName ?? fallbackTitle });
+    if (isGalleryImage(file)) images.push({ key: `photo-${index}`, src: fileUrl(file)!, title: file.originalName ?? fallbackTitle, file });
   });
   verified.production.equipment.forEach((item, index) => {
     if (isGalleryImage(item.photo))
-      images.push({ key: `equipment-${index}`, src: fileUrl(item.photo)!, title: item.photo.originalName ?? item.name ?? fallbackTitle });
+      images.push({ key: `equipment-${index}`, src: fileUrl(item.photo)!, title: item.photo.originalName ?? item.name ?? fallbackTitle, file: item.photo });
   });
   return images;
 }

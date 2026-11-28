@@ -10,6 +10,7 @@ import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import { ProfileCard } from "./profile-card";
+import { useFileSize } from "./use-file-size";
 import {
   type DocumentItem,
   type FileRef,
@@ -41,20 +42,13 @@ export function ProfileFile({ file, name }: { file: FileRef | null; name: string
       href={url}
       data-fa="profile-document-download"
       data-fv={file.fileId}
-      aria-label={`${t("download")}: ${name}`}
+      aria-label={`${attachments("download", { version: format.number(file.versionNumber!) })}: ${name}`}
       title={attachments("download", { version: format.number(file.versionNumber!) })}
     >
       <Icon name="download-simple" />
       <span>{t("download")}</span>
     </a>
   );
-}
-
-function useFileSize() {
-  const attachments = useTranslations("profileAttachments");
-  const format = useFormat();
-  return (file: FileRef) =>
-    file.byteSize === null ? attachments("sizeUnknown") : attachments("size", { size: format.number(file.byteSize / (1024 * 1024)) });
 }
 
 /** Карточка файла: заголовок, подпись (первая строка — в `p`, остальные — `span.block`) и действие. */
@@ -102,7 +96,11 @@ function Item({ item }: { item: DocumentItem }) {
       const { certificate: c } = item;
       const title = joinParts([refLabel(c.certificateType, locale) ?? c.customTypeName, c.number]) ?? certificates("type");
       const validity =
-        c.validity === "valid" ? (c.expiresOn ? t("validUntil", { date: portal.date(c.expiresOn) }) : t("validityNone")) : card(`certificateValidity.${c.validity}`);
+        c.validity === "valid"
+          ? c.expiresOn
+            ? t("validUntil", { date: portal.date(c.expiresOn) })
+            : joinParts([card("certificateValidity.valid"), t("validityNone")])
+          : card(`certificateValidity.${c.validity}`);
       return (
         <DocumentCard
           title={title}
@@ -113,7 +111,7 @@ function Item({ item }: { item: DocumentItem }) {
             c.validity !== "valid" && c.expiresOn ? `${certificates("expiresOn")}: ${portal.date(c.expiresOn)}` : null,
             c.group ? `${certificates("groupLabel")}: ${certificates(`group.${c.group}`)}` : null,
             `${card("verified")}: ${yesNo(c.verified)}`,
-            c.file ? joinParts([fileFormat(c.file), size(c.file)]) : null,
+            ...(c.file ? [<span key="name">{c.file.originalName ?? attachments("unnamed")}</span>, joinParts([fileFormat(c.file), size(c.file)])] : []),
           ]}
         />
       );
@@ -126,7 +124,7 @@ function Item({ item }: { item: DocumentItem }) {
           title={title}
           file={d.file}
           lines={[
-            d.file ? (fileFormat(d.file) ?? attachments("unnamed")) : null,
+            ...(d.file ? [<span key="name">{d.file.originalName ?? attachments("unnamed")}</span>, fileFormat(d.file)] : []),
             `${card("verified")}: ${yesNo(d.verified)}`,
             d.file ? size(d.file) : null,
           ]}

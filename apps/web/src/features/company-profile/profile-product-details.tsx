@@ -1,5 +1,5 @@
 // Окно «Продукция» (`profileProductDetails`, `Panel detail icon="package"`): поля позиции профиля (OPR-09, IMBC-22).
-import type { CatalogPublicCompany, CompanyPage, Locale } from "@imbc/contracts";
+import type { Locale } from "@imbc/contracts";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Missing } from "@/features/catalogue/catalogue-cells";
@@ -19,7 +19,6 @@ export function ProfileProductDetails({
 }: {
   row: ProductRow | undefined;
   view: ProfileView;
-  company: CompanyPage | CatalogPublicCompany;
   onClose: () => void;
 }) {
   const t = useTranslations("portal.company");
