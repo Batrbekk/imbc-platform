@@ -2,13 +2,14 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { IntlProvider } from "use-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Choice } from "@/portal/ui/choice";
 import { Filter } from "@/portal/ui/filter";
 import { FilterChips, InlineReset } from "@/portal/ui/filter-chips";
 import { FilterChoice } from "@/portal/ui/filter-choice";
-import { type FilterState, hasFilters, periodActive, sortedOptions } from "@/portal/ui/filter-state";
+import { type FilterState, type FilterValue, hasFilters, periodActive, sortedOptions } from "@/portal/ui/filter-state";
+import { Panel } from "@/portal/ui/panel";
 import { PeriodFilter } from "@/portal/ui/period-filter";
 
 import ru from "../messages/ru.json";
@@ -459,5 +460,106 @@ describe("PeriodFilter (F.period) и InlineReset (F.inlineReset)", () => {
     expect(onReset).toHaveBeenCalled();
     expect(slot.querySelector("button .ph-x")).not.toBeNull();
     expect(slot.querySelector("button span")?.textContent).toBe("Сбросить");
+  });
+});
+
+describe("выбор и фильтры в панели помечают её изменённой (F.markPanelDirty)", () => {
+  // В jsdom нет раскладки: список выбора в теле окна закрывается, если кнопка «ушла» из видимой части
+  // `.dialog-body` (`positionFieldChoice`). Тело окна — большое, кнопки — внутри него.
+  const rect = Element.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const box = this.classList.contains("dialog-body") ? [0, 0, 1000, 1000] : [10, 10, 100, 30];
+      const [left, top, right, bottom] = box;
+      return { left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top, toJSON() {} } as DOMRect;
+    };
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = rect;
+    document.getElementById("final-overlay")?.remove();
+    document.body.style.overflow = "";
+  });
+
+  function Controls() {
+    const [sort, setSort] = useState("b");
+    const [region, setRegion] = useState<FilterValue[]>([]);
+    const [status, setStatus] = useState("");
+    const [period, setPeriod] = useState<FilterState>({ from: "", to: "" });
+    return (
+      <>
+        <Choice id="sort" value={sort} options={REGIONS} prefix="Сортировка" ariaLabel="Сортировка" name="sort" onChange={setSort} />
+        <Filter id="s|region" label="Регион" options={REGIONS} value={region} onChange={setRegion} />
+        <FilterChoice id="status" label="Статус" value={status} options={[{ value: "", label: "Все" }, ...REGIONS]} onChange={setStatus} />
+        <PeriodFilter scope="s" value={period} onChange={(next) => setPeriod({ ...period, ...next })} />
+      </>
+    );
+  }
+
+  // Начальный фокус панели ставится в кадре анимации — ждём его, чтобы он не увёл фокус из открытого списка.
+  const settled = () =>
+    vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Закрыть окно"));
+
+  const changes: Array<[string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]> = [
+    [
+      "Choice",
+      async (user) => {
+        await user.click(document.getElementById("sort") as HTMLElement);
+        await user.click(screen.getByRole("option", { name: "Гамма" }));
+      },
+    ],
+    [
+      "Filter (фасет)",
+      async (user) => {
+        await user.click(screen.getByRole("button", { name: "Регион" }));
+        await user.click(screen.getByRole("checkbox", { name: "Бета" }));
+        await user.click(screen.getByRole("button", { name: "Готово" }));
+      },
+    ],
+    [
+      "FilterChoice",
+      async (user) => {
+        await user.click(document.getElementById("status") as HTMLElement);
+        await user.click(screen.getByRole("option", { name: "Бета" }));
+      },
+    ],
+    [
+      "PeriodFilter",
+      async (user) => {
+        await user.click(screen.getByRole("button", { name: "Период" }));
+        fireEvent.change(document.getElementById("final-date-from") as HTMLElement, { target: { value: "2026-03-05" } });
+        await user.click(screen.getByRole("button", { name: "Применить" }));
+      },
+    ],
+  ];
+
+  it.each(changes)("%s в форме панели: закрытие спрашивает подтверждение", async (_, change) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(intl(<Panel open title="Подписка" onClose={onClose}><form><Controls /></form></Panel>));
+    await settled();
+    await change(user);
+    expect(document.querySelector("[data-final-pop]")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Отменить изменения?" })).not.toBeNull();
+  });
+
+  it.each(changes)("%s в панели вне формы: закрывается без подтверждения", async (_, change) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(intl(<Panel open title="Каталог" onClose={onClose}><div><Controls /></div></Panel>));
+    await settled();
+    await change(user);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(changes)("%s в форме без панели работает без ошибок", async (_, change) => {
+    const user = userEvent.setup();
+    render(intl(<form><Controls /></form>));
+    await change(user);
+    expect(document.querySelector("[data-final-pop]")).toBeNull();
+    expect(document.getElementById("final-overlay")?.childElementCount ?? 0).toBe(0);
   });
 });

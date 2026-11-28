@@ -1,17 +1,11 @@
-import {
-  type MouseEvent,
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, type SyntheticEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "use-intl";
 
 import { Button, GhostButton } from "./button";
 import { DiscardConfirmation } from "./discard-confirmation";
 import { Icon } from "./icon";
+import { PanelDirtyContext } from "./panel-dirty";
 import { overlayRoot } from "./panel-stack";
 import { usePanelSlot } from "./use-panel-stack";
 
@@ -25,8 +19,9 @@ export type PanelProps = {
   onClose: () => void;
   /**
    * Есть несохранённые правки. Если задано (true или false) — решает оно, в том числе без `<form>`
-   * (отступление от `F.closePanel`, где нужна форма). Если нет — ввод в форме внутри панели
-   * считается правкой (`F.markPanelDirty`); признак сбрасывается при каждом открытии.
+   * (отступление от `F.closePanel`, где нужна форма). Если нет — ввод в форме внутри панели, выбор в `Choice`
+   * и смена фильтров внутри формы (`usePanelDirty`) считаются правкой (`F.markPanelDirty`); признак
+   * сбрасывается при каждом открытии.
    */
   dirty?: boolean;
   /** Кнопки подвала; по умолчанию «Закрыть». Кнопка с `data-fa="close-panel"` закрывает панель. */
@@ -67,8 +62,6 @@ function PanelDialog({
 }: Omit<PanelProps, "open">) {
   const t = useTranslations("portal.ui");
   const [root] = useState(overlayRoot);
-  // Элемент, открывший панель (`panelOrigin`): читается до первого кадра, пока фокус ещё на нём.
-  const [origin] = useState(() => document.activeElement);
   const [touched, setTouched] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const discardOrigin = useRef<Element | null>(null);
@@ -77,6 +70,7 @@ function PanelDialog({
   // `#final-panel-title` в документе один: у нижних окон id уникальный (CSS и aria-labelledby ждут канонический у верхнего).
   const titleId = slot.covered ? `final-panel-title-${slot.id}` : "final-panel-title";
   const dialog = useRef<HTMLElement>(null);
+  const [markDirty] = useState(() => () => setTouched(true));
 
   const keepEditing = () => {
     setConfirming(false);
@@ -127,11 +121,8 @@ function PanelDialog({
       if (element?.isConnected && !element.contains(document.activeElement))
         (element.querySelector<HTMLElement>("[autofocus]") ?? element.querySelector("button"))?.focus({ preventScroll: true });
     });
-    return () => {
-      cancelAnimationFrame(frame);
-      if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
-    };
-  }, [origin]);
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   // «Отмена» среди нескольких кнопок подвала уходит влево (`dialog-cancel`).
   useEffect(() => {
@@ -140,13 +131,17 @@ function PanelDialog({
     if (cancel && buttons.length > 1) cancel.classList.add("dialog-cancel");
   });
 
-  const onClick = (event: MouseEvent) => {
-    const control = (event.target as Element).closest<HTMLButtonElement>(CLOSE_ACTIONS);
+  // События React всплывают по дереву компонентов: из окна в children этого окна и из всплывающих панелей
+  // в #final-popover. Окно отвечает только на события из своего DOM.
+  const own = (event: SyntheticEvent) => dialog.current?.contains(event.target as Node) === true;
+  const onClick = (event: SyntheticEvent) => {
+    const control = own(event) && (event.target as Element).closest<HTMLButtonElement>(CLOSE_ACTIONS);
     if (control && !control.disabled) requestClose();
   };
+  const onEdit = (event: SyntheticEvent) => own(event) && (event.target as Element).closest("form") && setTouched(true);
 
   return createPortal(
-    <>
+    <PanelDirtyContext value={markDirty}>
       <div
         className="final-backdrop"
         data-final-backdrop=""
@@ -154,8 +149,8 @@ function PanelDialog({
         onClick={(event) => {
           if (event.target === event.currentTarget) requestClose();
         }}
-        onInput={(event) => (event.target as Element).closest("form") && setTouched(true)}
-        onChange={(event) => (event.target as Element).closest("form") && setTouched(true)}
+        onInput={onEdit}
+        onChange={onEdit}
       >
         {/* Закрытие по data-fa — делегирование, как в прототипе. */}
         <section
@@ -190,7 +185,7 @@ function PanelDialog({
         </section>
       </div>
       {confirming ? <DiscardConfirmation rootRef={confirmation} onKeep={keepEditing} onDiscard={onClose} /> : null}
-    </>,
+    </PanelDirtyContext>,
     root,
   );
 }

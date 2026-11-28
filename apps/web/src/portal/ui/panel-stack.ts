@@ -23,7 +23,9 @@ export function pushPanel(id: number) {
     saved = document.body.style.overflow;
     document.body.style.overflow = "hidden";
   }
-  stack = [...stack, id];
+  // Порядок — по id, а не по времени эффекта: id выдаётся при первом рендере, родитель рендерится раньше
+  // детей, а эффекты детей срабатывают раньше родительских. Окно в children другого окна — над ним.
+  stack = [...stack, id].sort((a, b) => a - b);
   emit();
 }
 

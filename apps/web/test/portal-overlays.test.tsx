@@ -501,6 +501,88 @@ describe("Panel: стек окон, признак изменений", () => {
   });
 });
 
+describe("Panel: вложенные окна и возврат фокуса", () => {
+  // Окно B в children окна A: синтетические события React всплывают по дереву React из B в A.
+  function Nested({ outer, inner }: { outer: () => void; inner: () => void }) {
+    const [open, setOpen] = useState(true);
+    return (
+      <Panel open title="Внешнее" onClose={outer}>
+        <form>
+          <input aria-label="Внешнее поле" />
+        </form>
+        <Panel
+          open={open}
+          title="Вложенное"
+          onClose={() => {
+            inner();
+            setOpen(false);
+          }}
+        >
+          <form>
+            <input aria-label="Вложенное поле" />
+          </form>
+        </Panel>
+      </Panel>
+    );
+  }
+
+  it("«Закрыть» во вложенном окне закрывает только его", async () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    render(intl(<Nested outer={outer} inner={inner} />));
+    const dialog = screen.getByRole("dialog", { name: "Вложенное" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Внешнее" })).toBeInTheDocument();
+  });
+
+  it("ввод во вложенном окне не помечает изменённым внешнее", async () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    render(intl(<Nested outer={outer} inner={inner} />));
+    await userEvent.type(screen.getByLabelText("Вложенное поле"), "а");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Отменить изменения" }));
+    expect(inner).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+
+  it("закрытие нижнего окна при открытом верхнем не уводит фокус из верхнего", async () => {
+    const view = (lower: boolean, upper: boolean) =>
+      intl(
+        <>
+          <button type="button">Открыть нижнее</button>
+          <button type="button">Открыть верхнее</button>
+          <Panel open={lower} title="Нижнее" onClose={vi.fn()}>
+            <p>a</p>
+          </Panel>
+          <Panel open={upper} title="Верхнее" onClose={vi.fn()}>
+            <p>b</p>
+          </Panel>
+        </>,
+      );
+    const { rerender } = render(view(false, false));
+    const lowerOpener = screen.getByRole("button", { name: "Открыть нижнее" });
+    const upperOpener = screen.getByRole("button", { name: "Открыть верхнее" });
+    lowerOpener.focus();
+    rerender(view(true, false));
+    await vi.waitFor(() => expect(document.activeElement?.closest("[role=dialog]")).toHaveAttribute("aria-labelledby"));
+    upperOpener.focus();
+    rerender(view(true, true));
+    const upper = screen.getByRole("dialog", { name: "Верхнее" });
+    await vi.waitFor(() => expect(upper.contains(document.activeElement)).toBe(true));
+    rerender(view(false, true));
+    expect(upper.contains(document.activeElement)).toBe(true);
+    // Верхнее окно в момент закрытия — верхнее: фокус возвращается на открывший его элемент.
+    rerender(view(false, false));
+    expect(upperOpener).toHaveFocus();
+  });
+});
+
 describe("toast (F.toast)", () => {
   const stack = () => document.getElementById("sonner-toast") as HTMLElement;
   const fire = (message: string, options?: Parameters<typeof toast>[1]) => act(() => toast(message, options));

@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { Field, inputClass } from "./field";
 import { FilterControl, FilterSummary } from "./filter-control";
 import { type FilterState, periodActive } from "./filter-state";
+import { usePanelDirty } from "./panel-dirty";
 import { PopoverPanel } from "./popover";
 import { usePortalFormat } from "./use-portal-format";
 
@@ -24,6 +25,12 @@ export function PeriodFilter({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  // Применение и очистка периода в форме панели — правка (`F.markPanelDirty`).
+  const markDirty = usePanelDirty();
+  const change = (period: { from: string; to: string }) => {
+    markDirty(button);
+    onChange(period);
+  };
   const from = value.from ?? "";
   const to = value.to ?? "";
   const range = from || to ? `${format.date(from)} — ${format.date(to)}` : t("anyPeriod");
@@ -38,7 +45,7 @@ export function PeriodFilter({
       return;
     }
     setOpen(false);
-    onChange({ from: nextFrom, to: nextTo });
+    change({ from: nextFrom, to: nextTo });
   };
 
   return (
@@ -59,7 +66,7 @@ export function PeriodFilter({
         clearFa="clear-period"
         onClear={() => {
           setOpen(false);
-          onChange({ from: value.defaultPeriod?.from ?? "", to: value.defaultPeriod?.to ?? "" });
+          change({ from: value.defaultPeriod?.from ?? "", to: value.defaultPeriod?.to ?? "" });
         }}
         idleLabel={value.defaultPeriod ? range : t("period")}
       />

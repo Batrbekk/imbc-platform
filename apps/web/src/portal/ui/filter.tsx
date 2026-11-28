@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FacetPanel } from "./facet-panel";
 import { FilterControl } from "./filter-control";
 import { type FilterValue, type FilterOption } from "./filter-state";
+import { usePanelDirty } from "./panel-dirty";
 
 export { FilterControl, FilterSummary } from "./filter-control";
 
@@ -22,6 +23,12 @@ export function Filter({
 }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const markDirty = usePanelDirty();
+  // Выбор, «Сбросить» и очистка фильтра в форме панели — правка, как в черновой области прототипа.
+  const change = (next: FilterValue[]) => {
+    markDirty(button);
+    onChange(next);
+  };
   const values = options.map((o) => (typeof o === "object" ? o : { value: o, label: String(o) }));
   const labels = value.map((v) => values.find((o) => String(o.value) === String(v))?.label ?? String(v));
   return (
@@ -34,7 +41,7 @@ export function Filter({
         trigger={{ "aria-haspopup": "dialog", onClick: () => setOpen((was) => !was) }}
         triggerRef={setButton}
         clearFa="clear-facet"
-        onClear={() => onChange([])}
+        onClear={() => change([])}
       />
       {open ? (
         <FacetPanel
@@ -43,7 +50,7 @@ export function Filter({
           options={values}
           value={value}
           labels={labels}
-          onChange={onChange}
+          onChange={change}
           onClose={() => setOpen(false)}
           anchor={button}
         />

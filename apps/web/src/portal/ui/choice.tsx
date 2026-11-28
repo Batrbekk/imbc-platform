@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Chevron } from "./filter-control";
 import { type ChoiceOption } from "./filter-state";
 import { type ChoicePanelProps, ChoicePanel } from "./choice-panel";
+import { usePanelDirty } from "./panel-dirty";
 import { type ReactNode } from "react";
 
 export { ChoicePanel, type ChoicePanelProps, type ChoiceOption };
@@ -37,6 +38,7 @@ export function Choice({
 }: ChoiceProps) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const markDirty = usePanelDirty();
   const current = String(value);
   const selected =
     options.find((option) => String(option.value) === current) ?? (placeholder ? { label: placeholder } : options[0]);
@@ -78,6 +80,8 @@ export function Choice({
           onClose={() => setOpen(false)}
           onSelect={(next) => {
             setOpen(false);
+            // `choice-select`: скрытое поле в форме панели — правка (`F.markPanelDirty`).
+            if (name) markDirty(button);
             onChange(next);
             button?.focus({ preventScroll: true });
           }}

@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { type ChoiceOption, ChoicePanel } from "./choice";
 import { FilterControl } from "./filter-control";
+import { usePanelDirty } from "./panel-dirty";
 
 /**
  * `F.filterChoice`: фильтр с выбором одного значения. Пустое значение (`emptyValue`) — «фильтр не задан»:
@@ -28,6 +29,12 @@ export function FilterChoice({
   const t = useTranslations("portal.ui");
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  // Выбор и очистка в форме панели — правка (`F.markPanelDirty`).
+  const markDirty = usePanelDirty();
+  const change = (next: string) => {
+    markDirty(button);
+    onChange(next);
+  };
   const title = label || t("filter");
   const selected = options.find((option) => String(option.value) === String(value));
   const labels = String(value) !== String(emptyValue) && selected ? [selected.label] : [];
@@ -54,7 +61,7 @@ export function FilterChoice({
         clearFa="filter-choice-clear"
         onClear={() => {
           setOpen(false);
-          onChange(String(emptyValue));
+          change(String(emptyValue));
         }}
         idleText={idleText}
       />
@@ -68,7 +75,7 @@ export function FilterChoice({
           onClose={() => setOpen(false)}
           onSelect={(next) => {
             setOpen(false);
-            onChange(next);
+            change(next);
             button?.focus({ preventScroll: true });
           }}
         />
