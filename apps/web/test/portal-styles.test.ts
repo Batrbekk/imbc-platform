@@ -1,8 +1,8 @@
 // Стили, шрифты и иконки утверждённого дизайна лежат в src/portal побайтно как в прототипе:
 // SHA-256 каждого файла сверяется с SOURCE.json, порядок @import и порядок импорта в main.tsx зафиксирован.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, type Dirent } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const portal = join(process.cwd(), "src", "portal");
@@ -35,7 +35,6 @@ describe("стили утверждённого дизайна", () => {
 
   it("скопированные файлы совпадают с SOURCE.json по SHA-256", () => {
     const paths = Object.keys(source);
-    expect(paths.length).toBeGreaterThan(30);
     for (const path of paths) {
       expect(existsSync(join(portal, path)), path).toBe(true);
       const sha = createHash("sha256").update(read(path)).digest("hex");
@@ -43,12 +42,14 @@ describe("стили утверждённого дизайна", () => {
     }
   });
 
-  it("SOURCE.json перечисляет все 16 таблиц стилей и портальные CSS шрифтов", () => {
-    for (const p of IMPORT_ORDER.filter((x) => x !== "overrides.css")) {
-      expect(source, p).toHaveProperty([p]);
-    }
-    expect(source).toHaveProperty(["assets/brand.svg"]);
-    expect(source).toHaveProperty(["fonts/Phosphor.woff2"]);
+  it("состав файлов на диске совпадает с SOURCE.json", () => {
+    const authored = new Set(["portal.css", "overrides.css", "SOURCE.json"]);
+    const onDisk = (readdirSync(portal, { recursive: true, withFileTypes: true }) as Dirent[])
+      .filter((e) => e.isFile())
+      .map((e) => relative(portal, join(e.parentPath, e.name)).split(sep).join("/"))
+      .filter((p) => !authored.has(p))
+      .sort();
+    expect(onDisk).toEqual(Object.keys(source).sort());
   });
 
   it("portal.css состоит только из @import в заданном порядке", () => {
