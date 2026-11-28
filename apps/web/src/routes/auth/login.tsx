@@ -40,11 +40,12 @@ export function LoginPage() {
   const signedOut = state.kind === "signedOut";
   const known = state.kind === "error" ? state.error : undefined;
   // Карточка `login` прототипа без формы и ролей: пароль вводится на странице сервиса идентификации (AUTH-01).
+  // Заголовок и подсказка — `login`/`loginHint` прототипа, как на странице входа сервиса идентификации; у «Вы вышли» свои.
   // Подсказка «после пароля может потребоваться код» (`login.securityHint`) не выводится: в дизайне для неё нет класса.
   return (
     <AuthCard
-      title={t(signedOut ? "signedOutTitle" : "title")}
-      hint={t(signedOut ? "signedOutDescription" : "subtitle")}
+      title={signedOut ? t("signedOutTitle") : portal("login")}
+      hint={signedOut ? t("signedOutDescription") : portal("loginHint")}
     >
       <PageTitle title={t("title")} />
       {known && (

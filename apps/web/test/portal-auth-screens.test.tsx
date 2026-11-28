@@ -52,7 +52,7 @@ describe("/login — карточка по login прототипа", () => {
   it("ошибка: h1, .auth-error[role=alert], ссылка в BFF и блок .auth-entry-links с регистрацией и сбросом пароля", async () => {
     renderRoute("/login?error=no_account&returnTo=%2Fcatalog", { locale: "ru" });
     await screen.findByRole("heading", { level: 1 });
-    const card = expectCard(ru.login.title, { hint: ru.login.subtitle });
+    const card = expectCard(ru.portal.auth.login, { hint: ru.portal.auth.loginHint });
     expect(card.querySelector("a.auth-back")).toBeNull();
 
     const alert = card.querySelector("p.auth-error[role=alert]")!;

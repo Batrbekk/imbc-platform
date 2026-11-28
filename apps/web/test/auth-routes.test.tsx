@@ -127,7 +127,7 @@ describe("вход (ADR-04, AUTH-01)", () => {
     const { router, user } = renderRoute("/login?error=no_account");
 
     expect((await screen.findByRole("alert")).textContent).toBe(kk.login.errors.no_account);
-    expect(screen.getByRole("heading", { name: kk.login.title })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: kk.portal.auth.login })).toBeTruthy();
     expect(screen.getByRole("link", { name: kk.login.useAnotherEmail }).getAttribute("href")).toBe(
       "/api/auth/login?returnTo=%2F&locale=kk&prompt=login",
     );
@@ -168,7 +168,7 @@ describe("рамка экранов входа по утверждённому �
     ] as const) {
       renderRoute("/login?error=no_account", { locale });
 
-      expect(await screen.findByRole("heading", { level: 1, name: messages.login.title })).toBeTruthy();
+      expect(await screen.findByRole("heading", { level: 1, name: messages.portal.auth.login })).toBeTruthy();
       expect(document.querySelectorAll(".auth-bar .auth-brand img")).toHaveLength(1);
       expect(document.querySelector(".auth-brand .brand-wordmark")?.textContent).toBe("IMBC");
       expect(document.querySelector("[data-auth-language-toggle]")?.getAttribute("aria-label")).toBe(
@@ -182,7 +182,7 @@ describe("рамка экранов входа по утверждённому �
 
   it("у каждого экрана (вход, регистрация, код, ответственность) один h1 и нет карточки с тенью", async () => {
     const screens: { path: string; title: string; api: Record<string, ApiReply> }[] = [
-      { path: "/login?error=no_account", title: kk.login.title, api: {} },
+      { path: "/login?error=no_account", title: kk.portal.auth.login, api: {} },
       { path: "/register", title: kk.register.title, api: {} },
       {
         path: "/auth/verify",
