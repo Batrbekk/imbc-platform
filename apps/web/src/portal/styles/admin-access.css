@@ -1,0 +1,27 @@
+.access-subhead, .api-organization, .api-access-summary, .api-access-summary > div, .api-key-id, .api-callout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.access-subhead, .api-organization {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.access-subhead .section-subtitle { max-width: 76ch; margin-top: 4px; }
+.api-organization .form-field { width: min(100%, 360px); }
+.api-organization .filter-btn { width: 100%; justify-content: space-between; }
+.api-access-summary { flex-wrap: wrap; gap: 16px; font-size: 13px; }
+.api-access-summary > div { gap: 6px; color: var(--muted-foreground); }
+.api-callout { padding: 16px; border-radius: 8px; align-items: flex-start; background: var(--primary-soft); color: var(--foreground); border: 1px solid var(--border); }
+.api-callout > i { color: var(--primary); font-size: 20px; }
+.api-callout strong { font-size: 14px; }
+.api-callout p { font-size: 13px; margin-top: 2px; }
+.access-key-list > h2 { margin-bottom: 12px; }
+.api-key-id { gap: 4px; font-family: ui-monospace, monospace; }
+.api-secret { display: block; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 768px) {
+  .api-access-summary { width: 100%; justify-content: space-between; }
+  .api-organization .form-field { width: 100%; }
+  .admin-page .access-tabs { max-width: 100%; overflow-x: auto; }
+  .api-key-id .button { min-height: 44px; min-width: 44px; }
+}

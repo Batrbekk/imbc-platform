@@ -1,0 +1,20 @@
+/* Стили утверждённого дизайна портала. Порядок как в <link> прототипа (index.html). */
+@import "./fonts/fonts.css";
+@import "./fonts/phosphor-regular.css";
+@import "./styles/utilities.css";
+@import "./styles/tokens.css";
+@import "./styles/components.css";
+@import "./styles/mobile.css";
+@import "./styles/mobile-dashboard.css";
+@import "./styles/mobile-cards.css";
+@import "./styles/manufacturer-development.css";
+@import "./styles/forecast.css";
+@import "./styles/manufacturer-profile.css";
+@import "./styles/auth.css";
+@import "./styles/admin.css";
+@import "./styles/sme.css";
+@import "./styles/sme-field-review.css";
+@import "./styles/admin-access.css";
+@import "./styles/admin-publications.css";
+@import "./styles/editorial.css";
+@import "./overrides.css";

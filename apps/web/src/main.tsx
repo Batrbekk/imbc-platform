@@ -1,5 +1,6 @@
 // Шрифт Inter подключает index.css рядом с темой (--font-sans).
 import "./index.css";
+import "./portal/portal.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

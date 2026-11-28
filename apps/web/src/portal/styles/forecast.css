@@ -1,0 +1,59 @@
+.forecast-filters .forecast-filter-bar, .forecast-extra, .forecast-filters .mfr-dev-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.forecast-filter-bar .toolbar-search { width: clamp(240px, 23vw, 320px); }
+.forecast-filter-bar .filter-control, .forecast-extra .filter-control { max-width: 270px; }
+.forecast-filter-bar .forecast-more { display: inline-flex; gap: var(--space-2); align-items: center; }
+.forecast-extra { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.forecast-extra[hidden], .forecast-pdf-canvas [hidden] { display: none; }
+.forecast-results { min-width: 0; overflow: hidden; }
+.forecast-results .mfr-dev-table-head { gap: var(--space-2); }
+.forecast-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.forecast-table th, .forecast-table td { padding: 12px 8px; vertical-align: top; overflow-wrap: anywhere; }
+.forecast-table th:first-child, .forecast-table td:first-child { padding-inline-start: var(--space-4); }
+.forecast-table th { background: var(--surface-muted); color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 500; }
+.forecast-table thead .sort-header-button { white-space: normal; align-items: flex-start; gap: 3px; }
+.forecast-table .sort-header-button > span { text-align: start; white-space: normal; overflow-wrap: normal; }
+.forecast-table td { border-top: 1px solid var(--border); font-size: var(--text-sm); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.forecast-table tbody tr:hover { background: var(--surface-muted); }
+.forecast-table [data-column="Sub_commodity_name"], .forecast-table [data-column="Total_Estimated_until_2031"] { font-weight: 600; }
+.forecast-table [data-column="KPVED_name"], .forecast-table [data-column="Full_Description"] { color: var(--muted-foreground); }
+.forecast-table [data-column="KPVED_code"], .forecast-table [data-column="TNVED_code"] { font-size: var(--text-xs); }
+.forecast-table .row-actions-cell, .forecast-table [data-column="Total_Estimated_until_2031"] { text-align: end; }
+.forecast-table .row-actions-cell { padding-inline-end: var(--space-3); white-space: normal; overflow: visible; }
+[data-panel-kind="forecast-pdf"] { width: min(780px, 100%); max-width: 780px; }
+[data-panel-kind="forecast-pdf"] .final-dialog-body { background: var(--surface-muted); }
+.forecast-pdf-toolbar { padding-bottom: var(--space-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.forecast-pdf-canvas { width: 100%; overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-control); }
+.forecast-pdf-canvas canvas { display: block; max-width: none; margin: 0 auto; }
+.forecast-pdf-canvas [role="status"] { padding: var(--space-5); color: var(--muted-foreground); }
+@media (max-width: 768px) {
+  .forecast-filters .forecast-filter-bar, .forecast-filters .forecast-extra { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .forecast-filters .filter-control { max-width: none; }
+  .forecast-filters .filter-selection-trigger { width: 100%; }
+  .forecast-cards .mobile-card-header { display: flex; align-items: flex-start; justify-content: space-between; }
+  .forecast-cards .mobile-card-value { white-space: normal; }
+  #forecast-order { max-width: 50%; min-height: var(--control-mobile-height); }
+  #forecast-order [data-choice-label] { white-space: normal; }
+  .forecast-pdf-toolbar { align-items: flex-start; }
+  .forecast-pdf-toolbar .mfr-doc-zoom { gap: 4px; }
+  .forecast-pdf-toolbar .mfr-doc-zoom button { min-width: 44px; min-height: 44px; }
+}
+@media print {
+  body:has([data-panel-kind="forecast-pdf"]) > * { display: none !important; }
+}
+
+.forecast-order { margin-inline-start: auto; }
+.forecast-filter-bar #forecast-order { max-width: 220px; }
+.forecast-table tbody tr { cursor: pointer; }
+.forecast-table abbr { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.forecast-table small { display: block; margin-top: 4px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.forecast-open { text-align: start; font-weight: 600; color: var(--foreground); }
+.forecast-open:hover { color: var(--primary); text-decoration: underline; }
+@media (max-width: 768px) {
+  .forecast-pdf-toolbar [data-fa="forecast-pdf-step"] { width: 44px; height: 44px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--card); color: var(--foreground); }
+  .forecast-pdf-toolbar [data-fa="forecast-pdf-step"]:disabled { opacity: .45; }
+}

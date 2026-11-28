@@ -1,0 +1,178 @@
+/* Executive BI v2 · Light tokens */
+:root {
+  --canvas: #f4f5f7;
+  --card: #ffffff;
+  --popover: var(--card);
+  --surface: var(--card);
+  --surface-muted: #f8fafc;
+  --active-surface: #f8faff;
+  --surface-info: #fafcff;
+  --border: #e4e7ec;
+  --foreground: #0f172a;
+  --slate-text: #334155;
+  --slate-soft: #cbd5e1;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --muted-faint: #94a3b8;
+  --missing-foreground: var(--muted-foreground);
+
+  --primary: #2563eb;
+  --primary-foreground: var(--card);
+  --primary-dark: #1d4ed8;
+  --primary-deep: #1e3a8a;
+  --primary-soft: #eff6ff;
+  --primary-border: #bfdbfe;
+  --focus-ring: color-mix(in srgb, var(--primary) 15%, transparent);
+  --success: #047857;
+  --success-soft: #ecfdf5;
+  --success-border: #a7f3d0;
+  --warning: #b45309;
+  --warning-strong: #92400e;
+  --warning-soft: #fffbeb;
+  --warning-border: #fde68a;
+  --destructive: #dc2626;
+  --destructive-foreground: #b91c1c;
+  --destructive-dark: #b91c1c;
+  --destructive-soft: #fef2f2;
+  --destructive-border: #fecaca;
+  --lps-on-track: #059669;
+  --lps-at-risk: #d97706;
+  --lps-delayed: var(--destructive);
+  --lps-stalled: var(--muted-foreground);
+
+  --map-density-1: #cfe2ff;
+  --map-density-2: var(--palette-blue-300);
+  --map-density-3: #60a5fa;
+  --map-density-4: var(--primary);
+  --map-density-5: var(--primary-deep);
+  --map-selected: var(--palette-amber-500);
+  --chart-blue: #3b82f6;
+  --agar-assessment: #e59a38;
+  --project-high: var(--primary-dark);
+  --project-medium: var(--palette-blue-300);
+  --project-low: var(--palette-slate-200);
+
+  --font-body: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: Roboto, Inter, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-title: 24px;
+  --text-kpi: 32px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-tight: 6px;
+  --space-control: 10px;
+  --space-comfortable: 14px;
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-dialog: 14px;
+  --radius-pill: 999px;
+  --component-border: var(--border);
+  --component-radius: var(--radius-card);
+
+  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-hover: 0 4px 12px rgb(15 23 42 / 0.06);
+  --shadow-sticky: 0 4px 16px rgb(15 23 42 / 0.06);
+  --shadow-lg:
+    0 12px 28px -6px rgb(15 23 42 / 0.14), 0 4px 10px -4px rgb(15 23 42 / 0.06);
+  --shadow-map-selected: 0 2px 5px rgb(30 58 138 / 0.28);
+  --shadow-popover: var(--shadow-lg);
+  --modal-shadow: var(--shadow-lg);
+  --overlay-opacity: 0.4;
+  --modal-backdrop: color-mix(
+    in srgb,
+    var(--foreground) calc(100% * var(--overlay-opacity)),
+    transparent
+  );
+
+  --topbar-height: 54px;
+  --role-nav-height: 44px;
+  --mobile-topbar-height: 56px;
+  --shell-sticky-height: calc(var(--topbar-height) + var(--role-nav-height));
+  --control-height: 36px;
+  --control-compact-height: 32px;
+  --control-mobile-height: 44px;
+  --view-toggle-mobile-height: 48px;
+  --drawer-max-height: 92dvh;
+  --workspace-width: 1440px;
+
+  --layer-sticky-action: 30;
+  --layer-sticky-entity: 35;
+  --layer-header: 40;
+  --layer-filter: 45;
+  --layer-dialog: 50;
+  --layer-toast: 1200;
+  --layer-popover: 1210;
+  --layer-confirmation: 1220;
+
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-fast: 150ms;
+  --motion-standard: 180ms;
+  --motion-reveal: 220ms;
+}
+
+/* Legacy utility palette */
+:root {
+  --ink: #000000;
+  --palette-amber-100: #fef3c7;
+  --palette-amber-200: #fde68a;
+  --palette-amber-500: #f59e0b;
+  --palette-amber-50: #fffbeb;
+  --palette-amber-800: #92400e;
+  --palette-amber-900: #78350f;
+  --palette-blue-100: #dbeafe;
+  --palette-blue-200: #bfdbfe;
+  --palette-blue-300: #93c5fd;
+  --palette-blue-400: #60a5fa;
+  --palette-blue-50: #eff6ff;
+  --palette-blue-600: #2563eb;
+  --palette-blue-700: #1d4ed8;
+  --palette-blue-900: #1e3a8a;
+  --palette-emerald-100: #d1fae5;
+  --palette-emerald-200: #a7f3d0;
+  --palette-emerald-50: #ecfdf5;
+  --palette-emerald-500: #10b981;
+  --palette-emerald-600: #059669;
+  --palette-emerald-700: #047857;
+  --palette-gray-200: #e5e7eb;
+  --palette-gray-400: #9ca3af;
+  --palette-indigo-50: #eef2ff;
+  --palette-indigo-100: #e0e7ff;
+  --palette-indigo-600: #4f46e5;
+  --palette-indigo-800: #3730a3;
+  --palette-red-200: #fecaca;
+  --palette-red-50: #fef2f2;
+  --palette-red-600: #dc2626;
+  --palette-red-700: #b91c1c;
+  --palette-red-900: #7f1d1d;
+  --palette-sky-50: #f0f9ff;
+  --palette-sky-200: #bae6fd;
+  --palette-sky-400: #38bdf8;
+  --palette-sky-600: #0284c7;
+  --palette-sky-700: #0369a1;
+  --palette-slate-100: #f1f5f9;
+  --palette-slate-200: #e2e8f0;
+  --palette-slate-300: #cbd5e1;
+  --palette-slate-400: #94a3b8;
+  --palette-slate-50: #f8fafc;
+  --palette-slate-500: #64748b;
+  --palette-slate-600: #475569;
+  --palette-slate-700: #334155;
+  --palette-slate-800: #1e293b;
+  --palette-slate-900: #0f172a;
+  --palette-slate-950: #020617;
+  --palette-teal-50: #f0fdfa;
+  --palette-violet-50: #f5f3ff;
+  --palette-violet-600: #7c3aed;
+}

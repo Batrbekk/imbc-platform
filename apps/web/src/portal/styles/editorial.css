@@ -1,0 +1,20 @@
+.editorial-heading,.editorial-info,.editorial-chips { display:flex; gap:12px; align-items:center }
+.editorial-heading { justify-content:space-between; flex-wrap:wrap }
+.editorial-heading .section-title { margin:0 }
+.editorial-info { color:var(--foreground); align-items:flex-start; border:1px solid var(--border); background:var(--primary-soft); padding:16px; border-radius:var(--radius-card); font-size:13px; line-height:1.6 }
+.editorial-info i { color:var(--primary); margin-top:3px }
+.editorial-form,.editorial-fields,.editorial-field { display:grid; gap:12px; min-width:0 }
+.editorial-form { gap:18px }
+.editorial-field legend { font-size:13px; font-weight:500; margin-bottom:8px }
+.editorial-chips { flex-wrap:wrap; gap:6px }
+.editorial-check { display:inline-flex; gap:6px; align-items:center; padding:6px 10px; border:1px solid var(--border); border-radius:8px; cursor:pointer; font-size:13px }
+.editorial-check:has(:checked) { color:var(--primary); border-color:var(--primary); background:var(--primary-soft) }
+.editorial-check input { accent-color:var(--primary) }
+.editorial-title { overflow-wrap:anywhere }
+.editorial-preview p,.help-faq-answer p { white-space:pre-line; overflow-wrap:anywhere }
+.editorial-preview h3 { margin-bottom:8px }
+.editorial-form .admin-error:empty { display:none }
+.editorial-form [hidden],.editorial-preview [hidden] { display:none }
+.editorial-languages [data-ed-complete] { margin-left:4px; color:var(--primary) }
+.editorial-form textarea { height:auto; resize:vertical }
+@media(min-width:769px) { .help-page[data-role-help] .help-categories { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)) } }
