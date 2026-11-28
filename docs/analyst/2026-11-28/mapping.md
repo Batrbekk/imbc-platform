@@ -1,0 +1,78 @@
+# Соответствие: сущности `imbc-platform-2.dbml` и таблицы кода
+
+Схема из архива дизайна 28.11.2026 — справочный документ, а не целевая схема (спека замены интерфейса, раздел 1). Существующие таблицы не переименовываются; новые называются по правилам репозитория. Ниже — для аналитика и Абая: что в коде соответствует сущности DBML-2.
+
+Заполнены только строки с однозначным соответствием, найденным в `apps/api/src/database/schema/`. Остальные сущности — «уточняется в фазе N»; номер фазы — по порядку работ из спеки (раздел 7), предварительный. Таблица пополняется по мере работы фаз.
+
+Сущностей в DBML-2: 68; сопоставлено: 13.
+
+| Сущность DBML-2 | Таблица в коде | Примечание |
+| --- | --- | --- |
+| `organizations` | `organizations` | Организации; тип — оператор, наблюдатель, производитель, IMBC. |
+| `users` | `user_accounts` | Учётные записи. |
+| `invitations` | — | уточняется в фазе 5 |
+| `user_sessions` | `sessions` | Сессии BFF. |
+| `audit_logs` | `audit_entries` | Журнал аудита; полный журнал у Администратора — фаза 5. |
+| `organization_api_keys` | `api_access` | Ключ Pull API организации-оператора. В коде один действующий ключ на организацию (`api_access_active_org_uq`), в DBML два слота — расхождение, решается в фазе 5. |
+| `nda_versions` | `nda_version` | Версии NDA. |
+| `nda_acceptances` | — | уточняется в фазе 5 |
+| `help_articles` | — | уточняется в фазе 5 |
+| `help_article_roles` | — | уточняется в фазе 5 |
+| `portal_settings` | — | уточняется в фазе 5 |
+| `integration_settings` | — | уточняется в фазе 5 |
+| `integration_runs` | — | уточняется в фазе 5 |
+| `regions` | — | уточняется в фазе 5 |
+| `commodity_groups` | — | уточняется в фазе 5 |
+| `product_types` | — | уточняется в фазе 3 |
+| `certificate_types` | — | уточняется в фазе 3 |
+| `stored_files` | `file_object` | Хранимые файлы. |
+| `file_versions` | `file_version` | Версии файлов. |
+| `companies` | `manufacturer_profile` | Профиль производителя (одно БИН — один профиль). |
+| `company_section_revisions` | — | уточняется в фазе 3 |
+| `company_sites` | — | уточняется в фазе 3 |
+| `company_contacts` | — | уточняется в фазе 3 |
+| `company_staff` | — | уточняется в фазе 3 |
+| `company_staff_files` | — | уточняется в фазе 3 |
+| `products` | — | уточняется в фазе 3 |
+| `company_certificates` | — | уточняется в фазе 3 |
+| `product_certificates` | — | уточняется в фазе 3 |
+| `company_documents` | — | уточняется в фазе 3 |
+| `company_production` | — | уточняется в фазе 3 |
+| `company_equipment` | — | уточняется в фазе 3 |
+| `equipment_products` | — | уточняется в фазе 3 |
+| `company_photos` | — | уточняется в фазе 3 |
+| `profile_confirmations` | — | уточняется в фазе 3 |
+| `inquiries` | — | уточняется в фазе 1 |
+| `inquiry_messages` | — | уточняется в фазе 1 |
+| `inquiry_user_reads` | — | уточняется в фазе 1 |
+| `due_diligence_reports` | — | уточняется в фазе 4 |
+| `due_diligence_requests` | — | уточняется в фазе 4 |
+| `demand_forecast_versions` | — | уточняется в фазе 3 |
+| `forecast_commodities` | — | уточняется в фазе 3 |
+| `demand_forecast_items` | — | уточняется в фазе 3 |
+| `commodity_pdf_documents` | — | уточняется в фазе 3 |
+| `str_ktre_documents` | — | уточняется в фазе 3 |
+| `product_standard_applicability` | — | уточняется в фазе 3 |
+| `site_inspection_requests` | — | уточняется в фазе 4 |
+| `site_inspections` | — | уточняется в фазе 4 |
+| `agar_requests` | — | уточняется в фазе 3 |
+| `agar_cdp_records` | — | уточняется в фазе 3 |
+| `agar_program_participants` | — | уточняется в фазе 3 |
+| `sme_tasks` | — | уточняется в фазе 4 |
+| `sme_task_revisions` | — | уточняется в фазе 4 |
+| `localization_projects` | — | уточняется в фазе 1 |
+| `localization_project_regions` | — | уточняется в фазе 1 |
+| `localization_project_products` | — | уточняется в фазе 1 |
+| `localization_project_internal` | — | уточняется в фазе 1 |
+| `localization_project_attachments` | — | уточняется в фазе 1 |
+| `operator_company_relations` | — | уточняется в фазе 1 |
+| `operator_relation_entries` | — | уточняется в фазе 1 |
+| `subscriptions` | — | уточняется в фазе 1 |
+| `export_jobs` | — | уточняется в фазе 1 |
+| `news_items` | — | уточняется в фазе 1 |
+| `notifications` | — | уточняется в фазе 6 |
+| `notification_email_deliveries` | `notification` | Только журнал писем (NOT-18, защита от повторов); адресных уведомлений в коде нет. |
+| `notification_preferences` | — | уточняется в фазе 6 |
+| `import_batches` | `import_batch` | Пакеты импорта аналитика. |
+| `import_rows` | `import_row` | Строки импорта. |
+| `import_resolutions` | `import_resolution` | Решения по строкам импорта. |

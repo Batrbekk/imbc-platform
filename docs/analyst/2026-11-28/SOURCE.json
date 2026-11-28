@@ -1,0 +1,16 @@
+{
+  "archive": "imbc-portal-frontend.zip",
+  "sha256": "c4155743d376b2e3660a483ebf510399c817a9d03beee650f177c7020e2b8f15",
+  "receivedAt": "2026-11-28",
+  "files": {
+    "specification-3.md": "544e8ea5ae918988e77db174b1dd95ae85b3c00616c1f44de9a1081cd77c93b5",
+    "roles-matrix.md": "c9ffd452ab0d9445d807167c9f4815cbd33a48b47da05c70931152bbbe5e3f8d",
+    "imbc-platform-2.dbml": "590f733abab672cf3d28f5b66d4f61a84ee9fd7407691f537bf99a0613a70110",
+    "flow-shared.md": "4c928fea179e124cf1caf96d853eacc5e9539caa5ee6abd944edefeb7c2f59b7",
+    "flow-operator.md": "ca0e9159f2b06478167665a2c24c81a02d0b754527bb908d74761fb29586c6b5",
+    "pattern-registry.md": "ed332b0cfcc104825f13b6457329bfc312cf66377db8c78c5669b0ffed88fbeb",
+    "ux-patterns.md": "d4b9c1b339eef722207cad2e031361de28ff3b2dc1a8661adf5c0a05d214d279",
+    "HANDOFF.md": "72c7df4f3c94d1682b0f5cb2bf4c6cb1dfe702cb5b5589d8674a29a3fe3db76a",
+    "HANDOFF-OPERATOR.md": "25f8544e95ae70849de3915e8b6633e4862852733988f404021aba75a4204bf8"
+  }
+}

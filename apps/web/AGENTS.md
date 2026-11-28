@@ -9,6 +9,10 @@
 - Vitest + jsdom + Testing Library. Run `pnpm --filter @imbc/web test`; `pnpm --filter @imbc/web dev` serves on `:3000`.
 - In Docker the static `dist/` is served by nginx (`infrastructure/docker/web.Dockerfile`, `infrastructure/nginx/web.conf`) as `web:3000`, without root.
 
+## Portal screens
+
+- The look of the portal screens is set by the prototype's CSS in `src/portal/`; markup is ported from `design-reference/` at the worktree root (approved design, 28.11.2026, never committed), keeping elements, order, class names, `aria-*` and `id` as in the prototype's function. shadcn/ui through the MCP registry supplies the behaviour and accessibility of interactive parts (dialog, menu, select, tabs, popover, tooltip, sheet, date field); where its default style differs from the prototype, the prototype wins. Do not edit the prototype's CSS and fonts: put overrides in `src/portal/overrides.css` with a reason.
+
 ## Routes
 
 - All routes are in `src/router.tsx`. Keep the existing addresses: `/`, `/login`, `/register`, `/auth/verify`, `/auth/responsibility`, `/catalog`, `/companies/:profileId`, `/dashboard`, `/reviews`, `/admin/accounts`, `/references`, `/account`, `/profile`. BFF redirects point at them.
