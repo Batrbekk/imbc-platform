@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DataTable, RowMenuButton, SortGlyph } from "@/portal/ui/data-table";
+import { DataTable, SortGlyph } from "@/portal/ui/data-table";
 import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Pagination } from "@/portal/ui/pagination";
+import { RowMenuButton } from "@/portal/ui/row-menu-button";
 import { SearchInput } from "@/portal/ui/search-input";
 import { SkeletonCards, SkeletonTable } from "@/portal/ui/skeleton";
 import { nextSort, pageRows, tableWidths } from "@/portal/ui/table-layout";
@@ -236,14 +237,11 @@ describe("DataTable (F.table)", () => {
     expect(container.firstElementChild!.lastElementChild).toBe(screen.getByTestId("foot"));
   });
 
-  it("клик по строке вызывает onRowClick; клик по кнопке внутри — нет", async () => {
-    const onRowClick = vi.fn();
-    table({ onRowClick, rowActions: (row) => <RowMenuButton name={row.name} /> });
-    await userEvent.click(screen.getByText("Альфа"));
-    expect(onRowClick).toHaveBeenCalledWith(ROWS[0]);
-    onRowClick.mockClear();
-    await userEvent.click(screen.getByRole("button", { name: "Действия: Бета" }));
-    expect(onRowClick).not.toHaveBeenCalled();
+  it("строка без собственного поведения: только классы F.tr", () => {
+    const { container } = table();
+    const row = container.querySelector("tbody tr")!;
+    expect(row.hasAttribute("tabindex")).toBe(false);
+    expect(row.hasAttribute("role")).toBe(false);
   });
 });
 
@@ -342,12 +340,24 @@ describe("Pagination (F.pagination)", () => {
     expect(text.replace(/\s/g, " ")).toBe("1–20 из 12 345 записей");
   });
 
-  it("смена размера страницы вызывает onPageSize числом", async () => {
-    const { onPageSize } = pager();
+  it("смена размера страницы вызывает onPageSize числом и затем onPage(1)", async () => {
+    const calls: string[] = [];
+    const onPageSize = vi.fn((n: number) => calls.push(`size:${n}`));
+    const onPage = vi.fn((n: number) => calls.push(`page:${n}`));
+    pager({ page: 3, onPage, onPageSize });
     await userEvent.click(screen.getByRole("button", { name: "20" }));
-    const option = await screen.findByRole("option", { name: "50" });
-    await userEvent.click(option);
+    await userEvent.click(await screen.findByRole("option", { name: "50" }));
     expect(onPageSize).toHaveBeenCalledWith(50);
+    expect(onPage).toHaveBeenCalledWith(1);
+    expect(calls).toEqual(["size:50", "page:1"]);
+  });
+
+  it("страница за пределами прижимается при показе: диапазон, «1 / 1» и блокировка стрелок", () => {
+    const { container } = pager({ page: 5, pageSize: 50, total: 45 });
+    expect(container.querySelector("span.tabular-nums")!.textContent).toBe("1–45 из 45 записей");
+    expect(screen.getByText("1 / 1")).toBeTruthy();
+    expect((screen.getByLabelText("Предыдущая страница") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Следующая страница") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

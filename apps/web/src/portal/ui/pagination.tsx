@@ -11,7 +11,7 @@ const pageButton =
 /** `F.pagination`: диапазон записей, размер страницы и кнопки «назад»/«вперёд». `scope` — область фильтров прототипа. */
 export function Pagination({
   scope = "table",
-  page,
+  page: requestedPage,
   pageSize = DEFAULT_PAGE_SIZE,
   total,
   onPage,
@@ -28,6 +28,7 @@ export function Pagination({
   const { number } = usePortalFormat();
   const size = pageSize || DEFAULT_PAGE_SIZE;
   const pages = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(Math.max(1, requestedPage), pages); // как в F.pageRows: показываем существующую страницу
   const range = total ? `${number((page - 1) * size + 1)}–${number(Math.min(page * size, total))}` : "0";
   return (
     <div className="pagination px-4 py-3 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
@@ -39,7 +40,10 @@ export function Pagination({
             id={`${scope}-page-size`}
             value={size}
             options={PAGE_SIZES.map((n) => ({ value: n, label: String(n) }))}
-            onChange={(value) => onPageSize(Number(value))}
+            onChange={(value) => {
+              onPageSize(Number(value));
+              onPage(1);
+            }}
           />
         </label>
         <div className="inline-flex items-center gap-1">

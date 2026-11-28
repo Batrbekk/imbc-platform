@@ -1,7 +1,6 @@
-import type { ButtonHTMLAttributes, KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
-import { Icon } from "./icon";
 import { nextSort, type SortState, tableWidths } from "./table-layout";
 
 const TD = "py-3.5 px-3.5"; // F.td
@@ -47,34 +46,6 @@ export function SortGlyph({ direction = null, size = 12 }: { direction?: "asc" |
   );
 }
 
-/** `F.rowMenuButton`: кнопка «⋯» меню строки; само меню — отдельный компонент. Остальные атрибуты (в т. ч. `ref`) — на кнопку. */
-export function RowMenuButton({
-  name,
-  expanded = false,
-  ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "children" | "aria-expanded"> & {
-  name: string;
-  expanded?: boolean;
-  ref?: React.Ref<HTMLButtonElement>;
-}) {
-  const t = useTranslations("portal.ui.rowActions");
-  const label = t("forRow", { name });
-  return (
-    <button
-      type="button"
-      {...rest}
-      className="button button--ghost row-menu-trigger"
-      data-row-menu=""
-      aria-haspopup="menu"
-      aria-expanded={expanded}
-      aria-label={label}
-      title={label}
-    >
-      <Icon name="dots-three" />
-    </button>
-  );
-}
-
 /**
  * `F.table`: карточка с таблицей. Колонка «Действия» (`F.rowActionsHeader`) добавляется, когда есть `rowActions`;
  * `footer` (обычно `Pagination`) лежит в карточке после прокручиваемой части.
@@ -86,7 +57,6 @@ export function DataTable<Row>({
   sort,
   onSort,
   rowActions,
-  onRowClick,
   empty,
   columnWidths,
   footer,
@@ -97,7 +67,6 @@ export function DataTable<Row>({
   sort?: SortState;
   onSort?: (sort: SortState) => void;
   rowActions?: (row: Row) => ReactNode;
-  onRowClick?: (row: Row) => void;
   empty: ReactNode;
   columnWidths?: number[];
   footer?: ReactNode;
@@ -105,15 +74,6 @@ export function DataTable<Row>({
   const t = useTranslations("portal.ui");
   const ids = rowActions ? [...columns.map((c) => c.id), "actions"] : columns.map((c) => c.id);
   const widths = tableWidths(ids, columnWidths);
-  const click = (row: Row) => (event: MouseEvent<HTMLTableRowElement>) => {
-    if (!(event.target as HTMLElement).closest("button, a, input, select, textarea")) onRowClick?.(row);
-  };
-  const key = (row: Row) => (event: KeyboardEvent<HTMLTableRowElement>) => {
-    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault();
-      onRowClick?.(row);
-    }
-  };
   return (
     <div className="imbc-card overflow-hidden">
       <div className="w-full overflow-x-auto thin-scroll">
@@ -171,11 +131,7 @@ export function DataTable<Row>({
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
             {rows.length ? (
               rows.map((row) => (
-                <tr
-                  key={rowKey(row)}
-                  className={TR}
-                  {...(onRowClick ? { tabIndex: 0, onClick: click(row), onKeyDown: key(row) } : {})}
-                >
+                <tr key={rowKey(row)} className={TR}>
                   {columns.map((column) => (
                     <td key={column.id} className={column.className ? `${TD} ${column.className}` : TD}>
                       {column.cell(row)}
