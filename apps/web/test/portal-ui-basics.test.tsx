@@ -3,12 +3,17 @@ import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Badge } from "@/portal/ui/badge";
-import { Button, GhostButton } from "@/portal/ui/button";
+import { Button, buttonClass, GhostButton } from "@/portal/ui/button";
+import { Choice } from "@/portal/ui/choice";
+import { CopyValue } from "@/portal/ui/copy-value";
 import { Field, inputClass } from "@/portal/ui/field";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Property } from "@/portal/ui/property";
+import { RowMenu } from "@/portal/ui/row-menu";
 import { Tabs } from "@/portal/ui/tabs";
+import { dismissAllToasts, getToasts } from "@/portal/ui/toast-store";
+import { ToastStack } from "@/portal/ui/toast";
 
 import ru from "../messages/ru.json";
 
@@ -211,5 +216,112 @@ describe("Tabs (F.tabs)", () => {
     fireEvent.keyDown(tabs[0], { key: "End" });
     expect(onChange).toHaveBeenLastCalledWith("c");
     expect(document.activeElement).toBe(tabs[2]);
+  });
+});
+
+describe("CopyValue и useCopyValue (F.copy, copy из shared-views.js)", () => {
+  const wrap = (ui: React.ReactNode) => (
+    <IntlProvider locale="ru" messages={ru}>
+      {ui}
+      <ToastStack />
+    </IntlProvider>
+  );
+  afterEach(() => {
+    dismissAllToasts();
+    vi.restoreAllMocks();
+    delete (document as { execCommand?: unknown }).execCommand;
+  });
+
+  it("разметка значения и кнопки", () => {
+    const { container } = render(wrap(<CopyValue value="123456789012" copyLabel="Скопировать БИН" />));
+    const root = container.querySelector("span.inline-flex.items-center.gap-1.min-w-0")!;
+    expect(root.querySelector(":scope > span.text-xs.text-slate-500.tabular-nums.break-all")?.textContent).toBe("123456789012");
+    const button = root.querySelector<HTMLElement>(":scope > button.button--ghost")!;
+    expect(button.getAttribute("data-fa")).toBe("copy");
+    expect(button.getAttribute("data-fv")).toBe("123456789012");
+    expect(button.getAttribute("aria-label")).toBe("Скопировать БИН");
+  });
+  it("пустое значение — прочерк без кнопки", () => {
+    const { container } = render(wrap(<CopyValue value={null} copyLabel="Скопировать БИН" />));
+    const dash = container.querySelector("span.catalogue-missing.text-xs.font-normal.text-slate-400")!;
+    expect(dash.textContent).toBe("—");
+    expect(container.querySelector("button")).toBeNull();
+  });
+  it("копирует и сообщает", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(wrap(<CopyValue value="123456789012" copyLabel="Скопировать БИН" />));
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать БИН" }));
+    expect(await screen.findByText("Значение скопировано")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("123456789012");
+  });
+  it("отказ clipboard: запасной путь через textarea и execCommand", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const exec = vi.fn().mockReturnValue(true);
+    (document as { execCommand?: unknown }).execCommand = exec;
+    render(wrap(<CopyValue value="123456789012" copyLabel="Скопировать БИН" />));
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать БИН" }));
+    expect(await screen.findByText("Значение скопировано")).toBeTruthy();
+    expect(exec).toHaveBeenCalledWith("copy");
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+  it("отказ clipboard и execCommand — тост ошибки", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    (document as { execCommand?: unknown }).execCommand = vi.fn().mockReturnValue(false);
+    render(wrap(<CopyValue value="1" copyLabel="Скопировать БИН" />));
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать БИН" }));
+    expect(await screen.findByText("Не удалось скопировать значение")).toBeTruthy();
+    expect(getToasts().at(-1)?.type).toBe("error");
+  });
+});
+
+describe("RowMenu: fa и fv (F.rowMenuButton)", () => {
+  it("ставит data-fa и data-fv на кнопку", () => {
+    render(
+      <IntlProvider locale="ru" messages={ru}>
+        <RowMenu name="ТОО Ромашка" fa="company-menu" fv="7" items={[{ id: "open", label: "Открыть", onSelect: () => {} }]} />
+      </IntlProvider>,
+    );
+    const button = document.querySelector("button[data-row-menu]")!;
+    expect(button.getAttribute("data-fa")).toBe("company-menu");
+    expect(button.getAttribute("data-fv")).toBe("7");
+  });
+  it("без fa и fv атрибутов нет", () => {
+    render(
+      <IntlProvider locale="ru" messages={ru}>
+        <RowMenu name="A" items={[]} />
+      </IntlProvider>,
+    );
+    const button = document.querySelector("button[data-row-menu]")!;
+    expect(button.hasAttribute("data-fa")).toBe(false);
+    expect(button.hasAttribute("data-fv")).toBe(false);
+  });
+});
+
+describe("buttonClass", () => {
+  it("тот же набор классов, что у Button", () => {
+    render(<Button label="X" primary small />);
+    expect(buttonClass({ primary: true, small: true })).toBe(screen.getByRole("button").className);
+    cleanup();
+    render(<Button label="X" danger />);
+    expect(buttonClass({ danger: true })).toBe(screen.getByRole("button").className);
+    cleanup();
+    render(<Button label="X" />);
+    expect(buttonClass({})).toBe(screen.getByRole("button").className);
+  });
+});
+
+describe("Choice: extraClass (filter-btn sort-control)", () => {
+  it("добавляет класс к кнопке", () => {
+    render(
+      <IntlProvider locale="ru" messages={ru}>
+        <Choice id="sort" value="a" options={[{ value: "a", label: "А" }]} onChange={() => {}} extraClass="sort-control" />
+        <Choice id="plain" value="a" options={[{ value: "a", label: "А" }]} onChange={() => {}} />
+      </IntlProvider>,
+    );
+    expect(document.getElementById("sort")?.className).toBe("filter-btn sort-control");
+    expect(document.getElementById("plain")?.className).toBe("filter-btn");
   });
 });

@@ -5,13 +5,16 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
+  className,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  /** Дополнительный класс корня (шторка фильтров добавляет `mobile-filter-search`). */
+  className?: string;
 }) {
   return (
-    <div className="toolbar-search relative w-full sm:w-[280px]">
+    <div className={`toolbar-search relative w-full sm:w-[280px]${className ? ` ${className}` : ""}`}>
       <Icon
         name="magnifying-glass"
         className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"

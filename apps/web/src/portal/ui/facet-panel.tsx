@@ -16,6 +16,8 @@ export function FacetPanel({
   onChange,
   onClose,
   anchor,
+  query: external,
+  status,
 }: {
   id: string;
   label: string;
@@ -25,13 +27,19 @@ export function FacetPanel({
   onChange: (values: FilterValue[]) => void;
   onClose: () => void;
   anchor: HTMLElement | null;
+  /** Внешний поиск (OPR-01): значение и правку держит вызывающий, варианты панель не отбирает (отбор на сервере). */
+  query?: { value: string; onChange: (query: string) => void };
+  /** Состояние поиска (загрузка, ошибка, «введите название…»): вместо «Ничего не найдено» и строкой под списком. */
+  status?: string;
 }) {
   const t = useTranslations("portal.ui");
   const locale = useLocale();
-  const [query, setQuery] = useState("");
+  const [own, setOwn] = useState("");
+  const query = external ? external.value : own;
+  const setQuery = external ? external.onChange : setOwn;
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => search.current?.focus(), []);
-  const matches = sortedOptions(options, locale, query);
+  const matches = sortedOptions(options, locale, external ? "" : query);
   return (
     <PopoverPanel anchor={anchor} onClose={onClose}>
       <FilterSummary label={label} labels={labels} />
@@ -76,9 +84,14 @@ export function FacetPanel({
           })
         ) : (
           <p className="px-3 py-5 text-center text-xs text-slate-500" role="status">
-            {t("nothingFound")}
+            {status ?? t("nothingFound")}
           </p>
         )}
+        {status && matches.length ? (
+          <p className="px-3 py-2 text-center text-xs text-slate-500" role="status">
+            {status}
+          </p>
+        ) : null}
       </div>
       <div className="px-2.5 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between">
         <Button label={t("reset")} small data-fa="clear-facet" data-fv={id} onClick={() => onChange([])} />

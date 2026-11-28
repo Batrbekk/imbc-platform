@@ -18,9 +18,10 @@ export type RowMenuItem = {
 /**
  * `F.menu` для кнопки строки: кнопка «⋯» и панель `.row-menu` в `#final-popover` (`popAt`, 248px).
  * Фокус — на первом доступном пункте; стрелки, Home и End ходят по доступным пунктам; Tab и Escape закрывают
- * с возвратом фокуса на кнопку; повторный щелчок по кнопке закрывает (`sameRow`).
+ * с возвратом фокуса на кнопку; повторный щелчок по кнопке закрывает (`sameRow`). `fa`/`fv` — `data-fa`/`data-fv` кнопки
+ * (`F.rowMenuButton(action, id, name)`).
  */
-export function RowMenu({ name, items }: { name: string; items: RowMenuItem[] }) {
+export function RowMenu({ name, items, fa, fv }: { name: string; items: RowMenuItem[]; fa?: string; fv?: string }) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -46,7 +47,7 @@ export function RowMenu({ name, items }: { name: string; items: RowMenuItem[] })
 
   return (
     <>
-      <RowMenuButton name={name} expanded={shown} ref={setAnchor} onClick={() => setOpen((value) => !value)} />
+      <RowMenuButton name={name} data-fa={fa} data-fv={fv} expanded={shown} ref={setAnchor} onClick={() => setOpen((value) => !value)} />
       {shown ? (
         <PopoverPanel anchor={anchor} onClose={() => setOpen(false)} width={248} closeOnTab panelRef={panel} onKeyDown={onKeyDown}>
           <div role="menu" data-row-actions="" aria-label={anchor?.getAttribute("aria-label") ?? undefined} className="row-menu p-1.5">

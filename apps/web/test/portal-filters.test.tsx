@@ -563,3 +563,50 @@ describe("выбор и фильтры в панели помечают её и�
     expect(document.getElementById("final-overlay")?.childElementCount ?? 0).toBe(0);
   });
 });
+
+describe("Filter с внешним поиском (OPR-01)", () => {
+  const OPTIONS = [
+    { value: "a", label: "Альфа" },
+    { value: "b", label: "Бета" },
+  ];
+  it("не фильтрует варианты, поле управляется извне, статус вместо «Ничего не найдено»", async () => {
+    const user = userEvent.setup();
+    const onQuery = vi.fn();
+    const { rerender } = render(
+      intl(
+        <Filter id="region" label="Регион" options={OPTIONS} value={[]} onChange={() => {}} query={{ value: "зззз", onChange: onQuery }} />,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: /Регион/ }));
+    const search = screen.getByRole("searchbox") as HTMLInputElement;
+    expect(search.value).toBe("зззз");
+    // Запрос ничему не соответствует, но варианты остаются: отбор делает сервер.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    await user.type(search, "я");
+    expect(onQuery).toHaveBeenCalledWith("ззззя");
+    expect(search.value).toBe("зззз");
+
+    rerender(
+      intl(
+        <Filter id="region" label="Регион" options={[]} value={[]} onChange={() => {}} query={{ value: "", onChange: onQuery }} status="Введите название" />,
+      ),
+    );
+    expect(screen.queryByText("Ничего не найдено")).toBeNull();
+    expect(screen.getByText("Введите название")).toBeTruthy();
+
+    rerender(
+      intl(
+        <Filter id="region" label="Регион" options={OPTIONS} value={[]} onChange={() => {}} query={{ value: "", onChange: onQuery }} status="Загрузка…" />,
+      ),
+    );
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    expect(screen.getByText("Загрузка…").textContent).toBe("Загрузка…");
+  });
+  it("без внешнего поиска фильтрация по-прежнему внутри панели", async () => {
+    const user = userEvent.setup();
+    render(intl(<Filter id="region" label="Регион" options={OPTIONS} value={[]} onChange={() => {}} />));
+    await user.click(screen.getByRole("button", { name: /Регион/ }));
+    await user.type(screen.getByRole("searchbox"), "бет");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  });
+});

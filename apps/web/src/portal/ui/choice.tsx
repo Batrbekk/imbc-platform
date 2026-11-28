@@ -21,6 +21,8 @@ export type ChoiceProps = Omit<ChoicePanelProps, "anchor" | "options" | "value" 
   iconSvg?: ReactNode;
   /** Имя скрытого поля формы. */
   name?: string;
+  /** Дополнительный класс кнопки: `filter-btn sort-control`. */
+  extraClass?: string;
 };
 
 /** `F.choice`: кнопка `.filter-btn` и список выбора значения. */
@@ -34,6 +36,7 @@ export function Choice({
   placeholder,
   iconSvg,
   name,
+  extraClass,
   ...panel
 }: ChoiceProps) {
   const [open, setOpen] = useState(false);
@@ -50,7 +53,7 @@ export function Choice({
         ref={setButton}
         type="button"
         id={id}
-        className="filter-btn"
+        className={extraClass ? `filter-btn ${extraClass}` : "filter-btn"}
         data-fa="choice-open"
         data-fv={id}
         aria-haspopup="listbox"

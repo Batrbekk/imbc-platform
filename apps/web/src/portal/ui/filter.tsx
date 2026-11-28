@@ -14,12 +14,18 @@ export function Filter({
   options,
   value,
   onChange,
+  query,
+  status,
 }: {
   id: string;
   label: string;
   options: Array<FilterValue | FilterOption>;
   value: FilterValue[];
   onChange: (values: FilterValue[]) => void;
+  /** Внешний поиск по вариантам (OPR-01): панель не отбирает варианты сама. */
+  query?: { value: string; onChange: (query: string) => void };
+  /** Состояние внешнего поиска: загрузка, ошибка, «введите название…». */
+  status?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
@@ -53,6 +59,8 @@ export function Filter({
           onChange={change}
           onClose={() => setOpen(false)}
           anchor={button}
+          query={query}
+          status={status}
         />
       ) : null}
     </>

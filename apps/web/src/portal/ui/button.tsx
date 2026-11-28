@@ -4,6 +4,22 @@ import { Icon } from "./icon";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "children">;
 
+/**
+ * Классы `F.btn`; те же — у ссылок в виде кнопок (`apps/web/AGENTS.md`, правило 2 Base UI).
+ * Живёт рядом с `Button`, чтобы наборы не разошлись; правка файла перезагрузит страницу целиком.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function buttonClass({ primary, danger, small }: { primary?: boolean; danger?: boolean; small?: boolean } = {}): string {
+  const variant = primary ? "button--primary" : danger ? "button--destructive" : "button--secondary";
+  const size = small ? "h-8 px-3 text-xs" : "h-9 px-4 text-[13px]";
+  const colors = primary
+    ? "bg-primary hover:bg-primary-dark text-white shadow-xs"
+    : danger
+      ? "bg-red-600 hover:bg-red-700 text-white shadow-xs"
+      : "bg-white hover:bg-slate-100 border border-border text-slate-700";
+  return `button ${variant} inline-flex items-center justify-center gap-2 ${size} rounded-[8px] ${colors} font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed`;
+}
+
 /** `F.btn` из js/ui.js: основная, опасная или вторичная кнопка; `arrow-right` стоит после подписи, остальные значки — перед. */
 export function Button({
   label,
@@ -14,18 +30,11 @@ export function Button({
   type = "button",
   ...rest
 }: NativeButton & { label: ReactNode; primary?: boolean; danger?: boolean; small?: boolean; icon?: string }) {
-  const variant = primary ? "button--primary" : danger ? "button--destructive" : "button--secondary";
-  const size = small ? "h-8 px-3 text-xs" : "h-9 px-4 text-[13px]";
-  const colors = primary
-    ? "bg-primary hover:bg-primary-dark text-white shadow-xs"
-    : danger
-      ? "bg-red-600 hover:bg-red-700 text-white shadow-xs"
-      : "bg-white hover:bg-slate-100 border border-border text-slate-700";
   return (
     <button
       {...rest}
       type={type}
-      className={`button ${variant} inline-flex items-center justify-center gap-2 ${size} rounded-[8px] ${colors} font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed`}
+      className={buttonClass({ primary, danger, small })}
     >
       {icon && icon !== "arrow-right" ? <Icon name={icon} /> : null}
       <span>{label}</span>
