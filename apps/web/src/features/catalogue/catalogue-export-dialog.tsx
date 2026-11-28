@@ -4,9 +4,9 @@ import { useTranslations } from "use-intl";
 
 import { type DownloadResult, useCatalogDownload } from "@/features/catalog-downloads/actions";
 import { type CatalogExportPreview, previewCatalogExport } from "@/features/catalog-downloads/preview";
-import type { CatalogAuthority } from "@/features/catalog-downloads/session-proof";
+import { type CatalogAuthority, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
 import { ApiError } from "@/lib/api";
-import { meKey, type Me } from "@/lib/session";
+import type { Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
 import { toast } from "@/portal/ui/toast-store";
@@ -28,8 +28,7 @@ function CatalogueExportPanel({ preview, canSubmit, onSubmit, onClose }: {
   /** Счётчики, прочитанные для текущего сеанса; `null` — идёт повторное подтверждение, значения не показываются. */
   preview: CatalogExportPreview | null;
   canSubmit: boolean;
-  /** `retry` — результат устарел, но окно остаётся (сеанс подтверждается заново). */
-  onSubmit: (format: FileFormat) => Promise<DownloadResult | "retry">;
+  onSubmit: (format: FileFormat) => Promise<DownloadResult>;
   onClose: () => void;
 }) {
   const t = useTranslations("portal.catalogue.exportDialog");
@@ -49,9 +48,10 @@ function CatalogueExportPanel({ preview, canSubmit, onSubmit, onClose }: {
     setFailed(false);
     const result = await onSubmit(format);
     sending.current = false;
-    // Окно могло закрыться само (смена фильтров, учётной записи): тогда это состояние уже не показывается.
-    if (result === "failed" || result === "retry") {
-      setFailed(result === "failed");
+    // Окно могло закрыться само (смена фильтров, учётной записи, отказ сеанса): тогда это состояние уже не показывается.
+    // «Устарело» при открытом окне — формирование прервало повторное подтверждение сеанса: файла нет, сказать об этом.
+    if (result === "failed" || result === "stale") {
+      setFailed(true);
       setSubmitting(false);
     } else onClose();
   }
@@ -157,8 +157,13 @@ export function CatalogueExportButton({ session, authority, confirmed, target, r
   const wasShown = useRef(false);
   const { identity, proof } = authority;
 
+  // Отказ сеанса (`refuse` помечает Me устаревшим, 401/409 поиска или предпросмотра) закрывает окно, и оно само не
+  // возвращается: после восстановления сеанса нужен новый щелчок. Обычное повторное подтверждение Me не помечает.
+  const invalidated = useCatalogSessionInvalidated(client);
   // Окно не переживает смену адреса и отказ в доступе.
-  if (dialog && (dialog.target !== target || exporter.failure === "notAvailable")) setDialog(null);
+  if (dialog && (dialog.target !== target || exporter.failure === "notAvailable" || invalidated)) setDialog(null);
+  // Счётчики, прочитанные до того, как результаты перестали быть готовыми, заново не показываются: нужен новый предпросмотр.
+  else if (dialog?.preview && !ready) setDialog({ ...dialog, preview: null });
 
   // Счётчики действуют, только пока сеанс подтверждён, результаты готовы и прочитаны под нынешним доказательством.
   const fresh = confirmed && ready && dialog?.preview?.proof === proof ? dialog.preview.data : null;
@@ -235,11 +240,7 @@ export function CatalogueExportButton({ session, authority, confirmed, target, r
         <CatalogueExportPanel
           preview={fresh}
           canSubmit={Boolean(fresh) && confirmed && !exporter.disabled && !exporter.busy}
-          onSubmit={async (format) => {
-            const result = await exporter.start(format);
-            // Устаревший итог без отказа сеанса (повторное подтверждение) окно не закрывает; отказ сервера (`refuse`) помечает Me.
-            return result === "stale" && client.getQueryState(meKey)?.isInvalidated !== true ? "retry" : result;
-          }}
+          onSubmit={(format) => exporter.start(format)}
           onClose={() => setDialog((value) => (value && value.target === dialog.target ? null : value))}
         />
       )}

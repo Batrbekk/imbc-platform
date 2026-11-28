@@ -264,10 +264,17 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
     expect(calls[0]!.body).not.toHaveProperty("filters");
   });
 
-  it("409 catalog_context_changed закрывает доступ, как поиск", async () => {
+  it("409 catalog_context_changed закрывает доступ, как поиск; после восстановления сеанса окно само не открывается", async () => {
     let stale = false;
+    let recover!: () => void;
+    const recovered = new Promise<void>((resolve) => {
+      recover = resolve;
+    });
     const api = stubApi({
-      "GET /api/auth/me": () => (stale ? new Promise<Response>(() => {}) : Response.json(me("operator"))),
+      "GET /api/auth/me": async () => {
+        if (stale) await recovered;
+        return Response.json(me("operator"));
+      },
       "GET /api/v1/catalog/search": emptySearch,
       [`POST ${previewApi}`]: () => {
         stale = true;
@@ -283,6 +290,12 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: portal.export })).toBeNull();
     expect(screen.queryByRole("button", { name: portal.subscribe })).toBeNull();
+    // Тот же пользователь подтверждён заново: страница возвращается, окно — нет, предпросмотр не повторяется.
+    await act(async () => recover());
+    await screen.findByRole("button", { name: portal.export });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts(api, previewApi)).toHaveLength(1);
     expect(posts(api, exportApi)).toHaveLength(0);
     expect(saved).toEqual([]);
   });
@@ -362,28 +375,37 @@ const refocus = () =>
 const counts = (dialog: HTMLElement) => [...dialog.querySelectorAll("strong.tabular-nums")].map((node) => node.textContent);
 
 describe("окно выгрузки и повторное подтверждение сеанса (OPR-14, GEN-08)", () => {
-  function reverifiable(next: () => Response) {
+  function reverifiable(next: () => Response, second?: () => Response, exportReply?: (call: number) => Response | Promise<Response>) {
     let reverify = false;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const previews: { headers: Headers; target: string }[] = [];
+    let exports = 0;
+    const slow = { search: 0 };
     const api = stubApi({
       "GET /api/auth/me": async () => {
         if (!reverify) return Response.json(me("operator"));
         await gate;
         return next();
       },
-      "GET /api/v1/catalog/search": emptySearch,
+      "GET /api/v1/catalog/search": async () => {
+        if (slow.search) await new Promise((resolve) => setTimeout(resolve, slow.search));
+        return Response.json(emptySearch.body);
+      },
       [`POST ${previewApi}`]: (url, init) => {
         previews.push({ headers: new Headers(init?.headers), target: String(init?.body) });
-        const second = previews.length > 1;
-        return Response.json({ ...previewBody().body, rowCount: second ? 7 : 3, profileCount: second ? 5 : 2 });
+        if (previews.length > 1 && second) return second();
+        const again = previews.length > 1;
+        return Response.json({ ...previewBody().body, rowCount: again ? 7 : 3, profileCount: again ? 5 : 2 });
       },
-      [`POST ${exportApi}`]: () => file("manufacturers-2026-11-18.xlsx", xlsx),
+      [`POST ${exportApi}`]: () => {
+        exports++;
+        return exportReply ? exportReply(exports) : file("manufacturers-2026-11-18.xlsx", xlsx);
+      },
     });
-    return { api, previews, start: () => { reverify = true; }, release: () => act(async () => release()) };
+    return { api, previews, slow, start: () => { reverify = true; }, release: () => act(async () => release()) };
   }
 
   it("переподтверждение того же пользователя: окно открыто, счётчики прочитаны заново, файл сохранён один раз", async () => {
@@ -412,6 +434,94 @@ describe("окно выгрузки и повторное подтвержден
     await waitFor(() => expect(saved).toEqual(["manufacturers-2026-11-18.xlsx"]));
     expect(posts(ctl.api, exportApi)).toHaveLength(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("отказ 409 при повторном предпросмотре закрывает окно; после восстановления сеанса третьего предпросмотра нет", async () => {
+    const ctl = reverifiable(() => Response.json(me("operator")), () => Response.json({ code: "catalog_context_changed" }, { status: 409 }));
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    await openDialog(user);
+
+    ctl.start();
+    await refocus();
+    await ctl.release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await screen.findByRole("button", { name: portal.export });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(ctl.previews).toHaveLength(2);
+    expect(saved).toEqual([]);
+    expect(posts(ctl.api, exportApi)).toHaveLength(0);
+  });
+
+  it("отказ 409 при чтении поиска закрывает открытое окно", async () => {
+    let refuse = false;
+    const api = stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/v1/catalog/search": () => {
+        if (!refuse) return Response.json(emptySearch.body);
+        refuse = false;
+        return Response.json({ code: "catalog_context_changed" }, { status: 409 });
+      },
+      [`POST ${previewApi}`]: previewBody(),
+    });
+    const { user, queryClient } = renderRoute("/catalog", { locale: "en" });
+    await openDialog(user);
+    refuse = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts(api, previewApi)).toHaveLength(1);
+    expect(saved).toEqual([]);
+  });
+
+  it("формирование прервано повторным подтверждением: сообщение в окне, после нового предпросмотра файл сохранён один раз", async () => {
+    let finish!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const ctl = reverifiable(() => Response.json(me("operator")), undefined, (call) =>
+      call === 1 ? first : file("manufacturers-2026-11-18.xlsx", xlsx));
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    const dialog = await openDialog(user);
+    await user.click(within(dialog).getByRole("button", { name: dialogText.submit }));
+    await within(dialog).findByRole("button", { name: dialogText.submitting });
+
+    ctl.start();
+    await refocus();
+    await act(async () => {
+      finish(file("manufacturers-2026-11-18.xlsx", xlsx));
+      await first;
+    });
+    await waitFor(() => expect(dialog.querySelector("#catalogue-export-error")?.textContent).toBe(dialogText.failed));
+    expect(saved).toEqual([]);
+    expect(screen.getByRole("dialog", { name: dialogText.title })).toBe(dialog);
+
+    await ctl.release();
+    const submit = within(dialog).getByRole("button", { name: dialogText.submit });
+    await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
+    expect(counts(dialog)).toEqual(["5", "7"]);
+    await user.click(submit);
+    await waitFor(() => expect(saved).toEqual(["manufacturers-2026-11-18.xlsx"]));
+    expect(posts(ctl.api, exportApi)).toHaveLength(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("результаты перечитаны при том же сеансе: предпросмотр запрашивается заново", async () => {
+    const ctl = reverifiable(() => Response.json(me("operator")));
+    const { user, queryClient } = renderRoute("/catalog", { locale: "en" });
+    const dialog = await openDialog(user);
+    expect(counts(dialog)).toEqual(["2", "3"]);
+
+    ctl.slow.search = 60;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+    });
+    await waitFor(() => expect(counts(dialog)).toEqual(["5", "7"]));
+    expect(ctl.previews).toHaveLength(2);
+    expect(screen.getByRole("dialog", { name: dialogText.title })).toBe(dialog);
   });
 
   it("переподтверждение в другого пользователя: окно закрыто, ничего не сохранено и не запрошено", async () => {
