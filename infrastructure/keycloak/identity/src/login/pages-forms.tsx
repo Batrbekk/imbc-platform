@@ -5,6 +5,7 @@ import {
   AuthField,
   AuthLink,
   AuthSubmit,
+  fieldState,
   ServerMessage,
   type Ui,
 } from "./parts";
@@ -34,9 +35,18 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
   const usernameAllowed = !kc.realm.registrationEmailAsUsername;
   const selectedCredential = "selectedCredential" in (kc.auth ?? {});
   const hint = passwordOnly && kc.auth?.attemptedUsername ? kc.auth.attemptedUsername : t.loginHint;
+  // Штатные login.ftl / login-username.ftl / login-password.ftl Keycloak 26: ошибка входа — у полей, а общего
+  // сообщения тогда нет (displayMessage=!existsError(…)). Одна и та же ошибка у username и password выводится
+  // один раз — getFirstError под полем почты (под ним же прототип показывает отказ во входе, js/auth.js `validate`),
+  // при скрытой почте — под паролем; aria-invalid стоит у обоих полей.
+  const fields = passwordOnly ? ["password"] : usernameOnly ? ["username"] : ["username", "password"];
+  const display = !fieldState(kc, fields).invalid;
+  const both = fieldState(kc, ["username", "password"], false);
+  const usernameState = fieldState(kc, usernameOnly ? ["username"] : ["username", "password"]);
+  const passwordState = hiddenUsername ? { invalid: both.invalid, error: fieldState(kc, fields).error } : both;
   return (
     <AuthCard title={t.login} hint={hint}>
-      <ServerMessage kc={kc} />
+      <ServerMessage kc={kc} display={display} />
       <form id="kc-form-login" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
         {!hiddenUsername && (
           <AuthField
@@ -51,11 +61,20 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
             spellCheck={false}
             autoFocus
             required
+            state={usernameState}
             link={usernameOnly ? forgot : undefined}
           />
         )}
         {!usernameOnly && (
-          <PasswordField kc={kc} ui={ui} name="password" label={t.password} autoFocus={!!hiddenUsername} link={forgot} />
+          <PasswordField
+            kc={kc}
+            ui={ui}
+            name="password"
+            label={t.password}
+            autoFocus={!!hiddenUsername}
+            link={forgot}
+            state={passwordState}
+          />
         )}
         {rememberMe && (
           <label className="auth-agree">
@@ -99,7 +118,8 @@ export function ResetPasswordPage({ kc, ui }: { kc: Page<"login-reset-password.f
   const { t } = ui;
   return (
     <AuthCard title={t.reset} hint={t.resetHint} back={<AuthBack href={ui.backUrl} ui={ui} />}>
-      <ServerMessage kc={kc} />
+      {/* Штатный login-reset-password.ftl: displayMessage=!existsError('username'). */}
+      <ServerMessage kc={kc} display={!fieldState(kc, ["username"]).invalid} />
       <form id="kc-reset-password-form" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
         <AuthField
           kc={kc}
@@ -123,12 +143,17 @@ export function ResetPasswordPage({ kc, ui }: { kc: Page<"login-reset-password.f
 /** Форма `invite` прототипа: пароль со шкалой надёжности и подтверждение; требование к паролю — наше (12 символов). */
 export function UpdatePasswordPage({ kc, ui }: { kc: Page<"login-update-password.ftl">; ui: Ui }) {
   const { t } = ui;
+  // Штатный login-update-password.ftl: displayMessage=!existsError('password','password-confirm'); aria-invalid
+  // у обоих полей — existsError('password','password-confirm'), текст — у своего поля.
+  const either = fieldState(kc, ["password", "password-confirm"], false);
+  const first = { invalid: either.invalid, error: fieldState(kc, ["password"]).error };
+  const second = { invalid: either.invalid, error: fieldState(kc, ["password-confirm"]).error };
   return (
     <AuthCard title={t.updateTitle} hint={t.updateHint}>
-      <ServerMessage kc={kc} />
+      <ServerMessage kc={kc} display={!either.invalid} />
       <form id="kc-passwd-update-form" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
-        <PasswordField kc={kc} ui={ui} name="password-new" label={t.password} isNew withStrength autoFocus />
-        <PasswordField kc={kc} ui={ui} name="password-confirm" label={t.confirm} isNew />
+        <PasswordField kc={kc} ui={ui} name="password-new" label={t.password} isNew withStrength autoFocus state={first} />
+        <PasswordField kc={kc} ui={ui} name="password-confirm" label={t.confirm} isNew state={second} />
         <input type="hidden" name="logout-sessions" value="on" />
         <div className="auth-strength">
           <span>{t.logoutOthers}</span>
@@ -150,7 +175,8 @@ export function OtpPage({ kc, ui }: { kc: Page<"login-otp.ftl">; ui: Ui }) {
   const credentials = kc.otpLogin.userOtpCredentials;
   return (
     <AuthCard title={t.codeTitle} hint={t.codeHint}>
-      <ServerMessage kc={kc} />
+      {/* Штатный login-otp.ftl: displayMessage=!existsError('totp'). */}
+      <ServerMessage kc={kc} display={!fieldState(kc, ["totp"]).invalid} />
       <form action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
         {credentials.length > 1 && (
           <div className="form-field auth-field">

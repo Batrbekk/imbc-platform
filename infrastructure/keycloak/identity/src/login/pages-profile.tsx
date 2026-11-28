@@ -1,6 +1,17 @@
 import type { Attribute } from "keycloakify/login/KcContext";
 import type { KcContext } from "./KcContext";
-import { AuthCard, AuthField, AuthRecord, AuthSubmit, FieldError, ServerMessage, translated, type Ui } from "./parts";
+import {
+  AuthCard,
+  AuthField,
+  AuthRecord,
+  AuthSubmit,
+  describedBy,
+  FieldError,
+  fieldState,
+  ServerMessage,
+  translated,
+  type Ui,
+} from "./parts";
 
 /* Данные учётной записи (login-update-profile, idp-review-user-profile, update-email): POST на kc.url.loginAction. */
 type Page<Id extends KcContext["pageId"]> = Extract<KcContext, { pageId: Id }>;
@@ -22,6 +33,7 @@ function ProfileField({ attribute: a, kc, ui }: { attribute: Attribute; kc: KcCo
   const options = a.validators.options?.options;
   if (options && !a.multivalued) {
     const id = `auth-${a.name}`;
+    const state = fieldState(kc, [a.name]);
     return (
       <div className="form-field auth-field">
         <div className="auth-field-caption">
@@ -36,8 +48,8 @@ function ProfileField({ attribute: a, kc, ui }: { attribute: Attribute; kc: KcCo
           name={a.name}
           defaultValue={a.value}
           required={a.required}
-          aria-invalid={kc.messagesPerField.existsError(a.name) ? "true" : undefined}
-          aria-describedby={`${id}-error`}
+          aria-invalid={state.invalid ? "true" : undefined}
+          aria-describedby={describedBy(state.error && `${id}-error`)}
         >
           {options.map((option) => (
             <option key={option} value={option}>
@@ -45,7 +57,7 @@ function ProfileField({ attribute: a, kc, ui }: { attribute: Attribute; kc: KcCo
             </option>
           ))}
         </select>
-        <FieldError kc={kc} id={`${id}-error`} errorKey={a.name} />
+        <FieldError id={`${id}-error`} error={state.error} />
       </div>
     );
   }
@@ -83,7 +95,9 @@ export function ProfilePage({ kc, ui }: { kc: Page<ProfilePageId>; ui: Ui }) {
       .join(", ") || "—";
   return (
     <AuthCard title={t.profileTitle} hint={t.profileHint}>
-      <ServerMessage kc={kc} />
+      {/* Штатные login-update-profile.ftl, idp-review-user-profile.ftl, update-email.ftl:
+          displayMessage=messagesPerField.exists('global'); ошибки атрибутов — у полей. */}
+      <ServerMessage kc={kc} display={kc.messagesPerField.exists("global")} />
       {readOnly.length > 0 && <AuthRecord entries={readOnly.map((a) => [attributeLabel(a, kc, ui), shown(a)])} />}
       <form action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
         {attributes

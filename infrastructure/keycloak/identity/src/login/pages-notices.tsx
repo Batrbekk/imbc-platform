@@ -156,7 +156,7 @@ export function TermsPage({ kc, ui }: { kc: Page<"terms.ftl">; ui: Ui }) {
   const { t } = ui;
   return (
     <AuthCard title={t.termsTitle}>
-      <ServerMessage kc={kc} />
+      {/* Штатный terms.ftl: displayMessage=false — общего сообщения на странице условий нет. */}
       <div className="auth-record">
         <div dangerouslySetInnerHTML={{ __html: kcSanitize(kc["x-keycloakify"].messages.termsText ?? "") }} />
       </div>

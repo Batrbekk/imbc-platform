@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { KcContext } from "./KcContext";
-import { Caption, FieldError, Icon, type Ui } from "./parts";
+import { Caption, describedBy, FieldError, fieldState, Icon, type FieldState, type Ui } from "./parts";
 
 /**
  * Надёжность пароля — `strength` прототипа. Порог «слабый» поднят до нашего минимума (12 символов, политика realm
@@ -26,12 +26,15 @@ export function PasswordField(props: {
   isNew?: boolean;
   withStrength?: boolean;
   link?: ReactNode;
+  /** Своё правило ошибки страницы (см. fieldState); по умолчанию — ключ поля. */
+  state?: FieldState;
 }) {
   const { kc, ui, name, isNew = false, withStrength = false } = props;
   const [visible, setVisible] = useState(false);
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(0);
   const id = `auth-${name}`;
   const errorKey = name === "password-new" ? "password" : name;
+  const { invalid, error } = props.state ?? fieldState(kc, [errorKey]);
   return (
     <div className="form-field auth-field">
       <Caption id={id} label={props.label} link={props.link} />
@@ -45,8 +48,8 @@ export function PasswordField(props: {
           autoFocus={props.autoFocus}
           minLength={isNew ? 12 : undefined}
           autoComplete={isNew ? "new-password" : "current-password"}
-          aria-invalid={kc.messagesPerField.existsError(errorKey) ? "true" : undefined}
-          aria-describedby={withStrength ? `${id}-error auth-strength` : `${id}-error`}
+          aria-invalid={invalid ? "true" : undefined}
+          aria-describedby={describedBy(error && `${id}-error`, withStrength && "auth-strength")}
           onInput={(event) => {
             const field = event.currentTarget;
             if (withStrength) setLevel(field.value ? strength(field.value) : 0);
@@ -77,7 +80,7 @@ export function PasswordField(props: {
           </div>
         </div>
       )}
-      <FieldError kc={kc} id={`${id}-error`} errorKey={errorKey} />
+      <FieldError id={`${id}-error`} error={error} />
     </div>
   );
 }

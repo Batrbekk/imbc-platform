@@ -5,7 +5,9 @@ import type { KcContext } from "./login/KcContext";
  * Только для разработки (npm run dev): контекст страницы из фикстур Keycloakify.
  *   ?page=<страница>.ftl&locale=kk|ru|en — экран и язык (страницы без своего экрана — запасной экран, например register.ftl);
  *   &message=error|success|warning|info — сообщение сервиса в карточке;
- *   &field=<ключ kc.messagesPerField> — ошибка поля (username, password, password-confirm, totp, email, firstName…).
+ *   &field=<ключи kc.messagesPerField через запятую> — ошибки полей (username, password, password-confirm, totp, email,
+ *     firstName…); вместе с &message=error у полей тот же текст, что в сообщении, — так отвечает живой Keycloak на
+ *     неверный пароль (&message=error&field=username,password).
  * Те же фикстуры читает test/pages.test.tsx (npm test).
  */
 export function createPreviewContext(query = new URLSearchParams(location.search)): KcContext {
@@ -42,10 +44,14 @@ export function createPreviewContext(query = new URLSearchParams(location.search
     Object.assign(kc, { message: { type: message, summary: summaries[message] } });
   }
   if (field) {
-    const text = "Проверьте значение этого поля.";
+    const fields = field.split(",").filter(Boolean);
+    const text = message === "error" ? kc.message?.summary ?? "" : "Проверьте значение этого поля.";
+    const get = (name: string) => (fields.includes(name) ? text : "");
     Object.assign(kc.messagesPerField, {
-      get: (name: string) => (name === field ? text : ""),
-      existsError: (...names: string[]) => names.includes(field),
+      get,
+      exists: (name: string) => get(name) !== "",
+      existsError: (...names: string[]) => names.some((name) => fields.includes(name)),
+      getFirstError: (...names: string[]) => get(names.find((name) => fields.includes(name)) ?? ""),
     });
   }
   return kc;

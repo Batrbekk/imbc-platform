@@ -116,11 +116,16 @@ function controls(form: HTMLFormElement) {
     });
 }
 
+/** Области оповещения (role alert/status) без текста — их на странице быть не должно. */
+const emptyLiveRegions = (container: HTMLElement) =>
+  [...container.querySelectorAll('[role="alert"], [role="status"]')].filter((element) => !element.textContent?.trim());
+
 describe("страницы сервиса идентификации", () => {
-  for (const page of PAGES) {
+  for (const page of [...PAGES, "register.ftl"]) {
     for (const locale of LOCALES) {
-      it(`${page} (${locale}): рамка, один h1 на языке страницы`, async () => {
+      it(`${page} (${locale}): рамка, один h1 на языке страницы, нет пустых областей оповещения`, async () => {
         const { container } = await render(page, locale);
+        expect(emptyLiveRegions(container)).toEqual([]);
         expect(container.querySelector("main#main-content > section#auth-screen .auth-content .auth-card")).not.toBeNull();
         const headings = container.querySelectorAll("h1");
         expect(headings).toHaveLength(1);
@@ -161,7 +166,7 @@ describe("страницы сервиса идентификации", () => {
       expect(input.getAttribute("autocomplete")).toBe("new-password");
       expect(input.required).toBe(true);
     }
-    expect(first.getAttribute("aria-describedby")).toBe("auth-password-new-error auth-strength");
+    expect(first.getAttribute("aria-describedby")).toBe("auth-strength");
     expect(container.querySelector("#auth-strength span")?.textContent).toBe(copy.ru.passwordHint);
     await act(async () => {
       first.value = "correct horse battery";
@@ -188,21 +193,109 @@ describe("страницы сервиса идентификации", () => {
   const filled = (container: HTMLElement, selector: string) =>
     [...container.querySelectorAll(selector)].filter((element) => element.textContent?.trim());
 
+  // Общее сообщение по правилу displayMessage штатных шаблонов Keycloak 26: на terms.ftl его нет никогда, на страницах
+  // профиля — только при messagesPerField.exists('global'), на остальных — пока у полей нет ошибки.
+  const NEVER = ["terms.ftl"];
+  const GLOBAL_ONLY = ["login-update-profile.ftl", "idp-review-user-profile.ftl", "update-email.ftl"];
   for (const page of PAGES) {
-    it(`${page}: ошибка сервиса — один раз в карточке с role="alert", HTML через kcSanitize`, async () => {
+    const shown = !NEVER.includes(page) && !GLOBAL_ONLY.includes(page);
+    it(`${page}: ошибка сервиса — ${shown ? "один раз в карточке с role=\"alert\"" : "не выводится (штатный шаблон)"}`, async () => {
       const { container } = await render(page, "ru", { message: "error" });
+      expect(emptyLiveRegions(container)).toEqual([]);
       const alerts = filled(container, '[role="alert"]');
-      expect(alerts).toHaveLength(1);
+      expect(alerts).toHaveLength(shown ? 1 : 0);
+      if (!shown) return;
       expect(alerts[0]!.closest(".auth-card")).not.toBeNull();
       expect(alerts[0]!.textContent).toContain("Неверный адрес");
     });
 
-    it(`${page}: сообщение не об ошибке — один раз в карточке с role="status"`, async () => {
+    it(`${page}: сообщение не об ошибке — ${shown ? "один раз в карточке с role=\"status\"" : "не выводится"}`, async () => {
       const { container } = await render(page, "ru", { message: "success" });
+      expect(emptyLiveRegions(container)).toEqual([]);
       expect(filled(container, '[role="alert"]')).toHaveLength(0);
       const statuses = filled(container, '[role="status"]');
-      expect(statuses).toHaveLength(1);
-      expect(statuses[0]!.closest(".auth-card")).not.toBeNull();
+      expect(statuses).toHaveLength(shown ? 1 : 0);
+      if (shown) expect(statuses[0]!.closest(".auth-card")).not.toBeNull();
+    });
+  }
+
+  for (const page of GLOBAL_ONLY) {
+    it(`${page}: при messagesPerField.exists('global') общее сообщение выводится один раз`, async () => {
+      const { container } = await render(page, "ru", { message: "error", field: "global" });
+      const alerts = filled(container, '[role="alert"]');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]!.closest(".auth-card")).not.toBeNull();
+    });
+  }
+
+  it("предупреждение при действии, начатом приложением, не выводится (штатный template.ftl)", async () => {
+    const { container } = await render("login-update-password.ftl", "ru", { message: "warning" }, (kc) =>
+      Object.assign(kc, { isAppInitiatedAction: true }),
+    );
+    expect(filled(container, '[role="status"], [role="alert"]')).toHaveLength(0);
+  });
+
+  /** Сколько раз text встречается в тексте элемента. */
+  const occurrences = (element: Element, text: string) => element.textContent!.split(text).length - 1;
+  const SERVER_ERROR = "Неверный адрес электронной почты или пароль.";
+
+  it("login.ftl как ответ живого Keycloak на неверный пароль: ошибка один раз, под почтой, оба поля aria-invalid", async () => {
+    // Сервер отдаёт ту же ошибку и сообщением страницы, и у полей username и password.
+    const { container } = await render("login.ftl", "ru", { message: "error", field: "username,password" }, (kc) =>
+      Object.assign(kc, { login: { username: "name@company.kz" } }),
+    );
+    const card = container.querySelector(".auth-card")!;
+    expect(occurrences(container, SERVER_ERROR)).toBe(1);
+    expect(occurrences(card, SERVER_ERROR)).toBe(1);
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(emptyLiveRegions(container)).toEqual([]);
+    const username = container.querySelector<HTMLInputElement>('input[name="username"]')!;
+    const password = container.querySelector<HTMLInputElement>('input[name="password"]')!;
+    expect(username.getAttribute("aria-invalid")).toBe("true");
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    expect(username.value).toBe("name@company.kz");
+    const error = container.querySelector(`#${username.getAttribute("aria-describedby")}`)!;
+    expect(error.id).toBe("auth-username-error");
+    expect(error.getAttribute("role")).toBe("alert");
+    expect(error.textContent).toBe(SERVER_ERROR);
+    expect(password.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("login-password.ftl (почта скрыта): ошибка один раз — под паролем", async () => {
+    const { container } = await render("login-password.ftl", "ru", { message: "error", field: "password" });
+    expect(occurrences(container, SERVER_ERROR)).toBe(1);
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    const password = container.querySelector<HTMLInputElement>('input[name="password"]')!;
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector(`#${password.getAttribute("aria-describedby")}`)?.textContent).toBe(SERVER_ERROR);
+  });
+
+  it("login-update-password.ftl: ошибка у password — один раз у поля, без общего дубля; aria-invalid у обоих полей", async () => {
+    const { container } = await render("login-update-password.ftl", "ru", { message: "error", field: "password" });
+    expect(occurrences(container, SERVER_ERROR)).toBe(1);
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(emptyLiveRegions(container)).toEqual([]);
+    const first = container.querySelector<HTMLInputElement>('input[name="password-new"]')!;
+    const second = container.querySelector<HTMLInputElement>('input[name="password-confirm"]')!;
+    expect(first.getAttribute("aria-invalid")).toBe("true");
+    expect(second.getAttribute("aria-invalid")).toBe("true");
+    expect(first.getAttribute("aria-describedby")).toBe("auth-password-new-error auth-strength");
+    expect(container.querySelector("#auth-password-new-error")?.textContent).toBe(SERVER_ERROR);
+  });
+
+  for (const [page, field, input] of [
+    ["login-reset-password.ftl", "username", "username"],
+    ["login-otp.ftl", "totp", "otp"],
+    ["update-email.ftl", "email", "email"],
+  ] as const) {
+    it(`${page}: ошибка у ${field} — один раз у поля, без общего дубля`, async () => {
+      const { container } = await render(page, "ru", { message: "error", field });
+      expect(occurrences(container, SERVER_ERROR)).toBe(1);
+      expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(emptyLiveRegions(container)).toEqual([]);
+      const control = container.querySelector<HTMLInputElement>(`input[name="${input}"]`)!;
+      expect(control.getAttribute("aria-invalid")).toBe("true");
+      expect(container.querySelector(`#${control.getAttribute("aria-describedby")}`)?.textContent).toBe(SERVER_ERROR);
     });
   }
 

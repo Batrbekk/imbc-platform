@@ -72,27 +72,45 @@ export function AuthCard(props: {
 
 /**
  * Сообщение сервера (kc.message) внутри карточки: ошибка — `p.auth-error[role=alert]`, остальное — абзац
- * `role="status"`. HTML сервера — только через kcSanitize.
+ * `role="status"`. HTML сервера — только через kcSanitize. `display` — правило `displayMessage` штатного шаблона
+ * Keycloak 26 для страницы (например, на login.ftl сообщения нет, если ошибка уже стоит у полей); как в штатном
+ * template.ftl, предупреждение не показывается при действии, начатом приложением. Пустое сообщение не выводится:
+ * области оповещения без текста на странице нет.
  */
-export function ServerMessage({ kc }: { kc: KcContext }) {
-  if (!kc.message) return null;
-  return kc.message.type === "error" ? (
-    <p className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(kc.message.summary) }} />
+export function ServerMessage({ kc, display = true }: { kc: KcContext; display?: boolean }) {
+  const message = kc.message;
+  if (!display || !message || !message.summary?.trim()) return null;
+  if (message.type === "warning" && kc.isAppInitiatedAction) return null;
+  return message.type === "error" ? (
+    <p className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(message.summary) }} />
   ) : (
-    <p role="status" dangerouslySetInnerHTML={{ __html: kcSanitize(kc.message.summary) }} />
+    <p role="status" dangerouslySetInnerHTML={{ __html: kcSanitize(message.summary) }} />
   );
 }
 
-/** Ошибка поля — `p.auth-error[role=alert]` прототипа; пустой абзац скрыт стилем `.auth-error:empty`. */
-export function FieldError({ kc, id, errorKey }: { kc: KcContext; id: string; errorKey: string }) {
-  return (
-    <p
-      id={id}
-      className="auth-error"
-      role="alert"
-      dangerouslySetInnerHTML={{ __html: kcSanitize(kc.messagesPerField.get(errorKey)) }}
-    />
-  );
+/** Состояние поля: `invalid` — для aria-invalid, `error` — текст (HTML сервера) под полем или пусто. */
+export type FieldState = { invalid: boolean; error: string };
+
+/**
+ * Состояние поля по ключам kc.messagesPerField, как в штатных шаблонах: aria-invalid — existsError(…keys),
+ * текст — getFirstError(…keys); `withText: false` — поле помечено, но текст стоит у другого поля.
+ */
+export function fieldState(kc: KcContext, keys: string[], withText = true): FieldState {
+  const [first, ...rest] = keys;
+  const invalid = kc.messagesPerField.existsError(first!, ...rest);
+  return { invalid, error: invalid && withText ? kc.messagesPerField.getFirstError(...keys) : "" };
+}
+
+/** Значение aria-describedby из непустых id (undefined, если связывать не с чем). */
+export const describedBy = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(" ") || undefined;
+
+/**
+ * Ошибка поля — `p.auth-error[role=alert]` прототипа. Выводится только с текстом: пустой области оповещения нет
+ * (в прототипе пустой абзац скрыт стилем `.auth-error:empty`, но остаётся в дереве доступности).
+ */
+export function FieldError({ id, error }: { id: string; error: string }) {
+  if (!error.trim()) return null;
+  return <p id={id} className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(error) }} />;
 }
 
 /** Подпись поля — `div.auth-field-caption > label` (+ звёздочка обязательного, + ссылка справа). */
@@ -115,13 +133,15 @@ export function Caption({ id, label, star, link }: { id: string; label: string; 
 
 /**
  * Поле — `field()` прототипа без пароля. Имя (`name`) — то, что ждёт сервис идентификации; `errorKey` — ключ
- * kc.messagesPerField (по умолчанию то же имя). Остальные атрибуты input передаются как есть.
+ * kc.messagesPerField (по умолчанию то же имя); `state` — своё правило ошибки страницы (см. fieldState).
+ * Остальные атрибуты input передаются как есть.
  */
 export function AuthField({
   kc,
   name,
   label,
   errorKey = name,
+  state,
   star,
   link,
   ...input
@@ -130,10 +150,12 @@ export function AuthField({
   name: string;
   label: string;
   errorKey?: string;
+  state?: FieldState;
   star?: boolean;
   link?: ReactNode;
 }) {
   const id = input.id ?? `auth-${name}`;
+  const { invalid, error } = state ?? fieldState(kc, [errorKey]);
   return (
     <div className="form-field auth-field">
       <Caption id={id} label={label} star={star} link={link} />
@@ -141,12 +163,12 @@ export function AuthField({
         className="form-input"
         name={name}
         placeholder={input.type === "email" ? "name@company.kz" : undefined}
-        aria-invalid={kc.messagesPerField.existsError(errorKey) ? "true" : undefined}
-        aria-describedby={`${id}-error`}
+        aria-invalid={invalid ? "true" : undefined}
+        aria-describedby={describedBy(error && `${id}-error`)}
         {...input}
         id={id}
       />
-      <FieldError kc={kc} id={`${id}-error`} errorKey={errorKey} />
+      <FieldError id={`${id}-error`} error={error} />
     </div>
   );
 }
