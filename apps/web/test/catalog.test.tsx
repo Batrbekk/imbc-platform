@@ -484,7 +484,10 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: ITEM.nameEn })).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/companies/${ITEM.profileId}`);
-    const back = screen.getByRole("link", { name: en.company.back });
+    // «Назад» — первая ссылка крошек профиля (в меню оболочки ссылка с тем же названием ведёт на /catalog без фильтров).
+    const back = within(document.querySelector(".profile-breadcrumbs") as HTMLElement).getByRole("link", {
+      name: en.portal.company.root,
+    });
     expect(back.getAttribute("href")).toBe("/catalog?region=KZ-ATY&sort=verified_at");
 
     await user.click(back);

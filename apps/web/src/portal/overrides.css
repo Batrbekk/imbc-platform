@@ -40,3 +40,22 @@
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+/* Сообщения о скачивании PDF («Подготавливаем…», «Не удалось скачать») в липкой панели профиля компании (OP-03).
+   В прототипе у кнопки PDF таких сообщений нет: приложение показывает их строкой под кнопкой (OPR-13), а панель
+   высотой 50px эту строку не вмещает. Для кнопки в панели сообщение выходит карточкой под панель; в шапке остаётся
+   строкой под кнопкой. */
+.profile-sticky-bar [data-profile-download] {
+  position: relative;
+}
+.profile-sticky-bar [data-download-message] {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  padding: 4px 10px;
+  border: 1px solid var(--component-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-sticky);
+  white-space: nowrap;
+}

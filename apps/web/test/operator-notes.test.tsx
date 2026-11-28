@@ -416,12 +416,14 @@ describe("Operator notes immutable text and current private scope", () => {
     await act(async () => {
       await router.navigate("/companies/" + PROFILE, { state: { from: "?q=Demo&region=KZ-ATY" } });
     });
-    await screen.findByText("Demo manufacturer");
+    await screen.findByRole("heading", { level: 1, name: "Demo manufacturer" });
     await user.click(screen.getByRole("link", { name: en.operatorNotes.title }));
     await screen.findByText("Colleague private note");
     await user.click(screen.getByRole("link", { name: en.operatorNotes.backCompany }));
-    await screen.findByText("Demo manufacturer");
-    expect(screen.getByRole("link", { name: en.company.back }).getAttribute("href")).toBe(
+    await screen.findByRole("heading", { level: 1, name: "Demo manufacturer" });
+    // Возврат к каталогу — первая ссылка крошек профиля; фильтры сохранены.
+    const crumbs = document.querySelector(".profile-breadcrumbs") as HTMLElement;
+    expect(within(crumbs).getByRole("link", { name: en.portal.company.root }).getAttribute("href")).toBe(
       "/catalog?q=Demo&region=KZ-ATY",
     );
   });

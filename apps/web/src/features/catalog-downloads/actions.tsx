@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Me } from "@/lib/session";
 
-import { Button as PortalButton } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 
 import { catalogSessionProof, staleCatalogSession } from "./session-proof";
 
@@ -203,8 +203,9 @@ export function useCatalogDownload(
 
 /**
  * `menu` — прежний вид (кнопка shadcn; выпадающий список форматов в каталоге); `profile` и `profileCompact` —
- * кнопка набора портала для карточки компании (`profileCompact` — малая). В каталоге выгрузку
- * открывает `CatalogueExportButton`, а не `kind="catalog"`.
+ * кнопка `profile-primary` шапки профиля компании и её липкой панели (`profileHeaderAction` прототына:
+ * значок `file-pdf`, `data-fa="profile-pdf-download"`). В каталоге выгрузку открывает `CatalogueExportButton`,
+ * а не `kind="catalog"`.
  */
 export type DownloadAppearance = "menu" | "profile" | "profileCompact";
 
@@ -224,11 +225,13 @@ export function CatalogDownloadAction({
   appearance?: DownloadAppearance;
 }) {
   const t = useTranslations("catalogDownload");
+  const company = useTranslations("portal.company");
   const download = useCatalogDownload(me, kind, target, ready, onCardUnavailable);
   if (!download.visible) return null;
   const disabled = download.disabled || download.busy;
+  const compact = appearance === "profileCompact";
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex flex-col items-start gap-1" data-profile-download={compact ? "compact" : undefined}>
       {kind === "catalog" ? (
         <DropdownMenu>
           <DropdownMenuTrigger disabled={disabled} render={<Button type="button" variant="outline" />}>
@@ -246,21 +249,25 @@ export function CatalogDownloadAction({
           {t("pdf")}
         </Button>
       ) : (
-        <PortalButton
-          icon="download-simple"
-          label={t("pdf")}
-          small={appearance === "profileCompact"}
+        <button
+          type="button"
+          className={compact ? "profile-primary profile-sticky-request" : "profile-primary"}
+          data-fa="profile-pdf-download"
+          data-fv={target}
           disabled={disabled}
           onClick={() => void download.start("pdf")}
-        />
+        >
+          <Icon name="file-pdf" />
+          {company("downloadPdf")}
+        </button>
       )}
       {download.busy && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-muted-foreground" data-download-message="">
           {t("preparing")}
         </p>
       )}
       {download.failure && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive" data-download-message="">
           {t(download.failure)}
         </p>
       )}

@@ -11,6 +11,8 @@ import { problem, stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 
 const text = en.catalogDownload;
+// Кнопка PDF в шапке профиля компании (OPR-13): подпись из `portal.company`, не из `catalogDownload`.
+const pdfLabel = en.portal.company.downloadPdf;
 const person = "00000000-0000-4000-8000-000000000001";
 const org = "00000000-0000-4000-8000-000000000002";
 const profile = "00000000-0000-4000-8000-000000000010";
@@ -336,7 +338,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       },
     });
     const { user } = renderRoute(companyPath(), { locale: "en" });
-    const button = await screen.findByRole("button", { name: text.pdf });
+    const button = await screen.findByRole("button", { name: pdfLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
     await user.click(button);
     await waitFor(() => expect(saved).toEqual(["company-240100000001.pdf"]));
@@ -372,7 +374,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       .filter((link) => link.getAttribute("href")?.startsWith("/api/v1/files/"));
     expect(fileLinks.map((link) => link.getAttribute("href"))).toEqual([`/api/v1/files/${other}/content?version=2`]);
     expect(screen.queryByText(en.company.focalPoint)).toBeNull();
-    await user.click(screen.getByRole("button", { name: text.pdf }));
+    await user.click(screen.getByRole("button", { name: pdfLabel }));
     await waitFor(() => expect(saved).toEqual(["company-240100000001.pdf"]));
   });
 
@@ -394,7 +396,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     renderRoute(companyPath(), { locale: "en" });
     await screen.findByText(en.company.loadError);
     expect(screen.queryByText("Forbidden focal contact")).toBeNull();
-    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
   });
 
   it("never displays a refused or mismatched company read", async () => {
@@ -405,12 +407,12 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     });
     const { router } = renderRoute(companyPath(), { locale: "en" });
     await screen.findByText(en.company.notFound);
-    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
     await act(() => router.navigate(companyPath(other)));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === companyApi(other))).toBe(true));
     await screen.findByText(en.company.notFound);
     expect(screen.queryByRole("heading", { name: company().nameEn })).toBeNull();
-    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
     expect(api.mock.calls.filter(([url]) => String(url).endsWith("/pdf"))).toHaveLength(0);
   });
 
@@ -430,7 +432,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     renderRoute(companyPath(), { locale: "en" });
     await screen.findByText(en.company.notFound);
     expect(screen.queryByText(visibleName)).toBeNull();
-    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
   });
 
   it("requires a fresh read of the same card after a different account takes over", async () => {
@@ -442,13 +444,13 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       [`GET ${companyApi()}`]: () => (switched ? Response.json({}, { status: 404 }) : Response.json(company())),
     });
     const { queryClient } = renderRoute(companyPath(), { locale: "en" });
-    await screen.findByRole("button", { name: text.pdf });
+    await screen.findByRole("button", { name: pdfLabel });
     switched = true;
     await act(async () => {
       queryClient.setQueryData(meKey, next);
     });
     await screen.findByText(en.company.notFound);
-    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
     expect(api.mock.calls.filter(([url]) => url === companyApi())).toHaveLength(2);
     expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(0);
   });
@@ -466,11 +468,11 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       },
     });
     const { user } = renderRoute(companyPath(), { locale: "en" });
-    const button = await screen.findByRole("button", { name: text.pdf });
+    const button = await screen.findByRole("button", { name: pdfLabel });
     await user.click(button);
     await waitFor(() => expect(api.mock.calls.filter(([url]) => url === companyApi())).toHaveLength(2));
     expect(screen.queryByRole("heading", { name: company().nameEn })).toBeNull();
-    expect(screen.queryByRole("button", { name: text.pdf })).toBeNull();
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
     await act(async () => releaseCard(Response.json({}, { status: 404 })));
     await screen.findByText(en.company.notFound);
     expect(create).not.toHaveBeenCalled();
@@ -529,7 +531,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     });
     const { user, queryClient } = renderRoute(format === "csv" ? "/catalog" : companyPath(), { locale: "en" });
     const visible = format === "csv" ? "link" : "heading";
-    const action = format === "csv" ? exportLabel : text.pdf;
+    const action = format === "csv" ? exportLabel : pdfLabel;
     await screen.findByRole(visible, { name: old });
     if (format === "csv") await exportAs(user, "csv");
     else await user.click(screen.getByRole("button", { name: action }));
@@ -580,12 +582,12 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       },
     });
     const { router, user } = renderRoute(companyPath(), { locale: "en" });
-    const button = await screen.findByRole("button", { name: text.pdf });
+    const button = await screen.findByRole("button", { name: pdfLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
     await user.click(button);
     await screen.findByText(text.preparing);
     await act(() => router.navigate(companyPath(other)));
-    const otherButton = await screen.findByRole("button", { name: text.pdf });
+    const otherButton = await screen.findByRole("button", { name: pdfLabel });
     await waitFor(() => expect(isDisabled(otherButton)).toBe(false));
     await act(async () => {
       finish(attachment("company-240100000001.pdf", pdf));
@@ -761,7 +763,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       [`GET ${pdfApi()}`]: () => attachment("company-240100000001.pdf", "text/html"),
     });
     const { user } = renderRoute(companyPath(), { locale: "en" });
-    const button = await screen.findByRole("button", { name: text.pdf });
+    const button = await screen.findByRole("button", { name: pdfLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
     await user.click(button);
     expect((await screen.findByRole("alert")).textContent).toContain(text.failed);

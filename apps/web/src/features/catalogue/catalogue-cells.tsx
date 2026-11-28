@@ -20,6 +20,7 @@ import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import type { CatalogueLabels } from "./catalogue-labels";
+import { FreshnessStatusBadge } from "./freshness-badge";
 
 /** Строка публичной или внутренней выдачи; сводка продукции есть только у публичной (Task 3, OPR-06). */
 export type CatalogueRow = CatalogPage["items"][number] | InternalCatalogPage["items"][number];
@@ -52,12 +53,7 @@ function useProductLine(row: CatalogueRow) {
 }
 
 export function FreshnessBadge({ row }: { row: CatalogueRow }) {
-  const t = useTranslations("portal.catalogue");
-  const status = row.updateStatus;
-  if (!status) return null;
-  // «Без ответа» — отдельная подпись ради UPD-06 (прототип пишет «Требуется обновление» и для неё).
-  const label = { active: t("freshActive"), outdated: t("freshOutdated"), unresponsive: t("freshUnresponsive") }[status];
-  return <Badge label={label} tone={status === "active" ? "success" : "warning"} />;
+  return row.updateStatus ? <FreshnessStatusBadge status={row.updateStatus} /> : null;
 }
 
 export function RegionText({ row, labels }: { row: CatalogueRow; labels: CatalogueLabels }) {

@@ -78,8 +78,9 @@ function stubCompany(role: "operator" | "observer", body: CompanyPage | ReturnTy
   });
 }
 
-/** Значение строки «подпись — значение» в карточке. */
-const field = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+/** Значение строки «подпись — значение» в карточке раздела «Сведения» (шапка профиля подписи «БИН» тоже содержит). */
+const field = (label: string) =>
+  within(document.getElementById("sec-about") as HTMLElement).getByText(label).nextElementSibling?.textContent;
 
 describe("страница компании (OPR-09, OPR-10)", () => {
   it("оператор видит реквизиты, сертификаты, тир, статус и focal point", async () => {
@@ -88,8 +89,10 @@ describe("страница компании (OPR-09, OPR-10)", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: OPERATOR_PAGE.nameRu })).toBeTruthy();
     expect(screen.getByText(OPERATOR_PAGE.nameEn)).toBeTruthy();
-    expect(screen.getByText(ru.catalog.tierValue.tier_2)).toBeTruthy();
-    expect(screen.getByText(ru.catalog.status.active)).toBeTruthy();
+    // Тир и актуальность — плашки шапки профиля (OPR-06, OPR-09); тексты — как в каталоге.
+    const statuses = within(document.querySelector(".profile-statuses") as HTMLElement);
+    expect(statuses.getByText(ru.portal.catalogue.tier.tier_2)).toBeTruthy();
+    expect(statuses.getByText(ru.portal.catalogue.freshActive)).toBeTruthy();
     expect(screen.queryByText(ru.company.pending)).toBeNull();
 
     expect(field(ru.company.bin)).toBe("240100000001");
@@ -111,10 +114,14 @@ describe("страница компании (OPR-09, OPR-10)", () => {
     for (const value of Object.values(FOCAL_POINT)) expect(focal).toContain(value);
 
     // Меню: на странице компании активен пункт «Производители» (каталог).
-    const manufacturers = screen.getByRole("link", { name: ru.portal.shell.manufacturers });
-    expect(manufacturers.getAttribute("href")).toBe("/catalog");
-    expect(manufacturers.classList.contains("active")).toBe(true);
-    expect(manufacturers.getAttribute("aria-current")).toBe("page");
+    // Ссылка с тем же названием есть и в крошках профиля: меню — остальные.
+    const [manufacturers, ...rest] = screen
+      .getAllByRole("link", { name: ru.portal.shell.manufacturers })
+      .filter((link) => !link.closest(".profile-breadcrumbs"));
+    expect(rest).toHaveLength(0);
+    expect(manufacturers!.getAttribute("href")).toBe("/catalog");
+    expect(manufacturers!.classList.contains("active")).toBe(true);
+    expect(manufacturers!.getAttribute("aria-current")).toBe("page");
   });
 
   it("наблюдатель: телефон и email компании есть, focal point нет (GEN-13)", async () => {
@@ -127,7 +134,7 @@ describe("страница компании (OPR-09, OPR-10)", () => {
       expect(screen.getByText(OBSERVER_PAGE.nameRu)).toBeTruthy();
       expect(field(en.company.companyPhone)).toBe(OBSERVER_PAGE.companyPhone);
       expect(field(en.company.companyEmail)).toBe(OBSERVER_PAGE.companyEmail);
-      expect(screen.getByText(en.catalog.tierValue.tier_2)).toBeTruthy();
+      expect(screen.getByText(en.portal.catalogue.tier.tier_2)).toBeTruthy();
       expect(screen.queryByText(en.company.focalPoint)).toBeNull();
       expect(screen.queryByText(FOCAL_POINT.fullName)).toBeNull();
       cleanup();
@@ -161,12 +168,11 @@ describe("страница компании (OPR-09, OPR-10)", () => {
 
     expect(await screen.findByText(en.company.notFound)).toBeTruthy();
     const page = within(screen.getByRole("main"));
-    expect(page.getByRole("link", { name: en.company.back }).getAttribute("href")).toBe("/catalog");
-    const toCatalog = page.getByRole("link", { name: en.nav.catalog });
+    // Пусто: заголовок набора, пояснение и ссылка-кнопка «Вернуться в каталог» (перенос F.views.op03).
+    expect(page.getByRole("heading", { name: en.portal.company.notFound })).toBeTruthy();
+    const toCatalog = page.getByRole("link", { name: en.portal.company.backToCatalogue });
     expect(toCatalog.getAttribute("href")).toBe("/catalog");
-    // Ссылка-кнопка outline с рамкой: прозрачной рамки в строке классов нет.
-    expect(toCatalog.className.split(/\s+/)).not.toContain("border-transparent");
-    expect(toCatalog.className.split(/\s+/)).toContain("border-border");
+    expect(toCatalog.className.split(/\s+/)).toContain("button--primary");
     expect(screen.queryByRole("button", { name: en.common.retry })).toBeNull();
     cleanup();
 
@@ -181,8 +187,8 @@ describe("страница компании (OPR-09, OPR-10)", () => {
     ({ user } = renderRoute(`/companies/${ID}`, { locale: "en" }));
 
     expect(await screen.findByText(en.company.loadError)).toBeTruthy();
-    // Кнопка «Повторить» — под текстом, а не в AlertAction: у того справа 4,5rem, на 390 px кнопка легла бы на текст.
-    expect(document.querySelector('[data-slot="alert-action"]')).toBeNull();
+    // Сбой чтения — ErrorState набора: сообщение и «Повторить» (OPR-08).
+    expect(document.querySelector(".error-retry")).toBeTruthy();
     expect(screen.queryByText(en.company.notFound)).toBeNull();
     fail = false;
     await user.click(screen.getByRole("button", { name: en.common.retry }));
@@ -198,9 +204,9 @@ describe("страница компании (OPR-09, OPR-10)", () => {
     renderRoute("/companies/123", { locale: "en" });
 
     expect(await screen.findByText(en.company.notFound)).toBeTruthy();
-    expect(within(screen.getByRole("main")).getByRole("link", { name: en.nav.catalog }).getAttribute("href")).toBe(
-      "/catalog",
-    );
+    expect(
+      within(screen.getByRole("main")).getByRole("link", { name: en.portal.company.backToCatalogue }).getAttribute("href"),
+    ).toBe("/catalog");
     expect(screen.queryByText(en.company.loadError)).toBeNull();
     expect(screen.queryByRole("button", { name: en.common.retry })).toBeNull();
   });

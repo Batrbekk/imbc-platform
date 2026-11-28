@@ -1,0 +1,188 @@
+// Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
+// и пять якорных разделов. Содержимое разделов — задача 8; до неё в «Сведения» выводится прежняя карточка (children).
+import { PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
+import { type ReactNode, useRef } from "react";
+import { Link, useSearchParams } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+
+import { useFormat } from "@/i18n/format";
+import type { Me } from "@/lib/session";
+import { buttonClass } from "@/portal/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { ErrorState } from "@/portal/ui/error-state";
+import { Icon } from "@/portal/ui/icon";
+import { SkeletonCards } from "@/portal/ui/skeleton";
+import { Badge } from "@/portal/ui/badge";
+
+import { internalProfileName, isProfileTab, PROFILE_TABS, profileView } from "./profile-data";
+import { ProfileBreadcrumbs, ProfileHeader, ProfileHeaderActions, ProfileHeaderFrame, ProfileStickyBar } from "./profile-header";
+import { ProfileLinks } from "./profile-links";
+import { useProfileSpy } from "./use-profile-spy";
+
+type Props = {
+  company?: CompanyPage | CatalogPublicCompany;
+  internal?: CatalogInternalCompany;
+  session: Me | undefined;
+  /** Адрес каталога с фильтрами, с которыми открыли страницу. */
+  back: string;
+  onCardUnavailable: () => void;
+  /** Временно, до задачи 8: прежний вывод карточки в разделе «Сведения». */
+  children?: ReactNode;
+};
+
+/**
+ * Карточка компании: публичная (оператор, наблюдатель) или внутренняя с публикацией — полная рамка; внутренняя без
+ * публикации — рамка без навигации и одна карточка «Сведения».
+ */
+export function ProfilePage({ company, internal, session, back, onCardUnavailable, children }: Props) {
+  if (company)
+    return (
+      <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
+        back={back} onCardUnavailable={onCardUnavailable}>
+        {children}
+      </ProfileFrame>
+    );
+  return internal ? <InternalProfile company={internal} back={back} /> : null;
+}
+
+function ProfileFrame({
+  company,
+  internal,
+  session,
+  back,
+  onCardUnavailable,
+  children,
+}: Omit<Props, "internal"> & { company: CompanyPage | CatalogPublicCompany; internal: boolean }) {
+  const t = useTranslations("portal.company");
+  const view = profileView(company, useLocale() as Locale);
+  const [params] = useSearchParams();
+  const tab = params.get("tab");
+  const page = useRef<HTMLElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  // `?tab=` читается один раз, при входе: неизвестное значение — «Сведения».
+  const spy = useProfileSpy({ tabs: PROFILE_TABS, initialTab: isProfileTab(tab) ? tab : "about", header, bar, page });
+  const actions = (compact: boolean) => (
+    <ProfileHeaderActions profileId={company.profileId} session={session} internal={internal} compact={compact}
+      onCardUnavailable={onCardUnavailable} />
+  );
+  return (
+    <section ref={page} data-screen="OP-03" data-company={company.profileId} className="profile-page">
+      <ProfileBreadcrumbs back={back} name={view.name} />
+      <ProfileHeader view={view} active={spy.active} actions={actions(false)} headerRef={header} onSelect={spy.scrollTo} />
+      <ProfileStickyBar view={view} active={spy.active} visible={spy.stickyVisible} actions={actions(true)} barRef={bar}
+        onSelect={spy.scrollTo} />
+      <div className="profile-content">
+        <ProfileLinks company={company} role={session?.user.role} />
+        {PROFILE_TABS.map((key) => (
+          <section key={key} id={`sec-${key}`} className="profile-anchor-section" data-profile-section={key}
+            aria-label={t(`tab.${key}`)}>
+            {key === "about" ? children : null}
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Внутренняя карточка без публикации (`InternalCompanyOverview`): та же рамка без навигации и одна карточка «Сведения». */
+function InternalProfile({ company, back }: { company: CatalogInternalCompany; back: string }) {
+  const t = useTranslations("company");
+  const portal = useTranslations("portal.company");
+  const profile = useTranslations("profile");
+  const records = useTranslations("imbcRecords");
+  const published = useTranslations("catalogCompany");
+  const format = useFormat();
+  const name = internalProfileName(company) ?? t("title");
+  const status = PROFILE_STATUSES.find((value) => value === company.profileStatus);
+  const rows: [string, ReactNode][] = [
+    [t("bin"), company.bin],
+    [profile("status"), status ? profile(`statusValue.${status}`) : "—"],
+    [profile("registeredAt"), format.date(company.profileRegisteredAt)],
+    [t("verifiedAt"), format.date(company.verifiedAt)],
+  ];
+  return (
+    <section data-screen="OP-03" data-company={company.profileId} className="profile-page">
+      <ProfileBreadcrumbs back={back} name={name} />
+      <ProfileHeaderFrame
+        name={name}
+        bin={company.bin}
+        regions={[]}
+        statuses={status ? <Badge label={profile(`statusValue.${status}`)} tone="neutral" /> : null}
+      />
+      <div className="profile-content">
+        <section className="profile-card">
+          <header className="profile-card-header">
+            <div className="min-w-0">
+              <h2>{portal("tab.about")}</h2>
+            </div>
+          </header>
+          <div className="profile-card-body">
+            {rows.map(([label, value]) => (
+              <div key={label} className="kv-row">
+                <span className="kv-label">{label}</span>
+                <div className="kv-value">{value}</div>
+              </div>
+            ))}
+            <p className="text-xs text-slate-500 mt-3">{published("noPublishedCard")}</p>
+            <div className="mt-3">
+              <Link className={buttonClass({ small: true })} to={`/imbc/profiles/${company.profileId}/records`}
+                state={{ from: `/companies/${company.profileId}` }}>
+                {records("open")}
+              </Link>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  );
+}
+
+/** Загрузка: скелет шапки и четыре карточки. */
+export function ProfileLoading() {
+  return (
+    <section className="profile-page">
+      <header className="profile-header">
+        <div className="profile-header-main">
+          <div className="profile-header-context" role="status" aria-busy="true">
+            <span className="skeleton skeleton-line" />
+            <span className="skeleton skeleton-line" />
+          </div>
+        </div>
+      </header>
+      <div className="profile-content">
+        <SkeletonCards cards={4} />
+      </div>
+    </section>
+  );
+}
+
+/** Не найдено (404, 400, нет прав): перенос ветки `F.views.op03` для Оператора. */
+export function ProfileNotFound() {
+  const t = useTranslations("portal.company");
+  const old = useTranslations("company");
+  return (
+    <section className="imbc-card" data-screen="OP-03">
+      <EmptyState
+        title={t("notFound")}
+        subtitle={old("notFound")}
+        action={
+          <Link className={buttonClass({ primary: true })} to="/catalog">
+            <Icon name="arrow-left" />
+            <span>{t("backToCatalogue")}</span>
+          </Link>
+        }
+      />
+    </section>
+  );
+}
+
+/** Сбой чтения или сеанса: сообщение и «Повторить». */
+export function ProfileError({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations("company");
+  return (
+    <section className="profile-page">
+      <ErrorState title={t("loadError")} onRetry={onRetry} />
+    </section>
+  );
+}

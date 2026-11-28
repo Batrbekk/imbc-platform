@@ -1,0 +1,218 @@
+import { can } from "@imbc/contracts";
+import type { ReactNode, RefObject } from "react";
+import { Link } from "react-router";
+import { useTranslations } from "use-intl";
+
+import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
+import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
+import type { Me } from "@/lib/session";
+import { Badge } from "@/portal/ui/badge";
+import { CopyValue } from "@/portal/ui/copy-value";
+import { linkClass } from "@/portal/ui/field";
+import { Icon } from "@/portal/ui/icon";
+import { CompanyLogo } from "@/portal/ui/logo";
+
+import type { ProfileStatus, ProfileTab, ProfileView } from "./profile-data";
+import { ProfileNav } from "./profile-nav";
+
+/** Крошки `nav.profile-breadcrumbs`. Первая — `Link`, а не кнопка прототипа: возврат к каталогу идёт по адресу с фильтрами. */
+export function ProfileBreadcrumbs({ back, name }: { back: string; name: string }) {
+  const t = useTranslations("portal.company");
+  return (
+    <nav className="profile-breadcrumbs" aria-label={t("breadcrumbs")}>
+      <Link className={`${linkClass} whitespace-nowrap`} to={back}>
+        {t("root")}
+      </Link>
+      <span aria-hidden="true">/</span>
+      <span className="truncate">{name}</span>
+    </nav>
+  );
+}
+
+/** Плашка шапки: подпись и тон по виду статуса (`profileStatusBadges`). */
+function StatusBadge({ status }: { status: ProfileStatus }) {
+  const t = useTranslations("portal.company");
+  const catalogue = useTranslations("portal.catalogue");
+  const company = useTranslations("company");
+  switch (status.kind) {
+    case "verified":
+      return <Badge label={t("verifiedImbc")} tone="success" />;
+    case "tier":
+      return <Badge label={catalogue(`tier.${status.tier}`)} tone="info" />;
+    case "eondiris":
+      return <Badge label={t("eondirisData")} tone="info" />;
+    case "fresh":
+      return <FreshnessStatusBadge status={status.status} />;
+    case "surveyNotDone":
+      return <Badge label={t("surveyNotDone")} tone="neutral" />;
+    case "pending":
+      return <Badge label={company("pending")} tone="warning" />;
+  }
+}
+
+/** Общая часть шапки: аватар, название, БИН с копированием, регионы и плашки; `children` — действия и навигация. */
+export function ProfileHeaderFrame({
+  name,
+  bin,
+  regions,
+  statuses,
+  actions,
+  nav,
+  headerRef,
+}: {
+  name: string;
+  bin: string;
+  regions: string[];
+  statuses: ReactNode;
+  actions?: ReactNode;
+  nav?: ReactNode;
+  headerRef?: RefObject<HTMLElement | null>;
+}) {
+  const t = useTranslations("portal.company");
+  const catalogue = useTranslations("portal.catalogue");
+  return (
+    <header className="profile-header" data-profile-main-header ref={headerRef}>
+      <div className="profile-header-main">
+        <div className="profile-header-context">
+          <div className="profile-identity">
+            <span className="profile-avatar">
+              <CompanyLogo name={name} large />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h1 className="profile-title" title={name}>
+                {name}
+              </h1>
+              <div className="profile-meta">
+                <span className="inline-flex items-center gap-1">
+                  {t("kv.bin")} <CopyValue value={bin} copyLabel={catalogue("copyBin")} />
+                </span>
+                {regions.length ? <span>{regions.join(", ")}</span> : null}
+                <div className="profile-statuses">{statuses}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        {actions}
+      </div>
+      {nav}
+    </header>
+  );
+}
+
+export function ProfileStatuses({ statuses }: { statuses: ProfileStatus[] }) {
+  return statuses.map((status) => <StatusBadge key={status.kind} status={status} />);
+}
+
+/**
+ * `profileHeaderAction`. Оператор с `operator_request.send` — «Запросить данные»; оператору и наблюдателю
+ * публичной карточки — PDF (OPR-13; у Оператора прототипа PDF нет, решение плана — оба). Сотруднику IMBC ни того,
+ * ни другого. Права решает сервер, интерфейс только прячет (GEN-08).
+ */
+export function ProfileHeaderActions({
+  profileId,
+  session,
+  internal,
+  compact = false,
+  onCardUnavailable,
+}: {
+  profileId: string;
+  session: Me | undefined;
+  internal: boolean;
+  compact?: boolean;
+  onCardUnavailable: () => void;
+}) {
+  const t = useTranslations("portal.company");
+  const role = session?.user.role;
+  const request = role === "operator" && can(role, "operator_request.send") !== null;
+  if (!request && internal) return null;
+  return (
+    <div className="flex items-start gap-2 shrink-0">
+      {request ? (
+        <Link
+          className={compact ? "profile-primary profile-sticky-request" : "profile-primary"}
+          data-fa="profile-request"
+          data-fv={profileId}
+          to={`/operator/requests/manufacturer?profile=${profileId}`}
+          state={{ from: `/companies/${profileId}` }}
+        >
+          <Icon name="paper-plane-tilt" />
+          {t("requestData")}
+        </Link>
+      ) : null}
+      {internal ? null : (
+        <CatalogDownloadAction
+          kind="company"
+          me={session}
+          target={profileId}
+          ready
+          appearance={compact ? "profileCompact" : "profile"}
+          onCardUnavailable={onCardUnavailable}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Шапка профиля: `header.profile-header` с действиями и основной навигацией. */
+export function ProfileHeader({
+  view,
+  active,
+  actions,
+  headerRef,
+  onSelect,
+}: {
+  view: ProfileView;
+  active: ProfileTab;
+  actions: ReactNode;
+  headerRef: RefObject<HTMLElement | null>;
+  onSelect(tab: ProfileTab): void;
+}) {
+  return (
+    <ProfileHeaderFrame
+      name={view.name}
+      bin={view.bin}
+      regions={view.regions}
+      statuses={<ProfileStatuses statuses={view.statuses} />}
+      actions={actions}
+      nav={<ProfileNav active={active} counts={view.counts} onSelect={onSelect} />}
+      headerRef={headerRef}
+    />
+  );
+}
+
+/**
+ * `profileStickyBar`: панель появляется, когда шапка ушла под шапку оболочки. Пока скрыта — `inert` и
+ * `aria-hidden`: фокус в неё не попадает, чтение с экрана её пропускает.
+ */
+export function ProfileStickyBar({
+  view,
+  active,
+  visible,
+  actions,
+  barRef,
+  onSelect,
+}: {
+  view: ProfileView;
+  active: ProfileTab;
+  visible: boolean;
+  actions: ReactNode;
+  barRef: RefObject<HTMLDivElement | null>;
+  onSelect(tab: ProfileTab): void;
+}) {
+  return (
+    <div className="profile-sticky-bar" data-profile-sticky-bar data-visible={String(visible)} aria-hidden={!visible} inert={!visible} ref={barRef}>
+      <div className="profile-sticky-inner">
+        <div className="profile-sticky-identity">
+          <span className="profile-sticky-avatar">
+            <CompanyLogo name={view.name} />
+          </span>
+          <span className="profile-sticky-name" title={view.name}>
+            {view.name}
+          </span>
+        </div>
+        <ProfileNav active={active} counts={view.counts} compact onSelect={onSelect} />
+        {actions}
+      </div>
+    </div>
+  );
+}

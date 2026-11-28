@@ -1,28 +1,23 @@
 import {
   can, catalogDownloadContext, catalogInternalCompanySchema,
-  catalogObserverCompanySchema, catalogPublicCompanySchema, companyPageSchema, PROFILE_STATUSES,
-  type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage as Company,
+  catalogObserverCompanySchema, catalogPublicCompanySchema, companyPageSchema,
+  type CatalogPublicCompany, type CompanyPage as Company,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { cn } from "cn";
-import { ArrowLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
 import { OperatorTier3Products } from "@/features/agar-cdp/public";
-import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { CatalogCompanySections } from "@/features/catalog-downloads/company-sections";
 import { readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
+import { companyNames, internalProfileName } from "@/features/company-profile/profile-data";
+import { ProfileError, ProfileLoading, ProfileNotFound, ProfilePage } from "@/features/company-profile/profile-page";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
 import { ApiError } from "@/lib/api";
 import { meKey, useMe } from "@/lib/session";
@@ -30,12 +25,11 @@ import { meKey, useMe } from "@/lib/session";
 /**
  * Страница компании из каталога, только для чтения (OPR-09, OPR-10, OPR-11). Данные — строка проекции
  * видимых профилей; права решает сервер, интерфейс только прячет focal point без `focal_point.read`
- * (GEN-08, GEN-13). «Назад к каталогу» возвращает фильтры, с которыми открыли страницу.
+ * (GEN-08, GEN-13). Ссылка «Производители» в крошках возвращает фильтры, с которыми открыли страницу. Вывод — рамка профиля
+ * (`features/company-profile`, OP-03); чтение и права остаются здесь.
  */
 export function CompanyPage() {
   const t = useTranslations("company");
-  const nav = useTranslations("nav");
-  const common = useTranslations("common");
   const locale = useLocale();
   const { profileId = "" } = useParams();
   const client = useQueryClient();
@@ -80,93 +74,32 @@ export function CompanyPage() {
   const notFound = (session !== undefined && identity === null) ||
     (result.error instanceof ApiError && (result.error.status === 404 || result.error.status === 400));
 
+  const onCardUnavailable = () => void client.resetQueries({ queryKey: cardKey, exact: true });
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <PageTitle title={company ? names(company, locale)[0] : internal ? internalName(internal) ?? t("title") : t("title")} />
-      <div className="flex flex-wrap items-start gap-2">
-        <Link className={cn(buttonVariants({ variant: "ghost", size: "sm" }))} to={back}>
-          <ArrowLeftIcon />
-          {t("back")}
-        </Link>
-        {company && !internal && (
-          <CatalogDownloadAction kind="company" me={session} target={profileId} ready
-            onCardUnavailable={() => void client.resetQueries({ queryKey: cardKey, exact: true })} />
-        )}
-      </div>
-
-      {company ? (
-        <CompanyView company={company} />
-      ) : internal ? (
-        <InternalCompanyOverview company={internal} />
+      <PageTitle title={company ? companyNames(company, locale)[0] : internal ? internalProfileName(internal) ?? t("title") : t("title")} />
+      {company || internal ? (
+        <ProfilePage company={company ?? undefined} internal={internal} session={session} back={back} onCardUnavailable={onCardUnavailable}>
+          {company ? <CompanyView company={company} /> : null}
+        </ProfilePage>
       ) : notFound ? (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyDescription>{t("notFound")}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Link className={cn(buttonVariants({ variant: "outline" }))} to="/catalog">
-              {nav("catalog")}
-            </Link>
-          </EmptyContent>
-        </Empty>
+        <ProfileNotFound />
       ) : halted || result.isError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{t("loadError")}</AlertDescription>
-          <div className="mt-2">
-            <Button size="sm" variant="outline" onClick={() => void (halted ? me.refetch() : result.refetch())}>
-              {common("retry")}
-            </Button>
-          </div>
-        </Alert>
+        <ProfileError onRetry={() => void (halted ? me.refetch() : result.refetch())} />
       ) : (
-        <div className="flex flex-col gap-4">
-          <Skeleton className="h-9 w-2/3" />
-          <div className="grid gap-4 md:grid-cols-2">
-            {Array.from({ length: 4 }, (_, i) => (
-              <Skeleton key={i} className="h-48" />
-            ))}
-          </div>
-        </div>
+        <ProfileLoading />
       )}
     </div>
   );
 }
 
-/** Название на языке интерфейса и второе: en — nameEn, kk и ru — nameRu. */
-function names(company: Company, locale: string): [string, string] {
-  return locale === "en" ? [company.nameEn, company.nameRu] : [company.nameRu, company.nameEn];
-}
-
-function internalName(company: CatalogInternalCompany) {
-  return company.selectedSections.find(section => section.kind === "main_information")?.data?.legalInformation.legalName;
-}
-
-function InternalCompanyOverview({ company }: { company: CatalogInternalCompany }) {
-  const t = useTranslations("company");
-  const profile = useTranslations("profile");
-  const records = useTranslations("imbcRecords");
-  const catalog = useTranslations("catalogCompany");
-  const format = useFormat();
-  const status = PROFILE_STATUSES.find(value => value === company.profileStatus);
-  return <div className="space-y-3">
-    <h1 className="text-2xl font-semibold">{internalName(company) ?? t("title")}</h1>
-    <p className="text-sm text-muted-foreground">{catalog("noPublishedCard")}</p>
-    <dl className="grid gap-3 text-sm">
-      <Field label={t("bin")}>{company.bin}</Field>
-      <Field label={profile("status")}>{status ? profile(`statusValue.${status}`) : "—"}</Field>
-      <Field label={profile("registeredAt")}>{format.date(company.profileRegisteredAt)}</Field>
-      <Field label={t("verifiedAt")}>{format.date(company.verifiedAt)}</Field>
-    </dl>
-    <Link className={cn(buttonVariants({ variant: "outline" }))}
-      to={`/imbc/profiles/${company.profileId}/records`} state={{ from: `/companies/${company.profileId}` }}>
-      {records("open")}
-    </Link>
-  </div>;
-}
-
+/**
+ * Временно, до задачи 8: прежний вывод карточки внутри раздела «Сведения» — все факты остаются на экране.
+ * Название, плашки, ссылки на страницы и PDF перенесены в рамку профиля.
+ */
 function CompanyView({ company }: { company: Company | CatalogPublicCompany }) {
   const t = useTranslations("company");
-  const [name, otherName] = names(company, useLocale());
+  const otherName = companyNames(company, useLocale())[1];
   const catalog = useTranslations("catalog");
   const common = useTranslations("common");
   const format = useFormat();
@@ -174,14 +107,6 @@ function CompanyView({ company }: { company: Company | CatalogPublicCompany }) {
   const verified = "verifiedSections" in company ? company : null;
   const profile = useTranslations("profile");
   const card = useTranslations("catalogCompany");
-  const diligence = useTranslations("diligence");
-  const survey = useTranslations("siteSurvey");
-  const records = useTranslations("imbcRecords");
-  const operatorNotes = useTranslations("operatorNotes");
-  const operatorVisits = useTranslations("operatorVisits"), operatorCooperation = useTranslations("operatorCooperation"), requests = useTranslations("operatorRequests");
-  const notesOrigin = useLocation();
-  const agar = useTranslations("agarCdp");
-  const showDiligence = role !== undefined && ["expert", "director"].includes(role) && can(role, "imbc_records.read") !== null;
   const yesNo = (value: boolean) => (value ? common("yes") : common("no"));
   const orNone = (value: string | null) => value ?? t("notProvided");
   // Основной код ТН ВЭД — первым.
@@ -193,38 +118,7 @@ function CompanyView({ company }: { company: Company | CatalogPublicCompany }) {
 
   return (
     <>
-      {role !== undefined && ["operator", "expert", "director"].includes(role) && can(role, "operator_notes.read") !== null && (
-        <Link className={cn(buttonVariants({ variant: "outline" }), "w-fit")} to={`/companies/${company.profileId}/operator-notes`} state={{from: `/companies/${company.profileId}`, companyFrom: notesOrigin.state?.from}}>
-          {operatorNotes("title")}
-        </Link>
-      )}
-      {role === "operator" && can(role,"operator_request.send") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/operator/requests/manufacturer?profile=${company.profileId}`} state={{from:`/companies/${company.profileId}`}}>{requests("titleManufacturer")}</Link>}
-      {role === "operator" && can(role,"imbc_request.send") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/operator/requests?profile=${company.profileId}`} state={{from:`/companies/${company.profileId}`}}>{requests("titleImbc")}</Link>}
-      {role === "operator" && can(role, "operator_marks.write") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/companies/${company.profileId}/operator-cooperation`} state={{from:`/companies/${company.profileId}`}}>{operatorCooperation("title")}</Link>}
-      {showDiligence && can(role, "works_with.read_who") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/operator-cooperation`} state={{from:`/companies/${company.profileId}`}}>{operatorCooperation("title")}</Link>}
-      {role === "operator" && can(role, "operator_marks.write") !== null && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/companies/${company.profileId}/operator-visits`} state={{from:`/companies/${company.profileId}`}}>{operatorVisits("title")}</Link>}
-      {showDiligence && <Link className={cn(buttonVariants({variant:"outline"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/operator-visits`} state={{from:`/companies/${company.profileId}`}}>{operatorVisits("title")}</Link>}
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{name}</h1>
-        <p className="text-sm text-muted-foreground">{otherName}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Тир виден и наблюдателю (IMBC-22). */}
-          <Badge variant="secondary">{catalog(`tierValue.${company.tier}`)}</Badge>
-          <Badge variant={company.updateStatus === "active" ? "default" : "outline"}>
-            {catalog(`status.${company.updateStatus}`)}
-          </Badge>
-          {/* Показаны последние проверенные значения (OPR-11). */}
-          {company.pendingChanges && <Badge variant="outline">{t("pending")}</Badge>}
-        </div>
-        {showDiligence && <div><Link className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          to={`/imbc/profiles/${company.profileId}/due-diligence`} state={{ from: `/companies/${company.profileId}` }}>{diligence("open")}</Link></div>}
-        {showDiligence && <div><Link className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          to={`/imbc/profiles/${company.profileId}/site-surveys`} state={{ from: `/companies/${company.profileId}` }}>{survey("openSurveys")}</Link></div>}
-        {showDiligence && <div><Link className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          to={`/imbc/profiles/${company.profileId}/records`} state={{ from: `/companies/${company.profileId}` }}>{records("open")}</Link></div>}
-      </div>
-
-      {showDiligence && <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${company.profileId}/agar-cdp`} state={{from:`/companies/${company.profileId}`}}>{agar("open")}</Link>}
+      <p className="text-sm text-muted-foreground">{otherName}</p>
       <OperatorTier3Products value={role && can(role, "tier.read_products", "a_register") ? company.tier3Products : undefined}/>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>

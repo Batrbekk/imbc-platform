@@ -1,0 +1,654 @@
+// Каркас профиля компании (OP-03): крошки, шапка, якорная навигация, липкая панель, действия и ссылки по ролям
+// (OPR-09, OPR-11, OPR-13, GEN-08). Разделы-содержимое — задача 8; здесь только рамка.
+import {
+  catalogInternalCompanySchema,
+  catalogObserverCompanySchema,
+  catalogPublicCompanySchema,
+  companyPageSchema,
+  SECTION_KINDS,
+} from "@imbc/contracts";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PROFILE_TABS, profileView } from "@/features/company-profile/profile-data";
+import type { Me } from "@/lib/session";
+
+import en from "../messages/en.json";
+import ru from "../messages/ru.json";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+import { renderRoute } from "./support/render";
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ID = uuid(10);
+const API = `/api/v1/catalog/companies/${ID}`;
+const company = en.portal.company;
+
+type Role = "operator" | "observer" | "expert" | "director";
+
+function me(role: Role): Me {
+  const type = role === "operator" || role === "observer" ? role : "imbc";
+  return {
+    user: {
+      id: uuid(1),
+      email: `${role}@example.local`,
+      fullName: null,
+      role,
+      organizationId: uuid(2),
+      organizationType: type,
+      locale: "en",
+    },
+    gates: { mfa: true, responsibility: true },
+    homePath: "/dashboard",
+    otpDelivery: "email",
+  };
+}
+
+const none = { kk: null, ru: null, en: null };
+const line = (name: string) => ({
+  identityId: uuid(30),
+  source: "manual" as const,
+  nameEn: name,
+  nameRu: null,
+  commodityTypeId: null,
+  tnVedCode: null,
+  tnVedEntryId: null,
+  kpved: [],
+  capacityQuantity: null,
+  capacityUnitId: null,
+  capacityText: null,
+  inCountryValueShare: null,
+  enstruCode: null,
+  enstruName: null,
+  unifiedRegisterRegistrationNumber: null,
+  unifiedRegisterActive: null,
+  unifiedRegisterIncludedOn: null,
+  productionSiteIdentityId: null,
+  note: null,
+  certificateIdentityIds: [],
+});
+const mainInformation = (over: Record<string, unknown> = {}) => ({
+  legalInformation: {
+    legalName: "Synthetic Works LLP",
+    alternativeName: null,
+    legalForm: null,
+    directorFullName: null,
+    stateRegisteredOn: null,
+    legalAddress: null,
+    founders: [],
+    oked: [],
+  },
+  website: null,
+  companyPhone: null,
+  contactEmail: null,
+  registry: { registered: true, firstInclusionOn: null },
+  regions: [
+    { id: uuid(40), code: "KZ-ATY", names: { kk: "Атырау облысы", ru: "Атырауская область", en: "Atyrau Region" } },
+    { id: uuid(41), code: "KZ-MAN", names: none },
+  ],
+  sites: [],
+  ...over,
+});
+const sections = (main = mainInformation()) => ({
+  main_information: main,
+  contacts: {
+    contacts: [
+      { fullName: "Synthetic Person A", position: null, email: "a@example.local", phone: null, roleId: null, role: null },
+      { fullName: "Synthetic Person B", position: null, email: "b@example.local", phone: null, roleId: null, role: null },
+    ],
+  },
+  personnel: {
+    managersCount: null,
+    engineersCount: null,
+    productionWorkersCount: null,
+    nonresidentCount: null,
+    totalHeadcount: null,
+    organisationCharts: [],
+    cvs: [],
+  },
+  products: {
+    lines: [line("Synthetic product")],
+    selectedReferences: { commodityTypes: [], tnVed: [], kpved: [], units: [] },
+    extract: null,
+  },
+  production: { areaSqm: null, workshopCount: null, utilisationPercent: null, processes: [], photos: [], equipment: [] },
+  certificates: {
+    certificates: [
+      {
+        identityId: uuid(31),
+        group: "company",
+        certificateType: null,
+        customTypeName: "Synthetic certificate",
+        notHeld: false,
+        number: null,
+        issuingBody: null,
+        issuedOn: null,
+        expiresOn: null,
+        verified: true,
+        validity: "valid",
+        file: null,
+      },
+    ],
+  },
+  documents: {
+    documents: [{ identityId: uuid(32), documentType: null, customName: "Synthetic document", verified: true, file: null }],
+  },
+});
+const base = (over: Record<string, unknown> = {}) => ({
+  profileId: ID,
+  bin: "900000000001",
+  nameEn: "Synthetic Works LLP",
+  nameRu: "ТОО «Синтетик Воркс»",
+  region: "KZ-ATY",
+  commodityGroups: [],
+  tnvedCodes: [],
+  mainTnved: null,
+  headcountTotal: null,
+  certificates: [],
+  siteSurveyed: false,
+  tier: "tier_2",
+  unifiedRegister: false,
+  worksWithCount: 0,
+  updateStatus: "active",
+  pendingChanges: false,
+  verifiedAt: "2026-11-11T20:00:00Z",
+  companyPhone: null,
+  companyEmail: null,
+  contractVersion: 2,
+  view: "public",
+  legalName: "Synthetic Works LLP",
+  suppliedNameEn: null,
+  profileRegisteredAt: "2026-11-01T00:00:00.000Z",
+  regions: ["KZ-ATY", "KZ-MAN"],
+  verifiedSections: sections(),
+  ...over,
+});
+const operatorCard = (over: Record<string, unknown> = {}) => catalogPublicCompanySchema.parse(base(over));
+const observerCard = (over: Record<string, unknown> = {}) => catalogObserverCompanySchema.parse(base(over));
+const internalCard = (published: ReturnType<typeof operatorCard> | null) =>
+  catalogInternalCompanySchema.parse({
+    contractVersion: 2,
+    view: "internal",
+    profileId: ID,
+    organizationId: uuid(3),
+    bin: "900000000001",
+    profileStatus: "verified",
+    profileRegisteredAt: "2026-11-01T00:00:00.000Z",
+    verifiedAt: "2026-11-11T20:00:00Z",
+    published,
+    selectedSections: SECTION_KINDS.map((kind) =>
+      kind === "main_information"
+        ? { kind, revisionId: uuid(50), basis: "verified", state: "verified", data: mainInformation() }
+        : { kind, revisionId: null, basis: "missing", state: null, data: null },
+    ),
+  });
+
+function open(role: Role, body: unknown, entry = `/companies/${ID}`, options: { locale?: "en" | "ru" } = {}) {
+  stubApi({ "GET /api/auth/me": { body: me(role) }, [`GET ${API}`]: { body } });
+  return renderRoute(entry, { locale: options.locale ?? "en" });
+}
+
+const mainNav = () => document.querySelector('[data-profile-tabs="main"]') as HTMLElement;
+const stickyBar = () => document.querySelector("[data-profile-sticky-bar]") as HTMLElement;
+const mainTab = (tab: string) => mainNav().querySelector(`[data-profile-tab="${tab}"]`) as HTMLElement;
+const current = (nav: HTMLElement) => nav.querySelector('[aria-current="location"]')?.getAttribute("data-profile-tab");
+
+// Вёрстки в jsdom нет: положение шапки, панели и разделов подменяется (прототип: profileSyncSticky, profileAnchorOffset).
+const layout = { shell: 60, headerBottom: 300, barHeight: 50, sections: {} as Record<string, number> };
+let scrollTo: ReturnType<typeof vi.spyOn>;
+const box = (top: number, height: number) =>
+  ({ x: 0, y: top, top, bottom: top + height, left: 0, right: 100, width: 100, height, toJSON: () => ({}) }) as DOMRect;
+function stubLayout(sectionTops: Record<string, number> = { about: 0, products: 400, production: 900, docs: 1500, contacts: 2000 }) {
+  layout.shell = 60;
+  layout.headerBottom = 300;
+  layout.barHeight = 50;
+  layout.sections = sectionTops;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.id === "portal-header") return box(0, layout.shell);
+    if (this.hasAttribute("data-profile-main-header")) return box(layout.headerBottom - 200, 200);
+    if (this.hasAttribute("data-profile-sticky-bar")) return box(layout.shell, layout.barHeight);
+    const tab = this.getAttribute("data-profile-section");
+    if (tab) return box(layout.sections[tab]! - window.scrollY, 400);
+    return box(0, 0);
+  });
+}
+const scrollWindow = (y: number) => {
+  Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: y });
+  act(() => {
+    window.dispatchEvent(new Event("scroll"));
+  });
+};
+
+beforeEach(() => {
+  scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 0 });
+  Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 6000 });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 0 });
+  delete (document.documentElement as { scrollHeight?: number }).scrollHeight;
+});
+
+describe("профиль компании: рамка по прототипу (OPR-09)", () => {
+  it("разметка шапки по прототипу", async () => {
+    stubLayout();
+    const { user } = open("operator", operatorCard({ pendingChanges: true }));
+
+    const page = (await screen.findByRole("heading", { level: 1 })).closest("section") as HTMLElement;
+    expect(page.matches('section[data-screen="OP-03"].profile-page')).toBe(true);
+    expect(page.getAttribute("data-company")).toBe(ID);
+
+    // Крошки: ссылка «Производители» → каталог, разделитель, название.
+    const crumbs = page.firstElementChild as HTMLElement;
+    expect(crumbs.matches("nav.profile-breadcrumbs")).toBe(true);
+    expect(crumbs.getAttribute("aria-label")).toBe(company.breadcrumbs);
+    const [root, separator, current] = Array.from(crumbs.children);
+    expect(root?.tagName).toBe("A");
+    expect(root?.getAttribute("href")).toBe("/catalog");
+    expect(root?.textContent).toBe(company.root);
+    expect(separator?.getAttribute("aria-hidden")).toBe("true");
+    expect(separator?.textContent).toBe("/");
+    expect(current?.classList.contains("truncate")).toBe(true);
+    expect(current?.textContent).toBe("Synthetic Works LLP");
+
+    // Шапка: .profile-header-main > .profile-header-context > .profile-identity > аватар и заголовок.
+    const header = page.querySelector("header.profile-header[data-profile-main-header]") as HTMLElement;
+    expect(header).toBeTruthy();
+    const identity = header.querySelector(".profile-header-main > .profile-header-context > .profile-identity") as HTMLElement;
+    expect(identity.querySelector("span.profile-avatar")?.textContent).toContain("SW");
+    const title = identity.querySelector("h1.profile-title") as HTMLElement;
+    expect(title.textContent).toBe("Synthetic Works LLP");
+    expect(title.getAttribute("title")).toBe("Synthetic Works LLP");
+
+    // Строка мета: «БИН» + копирование, регионы подписями справочника профиля (код — запасной), плашки в порядке прототипа.
+    const meta = identity.querySelector(".profile-meta") as HTMLElement;
+    const [bin, regions, statuses] = Array.from(meta.children);
+    expect(bin?.textContent).toContain(`${en.portal.company.kv.bin} 900000000001`);
+    expect(regions?.textContent).toBe("Atyrau Region, KZ-MAN");
+    expect(statuses?.classList.contains("profile-statuses")).toBe(true);
+    expect(Array.from(statuses!.children).map((badge) => badge.textContent)).toEqual([
+      company.verifiedImbc,
+      en.portal.catalogue.tier.tier_2,
+      company.eondirisData,
+      en.portal.catalogue.freshActive,
+      company.surveyNotDone,
+      en.company.pending,
+    ]);
+    expect(Array.from(statuses!.children).map((badge) => badge.className.match(/badge--(\w+)/)?.[1])).toEqual([
+      "success",
+      "info",
+      "info",
+      "success",
+      "neutral",
+      "warning",
+    ]);
+
+    await user.click(within(meta).getByRole("button", { name: en.portal.catalogue.copyBin }));
+    expect(await navigator.clipboard.readText()).toBe("900000000001");
+
+    // Навигация: пять ссылок-якорей, счётчики только у продукции, документов и контактов.
+    const nav = header.querySelector("nav.profile-tabs") as HTMLElement;
+    expect(nav).toBe(mainNav());
+    expect(nav.getAttribute("aria-label")).toBe(company.sections);
+    const links = Array.from(nav.querySelectorAll("a"));
+    expect(links.map((link) => link.id)).toEqual(PROFILE_TABS.map((_, index) => `profile-tab-${index}`));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(PROFILE_TABS.map((tab) => `#sec-${tab}`));
+    expect(links.map((link) => link.getAttribute("data-fa"))).toEqual(PROFILE_TABS.map(() => "profile-anchor"));
+    expect(links.map((link) => link.getAttribute("data-fv"))).toEqual([...PROFILE_TABS]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      company.tab.about,
+      `${company.tab.products} (1)`,
+      company.tab.production,
+      `${company.tab.docs} (2)`,
+      `${company.tab.contacts} (2)`,
+    ]);
+    expect(links[0]!.getAttribute("aria-current")).toBe("location");
+    expect(nav.querySelectorAll("[aria-current]")).toHaveLength(1);
+
+    // Пять разделов-якорей после блока ссылок.
+    const sectionList = Array.from(page.querySelectorAll(".profile-content > section.profile-anchor-section"));
+    expect(sectionList.map((section) => section.id)).toEqual(PROFILE_TABS.map((tab) => `sec-${tab}`));
+    expect(sectionList.map((section) => section.getAttribute("data-profile-section"))).toEqual([...PROFILE_TABS]);
+    expect(sectionList.map((section) => section.getAttribute("aria-label"))).toEqual([
+      company.tab.about,
+      company.tab.products,
+      company.tab.production,
+      company.tab.docs,
+      company.tab.contacts,
+    ]);
+  });
+
+  it("регион из кода, когда у профиля нет подписей; счётчики и статусы старой карточки (profileView)", () => {
+    const legacy = companyPageSchema.parse(base());
+    const view = profileView(legacy, "en");
+    expect(view.verified).toBeNull();
+    expect(view.regions).toEqual(["KZ-ATY"]);
+    expect(view.counts).toEqual({ products: 0, docs: 0, contacts: 0 });
+    expect(view.name).toBe("Synthetic Works LLP");
+    const full = profileView(operatorCard(), "ru");
+    expect(full.name).toBe("ТОО «Синтетик Воркс»");
+    expect(full.regions).toEqual(["Атырауская область", "KZ-MAN"]);
+    expect(full.counts).toEqual({ products: 1, docs: 2, contacts: 2 });
+    expect(full.verified?.main_information.registry.registered).toBe(true);
+  });
+
+  it("?tab= прокручивает к разделу и отмечает вкладку (OPR-09)", async () => {
+    stubLayout();
+    open("operator", operatorCard(), `/companies/${ID}?tab=docs`);
+    await screen.findByRole("heading", { level: 1 });
+
+    // Положение раздела (1500) − (шапка оболочки 60 + панель 50 + 16).
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1500 - (60 + 50 + 16), behavior: "auto" }));
+    expect(current(mainNav())).toBe("docs");
+    expect(current(stickyBar())).toBe("docs");
+    expect(document.documentElement.style.length).toBe(0);
+    const page = document.querySelector('section[data-screen="OP-03"]') as HTMLElement;
+    expect(page.style.getPropertyValue("--topbar-height")).toBe("60px");
+    expect(page.style.getPropertyValue("--profile-sticky-bar-height")).toBe("50px");
+  });
+
+  it("?tab=bad — «Сведения» и прокрутка к началу страницы", async () => {
+    stubLayout();
+    open("operator", operatorCard(), `/companies/${ID}?tab=bad`);
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" }));
+    expect(current(mainNav())).toBe("about");
+  });
+
+  it("на телефоне панели нет в отступе, а prefers-reduced-motion отключает плавность", async () => {
+    stubLayout();
+    mockSmallScreen(true);
+    open("operator", operatorCard(), `/companies/${ID}?tab=products`);
+    await screen.findByRole("heading", { level: 1 });
+    // 400 − (60 + 0 + 16): на телефоне липкой панели нет (profileStickyHeight).
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 400 - 76, behavior: "auto" }));
+    const page = document.querySelector('section[data-screen="OP-03"]') as HTMLElement;
+    expect(page.style.getPropertyValue("--profile-sticky-bar-height")).toBe("0px");
+  });
+
+  it("прокрутка меняет активную вкладку; щелчок по вкладке прокручивает без смены адреса", async () => {
+    stubLayout();
+    const { user, router } = open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" }));
+    expect(current(mainNav())).toBe("about");
+
+    // Окно ушло на 1450: раздел «Документы» (1500 − 1450 = 50) уже выше отступа 126.
+    scrollWindow(1450);
+    await waitFor(() => expect(current(mainNav())).toBe("docs"));
+    expect(current(stickyBar())).toBe("docs");
+    // Конец страницы — последний раздел.
+    scrollWindow(5400);
+    await waitFor(() => expect(current(mainNav())).toBe("contacts"));
+    scrollWindow(0);
+    await waitFor(() => expect(current(mainNav())).toBe("about"));
+
+    scrollTo.mockClear();
+    const before = router.state.location;
+    await user.click(mainTab("production"));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 900 - 126, behavior: "smooth" });
+    expect(current(mainNav())).toBe("production");
+    // Адрес и состояние перехода не тронуты: «назад» к каталогу сохраняет фильтры (location.state.from).
+    expect(router.state.location).toBe(before);
+    expect(router.state.location.hash).toBe("");
+
+    // Цель держится: пока прокрутка идёт, положение окна вкладку не меняет; колесо цель снимает.
+    scrollWindow(0);
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    });
+    expect(current(mainNav())).toBe("production");
+    act(() => {
+      window.dispatchEvent(new Event("wheel"));
+    });
+    await waitFor(() => expect(current(mainNav())).toBe("about"));
+  });
+
+  it("prefers-reduced-motion: щелчок прокручивает без плавности", async () => {
+    stubLayout();
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+      onchange: null,
+    })) as typeof window.matchMedia;
+    try {
+      const { user } = open("operator", operatorCard());
+      await screen.findByRole("heading", { level: 1 });
+      scrollTo.mockClear();
+      await user.click(mainTab("contacts"));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 2000 - 126, behavior: "auto" });
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("липкая панель inert, пока шапка видна (a11y)", async () => {
+    stubLayout();
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    const bar = stickyBar();
+    expect(bar.matches("div.profile-sticky-bar")).toBe(true);
+    // Шапка в окне: панель скрыта, недоступна для фокуса и чтения с экрана.
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    expect(bar.getAttribute("data-visible")).toBe("false");
+    expect(bar.hasAttribute("inert")).toBe(true);
+    expect(bar.getAttribute("aria-hidden")).toBe("true");
+    // Структура панели.
+    const inner = bar.querySelector(":scope > .profile-sticky-inner") as HTMLElement;
+    expect(inner.querySelector(".profile-sticky-identity > span.profile-sticky-avatar")).toBeTruthy();
+    expect(inner.querySelector(".profile-sticky-identity > span.profile-sticky-name")?.getAttribute("title")).toBe("Synthetic Works LLP");
+    const compact = inner.querySelector("nav.profile-tabs.profile-sticky-tabs") as HTMLElement;
+    expect(compact.getAttribute("data-profile-tabs")).toBe("compact");
+    expect(Array.from(compact.querySelectorAll("a")).map((link) => link.id)).toEqual(
+      PROFILE_TABS.map((_, index) => `profile-sticky-tab-${index}`),
+    );
+    expect(inner.querySelector(".profile-primary.profile-sticky-request")).toBeTruthy();
+
+    // Шапка ушла под шапку оболочки.
+    layout.headerBottom = 20;
+    scrollWindow(700);
+    await waitFor(() => expect(bar.getAttribute("data-visible")).toBe("true"));
+    expect(bar.hasAttribute("inert")).toBe(false);
+    expect(bar.getAttribute("aria-hidden")).toBe("false");
+
+    // Фокус внутри панели при скрытии переходит на ту же вкладку основной навигации (панель не держит фокус).
+    // Окно на 700: раздел «Продукция» (400) выше отступа — он активен.
+    expect(current(mainNav())).toBe("products");
+    const stickyProducts = compact.querySelector('[data-profile-tab="products"]') as HTMLElement;
+    stickyProducts.focus();
+    expect(document.activeElement).toBe(stickyProducts);
+    layout.headerBottom = 300;
+    scrollWindow(0);
+    await waitFor(() => expect(bar.getAttribute("data-visible")).toBe("false"));
+    expect(bar.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(mainTab("products"));
+  });
+
+  it("слушатели и наблюдатели снимаются со страницей", async () => {
+    stubLayout();
+    const watched: Element[] = [];
+    const disconnect = vi.fn();
+    class Observer {
+      observe(target: Element) {
+        watched.push(target);
+      }
+      unobserve() {}
+      disconnect = disconnect;
+    }
+    vi.stubGlobal("ResizeObserver", Observer);
+    const types = ["scroll", "resize", "wheel", "touchstart", "keydown"];
+    const added: [string, unknown][] = [];
+    const removed: [string, unknown][] = [];
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+      if (types.includes(type)) added.push([type, listener]);
+      add(type, listener, options);
+    });
+    vi.spyOn(window, "removeEventListener").mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
+      if (types.includes(type)) removed.push([type, listener]);
+      remove(type, listener, options);
+    });
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(watched.length).toBeGreaterThanOrEqual(3));
+    // Шапка, панель и шапка оболочки (на неё смотрит ещё и сама оболочка — поэтому не равенство списков).
+    for (const element of [document.querySelector("[data-profile-main-header]"), stickyBar(), document.getElementById("portal-header")])
+      expect(watched).toContain(element);
+    const mine = added.filter(([type]) => ["scroll", "wheel", "touchstart", "keydown"].includes(type));
+    expect(mine.length).toBeGreaterThanOrEqual(4);
+
+    cleanup();
+    expect(disconnect).toHaveBeenCalled();
+    for (const entry of added) expect(removed).toContainEqual(entry);
+  });
+});
+
+describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
+  const request = () => screen.queryByRole("link", { name: company.requestData });
+  const pdf = () => screen.queryByRole("button", { name: company.downloadPdf });
+
+  it("оператор: «Запросить данные» и PDF", async () => {
+    const { router, user } = open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    const link = request()!;
+    expect(link.getAttribute("href")).toBe(`/operator/requests/manufacturer?profile=${ID}`);
+    expect(link.classList.contains("profile-primary")).toBe(true);
+    expect(link.getAttribute("data-fa")).toBe("profile-request");
+    expect(link.querySelector("i.ph-paper-plane-tilt")).toBeTruthy();
+    const button = pdf()!;
+    expect(button.classList.contains("profile-primary")).toBe(true);
+    expect(button.getAttribute("data-fa")).toBe("profile-pdf-download");
+    expect(button.querySelector("i.ph-file-pdf")).toBeTruthy();
+    // Те же действия — в панели (в дереве доступности она скрыта).
+    const bar = within(stickyBar());
+    expect(bar.getByText(company.requestData, { selector: ".profile-sticky-request" })).toBeTruthy();
+    expect(stickyBar().querySelector('[data-fa="profile-pdf-download"]')?.classList.contains("profile-sticky-request")).toBe(true);
+    await user.click(link);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/operator/requests/manufacturer"));
+    expect(router.state.location.state).toEqual({ from: `/companies/${ID}` });
+  });
+
+  it("наблюдатель: только PDF", async () => {
+    open("observer", observerCard());
+    await screen.findByRole("heading", { level: 1 });
+    expect(pdf()).toBeTruthy();
+    expect(request()).toBeNull();
+    expect(stickyBar().querySelector(".profile-sticky-request")?.getAttribute("data-fa")).toBe("profile-pdf-download");
+  });
+
+  it.each(["expert", "director"] as const)("%s: ни запроса, ни PDF — ни с публикацией, ни без", async (role) => {
+    for (const card of [internalCard(operatorCard()), internalCard(null)]) {
+      open(role, card);
+      await screen.findByRole("heading", { level: 1 });
+      expect(request()).toBeNull();
+      expect(pdf()).toBeNull();
+      expect(document.querySelector('[data-fa="profile-pdf-download"]')).toBeNull();
+      expect(document.querySelector('[data-fa="profile-request"]')).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe("«Работа с компанией» по ролям (GEN-08)", () => {
+  const block = () => document.querySelector("section.imbc-card.sme-block") as HTMLElement | null;
+  const links = () =>
+    Array.from(block()?.querySelectorAll(".sme-buttons > a") ?? []).map((a) => [a.textContent, a.getAttribute("href")]);
+
+  it("оператор: заметки, оба вида запросов, сотрудничество, визиты", async () => {
+    const { router, user } = open("operator", operatorCard(), `/companies/${ID}`);
+    await screen.findByRole("heading", { level: 1 });
+    expect(block()?.querySelector("header > h2.section-title")?.textContent).toBe(company.work);
+    expect(links()).toEqual([
+      [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
+      [en.operatorRequests.titleManufacturer, `/operator/requests/manufacturer?profile=${ID}`],
+      [en.operatorRequests.titleImbc, `/operator/requests?profile=${ID}`],
+      [en.operatorCooperation.title, `/companies/${ID}/operator-cooperation`],
+      [en.operatorVisits.title, `/companies/${ID}/operator-visits`],
+    ]);
+    expect(block()?.querySelector(".sme-buttons > a")?.className).toContain("button--secondary");
+    await user.click(within(block()!).getByRole("link", { name: en.operatorNotes.title }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/companies/${ID}/operator-notes`));
+    expect(router.state.location.state).toEqual({ from: `/companies/${ID}`, companyFrom: undefined });
+  });
+
+  it.each(["expert", "director"] as const)("%s: сотрудничество и визиты IMBC, due diligence, записи", async (role) => {
+    open(role, internalCard(operatorCard()));
+    await screen.findByRole("heading", { level: 1 });
+    expect(links()).toEqual([
+      [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
+      [en.operatorCooperation.title, `/imbc/profiles/${ID}/operator-cooperation`],
+      [en.operatorVisits.title, `/imbc/profiles/${ID}/operator-visits`],
+      [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],
+      [en.siteSurvey.openSurveys, `/imbc/profiles/${ID}/site-surveys`],
+      [en.imbcRecords.open, `/imbc/profiles/${ID}/records`],
+      [en.agarCdp.open, `/imbc/profiles/${ID}/agar-cdp`],
+    ]);
+  });
+
+  it("наблюдатель: блока нет; на телефоне у оператора ссылки остаются", async () => {
+    open("observer", observerCard());
+    await screen.findByRole("heading", { level: 1 });
+    expect(block()).toBeNull();
+    cleanup();
+
+    mockSmallScreen(true);
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    expect(links()).toHaveLength(5);
+  });
+});
+
+describe("внутренняя карточка без публикации и состояния", () => {
+  it("внутренняя карточка без публикации — сведения и ссылка на записи IMBC", async () => {
+    open("director", internalCard(null), `/companies/${ID}?tab=docs`);
+    const title = await screen.findByRole("heading", { level: 1, name: "Synthetic Works LLP" });
+    const page = title.closest("section") as HTMLElement;
+    expect(page.matches('section[data-screen="OP-03"].profile-page')).toBe(true);
+    expect(page.querySelector("nav.profile-breadcrumbs")).toBeTruthy();
+    // Без навигации, липкой панели и якорных разделов.
+    expect(page.querySelector("nav.profile-tabs")).toBeNull();
+    expect(page.querySelector("[data-profile-sticky-bar]")).toBeNull();
+    expect(page.querySelector("[data-profile-section]")).toBeNull();
+    expect(page.querySelector(".profile-statuses")?.textContent).toBe(en.profile.statusValue.verified);
+
+    const card = page.querySelector("section.profile-card") as HTMLElement;
+    expect(card.querySelector("h2")?.textContent).toBe(company.tab.about);
+    const rows = Array.from(card.querySelectorAll(".kv-row")).map((row) => [
+      row.querySelector(".kv-label")?.textContent,
+      row.querySelector(".kv-value")?.textContent,
+    ]);
+    expect(rows).toEqual([
+      [en.company.bin, "900000000001"],
+      [en.profile.status, en.profile.statusValue.verified],
+      [en.profile.registeredAt, "Nov 1, 2026"],
+      [en.company.verifiedAt, "Nov 12, 2026"],
+    ]);
+    expect(within(card).getByText(en.catalogCompany.noPublishedCard)).toBeTruthy();
+    const records = within(card).getByRole("link", { name: en.imbcRecords.open });
+    expect(records.getAttribute("href")).toBe(`/imbc/profiles/${ID}/records`);
+    expect(document.title).toBe(`Synthetic Works LLP · ${en.common.appName}`);
+    expect(document.querySelectorAll("title")).toHaveLength(1);
+  });
+
+  it("загрузка — скелет в шапке и четыре карточки; один заголовок вкладки", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      [`GET ${API}`]: () => new Promise<Response>(() => {}),
+    });
+    renderRoute(`/companies/${ID}`, { locale: "ru" });
+    await waitFor(() => expect(document.querySelector(".profile-page .skeleton-line")).toBeTruthy());
+    expect(document.querySelectorAll(".skeleton-grid .skeleton-card")).toHaveLength(4);
+    expect(document.title).toBe(`${ru.company.title} · ${ru.common.appName}`);
+    expect(document.querySelectorAll("title")).toHaveLength(1);
+    expect(screen.queryAllByRole("heading", { level: 1 })).toHaveLength(0);
+  });
+});
