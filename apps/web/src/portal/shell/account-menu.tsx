@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
 import type { Me, useLogout } from "@/lib/session";
+import { personInitials } from "@/portal/ui/format";
 import { Icon } from "@/portal/ui/icon";
 
 /** Код роли на аватаре, когда имени нет (`RBAC.active.code` в js/rbac.js). */
@@ -15,17 +16,6 @@ const ROLE_CODE: Record<Role, string> = {
   expert: "SME",
   administrator: "ADM",
 };
-
-/** Инициалы человека — `UI.personInitials` из js/ui.js: первые буквы двух первых слов. */
-function personInitials(name: string | null | undefined): string {
-  return String(name ?? "")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? "")
-    .join("")
-    .toLocaleUpperCase();
-}
 
 /**
  * Вторая строка сводки — организация. Для SME и администратора это подпись IMBC, как в прототипе;
