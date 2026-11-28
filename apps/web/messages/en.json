@@ -2825,6 +2825,7 @@
       "perPage": "Per Page",
       "previousPage": "Previous Page",
       "nextPage": "Next Page",
+      "sortByColumn": "Sort by {name}",
       "selectValue": "Select a Value",
       "filter": "Filter",
       "period": "Period",

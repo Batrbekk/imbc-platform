@@ -2825,6 +2825,7 @@
       "perPage": "Бетте",
       "previousPage": "Алдыңғы бет",
       "nextPage": "Келесі бет",
+      "sortByColumn": "«{name}» бағаны бойынша сұрыптау",
       "selectValue": "Мән таңдау",
       "filter": "Сүзгі",
       "period": "Кезең",
