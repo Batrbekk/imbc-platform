@@ -3,14 +3,12 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
-import { SessionExit } from "@/components/auth/session-exit";
 import { SessionStatus } from "@/components/auth/session-status";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { api, ApiError } from "@/lib/api";
 import { signInDestination } from "@/lib/auth-navigation";
 import { authDestination, meKey, useMe, type Me } from "@/lib/session";
+import { AuthExit } from "@/portal/auth/auth-exit";
+import { AuthSubmit } from "@/portal/auth/auth-parts";
 
 export function AcceptButton({ returnTo }: { returnTo: string }) {
   const t = useTranslations("responsibility");
@@ -57,17 +55,22 @@ export function AcceptButton({ returnTo }: { returnTo: string }) {
     );
   }
   return (
-    <div className="space-y-4">
-      {accept.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>{t("error")}</AlertDescription>
-        </Alert>
-      )}
-      <Button className="w-full" size="lg" onClick={() => accept.mutate()} disabled={accept.isPending}>
-        {accept.isPending && <Spinner />}
-        {t("accept")}
-      </Button>
-      <SessionExit />
-    </div>
+    <>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          accept.mutate();
+        }}
+      >
+        {accept.isError && (
+          <p className="auth-error" role="alert">
+            {t("error")}
+          </p>
+        )}
+        <AuthSubmit label={t("accept")} pending={accept.isPending} />
+      </form>
+      <AuthExit />
+    </>
   );
 }

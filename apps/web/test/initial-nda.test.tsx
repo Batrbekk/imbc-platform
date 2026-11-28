@@ -64,7 +64,7 @@ describe("FC-02: migrated manufacturer's first sign-in", () => {
     const button = screen.getByRole("button", { name: en.initialNda.accept });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     const checkbox = screen.getByRole("checkbox", { name: en.initialNda.checkbox });
-    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
     await user.click(checkbox);
     expect((button as HTMLButtonElement).disabled).toBe(false);
     await user.click(button);
@@ -99,7 +99,7 @@ describe("FC-02: migrated manufacturer's first sign-in", () => {
     await user.click(button());
     await screen.findByText(kk.initialNda.changed);
     await screen.findByText("Synthetic major version 7.");
-    expect(checkbox().getAttribute("aria-checked")).toBe("false");
+    expect((checkbox() as HTMLInputElement).checked).toBe(false);
     expect((button() as HTMLButtonElement).disabled).toBe(true);
     await user.click(checkbox());
     await user.click(button());
@@ -165,7 +165,7 @@ describe("FC-02: migrated manufacturer's first sign-in", () => {
     const { user } = renderRoute(ndaUrl("/account"), { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.initialNda.continue }));
     await screen.findByText("Agreement for the next account.");
-    expect(screen.getByRole("checkbox", { name: en.initialNda.checkbox }).getAttribute("aria-checked")).toBe("false");
+    expect((screen.getByRole("checkbox", { name: en.initialNda.checkbox }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("button", { name: en.initialNda.accept }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.mock.calls.filter(([path, init]) => path === apiPath && init?.method === "POST")).toHaveLength(1);
   });

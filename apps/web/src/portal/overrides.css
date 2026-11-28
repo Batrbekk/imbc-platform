@@ -24,3 +24,19 @@
     display: table;
   }
 }
+
+/* Экран /auth/nda (первый вход производителя, FC-02). Экрана с юридическим текстом в прототипе нет: текст соглашения
+   лежит в записи `.auth-record` (как список в `invite`) и может быть длинным. Блок получает прокрутку с ограничением
+   по высоте, перенос абзацев как в тексте из API и кольцо фокуса: область в порядке Tab, чтобы текст читался с клавиатуры. */
+.auth-record > [role='document'] {
+  max-height: 36dvh;
+  overflow-y: auto;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.auth-record > [role='document']:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

@@ -269,10 +269,10 @@ describe("AuthCard и остальные части", () => {
 });
 
 describe("AuthLayout", () => {
-  it("кладёт маршрут в рамку; view — по адресу; правой панели реестра нет", () => {
+  it("кладёт маршрут в рамку; view — из handle маршрута (задача 3); правой панели реестра нет", () => {
     renderRoute("/auth/nda", {
       locale: "ru",
-      routes: [{ element: <AuthLayout />, children: [{ path: "/auth/nda", element: <p id="page">nda</p> }] }],
+      routes: [{ element: <AuthLayout />, children: [{ path: "/auth/nda", handle: { authView: "nda" }, element: <p id="page">nda</p> }] }],
     });
     expect(q(".auth-content").getAttribute("data-auth-view")).toBe("nda");
     expect(document.body.dataset.auth).toBe("nda");

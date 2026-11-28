@@ -11,20 +11,15 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
-import { SessionExit } from "@/components/auth/session-exit";
 import { SessionStatus } from "@/components/auth/session-status";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { authDestination, signInDestination } from "@/lib/auth-navigation";
 import { meKey, useMe } from "@/lib/session";
-
-import { AuthScreen } from "./auth-screen";
+import { AuthCard } from "@/portal/auth/auth-card";
+import { AuthExit } from "@/portal/auth/auth-exit";
+import { AuthAgree, AuthSubmit } from "@/portal/auth/auth-parts";
+import { Badge } from "@/portal/ui/badge";
 
 const initialNda = "/v1/nda/initial";
 
@@ -51,7 +46,7 @@ export function InitialNdaPage() {
     }
   }, [me.error, navigate, next, ready, returnTo]);
   return (
-    <AuthScreen wide title={t("title")} description={t("description")}>
+    <AuthCard wide title={t("title")} hint={t("description")}>
       <PageTitle title={t("title")} />
       {ready && me.data ? (
         <NdaForm
@@ -66,7 +61,7 @@ export function InitialNdaPage() {
           retry={() => void me.refetch()}
         />
       )}
-    </AuthScreen>
+    </AuthCard>
   );
 }
 
@@ -76,7 +71,6 @@ function NdaForm({ accountId, organizationId, target }: { accountId: string; org
   const format = useFormat();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const checkboxId = useId();
   const titleId = useId();
   const [tick, setTick] = useState<CurrentNdaState["nda"] | null>(null);
   const [notice, setNotice] = useState<"changed" | "acceptanceRequired" | null>(null);
@@ -152,98 +146,73 @@ function NdaForm({ accountId, organizationId, target }: { accountId: string; org
   }
   const reason = notice ?? (state && tick !== null && !checked ? "changed" : null);
   const canContinue = !!state && !nda.isFetching && !accept.isPending && (state.accepted || checked);
+  // Карточка `invite` прототипа: запись `.auth-record` с текстом соглашения, форма, согласие `.auth-agree` и кнопка.
+  // Экрана NDA в прототипе нет (шаг нашего потока входа), текст лежит в записи, как список в `invite`.
+  const retry = (onClick: () => void, disabled: boolean) => (
+    <button type="button" className="button button--secondary auth-submit" disabled={disabled} onClick={onClick}>
+      <span>{t("retry")}</span>
+    </button>
+  );
   return (
     <>
       {reason && (
-        <Alert>
-          <AlertDescription>{t(reason)}</AlertDescription>
-        </Alert>
+        <p className="auth-error" role="alert">
+          {t(reason)}
+        </p>
       )}
       {recheckAccount ? (
-        <div className="space-y-3">
-          <Alert>
-            <AlertDescription>{t(staleAccount ? "accountChanged" : "unavailable")}</AlertDescription>
-          </Alert>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            disabled={nda.isFetching}
-            onClick={() => {
-              setTick(null);
-              accept.reset();
-              void qc.invalidateQueries({ queryKey: meKey });
-              void nda.refetch();
-            }}
-          >
-            {t("retry")}
-          </Button>
-        </div>
+        <>
+          <p className="auth-error" role="alert">
+            {t(staleAccount ? "accountChanged" : "unavailable")}
+          </p>
+          {retry(() => {
+            setTick(null);
+            accept.reset();
+            void qc.invalidateQueries({ queryKey: meKey });
+            void nda.refetch();
+          }, nda.isFetching)}
+        </>
       ) : nda.isError && !previousStep ? (
-        <div className="space-y-3">
-          <Alert variant="destructive">
-            <AlertDescription>{t("unavailable")}</AlertDescription>
-          </Alert>
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={() => void nda.refetch()}
-            disabled={nda.isFetching}
-          >
-            {t("retry")}
-          </Button>
-        </div>
+        <>
+          <p className="auth-error" role="alert">
+            {t("unavailable")}
+          </p>
+          {retry(() => void nda.refetch(), nda.isFetching)}
+        </>
       ) : !state ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
-          {t("loading")}
-        </p>
+        <p role="status">{t("loading")}</p>
       ) : (
-        <form onSubmit={submit} className="space-y-4">
-          <div className="space-y-2">
+        <form noValidate onSubmit={submit}>
+          <div className="auth-record">
+            <h3 id={titleId}>{legal("nda.title", { version: format.number(state.nda.version) })}</h3>
             {LEGAL_PLACEHOLDER_MARKER.test(state.nda.body.trimStart()) && (
-              <Badge variant="secondary">{legal("placeholder")}</Badge>
+              <Badge label={legal("placeholder")} tone="warning" />
             )}
-            <h2 id={titleId} className="text-sm font-medium">
-              {legal("nda.title", { version: format.number(state.nda.version) })}
-            </h2>
-            <div
-              role="document"
-              aria-labelledby={titleId}
-              tabIndex={0}
-              className="max-h-[36dvh] min-h-28 overflow-y-auto rounded-md border p-4 text-sm leading-relaxed break-words whitespace-pre-wrap outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
+            <div role="document" aria-labelledby={titleId} tabIndex={0}>
               {state.nda.body}
             </div>
           </div>
           {state.accepted ? (
-            <p className="text-sm text-muted-foreground">{t("alreadyAccepted")}</p>
+            <p>{t("alreadyAccepted")}</p>
           ) : (
-            <div className="flex items-start gap-3">
-              <Checkbox
-                id={checkboxId}
-                checked={checked}
-                disabled={nda.isFetching || accept.isPending}
-                onCheckedChange={(value) => setTick(value ? state.nda : null)}
-              />
-              <Label htmlFor={checkboxId} className="leading-snug">
-                {t("checkbox")}
-              </Label>
-            </div>
+            <AuthAgree
+              name="nda"
+              checked={checked}
+              disabled={nda.isFetching || accept.isPending}
+              onChange={(event) => setTick(event.target.checked ? state.nda : null)}
+            >
+              {t("checkbox")}
+            </AuthAgree>
           )}
           {accept.isError && !previousStep && !reason && (
-            <Alert variant="destructive">
-              <AlertDescription>{t("saveError")}</AlertDescription>
-            </Alert>
+            <p className="auth-error" role="alert">
+              {t("saveError")}
+            </p>
           )}
-          <Button type="submit" size="lg" className="w-full" disabled={!canContinue}>
-            {accept.isPending && <Spinner />}
-            {t(state.accepted ? "continue" : "accept")}
-          </Button>
+          <AuthSubmit label={t(state.accepted ? "continue" : "accept")} pending={accept.isPending} disabled={!canContinue} />
         </form>
       )}
-      <SessionExit />
+      <AuthExit />
     </>
   );
 }

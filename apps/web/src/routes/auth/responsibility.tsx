@@ -3,20 +3,20 @@ import { useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
+import { AuthCard } from "@/portal/auth/auth-card";
 
 import { AcceptButton } from "./accept-button";
-import { AuthScreen } from "./auth-screen";
 
 /** Диалог ответственности при первом входе (AUTH-10). Без согласия остальные маршруты закрыты. */
 export function ResponsibilityPage() {
   const [params] = useSearchParams();
   const t = useTranslations("responsibility");
   return (
-    <AuthScreen title={t("title")}>
+    <AuthCard title={t("title")}>
       <PageTitle title={t("title")} />
-      {/* Текст согласия — не пояснение к заголовку: полным цветом и по левому краю. */}
-      <p className="text-base leading-relaxed">{t("text")}</p>
+      {/* Текст согласия — абзац карточки, как пояснение `resetSent` в `reset` прототипа. */}
+      <p>{t("text")}</p>
       <AcceptButton returnTo={safeReturnTo(params.get("returnTo"))} />
-    </AuthScreen>
+    </AuthCard>
   );
 }

@@ -1,24 +1,21 @@
-import { Outlet, useLocation } from "react-router";
+import { Outlet, useMatches } from "react-router";
 
 import { AuthFrame, type AuthView } from "@/portal/auth/auth-frame";
 
-/** Экран по адресу: на эти пути ведут редиректы BFF (ADR-04). */
-const VIEWS: Record<string, AuthView> = {
-  "/login": "login",
-  "/register": "register",
-  "/auth/verify": "verify",
-  "/auth/responsibility": "responsibility",
-  "/auth/nda": "nda",
-};
+/** `handle` маршрута входа: экран рамки (`body[data-auth]`, `data-auth-view`). Без него рамка рисует «login». */
+export type AuthRouteHandle = { authView?: AuthView };
 
 /**
  * Общая рамка экранов входа по утверждённому дизайну: все они принадлежат IMBC, интерфейс IdP не показывается.
- * Правой панели реестра в дизайне нет; тексты `authLayout.*` остаются в словарях до уборки.
+ * Экран берётся из `handle.authView` совпавшего маршрута, а не из адреса: новый путь без `handle` не становится
+ * чужим экраном молча. Правой панели реестра в дизайне нет; тексты `authLayout.*` остаются в словарях до уборки.
  */
 export function AuthLayout() {
-  const { pathname } = useLocation();
+  const view = useMatches()
+    .map((match) => (match.handle as AuthRouteHandle | undefined)?.authView)
+    .findLast(Boolean);
   return (
-    <AuthFrame view={VIEWS[pathname] ?? "login"}>
+    <AuthFrame view={view ?? "login"}>
       <Outlet />
     </AuthFrame>
   );

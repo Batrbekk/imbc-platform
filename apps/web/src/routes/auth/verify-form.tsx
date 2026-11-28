@@ -1,21 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MailCheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
-import { SessionExit } from "@/components/auth/session-exit";
 import { SessionStatus } from "@/components/auth/session-status";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
-import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp";
-import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { signInDestination } from "@/lib/auth-navigation";
 import { authDestination, meKey, useMe, type Me } from "@/lib/session";
 import { useCooldown } from "@/lib/use-cooldown";
+import { AuthExit } from "@/portal/auth/auth-exit";
+import { AuthField } from "@/portal/auth/auth-field";
+import { AuthSubmit } from "@/portal/auth/auth-parts";
+import { Icon } from "@/portal/ui/icon";
 
 type SendResult = { sent: boolean; reason?: string; retryAfter?: number; expiresAt?: string };
 
@@ -104,14 +101,16 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
       ? t(developmentCode ? "developmentTooSoon" : "tooSoon")
       : t(developmentCode ? "developmentSendError" : "sendError");
 
+  // Разметка — по образцу `reset`/`invite` прототипа (в нём шага с кодом нет): запись с адресом, форма с полем и
+  // кнопкой, вторичное действие. Один 6-значный ввод вместо сегментов `input-otp`: в дизайне сегментов нет.
   return (
-    <div className="space-y-5">
-      <div className="rounded-lg bg-muted/60 p-4 text-sm" aria-live="polite">
-        <div className="mb-1 flex items-center gap-2 font-medium">
-          <MailCheckIcon className="size-4 shrink-0 text-primary" />
-          <span className="break-all">{me.data.user.email}</span>
-        </div>
-        <p className="text-muted-foreground">
+    <>
+      <div className="auth-record" aria-live="polite">
+        <h3>
+          <Icon name="envelope-simple" />
+          {me.data.user.email}
+        </h3>
+        <p>
           {developmentCode
             ? t("developmentCode")
             : send.isPending
@@ -126,79 +125,49 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
         </p>
       </div>
       {send.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>{sendMessage}</AlertDescription>
-        </Alert>
+        <p className="auth-error" role="alert">
+          {sendMessage}
+        </p>
       )}
       <form
-        className="space-y-5"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           if (code.length === 6 && !verify.isPending) verify.mutate();
         }}
       >
-        <Field data-invalid={verify.isError || undefined} className="items-center">
-          <FieldLabel htmlFor="email-code">{t("codeLabel")}</FieldLabel>
-          {/* Класс cn-input-otp в base-nova без стилей: промежуток между группами цифр задаёт gap-2. */}
-          <InputOTP
-            id="email-code"
-            containerClassName="justify-center gap-2"
-            maxLength={6}
-            value={code}
-            onChange={setCode}
-            autoFocus
-            autoComplete="one-time-code"
-            inputMode="numeric"
-            pattern="^[0-9]*$"
-            aria-invalid={verify.isError}
-            aria-describedby={verify.isError ? "code-error" : "code-help"}
-          >
-            <InputOTPGroup>
-              {[0, 1, 2].map((index) => (
-                <InputOTPSlot key={index} index={index} className="h-11 w-8 text-lg sm:w-10" />
-              ))}
-            </InputOTPGroup>
-            <InputOTPSeparator />
-            <InputOTPGroup>
-              {[3, 4, 5].map((index) => (
-                <InputOTPSlot key={index} index={index} className="h-11 w-8 text-lg sm:w-10" />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-          {verify.isError && <FieldError id="code-error">{verifyMessage}</FieldError>}
-          <p id="code-help" className="text-center text-xs text-muted-foreground">
-            {t("expiryHint")}
-          </p>
-        </Field>
-        <Button
-          type="submit"
-          className="w-full"
-          size="lg"
-          disabled={code.length !== 6 || verify.isPending || errorCode === "otp_locked" || errorCode === "otp_expired"}
-        >
-          {verify.isPending && <Spinner />}
-          {t("button")}
-        </Button>
+        <AuthField
+          name="code"
+          label={t("codeLabel")}
+          autoComplete="one-time-code"
+          value={code}
+          onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+          error={verify.isError ? verifyMessage : undefined}
+          inputProps={{ inputMode: "numeric", maxLength: 6, pattern: "[0-9]*", autoFocus: true }}
+        />
+        <p>{t("expiryHint")}</p>
+        <AuthSubmit
+          label={t("button")}
+          pending={verify.isPending}
+          disabled={code.length !== 6 || errorCode === "otp_locked" || errorCode === "otp_expired"}
+        />
       </form>
-      <div className="space-y-3">
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full"
-          onClick={() => send.mutate()}
-          disabled={send.isPending || cooldown.seconds > 0}
-        >
-          {send.isPending && <Spinner />}
+      <button
+        type="button"
+        className="button button--secondary auth-submit"
+        onClick={() => send.mutate()}
+        disabled={send.isPending || cooldown.seconds > 0}
+        aria-busy={send.isPending ? "true" : undefined}
+      >
+        <span>
           {cooldown.seconds > 0
             ? t(developmentCode ? "developmentResendIn" : "resendIn", { seconds: format.number(cooldown.seconds) })
             : t(developmentCode ? "developmentResend" : "resend")}
-        </Button>
-        {!developmentCode && (
-          <p className="text-center text-xs leading-relaxed text-muted-foreground">{t("deliveryHint")}</p>
-        )}
-        <p className="text-center text-xs leading-relaxed text-muted-foreground">{t("trust")}</p>
-      </div>
-      <SessionExit changeAccount />
-    </div>
+        </span>
+      </button>
+      {!developmentCode && <p>{t("deliveryHint")}</p>}
+      <p>{t("trust")}</p>
+      <AuthExit changeAccount />
+    </>
   );
 }

@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import { createBrowserRouter, type DataRouter, type RouteObject } from "react-router";
 
 import type { AppRouteHandle } from "@/components/app/app-shell";
-import { AuthLayout } from "@/routes/auth/layout";
+import { AuthLayout, type AuthRouteHandle } from "@/routes/auth/layout";
 import { LoginPage } from "@/routes/auth/login";
 import { InitialNdaPage } from "@/routes/auth/initial-nda";
 import { RegisterPage } from "@/routes/auth/register";
@@ -45,11 +45,11 @@ export const routes: RouteObject[] = [
         // Экраны входа: на эти адреса ведут редиректы BFF, поэтому они не меняются (ADR-04).
         element: <AuthLayout />,
         children: [
-          { path: "login", element: <LoginPage /> },
-          { path: "register", element: <RegisterPage /> },
-          { path: "auth/verify", element: <VerifyPage /> },
-          { path: "auth/responsibility", element: <ResponsibilityPage /> },
-          { path: "auth/nda", element: <InitialNdaPage /> },
+          { path: "login", handle: { authView: "login" } satisfies AuthRouteHandle, element: <LoginPage /> },
+          { path: "register", handle: { authView: "register" } satisfies AuthRouteHandle, element: <RegisterPage /> },
+          { path: "auth/verify", handle: { authView: "verify" } satisfies AuthRouteHandle, element: <VerifyPage /> },
+          { path: "auth/responsibility", handle: { authView: "responsibility" } satisfies AuthRouteHandle, element: <ResponsibilityPage /> },
+          { path: "auth/nda", handle: { authView: "nda" } satisfies AuthRouteHandle, element: <InitialNdaPage /> },
         ],
       },
       {

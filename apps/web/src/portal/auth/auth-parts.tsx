@@ -3,23 +3,28 @@ import { Link } from "react-router";
 
 import { Icon } from "@/portal/ui/icon";
 
-/** Кнопка отправки — `primary`. Пока `pending`, подпись заменяется на `pendingLabel` («checking»/«saving») и кнопка недоступна. */
+/**
+ * Кнопка отправки — `primary`. Пока `pending`, подпись заменяется на `pendingLabel` («checking»/«saving») и кнопка
+ * недоступна. `disabled` — своё условие экрана (в прототипе его нет: код шага входа проверяется до отправки).
+ */
 export function AuthSubmit({
   label,
   icon = "arrow-right",
   pending,
   pendingLabel,
+  disabled,
 }: {
   label: string;
   icon?: string;
   pending?: boolean;
   pendingLabel?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="submit"
       className="button button--primary auth-submit"
-      disabled={pending}
+      disabled={pending || disabled}
       aria-busy={pending ? "true" : undefined}
     >
       <span>{pending && pendingLabel ? pendingLabel : label}</span>
@@ -88,12 +93,14 @@ export function AuthAgree({
   name,
   checked,
   onChange,
+  disabled,
   error,
   children,
 }: {
   name: string;
   checked: boolean;
   onChange: ChangeEventHandler<HTMLInputElement>;
+  disabled?: boolean;
   error?: string;
   children: ReactNode;
 }) {
@@ -107,6 +114,7 @@ export function AuthAgree({
           required
           checked={checked}
           onChange={onChange}
+          disabled={disabled}
           aria-describedby={`auth-${name}-error`}
           aria-invalid={error ? "true" : undefined}
         />

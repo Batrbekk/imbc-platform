@@ -138,7 +138,7 @@ describe("вход (ADR-04, AUTH-01)", () => {
     expect(document.querySelector(".auth-brand img")?.getAttribute("alt")).toBe("");
     expect(document.querySelector(".auth-brand")?.closest("a")).toBeNull();
 
-    await user.click(screen.getByRole("link", { name: kk.common.register }));
+    await user.click(screen.getByRole("link", { name: kk.portal.auth.registerLink }));
     expect(router.state.location.pathname).toBe("/register");
     expect(await screen.findByRole("heading", { name: kk.register.title })).toBeTruthy();
     expect(leaveApp).not.toHaveBeenCalled();
@@ -327,7 +327,8 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
 
     const countdown = await screen.findByRole("button", { name: kk.verify.resendIn.replace("{seconds}", "30") });
     expect((countdown as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toBe(kk.verify.tooSoon);
+    // Рядом с сообщением в карточке есть пустое `p.auth-error[role=alert]` поля кода: ищем по тексту.
+    expect(screen.getByText(kk.verify.tooSoon).getAttribute("role")).toBe("alert");
     expect(sends).toBe(2);
   });
 
