@@ -384,6 +384,7 @@ describe("/register — карточка по register прототипа с п�
     }
     // Пояснение NDA привязано к галочке.
     const nda = document.querySelector<HTMLInputElement>("#auth-acceptNda")!;
+    expect(document.querySelector("#auth-acceptNda-hint")!.tagName).toBe("DIV");
     expect(
       nda
         .getAttribute("aria-describedby")!
@@ -392,7 +393,7 @@ describe("/register — карточка по register прототипа с п�
     ).toContain(R.ndaHint);
   });
 
-  it("подсказки БИН и почты — p.auth-strength, привязаны к полям вместе с ошибкой", async () => {
+  it("подсказки БИН и почты — div.auth-strength > span (как в field() прототипа, не p: `.auth-card p` перебил бы 12 px), привязаны к полям вместе с ошибкой", async () => {
     stubApi(TERMS);
     renderRoute("/register", { locale: "ru" });
     await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
@@ -403,10 +404,12 @@ describe("/register — карточка по register прототипа с п�
       const input = q<HTMLInputElement>(`#auth-${name}`);
       const ids = input.getAttribute("aria-describedby")!.split(" ");
       expect(ids).toEqual([`auth-${name}-hint`, `auth-${name}-error`]);
-      const p = document.getElementById(ids[0]!)!;
-      expect(p.tagName).toBe("P");
-      expect(classes(p)).toBe("auth-strength");
-      expect(p.textContent).toBe(hint);
+      const box = document.getElementById(ids[0]!)!;
+      expect(box.tagName).toBe("DIV");
+      expect(classes(box)).toBe("auth-strength");
+      expect(box.children).toHaveLength(1);
+      expect(box.firstElementChild!.tagName).toBe("SPAN");
+      expect(box.firstElementChild!.textContent).toBe(hint);
     }
   });
 

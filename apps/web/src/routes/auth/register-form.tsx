@@ -270,9 +270,9 @@ export function RegisterForm() {
           ) : null}
           {termsAlert}
           {!nda && !terms.isError && (
-            <p id={TERMS_STATUS} className="auth-strength" role="status">
-              {common("loading")}
-            </p>
+            <div id={TERMS_STATUS} className="auth-strength" role="status">
+              <span>{common("loading")}</span>
+            </div>
           )}
         </section>
         {showSubmitError && <AuthError id="auth-register-error">{registrationError}</AuthError>}

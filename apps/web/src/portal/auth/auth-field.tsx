@@ -6,8 +6,8 @@ import { contactPlaceholder } from "./contact-placeholder";
  * Поле формы входа — `field` прототипа без пароля (формы приложения пароль не принимают, AUTH-01).
  * Работает управляемо (`value`/`onChange`), неуправляемо (`defaultValue`) и с `register(...)`
  * react-hook-form через `inputProps`. Текст ошибки — готовая строка; пустая — `<p>` остаётся, как в прототипе.
- * `hint` — пояснение под полем: `p.auth-strength` (единственная подсказка поля в прототипе — под паролем, без шкалы
- * надёжности); идёт в `aria-describedby` перед ошибкой.
+ * `hint` — пояснение под полем: `div.auth-strength > span` (единственная подсказка поля в прототипе — под паролем, без шкалы
+ * надёжности; разметка `field()` — div со span, не абзац: `.auth-card p` перебил бы размер 12 px); идёт в `aria-describedby` перед ошибкой.
  */
 export function AuthField({
   name,
@@ -67,9 +67,9 @@ export function AuthField({
         {...inputProps}
       />
       {hint && (
-        <p id={`${id}-hint`} className="auth-strength">
-          {hint}
-        </p>
+        <div id={`${id}-hint`} className="auth-strength">
+          <span>{hint}</span>
+        </div>
       )}
       <p id={`${id}-error`} className="auth-error" role="alert">
         {error}

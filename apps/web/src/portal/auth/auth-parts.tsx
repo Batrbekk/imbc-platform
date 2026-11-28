@@ -107,7 +107,7 @@ export function AuthAgree({
   onChange: ChangeEventHandler<HTMLInputElement>;
   disabled?: boolean;
   error?: string;
-  /** Пояснение под подписью (вне `label`, чтобы не попасть в имя галочки): `p.auth-strength`. */
+  /** Пояснение под подписью (вне `label`, чтобы не попасть в имя галочки): `div.auth-strength > span`. */
   hint?: string;
   children: ReactNode;
 }) {
@@ -128,9 +128,9 @@ export function AuthAgree({
         {children}
       </label>
       {hint && (
-        <p id={`auth-${name}-hint`} className="auth-strength">
-          {hint}
-        </p>
+        <div id={`auth-${name}-hint`} className="auth-strength">
+          <span>{hint}</span>
+        </div>
       )}
       <AuthError id={`auth-${name}-error`}>{error}</AuthError>
     </div>
