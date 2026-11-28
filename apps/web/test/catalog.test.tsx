@@ -125,11 +125,11 @@ describe("каталог (OPR-04, OPR-05)", () => {
     });
     expect(surveyed.textContent).toContain(ru.portal.catalogue.surveyYes);
     expect(surveyed.textContent).not.toContain("true");
-    // «Единый реестр» — в «Ещё фильтры»: без значения показывает «Любое значение».
+    // «Единый реестр» — в «Ещё фильтры»: без значения кнопка показывает название поля, «Любое значение» — первый вариант списка.
     await openMore(user, "ru");
     const unified = screen.getByRole("button", { name: ru.portal.catalogue.unifiedRegister });
-    expect(unified.textContent).toContain(ru.portal.catalogue.unifiedAny);
-    expect(unified.textContent).not.toContain("any");
+    expect(unified.textContent).toContain(ru.portal.catalogue.unifiedRegister);
+    expect(unified.textContent).not.toContain(ru.portal.catalogue.unifiedAny);
     // Сортировка по умолчанию — подпись «Компания», а не значение name.
     const sort = screen.getByRole("button", { name: `Сортировка: ${ru.portal.catalogue.columns.name}` });
     expect(sort.textContent).toContain(ru.portal.catalogue.columns.name);

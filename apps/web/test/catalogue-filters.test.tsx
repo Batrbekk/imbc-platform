@@ -395,21 +395,59 @@ describe("чистые функции панели фильтров", () => {
 });
 
 describe("шторка фильтров на телефоне (NFR-14)", () => {
-  it("закрытие шторки без «Применить» возвращает фильтры и адрес", async () => {
+  /**
+   * В браузере `pushState` от nuqs и `navigate(-1)` роутера видят одну историю; у memory-роутера своя. Чтобы «Назад» в тесте
+   * вёл туда же, где он повёл бы в браузере, запись nuqs (pushState + replace-навигация) повторяется в роутере как push.
+   */
+  function mirrorNuqsPushes(router: ReturnType<typeof renderRoute>["router"]) {
+    let pushed = false;
+    const original = window.history.pushState;
+    const spy = vi.spyOn(window.history, "pushState").mockImplementation(function (this: History, ...args) {
+      pushed = true;
+      return Reflect.apply(original, this, args);
+    });
+    onTestFinished(() => spy.mockRestore());
+    const navigate = router.navigate.bind(router) as (to: unknown, options?: { replace?: boolean }) => Promise<void>;
+    (router as { navigate: unknown }).navigate = (to: unknown, options?: { replace?: boolean }) => {
+      if (typeof to !== "number" && pushed && options?.replace) {
+        pushed = false;
+        return navigate(to, { ...options, replace: false });
+      }
+      return navigate(to, options);
+    };
+  }
+
+  /** Каталог с `?group=A`, открытый со страницы дашборда: «Назад» за пределами каталога ведёт на `/dashboard`. */
+  async function openCatalogue() {
     mockSmallScreen(true);
     const api = stubCatalog();
-    const { router, user } = renderRoute("/catalog?group=A");
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?group=A&pageSize=10"]));
-
-    const writes = historyWrites();
+    const rendered = renderRoute("/dashboard");
+    mirrorNuqsPushes(rendered.router);
+    await rendered.router.navigate("/catalog?group=A");
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
+    return { api, ...rendered };
+  }
+  const openDrawer = async (user: ReturnType<typeof renderRoute>["user"]) => {
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${en.portal.ui.filters}`) }));
-    const drawer = await screen.findByRole("dialog");
+    return screen.findByRole("dialog");
+  };
+  const chooseGroupB = async (user: ReturnType<typeof renderRoute>["user"], drawer: HTMLElement) => {
+    await user.click(within(drawer).getByRole("button", { name: new RegExp(`^${text.group}`) }));
+    await user.click(await screen.findByRole("checkbox", { name: "Group B" }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+  };
+  const expectBackOutOfCatalogue = async (router: ReturnType<typeof renderRoute>["router"]) => {
+    await router.navigate(-1);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+  };
+
+  it("закрытие шторки без «Применить» возвращает фильтры и адрес; «Назад» уходит из каталога (Escape)", async () => {
+    const { api, router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
     await user.click(within(drawer).getByRole("button", { name: new RegExp(`^${text.group}`) }));
     await user.click(await screen.findByRole("checkbox", { name: "Group B" }));
     await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,B&pageSize=10"));
-    // Первое изменение за сеанс шторки — новая запись истории.
-    expect(writes.pushes()).toEqual(["?group=A,B"]);
 
     await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
     await user.keyboard("{Escape}");
@@ -417,11 +455,76 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    // Откат — replace снимком: новой записи не добавилось, в истории остались «?group=A» и «?group=A» (замена записи «A,B»),
-    // так что «Назад» после сеанса не ведёт на group=A,B.
-    expect(writes.pushes()).toEqual(["?group=A,B"]);
-    expect(writes.replaces().at(-1)).toBe("?group=A");
-    expect(window.location.search).toBe("?group=A");
+    // Один шаг назад: адрес до каталога, а не «?group=A» и не «?group=A,B».
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it.each([
+    ["крестик", () => screen.getByRole("button", { name: en.portal.ui.close })],
+    ["фон", () => document.querySelector<HTMLElement>(".mobile-filter-backdrop")!],
+  ])("отмена шторки: %s — тот же откат на один шаг", async (_name, target) => {
+    const { router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+
+    await user.click(target());
+
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it("два изменения за сеанс и отмена — всё равно один шаг назад", async () => {
+    const { api, router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&updateStatus=active,outdated"));
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it("отмена без изменений ничего не откатывает: «Назад» сразу уходит из каталога", async () => {
+    const { router, user } = await openCatalogue();
+    await openDrawer(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.state.location.search).toBe("?group=A");
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it("два переключения, вернувшие прежний адрес, и отмена — один шаг назад", async () => {
+    const { router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
+    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
+    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it("поиск в строке шторки идёт через сеанс шторки: отмена возвращает адрес и запрос", async () => {
+    const { api, router, user } = await openCatalogue();
+    await openDrawer(user);
+    await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
+
+    await user.keyboard("{Escape}");
+
+    // Запись текста идёт с задержкой 350 мс; отмена дожидается её и возвращается на один шаг назад.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.location.search).toBe("?group=A");
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
+    expect(searches(api).some((url) => url.includes("q=ab"))).toBe(true);
+    await waitFor(() =>
+      expect((screen.getByRole("searchbox", { name: text.searchLabel }) as HTMLInputElement).value).toBe(""),
+    );
+    await expectBackOutOfCatalogue(router);
   });
 
   it("шторка: «Применить» оставляет изменения; следующие изменения заменяют запись, а не добавляют", async () => {
@@ -479,5 +582,80 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     expect(subscribe.closest("[data-mobile-desktop-only]")).toBeTruthy();
     // Ссылка на подписки остаётся.
     expect(screen.getByRole("link", { name: en.exportSubscriptions.title }).closest("[data-mobile-desktop-only]")).toBeNull();
+  });
+});
+
+describe("фильтры каталога: разное (OPR-02, OPR-05, NFR-14)", () => {
+  it("на телефоне расширенные ключи из адреса применяются, считаются в «Фильтры (n)» и снимаются «Сбросить»", async () => {
+    mockSmallScreen(true);
+    const api = stubCatalog();
+    const { router, user } = renderRoute("/catalog?oked=0111&headcountMin=5");
+
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?oked=0111&headcountMin=5&pageSize=10"]));
+    const trigger = await screen.findByRole("button", { name: en.portal.ui.filtersCount.replace("{count}", "2") });
+    await user.click(trigger);
+    await user.click((await screen.findByRole("dialog")).querySelector<HTMLElement>(".mobile-filter-reset")!);
+
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=10"));
+  });
+
+  it.each([false, true])("таблица — следующий соседний элемент `.catalogue-list-controls` (телефон: %s)", async (phone) => {
+    if (phone) mockSmallScreen(true);
+    stubCatalog();
+    renderRoute("/catalog");
+
+    await screen.findByText("ТОО Сталь");
+    const card = document.querySelector(".imbc-card")!;
+    if (phone) {
+      // На телефоне строка списка лежит в шторке; карточка — прямой потомок экрана, без обёртки.
+      expect(card.parentElement?.getAttribute("data-screen")).toBe("OP-02");
+    } else {
+      const controls = document.querySelector(".catalogue-list-controls")!;
+      expect(controls.nextElementSibling).toBe(card);
+    }
+  });
+
+  it("«Ещё фильтры» открываются, когда расширенный ключ появляется в адресе позже, если пользователь их не закрывал", async () => {
+    stubCatalog();
+    const { router, user } = renderRoute("/catalog");
+    await screen.findByRole("button", { name: new RegExp(`^${text.more}`) });
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+
+    await router.navigate("/catalog?tnved=73");
+    await waitFor(() => expect(more().getAttribute("aria-expanded")).toBe("true"));
+
+    // Пользователь закрыл панель в этом визите: следующий ключ её не открывает.
+    await user.click(more());
+    await router.navigate("/catalog");
+    await waitFor(() => expect(more().getAttribute("data-extra-count")).toBe("0"));
+    await router.navigate("/catalog?kpved=7");
+    await waitFor(() => expect(more().getAttribute("data-extra-count")).toBe("1"));
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("все три статуса через «Актуальность» сворачиваются в пустой параметр", async () => {
+    const api = stubCatalog();
+    const { router, user } = renderRoute("/catalog");
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${text.more}`) }));
+    await user.click(screen.getByRole("button", { name: en.catalog.filters.updateStatus }));
+    await user.click(await screen.findByRole("checkbox", { name: en.catalog.status.active }));
+    await user.click(await screen.findByRole("checkbox", { name: en.catalog.status.outdated }));
+    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
+    await user.click(await screen.findByRole("checkbox", { name: en.catalog.status.unresponsive }));
+
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=20"));
+  });
+
+  it("поля ОКЭД, точного сотрудничества и актуальности: подпись не ссылается на нелейбловый элемент", async () => {
+    stubCatalog();
+    renderRoute("/catalog?tnved=7");
+    await screen.findByRole("group", { name: text.advancedGroup });
+    for (const field of document.querySelectorAll(".catalogue-advanced-field > label[for]")) {
+      const target = document.getElementById(field.getAttribute("for")!);
+      expect(target, field.textContent ?? "").toBeTruthy();
+      expect(["INPUT", "BUTTON", "SELECT", "TEXTAREA"]).toContain(target!.tagName);
+    }
   });
 });

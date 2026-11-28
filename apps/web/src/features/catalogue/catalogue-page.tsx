@@ -134,23 +134,22 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
       )}
 
       {authority && valid && (
-        <div className={cn(result.isFetching && "opacity-70 transition-opacity")}>
-          <CatalogueTable
-            data={rows}
-            error={result.isError}
-            onRetry={() => void result.refetch()}
-            search={locationSearch}
-            labels={labels}
-            role={role}
-            sort={filters.sort}
-            onSort={(sort) => set({ sort })}
-            page={filters.page}
-            pageSize={pageSize}
-            onPage={(page) => set({ page })}
-            onPageSize={(size) => set({ pageSize: size })}
-            onReset={reset}
-          />
-        </div>
+        <CatalogueTable
+          busy={result.isFetching}
+          data={rows}
+          error={result.isError}
+          onRetry={() => void result.refetch()}
+          search={locationSearch}
+          labels={labels}
+          role={role}
+          sort={filters.sort}
+          onSort={(sort) => set({ sort })}
+          page={filters.page}
+          pageSize={pageSize}
+          onPage={(page) => set({ page })}
+          onPageSize={(size) => set({ pageSize: size })}
+          onReset={reset}
+        />
       )}
     </CatalogueFrame>
   );

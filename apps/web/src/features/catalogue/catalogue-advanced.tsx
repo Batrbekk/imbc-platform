@@ -13,12 +13,13 @@ import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import { advancedCount, cooperationOf, EMPTY_ADVANCED, worksWithFor } from "./catalogue-filters";
 import type { CatalogueSearch } from "./use-catalogue-search";
+import type { Writer } from "./catalogue-toolbar";
 import { useDictionaryFilter } from "./use-dictionary-filter";
 
 const WORKS_WITH = ["0", "1", "2", "3"] as const;
 
 /** `field` прототипа: подпись, элемент и строка ошибки поля (`data-advanced-error`). */
-function AdvancedField({ id, label, error = "", children }: { id: string; label: string; error?: string; children: ReactNode }) {
+function AdvancedField({ id, label, error = "", children }: { id?: string; label: string; error?: string; children: ReactNode }) {
   return (
     <div className="catalogue-advanced-field">
       <label htmlFor={id}>{label}</label>
@@ -66,12 +67,15 @@ function HeadcountField({
   );
 }
 
-export function CatalogueAdvanced({ search, open }: { search: CatalogueSearch; open: boolean }) {
+/** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
+export function CatalogueAdvanced({ search, open, write: set, writeText: setText }: {
+  search: CatalogueSearch; open: boolean; write: Writer; writeText: Writer;
+}) {
   const t = useTranslations("portal.catalogue");
   const filterText = useTranslations("catalog.filters");
   const status = useTranslations("catalog.status");
   const format = usePortalFormat();
-  const { filters, set, setText, shown, requestAuthority } = search;
+  const { filters, shown, requestAuthority } = search;
   const oked = useDictionaryFilter({
     authority: requestAuthority,
     kind: "oked",
@@ -127,7 +131,6 @@ export function CatalogueAdvanced({ search, open }: { search: CatalogueSearch; o
                 onChange={(value) => set({ worksWith: worksWithFor(value as "any" | "has" | "no") })}
                 label={t("cooperation")}
                 emptyValue="any"
-                idleText={cooperation === "any" ? t("cooperationAny") : undefined}
               />
             </AdvancedField>
             <HeadcountField
@@ -151,14 +154,13 @@ export function CatalogueAdvanced({ search, open }: { search: CatalogueSearch; o
                 onChange={(value) => set({ unifiedRegister: value === "any" ? null : value === "in" })}
                 label={t("unifiedRegister")}
                 emptyValue="any"
-                idleText={t("unifiedAny")}
               />
             </AdvancedField>
             {dateField("catalogue-verified-on", t("verifiedOn"), verifiedOn, (value) =>
               set({ verifiedFrom: value, verifiedTo: value }),
             )}
             {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
-            <AdvancedField id="catalogue-oked-filter" label={filterText("oked")}>
+            <AdvancedField label={filterText("oked")}>
               <div id="catalogue-oked-filter">
                 <Filter
                   id="catalogue|oked"
@@ -180,7 +182,7 @@ export function CatalogueAdvanced({ search, open }: { search: CatalogueSearch; o
             />
             {dateField("catalogue-verified-from", filterText("verifiedFrom"), filters.verifiedFrom, (verifiedFrom) => set({ verifiedFrom }))}
             {dateField("catalogue-verified-to", filterText("verifiedTo"), filters.verifiedTo, (verifiedTo) => set({ verifiedTo }))}
-            <AdvancedField id="catalogue-works-with-filter" label={filterText("worksWith")}>
+            <AdvancedField label={filterText("worksWith")}>
               <div id="catalogue-works-with-filter">
                 <Filter
                   id="catalogue|worksWith"
@@ -191,14 +193,18 @@ export function CatalogueAdvanced({ search, open }: { search: CatalogueSearch; o
                 />
               </div>
             </AdvancedField>
-            <AdvancedField id="catalogue-update-status-filter" label={filterText("updateStatus")}>
+            <AdvancedField label={filterText("updateStatus")}>
               <div id="catalogue-update-status-filter">
                 <Filter
                   id="catalogue|updateStatus"
                   label={filterText("updateStatus")}
                   options={UPDATE_STATUSES.map((value) => ({ value, label: status(value) }))}
                   value={filters.updateStatus}
-                  onChange={(values) => set({ updateStatus: UPDATE_STATUSES.filter((value) => values.includes(value)) })}
+                  onChange={(values) => {
+                    // Все три статуса — то же, что «без ограничения» (как у переключателя «Показать неактивные»).
+                    const chosen = UPDATE_STATUSES.filter((value) => values.includes(value));
+                    set({ updateStatus: chosen.length === UPDATE_STATUSES.length ? [] : chosen });
+                  }}
                 />
               </div>
             </AdvancedField>

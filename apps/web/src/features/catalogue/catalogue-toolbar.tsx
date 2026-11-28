@@ -3,9 +3,10 @@
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
 import { COMMODITY_GROUPS } from "@imbc/contracts";
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
-import { type CatalogueFilters } from "@/lib/catalog-params";
+import { type CatalogueFilters, serializeCatalog } from "@/lib/catalog-params";
 import { Choice, Chevron } from "@/portal/ui/choice";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { Filter } from "@/portal/ui/filter";
@@ -21,7 +22,7 @@ import { CatalogueChips } from "./catalogue-chips";
 import { advancedCount, catalogueFilterCount, EMPTY_FILTERS, inactiveShown, toggleInactive } from "./catalogue-filters";
 import type { CatalogueLabels } from "./catalogue-labels";
 import { useAdvancedSummary } from "./use-advanced-summary";
-import type { CatalogueHistory, CatalogueSearch } from "./use-catalogue-search";
+import type { CatalogueSearch } from "./use-catalogue-search";
 import { useDictionaryFilter } from "./use-dictionary-filter";
 
 /** Коды из адреса, которых нет среди вариантов, остаются в списке (подписаны кодом) и снимаются (OPR-04). */
@@ -40,24 +41,51 @@ const SORTS = [
 const isGroup = (value: string | number): value is (typeof COMMODITY_GROUPS)[number] =>
   (COMMODITY_GROUPS as readonly (string | number)[]).includes(value);
 
-type Session = { snapshot: CatalogueFilters; pushed: boolean };
+/** Сеанс шторки: ушла ли в историю запись и до какого момента запись текста ещё ждёт отложенной отправки в адрес. */
+type Session = { pushed: boolean; textUntil: number };
+
+/**
+ * Запись текста откладывается на 350 мс (`setText`), и nuqs берёт `history` из последнего вызова очереди. Поэтому пока запись
+ * не ушла, каждый вызов просит `push`; отмена ждёт отправки, иначе вернётся не на ту запись.
+ */
+const TEXT_DELAY = 600;
+
+export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
 export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; labels: CatalogueLabels }) {
   const t = useTranslations("portal.catalogue");
   const format = useFormat();
+  const navigate = useNavigate();
   const { filters, set, setText } = search;
-  // Панель открыта сразу, если в адресе есть расширенный ключ (как прежние «Расширенные фильтры»); дальше — выбор пользователя.
-  const [open, setOpen] = useState(() => advancedCount(filters) > 0);
-  // Сеанс шторки: первое изменение — новая запись истории, дальше замена; отмена возвращает снимок заменой (адрес — состояние).
+  // Панель открыта, если в адресе есть расширенный ключ (кроме актуальности: её пишет и переключатель списка) — при входе и
+  // когда ключ появляется позже (Назад, ссылка внутри приложения); пока пользователь не закрыл её в этом визите.
+  const keyed = advancedCount({ ...filters, updateStatus: [] }) > 0;
+  const [open, setOpen] = useState(keyed || advancedCount(filters) > 0);
+  const [wasKeyed, setWasKeyed] = useState(keyed);
+  const [closedByUser, setClosedByUser] = useState(false);
+  if (keyed !== wasKeyed) {
+    setWasKeyed(keyed);
+    if (keyed && !closedByUser) setOpen(true);
+  }
+  // Сеанс шторки: каждая запись за сеанс идёт через `write`/`writeText`. Первое настоящее изменение адреса — новая запись истории
+  // (push), следующие — замена. Отмена не пишет снимок: если запись была, возвращается ровно на один шаг назад (OPR-05).
   const session = useRef<Session | null>(null);
-  const history = (): CatalogueHistory | undefined => {
+  const changes = (patch: Partial<CatalogueFilters>) =>
+    serializeCatalog({ ...filters, ...patch, page: patch.page ?? 1 }) !== serializeCatalog(filters);
+  const history = (patch: Partial<CatalogueFilters>, text: boolean) => {
     const current = session.current;
     if (!current) return undefined;
-    const options: CatalogueHistory = { history: current.pushed ? "replace" : "push" };
-    current.pushed = true;
-    return options;
+    const pending = text && Date.now() < current.textUntil;
+    if (!pending && !current.pushed && !changes(patch)) return { history: "replace" as const };
+    const push = pending || !current.pushed;
+    if (push) {
+      current.pushed = true;
+      if (text) current.textUntil = Date.now() + TEXT_DELAY;
+    }
+    return { history: push ? ("push" as const) : ("replace" as const) };
   };
-  const write = (patch: Partial<CatalogueFilters>) => set(patch, history());
+  const write: Writer = (patch) => set(patch, history(patch, false));
+  const writeText: Writer = (patch) => setText(patch, history(patch, true));
   const type = useDictionaryFilter({ authority: search.requestAuthority, kind: "commodity_type", selected: filters.type, enabled: true });
   const summary = useAdvancedSummary(filters);
   const extra = advancedCount(filters);
@@ -73,7 +101,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
   const hasFilters = search.shown !== "";
 
   const searchField = (
-    <CatalogueSearchField value={filters.q} onChange={(q) => setText({ q })} placeholder={t("search")} label={t("searchLabel")} />
+    <CatalogueSearchField value={filters.q} onChange={(q) => writeText({ q })} placeholder={t("search")} label={t("searchLabel")} />
   );
 
   const listControls = (
@@ -123,7 +151,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
         extras={listControls}
         panelProps={{ "data-catalogue-toolbar": "" }}
         onOpen={() => {
-          session.current = { snapshot: filters, pushed: false };
+          session.current = { pushed: false, textUntil: 0 };
         }}
         onApply={() => {
           session.current = null;
@@ -131,7 +159,11 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
         onCancel={() => {
           const current = session.current;
           session.current = null;
-          if (current?.pushed) set(current.snapshot, { history: "replace" });
+          if (!current?.pushed) return;
+          // Запись шторки — одна: один шаг назад (после отложенной записи текста, если она ещё не дошла до адреса).
+          const wait = Math.max(0, current.textUntil - Date.now());
+          if (wait) window.setTimeout(() => void navigate(-1), wait);
+          else void navigate(-1);
         }}
         onReset={() => write(EMPTY_FILTERS)}
       >
@@ -203,7 +235,10 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
                 data-fv=""
                 aria-expanded={open}
                 aria-controls="catalogue-advanced-collapse"
-                onClick={() => setOpen((was) => !was)}
+                onClick={() => {
+                  if (open) setClosedByUser(true);
+                  setOpen(!open);
+                }}
               >
                 <Icon name="funnel" />
                 <span data-catalogue-more-label="">{open ? t("less") : t("more")}</span>
@@ -217,7 +252,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
                 </span>
               </button>
             </div>
-            <CatalogueAdvanced search={search} open={open} />
+            <CatalogueAdvanced search={search} open={open} write={write} writeText={writeText} />
           </>
         )}
       </MobileFilterDrawer>
@@ -225,7 +260,7 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
         filters={filters}
         labels={labels}
         onRemove={(key, value) =>
-          set(key === "cert" ? { cert: filters.cert.filter((code) => code !== value) } : { tier: filters.tier.filter((tier) => tier !== value) })
+          write(key === "cert" ? { cert: filters.cert.filter((code) => code !== value) } : { tier: filters.tier.filter((tier) => tier !== value) })
         }
       />
     </>

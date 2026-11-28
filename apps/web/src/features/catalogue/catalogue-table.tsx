@@ -30,6 +30,8 @@ export type CatalogueTableProps = {
   onPage: (page: number) => void;
   onPageSize: (size: 10 | 20 | 50 | 100) => void;
   onReset: () => void;
+  /** Идёт повторный запрос: карточка таблицы бледнеет (на самой карточке — она должна остаться соседом `.catalogue-list-controls`). */
+  busy?: boolean;
 };
 
 /**
@@ -48,8 +50,9 @@ const WIDTHS = [22, 12, 18, 15, 12, 14, 7];
 const SIZES = [10, 20, 50, 100] as const;
 
 export function CatalogueTable({
-  data, error, onRetry, search, labels, role, sort, onSort, page, pageSize, onPage, onPageSize, onReset,
+  data, error, onRetry, search, labels, role, sort, onSort, page, pageSize, onPage, onPageSize, onReset, busy,
 }: CatalogueTableProps) {
+  const card = `imbc-card overflow-hidden${busy ? " opacity-70 transition-opacity" : ""}`;
   const t = useTranslations("portal.catalogue");
   const ui = useTranslations("portal.ui");
   const small = useSmallScreen();
@@ -78,7 +81,7 @@ export function CatalogueTable({
 
   if (small)
     return (
-      <div className="imbc-card overflow-hidden">
+      <div className={card}>
         <div className="w-full overflow-x-auto thin-scroll" data-mobile-cards-viewport="">
           <MobileCardList>
             {data.items.length ? (
@@ -95,7 +98,7 @@ export function CatalogueTable({
     );
 
   return (
-    <div className="imbc-card overflow-hidden">
+    <div className={card}>
       <div className="w-full overflow-x-auto thin-scroll">
         <table className="data-table catalogue-table w-full border-collapse text-left">
           <colgroup>
