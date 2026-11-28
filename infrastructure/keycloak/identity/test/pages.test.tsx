@@ -261,7 +261,7 @@ describe("страницы сервиса идентификации", () => {
   it("login.ftl как ответ живого Keycloak на неверный пароль: ошибка один раз, под почтой, оба поля aria-invalid", async () => {
     // Сервер отдаёт ту же ошибку и сообщением страницы, и у полей username и password.
     const { container } = await render("login.ftl", "ru", { message: "error", field: "username,password" }, (kc) =>
-      Object.assign(kc, { login: { username: "name@company.kz" } }),
+      Object.assign(kc, { login: { username: "name@company.local" } }),
     );
     const card = container.querySelector(".auth-card")!;
     expect(occurrences(container, SERVER_ERROR)).toBe(1);
@@ -272,7 +272,7 @@ describe("страницы сервиса идентификации", () => {
     const password = container.querySelector<HTMLInputElement>('input[name="password"]')!;
     expect(username.getAttribute("aria-invalid")).toBe("true");
     expect(password.getAttribute("aria-invalid")).toBe("true");
-    expect(username.value).toBe("name@company.kz");
+    expect(username.value).toBe("name@company.local");
     const error = container.querySelector(`#${username.getAttribute("aria-describedby")}`)!;
     expect(error.id).toBe("auth-username-error");
     expect(error.getAttribute("role")).toBe("alert");

@@ -25,6 +25,21 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const ID = uuid(10);
 const API = `/api/v1/catalog/companies/${ID}`;
 const P = en.portal.company;
+/**
+ * Подписи строк прототипа, которые без источника данных не выводятся (delta-v1.4, OPR-09); ключей сообщений у них нет,
+ * поэтому тест ищет английский текст прототипа.
+ */
+const ABSENT = {
+  ownedSites: "Owned Sites",
+  about: "About the company",
+  source: "Source",
+  recordNumber: "Record Number",
+  codes: "HS / Product Classification",
+  binStatus: "BIN / Status",
+  cooperation: "Operator Cooperation",
+  site: "Site",
+  capacities: "Production Capacity",
+};
 const PDF = "application/pdf";
 
 type Role = "operator" | "observer" | "expert" | "director";
@@ -130,7 +145,7 @@ const sections = (over: Record<string, unknown> = {}) => ({
     },
     website: "https://works.example.org",
     companyPhone: "+7 700 000 00 01",
-    contactEmail: "info@works.kz",
+    contactEmail: "info@works.local",
     registry: { registered: true, firstInclusionOn: "2024-01-02" },
     regions: [{ id: REGION, code: "KZ-ATY", names: names("Atyrau Region") }],
     sites: [{ identityId: SITE, address: "Plant road 5", city: "Atyrau", regionId: REGION, regionCode: "KZ-ATY" }],
@@ -139,7 +154,7 @@ const sections = (over: Record<string, unknown> = {}) => ({
     contacts: Array.from({ length: 7 }, (_, i) => ({
       fullName: `Contact Person ${i + 1}`,
       position: `Position ${i + 1}`,
-      email: i === 1 ? "bad@example.com" : `person${i + 1}@works.kz`,
+      email: i === 1 ? "bad@example.com" : `person${i + 1}@works.local`,
       phone: `+7 701 000 00 0${i + 1}`,
       roleId: null,
       role: i === 0 ? { id: uuid(90), code: "sales", names: names("Sales"), retired: false } : null,
@@ -216,7 +231,7 @@ const sections = (over: Record<string, unknown> = {}) => ({
   },
   ...over,
 });
-const FOCAL = { fullName: "Focal Person", position: "Commercial director", email: "focal@works.kz", phone: "+7 702 000 00 00" };
+const FOCAL = { fullName: "Focal Person", position: "Commercial director", email: "focal@works.local", phone: "+7 702 000 00 00" };
 const base = (over: Record<string, unknown> = {}) => ({
   profileId: ID,
   bin: "900000000001",
@@ -236,7 +251,7 @@ const base = (over: Record<string, unknown> = {}) => ({
   pendingChanges: false,
   verifiedAt: "2026-11-11T20:00:00Z",
   companyPhone: "+7 700 000 00 01",
-  companyEmail: "info@works.kz",
+  companyEmail: "info@works.local",
   focalPoint: FOCAL,
   diligence: { checkedOn: "2026-10-01", enhancedDone: true },
   siteSurvey: { visitStartedOn: "2026-09-01", visitEndedOn: "2026-09-03", expiresOn: null, report: { ...file(11, { originalName: "survey.pdf" }), uploadedAt: "2026-09-04T10:00:00.000Z" } },
@@ -312,7 +327,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(kvValue(about, k.website).querySelector("a")).toBeNull();
     expect(kvValue(about, k.website).textContent).toContain(P.contactUnavailable);
     expect(kvValue(about, k.companyPhone).textContent).toContain("+7 700 000 00 01");
-    expect(kvValue(about, k.contactEmail).querySelector("a")?.getAttribute("href")).toBe("mailto:info@works.kz");
+    expect(kvValue(about, k.contactEmail).querySelector("a")?.getAttribute("href")).toBe("mailto:info@works.local");
     const staff = kvValue(about, k.employees);
     expect(staff.textContent).toContain("123 total");
     expect(staff.textContent).toContain("Engineers: 20, production: 100");
@@ -320,8 +335,8 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(Array.from(kvValue(about, k.productGroups).querySelectorAll(".badge")).map((b) => b.textContent)).toEqual([
       "Group A", "Group C",
     ]);
-    expect(within(about).queryByText(k.ownedSites)).toBeNull();
-    expect(within(about).queryByText(k.about)).toBeNull();
+    expect(within(about).queryByText(ABSENT.ownedSites)).toBeNull();
+    expect(within(about).queryByText(ABSENT.about)).toBeNull();
     // Юридические сведения: ОПФ, ОКЭД, руководитель, учредители, сноска.
     const legalCard = cardOf(P.card.legal);
     expect(kvValue(legalCard, k.legalForm).textContent).toBe("LLP");
@@ -332,7 +347,8 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     // e-Ondiris.
     expect(kvValue(about, k.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
     expect(kvValue(about, k.includedOn).textContent).toBe("02.01.2024");
-    for (const absent of [k.source, k.recordNumber, k.codes, k.binStatus]) expect(within(about).queryByText(absent)).toBeNull();
+    for (const absent of [ABSENT.source, ABSENT.recordNumber, ABSENT.codes, ABSENT.binStatus])
+      expect(within(about).queryByText(absent)).toBeNull();
     const extract = about.querySelector(".profile-doc-row") as HTMLElement;
     expect(extract.textContent).toContain("extract.pdf");
     expect(within(extract).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(103)}/content?version=3`);
@@ -365,7 +381,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(kvValue(about, en.profile.registeredAt).textContent).toBe("01.11.2026");
     expect(kvValue(about, en.catalogCompany.lastDiligence).textContent).toBe("01.10.2026");
     expect(kvValue(about, en.catalogCompany.enhancedDiligence).textContent).toBe(en.common.yes);
-    expect(within(about).queryByText(k.cooperation)).toBeNull();
+    expect(within(about).queryByText(ABSENT.cooperation)).toBeNull();
   });
 
   it("обследование без отчёта: «Проведено» / «Не проводилось» по признаку", async () => {
@@ -388,7 +404,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     const about = section("about");
     expect(kvValue(about, P.kv.bin).textContent).toContain("900000000001");
     expect(kvValue(about, P.kv.companyPhone).textContent).toContain("+7 700 000 00 01");
-    expect(kvValue(about, P.kv.contactEmail).textContent).toContain("info@works.kz");
+    expect(kvValue(about, P.kv.contactEmail).textContent).toContain("info@works.local");
     expect(kvValue(about, P.kv.employees).textContent).toBe("123");
     expect(kvValue(about, P.kv.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
     // Продукция — коды ТН ВЭД одной строкой (основной первым), документы — типы сертификатов.
@@ -478,8 +494,8 @@ describe("«Производство» и галерея", () => {
     const equipment = kvValue(prod, ru.portal.company.kv.equipment).textContent ?? "";
     expect(equipment).toContain("Press 1 · Press · 2");
     expect(equipment).toContain(`${ru.profileProduction.products}: Задвижка Альфа`);
-    expect(within(prod).queryByText(P.kv.site)).toBeNull();
-    expect(within(prod).queryByText(P.kv.capacities)).toBeNull();
+    expect(within(prod).queryByText(ABSENT.site)).toBeNull();
+    expect(within(prod).queryByText(ABSENT.capacities)).toBeNull();
   });
 
   it("галерея: только изображения с доступным файлом; предыдущее и следующее по кругу", async () => {
@@ -641,7 +657,7 @@ describe("«Контакты» (GEN-08, GEN-13)", () => {
     expect(bad.textContent).toContain(P.contactUnavailable);
     expect(within(bad as HTMLElement).queryByText(P.write)).toBeNull();
     const good = cards().find((c) => c.querySelector("h3")?.textContent === "Contact Person 1")!;
-    expect(within(good as HTMLElement).getByText(P.write).closest("a")?.getAttribute("href")).toBe("mailto:person1@works.kz");
+    expect(within(good as HTMLElement).getByText(P.write).closest("a")?.getAttribute("href")).toBe("mailto:person1@works.local");
     expect(good.querySelector("p")?.textContent).toBe("Position 1 · Sales");
     await user.click(within(good as HTMLElement).getByRole("button", { name: P.copy }));
     expect(await navigator.clipboard.readText()).toBe("+77010000001");
@@ -679,17 +695,17 @@ describe("«Контакты» (GEN-08, GEN-13)", () => {
 describe("contactHref и fileUrl", () => {
   it("contactHref отклоняет javascript:, логин в адресе и зарезервированные хосты", () => {
     expect(contactHref("javascript:alert(1)", "website")).toBe("");
-    expect(contactHref("https://user:pw@works.kz", "website")).toBe("");
+    expect(contactHref("https://user:pw@works.local", "website")).toBe("");
     expect(contactHref("https://works.example.com", "website")).toBe("");
     expect(contactHref("works.localhost", "website")).toBe("");
-    expect(contactHref("ftp://works.kz", "website")).toBe("");
+    expect(contactHref("ftp://works.local", "website")).toBe("");
     expect(contactHref("a@example.org", "email")).toBe("");
     expect(contactHref("a@host.test", "email")).toBe("");
-    expect(contactHref("a b@works.kz", "email")).toBe("");
-    expect(contactHref("a@works.kz\nbcc:x@y.kz", "email")).toBe("");
+    expect(contactHref("a b@works.local", "email")).toBe("");
+    expect(contactHref("a@works.local\nbcc:x@y.local", "email")).toBe("");
     expect(contactHref(null, "email")).toBe("");
-    expect(contactHref("works.kz", "website")).toBe("https://works.kz/");
-    expect(contactHref("a@works.kz", "email")).toBe("mailto:a@works.kz");
+    expect(contactHref("works.local", "website")).toBe("https://works.local/");
+    expect(contactHref("a@works.local", "email")).toBe("mailto:a@works.local");
   });
 
   it("fileUrl — только скачиваемый и доступный файл с закреплённой версией", () => {

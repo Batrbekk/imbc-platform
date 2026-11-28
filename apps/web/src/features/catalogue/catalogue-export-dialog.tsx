@@ -230,7 +230,7 @@ export function CatalogueExportButton({ session, authority, confirmed, target, r
             }}
           />
           {message && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-xs text-red-700">
               {download(message)}
             </p>
           )}

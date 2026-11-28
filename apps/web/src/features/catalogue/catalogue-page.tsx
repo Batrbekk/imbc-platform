@@ -113,7 +113,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
       ) : <p role="status">{common("loading")}</p>)}
       {authority && <CatalogueToolbar search={search} labels={labels} />}
       {authority && !valid && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-xs text-red-700">
           {filterText("invalid")}
         </p>
       )}

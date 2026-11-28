@@ -1,11 +1,9 @@
 import { can, CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, catalogFilterSchema } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { DownloadIcon } from "lucide-react";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { UNSAFE_DataRouterContext, useNavigation } from "react-router";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@/components/ui/button";
 import type { Me } from "@/lib/session";
 
 import { Icon } from "@/portal/ui/icon";
@@ -77,7 +75,7 @@ function saveFile(response: Response, blob: Blob, kind: Kind, format: Format) {
 type Operation = { key: string; controller: AbortController };
 
 /** Скачивание каталога и PDF карточки: сеанс, заголовок контекста, отмена при смене условий (OPR-13, OPR-14). */
-// Хук живёт рядом с логикой скачивания и с `CatalogDownloadAction` (одно место для проверок сеанса), поэтому вместе с компонентом.
+// Хук живёт рядом с логикой скачивания и с `CatalogDownloadControl` (одно место для проверок сеанса), поэтому вместе с компонентом.
 // eslint-disable-next-line react-refresh/only-export-components
 export function useCatalogDownload(
   me: Me | undefined,
@@ -196,34 +194,14 @@ export function useCatalogDownload(
 }
 
 /**
- * `menu` — прежний вид (кнопка shadcn «PDF»); `profile` и `profileCompact` —
- * кнопка `profile-primary` шапки профиля компании и её липкой панели (`profileHeaderAction` прототипа:
- * значок `file-pdf`, `data-fa="profile-pdf-download"`). Выгрузка каталога сюда не относится: её открывает
- * `CatalogueExportButton` (диалог), у кнопки есть только PDF карточки компании.
+ * `profile` и `profileCompact` — кнопка `profile-primary` шапки профиля компании и её липкой панели
+ * (`profileHeaderAction` прототипа: значок `file-pdf`, `data-fa="profile-pdf-download"`). Выгрузка каталога сюда не
+ * относится: её открывает `CatalogueExportButton` (диалог), у кнопки есть только PDF карточки компании.
  */
-export type DownloadAppearance = "menu" | "profile" | "profileCompact";
+export type DownloadAppearance = "profile" | "profileCompact";
 
 /** Результат `useCatalogDownload`: его можно передать нескольким кнопкам, чтобы страница вела одно скачивание. */
 export type CatalogDownload = ReturnType<typeof useCatalogDownload>;
-
-export function CatalogDownloadAction({
-  me,
-  ready,
-  target,
-  kind,
-  onCardUnavailable,
-  appearance = "menu",
-}: {
-  me?: Me;
-  ready: boolean;
-  target: string;
-  kind: Kind;
-  onCardUnavailable?: () => void;
-  appearance?: DownloadAppearance;
-}) {
-  const download = useCatalogDownload(me, kind, target, ready, onCardUnavailable);
-  return <CatalogDownloadControl download={download} target={target} appearance={appearance} />;
-}
 
 /**
  * Кнопка и сообщения по готовому `download`. `messages={false}` прячет «Подготавливаем…» и ошибку: страница с двумя
@@ -232,7 +210,7 @@ export function CatalogDownloadAction({
 export function CatalogDownloadControl({
   download,
   target,
-  appearance = "menu",
+  appearance = "profile",
   messages = true,
 }: {
   download: CatalogDownload;
@@ -247,31 +225,24 @@ export function CatalogDownloadControl({
   const compact = appearance === "profileCompact";
   return (
     <div className="flex flex-col items-start gap-1" data-profile-download={compact ? "compact" : undefined}>
-      {appearance === "menu" ? (
-        <Button type="button" variant="outline" disabled={disabled} onClick={() => void download.start("pdf")}>
-          <DownloadIcon aria-hidden="true" />
-          {t("pdf")}
-        </Button>
-      ) : (
-        <button
-          type="button"
-          className={compact ? "profile-primary profile-sticky-request" : "profile-primary"}
-          data-fa="profile-pdf-download"
-          data-fv={target}
-          disabled={disabled}
-          onClick={() => void download.start("pdf")}
-        >
-          <Icon name="file-pdf" />
-          {company("downloadPdf")}
-        </button>
-      )}
+      <button
+        type="button"
+        className={compact ? "profile-primary profile-sticky-request" : "profile-primary"}
+        data-fa="profile-pdf-download"
+        data-fv={target}
+        disabled={disabled}
+        onClick={() => void download.start("pdf")}
+      >
+        <Icon name="file-pdf" />
+        {company("downloadPdf")}
+      </button>
       {messages && download.busy && (
-        <p role="status" className="text-sm text-muted-foreground" data-download-message="">
+        <p role="status" className="text-xs text-slate-500" data-download-message="">
           {t("preparing")}
         </p>
       )}
       {messages && download.failure && (
-        <p role="alert" className="text-sm text-destructive" data-download-message="">
+        <p role="alert" className="text-xs text-red-700" data-download-message="">
           {t(download.failure)}
         </p>
       )}
