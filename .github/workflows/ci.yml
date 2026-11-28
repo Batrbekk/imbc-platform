@@ -47,6 +47,9 @@ jobs:
       # их выполнение проверяет job integration.
       - run: pnpm test
       - run: pnpm build
+      # Собранный CSS: классы utilities.css прототипа выпускает только он, Tailwind 4 — ни один, а стили
+      # прототипа не трогают свойства --tw-* Tailwind 4 (спека дизайна портала, 5.1). Нужна сборка выше.
+      - run: node --test scripts/portal-css-isolation.test.mjs
       # Скрипты развёртывания dev-стенда (deploy-dev.yml, deploy.sh, setup-github-deploy.sh, sync-realm.py):
       # аргументы, синхронизация, строка результата, порядок настройки, профиль пользователя realm.
       # Docker, curl, az и gh — заглушки, несколько секунд.

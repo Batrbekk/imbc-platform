@@ -3,6 +3,9 @@
 @import "shadcn/tailwind.css";
 /* Inter с казахскими глифами — из npm-пакета, один раз для всего приложения; семейство — в --font-sans. */
 @import "@fontsource-variable/inter";
+/* Классы utilities.css прототипа (Tailwind 3, без слоя) Tailwind 4 не выпускает: один фреймворк на класс
+   (спека дизайна портала, 5.1). Файл генерирует scripts/portal-tw4-exclusions.mjs. */
+@import "./portal/tw4-exclusions.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -118,11 +121,15 @@
 }
 
 @layer base {
+  /* border-border и text-foreground определяет utilities.css прототипа, поэтому Tailwind 4 их не выпускает
+     (tw4-exclusions.css) и @apply с ними запрещён; здесь те же декларации, что давал @apply. */
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--border);
+    @apply outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    color: var(--foreground);
+    @apply bg-background;
     }
   html {
     @apply font-sans;

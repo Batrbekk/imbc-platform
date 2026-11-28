@@ -43,7 +43,8 @@ describe("стили утверждённого дизайна", () => {
   });
 
   it("состав файлов на диске совпадает с SOURCE.json", () => {
-    const authored = new Set(["portal.css", "overrides.css", "SOURCE.json"]);
+    // tw4-exclusions.css не копия, а файл, сгенерированный scripts/portal-tw4-exclusions.mjs.
+    const authored = new Set(["portal.css", "overrides.css", "tw4-exclusions.css", "SOURCE.json"]);
     const onDisk = (readdirSync(portal, { recursive: true, withFileTypes: true }) as Dirent[])
       .filter((e) => e.isFile())
       .map((e) => relative(portal, join(e.parentPath, e.name)).split(sep).join("/"))
