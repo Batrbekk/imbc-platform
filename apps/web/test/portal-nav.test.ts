@@ -124,6 +124,21 @@ describe("portalNav: меню роли по прототипу и матрице
     expect(director.map((item) => item.id)).not.toContain("audit");
   });
 
+  it("счётчики — как navItems прототипа: задачи SME, запросы оператора и производителя; у других пунктов нет", () => {
+    const withBadge = ROLES.flatMap((role) =>
+      nav(role)
+        .filter((item) => item.badge !== undefined)
+        .map((item) => [role, item.id, item.badge]),
+    );
+    expect(withBadge).toEqual([
+      ["manufacturer", "requests", "requests"],
+      ["expert", "tasks", "tasks"],
+      ["operator", "requests", "requests"],
+    ]);
+    // Запросы SME в IMBC — без счётчика, как в прототипе.
+    expect(nav("expert").find((item) => item.id === "requests")).not.toHaveProperty("badge");
+  });
+
   it("активный пункт: начало адреса; каталог не активен на подписках, производители — на /companies", () => {
     const [overview, manufacturers, , , subscriptions] = nav("operator");
     expect(isNavActive(manufacturers!, "/catalog")).toBe(true);
@@ -133,5 +148,10 @@ describe("portalNav: меню роли по прототипу и матрице
     expect(isNavActive(subscriptions!, "/catalog/subscriptions")).toBe(true);
     expect(isNavActive(overview!, "/catalog")).toBe(false);
     expect(isNavActive(overview!, "/dashboard")).toBe(true);
+    // Проекты по локализации не подсвечены на аудите LPS, как в старой оболочке.
+    const localization = nav("expert").find((item) => item.id === "localization")!;
+    expect(isNavActive(localization, "/lps")).toBe(true);
+    expect(isNavActive(localization, "/lps/companies")).toBe(true);
+    expect(isNavActive(localization, "/lps/audit")).toBe(false);
   });
 });

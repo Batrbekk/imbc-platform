@@ -7,7 +7,7 @@ import { Icon } from "@/portal/ui/icon";
 import { LogoutOption } from "./account-menu";
 import { CurrentLanguageCode, LanguageOptions } from "./language-menu";
 import type { PortalNavItem } from "./portal-nav";
-import { RoleNavItems } from "./role-nav";
+import { type PortalNavCounts, RoleNavItems } from "./role-nav";
 
 /** Щелчок по подложке модального `<dialog>` (вне его рамки) закрывает его — как в js/app.js. */
 function closeOnBackdrop(event: MouseEvent<HTMLDialogElement>) {
@@ -27,6 +27,7 @@ export function MobileNavSheet({
   sheet,
   drawer,
   items,
+  counts,
   roleLabel,
   me,
   logout,
@@ -35,6 +36,7 @@ export function MobileNavSheet({
   sheet: RefObject<HTMLDialogElement | null>;
   drawer: RefObject<HTMLDialogElement | null>;
   items: PortalNavItem[];
+  counts?: PortalNavCounts;
   roleLabel: string;
   me: Me;
   logout: ReturnType<typeof useLogout>;
@@ -73,7 +75,7 @@ export function MobileNavSheet({
           </button>
         </header>
         <nav id="mobile-role-nav" className="mobile-nav-items" aria-label={t("sections", { role: roleLabel })}>
-          <RoleNavItems items={items} mobile onNavigate={closeSheet} />
+          <RoleNavItems items={items} mobile counts={counts} onNavigate={closeSheet} />
         </nav>
         <div className="mobile-nav-settings">
           <button

@@ -11,7 +11,7 @@ import { AccountMenu } from "./account-menu";
 import { LanguageMenu } from "./language-menu";
 import { MobileNavSheet } from "./mobile-nav-sheet";
 import type { PortalNavItem } from "./portal-nav";
-import { RoleNavItems } from "./role-nav";
+import { type PortalNavCounts, RoleNavItems } from "./role-nav";
 
 type ShellMenu = "lang" | "account";
 const MENU_TRIGGER: Record<ShellMenu, string> = { lang: "lang-trigger-btn", account: "shell-account-btn" };
@@ -52,13 +52,15 @@ function useShellMenus() {
  */
 function useCompactHeader(header: RefObject<HTMLElement | null>, onNarrowChange: () => void) {
   const [compact, setCompactState] = useState(false);
+  // Один MediaQueryList на оболочку, как `compactQuery` прототипа.
+  const [query] = useState(() => window.matchMedia(COMPACT_QUERY));
   const focused = useRef(false);
-  const setCompact = useCallback((next: boolean) => {
-    setCompactState(next && !window.matchMedia(COMPACT_QUERY).matches && !focused.current);
-  }, []);
+  const setCompact = useCallback(
+    (next: boolean) => setCompactState(next && !query.matches && !focused.current),
+    [query],
+  );
 
   useEffect(() => {
-    const query = window.matchMedia(COMPACT_QUERY);
     let previous = window.scrollY;
     let distance = 0;
     let direction = 0;
@@ -99,7 +101,7 @@ function useCompactHeader(header: RefObject<HTMLElement | null>, onNarrowChange:
       observer.disconnect();
       document.documentElement.style.removeProperty("--shell-sticky-height");
     };
-  }, [header, onNarrowChange, setCompact]);
+  }, [header, onNarrowChange, query, setCompact]);
 
   const topbar = {
     onFocus: () => {
@@ -123,11 +125,14 @@ export function PortalShell({
   me,
   logout,
   items,
+  counts,
   children,
 }: {
   me: Me;
   logout: ReturnType<typeof useLogout>;
   items: PortalNavItem[];
+  /** Счётчики в пунктах меню; без значения счётчика нет (модули задач и запросов — в своих фазах). */
+  counts?: PortalNavCounts;
   children: ReactNode;
 }) {
   const t = useTranslations();
@@ -209,7 +214,7 @@ export function PortalShell({
         </div>
         <div className="shell-role-nav">
           <nav id="desktop-role-nav" className="shell-nav-inner" aria-label={t("portal.shell.sections", { role: roleLabel })}>
-            <RoleNavItems items={items} mobile={false} />
+            <RoleNavItems items={items} mobile={false} counts={counts} />
           </nav>
         </div>
       </header>
@@ -224,6 +229,7 @@ export function PortalShell({
         sheet={sheet}
         drawer={drawer}
         items={items}
+        counts={counts}
         roleLabel={roleLabel}
         me={me}
         logout={logout}

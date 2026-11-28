@@ -1,11 +1,14 @@
 // Оболочка портала по утверждённому дизайну: шапка, меню роли, язык, аккаунт и мобильный лист.
 import type { Dashboard, Role } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { leaveApp } from "@/lib/leave-app";
-import type { Me } from "@/lib/session";
+import { type Me, useLogout } from "@/lib/session";
 import * as nav from "@/portal/shell/portal-nav";
+import { PortalShell } from "@/portal/shell/portal-shell";
+import type { PortalNavCounts } from "@/portal/shell/role-nav";
 
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -82,6 +85,24 @@ function stub(user: Me, extra: Parameters<typeof stubApi>[0] = {}) {
 
 const byId = (id: string) => document.getElementById(id)!;
 const desktopLinks = () => Array.from(byId("desktop-role-nav").querySelectorAll("a"));
+
+/** Оболочка без AppShell: счётчики передаёт тот, кто их знает (модули задач и запросов — в своих фазах). */
+function ShellWith({ user, counts, children }: { user: Me; counts?: PortalNavCounts; children: ReactNode }) {
+  const logout = useLogout();
+  const items = actualNav.portalNav(user.user.role, { profilePublished: true, organizationType: user.user.organizationType });
+  return (
+    <PortalShell me={user} logout={logout} items={items} counts={counts}>
+      {children}
+    </PortalShell>
+  );
+}
+function renderShell(role: Role, counts?: PortalNavCounts) {
+  return renderRoute("/start", {
+    locale: "ru",
+    routes: [{ path: "*", element: <ShellWith user={me(role)} counts={counts}><h1>start</h1></ShellWith> }],
+  });
+}
+const item = (navId: string, view: string) => byId(navId).querySelector<HTMLAnchorElement>(`a[data-view="${view}"]`)!;
 
 describe("оболочка портала", () => {
   it("оператор: шапка, бренд, роль, пять пунктов меню и область содержимого", async () => {
@@ -376,5 +397,58 @@ describe("оболочка портала", () => {
     ]);
     expect(byId("mobile-role-nav").querySelectorAll("a")).toHaveLength(4);
     expect(byId("current-role-badge").textContent).toBe(kk.portal.roles.director);
+  });
+
+  it("счётчик задач SME — в пункте «Задачи» в меню и в мобильном листе", async () => {
+    renderShell("expert", { tasks: 3 });
+    await screen.findByRole("heading", { name: "start" });
+    for (const navId of ["desktop-role-nav", "mobile-role-nav"]) {
+      const badge = item(navId, "tasks").querySelector(".shell-request-badge")!;
+      expect(badge.textContent, navId).toBe("3");
+      expect(badge.getAttribute("aria-hidden"), navId).toBe("true");
+      expect(badge.hasAttribute("data-sme-task-count"), navId).toBe(true);
+      // Счётчик — после подписи, как в navItems прототипа.
+      expect(badge.previousElementSibling?.textContent, navId).toBe(ru.portal.shell.tasks);
+    }
+    expect(document.querySelectorAll(".shell-request-badge")).toHaveLength(2);
+  });
+
+  it("счётчик запросов оператора: #request-unread-count в меню, data-counter в мобильном листе", async () => {
+    renderShell("operator", { requests: 2 });
+    await screen.findByRole("heading", { name: "start" });
+    const desktop = item("desktop-role-nav", "requests").querySelector(".shell-request-badge")!;
+    expect(desktop.id).toBe("request-unread-count");
+    expect(desktop.textContent).toBe("2");
+    expect(desktop.getAttribute("aria-hidden")).toBe("true");
+    const mobile = item("mobile-role-nav", "requests").querySelector(".shell-request-badge")!;
+    expect(mobile.id).toBe("");
+    expect(mobile.getAttribute("data-counter")).toBe("request-unread-count");
+    expect(mobile.textContent).toBe("2");
+    expect(document.querySelectorAll("#request-unread-count")).toHaveLength(1);
+  });
+
+  it("без счётчика или при нуле значка нет", async () => {
+    for (const [role, counts] of [
+      ["expert", undefined],
+      ["operator", undefined],
+      ["expert", { tasks: 0 }],
+      ["operator", { requests: 0 }],
+      ["manufacturer", { requests: 0, tasks: 5 }],
+    ] as const) {
+      renderShell(role, counts);
+      await screen.findByRole("heading", { name: "start" });
+      expect(document.querySelector(".shell-request-badge"), `${role} ${JSON.stringify(counts)}`).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("AppShell пока не передаёт счётчиков: у SME значка нет", async () => {
+    stub(me("expert"), {
+      "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
+      "GET /api/v1/reviews/queue/experts": { body: [] },
+    });
+    renderRoute("/reviews", { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: ru.reviews.title });
+    expect(document.querySelector(".shell-request-badge")).toBeNull();
   });
 });

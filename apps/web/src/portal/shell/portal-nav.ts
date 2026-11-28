@@ -14,7 +14,11 @@ export interface PortalNavItem {
   to: string;
   /** Начала адресов, на которых пункт подсвечен; по умолчанию — `to`. */
   active?: string[];
+  /** Счётчик в пункте (`navItems` прототипа): задачи SME и непрочитанные запросы оператора и производителя. */
+  badge?: PortalNavBadge;
 }
+
+export type PortalNavBadge = "tasks" | "requests";
 
 export interface PortalNavContext {
   /** Профиль производителя опубликован: до этого в меню только профиль и запросы (как в js/rbac.js). */
@@ -62,12 +66,13 @@ const audit = (labelKey: string): Entry => ({
   to: "/admin/audit",
   show: (role, ctx) => ctx.organizationType === "imbc" && !!can(role, "audit.read", "e_administration"),
 });
-const requests = (to: string, show: Entry["show"]): Entry => ({
+const requests = (to: string, show: Entry["show"], badge?: PortalNavBadge): Entry => ({
   id: "requests",
   labelKey: "portal.shell.requests",
   icon: "envelope-simple",
   to,
   show,
+  ...(badge ? { badge } : {}),
 });
 
 const NAV: Record<Role, Entry[]> = {
@@ -75,7 +80,7 @@ const NAV: Record<Role, Entry[]> = {
     overview,
     manufacturers,
     localization("/lps/operator"),
-    requests("/operator/requests", (role) => !!can(role, "imbc_request.read", "d_operator")),
+    requests("/operator/requests", (role) => !!can(role, "imbc_request.read", "d_operator"), "requests"),
     {
       id: "subscriptions",
       labelKey: "portal.shell.subscriptions",
@@ -116,7 +121,7 @@ const NAV: Record<Role, Entry[]> = {
         !!can(role, "forecast.read", "f_forecast") &&
         (role === "manufacturer" || (ctx.organizationType === "imbc" && isTechnicalRequirementsStaffRole(role))),
     },
-    requests("/manufacturer/requests", (role) => !!can(role, "operator_request.read", "b_manufacturer")),
+    requests("/manufacturer/requests", (role) => !!can(role, "operator_request.read", "b_manufacturer"), "requests"),
   ],
   expert: [
     {
@@ -124,6 +129,7 @@ const NAV: Record<Role, Entry[]> = {
       labelKey: "portal.shell.tasks",
       icon: "list-checks",
       to: "/reviews",
+      badge: "tasks",
       show: (role) => !!can(role, "review.take"),
     },
     manufacturers,
@@ -169,7 +175,14 @@ const NAV: Record<Role, Entry[]> = {
 export function portalNav(role: Role, ctx: PortalNavContext): PortalNavItem[] {
   return NAV[role]
     .filter((entry) => entry.show(role, ctx))
-    .map(({ id, labelKey, icon, to, active }) => (active ? { id, labelKey, icon, to, active } : { id, labelKey, icon, to }));
+    .map(({ id, labelKey, icon, to, active, badge }) => ({
+      id,
+      labelKey,
+      icon,
+      to,
+      ...(active ? { active } : {}),
+      ...(badge ? { badge } : {}),
+    }));
 }
 
 /**

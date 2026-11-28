@@ -3,7 +3,33 @@ import { useTranslations } from "use-intl";
 
 import { Icon } from "@/portal/ui/icon";
 
-import { isNavActive, type PortalNavItem } from "./portal-nav";
+import { isNavActive, type PortalNavBadge, type PortalNavItem } from "./portal-nav";
+
+/** Значения счётчиков в пунктах меню; приходят вместе с модулями задач и запросов. */
+export type PortalNavCounts = Partial<Record<PortalNavBadge, number>>;
+
+/**
+ * Счётчик пункта — разметка `navItems` прототипа. При нуле прототип прячет счётчик запросов классом
+ * `hidden`; здесь при нуле или без значения его нет в разметке.
+ */
+function NavBadge({ badge, count, mobile }: { badge: PortalNavBadge; count: number | undefined; mobile: boolean }) {
+  if (typeof count !== "number" || count <= 0) return null;
+  if (badge === "tasks")
+    return (
+      <span data-sme-task-count="" className="shell-request-badge" aria-hidden="true">
+        {count}
+      </span>
+    );
+  return mobile ? (
+    <span data-counter="request-unread-count" className="shell-request-badge" aria-hidden="true">
+      {count}
+    </span>
+  ) : (
+    <span id="request-unread-count" className="shell-request-badge" aria-hidden="true">
+      {count}
+    </span>
+  );
+}
 
 /**
  * Пункты меню роли — `navItems(mobile)` прототипа: те же классы, `data-view`, значок и подпись.
@@ -13,10 +39,12 @@ import { isNavActive, type PortalNavItem } from "./portal-nav";
 export function RoleNavItems({
   items,
   mobile,
+  counts,
   onNavigate,
 }: {
   items: PortalNavItem[];
   mobile: boolean;
+  counts?: PortalNavCounts;
   onNavigate?: () => void;
 }) {
   const t = useTranslations();
@@ -35,6 +63,7 @@ export function RoleNavItems({
       >
         <Icon name={item.icon} />
         <span>{t(item.labelKey)}</span>
+        {item.badge && <NavBadge badge={item.badge} count={counts?.[item.badge]} mobile={mobile} />}
       </Link>
     );
   });
