@@ -419,13 +419,13 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
 
   /** Каталог с `?group=A`, открытый со страницы дашборда: «Назад» за пределами каталога ведёт на `/dashboard`. */
   async function openCatalogue() {
-    mockSmallScreen(true);
+    const media = mockSmallScreen(true);
     const api = stubCatalog();
     const rendered = renderRoute("/dashboard");
     mirrorNuqsPushes(rendered.router);
     await rendered.router.navigate("/catalog?group=A");
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
-    return { api, ...rendered };
+    return { api, media, ...rendered };
   }
   const openDrawer = async (user: ReturnType<typeof renderRoute>["user"]) => {
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${en.portal.ui.filters}`) }));
@@ -508,19 +508,69 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await expectBackOutOfCatalogue(router);
   });
 
-  it("поиск в строке шторки идёт через сеанс шторки: отмена возвращает адрес и запрос", async () => {
+  it("отмена сразу после ввода текста: отложенная запись не доходит ни до каталога, ни до другой страницы", async () => {
+    const { api, router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+    const before = searches(api).length;
+
+    // Текст набран после изменения (запись — replace), отмена — сразу, без ожидания задержки 350 мс.
+    await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
+    await user.keyboard("{Escape}");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.location.search).toBe("?group=A");
+    expect(searches(api).slice(before).some((url) => url.includes("q="))).toBe(false);
+    await expectBackOutOfCatalogue(router);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(router.state.location.pathname).toBe("/dashboard");
+    expect(router.state.location.search).toBe("");
+    expect(window.location.search).toBe("");
+  });
+
+  it("шаг назад после отмены не срабатывает, если пользователь уже открыл другую страницу", async () => {
+    const { router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+    await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
+    await user.keyboard("{Escape}");
+
+    await router.navigate("/companies/00000000-0000-4000-8000-000000000099");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    expect(router.state.location.pathname).toBe("/companies/00000000-0000-4000-8000-000000000099");
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("переход на ширину компьютера при открытой шторке — отмена: адрес и запрос возвращаются, шаг назад выходит из каталога", async () => {
+    const { api, media, router, user } = await openCatalogue();
+    const drawer = await openDrawer(user);
+    await chooseGroupB(user, drawer);
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+
+    media.set(false);
+
+    await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=20"));
+    await expectBackOutOfCatalogue(router);
+  });
+
+  it("поиск в строке шторки идёт через сеанс шторки: отмена снимает набранный текст, записи истории нет", async () => {
     const { api, router, user } = await openCatalogue();
     await openDrawer(user);
     await user.type(screen.getByRole("searchbox", { name: text.searchLabel }), "ab");
 
     await user.keyboard("{Escape}");
 
-    // Запись текста идёт с задержкой 350 мс; отмена дожидается её и возвращается на один шаг назад.
+    // Набранный текст не дошёл до адреса (записи истории от него нет), отмена оставляет адрес снимка.
     await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(vi.mocked(window.history.pushState).mock.calls).toEqual([]);
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.location.search).toBe("?group=A");
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A&pageSize=10"));
-    expect(searches(api).some((url) => url.includes("q=ab"))).toBe(true);
+    expect(searches(api).some((url) => url.includes("q="))).toBe(false);
     await waitFor(() =>
       expect((screen.getByRole("searchbox", { name: text.searchLabel }) as HTMLInputElement).value).toBe(""),
     );

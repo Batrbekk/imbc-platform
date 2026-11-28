@@ -21,6 +21,8 @@ export type CatalogueSearch = {
   /** То же для текстовых полей: адрес записывается с задержкой 350 мс. */
   setText(patch: Partial<CatalogueFilters>, options?: CatalogueHistory): void;
   reset(): void;
+  /** Снимает отложенную запись `q` и `page` (очередь nuqs прерывается обычной записью ключа; `setText` откладывает оба) и пишет их прежние значения; разрешается, когда адрес записан. */
+  settleText(q: string, page: number): Promise<unknown>;
   /** Строка запроса к API: адрес страницы с размером страницы. */
   query: string;
   /** Адрес, который видит пользователь, включая текст, набранный меньше 350 мс назад. */
@@ -83,6 +85,8 @@ export function useCatalogueSearch({ identity, proof, authority }: {
     set,
     setText,
     reset: () => void setFilters(null),
+    // Обычная (не отложенная) запись ключа прерывает его отложенную запись в очереди nuqs: набранный текст не дойдёт до адреса.
+    settleText: (q, page) => setFilters({ q, page }, { history: "replace" }),
     query,
     shown,
     valid,

@@ -2,7 +2,7 @@
 // (shared-views.js:3217-3252). На телефоне (≤768 px) та же панель — нижняя шторка `MobileFilterDrawer` (NFR-14).
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
 import { COMMODITY_GROUPS } from "@imbc/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
@@ -41,14 +41,18 @@ const SORTS = [
 const isGroup = (value: string | number): value is (typeof COMMODITY_GROUPS)[number] =>
   (COMMODITY_GROUPS as readonly (string | number)[]).includes(value);
 
-/** Сеанс шторки: ушла ли в историю запись и до какого момента запись текста ещё ждёт отложенной отправки в адрес. */
-type Session = { pushed: boolean; textUntil: number };
+/** Сеанс шторки: ушла ли в историю запись, `q` при открытии и до какого момента отложенная запись текста ещё может дойти до адреса. */
+type Session = {
+  pushed: boolean;
+  /** Запись в историю пришла только от набора текста и ещё ждёт отправки (отмена её снимает, и записи нет). */
+  textPush: boolean;
+  textUntil: number;
+  q: string;
+  page: number;
+};
 
-/**
- * Запись текста откладывается на 350 мс (`setText`), и nuqs берёт `history` из последнего вызова очереди. Поэтому пока запись
- * не ушла, каждый вызов просит `push`; отмена ждёт отправки, иначе вернётся не на ту запись.
- */
-const TEXT_DELAY = 600;
+/** Запись текста откладывается на 350 мс (`setText`); окно чуть шире, чтобы не пропустить её. */
+const TEXT_DELAY = 450;
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
@@ -70,17 +74,29 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
   // Сеанс шторки: каждая запись за сеанс идёт через `write`/`writeText`. Первое настоящее изменение адреса — новая запись истории
   // (push), следующие — замена. Отмена не пишет снимок: если запись была, возвращается ровно на один шаг назад (OPR-05).
   const session = useRef<Session | null>(null);
+  // Шаг назад после отмены: помечается, чтобы не сработать после ухода со страницы или нового сеанса шторки.
+  const back = useRef<symbol | null>(null);
+  useEffect(() => () => void (back.current = null), []);
   const changes = (patch: Partial<CatalogueFilters>) =>
     serializeCatalog({ ...filters, ...patch, page: patch.page ?? 1 }) !== serializeCatalog(filters);
   const history = (patch: Partial<CatalogueFilters>, text: boolean) => {
     const current = session.current;
     if (!current) return undefined;
-    const pending = text && Date.now() < current.textUntil;
-    if (!pending && !current.pushed && !changes(patch)) return { history: "replace" as const };
-    const push = pending || !current.pushed;
+    const waiting = Date.now() < current.textUntil;
+    if (!current.pushed && !changes(patch)) return { history: "replace" as const };
+    if (text) {
+      // nuqs берёт `history` последнего вызова очереди: пока запись не ушла, каждый вызов просит push.
+      const push = waiting || !current.pushed;
+      if (push && !current.pushed) current.textPush = true;
+      if (push) current.pushed = true;
+      current.textUntil = Date.now() + TEXT_DELAY;
+      return { history: push ? ("push" as const) : ("replace" as const) };
+    }
+    // Запись пришла от текста и ещё не в адресе: настоящую запись истории создаёт это изменение.
+    const push = !current.pushed || (current.textPush && waiting);
     if (push) {
       current.pushed = true;
-      if (text) current.textUntil = Date.now() + TEXT_DELAY;
+      current.textPush = false;
     }
     return { history: push ? ("push" as const) : ("replace" as const) };
   };
@@ -151,7 +167,8 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
         extras={listControls}
         panelProps={{ "data-catalogue-toolbar": "" }}
         onOpen={() => {
-          session.current = { pushed: false, textUntil: 0 };
+          back.current = null;
+          session.current = { pushed: false, textPush: false, textUntil: 0, q: filters.q, page: filters.page };
         }}
         onApply={() => {
           session.current = null;
@@ -160,10 +177,20 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
           const current = session.current;
           session.current = null;
           if (!current?.pushed) return;
-          // Запись шторки — одна: один шаг назад (после отложенной записи текста, если она ещё не дошла до адреса).
-          const wait = Math.max(0, current.textUntil - Date.now());
-          if (wait) window.setTimeout(() => void navigate(-1), wait);
-          else void navigate(-1);
+          // Запись шторки — одна: один шаг назад. Отложенный текст сначала снимается (иначе он лёг бы на страницу, куда вернулись).
+          const token = Symbol("cancel");
+          back.current = token;
+          const path = window.location.pathname;
+          const step = () => {
+            if (back.current !== token || window.location.pathname !== path) return;
+            back.current = null;
+            void navigate(-1);
+          };
+          const waiting = Date.now() < current.textUntil;
+          // Если запись истории была только от ещё не отправленного текста, после его отмены записи нет и шаг назад не нужен.
+          const needsStep = !(waiting && current.textPush);
+          if (waiting) void search.settleText(current.q, current.page).then(needsStep ? step : () => void (back.current = null));
+          else step();
         }}
         onReset={() => write(EMPTY_FILTERS)}
       >
