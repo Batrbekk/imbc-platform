@@ -107,3 +107,21 @@ test('I2: вне @layer нет свойств --tw-*, стили прототи�
   assert.ok(original.size > 0, 'в utilities.css не найдено ни одного --tw-: проверка ничего не проверяет');
   assert.deepEqual([...renamed].sort(), [...original].sort(), 'набор --ptw-* в сборке не совпадает с --tw-* прототипа');
 });
+
+// Временно, до переноса карточного вида таблиц на телефоне (js/mobile-cards.js прототипа, фаза 1):
+// mobile-cards.css прячет `#main-content table` и `#final-overlay table` при ширине до 768px, а карточек
+// ещё нет, и строки таблиц не видны совсем. overrides.css возвращает таблицы; фаза 1 снимает правило и эту проверку.
+test('таблицы в #main-content и #final-overlay видны при ширине до 768px', () => {
+  const css = builtCss();
+  const last = new Map();
+  walkStyleRules(css, (selector, own, parents) => {
+    if (isLayered(parents)) return;
+    if (!parents.some((p) => /^@media\b.*(max-width:\s*768px|width\s*<=\s*768px)/.test(p))) return;
+    const display = /(?:^|;)\s*display\s*:\s*([^;]+)/.exec(own);
+    if (!display) return;
+    for (const sel of selector.split(',').map((s) => s.trim())) {
+      if (sel === '#main-content table' || sel === '#final-overlay table') last.set(sel, display[1].trim());
+    }
+  });
+  assert.deepEqual(Object.fromEntries(last), { '#main-content table': 'table', '#final-overlay table': 'table' });
+});

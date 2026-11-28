@@ -9,3 +9,18 @@
   color: var(--destructive);
   font-size: var(--text-xs);
 }
+
+/* Временно, до переноса карточного вида таблиц на телефоне. mobile-cards.css прототипа при ширине до 768px
+   прячет любую таблицу в #main-content и #final-overlay: в прототипе вместо неё js/mobile-cards.js строит
+   карточки. Здесь карточек ещё нет, и на телефоне строки старых страниц, DataTable и таблиц в панелях
+   не видны совсем. Возвращаем таблице её обычное отображение; другие правила mobile-cards.css относятся
+   к [data-mobile-cards-viewport], которого в разметке пока нет, поэтому обёртки таблиц (.imbc-card,
+   .overflow-x-auto.thin-scroll) не меняются и широкая таблица по-прежнему прокручивается внутри своей
+   обёртки. Правило снимает фаза 1 вместе с переносом карточек (вместе с проверкой в
+   scripts/portal-css-isolation.test.mjs). */
+@media (max-width: 768px) {
+  #main-content table,
+  #final-overlay table {
+    display: table;
+  }
+}
