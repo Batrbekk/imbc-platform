@@ -1,4 +1,5 @@
 // Галерея производства (`profileGallery`) и просмотр снимка (`openGallery`): снимки с доступным файлом (OPR-09).
+// Содержимое файла читается только в окне просмотра, открытом щелчком (OPR-12, R17).
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 
@@ -40,7 +41,13 @@ export function ProfileGallery({ images, companyName }: { images: GalleryImage[]
             aria-label={t("galleryOpen", { name: image.title })}
             onClick={() => setIndex(i)}
           >
-            <img src={image.src} alt={image.title} className="profile-gallery-art" loading="lazy" />
+            {/* Отступление от прототипа (OPR-12, R17): у него на плитке снимок. Здесь — значок в той же рамке: точка
+                `/api/v1/files/…/content` читает оригинал целиком, пишет в аудит `file.downloaded` и допускает два
+                одновременных чтения на пользователя. Снимок грузится только в окне просмотра по щелчку; миниатюра
+                вернётся вместе с точкой предпросмотра без записи о скачивании. */}
+            <span className="profile-gallery-art" data-gallery-placeholder="">
+              <Icon name="image" />
+            </span>
             <span className="profile-gallery-caption">
               <span>{image.title}</span>
               <Icon name="arrows-out" />

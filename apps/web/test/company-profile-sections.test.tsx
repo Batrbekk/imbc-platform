@@ -493,8 +493,9 @@ describe("«Производство» и галерея", () => {
       P.galleryOpen.replace("{name}", "press.png"),
     ]);
     expect(previews.map((b) => b.dataset.fv)).toEqual(["0", "1"]);
-    expect(previews[0]!.querySelector("img.profile-gallery-art")?.getAttribute("src")).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
-    expect(previews[0]!.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+    // Плитка без снимка (I1, R17): значок в рамке `.profile-gallery-art`, файл не читается до щелчка.
+    expect(previews[0]!.querySelector(".profile-gallery-art .ph-image")).not.toBeNull();
+    expect(previews[0]!.querySelector("img")).toBeNull();
     await user.click(previews[0]!);
     const dialog = await screen.findByRole("dialog");
     const view = () => dialog.querySelector(".profile-gallery-view img")?.getAttribute("src");
@@ -509,6 +510,35 @@ describe("«Производство» и галерея", () => {
     await user.click(within(dialog).getAllByRole("button", { name: en.portal.ui.close })[0]!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(previews[0]);
+  });
+
+  it("профиль не читает содержимое файлов без действия пользователя; просмотр грузит один снимок (OPR-12, I1)", async () => {
+    // Чтение `/api/v1/files/…/content` пишет в аудит `file.downloaded` и ограничено двумя одновременными чтениями на
+    // пользователя: три плитки сразу дали бы три записи «скачано» и 503 на третьей.
+    const s = sections();
+    s.production = { ...s.production, photos: [image(4, "shop floor.png"), image(12, "line.png"), image(13, "store.png")] } as never;
+    const { user } = open("operator", operatorCard({ verifiedSections: s }));
+    await ready();
+    const previews = section("production").querySelectorAll<HTMLButtonElement>("button.profile-gallery-preview");
+    expect(previews).toHaveLength(4);
+    /** Элементы, которые запрашивают содержимое файла сами (не ссылки: `a[href]` грузит только по щелчку). */
+    const loaders = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("*")).filter((el) => {
+        if (el.tagName === "A") return false;
+        return (
+          Array.from(el.attributes).some((a) => a.value.includes("/api/v1/files/")) ||
+          el.style.backgroundImage.includes("/api/v1/files/")
+        );
+      });
+    expect(loaders()).toEqual([]);
+    expect(section("production").querySelectorAll("img")).toHaveLength(0);
+    await user.click(previews[1]!);
+    const dialog = await screen.findByRole("dialog");
+    const imgs = dialog.querySelectorAll("img");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]!.getAttribute("src")).toBe(`/api/v1/files/${uuid(112)}/content?version=12`);
+    // Вне окна просмотра по-прежнему ничего не грузится.
+    expect(loaders().filter((el) => !dialog.contains(el))).toEqual([]);
   });
 
   it("без снимков — пустая галерея", async () => {
