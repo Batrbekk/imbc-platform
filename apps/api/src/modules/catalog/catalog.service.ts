@@ -11,7 +11,7 @@ import {
   type Scope,
   type InternalCatalogPage, type CatalogInternalCompany, type CatalogPublicCompany,
   catalogInternalCompanySchema, catalogPublicCompanySchema, catalogObserverCompanySchema, SECTION_KINDS, type SectionKind,
-  internalCatalogPageSchema,catalogPublicPageSchema,type CatalogProductSummary,
+  internalCatalogPageSchema,catalogPublicPageSchema,catalogProductSummarySchema,type CatalogProductSummary,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, arrayOverlaps, asc, desc, eq, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
@@ -94,6 +94,18 @@ export class CatalogService {
     private readonly audit: AuditService = new AuditService(db),
   ) {}
 
+  /**
+   * Сводка продукции строки (OPR-06) — необязательное поле, собранное из карточки проекции. Неполная карточка (нет
+   * `names`, `code: null` у товарного вида) не должна ронять 500-м весь поиск каталога у всех (m6): такая сводка
+   * опускается у своей строки, а в журнал идёт одно предупреждение — только id профиля, без содержимого карточки.
+   */
+  private validSummary<T extends { profileId: string; productSummary?: unknown }>(row: T): T {
+    if (!('productSummary' in row) || catalogProductSummarySchema.safeParse(row.productSummary).success) return row;
+    const { productSummary: _omitted, ...rest } = row;
+    this.logger.warn(`catalog product summary omitted for profile ${row.profileId}: card does not match the contract`);
+    return rest as T;
+  }
+
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
   buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy'): SQL[] {
     const where: SQL[] = [];
@@ -172,7 +184,7 @@ export class CatalogService {
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?sql<'tier_1'|'tier_2'>`${publicTier()}`:t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
         .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
-      const page={...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...row,...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
+      const page={...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
       return v2?catalogPublicPageSchema.parse(page):page;
     });
   }
