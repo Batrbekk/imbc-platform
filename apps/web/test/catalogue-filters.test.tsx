@@ -1,6 +1,6 @@
 // Панель фильтров каталога OP-02: селекты, чипы, «Ещё фильтры», переключатель, шторка на телефоне (OPR-02, OPR-03, OPR-04, OPR-05, NFR-14).
 import type { CatalogItem, CatalogPage, Dashboard } from "@imbc/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 
@@ -395,6 +395,13 @@ describe("чистые функции панели фильтров", () => {
     expect(Object.keys(EMPTY_FILTERS)).not.toEqual(expect.arrayContaining(["q", "sort", "page", "pageSize"]));
     expect(catalogueFilterCount({ ...base, region: ["KZ-ATY"], q: "x", sort: "region" })).toBe(1);
   });
+
+  it("актуальность — один фильтр, сколько бы статусов ни было выбрано (m8)", () => {
+    // «Показать неактивные» в положении «выкл» пишет `updateStatus=active,outdated` — одно действие, один фильтр.
+    expect(catalogueFilterCount({ ...base, updateStatus: ["active", "outdated"] })).toBe(1);
+    expect(catalogueFilterCount({ ...base, updateStatus: ["outdated"] })).toBe(1);
+    expect(catalogueFilterCount({ ...base, updateStatus: ["active", "outdated"], region: ["KZ-ATY", "KZ-AKM"] })).toBe(3);
+  });
 });
 
 describe("шторка фильтров на телефоне (NFR-14)", () => {
@@ -539,6 +546,18 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
+  it("переключатель «Показать неактивные» в положении «выкл» — «Фильтры (1)» (m8)", async () => {
+    mockSmallScreen(true);
+    stubCatalog();
+    const { router, user } = renderRoute("/catalog");
+    await screen.findByRole("button", { name: en.portal.ui.filters });
+    const drawer = await openDrawer(user);
+    await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
+    await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
+    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
+    expect(await screen.findByRole("button", { name: en.portal.ui.filtersCount.replace("{count}", "1") })).toBeTruthy();
+  });
+
   it("на телефоне кнопки «Выгрузить» и «Создать подписку» скрыты: у элементов data-mobile-desktop-only", async () => {
     mockSmallScreen(true);
     stubCatalog();
@@ -553,6 +572,110 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     // «Скопировать ссылку» остаётся и на телефоне; ссылки «Подписки» в шапке больше нет.
     expect(screen.getByRole("button", { name: en.portal.catalogue.copyLink }).closest("[data-mobile-desktop-only]")).toBeNull();
     expect(screen.queryByRole("link", { name: en.exportSubscriptions.title })).toBeNull();
+  });
+
+  // I3, R19: шторка, которую сняли размонтированием (повторное подтверждение сеанса при возврате во вкладку убирает
+  // панель вместе со шторкой), отменяется так же, как «Отмена»: снимок одной записью-замещением, пока адрес — каталог.
+  describe("размонтирование открытой шторки (R11, R19)", () => {
+    /** Me отвечает сразу; после `hold()` — когда тест вызовет `release()`. */
+    function slowMe(api: Mock<typeof fetch>) {
+      const pending: (() => void)[] = [];
+      let held = false;
+      const reply = api.getMockImplementation()!;
+      api.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), window.location.origin);
+        if (held && url.pathname === "/api/auth/me")
+          return new Promise<Response>((resolve) => pending.push(() => resolve(Response.json(OPERATOR))));
+        return reply(input, init);
+      });
+      return {
+        hold: () => {
+          held = true;
+        },
+        release: () => {
+          held = false;
+          for (const resolve of pending.splice(0)) resolve();
+        },
+      };
+    }
+    /** Возврат во вкладку: Me перечитывается, панель фильтров (и шторка) размонтирована. */
+    async function revalidate(me: ReturnType<typeof slowMe>) {
+      me.hold();
+      act(() => {
+        window.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(document.querySelector("[data-catalogue-toolbar]")).toBeNull());
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+
+    it("изменённая шторка снята на странице каталога — адрес возвращается к снимку одним замещением", async () => {
+      const { api, router, user } = await openCatalogue();
+      const me = slowMe(api);
+      const writes = historyWrites();
+      const drawer = await openDrawer(user);
+      await chooseGroupB(user, drawer);
+      await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+
+      await revalidate(me);
+      await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
+      expect(router.state.location.pathname).toBe("/catalog");
+      me.release();
+      await screen.findByRole("button", { name: new RegExp(`^${en.portal.ui.filters}`) });
+      await sleep(DEBOUNCE);
+      expect(router.state.location.search).toBe("?group=A");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(writes.pushes()).toEqual([]);
+      await expectBackOutOfCatalogue(router);
+    });
+
+    it("«Назад» при открытой изменённой шторке — снимок на другую страницу не пишется", async () => {
+      const { router, user } = await openCatalogue();
+      const writes = historyWrites();
+      const drawer = await openDrawer(user);
+      await chooseGroupB(user, drawer);
+      await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+      const before = writes.replaces().length;
+
+      await act(() => router.navigate(-1));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+      await sleep(DEBOUNCE);
+      expect(router.state.location.pathname).toBe("/dashboard");
+      expect(router.state.location.search).toBe("");
+      expect(window.location.search).toBe("");
+      expect(writes.replaces().slice(before)).toEqual([]);
+    });
+
+    it("нетронутая шторка снята — записи нет", async () => {
+      const { api, router, user } = await openCatalogue();
+      const me = slowMe(api);
+      const writes = historyWrites();
+      await openDrawer(user);
+      const key = router.state.location.key;
+
+      await revalidate(me);
+      await sleep(DEBOUNCE);
+      expect(writes.replaces()).toEqual([]);
+      expect(writes.pushes()).toEqual([]);
+      expect(router.state.location.key).toBe(key);
+      expect(router.state.location.search).toBe("?group=A");
+      me.release();
+    });
+
+    it("«Применить», затем размонтирование — применённое остаётся", async () => {
+      const { api, router, user } = await openCatalogue();
+      const me = slowMe(api);
+      const drawer = await openDrawer(user);
+      await chooseGroupB(user, drawer);
+      await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
+      await waitFor(() => expect(router.state.location.search).toBe("?group=A,B"));
+
+      await revalidate(me);
+      await sleep(DEBOUNCE);
+      expect(router.state.location.search).toBe("?group=A,B");
+      me.release();
+      await screen.findByRole("button", { name: new RegExp(`^${en.portal.ui.filters}`) });
+      expect(router.state.location.search).toBe("?group=A,B");
+    });
   });
 });
 

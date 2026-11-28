@@ -2,7 +2,7 @@
 // (shared-views.js:3217-3252). На телефоне (≤768 px) та же панель — нижняя шторка `MobileFilterDrawer` (NFR-14).
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
 import { COMMODITY_GROUPS } from "@imbc/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
@@ -65,7 +65,20 @@ export function CatalogueToolbar({ search, labels }: { search: CatalogueSearch; 
   }
   // Сеанс шторки: все записи за него — `replace` (на компьютере сеанса нет, и запись обычная: push, текст с задержкой 350 мс).
   const session = useRef<Session | null>(null);
-  const { search: location } = useLocation();
+  const { search: location, pathname } = useLocation();
+  // Адрес каталога, на котором смонтирована панель: с ним сверяется отмена при размонтировании.
+  const [home] = useState(pathname);
+  // Размонтирование при открытой шторке — тоже выход из сеанса (R11, R19): повторное подтверждение сеанса при возврате
+  // во вкладку снимает панель вместе со шторкой. Изменённый сеанс отменяется, как «Отмена»: снимок одной неотложенной
+  // записью. Только пока окно ещё на странице каталога: после «Назад» или перехода снимок лёг бы в адрес чужой
+  // страницы (отложенные записи nuqs снимает сам при `popstate` и `pushState`). Запись идёт через сеттер
+  // `useQueryStates` страницы, который размонтированием панели не снимается.
+  const cancelOnTeardown = useEffectEvent(() => {
+    const current = session.current;
+    session.current = null;
+    if (current?.dirty && window.location.pathname === home) void search.commit(current.snapshot);
+  });
+  useEffect(() => () => cancelOnTeardown(), []);
   const options = () => {
     if (session.current) session.current.dirty = true;
     return session.current ? { history: "replace" as const } : undefined;

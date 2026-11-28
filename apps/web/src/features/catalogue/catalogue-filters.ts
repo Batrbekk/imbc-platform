@@ -23,13 +23,22 @@ const NOT_COUNTED = new Set<keyof CatalogueFilters>(["q", "sort", "page", "pageS
 const isSet = (value: unknown) =>
   Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && value !== "";
 
-/** Число выбранных значений: массивы — поштучно, скаляры — по одному; `q`, `sort`, `page`, `pageSize` не считаются. */
+/**
+ * Ключи-массивы, которые считаются одним фильтром: актуальность задаёт один переключатель «Показать неактивные»
+ * (в положении «выкл» он пишет `updateStatus=active,outdated`) или одно поле «Актуальность» (m8).
+ */
+const COUNTED_ONCE = new Set<keyof CatalogueFilters>(["updateStatus"]);
+
+/**
+ * Число выбранных значений: массивы — поштучно (актуальность — одним фильтром), скаляры — по одному;
+ * `q`, `sort`, `page`, `pageSize` не считаются.
+ */
 export function catalogueFilterCount(filters: CatalogueFilters): number {
   let count = 0;
   for (const key of Object.keys(filters) as (keyof CatalogueFilters)[]) {
     if (NOT_COUNTED.has(key)) continue;
     const value = filters[key];
-    if (Array.isArray(value)) count += value.length;
+    if (Array.isArray(value)) count += COUNTED_ONCE.has(key) ? Math.min(value.length, 1) : value.length;
     else if (isSet(value)) count += 1;
   }
   return count;
