@@ -92,16 +92,16 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const api = stubCatalog();
     renderRoute(`/catalog${query}`);
 
-    expect(await screen.findByRole("heading", { name: kk.catalog.title })).toBeTruthy();
-    await waitFor(() => expect(searches(api)).toEqual([`/api/v1/catalog/search${query}`]));
-    expect(document.title).toBe(`${kk.catalog.title} · ${kk.common.appName}`);
+    expect(await screen.findByRole("heading", { name: kk.portal.catalogue.title })).toBeTruthy();
+    await waitFor(() => expect(searches(api)).toEqual([`/api/v1/catalog/search${query}&pageSize=20`]));
+    expect(document.title).toBe(`${kk.portal.catalogue.title} · ${kk.common.appName}`);
   });
 
   it("закодированная запятая в ссылке даёт тот же запрос", async () => {
     const api = stubCatalog();
     const { router } = renderRoute("/catalog?region=KZ-ATY%2CKZ-MAN");
 
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY,KZ-MAN"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY,KZ-MAN&pageSize=20"]));
     // Оба региона выбраны: счётчик на кнопке фильтра.
     const region = screen.getByRole("button", { name: new RegExp(kk.catalog.region) });
     expect(within(region).getByText("2")).toBeTruthy();
@@ -132,7 +132,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await user.click(await screen.findByRole("option", { name: en.common.no }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?unifiedRegister=false"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?unifiedRegister=false"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?unifiedRegister=false&pageSize=20"));
     expect(screen.getByText(`${en.catalog.unifiedRegister}:`).closest("button")!.textContent).toContain(en.common.no);
   });
 
@@ -190,7 +190,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
   it("быстрый ввод пяти символов — один запрос после задержки, с query string страницы (OPR-05)", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog", { locale: "en" });
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?pageSize=20"]));
 
     await user.type(await screen.findByPlaceholderText(en.catalog.query), "steel");
     // Пока адрес не записан (задержка 350 мс), новых запросов нет.
@@ -198,7 +198,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     await waitFor(() => expect(router.state.location.search).toBe("?q=steel"));
     await waitFor(() => expect(searches(api)).toHaveLength(2));
-    expect(searches(api)[1]).toBe(`/api/v1/catalog/search${router.state.location.search}`);
+    expect(searches(api)[1]).toBe(`/api/v1/catalog/search${router.state.location.search}&pageSize=20`);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(searches(api)).toHaveLength(2);
   });
@@ -271,7 +271,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await user.click(await screen.findByRole("option", { name: "Group C" }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A,C"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,C"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,C&pageSize=20"));
   });
 
   it("«Сбросить» очищает адрес и повторяет поиск без фильтров", async () => {
@@ -281,7 +281,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await user.click(await screen.findByRole("button", { name: kk.common.reset }));
 
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=20"));
     expect(screen.queryByRole("button", { name: kk.common.reset })).toBeNull();
   });
 
@@ -291,13 +291,14 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     const row = (await screen.findByText("ТОО Сталь")).closest("tr")!;
     const cells = within(row).getAllByRole("cell");
-    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
-    expect(cells[headers.indexOf(en.catalog.columns.verifiedAt)]?.textContent).toBe("Nov 12, 2026");
+    // Портал пишет дату цифрами dd.MM.yyyy (правило фазы 0а, LANG-04): «Обновлено» — в ячейке «Актуальность».
+    const fresh = cells[5]!;
+    expect(fresh.textContent).toContain("Updated 12.11.2026");
     expect(within(row).getByText("Steel LLP")).toBeTruthy();
     expect(within(row).getByText("980540000384")).toBeTruthy();
-    expect(within(row).getByText(en.catalog.status.active)).toBeTruthy();
-    expect(within(row).getByText(en.catalog.pending)).toBeTruthy();
-    expect(screen.getByText("1 company found")).toBeTruthy();
+    expect(within(fresh).getByText(en.portal.catalogue.freshActive)).toBeTruthy();
+    expect(within(fresh).getByText(en.catalog.pending)).toBeTruthy();
+    expect(screen.getByText("1 company in the selection")).toBeTruthy();
   });
 
   it("пустой результат отличается от ошибки; постраничный переход (OPR-08)", async () => {
@@ -313,17 +314,18 @@ describe("каталог (OPR-04, OPR-05)", () => {
     });
     const { router, user } = renderRoute("/catalog", { locale: "en" });
 
-    expect(await screen.findByText("Page 1 of 3")).toBeTruthy();
-    const prev = screen.getByRole("button", { name: en.catalog.prev });
+    expect(await screen.findByText("1 / 3")).toBeTruthy();
+    const prev = screen.getByRole("button", { name: en.portal.ui.previousPage });
     expect((prev as HTMLButtonElement).disabled).toBe(true);
-    await user.click(screen.getByRole("button", { name: en.catalog.next }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.nextPage }));
     await waitFor(() => expect(router.state.location.search).toBe("?page=2"));
-    expect(await screen.findByText("Page 2 of 3")).toBeTruthy();
-    expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?page=2");
+    expect(await screen.findByText("2 / 3")).toBeTruthy();
+    expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?page=2&pageSize=20");
 
     await router.navigate("/catalog?q=none");
-    expect(await screen.findByText(en.catalog.empty)).toBeTruthy();
-    expect(screen.queryByText(/Page \d of/)).toBeNull();
+    expect(await screen.findByText(en.portal.catalogue.emptyTitle)).toBeTruthy();
+    expect(screen.getByRole("button", { name: en.portal.ui.resetFilters })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("сбой поиска — сообщение и повтор (OPR-08)", async () => {
@@ -338,9 +340,11 @@ describe("каталог (OPR-04, OPR-05)", () => {
     });
     const { user } = renderRoute("/catalog", { locale: "en" });
 
-    expect(await screen.findByText(en.common.error)).toBeTruthy();
+    // Сбой отличается от пустого результата: role=alert и «Повторить» (OPR-08).
+    expect((await screen.findByRole("alert")).textContent).toContain(en.portal.shell.loadError);
+    expect(screen.queryByText(en.portal.catalogue.emptyTitle)).toBeNull();
     fail = false;
-    await user.click(screen.getByRole("button", { name: en.common.retry }));
+    await user.click(screen.getByRole("button", { name: en.portal.shell.retry }));
     expect(await screen.findByText("ТОО Сталь")).toBeTruthy();
     expect(searches(api)).toHaveLength(2);
   });
@@ -361,7 +365,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await user.click(screen.getByRole("option", { name: en.catalog.tierValue.tier_2 }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?tier=tier_1,tier_2"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?tier=tier_1,tier_2"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?tier=tier_1,tier_2&pageSize=20"));
     expect(catalogFilterSchema.parse({ tier: router.state.location.search.slice("?tier=".length) }).tier).toEqual([
       "tier_1",
       "tier_2",
@@ -373,12 +377,12 @@ describe("каталог (OPR-04, OPR-05)", () => {
     renderRoute("/catalog?tier=tier_3,tier_2&region=KZ-ATY", { locale: "en" });
 
     expect(await screen.findByText("ТОО Сталь")).toBeTruthy();
-    expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&tier=tier_2"]);
+    expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&tier=tier_2&pageSize=20"]);
     const tier = screen.getByRole("button", { name: new RegExp(`^${en.catalog.tier}`) });
     expect(within(tier).getByText("1")).toBeTruthy();
   });
 
-  it("колонка «Тир» перед датой верификации — у каждой строки, и у unresponsive (OPR-06)", async () => {
+  it("плашка Tier в ячейке «Проверка и Tier» — у каждой строки, и у unresponsive (OPR-06)", async () => {
     stubCatalog({
       items: [
         ITEM,
@@ -399,18 +403,17 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     expect(await screen.findByText("ТОО Труба")).toBeTruthy();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
-    expect(headers.indexOf(ru.catalog.columns.tier)).toBe(headers.indexOf(ru.catalog.columns.verifiedAt) - 1);
-    const tierCell = (name: string) => {
-      const cells = within(screen.getByText(name).closest("tr")!).getAllByRole("cell");
-      return cells[headers.indexOf(ru.catalog.columns.tier)];
-    };
-    // В колонке — короткая подпись, длинная остаётся в фильтре.
-    expect(tierCell("ТОО Сталь")?.textContent).toBe(ru.catalog.tierShort.tier_1);
-    const unresponsive = tierCell("ТОО Труба")!;
-    expect(unresponsive.textContent).toBe(ru.catalog.tierShort.tier_2);
-    expect(screen.queryByText(ru.catalog.tierValue.tier_2)).toBeNull();
-    expect(unresponsive.querySelector('[data-slot="badge"]')).toBeTruthy();
-    expect(within(screen.getByText("ТОО Труба").closest("tr")!).getByText(ru.catalog.status.unresponsive)).toBeTruthy();
+    const column = headers.indexOf(ru.portal.catalogue.columns.verification);
+    expect(column).toBe(3);
+    const tierCell = (name: string) => within(screen.getByText(name).closest("tr")!).getAllByRole("cell")[column]!;
+    expect(within(tierCell("ТОО Сталь")).getByText(ru.portal.catalogue.tier.tier_1)).toBeTruthy();
+    const unresponsive = tierCell("ТОО Труба");
+    expect(within(unresponsive).getByText(ru.portal.catalogue.tier.tier_2)).toBeTruthy();
+    expect(within(unresponsive).getByText(ru.portal.catalogue.verified)).toBeTruthy();
+    // «Без ответа» — отдельная плашка (UPD-06), не «Требуется обновление».
+    const row = screen.getByText("ТОО Труба").closest("tr")!;
+    expect(within(row).getByText(ru.portal.catalogue.freshUnresponsive)).toBeTruthy();
+    expect(within(row).queryByText(ru.portal.catalogue.freshOutdated)).toBeNull();
   });
 
   it("пока идёт поиск — скелет на всю ширину таблицы, по числу колонок", async () => {
@@ -421,10 +424,10 @@ describe("каталог (OPR-04, OPR-05)", () => {
     });
     renderRoute("/catalog", { locale: "en" });
 
-    const headers = await screen.findAllByRole("columnheader");
-    const skeleton = document.querySelector('[data-slot="skeleton"]')!.closest("td")!;
-    expect(skeleton.colSpan).toBe(headers.length);
-    expect(headers.map((h) => h.textContent)).toContain(en.catalog.columns.tier);
+    const skeleton = await screen.findByRole("status", { name: en.portal.ui.loading });
+    const rows = skeleton.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(6);
+    for (const row of rows) expect(row.querySelectorAll("td")).toHaveLength(7);
   });
 
   it("ссылка из строки каталога ведёт на /companies/:id, «Назад» возвращает фильтры (OPR-06)", async () => {
@@ -457,9 +460,9 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(back.getAttribute("href")).toBe("/catalog?region=KZ-ATY&sort=verified_at");
 
     await user.click(back);
-    expect(await screen.findByRole("heading", { name: en.catalog.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: en.portal.catalogue.title })).toBeTruthy();
     expect(router.state.location.search).toBe("?region=KZ-ATY&sort=verified_at");
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?region=KZ-ATY&sort=verified_at"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?region=KZ-ATY&sort=verified_at&pageSize=20"));
   });
 
   it("регионы фильтра — из дашборда, по алфавиту до справочника регионов (ADM-08)", async () => {
@@ -477,9 +480,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
  * catalogParsers, поэтому такой ключ из адреса в API не уходит. Добавляя поле, перенесите ключ
  * в catalogParsers (src/lib/catalog-params.ts) и в SAMPLES ниже.
  */
-const KEYS_WITHOUT_CONTROL = [
-  // Размер страницы не выбирается: сервер отдаёт 25 по умолчанию схемы.
-  "pageSize",
+const KEYS_WITHOUT_CONTROL: string[] = [
 ];
 
 /** Значение каждого ключа, который знает интерфейс, — не по умолчанию, в формате адреса. */
@@ -505,6 +506,7 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   updateStatus: "active,outdated",
   sort: "verified_at",
   page: "2",
+  pageSize: "50",
 };
 
 describe("контракт адреса каталога и catalogFilterSchema (OPR-05)", () => {
@@ -530,9 +532,9 @@ describe("контракт адреса каталога и catalogFilterSchema 
 
   it("ключи без поля в интерфейсе в запрос не попадают", async () => {
     const api = stubCatalog();
-    renderRoute("/catalog?region=KZ-ATY&pageSize=100&unknown=25.1");
+    renderRoute("/catalog?region=KZ-ATY&unknown=25.1");
 
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&pageSize=20"]));
   });
 
   it("selects multiple translated commodity types while sending stable dictionary codes and resetting the page", async () => {
@@ -557,7 +559,7 @@ describe("контракт адреса каталога и catalogFilterSchema 
     await user.click(await screen.findByRole("option", { name: "Pipes" }));
     await user.click(await screen.findByRole("option", { name: "Fittings" }));
     await waitFor(() => expect(router.state.location.search).toBe("?type=A-01,A-02"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?type=A-01,A-02"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?type=A-01,A-02&pageSize=20"));
   });
 
   it("keeps an invalid copied range visible, then searches after correction", async () => {
@@ -568,7 +570,7 @@ describe("контракт адреса каталога и catalogFilterSchema 
     const bound = screen.getByRole("spinbutton", { name: en.catalog.filters.headcountMin });
     await user.clear(bound);
     await user.type(bound, "8");
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?headcountMin=8&headcountMax=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?headcountMin=8&headcountMax=20&pageSize=20"));
     expect(screen.queryByText(en.catalog.filters.invalid)).toBeNull();
   });
 
@@ -576,7 +578,7 @@ describe("контракт адреса каталога и catalogFilterSchema 
     stubCatalog();
     renderRoute("/catalog", { locale: "en" });
     const row = (await screen.findByRole("link", { name: ITEM.nameRu })).closest("tr")!;
-    expect(within(row).getByText("7208")).toBeTruthy();
-    expect(within(row).getByText(en.common.yes)).toBeTruthy();
+    expect(within(row).getByText("Group A, B · HS Code: 7208")).toBeTruthy();
+    expect(within(row).getByText(en.portal.catalogue.surveyed)).toBeTruthy();
   });
 });

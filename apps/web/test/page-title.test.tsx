@@ -81,8 +81,8 @@ describe("заголовок вкладки", () => {
     });
     const { router } = renderRoute("/catalog");
 
-    expect(await screen.findByRole("heading", { name: kk.catalog.title })).toBeTruthy();
-    expect(titles()).toEqual([`${kk.catalog.title} · ${kk.common.appName}`]);
+    expect(await screen.findByRole("heading", { name: kk.portal.catalogue.title })).toBeTruthy();
+    expect(titles()).toEqual([`${kk.portal.catalogue.title} · ${kk.common.appName}`]);
 
     await router.navigate("/dashboard");
     expect(await screen.findByRole("heading", { name: kk.dashboard.title })).toBeTruthy();

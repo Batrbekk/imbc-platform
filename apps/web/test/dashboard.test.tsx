@@ -72,10 +72,10 @@ describe("дашборд (OPR-32, OPR-35)", () => {
 
     await user.click(await screen.findByText(en.dashboard.tier2));
 
-    expect(await screen.findByRole("heading", { name: en.catalog.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: en.portal.catalogue.title })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.location.search).toBe("?tier=tier_2");
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2&pageSize=20"]));
     const search = api.mock.calls.find(([url]) => String(url).startsWith("/api/v1/catalog/search"));
     expect(new Headers(search?.[1]?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(catalogDownloadContext(OBSERVER.user));
     const tier = screen.getByRole("button", { name: new RegExp(`^${en.catalog.tier}`) });

@@ -2947,6 +2947,7 @@
       "selectionChip": "{label}: {value}",
       "removeChip": "Clear: {label}",
       "codesLine": "HS Code: {code}",
+      "copyBin": "Copy BIN",
       "exportDialog": {
         "title": "Export Manufacturers",
         "companies": "Companies",

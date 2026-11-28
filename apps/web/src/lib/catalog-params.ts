@@ -1,9 +1,11 @@
 import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
+  type inferParserType,
   parseAsArrayOf,
   parseAsBoolean,
   parseAsInteger,
+  parseAsNumberLiteral,
   parseAsString,
   parseAsStringLiteral,
 } from "nuqs";
@@ -12,7 +14,7 @@ import {
  * Фильтры каталога в адресе страницы (OPR-05, D-21). Формат совпадает с catalogFilterSchema
  * из @imbc/contracts: списки через запятую, логические — true/false. Запрос в
  * GET /api/v1/catalog/search строится из этих ключей, поэтому известный ключ уходит в API в том
- * же виде, что и в адресе, а ссылку можно переслать. Размер страницы остаётся серверным.
+ * же виде, что и в адресе, а ссылку можно переслать. Размер страницы — по выбору пользователя (10, 20, 50, 100).
  */
 export const catalogParsers = {
   q: parseAsString.withDefault(""),
@@ -37,6 +39,11 @@ export const catalogParsers = {
   updateStatus: parseAsArrayOf(parseAsStringLiteral(UPDATE_STATUSES)).withDefault([]),
   sort: parseAsStringLiteral(["name", "verified_at", "region"] as const).withDefault("name"),
   page: parseAsInteger.withDefault(1),
+  // Размер страницы выбирает пользователь (OPR-06); без умолчания: 20 на компьютере и 10 на телефоне подставляет страница,
+  // неизвестное значение отбрасывается, как tier_3.
+  pageSize: parseAsNumberLiteral([10, 20, 50, 100] as const),
 };
 
 export const serializeCatalog = createSerializer(catalogParsers);
+
+export type CatalogueFilters = inferParserType<typeof catalogParsers>;

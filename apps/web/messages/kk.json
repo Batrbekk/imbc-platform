@@ -2947,6 +2947,7 @@
       "selectionChip": "{label}: {value}",
       "removeChip": "Тазарту: {label}",
       "codesLine": "СЭҚ ТН: {code}",
+      "copyBin": "БСН көшіру",
       "exportDialog": {
         "title": "Өндірушілерді экспорттау",
         "companies": "Компаниялар",

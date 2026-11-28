@@ -1,0 +1,236 @@
+// Ячейки строки каталога (OP-02): разметка функции `catalogueTable` и `catalogueCard` прототипа над строкой выдачи (OPR-06).
+import {
+  can,
+  type CatalogPage,
+  type CatalogProductSummary,
+  entryDisplayName,
+  type InternalCatalogPage,
+  type Locale,
+  type Role,
+} from "@imbc/contracts";
+import { Link, useNavigate } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+
+import { Badge } from "@/portal/ui/badge";
+import { CopyValue } from "@/portal/ui/copy-value";
+import { linkClass } from "@/portal/ui/field";
+import { CompanyLogo } from "@/portal/ui/logo";
+import { MobileRowCard } from "@/portal/ui/mobile-cards";
+import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+
+import type { CatalogueLabels } from "./catalogue-labels";
+
+/** Строка публичной или внутренней выдачи; сводка продукции есть только у публичной (Task 3, OPR-06). */
+export type CatalogueRow = CatalogPage["items"][number] | InternalCatalogPage["items"][number];
+
+const summaryOf = (row: CatalogueRow): CatalogProductSummary | undefined =>
+  (row as { productSummary?: CatalogProductSummary }).productSummary;
+
+const TD = "py-3.5 px-3.5"; // F.td
+
+/** `missing()` прототипа. */
+export function Missing() {
+  return <span className="catalogue-missing text-xs font-normal text-slate-400">—</span>;
+}
+
+const profilePath = (row: CatalogueRow, tab?: "products" | "docs") =>
+  `/companies/${row.profileId}${tab ? `?tab=${tab}` : ""}`;
+
+/** Публичная строка всегда проверена; у внутренней признак — дата проверки (OPR-06). */
+const isVerified = (row: CatalogueRow) => row.view !== "internal" || row.verifiedAt !== null;
+
+const normalize = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, " ").replace(/[.,;:!?]+$/g, "").trim();
+
+/** Вид товара и название первой позиции из сводки (`catalogueProductSummary`/`catalogueProductSubtitle`). */
+function useProductLine(row: CatalogueRow) {
+  const locale = useLocale() as Locale;
+  const first = summaryOf(row)?.first ?? null;
+  const type = first?.commodityType ? entryDisplayName(first.commodityType.names, locale, first.commodityType.code) : "";
+  const name = first ? ((locale === "en" ? first.nameEn || first.nameRu : first.nameRu || first.nameEn) ?? "") : "";
+  return { type, subtitle: name && normalize(name) !== normalize(type) ? name : "", count: summaryOf(row)?.count ?? 0 };
+}
+
+export function FreshnessBadge({ row }: { row: CatalogueRow }) {
+  const t = useTranslations("portal.catalogue");
+  const status = row.updateStatus;
+  if (!status) return null;
+  // «Без ответа» — отдельная подпись ради UPD-06 (прототип пишет «Требуется обновление» и для неё).
+  const label = { active: t("freshActive"), outdated: t("freshOutdated"), unresponsive: t("freshUnresponsive") }[status];
+  return <Badge label={label} tone={status === "active" ? "success" : "warning"} />;
+}
+
+export function RegionText({ row, labels }: { row: CatalogueRow; labels: CatalogueLabels }) {
+  const codes = row.regions?.length ? row.regions : row.region ? [row.region] : [];
+  return codes[0] ? labels.region(codes[0]) : <Missing />;
+}
+
+/** Меню строки: «Открыть профиль» и, у оператора на компьютере, «Запросить данные» (GEN-08: права проверяет сервер). */
+export function CompanyRowMenu({ row, search, role }: { row: CatalogueRow; search: string; role: Role }) {
+  const t = useTranslations("portal.ui.rowActions");
+  const navigate = useNavigate();
+  const small = useSmallScreen();
+  const items: RowMenuItem[] = [
+    {
+      id: "company-open",
+      label: t("profile"),
+      icon: "identification-card",
+      onSelect: () => void navigate(profilePath(row), { state: { from: search } }),
+    },
+  ];
+  if (role === "operator" && can(role, "operator_request.send") && !small)
+    items.push({
+      id: "profile-request",
+      label: t("requestData"),
+      icon: "chat-circle-text",
+      onSelect: () =>
+        void navigate(`/operator/requests/manufacturer?profile=${row.profileId}`, { state: { from: `/catalog${search}` } }),
+    });
+  return <RowMenu fa="company-menu" fv={row.profileId} name={row.nameRu} items={items} />;
+}
+
+/** Ячейки строки таблицы: `<tr>` целиком. */
+export function CatalogueRowCells({
+  row,
+  search,
+  labels,
+  role,
+}: {
+  row: CatalogueRow;
+  search: string;
+  labels: CatalogueLabels;
+  role: Role;
+}) {
+  const t = useTranslations("portal.catalogue");
+  const pending = useTranslations("catalog");
+  const { date, number } = usePortalFormat();
+  const line = useProductLine(row);
+  const regions = row.regions?.length ? row.regions : row.region ? [row.region] : [];
+  const verified = isVerified(row);
+  const tier = row.tier ? t(`tier.${row.tier}`) : "";
+  const certificates = row.certificateTypes.map(labels.certificate).join(", ");
+  const groups = row.commodityGroups.length ? t("groupValue", { group: row.commodityGroups.join(", ") }) : "";
+  const summaryLine = [groups, row.mainTnved ? t("codesLine", { code: row.mainTnved }) : ""].filter(Boolean).join(" · ");
+  return (
+    <tr className="hover:bg-slate-50/90 transition-colors">
+      <td className="py-3.5 px-4">
+        <div className="flex items-center gap-3">
+          <CompanyLogo name={row.nameRu} />
+          <div>
+            {/* Строка открывает страницу компании; «Назад» на ней вернёт эти фильтры (OPR-06). */}
+            <Link
+              to={profilePath(row)}
+              state={{ from: search }}
+              className={`${linkClass} text-left`}
+              data-fa="company-open"
+              data-fv={`${row.profileId}|about`}
+            >
+              {row.nameRu}
+            </Link>
+            {row.nameEn && row.nameEn !== row.nameRu ? (
+              <div className="text-xs text-slate-500 mt-0.5">{row.nameEn}</div>
+            ) : null}
+            <div className="mt-1">
+              <CopyValue value={row.bin} copyLabel={t("copyBin")} />
+            </div>
+          </div>
+        </div>
+      </td>
+      <td className={`${TD} text-slate-800`}>
+        <RegionText row={row} labels={labels} />
+        {regions.length > 1 ? (
+          <div className="text-xs text-slate-500 mt-0.5">{t("moreRegions", { count: number(regions.length - 1) })}</div>
+        ) : null}
+      </td>
+      <td className={TD}>
+        <div className="font-medium text-slate-900">{line.type || <Missing />}</div>
+        {line.subtitle ? (
+          <div className="catalogue-product-description text-xs text-slate-500 mt-0.5 leading-snug" title={line.subtitle}>
+            {line.subtitle}
+          </div>
+        ) : null}
+        {line.count > 1 ? (
+          <Link
+            to={profilePath(row, "products")}
+            state={{ from: search }}
+            className={`${linkClass} text-xs mt-1 inline-block`}
+            data-fa="company-open"
+            data-fv={`${row.profileId}|products`}
+          >
+            {t("moreProducts", { count: number(line.count - 1) })}
+          </Link>
+        ) : null}
+        {summaryLine ? <div className="text-xs text-slate-500 mt-0.5">{summaryLine}</div> : null}
+      </td>
+      <td className={`${TD} catalogue-verification`}>
+        <div className="catalogue-verification-badges">
+          {verified ? <Badge label={t("verified")} tone="success" /> : null}
+          {tier ? <Badge label={tier} tone="info" /> : null}
+        </div>
+        {row.siteSurveyed === true ? (
+          <div className="catalogue-verification-detail">{t("surveyed")}</div>
+        ) : !verified && !tier ? (
+          <Missing />
+        ) : null}
+      </td>
+      <td className={TD}>
+        {certificates ? (
+          <Link
+            to={profilePath(row, "docs")}
+            state={{ from: search }}
+            className={`${linkClass} text-xs text-left`}
+            data-fa="company-open"
+            data-fv={`${row.profileId}|docs`}
+          >
+            {certificates}
+          </Link>
+        ) : (
+          <Missing />
+        )}
+      </td>
+      <td className={`${TD} catalogue-freshness`}>
+        {row.updateStatus ? <FreshnessBadge row={row} /> : <Missing />}
+        {row.verifiedAt ? <div className="catalogue-update-date">{t("updated", { date: date(row.verifiedAt) })}</div> : null}
+        {row.pendingChanges ? <div className="catalogue-update-date">{pending("pending")}</div> : null}
+      </td>
+      <td className="row-actions-cell">
+        <CompanyRowMenu row={row} search={search} role={role} />
+      </td>
+    </tr>
+  );
+}
+
+/** Карточка телефона — `catalogueCard` (js/mobile-cards.js): поля «БИН», «Регион», «Продукция» (первая строка ячейки). */
+export function CatalogueCard({
+  row,
+  search,
+  labels,
+  role,
+}: {
+  row: CatalogueRow;
+  search: string;
+  labels: CatalogueLabels;
+  role: Role;
+}) {
+  const t = useTranslations("portal.catalogue");
+  const columns = useTranslations("catalog.columns");
+  const line = useProductLine(row);
+  return (
+    <MobileRowCard
+      title={row.nameRu}
+      avatar={<CompanyLogo name={row.nameRu} />}
+      open={{ to: profilePath(row), state: { from: search }, fa: "company-open", fv: `${row.profileId}|about` }}
+      badges={[
+        row.updateStatus ? <FreshnessBadge key="fresh" row={row} /> : null,
+        isVerified(row) ? <Badge key="verified" label={t("verified")} tone="success" /> : null,
+      ]}
+      menu={<CompanyRowMenu row={row} search={search} role={role} />}
+      fields={[
+        { label: columns("bin"), value: <CopyValue value={row.bin} copyLabel={t("copyBin")} /> },
+        { label: t("columns.region"), value: <RegionText row={row} labels={labels} /> },
+        { label: t("columns.product"), value: line.type || <Missing /> },
+      ]}
+    />
+  );
+}

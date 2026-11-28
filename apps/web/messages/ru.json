@@ -2947,6 +2947,7 @@
       "selectionChip": "{label}: {value}",
       "removeChip": "Сбросить: {label}",
       "codesLine": "ТН ВЭД: {code}",
+      "copyBin": "Скопировать БИН",
       "exportDialog": {
         "title": "Выгрузить производителей",
         "companies": "Компании",

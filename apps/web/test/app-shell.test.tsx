@@ -357,7 +357,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await user.click(screen.getByRole("link", { name: en.portal.shell.manufacturers }));
     expect(router.state.location.pathname).toBe("/catalog");
-    expect(await screen.findByRole("heading", { name: en.catalog.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: en.portal.catalogue.title })).toBeTruthy();
     expect(activeHrefs()).toEqual(["/catalog"]);
   });
 
@@ -370,7 +370,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     stubWorkspace(me("expert"));
     ({ router } = renderRoute("/catalog/"));
-    expect(await screen.findByRole("heading", { name: kk.catalog.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: kk.portal.catalogue.title })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/catalog/");
   });
 
@@ -449,13 +449,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const { user } = renderRoute("/catalog", { locale: "ru" });
 
     expect(await screen.findByText(ru.auth.connectionError)).toBeTruthy();
-    expect(document.title).toBe(`${ru.catalog.title} · ${ru.common.appName}`);
+    expect(document.title).toBe(`${ru.portal.catalogue.title} · ${ru.common.appName}`);
     // Страница ещё не смонтирована: заголовок один — от оболочки.
     expect(document.querySelectorAll("title")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: ru.auth.retry }));
 
-    expect(await screen.findByRole("heading", { name: ru.catalog.title })).toBeTruthy();
-    expect(document.title).toBe(`${ru.catalog.title} · ${ru.common.appName}`);
+    expect(await screen.findByRole("heading", { name: ru.portal.catalogue.title })).toBeTruthy();
+    expect(document.title).toBe(`${ru.portal.catalogue.title} · ${ru.common.appName}`);
     expect(document.querySelectorAll("title")).toHaveLength(1);
   });
 
@@ -548,7 +548,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     stubWorkspace(me("observer"));
     renderRoute("/catalog", { locale: "kk" });
 
-    await screen.findByRole("heading", { name: kk.catalog.title });
+    await screen.findByRole("heading", { name: kk.portal.catalogue.title });
     // jsdom не считает раскладку: проверяется класс, который снимает min-width: auto у flex-элемента.
     // .shell-content прототипа задаёт min-width: 0.
     expect(document.querySelector("main#main-content")?.classList.contains("shell-content")).toBe(true);
@@ -635,7 +635,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     });
     const { user } = renderRoute("/catalog");
 
-    await screen.findByRole("heading", { name: kk.catalog.title });
+    await screen.findByRole("heading", { name: kk.portal.catalogue.title });
     const account = await openAccountMenu(user);
     await user.click(within(account).getByRole("button", { name: kk.nav.signOutAs.replace("{email}", "observer@observer.local") }));
 
@@ -654,7 +654,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     });
     const { user } = renderRoute("/catalog");
 
-    await screen.findByRole("heading", { name: kk.catalog.title });
+    await screen.findByRole("heading", { name: kk.portal.catalogue.title });
     const account = await openAccountMenu(user);
     await user.click(within(account).getByRole("button", { name: kk.nav.signOutAs.replace("{email}", "observer@observer.local") }));
 
@@ -672,7 +672,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       stubWorkspace(me("observer"));
       const { user } = renderRoute("/catalog", { locale });
 
-      await screen.findByRole("heading", { name: messages.catalog.title });
+      await screen.findByRole("heading", { name: messages.portal.catalogue.title });
       const account = await openAccountMenu(user);
       const visible = within(account).getByText("observer@observer.local");
       expect(visible.getAttribute("translate")).toBe("no");

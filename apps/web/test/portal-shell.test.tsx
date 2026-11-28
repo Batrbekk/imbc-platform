@@ -295,7 +295,7 @@ describe("оболочка портала", () => {
           : Response.json({ redirectTo: "/kc/logout?x=1" }),
     });
     const { user } = renderRoute("/catalog", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.catalog.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.catalogue.title });
 
     await user.click(byId("shell-account-btn"));
     const menu = byId("account-menu");

@@ -55,7 +55,7 @@ describe("объявление смены страницы", () => {
   it("переход на другую страницу — область зачитывает её заголовок на языке интерфейса", async () => {
     stubWorkspace();
     const { router } = renderRoute("/catalog", { locale: "ru" });
-    expect(await screen.findByRole("heading", { name: ru.catalog.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: ru.portal.catalogue.title })).toBeTruthy();
 
     // Первая отрисовка не объявляется: диктор и так читает загруженную страницу.
     expect(announcer().getAttribute("aria-live")).toBe("polite");
@@ -118,8 +118,8 @@ describe("объявление смены страницы", () => {
     expect(await screen.findByRole("heading", { name: ru.dashboard.title })).toBeTruthy();
 
     await router.navigate("/catalog");
-    expect(await screen.findByRole("heading", { name: ru.catalog.title })).toBeTruthy();
-    const catalog = `${ru.catalog.title} · ${ru.common.appName}`;
+    expect(await screen.findByRole("heading", { name: ru.portal.catalogue.title })).toBeTruthy();
+    const catalog = `${ru.portal.catalogue.title} · ${ru.common.appName}`;
     await waitFor(() => expect(announcer().textContent).toBe(catalog));
 
     // Любое изменение текста области диктор зачитал бы заново: при смене фильтров их нет.

@@ -47,6 +47,14 @@ describe("фильтры каталога в адресе", () => {
     expect(serializeCatalog(loadCatalog("?tier=tier_3,tier_2"))).toBe("?tier=tier_2");
   });
 
+  it("размер страницы — один из 10, 20, 50, 100; другое значение отбрасывается, умолчания нет (OPR-06)", () => {
+    expect(serializeCatalog(loadCatalog("?pageSize=50"))).toBe("?pageSize=50");
+    expect(serializeCatalog(loadCatalog("?pageSize=30"))).toBe("");
+    expect(serializeCatalog(loadCatalog("?pageSize=abc"))).toBe("");
+    expect(serializeCatalog({ page: 2, pageSize: 100 })).toBe("?page=2&pageSize=100");
+    expect(catalogFilterSchema.parse(Object.fromEntries(new URLSearchParams("?pageSize=100"))).pageSize).toBe(100);
+  });
+
   it("значения по умолчанию в адрес не попадают", () => {
     expect(serializeCatalog({ sort: "name", page: 1 })).toBe("");
   });

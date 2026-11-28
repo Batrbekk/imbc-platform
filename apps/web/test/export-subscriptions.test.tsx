@@ -461,7 +461,7 @@ describe("export subscription workspace", () => {
     stage = "contradictory";
     await act(async () => {
       await queryClient.invalidateQueries({
-        predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === filters,
+        predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === `${filters}&pageSize=20`,
       });
     });
     const retry = await screen.findByRole("button", { name: /^(Retry|Try again)$/ });

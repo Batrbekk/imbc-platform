@@ -1,0 +1,91 @@
+// Поиск каталога: фильтры в адресе, запрос к API и условие готовности выгрузки (OPR-05, OPR-06).
+// Перенос `CatalogResults` из catalog-view.tsx без изменения логики; новое — только размер страницы.
+import { catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createLoader, debounce, useQueryStates } from "nuqs";
+import { useLocation } from "react-router";
+
+import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
+import { type CatalogueFilters, catalogParsers, serializeCatalog } from "@/lib/catalog-params";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+
+/** Фильтры из записанного адреса страницы — теми же парсерами, что у полей. */
+const loadCatalog = createLoader(catalogParsers);
+
+export type CatalogueHistory = { history?: "push" | "replace" };
+
+export type CatalogueSearch = {
+  filters: CatalogueFilters;
+  /** Меняет фильтры; страница — 1, если не задана. */
+  set(patch: Partial<CatalogueFilters>, options?: CatalogueHistory): void;
+  /** То же для текстовых полей: адрес записывается с задержкой 350 мс. */
+  setText(patch: Partial<CatalogueFilters>, options?: CatalogueHistory): void;
+  reset(): void;
+  /** Строка запроса к API: адрес страницы с размером страницы. */
+  query: string;
+  /** Адрес, который видит пользователь, включая текст, набранный меньше 350 мс назад. */
+  shown: string;
+  valid: boolean;
+  pageSize: 10 | 20 | 50 | 100;
+  result: UseQueryResult<CatalogPage | InternalCatalogPage>;
+  /** Результат соответствует показанным фильтрам и не устарел: можно выгружать и подписываться. */
+  ready: boolean;
+  requestAuthority: CatalogAuthority;
+};
+
+export function useCatalogueSearch({ identity, proof, authority }: {
+  identity: string;
+  proof: number;
+  authority: boolean;
+}): CatalogueSearch {
+  const client = useQueryClient();
+  const small = useSmallScreen();
+  // Каждое изменение фильтра — новый адрес; history: push, чтобы «назад» возвращал прошлый поиск.
+  // shallow: false — адаптер nuqs сообщает адрес и роутеру: иначе useLocation() в AppShell не видел бы
+  // новых фильтров, и возврат после истёкшего сеанса потерял бы их.
+  const [filters, setFilters] = useQueryStates(catalogParsers, { history: "push", shallow: false });
+  // Поля показывают состояние nuqs сразу, а запрос строится из записанного адреса: ввод с задержкой
+  // 350 мс даёт один запрос, и он совпадает с адресом, который вернёт returnTo (OPR-05).
+  const { search } = useLocation();
+  const loaded = loadCatalog(search);
+  // 20 на компьютере и 10 на телефоне; в адрес умолчание не попадает, в API уходит всегда (OPR-06).
+  const pageSize = filters.pageSize ?? (small ? 10 : 20);
+  const query = serializeCatalog({ ...loaded, pageSize });
+  const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
+  const requestAuthority = { identity, proof };
+
+  const result = useQuery({
+    queryKey: ["catalog", identity, proof, query],
+    queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal),
+    placeholderData: (previous, source) =>
+      source?.queryKey[1] === identity && source.queryKey[2] === proof ? previous : undefined,
+    enabled: authority && valid,
+    gcTime: 0,
+  });
+
+  const set: CatalogueSearch["set"] = (patch, options) =>
+    void setFilters({ ...patch, page: patch.page ?? 1 }, options);
+  const setText: CatalogueSearch["setText"] = (patch, options) =>
+    void setFilters({ ...patch, page: 1 }, { ...options, limitUrlUpdates: debounce(350) });
+  const shown = serializeCatalog(filters);
+  const ready =
+    valid &&
+    serializeCatalog({ ...filters, pageSize }) === query &&
+    result.isSuccess &&
+    result.fetchStatus === "idle" &&
+    !result.isPlaceholderData;
+
+  return {
+    filters,
+    set,
+    setText,
+    reset: () => void setFilters(null),
+    query,
+    shown,
+    valid,
+    pageSize,
+    result,
+    ready,
+    requestAuthority,
+  };
+}

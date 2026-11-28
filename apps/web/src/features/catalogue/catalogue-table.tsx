@@ -1,0 +1,163 @@
+// Результаты каталога (OP-02): таблица `catalogueSortableTable` + `catalogueTable`, на телефоне — карточки (OPR-06, OPR-08, NFR-14).
+import type { CatalogPage, InternalCatalogPage, Role } from "@imbc/contracts";
+import { useTranslations } from "use-intl";
+
+import type { CatalogueFilters } from "@/lib/catalog-params";
+import { EmptyFiltered } from "@/portal/ui/empty-state";
+import { ErrorState } from "@/portal/ui/error-state";
+import { SortGlyph } from "@/portal/ui/data-table";
+import { MobileCardEmpty, MobileCardList, MobileCardSkeleton } from "@/portal/ui/mobile-cards";
+import { Pagination } from "@/portal/ui/pagination";
+import { SkeletonTable } from "@/portal/ui/skeleton";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+
+import { CatalogueCard, CatalogueRowCells } from "./catalogue-cells";
+import type { CatalogueLabels } from "./catalogue-labels";
+
+export type CatalogueTableProps = {
+  /** `undefined` — загрузка. */
+  data: CatalogPage | InternalCatalogPage | undefined;
+  error: boolean;
+  onRetry: () => void;
+  /** `location.search` страницы: «Назад» из профиля вернёт эти фильтры. */
+  search: string;
+  labels: CatalogueLabels;
+  role: Role;
+  sort: CatalogueFilters["sort"];
+  onSort: (sort: CatalogueFilters["sort"]) => void;
+  page: number;
+  pageSize: 10 | 20 | 50 | 100;
+  onPage: (page: number) => void;
+  onPageSize: (size: 10 | 20 | 50 | 100) => void;
+  onReset: () => void;
+};
+
+/**
+ * Сортировка — только то, что умеет API: направление задаёт сервер (`catalogOrder`), поэтому у столбца оно фиксировано,
+ * а повторный щелчок по активному ничего не меняет. «Продукция», «Проверка и Tier», «Сертификаты» — без кнопки.
+ */
+const COLUMNS = [
+  { id: "name", sort: "name", dir: "asc" },
+  { id: "region", sort: "region", dir: "asc" },
+  { id: "product" },
+  { id: "verification" },
+  { id: "certificates" },
+  { id: "fresh", sort: "verified_at", dir: "desc" },
+] as const;
+const WIDTHS = [22, 12, 18, 15, 12, 14, 7];
+const SIZES = [10, 20, 50, 100] as const;
+
+export function CatalogueTable({
+  data, error, onRetry, search, labels, role, sort, onSort, page, pageSize, onPage, onPageSize, onReset,
+}: CatalogueTableProps) {
+  const t = useTranslations("portal.catalogue");
+  const ui = useTranslations("portal.ui");
+  const small = useSmallScreen();
+
+  if (error)
+    return (
+      <div className="imbc-card overflow-hidden">
+        <ErrorState onRetry={onRetry} />
+      </div>
+    );
+  if (!data) return small ? <MobileCardSkeleton cards={3} /> : <SkeletonTable rows={6} columns={7} />;
+
+  const footer = (
+    <Pagination
+      scope="catalogue"
+      page={page}
+      pageSize={pageSize}
+      total={data.total}
+      onPage={onPage}
+      onPageSize={(size) => onPageSize(SIZES.find((value) => value === size) ?? pageSize)}
+    />
+  );
+  const empty = (
+    <EmptyFiltered scope="catalogue" title={t("emptyTitle")} subtitle={t("emptyHint")} onReset={onReset} />
+  );
+
+  if (small)
+    return (
+      <div className="imbc-card overflow-hidden">
+        <div className="w-full overflow-x-auto thin-scroll" data-mobile-cards-viewport="">
+          <MobileCardList>
+            {data.items.length ? (
+              data.items.map((row) => (
+                <CatalogueCard key={row.profileId} row={row} search={search} labels={labels} role={role} />
+              ))
+            ) : (
+              <MobileCardEmpty>{empty}</MobileCardEmpty>
+            )}
+          </MobileCardList>
+        </div>
+        {footer}
+      </div>
+    );
+
+  return (
+    <div className="imbc-card overflow-hidden">
+      <div className="w-full overflow-x-auto thin-scroll">
+        <table className="data-table catalogue-table w-full border-collapse text-left">
+          <colgroup>
+            {WIDTHS.map((width, index) => (
+              <col key={index} style={{ width: `${width}%` }} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
+              {COLUMNS.map((column) => {
+                const name = t(`columns.${column.id}`);
+                if (!("sort" in column))
+                  return (
+                    <th key={column.id} scope="col" className="py-3 px-3.5 font-medium">
+                      {name}
+                    </th>
+                  );
+                const active = sort === column.sort;
+                return (
+                  <th
+                    key={column.id}
+                    scope="col"
+                    className="py-3 px-3.5 font-medium"
+                    aria-sort={active ? (column.dir === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <button
+                      type="button"
+                      className="sort-header-button"
+                      data-sort-active={active}
+                      data-fa="catalogue-sort"
+                      data-fv={column.sort}
+                      aria-label={ui("sortByColumn", { name })}
+                      title={name}
+                      onClick={() => {
+                        if (!active) onSort(column.sort);
+                      }}
+                    >
+                      <span>{name}</span>
+                      <SortGlyph direction={active ? column.dir : null} />
+                    </button>
+                  </th>
+                );
+              })}
+              <th scope="col" className="row-actions-cell">
+                {ui("rowActions.heading")}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
+            {data.items.length ? (
+              data.items.map((row) => (
+                <CatalogueRowCells key={row.profileId} row={row} search={search} labels={labels} role={role} />
+              ))
+            ) : (
+              <tr>
+                <td colSpan={7}>{empty}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {footer}
+    </div>
+  );
+}
