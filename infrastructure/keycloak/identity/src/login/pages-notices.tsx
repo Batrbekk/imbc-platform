@@ -41,7 +41,7 @@ export function InfoPage({ kc, ui }: { kc: Page<"info.ftl">; ui: Ui }) {
       hint={kc.actionUri ? t.actionHint : undefined}
       success={success ? "check" : undefined}
     >
-      <ServerMessage kc={kc} />
+      <ServerMessage kc={kc} body />
       {actions?.length ? (
         <div className="auth-record">
           <ul className="auth-details">
@@ -63,7 +63,7 @@ export function ErrorPage({ kc, ui }: { kc: Page<"error.ftl">; ui: Ui }) {
   const { t } = ui;
   return (
     <AuthCard title={t.errorTitle} hint={t.errorHint}>
-      <ServerMessage kc={kc} />
+      <ServerMessage kc={kc} body />
       {!kc.skipLink && <PrimaryLink href={ui.freshLoginUrl} label={t.restart} />}
     </AuthCard>
   );

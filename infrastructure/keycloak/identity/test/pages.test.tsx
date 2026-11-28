@@ -195,10 +195,11 @@ describe("страницы сервиса идентификации", () => {
 
   // Общее сообщение по правилу displayMessage штатных шаблонов Keycloak 26: на terms.ftl его нет никогда, на страницах
   // профиля — только при messagesPerField.exists('global'), на остальных — пока у полей нет ошибки.
+  // На страницах профиля сообщение без поля — `global` (так его отдаёт живой Keycloak; превью делает то же).
   const NEVER = ["terms.ftl"];
   const GLOBAL_ONLY = ["login-update-profile.ftl", "idp-review-user-profile.ftl", "update-email.ftl"];
   for (const page of PAGES) {
-    const shown = !NEVER.includes(page) && !GLOBAL_ONLY.includes(page);
+    const shown = !NEVER.includes(page);
     it(`${page}: ошибка сервиса — ${shown ? "один раз в карточке с role=\"alert\"" : "не выводится (штатный шаблон)"}`, async () => {
       const { container } = await render(page, "ru", { message: "error" });
       expect(emptyLiveRegions(container)).toEqual([]);
@@ -220,13 +221,31 @@ describe("страницы сервиса идентификации", () => {
   }
 
   for (const page of GLOBAL_ONLY) {
-    it(`${page}: при messagesPerField.exists('global') общее сообщение выводится один раз`, async () => {
-      const { container } = await render(page, "ru", { message: "error", field: "global" });
-      const alerts = filled(container, '[role="alert"]');
-      expect(alerts).toHaveLength(1);
-      expect(alerts[0]!.closest(".auth-card")).not.toBeNull();
+    it(`${page}: сообщение без messagesPerField.exists('global') не выводится (штатный шаблон)`, async () => {
+      const { container } = await render(page, "ru", {}, (kc) =>
+        Object.assign(kc, { message: { type: "error", summary: "Ошибка без поля" } }),
+      );
+      expect(filled(container, '[role="alert"], [role="status"]')).toHaveLength(0);
+    });
+
+    it(`${page}: ошибка у поля — у поля, без общего дубля`, async () => {
+      const field = page === "update-email.ftl" ? "email" : "firstName";
+      const { container } = await render(page, "ru", { message: "error", field });
+      expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(container.querySelector(`#auth-${field}-error`)?.getAttribute("role")).toBe("alert");
     });
   }
+
+  it("info.ftl и error.ftl: сообщение — текст страницы, предупреждение при действии приложения тоже выводится", async () => {
+    for (const page of ["info.ftl", "error.ftl"]) {
+      const { container } = await render(page, "ru", { message: "warning" }, (kc) =>
+        Object.assign(kc, { isAppInitiatedAction: true }),
+      );
+      expect(filled(container, '[role="status"]')).toHaveLength(1);
+      await cleanup?.();
+      cleanup = undefined;
+    }
+  });
 
   it("предупреждение при действии, начатом приложением, не выводится (штатный template.ftl)", async () => {
     const { container } = await render("login-update-password.ftl", "ru", { message: "warning" }, (kc) =>
@@ -316,6 +335,60 @@ describe("страницы сервиса идентификации", () => {
     const error = container.querySelector(`#${input.getAttribute("aria-describedby")}`)!;
     expect(error.getAttribute("role")).toBe("alert");
     expect(error.textContent).toBe("Проверьте значение этого поля.");
+  });
+
+  it("login-update-password.ftl: ошибка у password-confirm — под подтверждением, связана, без общего дубля", async () => {
+    const { container } = await render("login-update-password.ftl", "ru", { message: "error", field: "password-confirm" });
+    expect(occurrences(container, SERVER_ERROR)).toBe(1);
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    const first = container.querySelector<HTMLInputElement>('input[name="password-new"]')!;
+    const second = container.querySelector<HTMLInputElement>('input[name="password-confirm"]')!;
+    expect(first.getAttribute("aria-invalid")).toBe("true");
+    expect(second.getAttribute("aria-invalid")).toBe("true");
+    expect(first.getAttribute("aria-describedby")).toBe("auth-strength");
+    expect(second.getAttribute("aria-describedby")).toBe("auth-password-confirm-error");
+    expect(container.querySelector("#auth-password-confirm-error")?.textContent).toBe(SERVER_ERROR);
+  });
+
+  it("login.ftl с usernameHidden: общая ошибка username/password — один раз, под паролем", async () => {
+    const { container } = await render("login.ftl", "ru", { message: "error", field: "username,password" }, (kc) =>
+      Object.assign(kc, { usernameHidden: true }),
+    );
+    expect(container.querySelector('input[name="username"]')).toBeNull();
+    expect(occurrences(container, SERVER_ERROR)).toBe(1);
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    const password = container.querySelector<HTMLInputElement>('input[name="password"]')!;
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    expect(password.getAttribute("aria-describedby")).toBe("auth-password-error");
+    expect(container.querySelector("#auth-password-error")?.textContent).toBe(SERVER_ERROR);
+  });
+
+  for (const summary of ["   ", "<br>", "<b> </b>&nbsp;"]) {
+    it(`сообщение страницы без видимого текста (${JSON.stringify(summary)}) — ни alert, ни status`, async () => {
+      for (const type of ["error", "info"]) {
+        const { container } = await render("login.ftl", "ru", {}, (kc) => Object.assign(kc, { message: { type, summary } }));
+        expect(container.querySelectorAll('[role="alert"], [role="status"]')).toHaveLength(0);
+        await cleanup?.();
+        cleanup = undefined;
+      }
+    });
+  }
+
+  it("ошибка поля из одних пробелов — нет p.auth-error и нет висячей ссылки aria-describedby", async () => {
+    const { container } = await render("login.ftl", "ru", {}, (kc) =>
+      Object.assign(kc.messagesPerField, {
+        get: (name: string) => (name === "username" ? "  " : ""),
+        existsError: (...names: string[]) => names.includes("username"),
+        getFirstError: (...names: string[]) => (names.includes("username") ? "  " : ""),
+      }),
+    );
+    expect(container.querySelectorAll('[role="alert"], [role="status"]')).toHaveLength(0);
+    for (const input of container.querySelectorAll("input[aria-describedby]")) {
+      for (const id of input.getAttribute("aria-describedby")!.split(" ")) {
+        expect(container.querySelector(`#${id}`), id).not.toBeNull();
+      }
+    }
+    expect(container.querySelector('input[name="username"]')?.hasAttribute("aria-describedby")).toBe(false);
   });
 
   for (const page of ["register.ftl", "webauthn-authenticate.ftl", "login-config-totp.ftl"]) {

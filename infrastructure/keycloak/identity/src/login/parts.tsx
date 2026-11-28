@@ -70,17 +70,24 @@ export function AuthCard(props: {
   );
 }
 
+/** Есть ли в HTML сервера видимый текст после kcSanitize (пробелы и разметка без текста, например `<br>`, — нет). */
+export function hasVisibleText(html: string | undefined): boolean {
+  if (!html?.trim()) return false;
+  return !!new DOMParser().parseFromString(kcSanitize(html), "text/html").body.textContent?.trim();
+}
+
 /**
  * Сообщение сервера (kc.message) внутри карточки: ошибка — `p.auth-error[role=alert]`, остальное — абзац
  * `role="status"`. HTML сервера — только через kcSanitize. `display` — правило `displayMessage` штатного шаблона
  * Keycloak 26 для страницы (например, на login.ftl сообщения нет, если ошибка уже стоит у полей); как в штатном
- * template.ftl, предупреждение не показывается при действии, начатом приложением. Пустое сообщение не выводится:
- * области оповещения без текста на странице нет.
+ * template.ftl, предупреждение не показывается при действии, начатом приложением, — кроме страниц, где сообщение и
+ * есть текст страницы (`body`: info.ftl и error.ftl, штатные Info/Error печатают message.summary всегда).
+ * Сообщение без видимого текста не выводится: области оповещения без текста на странице нет.
  */
-export function ServerMessage({ kc, display = true }: { kc: KcContext; display?: boolean }) {
+export function ServerMessage({ kc, display = true, body = false }: { kc: KcContext; display?: boolean; body?: boolean }) {
   const message = kc.message;
-  if (!display || !message || !message.summary?.trim()) return null;
-  if (message.type === "warning" && kc.isAppInitiatedAction) return null;
+  if (!display || !message || !hasVisibleText(message.summary)) return null;
+  if (!body && message.type === "warning" && kc.isAppInitiatedAction) return null;
   return message.type === "error" ? (
     <p className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(message.summary) }} />
   ) : (
@@ -93,12 +100,14 @@ export type FieldState = { invalid: boolean; error: string };
 
 /**
  * Состояние поля по ключам kc.messagesPerField, как в штатных шаблонах: aria-invalid — existsError(…keys),
- * текст — getFirstError(…keys); `withText: false` — поле помечено, но текст стоит у другого поля.
+ * текст — getFirstError(…keys); `withText: false` — поле помечено, но текст стоит у другого поля. Текст без видимых
+ * символов считается пустым здесь, один раз: тогда нет ни FieldError, ни ссылки на него в aria-describedby.
  */
 export function fieldState(kc: KcContext, keys: string[], withText = true): FieldState {
   const [first, ...rest] = keys;
   const invalid = kc.messagesPerField.existsError(first!, ...rest);
-  return { invalid, error: invalid && withText ? kc.messagesPerField.getFirstError(...keys) : "" };
+  const text = invalid && withText ? kc.messagesPerField.getFirstError(...keys) : "";
+  return { invalid, error: hasVisibleText(text) ? text : "" };
 }
 
 /** Значение aria-describedby из непустых id (undefined, если связывать не с чем). */
@@ -109,7 +118,7 @@ export const describedBy = (...ids: (string | false | undefined)[]) => ids.filte
  * (в прототипе пустой абзац скрыт стилем `.auth-error:empty`, но остаётся в дереве доступности).
  */
 export function FieldError({ id, error }: { id: string; error: string }) {
-  if (!error.trim()) return null;
+  if (!error) return null;
   return <p id={id} className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(error) }} />;
 }
 
