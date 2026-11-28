@@ -1,0 +1,152 @@
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+
+import { FilterSummary } from "./filter-control";
+import { type ChoiceOption, sortedOptions } from "./filter-state";
+import { Icon } from "./icon";
+import { PopoverPanel } from "./popover";
+
+export type { ChoiceOption };
+
+export type ChoicePanelProps = {
+  anchor: HTMLElement | null;
+  options: readonly ChoiceOption[];
+  value: string;
+  onSelect: (value: string) => void;
+  onClose: () => void;
+  searchLabel?: string;
+  ariaLabel?: string;
+  fieldPopover?: boolean;
+  filterTitle?: string;
+  filterLabels?: string[];
+  markers?: Record<string, string>;
+};
+
+/** Открытый список из `F.actions['choice-open']` и `choiceItems`: поиск (необязательно), заголовок и варианты. */
+export function ChoicePanel(props: ChoicePanelProps) {
+  const {
+    anchor,
+    options,
+    value,
+    onSelect,
+    onClose,
+    searchLabel,
+    ariaLabel,
+    fieldPopover,
+    filterTitle,
+    filterLabels,
+    markers,
+  } = props;
+  const t = useTranslations("portal.ui");
+  const locale = useLocale();
+  const [query, setQuery] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  const items = sortedOptions(options, locale, query);
+  const anchorWidth = anchor?.offsetWidth ?? 0;
+  const width = fieldPopover ? Math.max(240, anchorWidth) : Math.max(240, Math.min(360, anchorWidth));
+
+  useEffect(() => {
+    const root = panel.current;
+    const target = searchLabel
+      ? root?.querySelector("input[type=search]")
+      : root?.querySelector('[aria-selected="true"]');
+    (target as HTMLElement | null)?.focus({ preventScroll: true });
+  }, [searchLabel]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const rows = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    if (target.matches("input[type=search]") && ["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
+      event.preventDefault();
+      if (event.key === "Enter") rows[0]?.click();
+      else (event.key === "ArrowDown" ? rows[0] : rows.at(-1))?.focus();
+      return;
+    }
+    if (target.closest(".choice-list") && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const index = rows.indexOf(target);
+      const next =
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? rows.length - 1
+            : (index + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length;
+      rows[next]?.focus();
+    }
+  };
+
+  let title: ReactNode = null;
+  if (searchLabel) {
+    title = (
+      <>
+        <div className="filter-popover-summary">
+          <strong>{ariaLabel}</strong>
+        </div>
+        <div className="p-2 border-b border-slate-100">
+          <div className="relative">
+            <i className="ph ph-magnifying-glass text-[14px] text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              aria-label={searchLabel}
+              placeholder={searchLabel}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="w-full h-8 pl-8 pr-2.5 rounded-[7px] bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+      </>
+    );
+  } else if (filterTitle) {
+    title = <FilterSummary label={filterTitle} labels={filterLabels} />;
+  }
+
+  return (
+    <PopoverPanel
+      anchor={anchor}
+      onClose={onClose}
+      width={width}
+      fit
+      closeOnTab
+      panelProps={{ "data-field-choice": "" }}
+      panelRef={panel}
+      onKeyDown={onKeyDown}
+    >
+      {title}
+      <div className="choice-list" role="listbox" aria-label={anchor?.getAttribute("aria-label") || t("selectValue")}>
+        {items.length ? (
+          items.map((option) => {
+            const selected = String(option.value) === value;
+            const marker = markers?.[String(option.value)];
+            return (
+              <button
+                key={option.value}
+                type="button"
+                className="choice-option"
+                role="option"
+                aria-selected={selected}
+                data-fa="choice-select"
+                data-fv={JSON.stringify([anchor?.id, String(option.value)])}
+                onClick={() => onSelect(String(option.value))}
+              >
+                {marker ? (
+                  <span className="choice-marked-label">
+                    <i aria-hidden="true" className={marker} />
+                    {option.label}
+                  </span>
+                ) : (
+                  <span>{option.label}</span>
+                )}
+                {selected ? <Icon name="check" /> : null}
+              </button>
+            );
+          })
+        ) : (
+          <p className="p-3 text-xs text-slate-500" role="status">
+            {t("noResults")}
+          </p>
+        )}
+      </div>
+    </PopoverPanel>
+  );
+}

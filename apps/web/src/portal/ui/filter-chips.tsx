@@ -36,7 +36,7 @@ export function ResetButton({
 /** `F.inlineReset`: слот под кнопку «Сбросить»; без активных фильтров кнопка отключена и скрыта от вспомогательных технологий. */
 export function InlineReset({ scope, active, onReset }: { scope: string; active: boolean; onReset: () => void }) {
   return (
-    <span className="filter-reset-slot" data-reset-slot={scope} data-reset-visible={String(active)}>
+    <span className="filter-reset-slot" data-reset-visible={String(active)}>
       <ResetButton scope={scope} onReset={onReset} inactive={!active} />
     </span>
   );

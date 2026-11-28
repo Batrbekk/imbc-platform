@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { type ChoiceOption, ChoicePanel } from "./choice";
-import { FilterControl } from "./filter";
+import { FilterControl } from "./filter-control";
 
 /**
  * `F.filterChoice`: фильтр с выбором одного значения. Пустое значение (`emptyValue`) — «фильтр не задан»:

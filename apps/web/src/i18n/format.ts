@@ -166,3 +166,21 @@ const KAZAKH: AppFormat = {
   number: kazakhNumber,
   decimal: (value) => exactDecimal(value, "kk"),
 };
+
+const collators = new Map<string, (a: string, b: string) => number>();
+
+/**
+ * Сравнение подписей для сортировки списков (`F.sortedOptions` прототипа): числа как числа, регистр и
+ * диакритика не учитываются. Сборщик строится один раз на язык: `localeCompare` с языком и параметрами
+ * создавал бы его заново на каждое сравнение. Для kk набор данных ICU в браузере может отсутствовать
+ * (см. `useFormat`), тогда порядок — корневой, как и у `Intl.Collator` прототипа.
+ */
+export function compareLabels(locale: string): (a: string, b: string) => number {
+  let compare = collators.get(locale);
+  if (!compare) {
+    const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+    compare = (a, b) => collator.compare(a, b);
+    collators.set(locale, compare);
+  }
+  return compare;
+}

@@ -447,7 +447,6 @@ describe("PeriodFilter (F.period) и InlineReset (F.inlineReset)", () => {
     const onReset = vi.fn();
     const { rerender } = render(intl(<InlineReset scope="s" active={false} onReset={onReset} />));
     let slot = document.querySelector(".filter-reset-slot") as HTMLElement;
-    expect(slot.getAttribute("data-reset-slot")).toBe("s");
     expect(slot.getAttribute("data-reset-visible")).toBe("false");
     const button = slot.querySelector("button.filter-reset") as HTMLButtonElement;
     expect(button.disabled).toBe(true);

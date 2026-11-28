@@ -2,8 +2,7 @@ import { type FormEvent, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Field, inputClass } from "./field";
-import { FilterSummary } from "./choice";
-import { FilterControl } from "./filter";
+import { FilterControl, FilterSummary } from "./filter-control";
 import { type FilterState, periodActive } from "./filter-state";
 import { PopoverPanel } from "./popover";
 import { usePortalFormat } from "./use-portal-format";
