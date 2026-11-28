@@ -14,11 +14,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Me } from "@/lib/session";
 
+import { Button as PortalButton } from "@/portal/ui/button";
+
 import { catalogSessionProof, staleCatalogSession } from "./session-proof";
 
 type Format = "pdf" | "csv" | "xlsx";
 type Kind = "catalog" | "company";
 type Failure = "notAvailable" | "failed";
+/** Итог `start`: файл сохранён, отказ без доступа, сбой либо результат устарел (сменились фильтры, учётная запись, маршрут). */
+export type DownloadResult = "saved" | "failed" | "notAvailable" | "stale";
 const media: Record<Format, string> = {
   pdf: "application/pdf",
   csv: "text/csv",
@@ -78,7 +82,16 @@ function saveFile(response: Response, blob: Blob, kind: Kind, format: Format) {
 
 type Operation = { key: string; controller: AbortController };
 
-function useDownload(me: Me | undefined, kind: Kind, target: string, ready: boolean, onCardUnavailable?: () => void) {
+/** Скачивание каталога и PDF карточки: сеанс, заголовок контекста, отмена при смене условий (OPR-13, OPR-14). */
+// Хук живёт рядом с логикой скачивания и с `CatalogDownloadAction` (одно место для проверок сеанса), поэтому вместе с компонентом.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useCatalogDownload(
+  me: Me | undefined,
+  kind: Kind,
+  target: string,
+  ready: boolean,
+  onCardUnavailable?: () => void,
+) {
   const client = useQueryClient();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const navigation = useNavigation();
@@ -99,16 +112,16 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
     };
   }, [available, key]);
 
-  async function start(format: Format) {
-    if (!key || !scope || live.current !== key || running.current || failure === "notAvailable") return;
+  async function start(format: Format): Promise<DownloadResult> {
+    if (!key || !scope || live.current !== key || running.current || failure === "notAvailable") return "stale";
     // Router publishes pending navigation before React commits the lazy destination. Fence both moments.
     const locationKey = router?.state.location.key;
     const routeCurrent = () =>
       !router || (router.state.navigation.state === "idle" && router.state.location.key === locationKey);
-    if (!routeCurrent()) return;
+    if (!routeCurrent()) return "stale";
     const cache = client.getQueryCache();
     const proof = catalogSessionProof(client, scope);
-    if (!proof) return;
+    if (!proof) return "stale";
 
     const operation = { key, controller: new AbortController() };
     running.current = operation;
@@ -138,24 +151,24 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
                 filters: catalogFilterSchema.parse(Object.fromEntries(new URLSearchParams(target))),
               }),
             });
-      if (!current()) return;
+      if (!current()) return "stale";
       if (response.status === 401 || response.status === 409) {
         const problem = response.status === 409
           ? (await response.json().catch(() => null)) as { code?: unknown } | null
           : null;
-        if (!current()) return;
+        if (!current()) return "stale";
         if (staleCatalogSession(response.status, problem?.code)) {
           proof.refuse(true);
-          return;
+          return "stale";
         }
       }
       if (kind === "company" && (response.status === 403 || response.status === 404) && onCardUnavailable) {
         onCardUnavailable();
-        return;
+        return "notAvailable";
       }
       if ([401, 403, 404, 409].includes(response.status)) {
         setError({ key, failure: "notAvailable" });
-        return;
+        return "notAvailable";
       }
       if (
         !response.ok ||
@@ -164,9 +177,13 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
       )
         throw Error("Invalid download response");
       const blob = await response.blob();
-      if (current()) saveFile(response, blob, kind, format);
+      if (!current()) return "stale";
+      saveFile(response, blob, kind, format);
+      return "saved";
     } catch {
-      if (current()) setError({ key, failure: "failed" });
+      if (!current()) return "stale";
+      setError({ key, failure: "failed" });
+      return "failed";
     } finally {
       unsubscribe();
       unsubscribeRoute?.();
@@ -184,21 +201,30 @@ function useDownload(me: Me | undefined, kind: Kind, target: string, ready: bool
   };
 }
 
+/**
+ * `menu` — прежний вид (кнопка shadcn; выпадающий список форматов в каталоге); `profile` и `profileCompact` —
+ * кнопка набора портала для карточки компании (`profileCompact` — малая). В каталоге выгрузку
+ * открывает `CatalogueExportButton`, а не `kind="catalog"`.
+ */
+export type DownloadAppearance = "menu" | "profile" | "profileCompact";
+
 export function CatalogDownloadAction({
   me,
   ready,
   target,
   kind,
   onCardUnavailable,
+  appearance = "menu",
 }: {
   me?: Me;
   ready: boolean;
   target: string;
   kind: Kind;
   onCardUnavailable?: () => void;
+  appearance?: DownloadAppearance;
 }) {
   const t = useTranslations("catalogDownload");
-  const download = useDownload(me, kind, target, ready, onCardUnavailable);
+  const download = useCatalogDownload(me, kind, target, ready, onCardUnavailable);
   if (!download.visible) return null;
   const disabled = download.disabled || download.busy;
   return (
@@ -214,11 +240,19 @@ export function CatalogDownloadAction({
             <DropdownMenuItem onClick={() => void download.start("xlsx")}>{t("xlsx")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : (
+      ) : appearance === "menu" ? (
         <Button type="button" variant="outline" disabled={disabled} onClick={() => void download.start("pdf")}>
           <DownloadIcon aria-hidden="true" />
           {t("pdf")}
         </Button>
+      ) : (
+        <PortalButton
+          icon="download-simple"
+          label={t("pdf")}
+          small={appearance === "profileCompact"}
+          disabled={disabled}
+          onClick={() => void download.start("pdf")}
+        />
       )}
       {download.busy && (
         <p role="status" className="text-sm text-muted-foreground">

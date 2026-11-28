@@ -57,11 +57,18 @@ export function catalogSessionProof(client: QueryClient, identity: string, proof
   };
 }
 
-export async function readCatalog<T>(client: QueryClient, authority: CatalogAuthority, path: string, signal: AbortSignal) {
+/** `init` — запись-предпросмотр (`POST` с телом JSON): разбор отказа сеанса тот же, что у чтения. */
+export async function readCatalog<T>(
+  client: QueryClient,
+  authority: CatalogAuthority,
+  path: string,
+  signal: AbortSignal,
+  init?: { method: "POST"; json: unknown },
+) {
   const proof = catalogSessionProof(client, authority.identity, authority.proof);
   if (!proof || signal.aborted) throw refusedAuthority();
   try {
-    return await api<T>(path, { signal, headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: authority.identity } });
+    return await api<T>(path, { ...init, signal, headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: authority.identity } });
   } catch (error) {
     if (error instanceof ApiError && staleCatalogSession(error.status, error.code)) {
       if (!signal.aborted) proof.refuse();

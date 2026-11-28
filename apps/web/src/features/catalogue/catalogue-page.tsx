@@ -1,24 +1,22 @@
 import { can, catalogDownloadContext, type Role } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { cn } from "cn";
-import { LinkIcon } from "lucide-react";
 import { type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
-import { toast } from "sonner";
+import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { CatalogDownloadAction } from "@/features/catalog-downloads/actions";
 import { useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
-import { ownerKey, ownerScope, subscriptionsPath } from "@/features/export-subscriptions/api";
+import { ownerKey, ownerScope } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
+import { Button } from "@/portal/ui/button";
 import { ErrorState } from "@/portal/ui/error-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
+import { toast } from "@/portal/ui/toast-store";
 
+import { CatalogueExportButton } from "./catalogue-export-dialog";
 import { useCatalogueLabels } from "./catalogue-labels";
 import { CatalogueTable } from "./catalogue-table";
 import { CatalogueToolbar } from "./catalogue-toolbar";
@@ -68,7 +66,6 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const portal = useTranslations("portal.catalogue");
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
-  const tSubscriptions = useTranslations("exportSubscriptions");
   const format = useFormat();
   const { pathname, search: locationSearch } = useLocation();
   const subscriptionOwner = ownerScope(session);
@@ -83,38 +80,25 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
     try {
       // Адрес строит URL, как и сам браузер: абсолютный, не-ASCII символы закодированы (OPR-05).
       await navigator.clipboard.writeText(new URL(pathname + shown, window.location.origin).href);
-      toast.success(t("linkCopied"));
+      toast(t("linkCopied"), { type: "success" });
     } catch {
       // Буфер обмена недоступен (нет разрешения, не HTTPS): сообщение вместо необработанной ошибки.
-      toast.error(t("linkCopyFailed"));
+      toast(t("linkCopyFailed"), { type: "error" });
     }
   };
 
-  // До задачи 6 шапка держит прежние действия: ссылка, выгрузка, подписки.
+  // Порядок действий шапки — как в прототипе: ссылка (действие OPR-05, в дизайне её нет), подписка, выгрузка.
+  // «Подписки» отсюда убраны: тот же переход есть в меню Оператора. Кнопки выгрузки и подписки на телефоне прячет
+  // стиль прототипа по `data-mobile-desktop-only` (NFR-14).
   const actions = (
     <>
-      {authority && (
-        <Button variant="outline" onClick={copyLink} disabled={!valid}>
-          <LinkIcon />
-          {t("copyLink")}
-        </Button>
+      {authority && <Button icon="link-simple" label={portal("copyLink")} onClick={copyLink} disabled={!valid} />}
+      {subscriptionOwner && (
+        // Keep mutation state and its operation key while Me is unresolved; this action renders nothing then.
+        <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))} trigger="portal"
+          scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent={authority} />
       )}
-      {/* На телефоне выгрузка и подписка скрыты стилем прототипа (`[data-mobile-desktop-only]`, NFR-14); `contents` не меняет раскладку шапки. */}
-      {authority && (
-        <div className="contents" data-mobile-desktop-only="">
-          <CatalogDownloadAction kind="catalog" me={session} target={query} ready={ready} />
-        </div>
-      )}
-      {subscriptionOwner && <>
-        {/* Keep mutation state and its operation key while Me is unresolved; this action renders nothing then. */}
-        <div className="contents" data-mobile-desktop-only="">
-          <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))}
-            scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent={authority} />
-        </div>
-        {authority && <Link className={cn(buttonVariants({ variant: "ghost" }))} to={subscriptionsPath}>
-          {tSubscriptions("title")}
-        </Link>}
-      </>}
+      {authority && <CatalogueExportButton session={session} authority={requestAuthority} target={query} ready={ready} />}
     </>
   );
 

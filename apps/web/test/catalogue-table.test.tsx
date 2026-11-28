@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import type { Me } from "@/lib/session";
+import { dismissAllToasts } from "@/portal/ui/toast-store";
 
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
@@ -17,6 +18,8 @@ vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
 afterEach(() => {
   vi.clearAllMocks();
   toast.dismiss();
+  // Уведомления набора портала тоже живут в модуле: не переносим их в следующий тест.
+  dismissAllToasts();
 });
 
 const user = (role: Me["user"]["role"], organizationType: Me["user"]["organizationType"]): Me => ({

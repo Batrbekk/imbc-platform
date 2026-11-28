@@ -1,5 +1,6 @@
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogInternalCompanySchema, catalogPublicCompanySchema, SECTION_KINDS, type CompanyPage } from "@imbc/contracts";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { meKey, type Me } from "@/lib/session";
@@ -18,6 +19,13 @@ const companyPath = (id = profile) => `/companies/${id}`;
 const companyApi = (id = profile) => `/api/v1/catalog${companyPath(id)}`;
 const pdfApi = (id = profile) => `${companyApi(id)}/pdf`;
 const exportApi = "/api/v1/catalog/exports";
+const previewApi = `${exportApi}/preview`;
+const exportLabel = en.portal.catalogue.export;
+const dialogText = en.portal.catalogue.exportDialog;
+// Предпросмотр выгрузки (OPR-14): счётчики диалога; сам файл формирует POST /exports.
+const preview = (basis: "visible_verified_products" | "internal_matched_profiles_verified_products" = "visible_verified_products") => ({
+  body: { contractVersion: 2, rowCount: 3, profileCount: 2, snapshotTime: "2026-11-18T10:00:00.000Z", selectionBasis: basis },
+});
 const pdf = "application/pdf";
 const csv = "text/csv; charset=utf-8";
 const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -245,6 +253,13 @@ const catalog = {
     },
   },
 };
+/** «Выгрузить» → диалог → формат → «Сформировать файл» (вместо прежнего меню CSV/XLSX). */
+async function exportAs(user: UserEvent, format: "csv" | "xlsx") {
+  await user.click(await screen.findByRole("button", { name: exportLabel }));
+  const dialog = await screen.findByRole("dialog", { name: dialogText.title });
+  await user.click(within(dialog).getByRole("radio", { name: format.toUpperCase() }));
+  await user.click(within(dialog).getByRole("button", { name: dialogText.submit }));
+}
 const boundTo = (init: RequestInit | undefined, role: string, type: string) => {
   expect(new Headers(init?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(`${person}:${org}:${role}:${type}`);
   expect(init).toMatchObject({ credentials: "same-origin", cache: "no-store", redirect: "error" });
@@ -278,6 +293,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     const api = stubApi({
       ...catalog,
       "GET /api/auth/me": { body: me(role) },
+      [`POST ${previewApi}`]: preview(),
       [`POST ${exportApi}`]: (_url, init) => {
         boundTo(init, role, type);
         expect(JSON.parse(String(init?.body))).toMatchObject({
@@ -288,12 +304,13 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       },
     });
     const { user } = renderRoute("/catalog?q=steel&region=KZ-ATY&surveyed=true&sort=region", { locale: "en" });
-    const button = await screen.findByRole("button", { name: text.catalog });
+    const button = await screen.findByRole("button", { name: exportLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
-    await user.click(button);
-    await user.click(await screen.findByRole("menuitem", { name: text[format] }));
+    await exportAs(user, format);
     await waitFor(() => expect(saved).toEqual([`manufacturers-2026-11-18.${format}`]));
     expect(api.mock.calls.filter(([url]) => url === exportApi)).toHaveLength(1);
+    // Файл сохранён — диалог закрыт.
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it.each([
@@ -305,8 +322,8 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     renderRoute("/catalog", { locale: "en" });
     await waitFor(() => expect(api).toHaveBeenCalledWith("/api/auth/me", expect.any(Object)));
     await screen.findByRole("main");
-    expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
-    expect(api.mock.calls.filter(([url]) => url === exportApi)).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: exportLabel })).toBeNull();
+    expect(api.mock.calls.filter(([url]) => url === exportApi || url === previewApi)).toHaveLength(0);
   });
 
   it.each(["operator", "observer"] as const)("uses the authorized card PDF projection for %s", async (role) => {
@@ -324,7 +341,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     await user.click(button);
     await waitFor(() => expect(saved).toEqual(["company-240100000001.pdf"]));
     expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
+    expect(screen.queryByRole("button", { name: exportLabel })).toBeNull();
   });
 
   it("presents the observer's entire authorized v2 company card before offering its PDF", async () => {
@@ -466,15 +483,17 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       ...catalog,
       "GET /api/auth/me": () => { attempts++; return Response.json(actor); },
       "GET /api/v1/catalog/search": { body: searchPage("Authorized search row") },
+      [`POST ${previewApi}`]: preview("internal_matched_profiles_verified_products"),
       [`POST ${exportApi}`]: problem(403, "forbidden"),
     });
     const { user } = renderRoute("/catalog", { locale: "en" });
     await screen.findByRole("link", { name: "Authorized search row" });
-    const button = screen.getByRole("button", { name: text.catalog });
+    const button = screen.getByRole("button", { name: exportLabel });
     const before = attempts;
-    await user.click(button);
-    await user.click(await screen.findByRole("menuitem", { name: text.csv }));
+    await exportAs(user, "csv");
     expect((await screen.findByRole("alert")).textContent).toContain(text.notAvailable);
+    // Отказ закрывает диалог: сообщение остаётся под кнопкой «Выгрузить».
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(isDisabled(button)).toBe(true);
     expect(screen.getByRole("link", { name: "Authorized search row" })).toBeTruthy();
     expect(attempts).toBe(before);
@@ -500,6 +519,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
         return pendingMe;
       },
       "GET /api/v1/catalog/search": () => Response.json(searchPage(confirmed ? recent : old)),
+      [`POST ${previewApi}`]: preview(),
       [`GET ${companyApi()}`]: () => Response.json({ ...company(), nameEn: confirmed ? recent : old }),
       [`${format === "csv" ? "POST" : "GET"} ${binary}`]: () => {
         stale = true;
@@ -509,14 +529,15 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     });
     const { user, queryClient } = renderRoute(format === "csv" ? "/catalog" : companyPath(), { locale: "en" });
     const visible = format === "csv" ? "link" : "heading";
-    const action = format === "csv" ? text.catalog : text.pdf;
+    const action = format === "csv" ? exportLabel : text.pdf;
     await screen.findByRole(visible, { name: old });
-    await user.click(screen.getByRole("button", { name: action }));
-    if (format === "csv") await user.click(await screen.findByRole("menuitem", { name: text.csv }));
+    if (format === "csv") await exportAs(user, "csv");
+    else await user.click(screen.getByRole("button", { name: action }));
     await waitFor(() => expect(refreshes).toBe(1));
     expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("fetching");
     expect(screen.queryByRole(visible, { name: old })).toBeNull();
     expect(screen.queryByRole("button", { name: action })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(saved).toEqual([]);
     await act(async () => { confirmed = true; finishMe(Response.json(next)); });
     await screen.findByRole(visible, { name: recent });
@@ -540,7 +561,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     expect(reads).toBe(2);
     expect(rechecks).toBe(1);
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
+    expect(screen.queryByRole("button", { name: exportLabel })).toBeNull();
   });
 
   it("discards a finished response if the selected company changes during the download", async () => {
@@ -583,17 +604,17 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     stubApi({
       ...catalog,
       "GET /api/auth/me": { body: me("operator") },
+      [`POST ${previewApi}`]: preview(),
       [`POST ${exportApi}`]: (_url, init) => {
         signal = init?.signal;
         return pending;
       },
     });
     const { user, queryClient } = renderRoute("/catalog?q=steel", { locale: "en" });
-    const button = await screen.findByRole("button", { name: text.catalog });
+    const button = await screen.findByRole("button", { name: exportLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
-    await user.click(button);
-    await user.click(await screen.findByRole("menuitem", { name: text.csv }));
-    await screen.findByText(text.preparing);
+    await exportAs(user, "csv");
+    await screen.findByRole("button", { name: dialogText.submitting });
     if (changed === "filters") {
       await user.type(screen.getByPlaceholderText(en.portal.catalogue.search), " plate");
       await waitFor(() => expect(signal?.aborted).toBe(true));
@@ -610,6 +631,8 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     });
     expect(signal?.aborted).toBe(true);
     expect(saved).toEqual([]);
+    // Диалог смены фильтров или учётной записи не переживает (OPR-14).
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it.each(["operator", "administrator", "director"] as const)(
@@ -647,6 +670,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
           return switched ? search : Response.json(data("Director-only manufacturer"));
         },
         "GET /api/v1/dashboard": () => (switched ? regions : Response.json(dashboard("Director-only region"))),
+        [`POST ${previewApi}`]: preview(),
         [`POST ${exportApi}`]: () => attachment("manufacturers-2026-11-18.csv", csv),
       });
       const { user, queryClient } = renderRoute("/catalog", { locale: "en" });
@@ -660,10 +684,10 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       await waitFor(() => expect(screen.queryAllByText("Director-only manufacturer")).toEqual([]));
       expect(screen.queryByText("Director-only region")).toBeNull();
       if (role !== "administrator") {
-        const button = await screen.findByRole("button", { name: text.catalog });
+        const button = await screen.findByRole("button", { name: exportLabel });
         expect(isDisabled(button)).toBe(true);
         await user.click(button);
-        expect(api.mock.calls.filter(([url]) => url === exportApi)).toHaveLength(0);
+        expect(api.mock.calls.filter(([url]) => url === exportApi || url === previewApi)).toHaveLength(0);
         await act(async () => {
           finishSearch(Response.json(data("Current manufacturer")));
           finishRegions(Response.json(dashboard("Current region")));
@@ -675,7 +699,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
         await screen.findByText("Current region");
         expect(screen.queryByText("Director-only region")).toBeNull();
       } else {
-        expect(screen.queryByRole("button", { name: text.catalog })).toBeNull();
+        expect(screen.queryByRole("button", { name: exportLabel })).toBeNull();
         expect(api.mock.calls.filter(([url]) => String(url).startsWith("/api/v1/catalog/search"))).toHaveLength(1);
       }
       expect(saved).toEqual([]);
@@ -695,6 +719,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     stubApi({
       ...catalog,
       "GET /api/auth/me": { body: me("operator") },
+      [`POST ${previewApi}`]: preview(),
       [`POST ${exportApi}`]: (_url, init) => {
         signal = init?.signal;
         return response;
@@ -706,11 +731,10 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
         { ...routes[0], index: false, children: [...routes[0]!.children!, { path: "pending-card", lazy: () => lazy }] },
       ],
     });
-    const button = await screen.findByRole("button", { name: text.catalog });
+    const button = await screen.findByRole("button", { name: exportLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
-    await user.click(button);
-    await user.click(await screen.findByRole("menuitem", { name: text.csv }));
-    await screen.findByText(text.preparing);
+    await exportAs(user, "csv");
+    await screen.findByRole("button", { name: dialogText.submitting });
     let navigation!: Promise<void>;
     await act(async () => {
       navigation = router.navigate("/pending-card");

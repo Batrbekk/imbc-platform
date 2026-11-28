@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, type Mock, onTestFinished, vi } from "
 import { advancedCount, catalogueFilterCount, EMPTY_ADVANCED, EMPTY_FILTERS } from "@/features/catalogue/catalogue-filters";
 import type { CatalogueFilters } from "@/lib/catalog-params";
 import type { Me } from "@/lib/session";
+import { dismissAllToasts } from "@/portal/ui/toast-store";
 
 import en from "../messages/en.json";
 import { stubApi } from "./support/api";
@@ -20,6 +21,8 @@ vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
 afterEach(() => {
   vi.clearAllMocks();
   toast.dismiss();
+  // Уведомления набора портала тоже живут в модуле: не переносим их в следующий тест.
+  dismissAllToasts();
 });
 
 const OPERATOR: Me = {
@@ -541,12 +544,13 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     stubCatalog();
     renderRoute("/catalog");
 
-    const exportButton = await screen.findByRole("button", { name: en.catalogDownload.catalog });
+    const exportButton = await screen.findByRole("button", { name: en.portal.catalogue.export });
     expect(exportButton.closest("[data-mobile-desktop-only]")).toBeTruthy();
-    const subscribe = screen.getByRole("button", { name: en.exportSubscriptions.subscribe });
+    const subscribe = screen.getByRole("button", { name: en.portal.catalogue.subscribe });
     expect(subscribe.closest("[data-mobile-desktop-only]")).toBeTruthy();
-    // Ссылка на подписки остаётся.
-    expect(screen.getByRole("link", { name: en.exportSubscriptions.title }).closest("[data-mobile-desktop-only]")).toBeNull();
+    // «Скопировать ссылку» остаётся и на телефоне; ссылки «Подписки» в шапке больше нет.
+    expect(screen.getByRole("button", { name: en.portal.catalogue.copyLink }).closest("[data-mobile-desktop-only]")).toBeNull();
+    expect(screen.queryByRole("link", { name: en.exportSubscriptions.title })).toBeNull();
   });
 });
 

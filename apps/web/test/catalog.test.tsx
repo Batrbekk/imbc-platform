@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 import { CataloguePage } from "@/features/catalogue/catalogue-page";
 import { catalogParsers } from "@/lib/catalog-params";
 import type { Me } from "@/lib/session";
+import { dismissAllToasts } from "@/portal/ui/toast-store";
 
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -27,6 +28,8 @@ afterEach(() => {
   vi.clearAllMocks();
   // Очередь toast у sonner общая для модуля: уведомления одного теста не доживают до следующего.
   toast.dismiss();
+  // Уведомления набора портала тоже живут в модуле: не переносим их в следующий тест.
+  dismissAllToasts();
 });
 
 // Оператор с пройденными шлюзами входа.

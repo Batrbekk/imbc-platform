@@ -13,16 +13,21 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError } from "@/lib/api";
 import { meKey, type Me } from "@/lib/session";
+import { buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 
 import { createExport, ownerScope, scopeDenied, subscriptionsPath } from "./api";
 
 const formats = ["xlsx", "csv"] as const;
 const periods = ["daily", "weekly", "monthly"] as const;
 
-export function CreateSubscriptionAction({ scope, currentSearch, refresh, authorityCurrent }: {
+/** `trigger="portal"` — кнопка шапки каталога по прототипу (`F.btn('Создать подписку', 'catalogue-subscribe')`); диалог тот же. */
+export function CreateSubscriptionAction({ scope, currentSearch, refresh, authorityCurrent, trigger = "default" }: {
   scope: ExportSubscriptionIdentity; currentSearch: string; refresh: () => Promise<unknown>; authorityCurrent: boolean;
+  trigger?: "default" | "portal";
 }) {
   const t = useTranslations("exportSubscriptions");
+  const portal = useTranslations("portal.catalogue");
   const client = useQueryClient();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const navigate = useNavigate();
@@ -81,9 +86,17 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
       setSnapshot({ url: currentSearch, operationId: crypto.randomUUID() });
     } else setSnapshot(null);
   }}>
-    <DialogTrigger render={<Button variant="outline" disabled={!draft.success} />}>
-      <FilePlusIcon />{t("subscribe")}
-    </DialogTrigger>
+    {trigger === "portal" ? (
+      // Телефон: прототип прячет подписку (`[data-mobile-desktop-only]`, NFR-14).
+      <DialogTrigger render={<button type="button" className={buttonClass({})} data-fa="catalogue-subscribe"
+        data-mobile-desktop-only="" disabled={!draft.success} />}>
+        <Icon name="calendar-blank" /><span>{portal("subscribe")}</span>
+      </DialogTrigger>
+    ) : (
+      <DialogTrigger render={<Button variant="outline" disabled={!draft.success} />}>
+        <FilePlusIcon />{t("subscribe")}
+      </DialogTrigger>
+    )}
     <DialogContent>
       <DialogHeader><DialogTitle>{t("subscribe")}</DialogTitle><DialogDescription>{t("createDescription")}</DialogDescription></DialogHeader>
       <form className="flex flex-col gap-4" onSubmit={submit}>
