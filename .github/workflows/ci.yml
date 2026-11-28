@@ -54,6 +54,14 @@ jobs:
       # apps/web/src/portal, Tailwind и shadcn/ui в пакете нет, каждый класс экранов есть в скопированных стилях.
       # Без node_modules темы и без сборки.
       - run: node --test scripts/identity-theme-styles.test.mjs
+      # Страницы сервиса идентификации на фикстурах Keycloakify: POST на адрес сервиса, имена полей, minLength 12,
+      # сообщения сервера через kcSanitize, запасной экран. Пакет вне pnpm workspace — своя установка по package-lock.json.
+      - name: Identity pages test (infrastructure/keycloak/identity)
+        working-directory: infrastructure/keycloak/identity
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
       # Скрипты развёртывания dev-стенда (deploy-dev.yml, deploy.sh, setup-github-deploy.sh, sync-realm.py):
       # аргументы, синхронизация, строка результата, порядок настройки, профиль пользователя realm.
       # Docker, curl, az и gh — заглушки, несколько секунд.

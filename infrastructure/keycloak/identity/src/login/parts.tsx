@@ -76,11 +76,10 @@ export function AuthCard(props: {
  */
 export function ServerMessage({ kc }: { kc: KcContext }) {
   if (!kc.message) return null;
-  const html = { __html: kcSanitize(kc.message.summary) };
   return kc.message.type === "error" ? (
-    <p className="auth-error" role="alert" dangerouslySetInnerHTML={html} />
+    <p className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(kc.message.summary) }} />
   ) : (
-    <p role="status" dangerouslySetInnerHTML={html} />
+    <p role="status" dangerouslySetInnerHTML={{ __html: kcSanitize(kc.message.summary) }} />
   );
 }
 

@@ -192,25 +192,77 @@ test('каждый класс в className экранов темы опреде�
   assert.ok(checked > 50, `проверено подозрительно мало классов: ${checked}`);
 });
 
-test('экраны темы: HTML сервера только через kcSanitize, пароль не уходит из формы, политика пароля не ослаблена', () => {
-  const login = files(join(theme, 'src/login'))
-    .filter((p) => p.endsWith('.tsx'))
-    .map((p) => ({ path: `src/login/${p}`, text: readFileSync(join(theme, 'src/login', p), 'utf8') }));
-  const all = [...login, { path: 'src/main.tsx', text: readFileSync(join(theme, 'src/main.tsx'), 'utf8') }];
-  for (const { path, text } of all) {
-    for (const m of text.matchAll(/dangerouslySetInnerHTML=\{\{\s*__html:\s*([^}]*)\}\}/g)) {
-      assert.match(m[1].trim(), /^kcSanitize\(/, `${path}: HTML без kcSanitize`);
+/** Исходники пакета для проверок кода: все .ts и .tsx в src, кроме сгенерированного kc.gen.tsx и темы писем. */
+function codeSources() {
+  return files(join(theme, 'src'))
+    .filter((path) => /\.tsx?$/.test(path) && !path.startsWith('email/') && path !== 'kc.gen.tsx')
+    .map((path) => ({ path: `src/${path}`, text: readFileSync(join(theme, 'src', path), 'utf8') }));
+}
+
+// Единственная допустимая форма вывода HTML: объект прямо в атрибуте, kcSanitize — прямо внутри __html.
+const SANITIZED_SINK = /^dangerouslySetInnerHTML=\{\{\s*__html:\s*kcSanitize\(/;
+
+/** Места вывода HTML, нарушающие форму SANITIZED_SINK: [{ path, line, snippet }]. */
+export function unsafeHtmlSinks(sources) {
+  const found = [];
+  for (const { path, text } of sources) {
+    for (const m of text.matchAll(/dangerouslySetInnerHTML/g)) {
+      const rest = text.slice(m.index);
+      if (!SANITIZED_SINK.test(rest)) {
+        const line = text.slice(0, m.index).split('\n').length;
+        found.push({ path, line, snippet: rest.slice(0, 60).split('\n')[0] });
+      }
     }
+    for (const m of text.matchAll(/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write/g)) {
+      found.push({ path, line: text.slice(0, m.index).split('\n').length, snippet: m[0] });
+    }
+  }
+  return found;
+}
+
+test('HTML сервера выводится только как dangerouslySetInnerHTML={{ __html: kcSanitize(…) }} — в любом файле src', () => {
+  const sources = codeSources();
+  const sinks = sources.reduce((n, { text }) => n + (text.match(/dangerouslySetInnerHTML/g) ?? []).length, 0);
+  assert.ok(sinks >= 4, `мест вывода HTML подозрительно мало: ${sinks}`);
+  assert.deepEqual(unsafeHtmlSinks(sources), [], 'HTML без kcSanitize в литеральной форме');
+  // Проверка самой проверки: каждая из этих форм должна считаться нарушением.
+  for (const bad of [
+    '<p dangerouslySetInnerHTML={html} />',
+    '<p dangerouslySetInnerHTML={{ __html: value }} />',
+    '<p dangerouslySetInnerHTML={{ __html: value ?? kcSanitize(x) }} />',
+    'node.innerHTML = value;',
+  ]) {
+    assert.equal(unsafeHtmlSinks([{ path: 'new-file.tsx', text: bad }]).length, 1, bad);
+  }
+});
+
+/** Открывающий JSX-тег компонента `name`, у которого есть атрибут `attr` (без вложенных `>` в выражениях). */
+function jsxElements(text, name) {
+  return [...text.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g'))].map((m) => m[0]);
+}
+
+test('экраны темы: пароль не уходит из формы, политика пароля не ослаблена, запасной экран на месте', () => {
+  const sources = codeSources();
+  for (const { path, text } of sources.filter((s) => (s.path.startsWith('src/login/') && s.path.endsWith('.tsx')) || s.path === 'src/main.tsx')) {
     assert.doesNotMatch(text, /\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource)\b|\b(localStorage|sessionStorage)\b/, `${path}: сетевой вызов или хранилище`);
     assert.doesNotMatch(text, /console\.(log|info|debug|warn|error)/, `${path}: вывод в консоль`);
     assert.doesNotMatch(text, /https?:\/\//, `${path}: внешний адрес`);
   }
-  const joined = login.map((f) => f.text).join('\n');
-  assert.match(joined, /name="password-new"/);
-  assert.match(joined, /minLength=\{(?:isNew \? )?12\b/, 'новый пароль: minLength 12');
-  assert.match(joined, /password-confirm/);
-  assert.match(joined, /setCustomValidity/, 'проверка совпадения паролей');
-  assert.match(joined, /Unconfigured identity methods never expose a vendor\/default page/, 'запасная ветка default');
+  const read = (name) => readFileSync(join(theme, 'src/login', name), 'utf8');
+  // Новый пароль: поле password-new — PasswordField с isNew; у его input minLength 12 именно при isNew.
+  const newPassword = jsxElements(read('pages-forms.tsx'), 'PasswordField').filter((el) => el.includes('name="password-new"'));
+  assert.equal(newPassword.length, 1, 'одно поле password-new');
+  assert.match(newPassword[0], /\bisNew\b/, 'password-new без isNew (minLength 12, new-password)');
+  const confirm = jsxElements(read('pages-forms.tsx'), 'PasswordField').filter((el) => el.includes('name="password-confirm"'));
+  assert.equal(confirm.length, 1, 'одно поле password-confirm');
+  const password = read('password.tsx');
+  const inputs = jsxElements(password, 'input');
+  assert.equal(inputs.length, 1, 'в PasswordField один input');
+  assert.match(inputs[0], /name=\{name\}/);
+  assert.match(inputs[0], /minLength=\{isNew \? 12 : undefined\}/, 'input пароля: minLength 12 при isNew');
+  assert.match(inputs[0], /autoComplete=\{isNew \? "new-password" : "current-password"\}/);
+  assert.match(password, /setCustomValidity/, 'проверка совпадения паролей');
+  assert.match(read('KcPage.tsx'), /default:\s*\n\s*\/\/ Unconfigured identity methods never expose a vendor\/default page\.\s*\n\s*return <UnavailablePage/, 'запасная ветка default');
 });
 
 test('экраны темы не используют relative-импорты за пределы пакета', () => {

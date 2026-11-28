@@ -6,9 +6,9 @@ import type { KcContext } from "./login/KcContext";
  *   ?page=<страница>.ftl&locale=kk|ru|en — экран и язык (страницы без своего экрана — запасной экран, например register.ftl);
  *   &message=error|success|warning|info — сообщение сервиса в карточке;
  *   &field=<ключ kc.messagesPerField> — ошибка поля (username, password, password-confirm, totp, email, firstName…).
+ * Те же фикстуры читает test/pages.test.tsx (npm test).
  */
-export function createPreviewContext(): KcContext {
-  const query = new URLSearchParams(location.search);
+export function createPreviewContext(query = new URLSearchParams(location.search)): KcContext {
   const pageId = (query.get("page") || "login.ftl") as KcContext["pageId"];
   const locale = query.get("locale") || "ru";
   const message = query.get("message") as "error" | "success" | "warning" | "info" | null;

@@ -8,6 +8,7 @@ The isolated npm package is outside the pnpm workspace. Its own `package-lock.js
 npm ci
 npm run typecheck
 npm run build        # tsc + vite build, no Java needed
+npm test             # pages on Keycloakify fixtures (Vitest + jsdom)
 npm run dev          # preview: http://127.0.0.1:5174/?page=login.ftl&locale=ru
 npm run build:theme
 ```
@@ -36,6 +37,8 @@ In development only (`npm run dev`), `src/preview.ts` builds the page from Keycl
 - `?page=<page>.ftl&locale=kk|ru|en` — the screen and the language: `login.ftl`, `login-username.ftl`, `login-password.ftl`, `login-reset-password.ftl`, `login-update-password.ftl`, `login-verify-email.ftl`, `info.ftl`, `error.ftl`, `login-page-expired.ftl`, `logout-confirm.ftl`, `login-update-profile.ftl`, `idp-review-user-profile.ftl`, `update-email.ftl`, `login-otp.ftl`, `select-authenticator.ftl`, `login-idp-link-confirm.ftl`, `login-idp-link-email.ftl`, `terms.ftl`; any other page (for example `register.ftl`) shows the IMBC recovery screen;
 - `&message=error|success|warning|info` — a server message in the card;
 - `&field=<key>` — a field error (`username`, `password`, `password-confirm`, `totp`, `email`, `firstName`…).
+
+`npm test` (`test/pages.test.tsx`, Vitest with jsdom; `vitest.config.ts` leaves out the Keycloakify plugin) renders every configured page from the same fixtures in Kazakh, Russian and English and pins the contract with the identity service: one `h1` in the page's language; each form is `method="post"` to the action URL of the context (`kc.url.loginAction`, `kc.url.logoutConfirmAction`) with exactly the expected field names and the values of hidden inputs and named buttons (the table in the test); the new-password fields have `minLength` 12 and `autocomplete="new-password"`, the sign-in fields `username` / `current-password`; a server error appears once in the card with `role="alert"` (through `kcSanitize`), another message with `role="status"`; a page the theme does not configure shows the recovery card. CI runs `npm ci`, `npm run typecheck` and `npm test` in this directory.
 
 Kazakh server messages come from the native Keycloak 26.4.0 community bundle (Apache-2.0): https://github.com/keycloak/keycloak/blob/26.4.0/themes/src/main/resources-community/theme/base/login/messages/messages_kk.properties. Keycloakify supplies compatible message keys under MIT. The IMBC interface has dedicated Kazakh, Russian and English copy.
 
