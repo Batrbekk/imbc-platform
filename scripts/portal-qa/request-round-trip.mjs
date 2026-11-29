@@ -6,6 +6,7 @@ import { base, browser, signIn, signOut, dictionary } from './browser.mjs';
 const tag = 'QA-PORTAL-' + randomUUID(),
   message = 'Synthetic cabinet handoff',
   answer = 'Synthetic expert reply';
+const liveWait = process.env.PORTAL_QA_SCOPE === 'isolated-staging' ? {} : { timeout: 45000 };
 const proof = {
   created: false,
   expertRead: false,
@@ -66,7 +67,7 @@ try {
   step = 'staff-inbox';
   // The expert has been waiting on this page since before creation: no refresh, navigation or direct API call.
   const card = e.getByRole('listitem').filter({ has: e.getByRole('heading', { name: tag, exact: true }) });
-  await card.waitFor({ timeout: 45000 });
+  await card.waitFor(liveWait);
   const ownOpen = o.getByRole('listitem').filter({ has: o.getByRole('heading', { name: tag, exact: true }) });
   await ownOpen.getByRole('button', { name: ot.details, exact: true }).click();
   await od.getByText(message, { exact: true }).waitFor();
@@ -101,7 +102,7 @@ try {
   assert.equal(closed.reply, answer);
   proof.answered = true;
   step = 'live-answer';
-  await od.getByText(answer, { exact: true }).waitFor({ timeout: 45000 });
+  await od.getByText(answer, { exact: true }).waitFor(liveWait);
   assert.equal(monitor.document, 0);
   assert(monitor.passiveDetails > 0);
   proof.liveAnswer = true;
@@ -113,7 +114,8 @@ try {
   proof.shownClosed = true;
   const open = await visit(operator, '/operator/requests?status=open', api, 'open');
   assert(!open.items.some((r) => r.id === row.id));
-  await o.waitForLoadState('networkidle');
+  // The open list always exposes its status filter after data renders, including when empty.
+  await o.locator('#main-content [data-slot="select-trigger"]').first().waitFor();
   assert.equal(await o.getByText(tag, { exact: true }).count(), 0);
   proof.absentFromOpen = true;
   step = 'reload';

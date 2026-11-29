@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { base, browser, roles, signIn, signOut } from './browser.mjs';
 
+import { checkCabinetRoute } from './cabinet-route.mjs';
+
 const endpoints = {
   '/account': 'auth/me',
   '/profile': 'v1/profiles/own',
@@ -110,8 +112,7 @@ const locales = {
 const receipt = { roles: [], started: new Date().toISOString() };
 const cleanType = (e) => (e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name || 'error');
 async function checkPage(s, path, nav) {
-  const { page, role } = s,
-    pathname = new URL(path, base).pathname;
+  const {page,role}=s;
   const api =
     '/api/' +
     (path === '/technical-requirements' && role !== 'manufacturer'
@@ -119,51 +120,7 @@ async function checkPage(s, path, nav) {
       : role === 'operator' && path === '/dashboard'
         ? 'v1/dashboard/overview'
         : endpoints[path]);
-  const record = { path, api, assertions: [], dataStatus: null, failedApi: [], pageErrors: 0, passed: false };
-  const onResp = (r) => {
-    const u = new URL(r.url());
-    if (u.origin === base && u.pathname.startsWith('/api/') && r.status() >= 400)
-      record.failedApi.push({ path: u.pathname.replace(/[a-f0-9-]{36}/gi, ':id'), status: r.status() });
-  };
-  const onError = () => {
-    record.pageErrors++;
-  };
-  page.on('response', onResp);
-  page.on('pageerror', onError);
-  try {
-    const [data, document] = await Promise.all([
-      page.waitForResponse((r) => new URL(r.url()).pathname === api && r.request().method() === 'GET', {
-        timeout: 8500,
-      }),
-      page.goto(base + path),
-    ]);
-    record.dataStatus = data.status();
-    assert.equal(document.status(), 200);
-    assert.equal(data.status(), 200);
-    await data.finished();
-    record.assertions.push('api');
-    await page.waitForLoadState('networkidle', { timeout: 10000 });
-    assert.equal(new URL(page.url()).pathname, pathname);
-    const main = page.locator('#main-content');
-    await main.waitFor();
-    assert((await main.innerText()).trim().length > 0);
-    assert.equal(await main.locator('[data-slot=alert][class*="text-destructive"]').count(), 0);
-    if (nav.includes(pathname)) {
-      const current = page.locator('.top-nav-tab[aria-current="page"]');
-      assert.equal(await current.count(), 1);
-      assert.equal(await current.getAttribute('href'), pathname);
-    }
-    record.assertions.push('rendered');
-    assert.equal(record.pageErrors, 0);
-    assert.deepEqual(record.failedApi, []);
-    record.passed = true;
-  } catch (e) {
-    record.failure = cleanType(e);
-  } finally {
-    page.off('response', onResp);
-    page.off('pageerror', onError);
-  }
-  return record;
+  return checkCabinetRoute({page,base,path,api,nav,staging:process.env.PORTAL_QA_SCOPE === "isolated-staging"});
 }
 async function checkDashboardLinks(s) {
   const { page, role } = s;
@@ -242,9 +199,16 @@ try {
             passed: check.passed,
             dataStatus: check.dataStatus,
             failure: check.failure,
+            failurePhase: check.failurePhase,
+            documentStatus: check.documentStatus,
+            dataRequested: check.dataRequested,
+            elapsedMs: check.elapsedMs,
             failedApi: check.failedApi,
           }),
         );
+        // A timed-out navigation may still commit inside Chromium. Retire the whole context before another route.
+        if (!check.passed && (check.failurePhase === 'navigation' || check.failure === 'TimeoutError'))
+          throw new Error('Unfinished cabinet route');
       }
       if (['observer', 'director'].includes(role)) {
         step = 'dashboard-drilldowns';

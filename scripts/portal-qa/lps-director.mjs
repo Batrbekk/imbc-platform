@@ -118,7 +118,7 @@ async function mutate(method, path, status, key, action, checkBody, onSend, onRe
   permit = { method, path, checkBody, onSend, used: false };
   try {
     const [response] = await Promise.all([
-      page.waitForResponse((r) => r.url() === base + path && r.request().method() === method, { timeout: 12000 }),
+      page.waitForResponse((r) => r.url() === base + path && r.request().method() === method),
       action(),
     ]);
     receipt[key] = response.status();
@@ -180,12 +180,12 @@ async function checkOperator(staff, counter, previousScope) {
         requestUrl.origin === base &&
         requestUrl.pathname === operatorApis[0] &&
         requestUrl.searchParams.get('q') === marker &&
-        response.request().method() === 'GET' &&
-        response.status() === 200
+        response.request().method() === 'GET'
       );
     }),
     op.goto(url),
   ]);
+  assert.equal(listFromBrowser.status(),200);
   await op.waitForURL(url);
   await op.getByRole('heading', { name: t.lpsProjects.title, exact: true }).waitFor();
 
@@ -392,12 +392,13 @@ try {
       url.origin === base &&
       url.pathname === company.api &&
       url.searchParams.get('q') === marker &&
-      r.request().method() === 'GET' &&
-      r.status() === 200
+      r.request().method() === 'GET'
     );
   });
   await field(newEntry, t.lps.companySearch).fill(marker);
-  const result = await (await available).json();
+  const choices = await available;
+  assert.equal(choices.status(),200);
+  const result = await choices.json();
   assert.equal(result.items?.length, 1);
   assert(ownedCompany(result.items[0]));
   await select(newEntry, t.lps.companyRequired, new RegExp('^' + company.initial + ' · '));

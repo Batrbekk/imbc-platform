@@ -78,7 +78,7 @@ async function browserContext() {
   await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
   await context.route('**/*', (route) => new URL(route.request().url()).origin === base ? route.fallback() : route.abort());
   const page = await context.newPage();
-  page.setDefaultTimeout(14000);
+  if (!isStaging) page.setDefaultTimeout(14000); // staging inherits the context's bounded browser budget
   return { context, page };
 }
 const waitResponse = (page, path, method = 'GET') => page.waitForResponse((response) => {
@@ -341,7 +341,7 @@ try {
   assert.equal(auditor.record.senderUserId, sender.user.id);
   // Real passive polling: the two manufacturer tabs were opened before the operator wrote.
   const row = m.getByRole('listitem').filter({ has: m.getByText(ask, { exact: true }) });
-  await row.waitFor({ timeout: 50000 });
+  await row.waitFor(isStaging ? {} : { timeout: 50000 });
   await button(row, copy.details).click();
   const reading = m.getByRole('dialog', { name: copy.details, exact: true });
   await reading.getByText(ask, { exact: true }).waitFor();
@@ -370,7 +370,7 @@ try {
   assert.equal(written.reply, reply);
   assert.equal(written.status, 'closed');
   receipt.answer = 200;
-  await watching.getByText(reply, { exact: true }).waitFor({ timeout: 50000 });
+  await watching.getByText(reply, { exact: true }).waitFor(isStaging ? {} : { timeout: 50000 });
   receipt.liveReply = 1;
   assert.equal((await api(operator, operatorApi + '/' + sent.id)).record.status, 'closed');
   await button(watching, copy.close).click();

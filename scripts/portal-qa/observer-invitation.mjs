@@ -1,6 +1,7 @@
 // Runs only on the local verification stack by default. An explicit isolated staging scope is separate.
 // PORTAL_WRITE_CASE=observer-invitation PORTAL_ENV_FILE=... PORTAL_CHROME=... node scripts/portal-qa/observer-invitation.mjs
 import assert from 'node:assert/strict';
+import { qaLoginPolicy } from './qa-target.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -29,20 +30,21 @@ const password = 'Qa!2-' + randomBytes(25).toString('base64url');
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const accounts = '/api/v1/admin/accounts';
 let admin, inviteContext, observer, accountId, orgId, phase = 'scope', browser, attempted = false, adminSignedOut = false;
-const api = async (page, path, method = 'GET') => page.evaluate(async ({ path, method }) => {
-  const r = await fetch(path, { method, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
+const stageBrowserWait = process.env.PORTAL_QA_SCOPE === 'isolated-staging' && qaLoginPolicy(true).actionTimeout;
+const api = async (page, path, method = 'GET') => page.evaluate(async ({ path, method, timeout }) => {
+  const r = await fetch(path, { method, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(timeout) });
   return { status: r.status, data: await r.json().catch(() => null) };
-}, { path, method });
+}, { path, method, timeout: stageBrowserWait || 8000 });
 const verifiedDocument = async (page, path, fixture, reference) => {
   assert(reference?.fileId === fixture.fileId && reference.versionId === fixture.versionId && reference.versionNumber === 1 &&
     reference.originalName === fixture.originalName && reference.mediaType === fixture.mediaType &&
     reference.canDownload === true && reference.contentAvailable === true);
   const link = page.locator('a[data-fa="profile-document-download"][href="' + path + '"]').first();
   await link.waitFor();
-  const head = await page.evaluate(async path => {
-    const r = await fetch(path, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
+  const head = await page.evaluate(async ({path,timeout}) => {
+    const r = await fetch(path, { method: 'HEAD', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(timeout) });
     return { status: r.status, mediaType: r.headers.get('content-type') };
-  }, path);
+  }, { path, timeout: stageBrowserWait || 10000 });
   receipt.observerDocumentStatus = head.status;
   assert.equal(head.status, 200);
   assert.equal(head.mediaType, fixture.mediaType);
