@@ -3148,7 +3148,19 @@
       "fileCorrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
       "storage": "File storage is temporarily unavailable. Try again."
     },
-    "registerInclusion": "Included in the Unified Register"
+    "registerInclusion": "Included in the Unified Register",
+    "confirmTitle": {
+      "initial_approve": "Approve and publish the profile?",
+      "initial_return": "Return the profile for revision?",
+      "changes_approve": "Approve all changes?",
+      "changes_return": "Reject the changes for revision?"
+    },
+    "confirmText": {
+      "initial_approve": "All sections are accepted. The profile becomes Verified and the manufacturer is notified. Operators will see it once the company has a due-diligence result of green or amber.",
+      "initial_return": "The manufacturer receives your comments on the rejected sections ({sections}), corrects them and submits the profile again. Operators do not see the profile.",
+      "changes_approve": "The accepted changes replace the verified values that operators see. The profile stays Verified and the manufacturer is notified.",
+      "changes_return": "The changes in {sections} go back to the manufacturer with your comments; accepted changes in other sections are published. Operators keep seeing the last verified version of the rejected sections."
+    }
   },
   "siteSurvey": {
     "title": "Site surveys",

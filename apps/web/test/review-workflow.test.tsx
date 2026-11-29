@@ -31,6 +31,8 @@ const mount = (locale: "en" | "ru" | "kk" = "en") =>
     ],
   });
 const active = (kind: string) => screen.getByRole("region", { name: kind });
+// REV-07: the result button is named by its visible text ("Approve and publish" / "Approve all changes").
+const SUBMIT = new RegExp(`^(${en.smeReview.publish}|${en.smeReview.approve})$`);
 async function choose(
   user: ReturnType<typeof mount>["user"],
   container: ReturnType<typeof within>,
@@ -201,7 +203,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         false,
       );
       expect(screen.queryByRole("button", { name: en.reviewWorkflow.saveDecision })).toBeNull();
-      expect(screen.queryByRole("button", { name: en.reviewWorkflow.submitResult })).toBeNull();
+      expect(screen.queryByRole("button", { name: SUBMIT })).toBeNull();
     } finally {
       mobile.mockRestore();
     }
@@ -641,7 +643,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(panel.getByRole("combobox", { name: /Demo original document label/ }).textContent).toContain(
       en.reviewWorkflow.chooseDecision,
     );
-    expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
     await choose(user, panel, /Demo original document label/, en.reviewWorkflow.outcome.rejected);
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.saveDecision }));
     await waitFor(() => expect(payloads).toHaveLength(1));
@@ -793,7 +795,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(retained.queryByRole("combobox")).toBeNull();
     expect(retained.queryByRole("button", { name: en.reviewWorkflow.saveDecision })).toBeNull();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(false),
+      expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),
     );
     expect(nextFetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => String(url))).toEqual([
       `${nextApi}/open`,
@@ -842,9 +844,9 @@ describe("exact submitted SME workbench REV05–09", () => {
     const { user } = mount();
     await screen.findByText("Demo submitted factory address");
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(false),
+      expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),
     );
-    await user.click(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }));
+    await user.click(screen.getByRole("button", { name: SUBMIT }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: en.reviewWorkflow.confirmResult }),
     );
@@ -885,18 +887,62 @@ describe("exact submitted SME workbench REV05–09", () => {
     await screen.findByText("Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await user.type(panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }), "Demo unsaved");
-    expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
     await user.clear(panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(false),
+      expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),
     );
-    await user.click(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }));
+    await user.click(screen.getByRole("button", { name: SUBMIT }));
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: en.reviewWorkflow.confirmResult }),
     );
     await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
     expect(api.mock.calls.filter(([url]) => String(url).endsWith("/submit-result"))).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: en.reviewWorkflow.submitResult })).toBeNull();
+    expect(screen.queryByRole("button", { name: SUBMIT })).toBeNull();
+  });
+  it("REV-07/REV-08: the return and approve dialogs say what will happen, and the approve button is named by its text", async () => {
+    const decided = (rejectKind: string | null, pending = false) => {
+      const fixture = reviewFixture();
+      fixture.workbench.canSubmitResult = true;
+      fixture.workbench.hasPendingChanges = pending;
+      fixture.workbench.sections.forEach((section, index) => {
+        const rejected = section.kind === rejectKind;
+        section.decision = {
+          id: uuid(1700 + index),
+          outcome: rejected ? "rejected" : "verified",
+          comment: rejected ? "Demo correction" : null,
+          decidedAt: REVIEW_NEW_TIME,
+        };
+        section.items.forEach((item) => {
+          item.decision = { ...section.decision!, outcome: "verified", comment: null };
+        });
+      });
+      return fixture;
+    };
+    const w = en.reviewWorkflow;
+    stubReview("expert", {}, decided("contacts"));
+    const first = mount();
+    await screen.findByText("Demo submitted factory address");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: en.smeReview.return }).hasAttribute("disabled")).toBe(false),
+    );
+    await first.user.click(screen.getByRole("button", { name: en.smeReview.return }));
+    let dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("heading", { name: w.confirmTitle.initial_return })).toBeTruthy();
+    expect(
+      dialog.getByText(w.confirmText.initial_return.replace("{sections}", en.profileEditor.sections.contacts)),
+    ).toBeTruthy();
+    cleanup();
+    stubReview("expert", {}, decided(null, true));
+    const second = mount();
+    const approve = await screen.findByRole("button", { name: en.smeReview.approve });
+    expect(approve.getAttribute("aria-label")).toBeNull();
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    await second.user.click(approve);
+    dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("heading", { name: w.confirmTitle.changes_approve })).toBeTruthy();
+    expect(dialog.getByText(w.confirmText.changes_approve)).toBeTruthy();
+    expect(dialog.queryByText(w.submitResult)).toBeNull();
   });
   it("subject keys use exact row/version identity rather than a stable identity or display name", () => {
     expect(reviewSubjectKey({ kind: "document", documentId: uuid(1) })).not.toBe(
@@ -988,7 +1034,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       expect(comment.disabled).toBe(true);
       expect(panel.getByRole("button", { name: en.reviewWorkflow.saveDecision }).hasAttribute("disabled")).toBe(true);
       expect(panel.getByRole("button", { name: en.reviewWorkflow.reload })).toBeTruthy();
-      expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(true);
+      expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
       await user.click(screen.getByRole("button", { name: /^Production ·/ }));
       const production = within(active(en.profileEditor.sections.production));
       expect(
@@ -1067,14 +1113,14 @@ describe("exact submitted SME workbench REV05–09", () => {
     const api = stubReview("expert", { [`POST ${REVIEW_API}/submit-result`]: problem(403, "forbidden") }, fixture);
     const { user } = mount();
     await screen.findByText("Demo submitted factory address");
-    await user.click(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }));
+    await user.click(screen.getByRole("button", { name: SUBMIT }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: en.reviewWorkflow.confirmResult }),
     );
     const barrier = within(await screen.findByRole("region", { name: en.reviewWorkflow.reload }));
     await barrier.findByText(en.reviewWorkflow.errors.forbidden);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
     expect(
       within(active(en.profileEditor.sections.main_information))
         .getByRole("textbox", { name: en.reviewWorkflow.sectionComment })
@@ -1111,7 +1157,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await panel.findByText(en.reviewWorkflow.errors.forbidden);
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.reload }));
     await waitFor(() => expect(screen.queryByText("Demo submitted factory address")).toBeNull());
-    expect(screen.getByRole("button", { name: en.reviewWorkflow.submitResult }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
     expect(api.mock.calls.filter(([url]) => String(url).endsWith("/section-decision"))).toHaveLength(1);
   });
   it("lost save response keeps intent then resolves the exact server decision without duplicate acceptance", async () => {

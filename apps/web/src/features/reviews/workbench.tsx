@@ -55,14 +55,15 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     started = useRef(false);
   const [opened, setOpened] = useState(false),
     [blockedKinds, setBlockedKinds] = useState<Partial<Record<SectionKind, boolean>>>({});
-  const [confirm, setConfirm] = useState(false),
+  // REV-07, REV-08: which result the expert is about to send, so the dialog says what will happen.
+  const [confirm, setConfirm] = useState<"return" | "approve" | null>(null),
     [closed, setClosed] = useState<ReviewSubmitResult | null>(null);
   const [authorityError, setAuthorityError] = useState<unknown>(null),
     [reloadingAuthority, setReloadingAuthority] = useState(false);
   const authorityLost = useCallback(
     (error: unknown) => {
       setAuthorityError(error);
-      setConfirm(false);
+      setConfirm(null);
       // Keep drafts mounted, but mark server metadata stale without issuing another automatic write/read.
       void client.invalidateQueries({
         queryKey: [...reviewKeys.workbench(assignmentId), actor?.id],
@@ -122,7 +123,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     retry: false,
     onSuccess: (data) => {
       setClosed(data);
-      setConfirm(false);
+      setConfirm(null);
       void client.invalidateQueries({ queryKey: reviewKeys.queues });
     },
     onError: (error) => {
@@ -191,6 +192,11 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
   const ordered = diff && !context ? required : (exact?.sections ?? []),
     pos = ordered.findIndex((v) => v.kind === active);
   const rejected = exact?.sections.some((v) => v.reviewRequired && v.decision?.outcome === "rejected");
+  const rejectedNames = (exact?.sections ?? [])
+    .filter((v) => v.reviewRequired && v.decision?.outcome === "rejected")
+    .map((v) => sectionName(v.kind))
+    .join(", ");
+  const resultKind = `${diffMode(exact?.hasPendingChanges)}_${confirm ?? "approve"}` as const;
   const submitDisabled =
     !exact?.canSubmitResult || dirty || changed || unavailable || workbench.isFetching || submit.isPending;
   const nav = (v: NonNullable<typeof exact>["sections"][number]) => (
@@ -266,15 +272,14 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                     icon="arrow-u-up-left"
                     label={r(diff ? "reject" : "return")}
                     disabled={submitDisabled || !rejected}
-                    onClick={() => setConfirm(true)}
+                    onClick={() => setConfirm("return")}
                   />
                   <button
                     type="button"
                     ref={trigger}
                     className={buttonClass({ primary: true, small: true })}
-                    aria-label={t("submitResult")}
                     disabled={submitDisabled || !!rejected}
-                    onClick={() => setConfirm(true)}
+                    onClick={() => setConfirm("approve")}
                   >
                     <Icon name="check" />
                     <span>{r(diff ? "approve" : "publish")}</span>
@@ -574,9 +579,9 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
         )}
       </Panel>
       <Dialog
-        open={confirm && !small}
+        open={confirm !== null && !small}
         onOpenChange={(value) => {
-          if (!submit.isPending) setConfirm(value);
+          if (!submit.isPending && !value) setConfirm(null);
         }}
       >
         <DialogContent
@@ -585,13 +590,15 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
           className="grid-cols-[minmax(0,1fr)] max-h-[90dvh] overflow-y-auto"
         >
           <DialogHeader>
-            <DialogTitle>{t("submitResult")}</DialogTitle>
+            <DialogTitle>{t(`confirmTitle.${resultKind}`)}</DialogTitle>
             <DialogDescription>
-              {t(exact?.hasPendingChanges ? "submitChangesHint" : "submitInitialHint")}
+              {t(`confirmText.${resultKind}`, {
+                sections: rejectedNames || "—",
+              })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" disabled={submit.isPending} onClick={() => setConfirm(false)}>
+            <Button variant="outline" disabled={submit.isPending} onClick={() => setConfirm(null)}>
               {t("cancel")}
             </Button>
             <Button
@@ -617,3 +624,5 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     </section>
   );
 }
+
+const diffMode = (pending: boolean | undefined) => (pending ? "changes" : "initial");
