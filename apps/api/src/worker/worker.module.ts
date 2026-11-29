@@ -1,3 +1,4 @@
+import {SmeJournalWorker} from '../modules/due-diligence/sme-journal-worker.js';
 import {FreshnessWorker} from '../modules/freshness/freshness.worker.js';
 import { MigrationInvitesModule } from '../modules/migration-invites/migration-invites.module.js';
 import { MigrationInvitesService } from '../modules/migration-invites/migration-invites.service.js';
@@ -70,6 +71,7 @@ import { JobHandlers } from './handlers.service.js';
     DiligenceWorkerModule,
   ],
   providers: [
+    SmeJournalWorker,
     FreshnessWorker,
     JobHandlers,
     CatalogProjectionRefreshService,
@@ -123,6 +125,7 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly siteSurvey: SiteSurveyNoticeWorker,
     private readonly filePublication: FilePublicationReconciliationService,
     private readonly subscriptionWarnings: ExportSubscriptionWarningJob,
+    private readonly journal: SmeJournalWorker,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -186,7 +189,7 @@ export class WorkerModule implements OnApplicationBootstrap {
       [QUEUES.eOndirisDaily]: () => this.eOndiris.daily(),
       [QUEUES.eOndirisProfileRefresh]: () => this.eOndiris.refreshPending(),
       [QUEUES.mainSourceRefresh]: () => this.mainSource.refreshPending(),
-      [QUEUES.diligenceRefresh]: () => this.diligence.refreshPending(),
+      [QUEUES.diligenceRefresh]: async () => {const result=await this.diligence.refreshPending();await this.journal.refreshPending();return result},
     };
 
     for (const [queue, run] of Object.entries(routes) as [QueueName, (data: never) => Promise<unknown>][]) {

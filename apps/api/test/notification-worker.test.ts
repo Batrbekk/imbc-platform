@@ -107,6 +107,7 @@ describe('worker: письма событий', () => {
       survey as never,
       publication as never,
       warnings as never,
+      {refreshPending:async()=>({processed:0})} as never,
     );
     await worker.onApplicationBootstrap();
     await handlers.get(QUEUES.adataDispatch)!([{ data: null }]);

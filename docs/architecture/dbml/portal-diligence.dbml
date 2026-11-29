@@ -13,7 +13,7 @@ Table portal_inquiry {
 }
 Table portal_diligence_report {
   id uuid [pk]
-  profile_id uuid [note: 'Nullable for a future separately authorised off-register BIN workflow.']
+  profile_id uuid [note: 'Nullable for an explicitly authorized SME BIN check outside the registry, migration 0092.']
   bin text [not null, note: 'Exactly 12 digits.']
   checked_on date [not null]
   source_at timestamptz [not null]

@@ -645,6 +645,13 @@
       "when": 1795973649131,
       "tag": "0091_sme_planned_inspection_site",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1795974505164,
+      "tag": "0092_sme_diligence_journal",
+      "breakpoints": true
     }
   ]
 }

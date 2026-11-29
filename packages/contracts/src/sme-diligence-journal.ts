@@ -25,8 +25,8 @@ export const smeDiligenceRunInputSchema = z
 export const smeDiligenceFiltersSchema = z
   .strictObject({
     q: z.string().trim().max(256).optional(),
-    risk: risk.optional(),
-    initiator: initiator.optional(),
+    risk: z.union([risk, z.array(risk).min(1).max(3)]).optional(),
+    initiator: z.union([initiator, z.array(initiator).min(1).max(2)]).optional(),
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
     sort: z.enum(['newest', 'oldest', 'name']).default('newest'),

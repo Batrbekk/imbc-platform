@@ -1,0 +1,27 @@
+// IMBC-09/10/21, 0092. References established schema; no raw provider response or invented company.
+Table sme_diligence_run {
+  id uuid [pk]
+  actor_id uuid [not null, ref: > user_accounts.id]
+  idempotency_key uuid [not null]
+  input_sha text [not null]
+  profile_id uuid [ref: > manufacturer_profile.id, note: 'NULL for a BIN outside the manufacturer directory at the time of the check']
+  bin text [not null]
+  company_name text [not null]
+  expert_name text
+  basis text [not null]
+  task_id uuid [ref: > portal_diligence_task.id]
+  reply text [note: 'Explicit operator-facing reply only for the task chosen by its currently assigned SME']
+  started_at timestamptz [not null]
+  state text [not null, note: 'queued, running, succeeded, failed']
+  attempt_id uuid [unique, ref: > external_check_attempt.id, note: 'Required only for known manufacturers; same scoped Adata worker and canonical record as the profile']
+  sent_at timestamptz [note: 'Outside BIN only; reserve the shared monthly allowance before a single paid request']
+  poll_token text [note: 'Private outside-BIN provider token; never returned or logged; cleared on completion']
+  report_id uuid [unique, ref: > portal_diligence_report.id]
+  finished_at timestamptz
+  failure text [note: 'Stable reason only; failed runs do not replace any previous report']
+  indexes {
+    (actor_id,idempotency_key) [unique]
+    (started_at,id)
+  }
+  Note: 'Partial unique active index on bin. Immutable origin, author, target and reason. Triggers bind canonical attempt, assigned request and successful report to their actual BIN/profile. Old publications enter the read union without a fabricated initiator or reason.'
+}

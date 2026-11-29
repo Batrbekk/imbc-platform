@@ -1,10 +1,18 @@
 import 'reflect-metadata';
+import {SmeJournalWorker} from '../src/modules/due-diligence/sme-journal-worker.js';
+import {AdataPrefillJob,type AdataClientFactory} from '../src/worker/adata-prefill.job.js';
+import {AdataClient} from '../src/modules/adata/adata.client.js';
+import {DiligenceService} from '../src/modules/due-diligence/diligence.service.js';
+import {SmeTasksService} from '../src/modules/sme-tasks/sme-tasks.service.js';
+import {QUEUES} from '../src/jobs/queues.js';import type {Env} from '../src/config/env.js';
+import {SmeJournalService} from '../src/modules/due-diligence/sme-journal.service.js';
+import {SmeJournalController} from '../src/modules/due-diligence/sme-journal.controller.js';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { beforeAll, afterAll, it, expect, describe } from 'vitest';
 import {
-  ROLES,
+  ROLES,computeBinCheckDigit,smeDiligenceRunDetailSchema,smeDiligenceJournalSchema,
   catalogDownloadContext,
   portalDiligenceReportSchema,
   portalDiligenceRequestSchema,
@@ -123,11 +131,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const db = drizzle(app, { schema }) as Database;
       audit = new AuditService(db);
       http = await startHttp({
-        controllers: [PortalDiligenceController, PortalDiligenceTasksController],
+        controllers: [SmeJournalController, PortalDiligenceController, PortalDiligenceTasksController],
         actors,
         actorsBySession: { colleague: actors.colleague!, other: actors.other! },
         providers: [
           PortalDiligenceContext,
+          {provide:SmeJournalService,useValue:new SmeJournalService(app,audit,flow.boss)},
           { provide: POLICY, useValue: await loadDatabasePolicy(db) },
           { provide: PortalDiligenceService, useValue: new PortalDiligenceService(app, audit, flow.boss) },
         ],
@@ -142,6 +151,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       } finally {
         await pool?.end();
       }
+    });
+    it('exposes the private BIN journal only to the current SME and reads it without invoking a provider', async () => {
+      const before=await usage();
+      const route='portal-diligence/journal';
+      const response=await request('expert',route);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({items:[],total:0,summary:{reports:0,lowRisk:0,otherRisk:0,pendingRequests:0}});
+      for(const role of ['operator','observer','director','administrator','manufacturer']) {
+        expect((await request(role,route)).status,role).toBe(403);
+      }
+      expect(await usage()).toEqual(before);
     });
     it('keeps the BA summary separate from internal data even for the owner preview or a guessed report', async () => {
       const old = await usage();
@@ -282,6 +302,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await request('director', path + '?reportId=' + randomUUID())).status).toBe(404);
       expect(await usage()).toEqual(old);
     }, 60000);
+    it('runs manual and catalog BINs without external traffic, preserves the last success and finishes only its own thread',async()=>{
+      const outside='00423000000'+computeBinCheckDigit('00423000000'),inside='00424000000'+computeBinCheckDigit('00424000000');
+      const r='portal-diligence/journal',key=randomUUID(),shape={selection:{mode:'bin',bin:outside,companyName:'Synthetic outside company'},basis:'Journal fixture — no catalog record'};
+      const totals=()=>pool.query('select (select count(*) from manufacturer_profile)::int as profiles,(select count(*) from organizations)::int as organizations').then(x=>x.rows[0]);
+      const before=await totals();const accepted=await Promise.all([request('expert',r,'POST',shape,key),request('expert',r,'POST',shape,key)]);
+      expect(accepted.map(v=>v.status)).toEqual([202,202]);const initial=smeDiligenceRunDetailSchema.parse(await accepted[0]!.json());expect(smeDiligenceRunDetailSchema.parse(await accepted[1]!.json()).id).toBe(initial.id);
+      expect((await request('expert',r,'POST',{...shape,basis:'another intention'},key)).status).toBe(409);
+      expect((await request('expert',r,'POST',shape)).status).toBe(409);
+      expect(initial).toMatchObject({profileId:null,bin:outside,basis:shape.basis,state:'queued',report:null});
+      let starts=0,fail=false,lastBin='';
+      const factory:AdataClientFactory=(token,timing)=>new AdataClient({baseUrl:'http://local-fixture.invalid',token,requestTimeoutMs:timing.requestTimeoutMs,fetch:async(input)=>{
+        const url=new URL(String(input));if(url.origin!=='http://local-fixture.invalid')throw Error('External network forbidden');
+        if(!url.pathname.includes('/check/')){starts++;lastBin=url.searchParams.get('iinBin')!;return Response.json({success:true,token:'only-in-fixture'})}
+        return fail?Response.json({success:false},{status:400}):Response.json({message:'ready',data:{basic:{biin:lastBin},kzCoTrustworthyPlus:{rehabilitation_proceedings:false},privateToken:'never-in-DTO'}});
+      }});
+      const env={ADATA_API_TOKEN:'fixture',ADATA_MONTHLY_LIMIT:25} as Env,timing={firstPollDelayMs:0,pollIntervalMs:1,deadlineMs:3000,requestTimeoutMs:500},worker=new SmeJournalWorker(app,audit,flow.boss,env,factory,timing);
+      await Promise.all([worker.process(initial.id),worker.process(initial.id)]);expect(starts).toBe(1);
+      const detail=async(id:string)=>smeDiligenceRunDetailSchema.parse(await (await request('expert',r+'/'+id)).json());
+      const completed=await detail(initial.id);expect(completed).toMatchObject({state:'succeeded',profileId:null,report:{overview:{bin:outside,taxRegime:null},taxPayments:[],contracts:null}});
+      expect(JSON.stringify(completed)).not.toContain('never-in-DTO');expect(await totals()).toEqual(before);
+      expect((await request('director',r+'/'+initial.id)).status).toBe(403);
+      fail=true;const retry=smeDiligenceRunDetailSchema.parse(await(await request('expert',r,'POST',shape)).json());await worker.process(retry.id);expect((await detail(retry.id)).state).toBe('failed');expect((await detail(initial.id)).report).toEqual(completed.report);
+      const filtered=smeDiligenceJournalSchema.parse(await(await request('expert',r+'?q='+outside+'&limit=1&offset=1')).json());expect(filtered.total).toBe(2);expect(filtered.items).toHaveLength(1);
+      fail=false;const x=await seedSubmissionProfile(pool);await pool.query('update organizations set bin=$1 where id=$2',[inside,x.org]);await flow.verify(x);await flow.green(x);await flow.boss.createQueue(QUEUES.adataPrefill);
+      const requestBody={subject:'Synthetic request for a current check',body:'Return the result in this thread.'};const taskResponse=await request('operator','profiles/'+x.profile+'/portal-diligence/requests','POST',requestBody);expect(taskResponse.status).toBe(201);
+      const task=portalDiligenceRequestSchema.parse(await taskResponse.json()),runBody={selection:{mode:'profile',profileId:x.profile},basis:'Operator requested inspection',request:{id:task.id,reply:'The current check is complete.'}};
+      expect((await request('expert',r,'POST',runBody)).status).toBe(403);
+      const tasks=new SmeTasksService(app,audit),free=await tasks.detail(actors.expert!,'expert','due_diligence',task.id,null);
+      await tasks.change(actors.expert!,'due_diligence',task.id,'claim',{expectedRevision:free.task.revision},null);
+      const nr=await request('expert',r,'POST',runBody);expect(nr.status).toBe(202);const run=smeDiligenceRunDetailSchema.parse(await nr.json());
+      const canonical=(await pool.query('select attempt_id from sme_diligence_run where id=$1',[run.id])).rows[0].attempt_id;expect(canonical).toBeTruthy();
+      const db=drizzle(app,{schema}) as Database;await new AdataPrefillJob(db,env,audit,factory,timing).run({attemptId:canonical});await new DiligenceService(app,audit).refresh(x.profile,x.org);await worker.process(run.id);
+      const saved=await detail(run.id);expect(saved).toMatchObject({profileId:x.profile,threadId:task.threadId,state:'succeeded',initiator:'operator',report:{overview:{bin:inside}}});expect(starts).toBe(3);
+      const profile='profiles/'+x.profile+'/portal-diligence';const staff=portalDiligenceViewSchema.parse(await(await request('expert',profile)).json());expect(staff.report?.id).toBe(saved.reportId);
+      const operator=portalDiligenceViewSchema.parse(await(await request('operator',profile)).json());expect(operator).toMatchObject({access:'summary',report:null,request:{id:task.id,threadId:task.threadId,status:'completed',reportId:null}});
+      const conversation=await inquiryTransaction(app,audit,actors.operator!,'inquiry.read','test',null,tx=>inquiryStore.detail(tx,actors.operator!,task.threadId));expect(JSON.stringify(conversation)).toContain(runBody.request.reply);
+      const again=await request('expert',r,'POST',{selection:{mode:'bin',bin:inside},basis:'Later failed check'});expect(again.status).toBe(202);
+      const bad=smeDiligenceRunDetailSchema.parse(await again.json());expect(bad.profileId).toBe(x.profile);fail=true;const attempt=(await pool.query('select attempt_id from sme_diligence_run where id=$1',[bad.id])).rows[0].attempt_id;await new AdataPrefillJob(db,env,audit,factory,timing).run({attemptId:attempt});await worker.process(bad.id);
+      expect((await detail(bad.id)).state).toBe('failed');expect(portalDiligenceViewSchema.parse(await(await request('expert',profile)).json()).report?.id).toBe(saved.reportId);
+    },120000);
     it('discloses only allowlisted company registry labels and preserves explicit zero / absent contract amounts', () => {
       const result = sanitizeDiligenceReport(
         {
