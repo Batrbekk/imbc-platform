@@ -1,6 +1,7 @@
-import { verifiedSurveyReceipt } from "./survey-receipt.js";
-import { parseSurveyInput } from "./survey-parse.js";
-import { createHash, randomUUID } from "node:crypto";
+import { fieldView, lockField, finishField } from './survey-field-store.js';
+import { verifiedSurveyReceipt } from './survey-receipt.js';
+import { parseSurveyInput } from './survey-parse.js';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   siteSurveyCreateSchema,
   siteSurveyUpdateSchema,
@@ -10,23 +11,25 @@ import {
   siteSurveyRecordViewSchema,
   siteSurveyHistoryQuerySchema,
   siteSurveyHistorySchema,
+  smeSurveyFieldInputSchema,
+  type SmeSurveyFieldInput,
   type SiteSurveyCreate,
   type SiteSurveyRecordView,
   type SiteSurveyListRead,
   type SiteSurveyHistory,
-} from "@imbc/contracts";
-import { Inject, Injectable } from "@nestjs/common";
-import { sql } from "drizzle-orm";
-import type pg from "pg";
-import { isUuid, notFound } from "../../common/actor-transaction.js";
-import { AuditService } from "../../common/audit.service.js";
-import { ProblemException } from "../../common/problem.js";
-import { parseResponse } from "../../common/response.js";
-import { PG_POOL, type Database } from "../../database/database.module.js";
-import type { AuthUser } from "../auth/auth.types.js";
-import { profileSurveyTier } from "./effective-survey.js";
-import { captureSurveyReport } from "./survey-report.js";
-import { runSurveyAction, type SurveyScope } from "./survey-scope.js";
+} from '@imbc/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { isUuid, notFound } from '../../common/actor-transaction.js';
+import { AuditService } from '../../common/audit.service.js';
+import { ProblemException } from '../../common/problem.js';
+import { parseResponse } from '../../common/response.js';
+import { PG_POOL, type Database } from '../../database/database.module.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { profileSurveyTier } from './effective-survey.js';
+import { captureSurveyReport } from './survey-report.js';
+import { runSurveyAction, type SurveyScope } from './survey-scope.js';
 import {
   lockedSurveyRecord,
   normalizeSurveyRecord,
@@ -34,33 +37,23 @@ import {
   surveyViews,
   surveySummary,
   type SurveyStoredRecord,
-} from "./survey-store.js";
+} from './survey-store.js';
 import {
   replaceSurveyRecord,
   SITE_SURVEY_PUBLICATION,
   type SurveyPublication,
   type SurveyMutationHook,
-} from "./survey-operation.js";
+} from './survey-operation.js';
 
-const ROUTE = "v1/profiles/:profileId/site-surveys";
-const conflict = () =>
-  new ProblemException(
-    409,
-    "conflict",
-    "Ключ операции уже использован для другого обследования.",
-  );
-const changed = () =>
-  new ProblemException(
-    409,
-    "conflict",
-    "Обследование изменилось. Обновите запись.",
-  );
+const ROUTE = 'v1/profiles/:profileId/site-surveys';
+const conflict = () => new ProblemException(409, 'conflict', 'Ключ операции уже использован для другого обследования.');
+const changed = () => new ProblemException(409, 'conflict', 'Обследование изменилось. Обновите запись.');
 const canonical = (body: SiteSurveyCreate) => ({
   ...body,
   reportFileId: body.reportFileId.toLowerCase(),
 });
 export const surveyCreateFingerprint = (body: SiteSurveyCreate) =>
-  createHash("sha256")
+  createHash('sha256')
     .update(
       JSON.stringify({
         visitStartedOn: body.visitStartedOn,
@@ -71,7 +64,7 @@ export const surveyCreateFingerprint = (body: SiteSurveyCreate) =>
         reportFileId: body.reportFileId.toLowerCase(),
       }),
     )
-    .digest("hex");
+    .digest('hex');
 
 @Injectable()
 export class SiteSurveyService {
@@ -81,18 +74,13 @@ export class SiteSurveyService {
     @Inject(SITE_SURVEY_PUBLICATION)
     private readonly publication: SurveyPublication,
   ) {}
-  list(
-    actor: AuthUser,
-    profileId: string,
-    query: unknown,
-    ip: string | null = null,
-  ): Promise<SiteSurveyListRead> {
+  list(actor: AuthUser, profileId: string, query: unknown, ip: string | null = null): Promise<SiteSurveyListRead> {
     const filter = parseSurveyInput(siteSurveyListQuerySchema, query);
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
-      { mode: "staff_read", profileId, route: ROUTE, ip },
+      { mode: 'staff_read', profileId, route: ROUTE, ip },
       async (tx, _queueDb, scope) => {
         const payload = (
           await tx.execute<{
@@ -110,37 +98,57 @@ export class SiteSurveyService {
           {
             ...scope,
             summary,
-            tier: profileSurveyTier(
-              scope!.profileStatus === "verified",
-              summary.siteSurveyed,
-            ),
-            canEdit: actor.role === "expert",
+            tier: profileSurveyTier(scope!.profileStatus === 'verified', summary.siteSurveyed),
+            canEdit: actor.role === 'expert',
             items: await surveyViews(tx, scope!, payload.records),
             total: Number(payload.total),
             ...filter,
           },
-          "обследования",
+          'обследования',
         );
       },
     );
   }
-  read(
-    actor: AuthUser,
-    profileId: string,
-    recordId: string,
-    ip: string | null = null,
-  ): Promise<SiteSurveyRecordView> {
+  read(actor: AuthUser, profileId: string, recordId: string, ip: string | null = null): Promise<SiteSurveyRecordView> {
     if (!isUuid(recordId)) throw notFound();
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
-      { mode: "staff_read", profileId, route: ROUTE + "/:recordId", ip },
+      { mode: 'staff_read', profileId, route: ROUTE + '/:recordId', ip },
       async (tx, _queueDb, scope) => {
         const row = await lockedSurveyRecord(tx, scope!, recordId);
         if (!row) throw notFound();
         return (await surveyViews(tx, scope!, [row]))[0]!;
       },
+    );
+  }
+  field(actor: AuthUser, profileId: string, requestId: string, ip: string | null) {
+    return runSurveyAction(
+      this.pool,
+      this.audit,
+      actor,
+      { mode: 'staff_read', profileId, route: ROUTE + '/requests/:requestId/field', ip },
+      (tx, _q, scope) => fieldView(tx, actor, scope!, requestId),
+    );
+  }
+  recordField(actor: AuthUser, profileId: string, requestId: string, raw: unknown, key: unknown, ip: string | null) {
+    const f = parseSurveyInput(smeSurveyFieldInputSchema, raw);
+    return this.createCaptured(
+      actor,
+      profileId,
+      {
+        visitStartedOn: f.visitStartedOn,
+        visitEndedOn: f.visitEndedOn,
+        result: f.result,
+        expiresOn: f.expiresOn,
+        comment: f.comment,
+        reportFileId: f.reportFileId?.toLowerCase() ?? null,
+      },
+      key,
+      ip,
+      undefined,
+      { requestId, f },
     );
   }
   create(
@@ -150,40 +158,68 @@ export class SiteSurveyService {
     idempotency: unknown,
     ip: string | null = null,
     hook?: SurveyMutationHook,
-  ): Promise<SiteSurveyRecordView> {
-    const input = canonical(parseSurveyInput(siteSurveyCreateSchema, body));
-    const key = parseSurveyInput(
-      siteSurveyIdempotencyKeySchema,
+  ) {
+    return this.createCaptured(
+      actor,
+      profileId,
+      canonical(parseSurveyInput(siteSurveyCreateSchema, body)),
       idempotency,
-    ).toLowerCase();
-    const fingerprint = surveyCreateFingerprint(input);
+      ip,
+      hook,
+    );
+  }
+  private createCaptured(
+    actor: AuthUser,
+    profileId: string,
+    input: Omit<SiteSurveyCreate, 'reportFileId'> & { reportFileId: string | null },
+    idempotency: unknown,
+    ip: string | null,
+    hook?: SurveyMutationHook,
+    field?: { requestId: string; f: SmeSurveyFieldInput },
+  ): Promise<SiteSurveyRecordView> {
+    const key = parseSurveyInput(siteSurveyIdempotencyKeySchema, idempotency).toLowerCase();
+    const fingerprint = field
+      ? createHash('sha256')
+          .update(
+            JSON.stringify([
+              'sme-survey-field:v1',
+              field.requestId,
+              field.f.expectedRevision,
+              field.f.site.siteId,
+              field.f.site.revisionId,
+              input,
+            ]),
+          )
+          .digest('hex')
+      : surveyCreateFingerprint({ ...input, reportFileId: input.reportFileId! });
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
-      { mode: "staff_edit", profileId, route: ROUTE, ip },
+      { mode: 'staff_edit', profileId, route: field ? ROUTE + '/requests/:requestId/field' : ROUTE, ip },
       async (tx, _queueDb, scope) => {
-        const replay = await this.replayCreate(
-          tx,
-          scope!,
-          actor.id,
-          key,
-          fingerprint,
-        );
+        const replay = await this.replayCreate(tx, scope!, actor.id, key, fingerprint);
+        if (field) await lockField(tx, actor, scope!, field.requestId, field.f, replay?.id);
         if (replay) return replay;
-        const observation = await this.publication.observeBeforeMutation(
-          tx,
-          scope!,
-        );
+        const observation = await this.publication.observeBeforeMutation(tx, scope!);
         const at = await surveyClock(tx, null);
-        const version = await captureSurveyReport(
-          tx,
-          scope!,
-          input.reportFileId,
-          null,
-        );
-        if (!version)
-          throw new Error("Expert survey requires a captured signed report");
+        const version = await captureSurveyReport(tx, scope!, input.reportFileId, null);
+        if (!version && (!field || input.result === 'yes'))
+          throw new ProblemException(
+            400,
+            'site_survey_report_required',
+            'Для положительного результата требуется подписанный PDF.',
+          );
+        if (
+          field &&
+          version &&
+          !(
+            await tx.execute(
+              sql`select id from file_version where id=${version}::uuid and detected_media_type='application/pdf'`,
+            )
+          ).rows[0]
+        )
+          throw new ProblemException(400, 'site_survey_report_required', 'Приложите подписанный PDF.');
         const after = await normalizeSurveyRecord(tx, {
           id: randomUUID(),
           profile_id: scope!.profileId,
@@ -195,7 +231,7 @@ export class SiteSurveyService {
           file_version_id: version,
           expires_on: input.expiresOn,
           comment: input.comment,
-          source: "expert",
+          source: 'expert',
           recorded_by: actor.id,
           recorded_at: at,
           updated_at: at,
@@ -212,8 +248,9 @@ export class SiteSurveyService {
           requestFingerprint: fingerprint,
           hook,
         });
+        if (field) await finishField(tx, this.audit, actor, scope!, field.requestId, after.id, field.f.site, ip);
         await this.publication.refreshAfterMutation(tx, scope!, observation);
-        await hook?.("projection", tx);
+        await hook?.('projection', tx);
         return receipt;
       },
     );
@@ -232,7 +269,7 @@ export class SiteSurveyService {
       this.pool,
       this.audit,
       actor,
-      { mode: "staff_edit", profileId, route: ROUTE + "/:recordId", ip },
+      { mode: 'staff_edit', profileId, route: ROUTE + '/:recordId', ip },
       async (tx, _queueDb, scope) => {
         const before = await lockedSurveyRecord(tx, scope!, recordId);
         if (!before) throw notFound();
@@ -242,13 +279,36 @@ export class SiteSurveyService {
           )
         ).rows[0]!.matches;
         if (!matches) throw changed();
-        const observation = await this.publication.observeBeforeMutation(
-          tx,
-          scope!,
-        );
+        const observation = await this.publication.observeBeforeMutation(tx, scope!);
         const beforeView = (await surveyViews(tx, scope!, [before]))[0]!;
         const fileId = input.reportFileId?.toLowerCase() ?? null;
-        const version = await captureSurveyReport(tx, scope!, fileId, before);
+        // Before site-bound inspections existed, all expert records had to keep their signed attachment.
+        const available = (
+          await tx.execute<{ present: boolean }>(
+            sql`select to_regclass('public.sme_inspection_site') is not null as present`,
+          )
+        ).rows[0]!.present;
+        const linked =
+          available &&
+          (await tx.execute(sql`select 1 from sme_inspection_site where result_id=${recordId}::uuid and kind='result'`))
+            .rows.length === 1;
+        const retainedUnsigned =
+          linked &&
+          before.result === 'no' &&
+          before.file_object_id === null &&
+          input.result === 'no' &&
+          fileId === null;
+        const version = retainedUnsigned ? null : await captureSurveyReport(tx, scope!, fileId, before);
+        if (
+          linked &&
+          version &&
+          !(
+            await tx.execute(
+              sql`select 1 from file_version where id=${version}::uuid and detected_media_type='application/pdf'`,
+            )
+          ).rows.length
+        )
+          throw new ProblemException(400, 'site_survey_report_required', 'Приложите подписанный PDF.');
         const after = await normalizeSurveyRecord(tx, {
           ...before,
           visit_started_on: input.visitStartedOn,
@@ -273,7 +333,7 @@ export class SiteSurveyService {
           hook,
         });
         await this.publication.refreshAfterMutation(tx, scope!, observation);
-        await hook?.("projection", tx);
+        await hook?.('projection', tx);
         return receipt;
       },
     );
@@ -292,9 +352,9 @@ export class SiteSurveyService {
       this.audit,
       actor,
       {
-        mode: "staff_read",
+        mode: 'staff_read',
         profileId,
-        route: ROUTE + "/:recordId/history",
+        route: ROUTE + '/:recordId/history',
         ip,
       },
       async (tx, _queueDb, scope) => {
@@ -339,11 +399,24 @@ export class SiteSurveyService {
         const page = rows.slice(0, filter.limit);
         const items = [];
         for (const row of page) {
-          if (!row.valid) throw new Error("Survey history has no exact sealed audit");
-          items.push({ id: row.id, at: row.at, action: row.action, actorName: row.actorName,
-            before: row.diff.before === null ? null : await verifiedSurveyReceipt(tx, scope!, row.viewContractVersion,
-              row.diff.before, row.diff.beforeView),
-            after: await verifiedSurveyReceipt(tx, scope!, row.viewContractVersion, row.diff.after, row.diff.afterView) });
+          if (!row.valid) throw new Error('Survey history has no exact sealed audit');
+          items.push({
+            id: row.id,
+            at: row.at,
+            action: row.action,
+            actorName: row.actorName,
+            before:
+              row.diff.before === null
+                ? null
+                : await verifiedSurveyReceipt(
+                    tx,
+                    scope!,
+                    row.viewContractVersion,
+                    row.diff.before,
+                    row.diff.beforeView,
+                  ),
+            after: await verifiedSurveyReceipt(tx, scope!, row.viewContractVersion, row.diff.after, row.diff.afterView),
+          });
         }
         return parseResponse(
           siteSurveyHistorySchema,
@@ -351,7 +424,7 @@ export class SiteSurveyService {
             items,
             nextCursor: rows.length > filter.limit ? page.at(-1)!.id : null,
           },
-          "история обследования",
+          'история обследования',
         );
       },
     );
@@ -394,14 +467,13 @@ export class SiteSurveyService {
     ).rows[0];
     if (!row) return null;
     if (
-      row.action !== "site_survey.created" ||
+      row.action !== 'site_survey.created' ||
       row.profileId !== scope.profileId ||
       row.organizationId !== scope.organizationId ||
       row.fingerprint !== fingerprint
     )
       throw conflict();
-    if (!row.valid)
-      throw new Error("Survey creation replay has no exact sealed audit");
+    if (!row.valid) throw new Error('Survey creation replay has no exact sealed audit');
     return verifiedSurveyReceipt(tx, scope, row.viewContractVersion, row.diff.after, row.diff.afterView);
   }
 }

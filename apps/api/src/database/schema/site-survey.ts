@@ -7,6 +7,7 @@ import {
   foreignKey,
   index,
   integer,
+  primaryKey,
   pgEnum,
   pgTable,
   text,
@@ -19,6 +20,7 @@ import { userAccounts } from './access.js';
 import { fileObject, fileVersion } from './files.js';
 import { auditEntries } from './platform.js';
 import { manufacturerProfile } from './profile.js';
+import { productionSite } from './profile-content.js';
 
 export const surveyResult = pgEnum('survey_result', ['yes', 'no']);
 export const surveySource = pgEnum('survey_source', ['migration', 'expert']);
@@ -65,7 +67,7 @@ export const siteSurveyRecord = pgTable(
     check('survey_record_report_pair_ck', sql`(${t.fileObjectId} is null) = (${t.fileVersionId} is null)`),
     check(
       'survey_record_expert_ck',
-      sql`${t.source} <> 'expert' or (${t.recordedBy} is not null and ${t.fileObjectId} is not null)`,
+      sql`${t.source} <> 'expert' or (${t.recordedBy} is not null and (${t.fileObjectId} is not null or ${t.result} = 'no'))`,
     ),
     check('survey_record_clock_ck', sql`${t.updatedAt} >= ${t.recordedAt}`),
   ],
@@ -266,3 +268,11 @@ export const siteSurveyNoticeOutbox = pgTable(
     check('survey_notice_attempt_ck', sql`${t.attemptCount} >= 0`),
   ],
 );
+
+/** A site is named against the accepted main-information revision; legacy requests have no invented row. */
+export const smeInspectionSite = pgTable('sme_inspection_site',{
+  requestId:uuid('request_id').notNull().references(()=>siteSurveyRequest.id),
+  kind:text('kind').notNull(),productionSiteId:uuid('production_site_id').notNull().references(()=>productionSite.id),
+  resultId:uuid('result_id').references(()=>siteSurveyRecord.id),
+},t=>[primaryKey({columns:[t.requestId,t.kind]}),uniqueIndex('sme_inspection_site_result_uq').on(t.resultId),
+  check('sme_inspection_site_kind_ck',sql`(${t.kind}='requested' and ${t.resultId} is null) or (${t.kind}='result' and ${t.resultId} is not null)`)]);

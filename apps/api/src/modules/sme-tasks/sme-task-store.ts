@@ -91,7 +91,14 @@ export async function taskDetail(tx: Database, a: AuthUser, kind: SmeTaskKind, i
  'surveyResults',case when ${a.role}='expert' and t.kind='site_inspection' and t.status='in_progress' and t.owner_id=${a.id}::uuid then (select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'visitOn',s.visit_started_on,'result',s.result) order by s.recorded_at desc,s.id),'[]') from site_survey_record s where s.profile_id=t.profile_id and s.source='expert' and s.recorded_at>=t.created_at and s.visit_started_on>=(t.created_at at time zone 'Asia/Almaty')::date and not exists(select 1 from sme_task_event other where other.survey_result_id=s.id)) else '[]'::jsonb end) v from tasks t where t.id=${id}::uuid and t.kind=${kind}`)
   ).rows[0]?.v;
   if (!value) throw notFound();
-  return parseResponse(smeTaskDetailSchema, value, 'задача');
+  const detail=parseResponse(smeTaskDetailSchema,value,'задача');
+  if (kind==='site_inspection' && detail.surveyResults.length) {
+    // Before 0087 an unsited legacy request could be associated with a separate verified record.
+    // Once a site is named, only the atomic field result can prove the same site/revision.
+    const installed=(await tx.execute<{ok:boolean}>(sql`select to_regclass('public.sme_inspection_site') is not null as ok`)).rows[0]?.ok;
+    if(installed && (await tx.execute(sql`select 1 from sme_inspection_site where request_id=${id}::uuid and kind='requested'`)).rows.length) return {...detail,surveyResults:[]};
+  }
+  return detail;
 }
 export async function taskOverview(tx: Database, a: AuthUser) {
   const value = (

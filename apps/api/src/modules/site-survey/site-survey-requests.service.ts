@@ -1,5 +1,6 @@
-import { parseSurveyInput } from "./survey-parse.js";
-import { randomUUID } from "node:crypto";
+import { surveySiteChoices, saveSite, sameSite, storedSite } from './survey-field-store.js';
+import { parseSurveyInput } from './survey-parse.js';
+import { randomUUID } from 'node:crypto';
 import {
   siteSurveyIdempotencyKeySchema,
   siteSurveyRequestInputSchema,
@@ -8,25 +9,20 @@ import {
   siteSurveyRequestListSchema,
   type SiteSurveyRequestRead,
   type SiteSurveyRequestList,
-} from "@imbc/contracts";
-import { Inject, Injectable } from "@nestjs/common";
-import { sql } from "drizzle-orm";
-import type pg from "pg";
-import { AuditService } from "../../common/audit.service.js";
-import { ProblemException } from "../../common/problem.js";
-import { parseResponse } from "../../common/response.js";
-import { PG_POOL, type Database } from "../../database/database.module.js";
-import type { AuthUser } from "../auth/auth.types.js";
-import { runSurveyAction, type SurveyScope } from "./survey-scope.js";
+} from '@imbc/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type pg from 'pg';
+import { AuditService } from '../../common/audit.service.js';
+import { ProblemException } from '../../common/problem.js';
+import { parseResponse } from '../../common/response.js';
+import { PG_POOL, type Database } from '../../database/database.module.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { runSurveyAction, type SurveyScope } from './survey-scope.js';
 
-const OWN_ROUTE = "v1/profiles/:profileId/site-survey-requests";
-const conflict = () =>
-  new ProblemException(
-    409,
-    "conflict",
-    "Ключ уже использован для другого запроса обследования.",
-  );
-const literalLike = (name: string) => `%${name.replace(/[!%_]/g, "!$&")}%`;
+const OWN_ROUTE = 'v1/profiles/:profileId/site-survey-requests';
+const conflict = () => new ProblemException(409, 'conflict', 'Ключ уже использован для другого запроса обследования.');
+const literalLike = (name: string) => `%${name.replace(/[!%_]/g, '!$&')}%`;
 type RequestStored = {
   id: string;
   profile_id: string;
@@ -55,22 +51,27 @@ export class SiteSurveyRequestsService {
       this.pool,
       this.audit,
       actor,
-      { mode: "own_requests", profileId, route: OWN_ROUTE, ip },
+      { mode: 'own_requests', profileId, route: OWN_ROUTE, ip },
       async (tx, _queueDb, scope) => this.page(tx, filter, scope!),
     );
   }
-  queue(
-    actor: AuthUser,
-    query: unknown,
-    ip: string | null = null,
-  ): Promise<SiteSurveyRequestList> {
+  queue(actor: AuthUser, query: unknown, ip: string | null = null): Promise<SiteSurveyRequestList> {
     const filter = parseSurveyInput(siteSurveyRequestListQuerySchema, query);
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
-      { mode: "expert_requests", route: "v1/site-survey-requests", ip },
+      { mode: 'expert_requests', route: 'v1/site-survey-requests', ip },
       async (tx) => this.page(tx, filter, null),
+    );
+  }
+  sites(actor: AuthUser, profileId: string, ip: string | null) {
+    return runSurveyAction(
+      this.pool,
+      this.audit,
+      actor,
+      { mode: 'own_requests', profileId, route: OWN_ROUTE + '/sites', ip },
+      (tx, _queue, scope) => surveySiteChoices(tx, scope!),
     );
   }
   request(
@@ -80,16 +81,13 @@ export class SiteSurveyRequestsService {
     idempotency: unknown,
     ip: string | null = null,
   ): Promise<SiteSurveyRequestRead> {
-    parseSurveyInput(siteSurveyRequestInputSchema, body);
-    const key = parseSurveyInput(
-      siteSurveyIdempotencyKeySchema,
-      idempotency,
-    ).toLowerCase();
+    const input = parseSurveyInput(siteSurveyRequestInputSchema, body);
+    const key = parseSurveyInput(siteSurveyIdempotencyKeySchema, idempotency).toLowerCase();
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
-      { mode: "own_requests", profileId, route: OWN_ROUTE, ip },
+      { mode: 'own_requests', profileId, route: OWN_ROUTE, ip },
       async (tx, _queueDb, scope) => {
         const prior = (
           await tx.execute<{
@@ -109,18 +107,14 @@ export class SiteSurveyRequestsService {
         where r.requested_by=${actor.id} and r.idempotency_key=${key}`)
         ).rows[0];
         if (prior) {
-          if (
-            prior.profileId !== scope!.profileId ||
-            prior.organizationId !== scope!.organizationId
-          )
-            throw conflict();
-          if (!prior.valid)
-            throw new Error("Survey request replay has no exact audit");
-          const receipt = parseResponse(
-            siteSurveyRequestReadSchema,
-            prior.view,
-            "запрос обследования",
-          );
+          // Old receipts predate site selection. Retrying after migration never assigns one implicitly.
+          const current = (
+            await tx.execute<{ ok: boolean }>(sql`select to_regclass('public.sme_inspection_site') is not null as ok`)
+          ).rows[0]!.ok;
+          if (current && !sameSite(await storedSite(tx, prior.id, 'requested'), input.site ?? null)) throw conflict();
+          if (prior.profileId !== scope!.profileId || prior.organizationId !== scope!.organizationId) throw conflict();
+          if (!prior.valid) throw new Error('Survey request replay has no exact audit');
+          const receipt = parseResponse(siteSurveyRequestReadSchema, prior.view, 'запрос обследования');
           if (
             receipt.id !== prior.id ||
             receipt.profileId !== prior.profileId ||
@@ -128,9 +122,7 @@ export class SiteSurveyRequestsService {
             receipt.requestedBy !== prior.requestedBy ||
             receipt.requestedAt !== prior.requestedAt
           )
-            throw new Error(
-              "Survey request receipt differs from its sealed record",
-            );
+            throw new Error('Survey request receipt differs from its sealed record');
           return receipt;
         }
         const id = randomUUID(),
@@ -157,14 +149,15 @@ export class SiteSurveyRequestsService {
             requestedBy: actor.id,
             requestedAt: timestamp,
           },
-          "запрос обследования",
+          'запрос обследования',
         );
         await tx.execute(sql`insert into audit_entries(id,at,user_id,organization_id,action,object_type,object_id,outcome,diff,ip)
         values(${auditId},${raw.requested_at}::timestamptz,${actor.id},${scope!.organizationId},'site_survey.requested','site_survey_request',${id},'ok',
-          ${JSON.stringify({ actor: { type: "user", id: actor.id }, before: null, after: raw, afterView: receipt })}::jsonb,${ip}::inet)`);
+          ${JSON.stringify({ actor: { type: 'user', id: actor.id }, before: null, after: raw, afterView: receipt })}::jsonb,${ip}::inet)`);
         await tx.execute(
           sql`insert into site_survey_request select * from jsonb_populate_record(null::site_survey_request,${JSON.stringify(raw)}::jsonb)`,
         );
+        if (input.site) await saveSite(tx, scope!, id, input.site, 'requested', null);
         // A request creates no survey, report, projection or notification. Later intentional requests use another UUID key.
         return receipt;
       },
@@ -194,10 +187,6 @@ export class SiteSurveyRequestsService {
         'requestedAt',to_char(r.requested_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by r.requested_at,r.id) from page r),'[]'::jsonb),
         'total',(select count(*) from filtered),'offset',${filter.offset}::integer,'limit',${filter.limit}::integer) as payload`)
     ).rows[0]!.payload;
-    return parseResponse(
-      siteSurveyRequestListSchema,
-      payload,
-      "запросы обследования",
-    );
+    return parseResponse(siteSurveyRequestListSchema, payload, 'запросы обследования');
   }
 }

@@ -93,7 +93,8 @@ export const siteSurveySummarySchema = z
 export type SiteSurveySummary = z.infer<typeof siteSurveySummarySchema>;
 
 /** The manufacturer asks for a survey of its verified profile, with no product and no notification. */
-export const siteSurveyRequestInputSchema = z.strictObject({});
+export const surveySitePinSchema=z.strictObject({siteId:uuid,revisionId:uuid});
+export const siteSurveyRequestInputSchema = z.strictObject({site:surveySitePinSchema.optional()});
 
 export const siteSurveyIdempotencyKeySchema = uuid;
 const page = {

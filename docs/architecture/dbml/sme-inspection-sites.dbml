@@ -1,0 +1,13 @@
+// D / IMBC-16, 0087. Prior requests and results have no inferred site.
+// production_site is immutable within an accepted main_information version. The binding's trigger verifies
+// profile/org, the exact published section, and for an issued request the same site on completion.
+Table sme_inspection_site {
+ request_id uuid [not null, ref: > site_survey_request.id]
+ kind text [not null, note: 'requested | result']
+ production_site_id uuid [not null, ref: > production_site.id]
+ result_id uuid [unique, ref: > site_survey_record.id, note: 'Only on a completed, actor-bound result']
+ indexes { (request_id,kind) [pk] }
+}
+// Positive: capture an available exact PDF version under the established Class C file policy.
+// Negative: omission is allowed only for a new expert result atomically linked to its selected site and task.
+// The operation receipt and task event are in the same transaction. Historical general intake remains unchanged.

@@ -1,3 +1,5 @@
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER } from '@imbc/contracts';
+import { requireCatalogContext } from '../catalog/catalog-context.js';
 import {
   type CanActivate,
   Controller,
@@ -27,6 +29,7 @@ export class SiteSurveyUploadGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
     if (!req.auth) throw new ProblemException(401, 'unauthenticated', 'Требуется вход');
+    requireCatalogContext(req.auth, req.get(CATALOG_DOWNLOAD_CONTEXT_HEADER));
     await this.uploads.authorize(req.auth.user, String(req.params.profileId), auditIp(req));
     return true;
   }

@@ -1,0 +1,44 @@
+import { z } from 'zod';
+import { siteSurveyRecordViewSchema, surveySitePinSchema } from './site-survey.js';
+const id = z.uuid();
+const day = z.iso.date().refine((v) => v.slice(0, 4) !== '0000');
+export const surveySiteOptionSchema = surveySitePinSchema.extend({
+  address: z.string().nullable(),
+  city: z.string().nullable(),
+});
+export const surveySiteChoicesSchema = z.strictObject({ profileId: id, sites: z.array(surveySiteOptionSchema) });
+export const smeSurveyFieldInputSchema = z
+  .strictObject({
+    expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
+    site: surveySitePinSchema,
+    visitStartedOn: day,
+    visitEndedOn: day.nullable(),
+    result: z.enum(['yes', 'no']),
+    expiresOn: day.nullable(),
+    comment: z
+      .string()
+      .max(10000)
+      .refine((v) => !/[\u0000\uD800-\uDFFF]/u.test(v))
+      .nullable(),
+    reportFileId: id.nullable(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.result === 'yes' && !v.reportFileId)
+      ctx.addIssue({ code: 'custom', path: ['reportFileId'], message: 'positive_requires_signed_report' });
+    if (v.visitEndedOn && v.visitEndedOn < v.visitStartedOn)
+      ctx.addIssue({ code: 'custom', path: ['visitEndedOn'], message: 'visit_date_order' });
+    if (v.expiresOn && v.expiresOn < (v.visitEndedOn ?? v.visitStartedOn))
+      ctx.addIssue({ code: 'custom', path: ['expiresOn'], message: 'validity_precedes_visit' });
+  });
+export const smeSurveyFieldViewSchema = z.strictObject({
+  requestId: id,
+  profileId: id,
+  requestedSite: surveySiteOptionSchema.nullable(),
+  resultSite: surveySiteOptionSchema.nullable(),
+  sites: z.array(surveySiteOptionSchema),
+  result: siteSurveyRecordViewSchema.nullable(),
+});
+export type SurveySitePin = z.infer<typeof surveySitePinSchema>;
+export type SurveySiteOption = z.infer<typeof surveySiteOptionSchema>;
+export type SmeSurveyFieldInput = z.infer<typeof smeSurveyFieldInputSchema>;
+export type SmeSurveyFieldView = z.infer<typeof smeSurveyFieldViewSchema>;

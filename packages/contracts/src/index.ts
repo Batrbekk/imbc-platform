@@ -67,6 +67,7 @@ export * from './technical-requirements-manufacturer.js';
 export * from './migration-invitations.js';
 
 export * from './sme-tasks.js';
+export * from './sme-survey-field.js';
 export * from './portal-inquiries.js';
 export * from './portal-news.js';
 export * from './portal-help.js';

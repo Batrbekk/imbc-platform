@@ -8,6 +8,8 @@ import {
   ROLES,
   catalogDownloadContext,
   smeOverviewSchema,
+  smeSurveyFieldViewSchema,
+  siteSurveyRecordViewSchema,
   smeTaskDetailSchema,
   smeTaskPageSchema,
   type Role,
@@ -24,6 +26,9 @@ import { AuditService } from '../src/common/audit.service.js';
 import { POLICY, loadDatabasePolicy } from '../src/common/policy.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { PortalDiligenceService } from '../src/modules/due-diligence/portal-diligence.service.js';
+import { SiteSurveyController } from '../src/modules/site-survey/site-survey.controller.js';
+import { SiteSurveyService } from '../src/modules/site-survey/site-survey.service.js';
+import { SiteSurveyPublicationService } from '../src/modules/site-survey/site-survey-publication.service.js';
 import { SiteSurveyRequestsService } from '../src/modules/site-survey/site-survey-requests.service.js';
 import { ProfileSubmitService } from '../src/modules/profiles/profile-submit.service.js';
 import { profileCandidateRevisions } from '../src/modules/profiles/profile-candidate.js';
@@ -112,11 +117,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       runtime = new pg.Pool({ ...pool.options, options: '-c role=' + roleName });
       const rdb = drizzle(runtime, { schema }) as Database;
       http = await startHttp({
-        controllers: [SmeTasksController, SmeTaskAssignmentsController],
+        controllers: [SmeTasksController, SmeTaskAssignmentsController, SiteSurveyController],
         actors,
         actorsBySession: { peer: actors.peer },
         providers: [
           { provide: POLICY, useValue: await loadDatabasePolicy(rdb) },
+          {
+            provide: SiteSurveyService,
+            useValue: new SiteSurveyService(runtime, new AuditService(rdb), new SiteSurveyPublicationService()),
+          },
           { provide: SmeTasksService, useValue: new SmeTasksService(runtime, new AuditService(rdb)) },
         ],
       });
@@ -240,6 +249,133 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           ).json(),
         ).task.status,
       ).toBe('completed');
+    });
+    it('pins a survey site and the negative decision together without a PDF under the assigned account only', async () => {
+      const g = await seedSubmissionProfile(pool);
+      await flow.verify(g);
+      const rs = new SiteSurveyRequestsService(runtime, new AuditService(drizzle(runtime, { schema }) as Database));
+      const sites = await rs.sites(g.actor, g.profile, null),
+        site = sites.sites[0]!;
+      expect(site.siteId).toBeTruthy();
+      const prior = await rs.request(g.actor, g.profile, {}, randomUUID());
+      const key = randomUUID(),
+        req = await rs.request(g.actor, g.profile, { site: { revisionId: site.revisionId, siteId: site.siteId } }, key);
+      await expect(rs.request(g.actor, g.profile, {}, key)).rejects.toMatchObject({ status: 409 });
+      const casePath = 'sme/tasks/site_inspection/' + req.id;
+      const owned = smeTaskDetailSchema.parse(
+        await (await call('expert', casePath + '/claim', { expectedRevision: '0' })).json(),
+      );
+      const raw = 'profiles/' + g.profile + '/site-surveys/requests/' + req.id + '/field';
+      const oldPath = 'profiles/' + g.profile + '/site-surveys/requests/' + prior.id + '/field';
+      await call('expert', 'sme/tasks/site_inspection/' + prior.id + '/claim', { expectedRevision: '0' });
+      expect(smeSurveyFieldViewSchema.parse(await (await call('expert', oldPath)).json()).requestedSite).toBeNull();
+      expect(smeSurveyFieldViewSchema.parse(await (await call('expert', raw)).json()).requestedSite).toEqual(site);
+      expect((await call('peer', raw)).status).toBe(404);
+      const today = (await pool.query("select (now() at time zone 'Asia/Almaty')::date::text d")).rows[0].d;
+      const unrelated = await flow.addSurvey(g, null, today);
+      const candidates = smeTaskDetailSchema.parse(await (await call('expert', casePath)).json());
+      expect(candidates.surveyResults).toEqual([]);
+      expect(
+        (
+          await call('expert', casePath + '/survey-result', {
+            expectedRevision: owned.task.revision,
+            resultId: unrelated.id,
+          })
+        ).status,
+      ).toBe(409);
+      const body = {
+        expectedRevision: owned.task.revision,
+        site: { siteId: site.siteId, revisionId: site.revisionId },
+        visitStartedOn: today,
+        visitEndedOn: null,
+        result: 'no',
+        expiresOn: null,
+        comment: null,
+        reportFileId: null,
+      };
+      const submit = async (b: unknown, idem: string, who = 'expert') =>
+        fetch(http.base + '/api/v1/' + raw, {
+          method: 'POST',
+          headers: {
+            cookie: 'imbc-session=' + who,
+            origin: 'https://imbc.example.kz',
+            'content-type': 'application/json',
+            'x-imbc-catalog-context': catalogDownloadContext(actors[who]!),
+            'idempotency-key': idem,
+          },
+          body: JSON.stringify(b),
+        });
+      expect((await submit({ ...body, result: 'yes' }, randomUUID())).status).toBe(400);
+      expect((await submit({ ...body, site: { ...body.site, revisionId: randomUUID() } }, randomUUID())).status).toBe(
+        409,
+      );
+      expect((await submit(body, randomUUID(), 'peer')).status).toBe(403);
+      const idem = randomUUID(),
+        [a, b] = await Promise.all([submit(body, idem), submit(body, idem)]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      const r = siteSurveyRecordViewSchema.parse(await a.json());
+      expect(siteSurveyRecordViewSchema.parse(await b.json()).id).toBe(r.id);
+      expect(r.report).toBeNull();
+      const edit = (result: 'yes' | 'no', version: string) =>
+        fetch(http.base + '/api/v1/profiles/' + g.profile + '/site-surveys/' + r.id, {
+          method: 'PUT',
+          headers: {
+            cookie: 'imbc-session=expert',
+            origin: 'https://imbc.example.kz',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            visitStartedOn: today,
+            visitEndedOn: null,
+            expiresOn: null,
+            comment: 'Clarified visit note',
+            reportFileId: null,
+            result,
+            expectedUpdatedAt: version,
+          }),
+        });
+      const revised = await edit('no', r.updatedAt);
+      expect(revised.status).toBe(200);
+      const revision = siteSurveyRecordViewSchema.parse(await revised.json());
+      expect(revision.comment).toBe('Clarified visit note');
+      expect((await edit('yes', revision.updatedAt)).status).toBe(400);
+      const end = smeSurveyFieldViewSchema.parse(await (await call('expert', raw)).json());
+      expect(end.result?.id).toBe(r.id);
+      expect(end.resultSite).toEqual(site);
+      expect(end.sites).toEqual([]);
+      expect(smeTaskDetailSchema.parse(await (await call('expert', casePath)).json()).task.status).toBe('completed');
+      expect((await submit(body, randomUUID())).status).toBe(409);
+      // The historical request has no requested site; now record an explicitly chosen, version-pinned site.
+      const oldTask = smeTaskDetailSchema.parse(
+        await (await call('expert', 'sme/tasks/site_inspection/' + prior.id)).json(),
+      ).task;
+      const signed = await flow.addSurvey(g, null, today);
+      const positiveBody = {
+        ...body,
+        expectedRevision: oldTask.revision,
+        result: 'yes',
+        reportFileId: signed.reportFileId,
+      };
+      const positive = (context: string) =>
+        fetch(http.base + '/api/v1/' + oldPath, {
+          method: 'POST',
+          headers: {
+            cookie: 'imbc-session=expert',
+            origin: 'https://imbc.example.kz',
+            'content-type': 'application/json',
+            'x-imbc-catalog-context': context,
+            'idempotency-key': randomUUID(),
+          },
+          body: JSON.stringify(positiveBody),
+        });
+      expect((await positive(catalogDownloadContext(actors.peer!))).status).toBe(409);
+      const saved = await positive(catalogDownloadContext(actors.expert!));
+      expect(saved.status).toBe(201);
+      const yes = siteSurveyRecordViewSchema.parse(await saved.json());
+      expect(yes.reportFileVersionId).toBe(signed.reportFileVersionId);
+      const old = smeSurveyFieldViewSchema.parse(await (await call('expert', oldPath)).json());
+      expect(old.requestedSite).toBeNull();
+      expect(old.resultSite).toEqual(site);
     });
     it('keeps an operator diligence request, its exact inbox conversation, and its SME ownership together, without provider calls', async () => {
       const g = await seedSubmissionProfile(pool);
