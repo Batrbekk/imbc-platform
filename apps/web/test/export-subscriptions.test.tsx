@@ -173,15 +173,18 @@ describe("export subscription workspace", () => {
   it("hides A's history and file during revalidation, including a switch to B in the same browser",async()=>{
     let switched=false; let recover:((response:Response)=>void)|undefined;
     const second={...item,id:fixtureId(21),name:"Other owner's verified subscription"};
+    const secondRun={...ready,id:fixtureId(22),name:"Second account's pending report",state:"processing",fileId:null,expiresAt:null,rowCount:null};
     stubApi({'GET /api/auth/me':()=>switched?new Promise<Response>(resolve=>{recover=resolve;}):Response.json(me),
       [`GET ${root}/workspace`]:url=>Response.json(pageOf(scopes(url).expectedAccountId===other.user.id?[listRow(second)]:[])),
-      [`GET ${root}/history`]:url=>{expect(scopes(url)).toEqual(expected);return Response.json(pageOf([ready]));}});
+      [`GET ${root}/history`]:url=>{const owner=scopes(url);expect(owner.expectedOrganizationId).toBe(expected.expectedOrganizationId);expect([me.user.id,other.user.id]).toContain(owner.expectedAccountId);return Response.json(pageOf([owner.expectedAccountId===other.user.id?secondRun:ready]));}});
     const {user,queryClient}=renderRoute(page,{locale:'en'});
     await user.click(await screen.findByRole('tab',{name:portal.history}));await screen.findByRole('link',{name:portal.download});
     const hidden=()=>{expect(screen.queryByText(item.name)).toBeNull();expect(screen.queryByRole('link',{name:portal.download})).toBeNull();};
     await refocusOffline();await waitFor(()=>expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe('paused'));hidden();
     switched=true;await reconnect();await waitFor(()=>expect(recover).toBeDefined());hidden();
-    await act(async()=>recover!(Response.json(other)));await screen.findByText(second.name);hidden();
+    await act(async()=>recover!(Response.json(other)));await screen.findByText(secondRun.name);hidden();
+    expect(screen.getByRole("tab",{name:portal.history}).getAttribute("aria-selected")).toBe("true");
+    await user.click(screen.getByRole("tab",{name:portal.subscriptions}));await screen.findByText(second.name);hidden();
   });
   it("hides a paused personal read even when the cached identity is still idle",async()=>{
     stubApi({'GET /api/auth/me':{body:me},[`GET ${root}/workspace`]:{body:pageOf([listRow(item)])}});
