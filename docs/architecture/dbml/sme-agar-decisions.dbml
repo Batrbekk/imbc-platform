@@ -1,0 +1,14 @@
+// IMBC-21/25; 0089. Existing requests, comments and roster imports are not converted to decisions.
+Table sme_agar_decision {
+ operation_id uuid [pk, ref: > agar_cdp_operation.id, note: 'Same transaction, acting SME, native operation and sealed PDF if issued']
+ record_id uuid [not null, unique, ref: > agar_cdp_record.id]
+ product_line_id uuid [not null, ref: > product_line.id, note: 'The current, verified concrete position at decision time']
+ str_attachment_id uuid [not null, ref: > technical_requirements_file.id, note: 'Published STR for the explicitly approved product; not KTRE or a file name']
+ status text [not null, note: 'under_assessment / recommendations_issued / in_implementation / ceased']
+ plan text [not null, note: 'Actual SME plan, 1–10,000 characters']
+ program_year smallint [note: 'Year of the existing roster membership updated; null for non-members']
+}
+// The file stays in its protected page viewer. Programme membership is never created from a task.
+// The technical programme, the four review outcomes, and annual company membership are different facts.
+// Under assessment does not assert that the native technical assessment has been completed.
+// The optional manufacturer response includes only the explicit state for its own position.

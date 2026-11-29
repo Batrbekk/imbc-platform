@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import {CATALOG_DOWNLOAD_CONTEXT_HEADER} from '@imbc/contracts';
+import {requireCatalogContext} from '../catalog/catalog-context.js';
 import { auditIp } from '../../common/audit-ip.js';
 import { ProblemException } from '../../common/problem.js';
 import type { AuthContext } from '../auth/auth.types.js';
@@ -26,6 +28,7 @@ export class AgarCdpUploadGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const r = context.switchToHttp().getRequest<Request>();
     if (!r.auth) throw new ProblemException(401, 'unauthenticated', 'Требуется вход');
+    requireCatalogContext(r.auth,r.header(CATALOG_DOWNLOAD_CONTEXT_HEADER));
     await this.uploads.authorize(r.auth.user, String(r.params.profileId), auditIp(r));
     return true;
   }

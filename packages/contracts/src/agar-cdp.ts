@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { profileFileSchema } from "./profile-files.js";
+import { AGAR_PROGRAM_STATUSES } from "./catalog.js";
+export const AGAR_ASSESSMENT_STATUS_HEADER = "x-imbc-agar-assessment-status";
 
 /** IMBC-21/23/24; the exact DBML473–488 enum, independent of execution and report presence. */
 export const AGAR_CDP_KINDS = ["agar", "cdp"] as const;
@@ -259,6 +261,14 @@ export const ownAgarCdpStatusListSchema = z.strictObject({
   offset: z.number().int().nonnegative(),
   limit: z.number().int().positive().max(100),
 });
+/** Only the current explicitly entered state is visible to the producer; earlier clients receive their strict native DTO. */
+export const ownAgarAssessmentStatusSchema = ownAgarCdpStatusSchema.extend({
+  assessmentStatus: z.enum(AGAR_PROGRAM_STATUSES).nullable().optional(),
+});
+export const ownAgarAssessmentStatusListSchema = ownAgarCdpStatusListSchema.extend({
+  items: z.array(ownAgarAssessmentStatusSchema).max(100),
+});
+export type OwnAgarAssessmentStatus = z.infer<typeof ownAgarAssessmentStatusSchema>;
 /** Exact verified product names make operator tier3 membership readable; no Class C record fields. */
 export const catalogTier3ProductSchema = z.strictObject({
   productLineIdentityId: uuid,

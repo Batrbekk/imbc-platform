@@ -30,7 +30,7 @@ const predicate = (parts: SQL[]) => (parts.length ? sql.join(parts, sql` and `) 
 /** A completed assessment ends this request, not subsequent independent work on the same programme record. */
 export function assessmentFinished(operation: string, requestedAt: SQL) {
   const op = sql.identifier(operation);
-  return sql`${op}.action='agar_cdp.updated' and (${op}.after_record->>'updated_at')::timestamptz>=${requestedAt} and ${op}.after_record->>'status' in ('technical_assessment_done','report_issued','recommendations_in_progress','recommendation_issued','discontinued')`;
+  return sql`${op}.action='agar_cdp.updated' and (${op}.after_record->>'updated_at')::timestamptz>=${requestedAt} and (${op}.after_record->>'status' in ('technical_assessment_done','report_issued','recommendations_in_progress','recommendation_issued','discontinued') or exists(select 1 from audit_entries assessment where assessment.id=${op}.audit_entry_id and assessment.diff->>'assessmentStatus' in ('under_assessment','recommendations_issued','in_implementation','ceased')))`;
 }
 /** The canonical submission/request is itself the task. Events only supply non-profile ownership, history and survey receipts. */
 function sources(a: AuthUser) {

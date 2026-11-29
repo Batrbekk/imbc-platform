@@ -7,6 +7,7 @@ import {
   agarApplicabilityReadSchema,
   agarApplicabilityReceiptSchema,
   agarCdpHistorySchema,
+  catalogDownloadContext,smeAgarFieldSchema,
   agarRequestEligibilitySchema,
   agarRequestInboxSchema,
   agarRequestReceiptSchema,
@@ -67,6 +68,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
   let draft: Maker;
   let rollover: Maker;
   let siteRollover: Maker;
+  let member:Maker, nonmember:Maker, assessing:Maker;
   let advanced: HistoryCase;
   let sections: ProfileSectionsService;
   let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>;
@@ -170,11 +172,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
       )).rows[0]!;
       return { fixture, stable: line.identity_id, exact: line.id, session };
     }
+    member=await manufacturer('field-member',true);nonmember=await manufacturer('field-nonmember',true);assessing=await manufacturer('field-assessing',true);
     a = await manufacturer('maker-a', true);
     b = await manufacturer('maker-b', true);
     draft = await manufacturer('maker-draft', false);
-    rollover = await manufacturer('maker-rollover', true);
-    siteRollover = await manufacturer('maker-site-rollover', true);
+    rollover = await manufacturer('maker-rollover', false);
+    siteRollover = await manufacturer('maker-site-rollover', false);
     const { id } = (await owner.query<{ id: string }>(
       "insert into user_accounts(organization_id,role,state,email) values($1,'administrator','active','administrator@agar-request.local') returning id",
       [expert.organizationId],
@@ -203,13 +206,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     // The upgrade proof above freezes 0056; exercise the current HTTP service with its lifecycle migration.
     await migrate('0078_manufacturer_development_access');
     await migrate('0079_sme_task_assignments');
+    await migrate('0087_sme_inspection_sites'); // The current section reader uses the accepted logo and personnel fields.
+    await workflow.close();workflow=await createVerifiedFixtureWorkflow(owner);
+    await workflow.verify(rollover.fixture);await workflow.verify(siteRollover.fixture);
     await applyAppRoleGrants(owner, role);
     sections = new ProfileSectionsService(runtime, audit, submissionHandlers().map((handler) =>
       handler.kind === 'products' ? defineSectionHandler(productHandler) : handler));
     http = await startHttp({
       controllers: [AgarRequestsController, AgarCdpController, ProfileSectionsController],
       actors: { expert, administrator: admin },
-      actorsBySession: { [a.session]: a.fixture.actor, [b.session]: b.fixture.actor, [draft.session]: draft.fixture.actor,
+      actorsBySession: { [member.session]:member.fixture.actor,[nonmember.session]:nonmember.fixture.actor,[assessing.session]:assessing.fixture.actor,[a.session]: a.fixture.actor, [b.session]: b.fixture.actor, [draft.session]: draft.fixture.actor,
         [rollover.session]: rollover.fixture.actor, [siteRollover.session]: siteRollover.fixture.actor },
       providers: [
         { provide: AgarRequestsService, useValue: new AgarRequestsService(db, { SESSION_SECRET: randomUUID() } as Env, audit) },
@@ -462,6 +468,58 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     expect((await sme.detail(other,'expert','agar_assessment',requested.id,null)).task).toMatchObject({status:'completed',owner:{id:other.id},productId:a.stable});
     await expect(sme.change(other,'agar_assessment',requested.id,'release',{expectedRevision:transferred.task.revision},null)).rejects.toMatchObject({status:409});
     expect((await cdp.update(expert,a.fixture.profile,requested.id,{...input,expectedUpdatedAt:done.updatedAt,status:'paused'},randomUUID())).status).toBe('paused');
+  });
+
+  it('records a fresh assessment with the exact STR and plan; only an existing annual participant changes',async()=>{
+    await applyMigrations(owner,migrations,undefined,{untilTag:'0089_sme_agar_decision'});
+    await applyAppRoleGrants(owner,role);
+    const yr=(await owner.query("select extract(year from now() at time zone 'Asia/Almaty')::int y")).rows[0].y;
+    await owner.query("insert into agar_program_participant(program_year,profile_id,status)values($1,$2,'under_assessment')",[yr,member.fixture.profile]);
+    const sme=new SmeTasksService(runtime,new AuditService(workflow.db));
+    const reads=(p:string)=>fetchFor(p,{},'expert');
+    for (const m of [member,nonmember,assessing]){
+      const tech=await technical(),doc=await pin(tech,null);
+      const approval=await decide(m,tech,null);const eligibilityRow=await eligibility(m);
+      const requested=agarRequestReceiptSchema.parse(await check(await submit(m,eligibilityRow.eligibilityToken!,randomUUID()),200));
+      const rid=requested.id;const p='/api/v1/profiles/'+m.fixture.profile+'/agar-cdp/'+rid+'/assessment';
+      expect((await reads(p)).status).toBe(404);
+      const taken=await sme.change(expert,'agar_assessment',rid,'claim',{expectedRevision:'0'},null);
+      const view=smeAgarFieldSchema.parse(await check(await reads(p),200));
+      expect(view.product).toMatchObject({id:m.stable,productLineId:m.exact,current:true});
+      expect(view.str).toMatchObject({productId:tech,documentId:doc});expect(view.decision).toBeNull();
+      const dto={expectedRevision:taken.task.revision,expectedUpdatedAt:view.expectedUpdatedAt,productLineId:m.exact,documentId:doc,status:'in_implementation',plan:'Check the pilot batch',reportFileId:null};
+      const send=(data:object,key:string,actor=expert)=>fetch(http.base+p,{method:'POST',headers:{origin:'https://imbc.example.kz',cookie:'imbc-session=expert','content-type':'application/json','x-imbc-catalog-context':catalogDownloadContext(actor),'idempotency-key':key},body:JSON.stringify(data)});
+      expect((await send({...dto,status:'recommendations_issued'},randomUUID())).status).toBe(400);
+      expect((await send({...dto,productLineId:a.exact},randomUUID())).status).toBe(409);
+      expect((await send(dto,randomUUID(),admin)).status).toBe(409);
+      const revoked=await decide(m,tech,approval.approval.id,'revoke');
+      expect(smeAgarFieldSchema.parse(await check(await reads(p),200)).str).toBeNull();
+      expect((await send(dto,randomUUID())).status).toBe(409);
+      await decide(m,tech,revoked.approval.id);
+      const newer=await pin(tech,doc);
+      expect((await send(dto,randomUUID())).status).toBe(409);
+      const submitted={...dto,documentId:newer,reportFileId:null as string|null};
+      if(m===assessing)submitted.status='under_assessment';
+      if(m===nonmember){
+        submitted.status='recommendations_issued';
+        const createReport=async(media:string)=>{const object=(await owner.query("insert into file_object(organization_id,purpose,data_class) values($1,'agar_cdp_report','c_imbc') returning id",[m.fixture.org])).rows[0].id;
+          await owner.query("insert into file_version(file_object_id,version_number,original_name,byte_size,detected_media_type,declared_media_type,checksum,storage_key,storage_verified_at,uploaded_by) values($1,1,'Assessment',$2,$3,$3,$4,$5,now(),$6)",[object,pdf.length,media,sha(pdf),randomUUID(),expert.id]);return object;};
+        const image=await createReport('image/png');expect((await send({...submitted,reportFileId:image},randomUUID())).status).toBe(400);
+        submitted.reportFileId=await createReport('application/pdf');
+      }
+      const key=randomUUID(),result=await Promise.all([send(submitted,key),send(submitted,key)]);
+      for(const response of result){const v=smeAgarFieldSchema.parse(await check(response,201));expect(v.decision).toMatchObject({status:submitted.status,plan:dto.plan,programYear:m===member?yr:null});}
+      expect((await send({...dto,documentId:newer},randomUUID())).status).toBe(409);
+      expect((await sme.detail(expert,'expert','agar_assessment',rid,null)).task.status).toBe('completed');
+      const scoped=new AgarCdpService(runtime,new AuditService(workflow.db),new AgarCdpPublicationService());
+      const oldRows=await scoped.ownStatuses(m.fixture.actor,{});const newRows=await scoped.ownStatuses(m.fixture.actor,{},null,true);
+      expect(oldRows.items[0]).not.toHaveProperty('assessmentStatus');
+      expect(newRows.items[0]).toMatchObject({id:rid,assessmentStatus:submitted.status});
+      expect(newRows.items[0]).not.toHaveProperty('plan');
+      if(m===assessing)expect(oldRows.items[0]?.status).toBe('requested'); // No evidence that a technical assessment was completed.
+
+      expect((await owner.query('select status from agar_program_participant where profile_id=$1 and program_year=$2',[m.fixture.profile,yr])).rows).toEqual(m===member?[{status:'in_implementation'}]:[]);
+    }
   });
 
 });

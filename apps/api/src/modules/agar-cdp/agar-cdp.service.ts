@@ -1,4 +1,6 @@
-import {checkAssignedWork} from '../sme-tasks/sme-task-lock.js';
+import { readAgarField, mapAssessmentStatus, needsAssessment } from './sme-agar-field.js';
+import { taskDetail } from '../sme-tasks/sme-task-store.js';
+import { checkAssignedWork } from '../sme-tasks/sme-task-lock.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -6,12 +8,14 @@ import type pg from 'pg';
 import {
   agarCdpExpertCreateSchema,
   agarCdpUpdateSchema,
+  smeAgarDecisionInputSchema,
   agarCdpIdempotencyKeySchema,
   agarCdpListQuerySchema,
   agarCdpListSchema,
   agarCdpHistoryQuerySchema,
   agarCdpHistorySchema,
   ownAgarCdpStatusListSchema,
+  ownAgarAssessmentStatusListSchema,
   type AgarCdpRecordView,
 } from '@imbc/contracts';
 import { isUuid } from '../../common/actor-transaction.js';
@@ -181,7 +185,8 @@ export class AgarCdpService {
       if (replay) return replay;
       const before = await lockedAgarRecord(tx, scope, id);
       if (!before) throw agarNotFound();
-      await checkAssignedWork(tx,actor,'agar_assessment',id);
+      await checkAssignedWork(tx, actor, 'agar_assessment', id);
+      if (await needsAssessment(tx, actor, id)) throw conflict();
       if (
         !(
           await tx.execute<{ matches: boolean }>(
@@ -205,6 +210,68 @@ export class AgarCdpService {
       return this.replace(tx, scope, actor, ip, before, after, key, hash);
     });
   }
+
+  field(actor: AuthUser, p: string, id: string, ip: string | null = null) {
+    if (!isUuid(id)) throw agarNotFound();
+    return this.run(actor, p, false, ROUTE + '/:recordId/assessment', ip, (tx, scope) =>
+      readAgarField(tx, scope, actor, id),
+    );
+  }
+  decideField(actor: AuthUser, p: string, id: string, body: unknown, keyValue: unknown, ip: string | null = null) {
+    if (!isUuid(id)) throw agarNotFound();
+    const input = parseOrThrow(smeAgarDecisionInputSchema, body),
+      key = parseOrThrow(agarCdpIdempotencyKeySchema, keyValue).toLowerCase();
+    return this.run(actor, p, true, ROUTE + '/:recordId/assessment', ip, async (tx, scope) => {
+      const before = await lockedAgarRecord(tx, scope, id);
+      if (!before) throw agarNotFound();
+      const view = await readAgarField(tx, scope, actor, id),
+        hash = fingerprint('assessment', scope.profileId, id, input);
+      const replay = await this.replay(tx, scope, actor.id, key, hash, 'agar_cdp.updated', id, actor);
+      if (replay) {
+        if (!view.decision) throw conflict();
+        return view;
+      }
+      const task = (await taskDetail(tx, actor, 'agar_assessment', id)).task;
+      if (
+        view.decision ||
+        task.closedAt ||
+        task.status !== 'in_progress' ||
+        task.owner?.id !== actor.id ||
+        task.profileId !== scope.profileId ||
+        task.productId !== before.product_line_identity_id ||
+        task.revision !== input.expectedRevision ||
+        before.updated_at !== input.expectedUpdatedAt ||
+        !view.str ||
+        !view.product.current ||
+        view.product.productLineId !== input.productLineId ||
+        view.str.documentId !== input.documentId
+      )
+        throw conflict();
+      const version = await captureAgarReport(tx, scope, input.reportFileId, before);
+      if (
+        input.reportFileId &&
+        (!version ||
+          !(
+            await tx.execute(
+              sql`select 1 from file_version where id=${version}::uuid and detected_media_type='application/pdf' and storage_verified_at is not null`,
+            )
+          ).rows.length)
+      )
+        throw new ProblemException(400, 'invalid_request', 'Для оценки требуется доступный PDF.');
+      const after = await normalizeAgarRow(tx, {
+        ...before,
+        status: mapAssessmentStatus[input.status] ?? before.status,
+        report_file_id: input.reportFileId,
+        report_file_version_id: version,
+        updated_at: await agarClock(tx, before),
+      });
+      await this.replace(tx, scope, actor, ip, before, after, key, hash, input.status);
+      await tx.execute(
+        sql`select public.sme_agar_save_decision(${actor.id}::uuid,${actor.organizationId}::uuid,${scope.profileId}::uuid,${id}::uuid,${key}::uuid,${input.productLineId}::uuid,${input.documentId}::uuid,${input.status}::text,${input.plan}::text)`,
+      );
+      return readAgarField(tx, scope, actor, id);
+    });
+  }
   private async replace(
     tx: Database,
     scope: AgarScope,
@@ -214,6 +281,7 @@ export class AgarCdpService {
     after: AgarNativeRow,
     key: string,
     hash: string,
+    assessmentStatus?: string,
   ) {
     const beforeView = before ? (await agarViews(tx, scope, [before]))[0]! : null,
       afterView = (await agarViews(tx, scope, [after]))[0]!;
@@ -226,6 +294,7 @@ export class AgarCdpService {
       afterView,
       idempotencyKey: key,
       fingerprint: hash,
+      assessmentStatus,
       hook: (phase, t) => this.mutationHook(phase, t),
     });
     await this.projection.refresh(tx, scope, before, after);
@@ -298,7 +367,7 @@ export class AgarCdpService {
       );
     });
   }
-  ownStatuses(actor: AuthUser, query: unknown, ip: string | null = null) {
+  ownStatuses(actor: AuthUser, query: unknown, ip: string | null = null, withAssessment = false) {
     return runAgarOwnStatusAction(this.pool, this.audit, actor, ip, async (tx, scope) => {
       const page = parseOrThrow(agarCdpListQuerySchema.omit({ productLineIdentityId: true }), query);
       const payload = (
@@ -306,10 +375,17 @@ export class AgarCdpService {
    with records as(select id,product_line_identity_id,kind,status from agar_cdp_record where profile_id=${scope.profileId} and organization_id=${scope.organizationId}),
    page as(select * from records order by id limit ${page.limit} offset ${page.offset})
    select (select count(*)::int from records) as total,coalesce((select jsonb_agg(jsonb_build_object('id',id,
-    'productLineIdentityId',product_line_identity_id,'kind',kind,'status',status) order by id) from page),'[]'::jsonb) as items`)
+    'productLineIdentityId',product_line_identity_id,'kind',kind,'status',status)
+        ${
+          withAssessment
+            ? sql`||jsonb_build_object('assessmentStatus',(select a.diff->>'assessmentStatus' from agar_cdp_operation o join audit_entries a on a.id=o.audit_entry_id
+         where o.record_id=page.id and o.profile_id=${scope.profileId}::uuid and o.organization_id=${scope.organizationId}::uuid
+           and (a.diff?'assessmentStatus' or o.before_record->>'status' is distinct from o.after_record->>'status') order by o.recorded_at desc,o.id desc limit 1))`
+            : sql``
+        } order by id) from page),'[]'::jsonb) as items`)
       ).rows[0]!;
       return parseResponse(
-        ownAgarCdpStatusListSchema,
+        withAssessment ? ownAgarAssessmentStatusListSchema : ownAgarCdpStatusListSchema,
         { profileId: scope.profileId, ...payload, ...page },
         'свои статусы AGAR/CDP',
       );

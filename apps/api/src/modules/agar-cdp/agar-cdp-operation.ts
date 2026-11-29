@@ -6,9 +6,9 @@ import type {AgarNativeRow} from './agar-cdp-store.js';
 export type AgarMutationPhase='audit'|'seal'|'row'|'projection';
 export type AgarMutationHook=(phase:AgarMutationPhase,tx:Database)=>Promise<void>;
 export async function replaceAgarRecord(tx:Database,input:{actorId:string;ip:string|null;before:AgarNativeRow|null;after:AgarNativeRow;
- beforeView:AgarCdpRecordView|null;afterView:AgarCdpRecordView;idempotencyKey:string;fingerprint:string;hook?:AgarMutationHook}):Promise<void>{
+ beforeView:AgarCdpRecordView|null;afterView:AgarCdpRecordView;idempotencyKey:string;fingerprint:string;assessmentStatus?:string;hook?:AgarMutationHook}):Promise<void>{
  const op=randomUUID(),action=input.before?'agar_cdp.updated':'agar_cdp.created',row=input.after;
- const diff={operationId:op,actor:{type:'user',id:input.actorId},before:input.before,after:row,
+ const diff={...(input.assessmentStatus?{assessmentStatus:input.assessmentStatus}:{}),operationId:op,actor:{type:'user',id:input.actorId},before:input.before,after:row,
   beforeView:input.beforeView,afterView:input.afterView,requestFingerprint:input.fingerprint};
  const audit=(await tx.execute<{id:string}>(sql`insert into audit_entries(at,user_id,organization_id,action,object_type,object_id,outcome,diff,ip)
   values(${row.updated_at}::timestamptz,${input.actorId},${row.organization_id},${action},'agar_cdp_record',${row.id},'ok',${JSON.stringify(diff)}::jsonb,${input.ip}) returning id`)).rows[0]!.id;

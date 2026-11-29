@@ -53,6 +53,7 @@ export * from './portal-news.js';
 export * from './portal-help.js';
 export * from './portal-diligence.js';
 export * from './sme-tasks.js';
+export * from './sme-agar-field.js';
 
 export * from './operator-private-work.js';
 export * from './audit-event-context.js';
