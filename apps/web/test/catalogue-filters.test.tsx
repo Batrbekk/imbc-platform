@@ -116,7 +116,26 @@ const more = () => document.getElementById("catalogue-more-button") as HTMLButto
 const collapse = () => document.getElementById("catalogue-advanced-collapse") as HTMLElement;
 
 describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
-  it("keeps private activity and the public confirmed count as independent facets", async()=>{const a=stubCatalog();const {user,router}=renderRoute('/catalog?work=notes&worksWith=2');const field=await screen.findByRole('button',{name:'Company activity: Notes'});expect(field).toBeTruthy();await waitFor(()=>expect(searches(a).some(u=>new URL(u,'http://localhost').searchParams.get('work')==='notes')).toBe(true));expect(router.state.location.search).toContain('worksWith=2');await user.click(field);expect(await screen.findByText('Visits',{exact:true})).toBeTruthy();});
+  it("keeps private activity and the public confirmed count as independent facets", async () => {
+    const api = stubCatalog();
+    const { router, user } = renderRoute("/catalog?work=notes&worksWith=2");
+    const lastFilters = () => new URL(searches(api).at(-1) ?? "", window.location.origin).searchParams;
+
+    // The first route loads the cabinet and checks access before it can issue a catalogue request.
+    await waitFor(() => {
+      expect(lastFilters().get("work")).toBe("notes");
+      expect(lastFilters().get("worksWith")).toBe("2");
+    }, { timeout: 4_000 });
+    await user.click(await screen.findByRole("button", { name: "Company activity: Notes" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Visits" }));
+
+    await waitFor(() => {
+      for (const params of [lastFilters(), new URLSearchParams(router.state.location.search)]) {
+        expect(params.get("work")?.split(",").sort()).toEqual(["notes", "visits"]);
+        expect(params.get("worksWith")).toBe("2");
+      }
+    });
+  });
   it("несколько сертификатов из адреса — чипы, селект заменяет их одним", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?cert=ISO%209001,API");
