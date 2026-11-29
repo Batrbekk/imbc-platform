@@ -1,0 +1,2 @@
+ALTER TABLE "personnel" ADD COLUMN "citizen_count" integer;--> statement-breakpoint
+ALTER TABLE "personnel" ADD CONSTRAINT "personnel_citizen_count_ck" CHECK ("personnel"."citizen_count" >= 0 and "personnel"."citizen_count" <= "personnel"."managers_count"::bigint + "personnel"."engineers_count"::bigint + "personnel"."production_workers_count"::bigint);

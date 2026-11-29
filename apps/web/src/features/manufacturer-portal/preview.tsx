@@ -111,8 +111,8 @@ export function PreviewContent({ view: v, embedded = false }: { view: Manufactur
     ),
     personnel: kv(
       (
-        ["totalHeadcount", "managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount"] as const
-      ).map((k) => [people(k), person?.[k] === null || person?.[k] === undefined ? null : fmt.number(person[k])]),
+        ["totalHeadcount", "managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount","citizenCount","citizenSharePct"] as const
+      ).map((k) => [people(k), person?.[k] === null || person?.[k] === undefined ? null : k==="citizenSharePct"?fmt.number(person[k])+" %":fmt.number(person[k])]),
     ),
     products: list(
       (v.sections.products?.lines ?? []).map((x) => (

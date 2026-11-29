@@ -51,8 +51,8 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
   const hasLegal = legal ? Boolean(legal.legalForm || oked || legal.directorFullName) : false;
 
   const breakdown = personnel
-    ? [personnel.engineersCount, personnel.productionWorkersCount, personnel.managersCount, personnel.nonresidentCount].some(
-        (value) => value !== null,
+    ? [personnel.engineersCount, personnel.productionWorkersCount, personnel.managersCount, personnel.nonresidentCount,personnel.citizenCount].some(
+        (value) => value != null,
       )
     : false;
   const staffNote = breakdown && personnel
@@ -60,10 +60,12 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
         <KvNote key="engineers">
           {t("staffBreakdown", { engineers: count(personnel.engineersCount), staff: count(personnel.productionWorkersCount) })}
         </KvNote>,
-        personnel.managersCount !== null || personnel.nonresidentCount !== null ? (
+        personnel.managersCount !== null || personnel.nonresidentCount !== null || personnel.citizenCount!=null ? (
           <KvNote key="others">
             {[
               personnel.managersCount !== null ? `${personnelText("managersCount")}: ${count(personnel.managersCount)}` : null,
+              personnel.citizenCount!=null ? `${personnelText("citizenCount")}: ${count(personnel.citizenCount)}` : null,
+              personnel.citizenSharePct!=null ? `${personnelText("citizenSharePct")}: ${count(personnel.citizenSharePct)} %` : null,
               personnel.nonresidentCount !== null ? `${personnelText("nonresidentCount")}: ${count(personnel.nonresidentCount)}` : null,
             ]
               .filter(Boolean)

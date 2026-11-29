@@ -66,10 +66,16 @@ describe("additional profile editors", () => {
     await user.type(await screen.findByRole("spinbutton", { name: en.profilePersonnel.managersCount }), "4");
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.engineersCount }), "5");
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.productionWorkersCount }), "6");
+    const citizens=screen.getByRole("spinbutton",{name:en.profilePersonnel.citizenCount});
+    const share=screen.getByLabelText(en.profilePersonnel.citizenSharePct);
+    expect(share.textContent).toBe("—");
+    await user.type(citizens,"0");expect(share.textContent).toContain("0%");
+    await user.clear(citizens);await user.type(citizens,"9");expect(share.textContent).toContain("60%");
     expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLTextAreaElement).value).toBe("15");
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
-    expect(api.writes[0].data).toEqual({ ...emptyPersonnel.editable, managersCount: 4, engineersCount: 5, productionWorkersCount: 6 });
+    expect(api.writes[0].data).toEqual({ ...emptyPersonnel.editable, managersCount: 4, engineersCount: 5, productionWorkersCount: 6, citizenCount:9 });
     expect(api.writes[0].data).not.toHaveProperty("totalHeadcount");
+    expect(api.writes[0].data).not.toHaveProperty("citizenSharePct");
   });
 
   it("documents honor the dictionary custom-name flag and save only editable fields", async () => {

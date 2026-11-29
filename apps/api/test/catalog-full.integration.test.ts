@@ -12,7 +12,7 @@ import {getTableConfig} from 'drizzle-orm/pg-core';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
-import {catalogOverviewSchema,RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
+import {ownPersonnelSchema,catalogOverviewSchema,RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
 import type {AuthUser} from '../src/modules/auth/auth.types.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -102,6 +102,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const incoming=(await pool.query('select id,storage_key from file_version where file_object_id=$1 and version_number=1',[cert.file_object_id])).rows[0];
   storage.set(incoming.storage_key,incomingBytes);await pool.query('update file_version set checksum=$1,byte_size=$2 where id=$3',[createHash('sha256').update(incomingBytes).digest('hex'),incomingBytes.length,incoming.id]);
   const sourceBefore=(await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows,
+    personnelBefore=(await pool.query('select to_jsonb(p) as row from personnel p order by id')).rows,
     policyBefore=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows,
     journalBefore=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
   await migrateThrough(pool,'0062_agar_program_participant');
@@ -120,6 +121,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const journalAfter=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
   const releaseJournal=JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json',import.meta.url),'utf8')).entries as {tag:string;when:number}[];
   expect((await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows).toEqual(sourceBefore.map(({row})=>({row:{...row,company_description:null,logo_file_id:null}})));
+  expect((await pool.query('select to_jsonb(p) as row from personnel p order by id')).rows).toEqual(personnelBefore.map(({row})=>({row:{...row,citizen_count:null}})));
   const policyAfter=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows;
   const existingPolicies=new Set(policyBefore.map(({row})=>row.id));
   expect(policyAfter.filter(({row})=>existingPolicies.has(row.id))).toEqual(policyBefore);
@@ -723,4 +725,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    }
   }
  });
+ it('keeps the public citizenship census on the SME-accepted personnel revision, including the batch projection',async()=>{
+  const producer=await seedSubmissionProfile(pool),core=new ProfileSectionsService(pool,new AuditService(w.db),submissionHandlers());
+  const readOwn=async()=>ownPersonnelSchema.parse(await core.read(producer.actor,'personnel'));
+  const saveCount=async(citizenCount:number)=>{const current=await readOwn();
+   return ownPersonnelSchema.parse(await core.save(producer.actor,'personnel',{editVersion:current.editVersion,
+    data:{...current.data.editable,managersCount:2,engineersCount:3,productionWorkersCount:5,nonresidentCount:4,citizenCount}}));};
+  const v1=await saveCount(8);expect(v1.data.citizenSharePct).toBe(80);
+  await w.verify(producer);await w.green(producer);
+  const published=async()=>catalogPublicCompanySchema.parse(await catalog.company(producer.profile,'operator',actors.operator)).verifiedSections.personnel;
+  expect(await published()).toMatchObject({citizenCount:8,citizenSharePct:80,nonresidentCount:4});
+  const v2=await saveCount(0);expect(v2.revisionId).not.toBe(v1.revisionId);expect(v2.data.citizenSharePct).toBe(0);
+  expect(await published()).toMatchObject({citizenCount:8,citizenSharePct:80});
+  await w.verify(producer);expect(await published()).toMatchObject({citizenCount:0,citizenSharePct:0,nonresidentCount:4});
+  const bin=(await pool.query('select bin from organizations where id=$1',[producer.org])).rows[0].bin;
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
+  try {const result=catalogPullPageSchema.parse(await pull.search(authorization,filter({q:bin})));expect(result.items).toHaveLength(1);
+   expect(result.items[0]!.verifiedSections.personnel).toEqual(await published());
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+ });
+
 });

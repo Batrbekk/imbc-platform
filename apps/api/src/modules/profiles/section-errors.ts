@@ -33,6 +33,7 @@ const FIELD_CODES = new Set([
   'duplicate_site',
   'text_format',
   'nonresident_exceeds_total',
+  'citizen_exceeds_total',
   'duplicate_file',
   'duplicate_document',
   'custom_name_not_allowed',

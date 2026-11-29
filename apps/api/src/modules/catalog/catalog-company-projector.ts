@@ -44,7 +44,7 @@ export async function readCatalogSection(tx: Database, context: SectionContext, 
     case 'personnel': {
       const d=await new PersonnelHandler().read(tx,context);
       const {organisationChartIds:_charts,cvFileIds:_cvs,...counts}=d.editable;
-      return {...counts,totalHeadcount:d.totalHeadcount,organisationCharts:d.organisationCharts.map(f=>catalogPublicFile(f)!),
+      return {...counts,totalHeadcount:d.totalHeadcount,citizenSharePct:d.citizenSharePct??null,organisationCharts:d.organisationCharts.map(f=>catalogPublicFile(f)!),
         cvs:d.cvs.map(f=>catalogPublicFile(f)!)};
     }
     case 'products': {

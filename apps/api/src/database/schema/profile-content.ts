@@ -162,9 +162,11 @@ export const personnel = pgTable(
     engineersCount: integer('engineers_count'),
     productionWorkersCount: integer('production_workers_count'),
     nonresidentCount: integer('nonresident_count'),
+    citizenCount: integer('citizen_count'),
   },
   (t) => [
     revisionFk('personnel_revision_org_fk', t),
+    check('personnel_citizen_count_ck', sql`${t.citizenCount} >= 0 and ${t.citizenCount} <= ${t.managersCount}::bigint + ${t.engineersCount}::bigint + ${t.productionWorkersCount}::bigint`),
     uniqueIndex('personnel_id_org_uq').on(t.id, t.organizationId),
     uniqueIndex('personnel_revision_uq').on(t.sectionRevisionId),
     check(

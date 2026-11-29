@@ -49,6 +49,8 @@ const labels = {
   managersCount: ['Басшылар саны', 'Численность руководителей', 'Managers'],
   engineersCount: ['Инженерлер саны', 'Численность инженеров', 'Engineers'],
   productionWorkersCount: ['Өндірістік жұмысшылар саны', 'Численность производственных работников', 'Production workers'],
+  citizenCount: ['ҚР азаматтарының саны','Число граждан РК','Kazakhstani citizens'],
+  citizenSharePct: ['ҚР азаматтарының үлесі, %','Доля граждан РК, %','Share of Kazakhstani citizens, %'],
   nonresidentCount: ['Бейрезиденттер саны', 'Численность нерезидентов', 'Nonresidents'],
   totalHeadcount: ['Жалпы персонал саны', 'Общая численность персонала', 'Total headcount'],
   organisationCharts: ['Ұйымдық құрылым', 'Организационная структура', 'Organisation charts'],
@@ -127,7 +129,10 @@ export async function catalogCompanyPdf(input: CatalogPublicCompany, locale: Cat
     row('website',main.website);row('contactEmail',main.contactEmail);row('companyPhone',main.companyPhone);row('registered',main.registry.registered);row('firstInclusionOn',main.registry.firstInclusionOn);
     if(!main.sites.length)row('site',l('empty'));main.sites.forEach((site,i)=>{row('site',i+1);row('region',ref(main.regions.find(r=>r.id===site.regionId))??site.regionCode);row('city',site.city);row('address',site.address);});
     heading('contacts',2);if(!s.contacts.contacts.length)row('contacts',l('empty'));s.contacts.contacts.forEach(value=>{contact(value);row('role',ref(value.role));pdf.moveDown(0.3);});
-    heading('personnel',3);for(const key of ['managersCount','engineersCount','productionWorkersCount','nonresidentCount','totalHeadcount'] as const)row(key,s.personnel[key]);files('organisationCharts',s.personnel.organisationCharts);files('cvs',s.personnel.cvs);
+    heading('personnel',3);for(const key of ['managersCount','engineersCount','productionWorkersCount','nonresidentCount','totalHeadcount'] as const)row(key,s.personnel[key]);
+    if(s.personnel.citizenCount!=null)row('citizenCount',s.personnel.citizenCount);
+    if(s.personnel.citizenSharePct!=null)row('citizenSharePct',s.personnel.citizenSharePct);
+    files('organisationCharts',s.personnel.organisationCharts);files('cvs',s.personnel.cvs);
     heading('products',4);if(!s.products.lines.length)row('products',l('empty'));
     s.products.lines.forEach((product,i)=>{row('product',i+1);row('englishName',product.nameEn);row('nameRu',product.nameRu);const type=s.products.selectedReferences.commodityTypes.find(t=>t.id===product.commodityTypeId);row('group',ref(type?.group));row('type',ref(type));row('TN VED',product.tnVedCode);list('KPVED',product.kpved.map(v=>[v.code,v.sourceName].filter(Boolean).join(' - ')));const unit=s.products.selectedReferences.units.find(u=>u.id===product.capacityUnitId);row('capacity',product.capacityQuantity===null?product.capacityText:[product.capacityQuantity,ref(unit)].filter(Boolean).join(' '));row('inCountryValueShare',product.inCountryValueShare);row('ENSTRU',product.enstruCode);row('enstruName',product.enstruName);row('unifiedRegisterRegistrationNumber',product.unifiedRegisterRegistrationNumber);row('unifiedRegisterActive',product.unifiedRegisterActive);row('unifiedRegisterIncludedOn',product.unifiedRegisterIncludedOn);row('site',siteName(product.productionSiteIdentityId));list('certificates',product.certificateIdentityIds.map(certificateName));row('note',product.note);pdf.moveDown(0.4);});file('extract',s.products.extract);
     heading('production',5);row('areaSqm',s.production.areaSqm);row('workshopCount',s.production.workshopCount);row('utilisationPercent',s.production.utilisationPercent);list('processes',s.production.processes.map(ref));files('photos',s.production.photos);if(!s.production.equipment.length)row('equipment',l('empty'));s.production.equipment.forEach(e=>{row('equipment',e.name);row('type',ref(e.type));row('quantity',e.quantity);file('photo',e.photo);list('products',e.productIdentityIds.map(productName));});

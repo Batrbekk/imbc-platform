@@ -237,6 +237,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(result.completeness.percent).toBe(40);
     });
 
+    it('keeps citizenship separate from residency, preserves an older editor, and retains the accepted version',async()=>{
+      const unsupplied=await read();expect(unsupplied.data).toMatchObject({editable:{citizenCount:null},citizenSharePct:null});
+      const r=await save({...counts(),citizenCount:0});expect(r.status).toBe(200);
+      const zero=ownPersonnelSchema.parse(await r.json());expect(zero.data).toMatchObject({editable:{nonresidentCount:7,citizenCount:0},citizenSharePct:0});
+      const first=ownPersonnelSchema.parse(await (await save({...counts(),citizenCount:8},zero.editVersion)).json());
+      expect(first.data.citizenSharePct).toBe(80);
+      const same=ownPersonnelSchema.parse(await (await save(counts(),first.editVersion)).json());
+      expect(same.revisionId).toBe(first.revisionId);expect(same.editVersion).toBe(first.editVersion);expect(same.data.editable.citizenCount).toBe(8);
+      const invalid=await save({...counts(),managersCount:0,engineersCount:0,productionWorkersCount:7},first.editVersion);
+      expect(invalid.status).toBe(400);expect(await invalid.json()).toMatchObject({errors:[{path:'citizenCount',code:'citizen_exceeds_total'}]});
+      await verify(first.revisionId!);
+      const changed=ownPersonnelSchema.parse(await (await save({...counts(),citizenCount:null},first.editVersion)).json());
+      expect(changed.revisionId).not.toBe(first.revisionId);expect(changed.data.citizenSharePct).toBeNull();
+      const history=(await pool.query('select citizen_count,nonresident_count from personnel where section_revision_id=$1',[first.revisionId])).rows[0];
+      expect(history).toEqual({citizen_count:8,nonresident_count:7});
+      const partial=ownPersonnelSchema.parse(await (await save({...counts(),engineersCount:null,citizenCount:8},changed.editVersion)).json());
+      expect(partial.data).toMatchObject({editable:{citizenCount:8},totalHeadcount:null,citizenSharePct:null});
+      const none=ownPersonnelSchema.parse(await (await save({...counts(),managersCount:0,engineersCount:0,productionWorkersCount:0,nonresidentCount:0,citizenCount:0},partial.editVersion)).json());
+      expect(none.data).toMatchObject({editable:{citizenCount:0},totalHeadcount:0,citizenSharePct:null});
+    });
+
     it('rejects an impossible nonresident subset atomically without echoing values or changing history', async () => {
       const response = await save({ ...counts(), nonresidentCount: 11 });
       expect(response.status).toBe(400);

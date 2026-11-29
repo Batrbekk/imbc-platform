@@ -375,7 +375,7 @@ function useMissingLabel(kind: SectionKind) {
       return `${t("contactNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "roleId" ? "role" : (field as "fullName" | "position" | "email" | "phone"))}`;
     if (kind === "personnel")
       return personnel(
-        ["managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount"].includes(list)
+        ["managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount","citizenCount"].includes(list)
           ? list
           : list === "cvFileIds"
             ? "cvs"

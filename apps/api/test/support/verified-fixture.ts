@@ -25,8 +25,8 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
   // submit/review implementation there; it still creates real revisions, file pins and reviewer decisions.
   // The application never probes/downgrades its production schema.
   const db = drizzle(pool, { schema: s, casing: 'snake_case' }) as Database;
-  const shape=await pool.query<{brand:boolean}>("select exists(select 1 from pg_attribute where attrelid='public.main_information'::regclass and attname='company_description' and not attisdropped) as brand");
-  if (!shape.rows[0]!.brand) {
+  const shape=await pool.query<{current:boolean}>("select exists(select 1 from pg_attribute where attrelid='public.personnel'::regclass and attname='citizen_count' and not attisdropped) as current");
+  if (!shape.rows[0]!.current) {
     const {createPreFreshnessFixtureWorkflow}=await import('./pre-freshness-verified-fixture.js');
     // Only the historical seed operations use the older model. Consumers joining their own
     // release modules get the normal current Drizzle handle for this same pool.

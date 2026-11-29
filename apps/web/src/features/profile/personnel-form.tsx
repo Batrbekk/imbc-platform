@@ -1,4 +1,4 @@
-import type { PersonnelRead, PersonnelWrite } from "@imbc/contracts";
+import { personnelCitizenShare, type PersonnelRead, type PersonnelWrite } from "@imbc/contracts";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -34,11 +34,14 @@ export function PersonnelForm({
   const total = counts.every((count) => count !== null)
     ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0)
     : null;
-  const countField = (path: "managersCount" | "engineersCount" | "productionWorkersCount" | "nonresidentCount") => (
+  const citizenShare = personnelCitizenShare(total, value.citizenCount);
+  const countField = (
+    path: "managersCount" | "engineersCount" | "productionWorkersCount" | "nonresidentCount" | "citizenCount",
+  ) => (
     <CountField
       key={path}
       path={path}
-      value={value[path]}
+      value={value[path] ?? null}
       label={t(path)}
       hint={path === "nonresidentCount" ? t("subsetHint") : undefined}
       disabled={disabled}
@@ -54,7 +57,7 @@ export function PersonnelForm({
         </header>
         <div className="profile-card-body">
           <div className="mfr-staff-grid">
-            {(["managersCount", "engineersCount", "productionWorkersCount"] as const).map(countField)}
+            {(["productionWorkersCount", "engineersCount", "managersCount"] as const).map(countField)}
             <div className="mfr-staff-metric">
               <label htmlFor={fieldId("totalHeadcount")}>{t("totalHeadcount")}</label>
               {mobile ? (
@@ -73,6 +76,24 @@ export function PersonnelForm({
           <section className="mfr-staff-citizenship">
             <h4>{w("residency")}</h4>
             <div className="mfr-staff-grid">{countField("nonresidentCount")}</div>
+          </section>
+          <section className="mfr-staff-citizenship">
+            <h4>{t("citizenship")}</h4>
+            <div className="mfr-staff-grid">
+              {countField("citizenCount")}
+              <div className="mfr-staff-metric">
+                <label htmlFor={fieldId("citizenSharePct")}>{t("citizenSharePct")}</label>
+                <output id={fieldId("citizenSharePct")} aria-live="polite">
+                  {citizenShare === null
+                    ? "—"
+                    : w("citizenCountSummary", {
+                        percent: format.number(citizenShare),
+                        count: format.number(value.citizenCount!),
+                        total: format.number(total!),
+                      })}
+                </output>
+              </div>
+            </div>
           </section>
         </div>
       </section>

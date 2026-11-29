@@ -1,0 +1,15 @@
+// Excerpt, 0086. Each row belongs to one typed version of the personnel section.
+Table personnel {
+  id uuid [pk]
+  organization_id uuid [not null]
+  section_revision_id uuid [not null, unique]
+  managers_count integer
+  engineers_count integer
+  production_workers_count integer
+  nonresident_count integer [note: 'MAN-18 residency. This figure is not a citizenship count.']
+  citizen_count integer [note: 'Kazakhstani citizens, nullable. NULL = not reported; zero = none. Does not exceed known total headcount.']
+  checks {
+    `citizen_count >= 0 AND citizen_count <= managers_count::bigint + engineers_count::bigint + production_workers_count::bigint` [name: 'personnel_citizen_count_ck']
+  }
+  Note: 'Citizen share (%): rounded 100 * citizen_count / total_headcount; NULL for unknown inputs or denominator zero. Calculated for the selected revision.'
+}

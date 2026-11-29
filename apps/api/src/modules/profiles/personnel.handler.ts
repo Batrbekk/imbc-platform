@@ -1,5 +1,6 @@
 import {
   personnelReadSchema,
+  personnelCitizenShare,
   personnelWriteSchema,
   type CompletenessInput,
   type PersonnelRead,
@@ -20,6 +21,10 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
 
   parse(input: unknown): PersonnelWrite {
     return personnelWriteSchema.parse(input);
+  }
+
+  preserveOmitted(input: PersonnelWrite, stored: PersonnelWrite): PersonnelWrite {
+    return this.parse({...input,citizenCount:input.citizenCount===undefined ? stored.citizenCount??null : input.citizenCount});
   }
 
   private async row(tx: Database, context: SectionContext) {
@@ -62,6 +67,7 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
       engineersCount: row?.engineersCount ?? null,
       productionWorkersCount: row?.productionWorkersCount ?? null,
       nonresidentCount: row?.nonresidentCount ?? null,
+      citizenCount: row?.citizenCount ?? null,
       organisationChartIds,
       cvFileIds,
     };
@@ -70,12 +76,10 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
   async read(tx: Database, context: SectionContext): Promise<PersonnelRead> {
     const editable = await this.editable(tx, context);
     const { managersCount, engineersCount, productionWorkersCount } = editable;
+    const totalHeadcount = managersCount !== null && engineersCount !== null && productionWorkersCount !== null
+      ? managersCount + engineersCount + productionWorkersCount : null;
     return {
-      editable,
-      totalHeadcount:
-        managersCount !== null && engineersCount !== null && productionWorkersCount !== null
-          ? managersCount + engineersCount + productionWorkersCount
-          : null,
+      editable, totalHeadcount, citizenSharePct:personnelCitizenShare(totalHeadcount,editable.citizenCount),
       organisationCharts: await profileFiles(tx, context, editable.organisationChartIds),
       cvs: await profileFiles(tx, context, editable.cvFileIds),
     };
@@ -99,6 +103,7 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
       engineersCount: input.engineersCount,
       productionWorkersCount: input.productionWorkersCount,
       nonresidentCount: input.nonresidentCount,
+      citizenCount: input.citizenCount ?? null,
     };
     const [saved] = await tx
       .insert(personnel)
