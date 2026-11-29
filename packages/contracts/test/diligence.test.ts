@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  catalogVisibilitySchema,
   diligenceCheckReadSchema,
   diligenceEnhancedWriteSchema,
   diligenceLastRunReadSchema,
@@ -59,6 +60,7 @@ const record = {
   reportFileVersionNumber: null,
   report: null,
   overriddenBy: id,
+  overriddenByName: 'Synthetic SME',
   overriddenAt: timestamp,
   enhanced: 'not_done',
   enhancedComment: null,
@@ -176,6 +178,14 @@ describe('Canonical due diligence boundary', () => {
       }).subjectName,
     ).toContain('🏭');
   });
+  it('IMBC-11: catalogue visibility carries a reason exactly when operators do not see the profile', () => {
+    const base = { profileId: id, diligenceResult: null };
+    expect(catalogVisibilitySchema.safeParse({ ...base, visibleToOperators: false, hiddenReason: 'no_diligence_result' }).success).toBe(true);
+    expect(catalogVisibilitySchema.safeParse({ ...base, visibleToOperators: true, hiddenReason: null }).success).toBe(true);
+    expect(catalogVisibilitySchema.safeParse({ ...base, visibleToOperators: true, hiddenReason: 'diligence_red' }).success).toBe(false);
+    expect(catalogVisibilitySchema.safeParse({ ...base, visibleToOperators: false, hiddenReason: null }).success).toBe(false);
+    expect(catalogVisibilitySchema.safeParse({ ...base, visibleToOperators: false, hiddenReason: 'unknown' }).success).toBe(false);
+  });
   it('publishes only checked date and enhanced status, refusing every Class C field', () => {
     const summary = { checkedOn: '2026-11-16', enhancedDone: true };
     expect(diligencePublicSummarySchema.parse(summary)).toEqual(summary);
@@ -189,6 +199,7 @@ describe('Canonical due diligence boundary', () => {
       'enhancedReportFileId',
       'sourceSnapshotId',
       'overriddenBy',
+      'overriddenByName',
     ])
       expect(
         diligencePublicSummarySchema.safeParse({
