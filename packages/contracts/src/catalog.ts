@@ -187,6 +187,8 @@ export const dashboardSchema = z.object({
 export type Dashboard = z.infer<typeof dashboardSchema>;
 
 export const catalogOverviewSchema = dashboardSchema.extend({
+  // Absent on older servers; never infer this from memberships of multi-region profiles.
+  unknownRegionCount: count.optional(),
   production: z.object({
     products: count,
     groups: z.array(z.object({ group: z.enum(COMMODITY_GROUPS), count })),
