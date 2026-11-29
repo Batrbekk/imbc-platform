@@ -1,12 +1,27 @@
 {
   "dictionary": "commodity_type",
   "status": "provisional",
-  "source": "прототип data/references.ts; ждёт перечня IMBC",
+  "source": "прототип data/references.ts; ждёт перечня IMBC. ВРЕМЕННАЯ привязка к товарным группам A–E и названия kk/ru — до перечня IMBC (MAN-23: продукция принимает только тип под группой A–E)",
   "entries": [
-    { "code": "steel_structures", "names": { "en": "Steel structures" }, "sortOrder": 0 },
-    { "code": "valves", "names": { "en": "Valves" }, "sortOrder": 1 },
-    { "code": "pumps", "names": { "en": "Pumps" }, "sortOrder": 2 },
-    { "code": "cables", "names": { "en": "Cables" }, "sortOrder": 3 },
-    { "code": "workwear", "names": { "en": "Workwear" }, "sortOrder": 4 }
+    {
+      "code": "steel_structures",
+      "parent": "D",
+      "names": { "kk": "Металл конструкциялар", "ru": "Металлоконструкции", "en": "Steel structures" },
+      "sortOrder": 0
+    },
+    {
+      "code": "valves",
+      "parent": "A",
+      "names": { "kk": "Құбыр арматурасы", "ru": "Трубопроводная арматура", "en": "Valves" },
+      "sortOrder": 1
+    },
+    { "code": "pumps", "parent": "A", "names": { "kk": "Сорғылар", "ru": "Насосы", "en": "Pumps" }, "sortOrder": 2 },
+    { "code": "cables", "parent": "B", "names": { "kk": "Кабельдер", "ru": "Кабели", "en": "Cables" }, "sortOrder": 3 },
+    {
+      "code": "workwear",
+      "parent": "C",
+      "names": { "kk": "Арнайы киім", "ru": "Спецодежда", "en": "Workwear" },
+      "sortOrder": 4
+    }
   ]
 }
