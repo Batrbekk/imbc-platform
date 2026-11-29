@@ -34,6 +34,16 @@ const routes = [
 ];
 
 describe("AUD-03 / AUD-04 read-only audit", () => {
+  it.each([{event:eventId},{from:"2026-11-15T01:02:03.000Z",to:"2026-11-16T01:02:03.000Z"}])("opens the administrator overview's exact event or time range", async filters=>{
+    const query=new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([,v])=>v!==undefined))) ;
+    const calls=stubApi({"GET /api/auth/me":{body:actor("administrator")},"GET /api/v1/audit":(u)=>{
+      const same=Array.from(query).every(([k,v])=>u.searchParams.get(k)===v);
+      return Response.json({total:same?1:0,items:same?[event]:[]});
+    }});
+    renderRoute("/admin/audit?"+query,{routes,locale:"en"});
+    expect(await screen.findByText(event.objectId)).toBeTruthy();
+    expect(calls.mock.calls.filter(([u])=>String(u).startsWith("/api/v1/audit?"))).toHaveLength(1);
+  });
   it("applies scoped Almaty date filters, pages forward and clears a stale offset", async () => {
     const calls = stubApi({
       "GET /api/auth/me": { body: actor("director") },

@@ -1735,6 +1735,8 @@
     "reload": "Reload the page"
   },
   "adminSystem": {
+    "accessIssued": "Granted",
+    "accessNotIssued": "Not granted",
     "invalid": "Check the limits and select at least one format.",
     "saved": "Portal settings saved.",
     "quarterRule": "Profiles are renewed each calendar quarter from their own reference date.",

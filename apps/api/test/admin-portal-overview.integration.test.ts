@@ -1,3 +1,4 @@
+import {ActivityAuditService} from '../src/modules/audit/activity-audit.service.js';
 import {DB} from '../src/database/database.module.js';
 import {OrgChartSampleController} from '../src/modules/files/org-chart-sample.controller.js';
 import {OrgChartSampleService} from '../src/modules/files/org-chart-sample.service.js';
@@ -112,6 +113,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
   const secretMarker='Synthetic confined body '+randomUUID();
   const counted=await owner.query("insert into audit_entries(at,user_id,organization_id,action,object_type,outcome,diff,is_account_event) values(now(),$1,$2,'account.blocked','account','ok',$3,true), (now()-interval '27 hour',$1,$2,'account.blocked','account','ok',$3,true) returning id",[admin.user.id,admin.user.organizationId,{privateNote:secretMarker}]);
   const hidden=(await owner.query("insert into audit_entries(action,object_type,outcome,diff) values('protected.internal','profile','denied',$1) returning id",[{confidential:secretMarker}])).rows[0];
+  const auditDb=drizzle(runtime,{schema,casing:'snake_case'}),journal=new ActivityAuditService(runtime,new AuditService(auditDb));
+  const exact=await journal.list(admin.user,{offset:0,limit:25,event:counted.rows[0]!.id});
+  expect(exact.total).toBe(1);expect(exact.items[0]?.id).toBe(counted.rows[0].id);
+  const outside=await journal.list(admin.user,{offset:0,limit:25,event:hidden!.id});expect(outside).toEqual({total:0,items:[]});
   const response=await read(admin);expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toContain('no-store');
   const body=adminOperationsOverviewSchema.parse(await response.json());

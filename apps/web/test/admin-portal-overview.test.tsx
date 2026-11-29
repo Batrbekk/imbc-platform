@@ -45,6 +45,8 @@ it('opens System and API on the signed-in operator key list, showing only public
  renderRoute('/admin/system',{locale:'en'});
  expect(await screen.findByText('Synthetic catalogue client')).toBeTruthy();
  expect(document.querySelector('[data-screen="ADM-05"] .api-organization .api-access-summary')).toBeTruthy();
+ expect(document.querySelector('[data-screen="ADM-05"] header.access-subhead .admin-toolbar')).toBeTruthy();
+ expect(document.querySelector('[data-screen="ADM-05"] .final-tabs.access-tabs')).toBeTruthy();
  expect(screen.getByRole('tab',{name:'API access'}).getAttribute('aria-selected')).toBe('true');
  expect(screen.getByRole('tab',{name:'Settings'})).toBeTruthy();expect(screen.queryByText(/Bearer /)).toBeNull();
 });

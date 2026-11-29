@@ -1,7 +1,7 @@
 import { activityAuditViewer, auditPageSchema, auditQuerySchema, can } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
-import { Navigate } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
@@ -29,7 +29,6 @@ const hint = {
 };
 const empty = "—";
 type View = "full" | "lps";
-type Filters = URLSearchParams;
 
 export function AuditPage() {
   return <AuditScreen view="full" />;
@@ -91,7 +90,11 @@ function AuditContent({
   const t = useTranslations("audit");
   const format = useFormat();
   const [offset, setOffset] = useState(0);
-  const [filters, setFilters] = useState<Filters>(new URLSearchParams());
+  const [location,setLocation]=useSearchParams();
+  const filters=new URLSearchParams();
+  for(const key of [...fields,'event','outcome'])if(location.has(key))filters.set(key,location.get(key)!);
+  const invalidLocation=!auditQuerySchema.safeParse(Object.fromEntries(filters)).success;
+  const setFilters=(values:URLSearchParams)=>setLocation(values,{replace:true});
   const [invalid, setInvalid] = useState(false);
   const queryParams = new URLSearchParams({
     offset: String(offset),
@@ -101,6 +104,7 @@ function AuditContent({
   filters.forEach((value, name) => queryParams.set(name, value));
   const query = queryParams.toString();
   const results = useQuery({
+    enabled: !invalidLocation,
     queryKey: ["activity-audit", user.id, user.organizationId, user.role, view, query],
     queryFn: async ({ signal }) => {
       const path = view === "lps" ? "/v1/lps/audit" : "/v1/audit";
@@ -162,6 +166,7 @@ function AuditContent({
                     id={`audit-${field}`}
                     name={field}
                     type={field === "from" || field === "to" ? "date" : "text"}
+                    defaultValue={filters.get(field) ? ((field==='from'||field==='to')&&!invalidLocation ? new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Almaty'}).format(new Date(filters.get(field)!)) : filters.get(field)!) : ''}
                     placeholder={hint[field]}
                     autoComplete="off"
                     maxLength={field === "objectId" ? 256 : 100}
@@ -175,7 +180,7 @@ function AuditContent({
                 {t("reset")}
               </Button>
             </div>
-            {invalid && (
+            {(invalid || invalidLocation) && (
               <Alert variant="destructive">
                 <AlertDescription>{t("invalid")}</AlertDescription>
               </Alert>

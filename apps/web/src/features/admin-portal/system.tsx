@@ -1,3 +1,4 @@
+import {PortalPageTitle} from '@/portal/ui/page-title';
 import {adminOperatorsSchema,can,catalogDownloadContext} from '@imbc/contracts';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useSearchParams} from 'react-router';
@@ -18,8 +19,8 @@ export function AdminSystem(){
  const {user,gates}=me.data;if(user.role!=='administrator'||user.organizationType!=='imbc'||!gates.mfa||!gates.responsibility||gates.initialNdaRequired||!can(user.role,'pull_api.manage'))return <p role="alert">{t('denied')}</p>;
  const authority={identity:catalogDownloadContext(user),proof:client.getQueryState(meKey)?.dataUpdateCount??0};
  const tab=params.get('tab')==='settings'?'settings':params.get('tab')==='references'?'references':'api';
- return <section className="admin-page space-y-5" data-screen="ADM-05"><PageTitle title={t('system')}/><div className="page-header"><h1 className="page-title">{t('system')}</h1></div>
- <Tabs scope={t('system')} current={tab} items={['api','references','settings'].map(k=>[k,t('tab.'+k)] as const)} onChange={v=>setParams(v==='api'?{}:{tab:v},{replace:true})}/>
+ return <section className="admin-page space-y-5" data-screen="ADM-05"><PageTitle title={t('system')}/><PortalPageTitle title={t('system')}/>
+ <Tabs className="access-tabs" scope={t('system')} current={tab} items={['api','references','settings'].map(k=>[k,t('tab.'+k)] as const)} onChange={v=>setParams(v==='api'?{}:{tab:v},{replace:true})}/>
  {tab==='api'?<Keys key={authority.identity+':'+authority.proof} authority={authority} initialOrg={params.get('org')}/>:tab==='references'?<ReferencesPage/>:<PortalSettings key={authority.identity+':'+authority.proof} authority={authority}/>}</section>;
 }
 function Keys({authority,initialOrg}:{authority:CatalogAuthority;initialOrg:string|null}){
@@ -27,5 +28,5 @@ function Keys({authority,initialOrg}:{authority:CatalogAuthority;initialOrg:stri
  queryFn:async({signal})=>adminOperatorsSchema.parse(await readCatalog(client,authority,'/v1/admin/portal/operators',signal))});
  useLiveRefresh(true,WORKFLOW_REFRESH_MS,async()=>{await q.refetch({cancelRefetch:false,throwOnError:true});});
  if(q.isError)return <ErrorState onRetry={()=>void q.refetch()}/>;if(!q.isSuccess)return <p role="status">{c('loading')}</p>;
- return <div data-cabinet-result="admin-operator-list" data-total={q.data.items.length}><AdminPullAccess portal initialOrg={initialOrg} organizations={q.data.items}/></div>;
+ return <div className="space-y-5" data-cabinet-result="admin-operator-list" data-total={q.data.items.length}><AdminPullAccess portal initialOrg={initialOrg} organizations={q.data.items}/></div>;
 }
