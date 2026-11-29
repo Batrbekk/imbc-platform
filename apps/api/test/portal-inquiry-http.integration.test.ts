@@ -32,6 +32,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
   let boss: PgBoss, runtimeDb: Database;
   const users: Partial<Record<AuthUser['role'], AuthUser>> = {};
   let colleague: AuthUser, other: AuthUser, producer: AuthUser, profileId: string;
+  let historic: AuthUser, historicalSource: string;
   async function org(type: AuthUser['organizationType']) {
     if (type === 'imbc') {
       const existing = (await pool.query("select id from organizations where type='imbc'")).rows[0];
@@ -70,6 +71,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
   beforeAll(async () => {
     pool = openTestPool('portal-mailbox-http');
     await resetDatabase(pool);
+    await migrateThrough(pool, '0038_quarterly_lifecycle');
+    const pre = await seedSubmissionProfile(pool);
+    historic = await user('operator', await org('operator'));
+    const legacyProfile = (await pool.query('select id from manufacturer_profiles where organization_id=$1', [pre.org]))
+      .rows[0].id;
+    historicalSource = (
+      await pool.query(
+        "insert into operator_requests(sender_id,operator_org_id,profile_id,section,free_text,state,reply,replied_at,created_at)values($1,$2,$3,'main',$4,'closed','A preserved archived reply','2026-01-03T09:10:11Z','2026-01-02T09:00:00Z')returning id",
+        [historic.id, historic.organizationId, legacyProfile, ' '.repeat(270) + 'Archived enquiry'],
+      )
+    ).rows[0].id;
     await migrateThrough(pool);
     for (const role of ROLES) {
       users[role] = await user(role, await org(ORGANIZATION_TYPE[role]));
@@ -107,7 +119,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     http = await startHttp({
       controllers: [PortalInquiriesController],
       actors: users,
-      actorsBySession: { colleague, other, producer },
+      actorsBySession: { colleague, other, producer, historic },
       providers: [
         InquiryContextGuard,
         { provide: POLICY, useValue: await loadDatabasePolicy(db) },
@@ -127,6 +139,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     } finally {
       await pool?.end();
     }
+  });
+  it('migrates a supported R1 reply through 0039 to the inbox without inventing its author, date or read receipt', async () => {
+    const checked = await pool.query(
+      'select t.id,t.last_actor as last,m.sender,m.sent_at::text as stamp from portal_inquiry t join portal_inquiry_message m on m.inquiry_id=t.id and m.legacy_reply where t.old_manufacturer=$1',
+      [historicalSource],
+    );
+    expect(checked.rows).toHaveLength(1);
+    expect(checked.rows[0]).toMatchObject({ last: null, sender: null });
+    const id = checked.rows[0].id;
+    const res = await req('historic', '/' + id);
+    expect(res.status).toBe(200);
+    const dto = portalInquiryDetailSchema.parse(await res.json());
+    expect(dto.thread).toMatchObject({ subject: 'Archived enquiry', isRead: false, status: 'received_reply' });
+    expect(dto.messages[1]).toMatchObject({
+      authorName: null,
+      senderRole: 'manufacturer',
+      body: 'A preserved archived reply',
+    });
+    expect(new Date(dto.messages[1]!.sentAt).toISOString()).toBe('2026-01-03T09:10:11.000Z');
+    expect(await (await req('historic', '/badge')).json()).toEqual({ unreadRepliedCount: 1 });
   });
   it('lets the operator and SME exchange messages, preserves personal reads, rejects a stale tab before writes', async () => {
     const key = randomUUID(),

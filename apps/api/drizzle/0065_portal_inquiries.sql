@@ -14,11 +14,11 @@ CREATE TABLE "portal_inquiry" (
 	"old_manufacturer" uuid,
 	"replied" boolean DEFAULT false NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
-	"last_actor" uuid NOT NULL,
+	"last_actor" uuid,
 	"changed_xid" "xid8" DEFAULT pg_current_xact_id() NOT NULL,
 	"created_at" timestamp (6) with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp (6) with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "portal_inquiry_shape_ck" CHECK (origin IN ('operator','manufacturer','expert') AND recipient IN ('operator','manufacturer','expert') AND origin<>recipient AND (operator_org IS NOT NULL)=('operator' IN (origin,recipient)) AND (profile_id IS NULL OR manufacturer_org IS NOT NULL) AND ('manufacturer' NOT IN (origin,recipient) OR manufacturer_org IS NOT NULL) AND (NOT anonymous OR (origin='operator' AND recipient='manufacturer')) AND num_nonnulls(old_imbc,old_manufacturer)<=1 AND version>0 AND length(subject) BETWEEN 1 AND 256)
+	CONSTRAINT "portal_inquiry_shape_ck" CHECK (origin IN ('operator','manufacturer','expert') AND recipient IN ('operator','manufacturer','expert') AND origin<>recipient AND (operator_org IS NOT NULL)=('operator' IN (origin,recipient)) AND (profile_id IS NULL OR manufacturer_org IS NOT NULL) AND ('manufacturer' NOT IN (origin,recipient) OR manufacturer_org IS NOT NULL) AND (NOT anonymous OR (origin='operator' AND recipient='manufacturer')) AND num_nonnulls(old_imbc,old_manufacturer)<=1 AND version>0 AND (last_actor IS NOT NULL OR (old_imbc IS NOT NULL OR old_manufacturer IS NOT NULL)) AND length(btrim(subject)) BETWEEN 1 AND 256)
 );
 --> statement-breakpoint
 CREATE TABLE "portal_inquiry_attachment" (
@@ -55,12 +55,12 @@ CREATE TABLE "portal_inquiry_message" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"inquiry_id" uuid NOT NULL,
 	"ordinal" integer NOT NULL,
-	"sender" uuid NOT NULL,
+	"sender" uuid,
 	"sender_role" text NOT NULL,
 	"body" text NOT NULL,
 	"sent_at" timestamp (6) with time zone DEFAULT now() NOT NULL,
 	"legacy_reply" boolean DEFAULT false NOT NULL,
-	CONSTRAINT "portal_inquiry_message_ck" CHECK (ordinal>0 AND sender_role IN ('operator','manufacturer','expert') AND length(trim(body)) BETWEEN 1 AND 20000)
+	CONSTRAINT "portal_inquiry_message_ck" CHECK (ordinal>0 AND sender_role IN ('operator','manufacturer','expert') AND (sender IS NOT NULL OR (legacy_reply AND ordinal>1)) AND length(trim(body)) BETWEEN 1 AND 20000)
 );
 --> statement-breakpoint
 CREATE TABLE "portal_inquiry_read" (
@@ -147,7 +147,7 @@ BEGIN
  'authorName',CASE WHEN NOT masked.value THEN u.full_name END,'authorRole',t.origin,
  'profile',CASE WHEN t.profile_id IS NOT NULL THEN jsonb_build_object('id',t.profile_id,'organizationName',mf.name) END,
  'sectionKind',t.section_kind,'status',CASE WHEN t.replied THEN 'received_reply' ELSE 'open' END,'anonymous',t.anonymous,
- 'isRead',CASE WHEN rd.version=t.version THEN rd.is_read ELSE t.last_actor=a END,'createdAt',public.portal_inquiry_time(t.created_at),
+ 'isRead',CASE WHEN rd.version=t.version THEN rd.is_read ELSE coalesce(t.last_actor=a,false) END,'createdAt',public.portal_inquiry_time(t.created_at),
  'updatedAt',public.portal_inquiry_time(t.updated_at),'version',t.version,'attachmentCount',(SELECT count(*) FROM public.portal_inquiry_attachment f
  JOIN public.portal_inquiry_message m ON m.id=f.message_id WHERE m.inquiry_id=t.id)),t.updated_at,t.number,first_message.body
  FROM public.portal_inquiry t JOIN public.portal_inquiry_message first_message ON first_message.inquiry_id=t.id AND first_message.ordinal=1
@@ -213,7 +213,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Unknown listing snapshot' USING ERRCODE='PI409'; END IF;
  WITH visible AS(SELECT t.id,t.version FROM public.portal_inquiry t LEFT JOIN public.portal_inquiry_read rd ON rd.inquiry_id=t.id AND rd.user_id=a
  WHERE public.portal_inquiry_visible(t,a,o,r) AND pg_visible_in_snapshot(t.changed_xid,snap)
- AND NOT(CASE WHEN rd.version=t.version THEN rd.is_read ELSE t.last_actor=a END) ORDER BY t.id FOR NO KEY UPDATE OF t)
+ AND NOT(CASE WHEN rd.version=t.version THEN rd.is_read ELSE coalesce(t.last_actor=a,false) END) ORDER BY t.id FOR NO KEY UPDATE OF t)
  INSERT INTO public.portal_inquiry_read SELECT id,a,version,true FROM visible
  ON CONFLICT(inquiry_id,user_id) DO UPDATE SET version=excluded.version,is_read=true;
  GET DIAGNOSTICS count_rows=ROW_COUNT;
@@ -234,7 +234,7 @@ BEGIN
    r.created_at created,r.reply,r.replied_by,r.replied_at FROM public.imbc_request r WHERE r.id=src INTO l;
  ELSE
   SELECT p.sender_user_id actor,p.operator_organization_id org,r.profile_id profile,r.manufacturer_organization_id mf,
-    left(coalesce(r.free_text,r.section_kind::text),256) subject,coalesce(r.free_text,r.section_kind::text) body,r.section_kind::text section,r.created_at created,r.reply,r.replied_by,r.replied_at
+    left(btrim(coalesce(r.free_text,r.section_kind::text)),256) subject,coalesce(r.free_text,r.section_kind::text) body,r.section_kind::text section,r.created_at created,r.reply,r.replied_by,r.replied_at
     FROM public.operator_request r JOIN public.operator_request_party p ON p.operator_request_id=r.id WHERE r.id=src INTO l;
  END IF;
  IF NOT FOUND THEN RETURN; END IF;

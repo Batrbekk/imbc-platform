@@ -60,7 +60,7 @@ $$;
 CREATE FUNCTION portal_inquiry_badge(a uuid,o uuid) RETURNS integer LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE r text:=public.portal_inquiry_actor(a,o);
 BEGIN RETURN (SELECT count(*)::integer FROM public.portal_inquiry t LEFT JOIN public.portal_inquiry_read rd ON rd.inquiry_id=t.id AND rd.user_id=a
- WHERE t.replied AND public.portal_inquiry_visible(t,a,o,r) AND NOT (CASE WHEN rd.version=t.version THEN rd.is_read ELSE t.last_actor=a END)); END $$;
+ WHERE t.replied AND public.portal_inquiry_visible(t,a,o,r) AND NOT (CASE WHEN rd.version=t.version THEN rd.is_read ELSE coalesce(t.last_actor=a,false) END)); END $$;
 --> statement-breakpoint
 REVOKE ALL ON portal_inquiry_notice FROM PUBLIC;
 REVOKE ALL ON FUNCTION portal_inquiry_notice_capture(),portal_inquiry_notice_context(uuid),portal_inquiry_notice_job(uuid,uuid,uuid),portal_inquiry_badge(uuid,uuid) FROM PUBLIC;

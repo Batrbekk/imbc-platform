@@ -42,9 +42,9 @@
 | `equipment_products` | — | уточняется в фазе 3 |
 | `company_photos` | — | уточняется в фазе 3 |
 | `profile_confirmations` | — | уточняется в фазе 3 |
-| `inquiries` | — | уточняется в фазе 1 |
-| `inquiry_messages` | — | уточняется в фазе 1 |
-| `inquiry_user_reads` | — | уточняется в фазе 1 |
+| `inquiries` | `portal_inquiry` | OP-05, 0065. Отправитель, получатель и связь с компанией; технический номер и состояние задаёт сервер. |
+| `inquiry_messages` | `portal_inquiry_message`, `portal_inquiry_attachment` | OP-05, 0065. Сообщения и прикреплённые пользователем файлы; архивный ответ без автора сохраняет известную роль. |
+| `inquiry_user_reads` | `portal_inquiry_read` | OP-05, 0065. Личная прочитанность конкретной версии сообщения. |
 | `due_diligence_reports` | — | уточняется в фазе 4 |
 | `due_diligence_requests` | — | уточняется в фазе 4 |
 | `demand_forecast_versions` | — | уточняется в фазе 3 |
@@ -67,8 +67,8 @@
 | `localization_project_attachments` | — | уточняется в фазе 1 |
 | `operator_company_relations` | — | уточняется в фазе 1 |
 | `operator_relation_entries` | — | уточняется в фазе 1 |
-| `subscriptions` | — | уточняется в фазе 1 |
-| `export_jobs` | — | уточняется в фазе 1 |
+| `subscriptions` | `export_subscriptions`, `portal_subscription_edit` | OP-06, 0066. Владелец задаёт настройки; сервер сохраняет версию выбора. |
+| `export_jobs` | `portal_export_request`, `subscription_run`, `export_files` | OP-06, 0066. Общая история разовых и запланированных выгрузок, исходные байты и срок хранения. |
 | `news_items` | — | уточняется в фазе 1 |
 | `notifications` | — | уточняется в фазе 6 |
 | `notification_email_deliveries` | `notification` | Только журнал писем (NOT-18, защита от повторов); адресных уведомлений в коде нет. |

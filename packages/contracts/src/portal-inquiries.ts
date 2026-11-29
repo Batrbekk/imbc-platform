@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SECTION_KINDS } from './profile-sections.js';
 
-// OP-05 / OPR-20: all row, detail, counter and file projections are specific to the viewer.
+// OP-05 / OPR-25–30: all row, detail, counter and file projections are specific to the viewer.
 const uuid = z.uuid().transform((v) => v.toLowerCase());
 const instant = z.iso.datetime({ offset: true });
 const count = z.int().nonnegative();

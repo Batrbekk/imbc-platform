@@ -1,4 +1,4 @@
-// OP-05 / OPR-20. Executable migration 0065_portal_inquiries, additive to R2 migration 0039.
+// OP-05 / OPR-25–30. Executable migration 0065_portal_inquiries, additive to R2 migration 0039.
 // External reference models: inquiries, inquiry_messages, inquiry_user_reads in the analyst's frozen DBML.
 Table user_accounts {
   id uuid [pk]
@@ -31,7 +31,7 @@ Table portal_inquiry {
   old_manufacturer uuid [unique, ref: > operator_request.id]
   replied boolean [not null, default: false]
   version integer [not null, default: 1, note: 'Advances once for each new message']
-  last_actor uuid [not null, ref: > user_accounts.id]
+  last_actor uuid [ref: > user_accounts.id, note: 'Null only for an archival reply with no recorded author; unread unless personally marked']
   changed_xid xid8 [not null, note: 'Transaction that wrote the current message version']
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
@@ -46,7 +46,7 @@ Table portal_inquiry_message {
   id uuid [pk]
   inquiry_id uuid [not null, ref: > portal_inquiry.id]
   ordinal integer [not null]
-  sender uuid [not null, ref: > user_accounts.id]
+  sender uuid [ref: > user_accounts.id, note: 'Required for every native message; optional for an archival reply where the source did not identify the person']
   sender_role text [not null]
   body text [not null]
   sent_at timestamptz [not null]
