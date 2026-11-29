@@ -14,6 +14,7 @@ import { ProfileSectionsController } from '../src/modules/profiles/profile-secti
 import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
 import { defineSectionHandler } from '../src/modules/profiles/section-handler.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { seedProfileGraph } from './support/profile-graph.js';
 import { startHttp, type HttpStand } from './support/http.js';
 
 const ROOT = '/api/v1/profiles/own/sections/personnel';
@@ -44,10 +45,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     let foreignOrg: string;
     let accountId: string;
     let binSeed = 0;
+    let beforeUpgrade:Record<string,unknown>;
 
     beforeAll(async () => {
       pool = openTestPool();
       await resetDatabase(pool);
+      await migrateThrough(pool,'0085_admin_runtime_settings');
+      const legacy=await seedProfileGraph(pool);
+      beforeUpgrade=(await pool.query(`update personnel p set managers_count=2,engineers_count=3,production_workers_count=5,nonresident_count=7
+        where section_revision_id=$1 and organization_id=$2 returning to_jsonb(p) as personnel`,[legacy.revisions.personnel,legacy.org])).rows[0].personnel;
       await migrateThrough(pool);
       db = drizzle(pool, { schema: s, casing: 'snake_case' });
     }, 60000);
@@ -235,6 +241,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         },
       });
       expect(result.completeness.percent).toBe(40);
+    });
+
+    it('upgrades a real 0085 census as unknown without changing a prior personnel row or deriving citizenship from residency',async()=>{
+      expect(beforeUpgrade).not.toHaveProperty('citizen_count');
+      const stored=(await pool.query('select to_jsonb(p) as personnel from personnel p where id=$1',[beforeUpgrade.id])).rows[0].personnel;
+      expect(stored).toEqual({...beforeUpgrade,citizen_count:null});
+      for(const bad of [-1,11])await expect(pool.query('update personnel set citizen_count=$1 where id=$2',[bad,beforeUpgrade.id])).rejects.toMatchObject({code:'23514',constraint:'personnel_citizen_count_ck'});
     });
 
     it('keeps citizenship separate from residency, preserves an older editor, and retains the accepted version',async()=>{
