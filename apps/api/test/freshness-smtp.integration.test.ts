@@ -16,7 +16,7 @@ import {ProfileFreshnessService} from '../src/modules/freshness/profile-freshnes
 import {ProfileSectionsService} from '../src/modules/profiles/profile-sections.service.js';
 import type {CertificatesWrite} from '@imbc/contracts';
 import {assertNativeMailpit,assertNativeTestUrl,nativeContext} from './support/native-cohort.js';
-import {openTestPool,resetDatabase} from './support/database.js';
+import {migrateThrough,openTestPool,resetDatabase} from './support/database.js';
 import {prepareFreshnessDatabase} from './support/freshness-database.js';
 import {seedSubmissionProfile,submissionHandlers} from './support/profile-submit.js';
 
@@ -26,6 +26,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL||!process.env.SURVEY_NOTICE_TEST_
  const role='stage7_smtp_'+randomUUID().replaceAll('-','').slice(0,16),sentJobs:unknown[]=[];
  async function clock(at:string){await pool.query(`create or replace function quarterly_clock() returns timestamptz language sql volatile as $$ select '${at}'::timestamptz $$`);}
  beforeAll(async()=>{assertNativeTestUrl(process.env.TEST_DATABASE_URL);expect(nativeContext().mode).toBe('smtp');const smtp=assertNativeMailpit(process.env.SURVEY_NOTICE_TEST_SMTP_URL,'smtp');http=assertNativeMailpit(process.env.SURVEY_NOTICE_TEST_MAILPIT_URL,'http');pool=openTestPool();await resetDatabase(pool);await prepareFreshnessDatabase(pool,'smtp');
+  // Keep the historical upgrade proof, then exercise today's profile handlers and mail worker against today's schema.
+  await migrateThrough(pool);
   await pool.query(`create role "${role}" nologin`);roleCreated=true;await applyAppRoleGrants(pool,role);app=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c role=${role}`,max:6});const db=drizzle(app,{schema:s}) as Database,audit=new AuditService(db),env={SMTP_URL:smtp,MAIL_FROM:'IMBC <noreply@stage7.local>',PUBLIC_URL:'https://stage7.local'} as Env;
   mailer=nodemailer.createTransport(smtp);await mailer.verify();worker=new FreshnessWorker(app,db,{send:vi.fn().mockImplementation(async(_q,data)=>{sentJobs.push(data);return randomUUID();})} as unknown as PgBoss,new MailService(mailer,env,db),env);editor=new ProfileSectionsService(app,audit,submissionHandlers());fresh=new ProfileFreshnessService(app,audit);
  });
