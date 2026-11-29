@@ -1,0 +1,254 @@
+import 'reflect-metadata';
+import { randomUUID, createHash } from 'node:crypto';
+import pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { beforeAll, afterAll, describe, it, expect } from 'vitest';
+import {
+  CATALOG_DOWNLOAD_CONTEXT_HEADER,
+  catalogDownloadContext,
+  ROLES,
+  type Role,
+  directorAuditPageSchema,
+  directorAuditDetailSchema,
+} from '@imbc/contracts';
+import { openTestPool, resetDatabase, migrateThrough } from './support/database.js';
+import { startHttp, type HttpStand } from './support/http.js';
+import { ORGANIZATION_TYPE } from './support/organization-type.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
+import * as schema from '../src/database/schema/index.js';
+import type { Database } from '../src/database/database.module.js';
+import { AuditService } from '../src/common/audit.service.js';
+import { POLICY, loadDatabasePolicy } from '../src/common/policy.js';
+import { SessionService } from '../src/modules/auth/session.service.js';
+import { randomToken } from '../src/modules/auth/crypto.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { ActivityAuditController, LpsAuditController } from '../src/modules/audit/activity-audit.controller.js';
+import { ActivityAuditService } from '../src/modules/audit/activity-audit.service.js';
+import { DirectorAuditController } from '../src/modules/audit/director-audit.controller.js';
+import { DirectorAuditService } from '../src/modules/audit/director-audit.service.js';
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director journal over HTTP', () => {
+  const roleName = 'portal_b3_' + randomUUID().replaceAll('-', ''),
+    actors = {} as Record<Role, AuthUser>,
+    tokens = {} as Record<Role, string>;
+  const historic = randomUUID(),
+    current = randomUUID(),
+    boundary = randomUUID(),
+    unknown = randomUUID(),
+    objectId = randomUUID(),
+    oldName = '=Тест, "A"',
+    newName = 'Renamed actor';
+  let pool: pg.Pool,
+    app: pg.Pool,
+    http: HttpStand,
+    created = false;
+  const get = (role: Role, suffix = '', ctx = catalogDownloadContext(actors[role])) =>
+    fetch(http.base + '/api/v1/audit/director/events' + suffix, {
+      headers: { cookie: 'imbc-session=' + tokens[role], [CATALOG_DOWNLOAD_CONTEXT_HEADER]: ctx },
+    });
+  beforeAll(async () => {
+    pool = openTestPool('b3-event-journal');
+    await resetDatabase(pool);
+    await migrateThrough(pool, '0075_observer_public_projects');
+    for (const role of ROLES) {
+      const orgType = ORGANIZATION_TYPE[role];
+      const org =
+        (await pool.query('select id from organizations where type=$1 limit 1', [orgType])).rows[0]?.id ??
+        (
+          await pool.query('insert into organizations(type,name)values($1,$2)returning id', [
+            orgType,
+            'Fixture ' + role,
+          ])
+        ).rows[0].id;
+      const email = randomUUID() + '@audit.local';
+      const id = (
+        await pool.query(
+          "insert into user_accounts(organization_id,role,state,email,full_name)values($1,$2,'active',$3,$4)returning id",
+          [org, role, email, role === 'expert' ? oldName : 'Audit ' + role],
+        )
+      ).rows[0].id;
+      actors[role] = { id, email, organizationId: org, organizationType: orgType, role, fullName: null, locale: 'en' };
+      const token = (tokens[role] = randomToken());
+      await pool.query(
+        "insert into sessions(token_hash,user_id,auth_version,idp_session_id,idp_auth_time,mfa_passed,expires_at)select $1,id,auth_version,$3,now(),true,now()+interval '1 hour' from user_accounts where id=$2",
+        [createHash('sha256').update(token).digest('hex'), id, randomUUID()],
+      );
+      await pool.query("insert into responsibility_acceptances(user_id,text_version)values($1,'1')", [id]);
+    }
+    const a = actors.expert;
+    await pool.query(
+      "insert into audit_entries(id,user_id,organization_id,at,action,object_type,object_id,outcome) values($1,$2,$3,'2026-11-20 19:00+00','profile.verify','manufacturer_profile',$4,'denied')",
+      [historic, a.id, a.organizationId, objectId],
+    );
+    await migrateThrough(pool);
+    await pool.query('create role ' + roleName + ' nologin');
+    created = true;
+    await applyAppRoleGrants(pool, roleName);
+    app = new pg.Pool({ ...pool.options, options: '-c role=' + roleName, application_name: 'b3-fixture' });
+    const db = drizzle(app, { schema, casing: 'snake_case' }) as Database;
+    await app.query(
+      "insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,ip,diff) values($1,$2,$3,'profile.verify','manufacturer_profile',$4,'192.0.2.1',$5)",
+      [
+        current,
+        a.id,
+        a.organizationId,
+        objectId,
+        JSON.stringify({
+          before: { status: 'draft', note: 'internal-only', payload: 'private' },
+          after: { status: 'verified', note: 'private' },
+          reader: 'hidden-metadata',
+        }),
+      ],
+    );
+    await app.query(
+      "insert into audit_entries(id,user_id,organization_id,at,action,object_type,object_id,outcome) values($1,$2,$3,'2026-11-20 18:59:59+00','profile.verify','manufacturer_profile',$4,'failed')",
+      [boundary, a.id, a.organizationId, objectId],
+    );
+    await app.query(
+      "insert into audit_entries(id,action,object_type,object_id,outcome,diff) values($1,'private-unrecognized-action','private-internal-object','hidden-metadata','test-result',$2)",
+      [unknown, JSON.stringify({ before: { status: 'internal-only' }, after: { status: 'verified' } })],
+    );
+    http = await startHttp({
+      controllers: [DirectorAuditController, ActivityAuditController, LpsAuditController],
+      sessions: new SessionService(db, {} as never),
+      providers: [
+        { provide: ActivityAuditService, useValue: new ActivityAuditService(app, new AuditService(db)) },
+        { provide: POLICY, useValue: await loadDatabasePolicy(db) },
+        { provide: DirectorAuditService, useValue: new DirectorAuditService(db, new AuditService(db)) },
+      ],
+    });
+  }, 120000);
+  afterAll(async () => {
+    await http?.close();
+    await app?.end();
+    try {
+      if (created) await pool.query('drop owned by ' + roleName + '; drop role ' + roleName);
+    } finally {
+      await pool?.end();
+    }
+  });
+  it('keeps role and name at event time; pre-migration and backdated records have identifiers only; runtime cannot rewrite them', async () => {
+    for (const id of [historic, boundary]) {
+      const res = await get('director', '/' + id);
+      expect(res.status).toBe(200);
+      const v = directorAuditDetailSchema.parse(await res.json());
+      expect(v.actor).toMatchObject({
+        userId: actors.expert.id,
+        role: null,
+        name: null,
+        identitySource: 'identifiers',
+      });
+    }
+    // Change the account after recording. Never use current identity to rewrite a historical decision.
+    await pool.query("update user_accounts set full_name=$2,role='director' where id=$1", [actors.expert.id, newName]);
+    try {
+      const res = await get('director', '/' + current);
+      expect(res.status).toBe(200);
+      const v = directorAuditDetailSchema.parse(await res.json());
+      expect(v.actor).toMatchObject({ role: 'expert', name: oldName, identitySource: 'event' });
+      expect(v.changes).toEqual([{ field: 'status', before: 'draft', after: 'verified' }]);
+      expect(JSON.stringify(v)).not.toMatch(/192\.0\.2|hidden-metadata|internal-only|private|Renamed/);
+    } finally {
+      await pool.query("update user_accounts set role='expert',full_name=$2 where id=$1", [actors.expert.id, oldName]);
+    }
+    for (const priv of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'])
+      expect(
+        (await app.query("select has_table_privilege(current_user,'audit_event_actor_context',$1) x", [priv])).rows[0]
+          .x,
+      ).toBe(false);
+  });
+  it('keeps the legacy journal scopes while administrative-only IP and unrestricted changes cannot return through old director routes', async () => {
+    const target = randomUUID();
+    await app.query(
+      "insert into audit_entries(user_id,organization_id,object_type,object_id,action,outcome,ip,diff) values($1,$2,'lps_entry',$3,'lps.edit','ok','192.0.2.10',$4)",
+      [
+        actors.director.id,
+        actors.director.organizationId,
+        target,
+        JSON.stringify({
+          before: { potential: 'medium', private_payload: 'fixture-private', manufacturerProfileId: objectId },
+          after: { potential: 'high', private_payload: 'fixture-private' },
+        }),
+      ],
+    );
+    const legacy = (role: Role, path: string) =>
+      fetch(http.base + '/api/v1/' + path + '?objectId=' + target, {
+        headers: { cookie: 'imbc-session=' + tokens[role] },
+      });
+    for (const path of ['audit', 'lps/audit']) {
+      const asDirector = await legacy('director', path);
+      expect(asDirector.status).toBe(200);
+      const d = (await asDirector.json()) as { total: number; items: [{ ip: string | null; diff: unknown }] };
+      expect(d.total).toBe(1);
+      expect(d.items[0].ip).toBeNull();
+      expect(JSON.stringify(d.items[0].diff)).not.toContain('fixture-private');
+      expect(d.items[0].diff).toMatchObject({
+        before: { potential: 'medium', manufacturerProfileId: objectId },
+        after: { potential: 'high' },
+      });
+      const asAdmin = await legacy('administrator', path);
+      expect(asAdmin.status).toBe(200);
+      const a = (await asAdmin.json()) as { items: [{ ip: string | null; diff: unknown }] };
+      expect(a.items[0].ip).toBe('192.0.2.10');
+      expect(JSON.stringify(a.items[0].diff)).toContain('fixture-private');
+      expect(JSON.stringify(a.items[0].diff)).not.toContain(objectId);
+    }
+    expect((await legacy('expert', 'audit')).status).toBe(403);
+    const specialist = await legacy('expert', 'lps/audit');
+    expect(specialist.status).toBe(200);
+    expect(((await specialist.json()) as { items: [{ ip: string | null }] }).items[0].ip).toBeNull();
+  });
+  it('uses Almaty whole days, coherent filtered totals/facets and a full spreadsheet-safe export independent of UI pagination', async () => {
+    const base = '?objectType=manufacturer_profile&objectId=' + objectId;
+    const reply = await get('director', base + '&limit=1&sort=oldest');
+    expect(reply.status).toBe(200);
+    const page = directorAuditPageSchema.parse(await reply.json());
+    expect(page).toMatchObject({
+      total: 3,
+      limit: 1,
+      summary: { entries: 3, success: 1, denied: 1, failed: 1, users: 1, organizations: 1 },
+      facets: { roles: ['expert', 'unknown'], actions: ['profile.verify'], categories: ['profiles'] },
+    });
+    const day = await get('director', base + '&from=2026-11-21&to=2026-11-21');
+    expect(directorAuditPageSchema.parse(await day.json()).items.map((x) => x.id)).toContain(historic);
+    expect(await (await get('director', base + '&from=2026-11-21&to=2026-11-21')).text()).not.toContain(boundary);
+    const search = await get('director', base + '&q=' + encodeURIComponent('тест expert'));
+    expect(directorAuditPageSchema.parse(await search.json()).items.map((x) => x.id)).toEqual([current]);
+    const hidden = await get('director', '?q=hidden-metadata');
+    expect(directorAuditPageSchema.parse(await hidden.json()).total).toBe(0);
+    expect((await get('director', base + '&from=2026-11-22&to=2026-11-21')).status).toBe(400);
+    const csv = await get('director', '/export' + base);
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get('content-type')).toMatch(/text\/csv/);
+    const contents = await csv.text();
+    expect(contents).toContain(`"'=Тест, ""A"""`);
+    for (const id of [current, historic, boundary]) expect(contents).toContain(id);
+    expect(contents).not.toMatch(/192\.0\.2|hidden-metadata|internal-only/);
+    expect((await get('director', '/export' + base + '&limit=1')).status).toBe(400);
+  });
+  it('includes unclassified records without exposing arbitrary fields; director-only SQL policy and current BFF actor apply to detail, list and download', async () => {
+    const custom = await get('director', '/' + unknown);
+    expect(custom.status).toBe(200);
+    expect(directorAuditDetailSchema.parse(await custom.json())).toMatchObject({
+      action: 'unclassified',
+      category: 'other',
+      result: 'other',
+      object: { type: 'unknown', id: null },
+      changes: [],
+    });
+    for (const path of ['', '/' + current, '/export']) {
+      expect((await get('director', path, 'stale')).status).toBe(409);
+      for (const r of ROLES.filter((r) => r !== 'director')) expect((await get(r, path)).status, r + path).toBe(403);
+    }
+    await pool.query(
+      "update policy_rule set effect='deny' where role='director' and action='audit.read' and data_class='e_administration'",
+    );
+    try {
+      for (const path of ['', '/' + current, '/export']) expect((await get('director', path)).status).toBe(403);
+    } finally {
+      await pool.query(
+        "update policy_rule set effect='allow' where role='director' and action='audit.read' and data_class='e_administration'",
+      );
+    }
+  });
+});

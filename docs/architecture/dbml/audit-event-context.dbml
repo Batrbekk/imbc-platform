@@ -1,0 +1,9 @@
+// AUD-01..03; extends the production audit_entries, not the design's alternative audit_logs table.
+Table audit_event_actor_context {
+  event_id uuid [pk, note:'References audit_entries.id; cascades only on authorised retention purge']
+  actor_role role [not null, note:'Persisted organisation membership at event insertion; never inferred for past events']
+  actor_name text [note:'Nullable if no full name was recorded']
+  organization_name text [not null]
+  Note: 'Immutable trigger-owned capture only for newly produced events with consistent user and organization IDs. No historical backfill. Director API exposes a classified, bounded set of changes; no IP, session ID or raw JSON.'
+}
+Ref: audit_event_actor_context.event_id - audit_entries.id [delete: cascade]

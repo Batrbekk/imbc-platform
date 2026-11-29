@@ -53,3 +53,4 @@ export * from './portal-help.js';
 export * from './portal-diligence.js';
 
 export * from './operator-private-work.js';
+export * from './audit-event-context.js';

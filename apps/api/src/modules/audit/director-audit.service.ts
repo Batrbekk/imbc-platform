@@ -1,0 +1,163 @@
+import {
+  type DirectorAuditFilters,
+  type DirectorAuditPage,
+  type DirectorAuditEvent,
+  directorAuditPageSchema,
+  directorAuditDetailSchema,
+} from '@imbc/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { sql, type SQL } from 'drizzle-orm';
+import { DB, type Database } from '../../database/database.module.js';
+import { AuditService } from '../../common/audit.service.js';
+import { ProblemException } from '../../common/problem.js';
+import type { PolicyEngine } from '../../common/policy.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { catalogSnapshot } from '../catalog/catalog-reader.js';
+import { catalogAuthorityStream } from '../catalog/catalog-authority-stream.js';
+import { toEvent, publicRow, changes, type PublicRow } from './director-audit-projection.js';
+const route = '/api/v1/audit/director/events';
+function guard(actor: AuthUser, policy?: PolicyEngine) {
+  if (
+    actor.role !== 'director' ||
+    actor.organizationType !== 'imbc' ||
+    policy?.can('director', 'audit.read', 'e_administration') !== 'all'
+  )
+    throw new ProblemException(403, 'forbidden', 'Нет доступа к журналу.');
+}
+function where(f: DirectorAuditFilters): SQL {
+  const w = [sql`true`];
+  for (const [vals, col] of [
+    [f.roles, sql`coalesce(actor_role,'unknown')`],
+    [f.actions, sql`action`],
+    [f.categories, sql`category`],
+    [f.results, sql`result`],
+  ] as const)
+    if (vals.length) w.push(sql`${col}=any(${sql.param(vals)}::text[])`);
+  if (f.userId) w.push(sql`user_id=${f.userId}::uuid`);
+  if (f.organizationId) w.push(sql`organization_id=${f.organizationId}::uuid`);
+  if (f.objectType) w.push(sql`object_type=${f.objectType}`);
+  if (f.objectId) w.push(sql`object_id=${f.objectId}`);
+  if (f.from) w.push(sql`at>=(${f.from}::date::timestamp at time zone 'Asia/Almaty')`);
+  if (f.to) w.push(sql`at<((${f.to}::date+1)::timestamp at time zone 'Asia/Almaty')`);
+  for (const term of f.q.split(/\s+/u).filter(Boolean))
+    w.push(
+      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,result,object_type,object_id)))>0`,
+    );
+  return sql`with public_events as (${publicRow}), scoped as (select * from public_events where ${sql.join(w, sql` and `)})`;
+}
+const orders = {
+  recent: sql`at desc,id desc`,
+  oldest: sql`at,id`,
+  person: sql`lower(actor_name) nulls last,user_id nulls last,at desc,id desc`,
+  object: sql`object_type,object_id nulls last,at desc,id desc`,
+};
+async function page(tx: Database, w: SQL, sort: DirectorAuditFilters['sort'], offset: number, limit: number) {
+  return (
+    await tx.execute<PublicRow>(sql`${w} select * from scoped order by ${orders[sort]} limit ${limit} offset ${offset}`)
+  ).rows.map(toEvent);
+}
+function cell(v: string | null): string {
+  const s = v ?? '';
+  const safe = /^[\s\uFEFF]*[=+@-]/u.test(s) || /^[\t\r\n]/.test(s) ? "'" + s : s;
+  return '"' + safe.replaceAll('"', '""') + '"';
+}
+const header =
+  'event_id occurred_at action category result user_id user_name actor_role organization_id organization_name identity_source object_type object_id'.split(
+    ' ',
+  );
+function csvLine(e: DirectorAuditEvent) {
+  return (
+    [
+      e.id,
+      e.at,
+      e.action,
+      e.category,
+      e.result,
+      e.actor.userId,
+      e.actor.name,
+      e.actor.role,
+      e.actor.organizationId,
+      e.actor.organizationName,
+      e.actor.identitySource,
+      e.object.type,
+      e.object.id,
+    ]
+      .map(cell)
+      .join(',') + '\r\n'
+  );
+}
+const tooLarge = () => new ProblemException(413, 'audit_export_too_large', 'Сузьте период или фильтры экспорта.');
+@Injectable()
+export class DirectorAuditService {
+  constructor(
+    @Inject(DB) private readonly db: Database,
+    private readonly audit: AuditService,
+  ) {}
+  list(actor: AuthUser, f: DirectorAuditFilters & { limit: number; offset: number }) {
+    return catalogSnapshot(this.db, this.audit, actor, 'audit.read', route, async (tx, a) => {
+      guard(actor, a?.policy);
+      const w = where(f);
+      const stats = (
+        await tx.execute<{ summary: DirectorAuditPage['summary']; facets: DirectorAuditPage['facets'] }>(sql`${w}
+    select jsonb_build_object('entries',count(*),'denied',count(*) filter(where result='denied'),'success',count(*)filter(where result='success'),'failed',count(*)filter(where result='failed'),'users',count(distinct user_id),'organizations',count(distinct organization_id)) summary,
+    jsonb_build_object('roles',coalesce(array_agg(distinct coalesce(actor_role,'unknown') order by coalesce(actor_role,'unknown')),'{}'),
+      'actions',coalesce(array_agg(distinct action order by action),'{}'),'categories',coalesce(array_agg(distinct category order by category),'{}'),'results',coalesce(array_agg(distinct result order by result),'{}')) facets from scoped`)
+      ).rows[0]!;
+      return directorAuditPageSchema.parse({
+        items: await page(tx, w, f.sort, f.offset, f.limit),
+        total: stats.summary.entries,
+        limit: f.limit,
+        offset: f.offset,
+        ...stats,
+      });
+    });
+  }
+  detail(actor: AuthUser, id: string) {
+    return catalogSnapshot(this.db, this.audit, actor, 'audit.read', route + '/:id', async (tx, a) => {
+      guard(actor, a?.policy);
+      const r = (
+        await tx.execute<PublicRow>(
+          sql`with public_events as (${publicRow}) select p.*,raw.diff from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
+        )
+      ).rows[0];
+      if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');
+      return directorAuditDetailSchema.parse({ ...toEvent(r), changes: changes(r.category, r.diff) });
+    });
+  }
+  export(actor: AuthUser, f: DirectorAuditFilters, signal: AbortSignal) {
+    return catalogAuthorityStream(
+      this.db,
+      this.audit,
+      actor,
+      'audit.read',
+      route + '/export',
+      async (tx, a) => {
+        guard(actor, a.policy);
+        const w = where(f);
+        const count = (await tx.execute<{ n: number }>(sql`${w} select count(*)::int n from scoped`)).rows[0]!.n;
+        if (count > 10000) throw tooLarge();
+        const chunks = [Buffer.from('\uFEFF' + header.map(cell).join(',') + '\r\n')];
+        let size = chunks[0]!.length;
+        for (let offset = 0; offset < count; offset += 500) {
+          if (signal.aborted) throw new ProblemException(503, 'request_aborted', 'Запрос прерван.');
+          const chunk = Buffer.from((await page(tx, w, f.sort, offset, 500)).map(csvLine).join(''));
+          size += chunk.length;
+          if (size > 16 * 1024 * 1024) throw tooLarge();
+          chunks.push(chunk);
+        }
+        await this.audit.record(
+          {
+            userId: actor.id,
+            organizationId: actor.organizationId,
+            action: 'audit.export',
+            objectType: 'audit_log',
+            diff: { rowCount: count },
+          },
+          tx,
+        );
+        return { body: Buffer.concat(chunks, size), count };
+      },
+      signal,
+    );
+  }
+}

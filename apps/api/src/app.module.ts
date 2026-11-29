@@ -13,6 +13,8 @@ import { MigrationInvitesModule } from './modules/migration-invites/migration-in
 import { OperatorCooperationController, OperatorCooperationReviewsController } from './modules/operator-cooperation/operator-cooperation.controller.js';
 import { OperatorCooperationService } from './modules/operator-cooperation/operator-cooperation.service.js';
 import { CooperationSchemaService } from './modules/operator-cooperation/cooperation-schema.service.js';
+import {DirectorAuditController} from './modules/audit/director-audit.controller.js';
+import {DirectorAuditService} from './modules/audit/director-audit.service.js';
 import {ActivityAuditController,LpsAuditController} from './modules/audit/activity-audit.controller.js';
 import {ActivityAuditService} from './modules/audit/activity-audit.service.js';
 import {ProfileFreshnessController} from './modules/freshness/profile-freshness.controller.js';
@@ -190,7 +192,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     PrivateWorkController,
     OperatorCooperationController, OperatorCooperationReviewsController,
     ProfileFreshnessController,
-    ActivityAuditController,LpsAuditController,
+    ActivityAuditController,LpsAuditController,DirectorAuditController,
     LpsOperatorController,
     HealthController,
     AuthController,
@@ -261,7 +263,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     OperatorCooperationService,
     CooperationSchemaService,
     ProfileFreshnessService,
-    ActivityAuditService,
+    ActivityAuditService,DirectorAuditService,
     LpsOperatorService,
     OidcService,
     SessionService,
