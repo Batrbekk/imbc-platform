@@ -17,6 +17,7 @@ export const catalogPublicFileSchema = z.strictObject(publicFileFields).superRef
   if(!validated.success)for(const issue of validated.error.issues)ctx.addIssue({code:'custom',path:issue.path,message:issue.message});
 });
 export const catalogMainSchema = z.strictObject({
+  description: z.string().nullable().optional(), logo: catalogPublicFileSchema.nullable().optional(),
   legalInformation: mainInformationReadSchema.shape.legalInformation,
   website: z.string().nullable(), companyPhone: z.string().nullable(), contactEmail: z.string().nullable(),
   registry: mainInformationReadSchema.shape.registry,

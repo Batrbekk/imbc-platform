@@ -38,9 +38,9 @@ const FILES = 'upload-test-files';
 const ROOT = '/api/v1/profiles/own/sections';
 const route = (kind = 'personnel', purpose = 'organisation_chart') => `${ROOT}/${kind}/files/${purpose}`;
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/files/${name}`, import.meta.url));
-const form = (name = 'Private evidence.pdf', bytes = fixture('sample.pdf')) => {
+const form = (name = 'Private evidence.pdf', bytes = fixture('sample.pdf'), mediaType = 'application/pdf') => {
   const data = new FormData();
-  data.append('file', new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), name);
+  data.append('file', new Blob([new Uint8Array(bytes)], { type: mediaType }), name);
   return data;
 };
 const gate = () => {
@@ -127,7 +127,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     });
 
     const upload = async (kind = 'personnel', purpose = 'organisation_chart') => {
-      const response = await http.upload(route(kind, purpose), 'manufacturer', form());
+      const response = await http.upload(route(kind, purpose), 'manufacturer', purpose === 'company_logo' ? form('Company logo.png', fixture('sample.png'), 'image/png') : form());
       expect(response.status).toBe(201);
       return profileUploadSchema.parse(await response.json());
     };
@@ -187,13 +187,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     )(
       '%s/%s registers an exact pending object/version and no scan job without saving any section binding',
       async (kind, purpose) => {
+        const isLogo=purpose==='company_logo', content=fixture(isLogo?'sample.png':'sample.pdf');
         const result = await upload(kind, purpose);
         expect(result.upload).toMatchObject({
           versionNumber: 1,
           contentAvailable: true,
           canDownload: true,
-          byteSize: fixture('sample.pdf').length,
-          mediaType: 'application/pdf',
+          byteSize: content.length,
+          mediaType: isLogo?'image/png':'application/pdf',
           
         });
         const [object] = await db.select().from(s.fileObject).where(eq(s.fileObject.id, result.upload.fileId));
@@ -201,7 +202,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const row = await version(result);
         expect(row).toMatchObject({ uploadedBy: accountId, versionNumber: 1, storageVerifiedAt: expect.any(Date) });
         expect(storage.keys(FILES)).toEqual([row.storageKey]);
-        expect(storage.objects.get(`${FILES}/${row.storageKey}`)).toEqual(fixture('sample.pdf'));
+        expect(storage.objects.get(`${FILES}/${row.storageKey}`)).toEqual(content);
         const { rows: jobs } = await pool.query<{ data: unknown }>(
           'select data from pgboss_auth_test.job where name=$1 and singleton_key=$2',
           ['file-scan', row.id],
@@ -236,6 +237,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).toHaveLength(1);
     });
 
+    it('rejects a real PDF as a logo before staging any object', async () => {
+      const res=await http.upload(route('main_information','company_logo'),'manufacturer',form());
+      expect(res.status).toBe(415); expect((await res.json()) as object).toMatchObject({code:'file_type_not_allowed'}); expect(storage.keys(FILES)).toEqual([]);
+    });
     it.each(['expert', 'administrator', 'director', 'operator', 'observer'] as const)(
       '%s is denied before multipart body bytes are sent',
       async (role) => {

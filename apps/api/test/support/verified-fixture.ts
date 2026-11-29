@@ -21,6 +21,15 @@ type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 
 /** Query fixtures acquire real canonical revision/decision/DD proof; this helper does not forge verification. */
 export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
+  // This fixture seeds intermediate release databases as well as HEAD. Use the preserved historical
+  // submit/review implementation there; it still creates real revisions, file pins and reviewer decisions.
+  // The application never probes/downgrades its production schema.
+  const shape=await pool.query<{brand:boolean}>("select exists(select 1 from pg_attribute where attrelid='public.main_information'::regclass and attname='company_description' and not attisdropped) as brand");
+  if (!shape.rows[0]!.brand) {
+    const {createPreFreshnessFixtureWorkflow}=await import('./pre-freshness-verified-fixture.js');
+    return createPreFreshnessFixtureWorkflow(pool);
+  }
+
   const db = drizzle(pool, { schema: s, casing: 'snake_case' }) as Database;
   const imbc = (await db.select().from(s.organizations).where(eq(s.organizations.type, 'imbc')))[0]!;
   const [account] = await db

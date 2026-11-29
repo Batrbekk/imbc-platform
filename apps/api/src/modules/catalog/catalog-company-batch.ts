@@ -65,6 +65,7 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
       || CASE WHEN ${access.tier3} THEN jsonb_build_object('tier3Products',coalesce(tier3.items,'[]'::jsonb)) ELSE '{}'::jsonb END AS page,
     jsonb_build_object(
       'main_information',jsonb_build_object(
+        'description',m.company_description,'logo',logo.file,
         'legalInformation',jsonb_build_object('legalName',m.legal_name,'alternativeName',m.name_en,'legalForm',coalesce(nullif(m.legal_form_source_name,''),legal.code),
           'directorFullName',m.director_full_name,'stateRegisteredOn',m.state_registered_on,'legalAddress',m.legal_address,
           'founders',coalesce((SELECT jsonb_agg(s.name ORDER BY s.position_in_list,s.id) FROM company_founder s
@@ -93,6 +94,11 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
     ) AS sections
     FROM scopes p
     LEFT JOIN main_information m ON m.section_revision_id=p.main AND m.organization_id=p.organization_id
+    LEFT JOIN LATERAL (
+      SELECT ${fileMetadata(sql`q.logo_file_id`)} AS file FROM main_information q
+      ${fileJoins(sql`q.logo_file_id`,sql`p.main`,sql`ARRAY['company_logo']`)}
+      WHERE q.section_revision_id=p.main AND q.organization_id=p.organization_id AND q.logo_file_id IS NOT NULL
+    ) logo ON true
     LEFT JOIN dictionary_entry legal ON legal.id=m.legal_form_id
     LEFT JOIN personnel n ON n.section_revision_id=p.personnel AND n.organization_id=p.organization_id
     LEFT JOIN production ON production.section_revision_id=p.production AND production.organization_id=p.organization_id

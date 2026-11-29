@@ -168,6 +168,8 @@ export class ProfileUploadService {
     ip: string | null,
   ): Promise<ProfileUpload> {
     const target = this.target(kind, purpose);
+    if (target.purpose === 'company_logo' && upload.mediaType !== 'image/png' && upload.mediaType !== 'image/jpeg')
+      throw new ProblemException(415, 'file_type_not_allowed', 'Для логотипа подходят только PNG и JPEG.');
     return this.files.withStagedObject(upload, (storageKey) =>
       this.run(actor, ip, async (tx, queueDb) => {
         const context = await this.context(tx, actor, target);

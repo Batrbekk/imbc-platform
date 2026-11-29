@@ -57,6 +57,7 @@ export async function manufacturerFileDecision(tx: Database, user: AuthContext['
       join manufacturer_profile p on p.id=s.profile_id and p.organization_id=s.organization_id
       where h.organization_id=${file.organizationId} and h.file_object_id=${file.id}
         and ${file.purpose}=any(case s.kind::text
+          when 'main_information' then array['company_logo']
           when 'personnel' then array['organisation_chart','cv']
           when 'products' then array['unified_register_extract']
           when 'production' then array['production_photo']
@@ -97,6 +98,7 @@ export const denyAll: FileReadRule = async () => ({ allowed: false });
  * отчёты IMBC, оператора, AGAR/CDP и выгрузки.
  */
 export const FILE_READ_RULES: Record<FilePurpose, FileReadRule> = {
+  company_logo: manufacturerFileRule,
   organisation_chart: manufacturerFileRule,
   cv: manufacturerFileRule,
   unified_register_extract: manufacturerFileRule,

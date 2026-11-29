@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ADATA_READ_STATES } from './prefill.js';
 import { draftEmailSchema, draftPhoneSchema, draftTextSchema, draftWebsiteSchema } from './profile-fields.js';
 import { sectionReadSchema, sectionSaveInputSchema } from './profile-sections.js';
+import { profileFileSchema } from './profile-files.js';
 
 export const productionSiteWriteSchema = z.strictObject({
   /** Null creates a new server-owned stable identity (MAN-11). */
@@ -15,6 +16,9 @@ export type ProductionSiteWrite = z.infer<typeof productionSiteWriteSchema>;
 /** MAN-06–11: legal data, OKED, BIN and login are deliberately absent from the strict write schema. */
 export const mainInformationWriteSchema = z
   .strictObject({
+    // Older open editors do not send brand fields; omitted preserves and explicit null clears.
+    description: draftTextSchema.optional(),
+    logoFileId: z.uuid().nullable().optional(),
     website: draftWebsiteSchema,
     companyPhone: draftPhoneSchema,
     contactEmail: draftEmailSchema,
@@ -33,6 +37,7 @@ export type MainInformationWrite = z.infer<typeof mainInformationWriteSchema>;
 export const mainInformationReadSchema = z.strictObject({
   bin: z.string().nullable(),
   loginEmail: z.string().nullable(),
+  logo: profileFileSchema.nullable().optional(),
   editable: mainInformationWriteSchema,
   /** Stored region labels remain readable after an entry is retired (DATA-04). */
   selectedRegions: z.array(

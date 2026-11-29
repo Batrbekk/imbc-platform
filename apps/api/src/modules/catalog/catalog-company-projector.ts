@@ -23,7 +23,7 @@ export async function readCatalogSection(tx: Database, context: SectionContext, 
   switch (kind) {
     case 'main_information': {
       const d = await new MainInformationHandler().read(tx, context);
-      return { legalInformation: d.legalInformation, website: d.editable.website, companyPhone: d.editable.companyPhone,
+      return { legalInformation: d.legalInformation, description: d.editable.description ?? null, logo: catalogPublicFile(d.logo ?? null), website: d.editable.website, companyPhone: d.editable.companyPhone,
         contactEmail: d.editable.contactEmail, registry: d.registry,
         regions: [...d.selectedRegions].sort((a,b)=>a.code.localeCompare(b.code)),
         sites: d.editable.sites.flatMap(s=>s.identityId?[{ ...s, identityId:s.identityId,

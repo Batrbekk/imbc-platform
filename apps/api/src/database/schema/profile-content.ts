@@ -54,6 +54,8 @@ export const mainInformation = pgTable(
   'main_information',
   {
     ...revisionColumns(),
+    companyDescription: text('company_description'),
+    logoFileId: uuid('logo_file_id'),
     legalName: text('legal_name'),
     nameEn: text('name_en'),
     legalFormId: reference('legal_form_id'),
@@ -70,6 +72,9 @@ export const mainInformation = pgTable(
   },
   (t) => [
     revisionFk('main_information_revision_org_fk', t),
+    tenantFk('main_information_logo_org_fk', t.logoFileId, t.organizationId, fileObject),
+    index('main_information_logo_org_idx').on(t.logoFileId, t.organizationId).where(sql`${t.logoFileId} IS NOT NULL`),
+    check('main_information_description_ck', sql`char_length(${t.companyDescription}) <= 2000`),
     uniqueIndex('main_information_id_org_uq').on(t.id, t.organizationId),
     uniqueIndex('main_information_revision_uq').on(t.sectionRevisionId),
     uniqueIndex('main_information_revision_org_uq').on(t.sectionRevisionId, t.organizationId),

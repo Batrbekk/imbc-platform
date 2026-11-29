@@ -24,6 +24,8 @@ export interface TypedSectionHandler<Write, Read> {
   readonly kind: SectionKind;
   readonly readSchema: z.ZodType<Read>;
   parse(input: unknown): Write;
+  /** Expand-compatible fields may be absent in a previous editor; an explicit null still clears. */
+  preserveOmitted?(input: Write, existing: Write): Write;
   editable(tx: Database, context: SectionContext): Promise<Write>;
   /** Local initial source pin only; the section core owns profile locks, metadata and complete system audit. */
   prepareInitialSource?(tx: Database, context: SectionContext): Promise<boolean>;
@@ -45,6 +47,7 @@ export function defineSectionHandler<Write, Read>(handler: TypedSectionHandler<W
     kind: handler.kind,
     readSchema: handler.readSchema,
     parse: (input) => handler.parse(input),
+    preserveOmitted: handler.preserveOmitted ? (input, existing) => handler.preserveOmitted!(input as Write, existing as Write) : undefined,
     editable: (tx, context) => handler.editable(tx, context),
     prepareInitialSource: handler.prepareInitialSource
       ? (tx, context) => handler.prepareInitialSource!(tx, context)

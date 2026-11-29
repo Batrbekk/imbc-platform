@@ -27,6 +27,7 @@ export const FILE_PURPOSES = [
   'agar_cdp_report',
   'organisation_chart_sample',
   'export',
+  'company_logo',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
@@ -48,6 +49,7 @@ export const MANUFACTURER_FILE_PURPOSES = [
   'production_photo',
   'certificate_file',
   'document_file',
+  'company_logo',
 ] as const satisfies readonly FilePurpose[];
 export type ManufacturerFilePurpose = (typeof MANUFACTURER_FILE_PURPOSES)[number];
 

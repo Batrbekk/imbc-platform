@@ -36,6 +36,7 @@ import {
 import { sectionFieldError } from './section-errors.js';
 import type { SectionContext, TypedSectionHandler } from './section-handler.js';
 import { profileCandidateRevisionSql } from './profile-candidate.js';
+import { profileFiles, validateProfileFileBindings } from './profile-files.js';
 
 @Injectable()
 export class MainInformationHandler implements TypedSectionHandler<MainInformationWrite, MainInformationRead> {
@@ -53,6 +54,12 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
   }
   parse(input: unknown): MainInformationWrite {
     return mainInformationWriteSchema.parse(input);
+  }
+  preserveOmitted(input: MainInformationWrite, existing: MainInformationWrite): MainInformationWrite {
+    return { ...input,
+      description: input.description === undefined ? existing.description ?? null : input.description,
+      logoFileId: input.logoFileId === undefined ? existing.logoFileId ?? null : input.logoFileId,
+    };
   }
 
   private async row(tx: Database, context: SectionContext) {
@@ -89,6 +96,7 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
           .orderBy(asc(productionSite.positionInList))
       : [];
     return {
+      description: row?.companyDescription ?? null, logoFileId: row?.logoFileId ?? null,
       website: row?.website ?? null,
       companyPhone: row?.companyPhone ?? null,
       contactEmail: row?.contactEmail ?? null,
@@ -171,6 +179,7 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
     return {
       bin: org?.bin ?? null,
       loginEmail: account?.email ?? null,
+      logo: editable.logoFileId ? (await profileFiles(tx, context, [editable.logoFileId]))[0] ?? null : null,
       editable,
       selectedRegions,
       legalInformation,
@@ -184,6 +193,7 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
 
   async save(tx: Database, context: SectionContext, input: MainInformationWrite): Promise<void> {
     const old = await this.editable(tx, context);
+    if (input.logoFileId) await validateProfileFileBindings(tx, context, [{ fileId: input.logoFileId, purposes: ['company_logo'], path: 'logoFileId' }]);
     const oldSites = new Map(old.sites.map((site) => [site.identityId, site]));
     const suppliedIds = input.sites.flatMap((site) => (site.identityId ? [site.identityId] : []));
     const identities = new Set(
@@ -242,7 +252,8 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
     if (!row) throw new Error('Main information insertion failed');
     await tx
       .update(mainInformation)
-      .set({ website: input.website, companyPhone: input.companyPhone, contactEmail: input.contactEmail })
+      .set({ website: input.website, companyPhone: input.companyPhone, contactEmail: input.contactEmail,
+        companyDescription: input.description, logoFileId: input.logoFileId })
       .where(eq(mainInformation.id, row.id));
     const contactOwners = await tx
       .select()

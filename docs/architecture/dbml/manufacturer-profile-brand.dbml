@@ -1,0 +1,18 @@
+// MFR-02 / 0083. Excerpt of existing revision-owned tables; never a current mutable company logo.
+Table main_information {
+  id uuid [pk]
+  organization_id uuid [not null]
+  section_revision_id uuid [not null, unique]
+  company_description text [note: 'Manufacturer text, at most 2000 characters. Not managed by Adata.']
+  logo_file_id uuid [note: 'Nullable company_logo (PNG/JPEG); the selected revision and version determine visibility.']
+}
+Table file_object {
+  id uuid [pk]
+  organization_id uuid
+  purpose file_purpose
+  indexes {(id,organization_id) [unique]}
+}
+Enum file_purpose {
+  company_logo [note: 'New Class B purpose. Other existing purposes unchanged.']
+}
+Ref: main_information.(logo_file_id, organization_id) > file_object.(id, organization_id)

@@ -5,6 +5,7 @@ import { profileFileSchema } from './profile-files.js';
 
 /** Manufacturer uploads are file candidates; only explicit section Save creates their owner binding. */
 export const PROFILE_UPLOAD_PURPOSES = {
+  main_information: ['company_logo'],
   personnel: ['organisation_chart', 'cv'],
   products: ['unified_register_extract'],
   production: ['production_photo'],
@@ -12,6 +13,7 @@ export const PROFILE_UPLOAD_PURPOSES = {
   documents: ['document_file'],
 } as const satisfies Record<string, readonly FilePurpose[]>;
 export const PROFILE_UPLOAD_SECTION_KINDS = [
+  'main_information',
   'personnel',
   'products',
   'production',

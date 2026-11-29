@@ -119,7 +119,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
      has_table_privilege($1,'agar_program_participant','DELETE') or has_table_privilege($1,'agar_program_participant','TRUNCATE')) as writable`,[role,role+'_reader'])).rows[0];
   const journalAfter=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
   const releaseJournal=JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json',import.meta.url),'utf8')).entries as {tag:string;when:number}[];
-  expect((await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows).toEqual(sourceBefore);
+  expect((await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows).toEqual(sourceBefore.map(({row})=>({row:{...row,company_description:null,logo_file_id:null}})));
   const policyAfter=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows;
   const existingPolicies=new Set(policyBefore.map(({row})=>row.id));
   expect(policyAfter.filter(({row})=>existingPolicies.has(row.id))).toEqual(policyBefore);

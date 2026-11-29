@@ -1,3 +1,5 @@
+import { captureRevisionFileVersions } from '../src/modules/files/revision-file-snapshot.js';
+import { readCatalogSection } from '../src/modules/catalog/catalog-company-projector.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import {
@@ -10,7 +12,7 @@ import {
   type MainInformationWrite,
   type ProfileContact,
 } from '@imbc/contracts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -185,6 +187,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
       .from(s.profileSection)
       .where(and(eq(s.profileSection.profileId, profile.id), eq(s.profileSection.kind, 'main_information')));
     await db.transaction(async (tx) => {
+      await captureRevisionFileVersions(tx as Database, {sectionRevisionId:revisionId, organizationId:profile.organizationId});
       await tx
         .update(s.sectionRevision)
         .set({ state: 'submitted', submittedAt: new Date() })
@@ -201,6 +204,37 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     });
   };
 
+  it('persists a scoped brand, pins published logo v1, keeps it on a legacy save and separates the next draft', async () => {
+    const [actor]=await db.select().from(s.userAccounts).where(eq(s.userAccounts.organizationId,profile.organizationId));
+    async function object(orgId:string,purpose:"company_logo"|"cv"="company_logo") {
+      const [f]=await db.insert(s.fileObject).values({organizationId:orgId,purpose,dataClass:"b_manufacturer"}).returning();
+      return f!.id;
+    }
+    async function version(fileId:string,n:number) {
+      const [v]=await db.insert(s.fileVersion).values({fileObjectId:fileId,versionNumber:n,originalName:`brand-${n}.png`,byteSize:64,
+        declaredMediaType:"image/png",detectedMediaType:"image/png",storageVerifiedAt:sql`now()`,checksum:"d".repeat(64),storageKey:randomUUID(),uploadedBy:actor!.id}).returning();
+      return v!.id;
+    }
+    const mine=await object(profile.organizationId),v1=await version(mine,1);
+    const draft=ownMainInformationSchema.parse(await (await mainSave({...main(),description:"Original brand",logoFileId:mine})).json());
+    expect(draft.data.logo).toMatchObject({fileId:mine,versionId:v1,versionNumber:1});
+    const {description:_text,logoFileId:_logo,...legacy}=draft.data.editable;
+    const noop=ownMainInformationSchema.parse(await (await mainSave(legacy,draft.editVersion)).json());
+    expect(noop.editVersion).toBe(draft.editVersion);expect(noop.data.editable.description).toBe("Original brand");
+    for(const forbidden of [await object(foreign.organizationId),await object(profile.organizationId,"cv")]){
+      const bad=await mainSave({...legacy,logoFileId:forbidden},draft.editVersion);expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({errors:[{path:"logoFileId",code:"file_invalid"}]});
+    }
+    await freezeMain(draft.revisionId);await version(mine,2);
+    const [section]=await db.select().from(s.profileSection).where(eq(s.profileSection.verifiedRevisionId,draft.revisionId));
+    const context={profileId:profile.id,organizationId:profile.organizationId,sectionId:section!.id,revisionId:draft.revisionId,verifiedReview:true as const};
+    const next=ownMainInformationSchema.parse(await (await mainSave({...legacy,description:"New private text",logoFileId:null},draft.editVersion)).json());
+    expect(next.revisionId).not.toBe(draft.revisionId);expect(next.data.logo).toBeNull();
+    expect(await readCatalogSection(db,context,"main_information",true)).toMatchObject({description:"Original brand",logo:{fileId:mine,versionId:v1,versionNumber:1}});
+    expect((await mainRead()).data.editable.description).toBe("New private text");
+    const history=await http.get(`${ROOT}/main_information/files/history`,"manufacturer");
+    expect((await history.json()) as object).toMatchObject({items:expect.arrayContaining([expect.objectContaining({file:expect.objectContaining({fileId:mine,versionId:v1})})])});
+  });
   it('two complete production sites and an international phone reach 100 without source data; identities survive correction and no-op', async () => {
     const firstResponse = await mainSave(main());
     expect(firstResponse.status).toBe(200);
@@ -272,8 +306,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
       savedAt: expect.any(String),
       revisionId: initial.revisionId,
     });
-    expect(cleared.data.editable).toEqual(blank);
-    expect((await mainRead()).data.editable).toEqual(blank);
+    expect(cleared.data.editable).toEqual({...blank,description:null,logoFileId:null});
+    expect((await mainRead()).data.editable).toEqual({...blank,description:null,logoFileId:null});
     const repeated = ownMainInformationSchema.parse(await (await mainSave(blank, cleared.editVersion)).json());
     expect(repeated).toMatchObject({
       editVersion: cleared.editVersion,

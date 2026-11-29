@@ -24,6 +24,10 @@ export type RevisionOwnedFile = {
  * conformity_certificate is a compatibility purpose for a held certificate in the product group only.
  */
 const owners = sql`
+  select b.id as owner_id, b.logo_file_id as file_object_id, b.organization_id, b.section_revision_id,
+         'main_information'::text as section_kind, array['company_logo']::text[] as purposes
+    from main_information b where b.logo_file_id is not null
+  union all
   select o.id as owner_id, o.file_object_id, o.organization_id, p.section_revision_id,
          'personnel'::text as section_kind, array['organisation_chart']::text[] as purposes
     from personnel_org_chart o join personnel p on p.id = o.personnel_id and p.organization_id = o.organization_id

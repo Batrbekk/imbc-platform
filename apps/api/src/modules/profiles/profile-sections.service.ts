@@ -185,9 +185,10 @@ export class ProfileSectionsService {
       const current = selectedRevision(section, graph.revisions);
       if (!current) throw sectionUnavailable();
       if (input.editVersion !== current.editVersion) throw sectionChanged();
-      const normalized = handler.parse(input.data);
+      const parsed = handler.parse(input.data);
       const context = this.context(graph.profile, section, current);
       const editable = await handler.editable(tx, context);
+      const normalized = handler.preserveOmitted?.(parsed, editable) ?? parsed;
       // Normalized no-op preserves history, except an explicit clear of unsaved first-read source prefills.
       if (isDeepStrictEqual(normalized, editable)) {
         const hasUnsavedPrefill = (await handler.hasUnsavedPrefill?.(tx, context)) ?? false;

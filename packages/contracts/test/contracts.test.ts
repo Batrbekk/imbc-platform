@@ -93,6 +93,7 @@ describe('файлы и справочники (DBML, ADM-08, DATA-05)', () => {
       'agar_cdp_report',
       'organisation_chart_sample',
       'export',
+      'company_logo',
     ]);
     expect(DATA_CLASSES).toEqual([
       'a_register',
@@ -117,6 +118,7 @@ describe('файлы и справочники (DBML, ADM-08, DATA-05)', () => {
       'production_photo',
       'certificate_file',
       'document_file',
+      'company_logo',
     ]);
     for (const purpose of MANUFACTURER_FILE_PURPOSES) expect(FILE_PURPOSES).toContain(purpose);
     expect(new Set(MANUFACTURER_FILE_PURPOSES).size).toBe(MANUFACTURER_FILE_PURPOSES.length);
