@@ -9,6 +9,7 @@ import type { Database } from '../../src/database/database.module.js';
 import * as s from '../../src/database/schema/index.js';
 import { QUEUES } from '../../src/jobs/queues.js';
 import type { AuthUser } from '../../src/modules/auth/auth.types.js';
+import { rebuildVerifiedCatalogProjection } from '../../src/modules/due-diligence/catalog-projection.js';
 import { DiligenceService } from '../../src/modules/due-diligence/diligence.service.js';
 import { profileCandidateRevisions, profileSubmissionRevisions } from '../../src/modules/profiles/profile-candidate.js';
 import { ProfileReviewService, profileReviewEvidence } from '../../src/modules/profiles/profile-review.service.js';
@@ -25,15 +26,32 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
   // cannot validate. Use the contemporary workflow from this boundary. Earlier recovery
   // snapshots still use the actual original submit/review, never manufactured verification.
   const db = drizzle(pool, { schema: s, casing: 'snake_case' }) as Database;
-  const shape = await pool.query<{ current: boolean }>(`
-    select to_regprocedure('public.portal_notice_standard_publish()') is not null as current
+  const shape = await pool.query<{ current: boolean; exactProjection: boolean }>(`
+    select to_regprocedure('public.portal_notice_standard_publish()') is not null as current,
+           to_regprocedure('public.catalog_projection_current(uuid)') is not null as "exactProjection"
   `);
   if (!shape.rows[0]!.current) {
-    const {createPreFreshnessFixtureWorkflow}=await import('./pre-freshness-verified-fixture.js');
+    const { createPreFreshnessFixtureWorkflow } = await import('./pre-freshness-verified-fixture.js');
     // Only the historical seed operations use the older model. Consumers joining their own
     // release modules get the normal current Drizzle handle for this same pool.
-    const legacy=await createPreFreshnessFixtureWorkflow(pool);
-    return {...legacy,db};
+    const legacy = await createPreFreshnessFixtureWorkflow(pool);
+    if (!shape.rows[0]!.exactProjection) return { ...legacy, db };
+    // 0040 made the exact verified section graph part of catalog visibility. The original
+    // submit/review and DD still establish the facts; publish those facts through the real
+    // catalog writer, which rechecks the pointers and decisions before exposing any row.
+    return {
+      ...legacy,
+      db,
+      async green(g: Fixture) {
+        await legacy.green(g);
+        await db.transaction(async (tx) => {
+          const visible = await rebuildVerifiedCatalogProjection(
+            tx, { profileId: g.profile, organizationId: g.org }, undefined, 'projection_only',
+          );
+          if (!visible) throw new Error('Verified fixture did not produce a current catalog projection');
+        });
+      },
+    };
   }
 
   const imbc = (await db.select().from(s.organizations).where(eq(s.organizations.type, 'imbc')))[0]!;
