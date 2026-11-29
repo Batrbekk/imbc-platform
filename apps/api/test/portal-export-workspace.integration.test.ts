@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import type {Redis} from 'ioredis';
+import type { Redis } from 'ioredis';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { buffer } from 'node:stream/consumers';
 import { AuditService } from '../src/common/audit.service.js';
@@ -12,59 +12,152 @@ import { ExportSubscriptionDownloadService } from '../src/modules/catalog/export
 import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.service.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions and unified history',()=>{
- let pool:pg.Pool, actor:string, colleague:string, org:string;
- beforeAll(async()=>{
-  pool=openTestPool('portal-export-workspace');await resetDatabase(pool);await migrateThrough(pool);
-  org=(await pool.query("insert into organizations(type,name) values('operator','Synthetic export owner') returning id")).rows[0].id;
-  [actor,colleague]=(await pool.query("insert into user_accounts(organization_id,role,state,email) values($1,'operator','active','a@op06.local'),($1,'operator','active','b@op06.local') returning id",[org])).rows.map(r=>r.id);
- },120000);
- afterAll(async()=>{await pool?.end();});
- it('edits only the owned subscription at its known version and preserves legacy independent matching',async()=>{
-  const created=(await pool.query("select export_subscription_create($1,$2,$3,'Original', '{\"sort\":\"name\"}'::jsonb,'csv','weekly',$1,$2) result",[actor,org,randomUUID()])).rows[0].result.item;
-  const id=created.id,key=randomUUID();
-  const edit=(as:string,op:string,version:number)=>pool.query("select portal_export_edit($1,$2,$1,$2,$3,$4,$5,'Updated','{\"sort\":\"name\",\"tnved\":\"0012\"}','xlsx','monthly') result",[as,org,id,op,version]);
-  expect((await edit(actor,key,1)).rows[0].result).toMatchObject({id,name:'Updated',version:2,groupAndType:'independent',filters:{tnved:'0012'}});
-  expect((await edit(actor,key,1)).rows[0].result.version).toBe(2);
-  await expect(edit(actor,randomUUID(),1)).rejects.toMatchObject({code:'PES01'});
-  await expect(edit(colleague,randomUUID(),2)).rejects.toMatchObject({code:'PES02'});
- });
- it('keeps active one-off receipts personal and never publishes a file for a failed job',async()=>{
-  const key=randomUUID();
-  const allocate=()=>pool.query("select portal_export_allocate($1,$2,$1,$2,$3,'On demand','csv','{\"sort\":\"name\"}') result",[actor,org,key]);
-  const job=(await allocate()).rows[0].result;
-  expect(job).toMatchObject({claimed:true});expect((await allocate()).rows[0].result.claimed).toBe(false);
-  await pool.query('select portal_export_fail($1,$2,$3)',[actor,org,job.id]);
-  const history=(who:string)=>pool.query("select portal_export_history($1,$2,$1,$2,'{}') result",[who,org]);
-  expect((await history(actor)).rows[0].result.items).toContainEqual(expect.objectContaining({id:job.id,name:'On demand',state:'failed',fileId:null}));
-  expect((await history(colleague)).rows[0].result.items).toEqual([]);
- });
- it('publishes a verified one-off file once, serves only its owner and expires the same snapshot at 2160 hours',async()=>{
-  const db=drizzle(pool,{schema,casing:'snake_case'}), audit=new AuditService(db),storage=new MemoryObjectStorage();
-  const env={S3_BUCKET_FILES:'op06-private'} as Env;
-  const catalog=new CatalogDeliveryService(db,audit,new CatalogService(db,{} as Redis,audit),storage,env);
-  const workspace=new PortalExportWorkspaceService(db,audit,catalog,storage,env);
-  const downloads=new ExportSubscriptionDownloadService(db,storage,env,audit);
-  const as=(id:string):AuthUser=>({id,organizationId:org,organizationType:'operator',role:'operator',email:'system@export.local',fullName:null,locale:'en'});
-  const ctx={expectedAccountId:actor,expectedOrganizationId:org}, input={...ctx,operationId:randomUUID(),name:'Empty selection',format:'csv',filters:{q:'no matching synthetic company'}};
-  const receipt=await workspace.generate(as(actor),input,null);
-  expect(receipt).toMatchObject({state:'ready',source:'once',rowCount:0});expect(receipt.fileId).toBeTruthy();
-  const again=await workspace.generate(as(actor),input,null);expect(again.fileId).toBe(receipt.fileId);expect(storage.objects.size).toBe(1);
-  await expect(workspace.generate(as(actor),{...input,name:'Another request'},null)).rejects.toMatchObject({code:'subscription_operation_conflict'});
-  await expect(downloads.open(as(colleague),receipt.fileId!,null,false)).rejects.toMatchObject({code:'subscription_not_available'});
-  const content=await downloads.open(as(actor),receipt.fileId!,null,false);
-  const csv=await buffer(content.stream!);expect(csv.subarray(0,3)).toEqual(Buffer.from([239,187,191]));expect(csv.toString('utf8')).toContain('"bin";"company_name_en"');
-  const version=await pool.query('select v.checksum from export_files f join file_version v on v.id=f.file_version_id where f.id=$1',[receipt.fileId]);
-  expect(version.rows[0].checksum).toBe(createHash('sha256').update(csv).digest('hex'));
-  await pool.query("update export_files set created_at=now()-interval '89 days',expires_at=now()+interval '1 day' where id=$1",[receipt.fileId]);
-  expect((await workspace.history(as(actor),ctx,null)).items.find(x=>x.id===receipt.id)?.state).toBe('ready');
-  await pool.query("update export_files set created_at=now()-interval '90 days',expires_at=now() where id=$1",[receipt.fileId]);
-  expect((await workspace.history(as(actor),ctx,null)).items.find(x=>x.id===receipt.id)).toBeUndefined();
-  await expect(downloads.open(as(actor),receipt.fileId!,null,true)).rejects.toMatchObject({code:'subscription_not_available'});
-  const expired=await pool.query('select * from export_subscription_expired_remove_claim($1) key',[receipt.fileId]);
-  expect(storage.keys(env.S3_BUCKET_FILES)).toContain(expired.rows[0].key);
- });
+describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions and unified history', () => {
+  let pool: pg.Pool, actor: string, colleague: string, org: string;
+  beforeAll(async () => {
+    pool = openTestPool('portal-export-workspace');
+    await resetDatabase(pool);
+    await migrateThrough(pool);
+    org = (
+      await pool.query("insert into organizations(type,name) values('operator','Synthetic export owner') returning id")
+    ).rows[0].id;
+    [actor, colleague] = (
+      await pool.query(
+        "insert into user_accounts(organization_id,role,state,email) values($1,'operator','active','a@op06.local'),($1,'operator','active','b@op06.local') returning id",
+        [org],
+      )
+    ).rows.map((r) => r.id);
+  }, 120000);
+  afterAll(async () => {
+    await pool?.end();
+  });
+  it('edits only the owned subscription at its known version and preserves legacy independent matching', async () => {
+    const created = (
+      await pool.query(
+        "select export_subscription_create($1,$2,$3,'Original', '{\"sort\":\"name\"}'::jsonb,'csv','weekly',$1,$2) result",
+        [actor, org, randomUUID()],
+      )
+    ).rows[0].result.item;
+    const id = created.id,
+      key = randomUUID();
+    const edit = (as: string, op: string, version: number) =>
+      pool.query(
+        'select portal_export_edit($1,$2,$1,$2,$3,$4,$5,\'Updated\',\'{"sort":"name","tnved":"0012"}\',\'xlsx\',\'monthly\') result',
+        [as, org, id, op, version],
+      );
+    expect((await edit(actor, key, 1)).rows[0].result).toMatchObject({
+      id,
+      name: 'Updated',
+      version: 2,
+      groupAndType: 'independent',
+      filters: { tnved: '0012' },
+    });
+    expect((await edit(actor, key, 1)).rows[0].result.version).toBe(2);
+    await expect(edit(actor, randomUUID(), 1)).rejects.toMatchObject({ code: 'PES01' });
+    await expect(edit(colleague, randomUUID(), 2)).rejects.toMatchObject({ code: 'PES02' });
+  });
+  it('keeps active one-off receipts personal and never publishes a file for a failed job', async () => {
+    const key = randomUUID();
+    const allocate = () =>
+      pool.query("select portal_export_allocate($1,$2,$1,$2,$3,'On demand','csv','{\"sort\":\"name\"}') result", [
+        actor,
+        org,
+        key,
+      ]);
+    const job = (await allocate()).rows[0].result;
+    expect(job).toMatchObject({ claimed: true });
+    expect((await allocate()).rows[0].result.claimed).toBe(false);
+    await pool.query('select portal_export_fail($1,$2,$3)', [actor, org, job.id]);
+    const history = (who: string) => pool.query("select portal_export_history($1,$2,$1,$2,'{}') result", [who, org]);
+    expect((await history(actor)).rows[0].result.items).toContainEqual(
+      expect.objectContaining({ id: job.id, name: 'On demand', state: 'failed', fileId: null }),
+    );
+    expect((await history(colleague)).rows[0].result.items).toEqual([]);
+  });
+  it('publishes a verified one-off file once, serves only its owner and expires the same snapshot at 2160 hours', async () => {
+    const db = drizzle(pool, { schema, casing: 'snake_case' }),
+      audit = new AuditService(db),
+      storage = new MemoryObjectStorage();
+    const env = { S3_BUCKET_FILES: 'op06-private' } as Env;
+    const catalog = new CatalogDeliveryService(db, audit, new CatalogService(db, {} as Redis, audit), storage, env);
+    const workspace = new PortalExportWorkspaceService(db, audit, catalog, storage, env);
+    const downloads = new ExportSubscriptionDownloadService(db, storage, env, audit);
+    const as = (id: string): AuthUser => ({
+      id,
+      organizationId: org,
+      organizationType: 'operator',
+      role: 'operator',
+      email: 'system@export.local',
+      fullName: null,
+      locale: 'en',
+    });
+    const ctx = { expectedAccountId: actor, expectedOrganizationId: org },
+      input = {
+        ...ctx,
+        operationId: randomUUID(),
+        name: 'Empty selection',
+        format: 'csv',
+        filters: { q: 'no matching synthetic company' },
+      };
+    const sub = (
+      await pool.query(
+        "select export_subscription_create($1,$2,$3,'Legacy preview', '{\"sort\":\"name\"}'::jsonb,'csv','weekly',$1,$2) result",
+        [actor, org, randomUUID()],
+      )
+    ).rows[0].result.item;
+    const prepare = vi.spyOn(catalog, 'prepareExport');
+    const previewInput = { ...ctx, filters: { q: 'synthetic preview' } };
+    expect(await workspace.preview(as(actor), sub.id, previewInput, null)).toMatchObject({
+      rowCount: 0,
+      profileCount: 0,
+      contractVersion: 2,
+    });
+    expect(prepare.mock.calls.at(-1)?.[4]).toBe('independent');
+    prepare.mockClear();
+    await expect(
+      workspace.preview(as(colleague), sub.id, { ...previewInput, expectedAccountId: colleague }, null),
+    ).rejects.toMatchObject({ code: 'subscription_not_available' });
+    expect(prepare).not.toHaveBeenCalled();
+    prepare.mockRestore();
+    const receipt = await workspace.generate(as(actor), input, null);
+    expect(receipt).toMatchObject({ state: 'ready', source: 'once', rowCount: 0 });
+    expect(receipt.fileId).toBeTruthy();
+    const again = await workspace.generate(as(actor), input, null);
+    expect(again.fileId).toBe(receipt.fileId);
+    expect(storage.objects.size).toBe(1);
+    await expect(workspace.generate(as(actor), { ...input, name: 'Another request' }, null)).rejects.toMatchObject({
+      code: 'subscription_operation_conflict',
+    });
+    await expect(downloads.open(as(colleague), receipt.fileId!, null, false)).rejects.toMatchObject({
+      code: 'subscription_not_available',
+    });
+    const content = await downloads.open(as(actor), receipt.fileId!, null, false);
+    const csv = await buffer(content.stream!);
+    expect(csv.subarray(0, 3)).toEqual(Buffer.from([239, 187, 191]));
+    expect(csv.toString('utf8')).toContain('"bin";"company_name_en"');
+    const version = await pool.query(
+      'select v.checksum from export_files f join file_version v on v.id=f.file_version_id where f.id=$1',
+      [receipt.fileId],
+    );
+    expect(version.rows[0].checksum).toBe(createHash('sha256').update(csv).digest('hex'));
+    await pool.query(
+      "update export_files set created_at=now()-interval '89 days',expires_at=now()+interval '1 day' where id=$1",
+      [receipt.fileId],
+    );
+    expect((await workspace.history(as(actor), ctx, null)).items.find((x) => x.id === receipt.id)?.state).toBe('ready');
+    await pool.query("update export_files set created_at=now()-interval '90 days',expires_at=now() where id=$1", [
+      receipt.fileId,
+    ]);
+    expect((await workspace.history(as(actor), ctx, null)).items.find((x) => x.id === receipt.id)).toBeUndefined();
+    await expect(downloads.open(as(actor), receipt.fileId!, null, true)).rejects.toMatchObject({
+      code: 'subscription_not_available',
+    });
+    const expired = await pool.query('select * from export_subscription_expired_remove_claim($1) key', [
+      receipt.fileId,
+    ]);
+    expect(storage.keys(env.S3_BUCKET_FILES)).toContain(expired.rows[0].key);
+  });
 });

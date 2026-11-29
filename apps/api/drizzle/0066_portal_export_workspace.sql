@@ -172,8 +172,8 @@ DECLARE answer jsonb;
 BEGIN PERFORM public.portal_export_authorize(p_actor,p_org,e_actor,e_org);
  WITH owned AS (SELECT public.export_subscription_json(s)||jsonb_build_object('version',s.settings_version,'groupAndType',s.group_and_type) item
  FROM public.export_subscriptions s WHERE owner_id=p_actor AND portal_owner_org=p_org AND create_key IS NOT NULL AND deleted_at IS NULL),
- filtered AS (SELECT item,CASE p->>'sort' WHEN 'createdOn' THEN item->>'createdAt' ELSE item->>(p->>'sort') END sort_key FROM owned
- WHERE strpos(lower((item->>'name')||' '||(item->'filters')::text),lower(coalesce(p->>'q','')))>0
+ filtered AS (SELECT item,CASE p->>'sort' WHEN 'createdOn' THEN item->>'createdAt' WHEN 'period' THEN CASE item->>'period' WHEN 'daily' THEN '1' WHEN 'weekly' THEN '2' ELSE '3' END ELSE item->>(p->>'sort') END sort_key FROM owned
+ WHERE (p->>'id' IS NULL OR item->>'id'=p->>'id') AND strpos(lower((item->>'name')||' '||(item->'filters')::text),lower(coalesce(p->>'q','')))>0
  AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['format','state','period']) k WHERE jsonb_array_length(coalesce(p->k,'[]'))>0 AND NOT (p->k ? (item->>k)))),
  page AS (SELECT item FROM filtered ORDER BY CASE WHEN p->>'order'='asc' THEN sort_key END ASC,CASE WHEN p->>'order'<>'asc' THEN sort_key END DESC,item->>'id'
  LIMIT least(100,greatest(1,coalesce((p->>'limit')::int,10))) OFFSET greatest(0,coalesce((p->>'offset')::int,0)))
