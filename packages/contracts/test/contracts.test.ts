@@ -1085,6 +1085,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     observer: {
+      'lps.read_open_projects': 'all',
       'help.read': 'all',
       'agar.read_published_statistics': 'visible',
       'portal_diligence.read_summary': 'all',
@@ -1109,6 +1110,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
 
   it('наблюдатель: дашборд, список, тир и опубликованные новости — и больше ничего (GEN-13)', () => {
     expect(POLICY_MATRIX.observer).toEqual({
+      'lps.read_open_projects': 'all',
       'help.read': 'all',
       'agar.read_published_statistics': 'visible',
       'portal_diligence.read_summary': 'all',

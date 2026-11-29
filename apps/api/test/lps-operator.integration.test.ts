@@ -1,3 +1,5 @@
+import { seedSubmissionProfile } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
 import { ROLES,lpsManufacturerLookupResponseSchema,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsProjectSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsListSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
@@ -11,6 +13,8 @@ import * as schema from '../src/database/schema/index.js';
 import { LpsService } from '../src/modules/lps/lps.service.js';
 import { LpsController } from '../src/modules/lps/lps.controller.js';
 import { LpsOperatorService } from '../src/modules/lps/lps-operator.service.js';
+import {LpsObserverProjectsController,LpsDirectorProjectsController} from '../src/modules/lps/lps-role-projects.controller.js';
+import {LpsObserverProjectsService} from '../src/modules/lps/lps-observer-projects.service.js';
 import { LpsOperatorController } from '../src/modules/lps/lps-operator.controller.js';
 import { migrateThrough,openTestPool,resetDatabase } from './support/database.js';
 import { waitForExclusiveReset } from './support/native-peer-drain.js';
@@ -19,7 +23,7 @@ import { archiveLpsFixtureRows } from './support/lps-fixture.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 const root='/api/v1/lps/operator';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actual PostgreSQL/HTTP',()=>{
-  let pool:pg.Pool,op:HttpStand,staff:HttpStand,service:LpsOperatorService;
+  let pool:pg.Pool,op:HttpStand,staff:HttpStand,roleProjects:HttpStand,service:LpsOperatorService;
   let org:string,imbc:string,accounts:Record<Role,string>,refs:Record<string,string>,first:LpsEntryRead,second:LpsEntryRead,unknown:LpsEntryRead;
   beforeAll(async()=>{
     const url=new URL(process.env.TEST_DATABASE_URL!);if(url.hostname!=='127.0.0.1'||url.port!==String(nativeContext().port)||url.pathname!=='/imbc_auth_test')throw new Error('Verified disposable native database required');
@@ -41,6 +45,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     for(const code of ['R1','R2'])await reference('region',code);await reference('country','KZ');
     const audit=new AuditService(db);service=new LpsOperatorService(pool,audit);
     op=await startHttp({controllers:[LpsOperatorController,LpsController],providers:[{provide:LpsOperatorService,useValue:service},{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:org,accountIds:accounts});
+    const actors=Object.fromEntries((await pool.query('select u.id,u.email,u.role,u.organization_id "organizationId",o.type "organizationType",u.locale,null as "fullName" from user_accounts u join organizations o on o.id=u.organization_id where u.id=any($1::uuid[])',[Object.values(accounts)])).rows.map(a=>[a.role,a]));
+    roleProjects=await startHttp({controllers:[LpsController,LpsOperatorController,LpsObserverProjectsController,LpsDirectorProjectsController],providers:[{provide:LpsObserverProjectsService,useValue:new LpsObserverProjectsService(pool,audit)},{provide:LpsOperatorService,useValue:service},{provide:LpsService,useValue:new LpsService(pool,audit)}],actors});
     staff=await startHttp({controllers:[LpsController,ActivityAuditController,LpsAuditController],providers:[{provide:ActivityAuditService,useValue:new ActivityAuditService(pool,audit)},{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:imbc,accountIds:accounts});
   },60000);
   beforeEach(async()=>{
@@ -52,7 +58,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     unknown=await create({companyId:other.id,scopeDescription:'Fixture unknown',statusId:refs.on_hold,plannedLaunch:'TBD',locations:[{city:'HIDDEN_CITY_ONLY',regionId:null}]});
   });
   afterEach(async()=>{await pool.query("update policy_rule set effect='allow' where role='operator' and action in('lps.read','lps.dashboard')");await pool.query("update user_accounts set role='operator',state='active',organization_id=$2 where id=$1",[accounts.operator,org]);await pool.query("update organizations set type='operator' where id=$1",[org]);});
-  afterAll(async()=>{await op?.close();await staff?.close();await pool?.end();});
+  afterAll(async()=>{await op?.close();await staff?.close();await roleProjects?.close();await pool?.end();});
   const body=async(response:Response)=>{
     const result=await response.json();
     const problem=result as {code?:string;errors?:{path:string;message:string}[]}|null;
@@ -69,6 +75,41 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect((await op.send('POST',root+'/entries',role,{})).status).toBe(404);
     if(role==='operator')for(const path of ['/entries',`/entries/${first.id}`,'/companies',`/companies/${first.company.id}`,'/dashboard'])expect((await op.get('/api/v1/lps'+path,role)).status).toBe(403);
   });
+  it('gives observer only the separately scoped open fields, rejects hidden filters, staff routes, and private files; director gets the project grid without an operator privilege',async()=>{
+    const og='/api/v1/lps/observer/projects',dg='/api/v1/lps/director/projects';
+    for(const role of ROLES){
+      for(const suffix of ['', '/overview','/'+first.id]){
+        expect((await roleProjects.get(og+suffix,role)).status,role+suffix).toBe(role==='observer'?200:403);
+        expect((await roleProjects.get(dg+suffix,role)).status,role+suffix).toBe(role==='director'?200:403);
+      }
+    }
+    for(const path of ['/api/v1/lps/entries/'+first.id,'/api/v1/lps/entries','/api/v1/lps/dashboard',root+'/projects',root+'/projects/'+first.id])
+      expect((await roleProjects.get(path,'observer')).status).toBe(403);
+    const before=async()=>Promise.all([og,og+'/overview',og+'/'+first.id,og+'?sort=regions',og+'?sort=commodityTypes'].map(async path=>(await roleProjects.get(path,'observer')).text()));
+    const [page,,detail]=await before();
+    const row=JSON.parse(detail!);expect(Object.keys(row).sort()).toEqual(['id','companyName','scopeDescription','status','regions','commodityTypes','potential','plannedLaunch','manufacturerProfileId'].sort());
+    expect(row.companyName).toBe(first.company.name);expect(row.manufacturerProfileId).toBeNull();expect(JSON.parse(page!).total).toBe(3);
+    for(const query of ['sort=lastUpdatedOn','companyId='+first.company.id,'lastUpdatedFrom=2000-01-01','commodityGroupIds='+refs.A,'sort=investmentUsd'])
+      expect((await roleProjects.get(og+'?'+query,'observer')).status).toBe(400);
+    for(const phrase of ['HIDDEN_CITY_ONLY','HIDDEN_COMMENT','hidden@fixture.local'])expect((await (await roleProjects.get(og+'?q='+phrase,'observer')).json()) as unknown).toMatchObject({total:0});
+    const beforeEdits=await before();
+    expect((await staff.send('PUT','/api/v1/lps/entries/'+first.id,'director',{...write(first),lastUpdatedOn:'2050-04-03',investmentUsd:'987654321',newJobs:123,comment:'INTERNAL',contacts:[]})).status).toBe(200);
+    expect(await before()).toEqual(beforeEdits);
+    const dir=await (await roleProjects.get(dg+'/'+first.id,'director')).json();expect(dir).toMatchObject({lastUpdatedOn:'2050-04-03'});expect(dir).not.toHaveProperty('contacts');
+    expect((await roleProjects.send('POST',og,'observer',{})).status).toBe(404);
+  },60000);
+  it('reveals the manufacturer link only while the independently linked profile is published and the observer still has catalogue access',async()=>{
+    const graph=await seedSubmissionProfile(pool),flow=await createVerifiedFixtureWorkflow(pool);
+    const read=async()=>(await (await roleProjects.get('/api/v1/lps/observer/projects/'+first.id,'observer')).json()) as {manufacturerProfileId:string|null};
+    try{
+      expect((await staff.send('PUT','/api/v1/lps/entries/'+first.id,'expert',{...write(first),manufacturerProfileId:graph.profile})).status).toBe(200);
+      expect((await read()).manufacturerProfileId).toBeNull();
+      await flow.verify(graph);await flow.green(graph);expect((await read()).manufacturerProfileId).toBe(graph.profile);
+      await pool.query("update policy_rule set effect='deny' where role='observer' and action='catalog.search'");
+      expect((await read()).manufacturerProfileId).toBeNull();
+      expect((await roleProjects.get('/api/v1/lps/observer/projects/'+first.id,'observer')).status).toBe(200);
+    }finally{await pool.query("update policy_rule set effect='allow' where role='observer' and action='catalog.search'");await flow.close();}
+  },60000);
   it('projects exactly seven values, full allowed texts, and unique companies by entity',async()=>{
     const value=await list(),read=lpsOperatorEntrySchema.parse(await body(await op.get(`${root}/entries/${first.id}`,'operator'))),stats=await dashboard();
     expect(value.total).toBe(3);expect(stats.totalCompanies).toBe(2);expect(stats.totalEntries).toBe(3);expect(value.items.filter(item=>item.company.id===first.company.id)).toHaveLength(2);

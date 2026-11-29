@@ -1,0 +1,14 @@
+// 0075_open_projects: read-only PostgreSQL view over existing canonical records. No copied data.
+// Unlike the staff and operator projections, there is no company identifier, update date, private location, source, financial field, file or participant.
+Table lps_observer_open_project {
+ id uuid [pk]
+ company_name text
+ scope_description text
+ status_id uuid
+ localization_potential text [note:'high, medium, low or NULL when it was not recorded']
+ planned_launch text
+ regions uuid[] [note:'distinct permitted region references, excluding unknown city text']
+ commodity_types uuid[]
+ manufacturer_profile_id uuid [note:'only a currently published, independently accessible catalogue profile; otherwise NULL']
+ Note:'Both the project and its company must be active. A company outside the catalogue may still have an open project. No staff IDs/attachments are implied.'
+}

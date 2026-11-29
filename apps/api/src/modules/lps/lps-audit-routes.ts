@@ -14,6 +14,12 @@ export const LPS_AUDIT_ROUTES = {
   operatorProjects: '/api/v1/lps/operator/projects',
   operatorProject: '/api/v1/lps/operator/projects/:id',
   operatorProjectOverview: '/api/v1/lps/operator/projects/overview',
+  observerProjects:'/api/v1/lps/observer/projects',
+  observerProject:'/api/v1/lps/observer/projects/:id',
+  observerProjectOverview:'/api/v1/lps/observer/projects/overview',
+  directorProjects:'/api/v1/lps/director/projects',
+  directorProject:'/api/v1/lps/director/projects/:id',
+  directorProjectOverview:'/api/v1/lps/director/projects/overview',
   audit: '/api/v1/lps/audit',
 } as const;
 
@@ -35,7 +41,8 @@ const legacyRead = [
 const legacyEdit = [route.companies, route.company, route.entries, route.entry, route.sourceResolutions] as const;
 const legacyDashboard = [route.dashboard, route.operatorDashboard] as const;
 export const LPS_AUDIT_ROUTES_BY_ACTION = {
-  'lps.read': { current: [...legacyRead, route.manufacturerProfiles, route.audit, route.operatorProjects, route.operatorProject], legacy: legacyRead },
+  'lps.read': { current: [...legacyRead, route.manufacturerProfiles, route.audit, route.operatorProjects, route.operatorProject,route.directorProjects,route.directorProject], legacy: legacyRead },
+  'lps.read_open_projects': {current:[route.observerProjects,route.observerProject,route.observerProjectOverview], legacy:[]},
   'lps.edit': { current: legacyEdit, legacy: legacyEdit },
-  'lps.dashboard': { current: [...legacyDashboard, route.operatorProjectOverview], legacy: legacyDashboard },
-} as const satisfies Record<LpsAuditAction, { current: readonly LpsAuditRoute[]; legacy: readonly LpsAuditRoute[] }>;
+  'lps.dashboard': { current: [...legacyDashboard, route.operatorProjectOverview,route.directorProjectOverview], legacy: legacyDashboard },
+} as const satisfies Record<LpsAuditAction|'lps.read_open_projects', { current: readonly LpsAuditRoute[]; legacy: readonly LpsAuditRoute[] }>;

@@ -526,6 +526,13 @@
       "when": 1795963920205,
       "tag": "0074_manufacturer_portal_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795964005428,
+      "tag": "0075_observer_public_projects",
+      "breakpoints": true
     }
   ]
 }

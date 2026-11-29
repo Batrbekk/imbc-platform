@@ -66,6 +66,10 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`GRANT UPDATE(is_current) ON e_ondiris_record TO ${name}`);
       await client.query(`REVOKE DELETE, TRUNCATE ON e_ondiris_sync_scope, e_ondiris_profile_refresh FROM ${name}`);
     }
+    if((await client.query("select to_regclass('public.lps_observer_open_project') is not null installed")).rows[0]?.installed){
+      await client.query(`REVOKE ALL ON public.lps_observer_open_project FROM ${name}`);
+      await client.query(`GRANT SELECT ON public.lps_observer_open_project TO ${name}`);
+    }
     const mainSource = await client.query<{ exists: boolean }>(
       "SELECT to_regclass('adata_main_snapshot') IS NOT NULL AS exists",
     );

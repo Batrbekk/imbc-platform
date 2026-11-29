@@ -52,6 +52,7 @@ export const POLICY_ACTIONS = [
   'lps.read',
   'lps.edit',
   'lps.dashboard',
+  'lps.read_open_projects',
 ] as const;
 export type PolicyAction = (typeof POLICY_ACTIONS)[number];
 export type PolicyScope = 'own' | 'visible' | 'all' | 'after_nda' | 'account_events';
@@ -120,6 +121,7 @@ export const POLICY_ACTION_CLASS: Readonly<Record<PolicyAction, PolicyDataClass>
   'lps.read': 'g_lps',
   'lps.edit': 'g_lps',
   'lps.dashboard': 'g_lps',
+  'lps.read_open_projects':'g_lps',
 };
 
 // OPR-20 / GEN-08: one URL serves three distinct party projections. Legacy action defaults remain unchanged.
