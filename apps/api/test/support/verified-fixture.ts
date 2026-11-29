@@ -21,11 +21,13 @@ type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 
 /** Query fixtures acquire real canonical revision/decision/DD proof; this helper does not forge verification. */
 export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
-  // This fixture seeds intermediate release databases as well as HEAD. Use the preserved historical
-  // submit/review implementation there; it still creates real revisions, file pins and reviewer decisions.
-  // The application never probes/downgrades its production schema.
+  // A post-notification policy matrix contains actions the archived pre-freshness evaluator
+  // cannot validate. Use the contemporary workflow from this boundary. Earlier recovery
+  // snapshots still use the actual original submit/review, never manufactured verification.
   const db = drizzle(pool, { schema: s, casing: 'snake_case' }) as Database;
-  const shape=await pool.query<{current:boolean}>("select exists(select 1 from pg_attribute where attrelid='public.personnel'::regclass and attname='citizen_count' and not attisdropped) as current");
+  const shape = await pool.query<{ current: boolean }>(`
+    select to_regprocedure('public.portal_notice_standard_publish()') is not null as current
+  `);
   if (!shape.rows[0]!.current) {
     const {createPreFreshnessFixtureWorkflow}=await import('./pre-freshness-verified-fixture.js');
     // Only the historical seed operations use the older model. Consumers joining their own

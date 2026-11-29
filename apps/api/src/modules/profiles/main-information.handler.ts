@@ -249,17 +249,27 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
       ) as used`);
       if (result.rows[0]?.used) throw sectionFieldError('sites', 'site_in_use');
     }
-    let row = await this.row(tx, context);
-    if (!row)
-      [row] = await tx
-        .insert(mainInformation)
-        .values({ sectionRevisionId: context.revisionId, organizationId: context.organizationId })
-        .returning();
+    let row: { id: string } | undefined = await this.row(tx, context);
+    if (!row) {
+      const created = await tx.execute<{ id: string }>(sql`
+        insert into main_information (section_revision_id, organization_id)
+        values (${context.revisionId}, ${context.organizationId}) returning id`);
+      row = created.rows[0];
+    }
     if (!row) throw new Error('Main information insertion failed');
+    // Preserve branding owned by a different edit. An unchanged field requires no write;
+    // old profile revisions therefore retain their original contact-only update on replay.
     await tx
       .update(mainInformation)
-      .set({ website: input.website, companyPhone: input.companyPhone, contactEmail: input.contactEmail,
-        companyDescription: input.description, logoFileId: input.logoFileId })
+      .set({
+        website: input.website,
+        companyPhone: input.companyPhone,
+        contactEmail: input.contactEmail,
+        ...(input.description !== undefined && input.description !== old.description
+          ? { companyDescription: input.description }
+          : {}),
+        ...(input.logoFileId !== undefined && input.logoFileId !== old.logoFileId ? { logoFileId: input.logoFileId } : {}),
+      })
       .where(eq(mainInformation.id, row.id));
     const contactOwners = await tx
       .select()

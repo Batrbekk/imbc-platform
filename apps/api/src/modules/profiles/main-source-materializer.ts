@@ -34,7 +34,8 @@ import {
 import type { SectionContext } from './section-handler.js';
 
 type Snapshot = typeof adataMainSnapshot.$inferSelect;
-type MainRow = typeof mainInformation.$inferSelect;
+// Source refresh owns the contact fields. Manufacturer branding is independent and was added later.
+type MainRow = Pick<typeof mainInformation.$inferSelect, 'id' | 'companyPhone' | 'contactEmail'>;
 type Pin = typeof mainSourcePin.$inferSelect;
 const chunks = <T>(rows: readonly T[], size = 1000): T[][] =>
   Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
@@ -205,7 +206,11 @@ export interface MainSourcePlan {
 /** Shared by the first-read pin, e-Ondiris source-COW and Adata quarterly source-COW. */
 export async function planMainSource(tx: Database, context: SectionContext, fresh = false): Promise<MainSourcePlan> {
   const [row] = await tx
-    .select()
+    .select({
+      id: mainInformation.id,
+      companyPhone: mainInformation.companyPhone,
+      contactEmail: mainInformation.contactEmail,
+    })
     .from(mainInformation)
     .where(
       and(
@@ -375,7 +380,7 @@ async function sourceEntry(tx: Database, kind: string, code: string | null): Pro
 /** Caller owns an unfrozen working revision and its exact full-value audit/COW transaction. */
 export async function applyMainSourcePlan(tx: Database, context: SectionContext, plan: MainSourcePlan): Promise<void> {
   const [target] = await tx
-    .select()
+    .select({ id: mainInformation.id })
     .from(mainInformation)
     .where(
       and(
