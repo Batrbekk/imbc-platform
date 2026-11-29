@@ -79,6 +79,7 @@ function fixture(
         bin: p.bin,
         lifecycle,
         published: lifecycle === "pending_changes",
+        visibleToOperators: lifecycle === "pending_changes",
         expanded: lifecycle === "pending_changes",
         currentNdaAccepted: true,
         tier: null,

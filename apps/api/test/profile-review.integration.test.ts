@@ -400,7 +400,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const g = await verifiedFixture(),
         baseline = await state(g);
       const portal = new ManufacturerPortalService(appPool,new AuditService(drizzle(appPool,{schema:s,casing:"snake_case"})));
-      expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'verified',published:true,expanded:true});
+      // IMBC-11: no due-diligence result yet, so the verified profile is not in the operator catalogue.
+      expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'verified',published:true,visibleToOperators:false,expanded:true});
       await expect(portal.read({...g.actor,organizationId:other.organizationId},null)).rejects.toMatchObject({status:403});
       const protectedReads=async()=> {
         const args=[g.actor.id,g.actor.organizationId];

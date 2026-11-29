@@ -173,7 +173,7 @@ function stubWorkspace(user: Me) {
     "GET /api/v1/dashboard/director-summary": {body:{verification:{total:0,verified:0,unverified:0},inquiries:{total:0,waiting:0,replied:0},surveys:{current:0,previous:0},generatedAt:DASHBOARD.generatedAt}},
     "GET /api/v1/dictionaries/commodity_type/choices": {body:{items:[],total:0,page:1,pageSize:100}},
     [`GET ${OWN_PROFILE}`]: { body: OWN_PROFILE_BODY },
-    "GET /api/v1/profiles/own/portal":{body:{accountId:ACCOUNT_ID,organizationId:ORGANIZATION_ID,profileId:OWN_PROFILE_BODY.profileId,organizationName:OWN_PROFILE_BODY.organizationName,bin:OWN_PROFILE_BODY.bin,lifecycle:"draft",published:false,expanded:false,currentNdaAccepted:false,tier:null,surveyed:false,agarProgramme:null,lastConfirmedAt:null,updatedAt:"2026-11-11T10:00:00Z",submittedAt:null,verifiedAt:null,asOfDate:"2026-11-11",certificates:[],remarks:[],history:[]}},
+    "GET /api/v1/profiles/own/portal":{body:{accountId:ACCOUNT_ID,organizationId:ORGANIZATION_ID,profileId:OWN_PROFILE_BODY.profileId,organizationName:OWN_PROFILE_BODY.organizationName,bin:OWN_PROFILE_BODY.bin,lifecycle:"draft",published:false,visibleToOperators:false,expanded:false,currentNdaAccepted:false,tier:null,surveyed:false,agarProgramme:null,lastConfirmedAt:null,updatedAt:"2026-11-11T10:00:00Z",submittedAt:null,verifiedAt:null,asOfDate:"2026-11-11",certificates:[],remarks:[],history:[]}},
     [`GET ${OWN_SECTIONS}`]: { body: overview({ profileId: OWN_PROFILE_BODY.profileId, profileStatus: "draft", completenessPct: 0 }) },
     "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
     "GET /api/v1/reviews/queue/experts": { body: [] },

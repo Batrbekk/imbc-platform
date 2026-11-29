@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { catalogDownloadContext, type ManufacturerPortal } from "@imbc/contracts";
+import en from "../messages/en.json";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
 import { overview } from "./support/profile-fixtures";
@@ -16,6 +17,7 @@ const portal: ManufacturerPortal = {
   bin: null,
   lifecycle: "draft",
   published: false,
+  visibleToOperators: false,
   expanded: false,
   currentNdaAccepted: false,
   tier: null,
@@ -84,6 +86,7 @@ describe("MFR-01 · own lifecycle and protected development", () => {
     const api = stub({
       ...portal,
       published: true,
+      visibleToOperators: true,
       lifecycle: "needs_revision",
       remarks: [{ kind: "contacts", comment: "Synthetic correction" }],
     });
@@ -97,9 +100,43 @@ describe("MFR-01 · own lifecycle and protected development", () => {
   });
 });
 
+it("IMBC-11: a verified profile that operators do not see yet is not called published and gives no check details", async () => {
+  mockSmallScreen(false);
+  stubVisibility(false);
+  renderRoute("/manufacturer/overview", { locale: "en" });
+  const m = en.manufacturerPortal;
+  const status = await statusCard();
+  expect(await within(status).findByText(m.verifiedHiddenNotice)).toBeTruthy();
+  expect(within(status).getByText(m.verifiedHidden)).toBeTruthy();
+  expect(within(status).queryByText(m.published)).toBeNull();
+  expect(status.textContent).not.toMatch(/\b(diligence|adata|red|amber|green)\b/i);
+  fireEvent.click(within(status).getByRole("link", { name: m.viewAsOperator }));
+  expect(await screen.findByText(m.previewHidden)).toBeTruthy();
+});
+it("IMBC-11: a profile in the operator catalogue is published", async () => {
+  mockSmallScreen(false);
+  stubVisibility(true);
+  renderRoute("/manufacturer/overview", { locale: "en" });
+  const m = en.manufacturerPortal;
+  const status = await statusCard();
+  expect(await within(status).findByText(m.published)).toBeTruthy();
+  expect(within(status).queryByText(m.verifiedHiddenNotice)).toBeNull();
+});
+async function statusCard() {
+  return waitFor(() => {
+    const card = document.querySelector<HTMLElement>("[data-manufacturer-status]");
+    expect(card).not.toBeNull();
+    return card!;
+  });
+}
+function stubVisibility(visibleToOperators: boolean) {
+  const api = stub({ ...portal, published: true, visibleToOperators, expanded: true, lifecycle: "verified", tier: "tier_1" });
+  return api;
+}
+
 it("renewing the Class F NDA keeps own development available while linking to protected documents", async () => {
   mockSmallScreen(false);
-  const api = stub({ ...portal, published: true, expanded: true, lifecycle: "verified" });
+  const api = stub({ ...portal, published: true, visibleToOperators: true, expanded: true, lifecycle: "verified" });
   renderRoute("/manufacturer/development", { locale: "en" });
   expect((await screen.findByRole("link", { name: "Review the NDA" })).getAttribute("href")).toBe(
     "/manufacturer/forecast",
@@ -113,6 +150,7 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
   const v: ManufacturerPortal = {
     ...portal,
     published: true,
+    visibleToOperators: true,
     expanded: true,
     lifecycle: "verified",
     currentNdaAccepted: true,

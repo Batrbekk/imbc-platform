@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useOwnProfileAuthority } from "@/features/profile/scope";
+import { useManufacturerPortal } from "./data";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { buttonClass } from "@/portal/ui/button";
@@ -26,7 +27,8 @@ const order: SectionKind[] = [
 export function ManufacturerPreviewPage() {
   const me = useMe(),
     s = useOwnProfileAuthority("manufacturer-preview"),
-    t = useTranslations("manufacturerPortal");
+    t = useTranslations("manufacturerPortal"),
+    portal = useManufacturerPortal();
   const enabled = s.allowed && !me.data?.gates.initialNdaRequired;
   const q = useQuery({
     queryKey: s.queryKey,
@@ -47,12 +49,24 @@ export function ManufacturerPreviewPage() {
       ) : !q.data ? (
         <p role="status">{t("load")}</p>
       ) : (
-        <PreviewContent view={q.data} />
+        <PreviewContent
+          view={q.data}
+          hidden={portal.view?.profileId === q.data.profileId && !portal.view.visibleToOperators}
+        />
       )}
     </>
   );
 }
-export function PreviewContent({ view: v, embedded = false }: { view: ManufacturerPreview; embedded?: boolean }) {
+export function PreviewContent({
+  view: v,
+  embedded = false,
+  hidden = false,
+}: {
+  view: ManufacturerPreview;
+  embedded?: boolean;
+  /** IMBC-11: verified, but not in the operator catalogue yet. */
+  hidden?: boolean;
+}) {
   const t = useTranslations("manufacturerPortal"),
     label = useTranslations("profileEditor.sections"),
     p = useTranslations("profile"),
@@ -167,7 +181,7 @@ export function PreviewContent({ view: v, embedded = false }: { view: Manufactur
         <div className="imbc-card p-4 flex flex-wrap items-center justify-between gap-3" data-manufacturer-preview>
           <div className="flex items-center gap-2 min-w-0">
             <Icon name="eye" />
-            <span>{t(v.published ? "previewPublished" : "previewUnpublished")}</span>
+            <span>{t(v.published ? (hidden ? "previewHidden" : "previewPublished") : "previewUnpublished")}</span>
           </div>
           <Link className={buttonClass({})} to="/profile">
             <Icon name="arrow-left" />

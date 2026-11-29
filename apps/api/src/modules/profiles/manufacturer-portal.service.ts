@@ -36,6 +36,7 @@ export class ManufacturerPortalService {
             name: string;
             bin: string | null;
             lifecycle: string;
+            visible: boolean;
             currentNda: boolean;
             surveyed: boolean;
             agarProgramme: unknown;
@@ -56,6 +57,9 @@ export class ManufacturerPortalService {
           select closed_at,case when rejected then 'returned' else 'published' end from reports union all
           select ${p.registeredAt.toISOString()}::timestamptz,'registered')
         select o.name,o.bin,public.manufacturer_portal_lifecycle(${p.id},o.id) as lifecycle,
+          -- IMBC-11, REV-07: what operators actually see — the catalogue projection, not the review status.
+          (exists(select 1 from public.catalog_visible c where c.profile_id=${p.id} and c.organization_id=o.id)
+            and public.catalog_projection_current(${p.id})) as visible,
           (current_timestamp at time zone 'Asia/Almaty')::date::text as "asOfDate",
           exists(select 1 from public.nda_version v join public.account_nda_acceptance a on a.nda_version_id=v.id
             where v.is_current and v.body ~ '[^[:space:]]' and a.user_account_id=${actor.id} and a.organization_id=o.id and
@@ -88,6 +92,7 @@ export class ManufacturerPortalService {
             bin: r!.bin,
             lifecycle: r!.lifecycle,
             published: verified,
+            visibleToOperators: verified && r!.visible,
             expanded: ['verified', 'pending_changes'].includes(r!.lifecycle),
             currentNdaAccepted: r!.currentNda,
             tier: verified ? (r!.surveyed ? 'tier_2' : 'tier_1') : null,

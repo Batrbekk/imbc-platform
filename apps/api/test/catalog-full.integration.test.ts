@@ -37,6 +37,7 @@ import {catalogPolicySnapshot,authorizeCatalogReader} from '../src/modules/catal
 import {policyForTransaction} from '../src/common/policy.js';
 import {seedDemo} from '../src/database/seed.js';
 import {ProfileSectionsService} from '../src/modules/profiles/profile-sections.service.js';
+import {ManufacturerPortalService} from '../src/modules/profiles/manufacturer-portal.service.js';
 import {submissionHandlers} from './support/profile-submit.js';
 import {DiligenceService} from '../src/modules/due-diligence/diligence.service.js';
 import {FilesService} from '../src/modules/files/files.service.js';
@@ -781,5 +782,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    expect(visible).toContain(bin);expect(visible).not.toContain(marker);expect(visible).not.toContain(id);
   }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
  });
-
+ it('IMBC-11/REV-07: the manufacturer cabinet reports whether operators see the verified profile',async()=>{
+  const portal=new ManufacturerPortalService(app,new AuditService(db));
+  const fresh=await seedSubmissionProfile(pool);await w.verify(fresh);
+  // Verified by the review but without a green or amber due-diligence result: not in the catalogue.
+  expect(await portal.read(fresh.actor,null)).toMatchObject({lifecycle:'verified',published:true,visibleToOperators:false});
+  await w.green(fresh);
+  expect(await portal.read(fresh.actor,null)).toMatchObject({lifecycle:'verified',published:true,visibleToOperators:true});
+ });
 });

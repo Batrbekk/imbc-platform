@@ -99,6 +99,9 @@ function Overview({ view }: { view: ManufacturerPortal }) {
     dates = view.certificates.filter((x) => x.expiresOn),
     days = (d: string) => Math.round((Date.parse(d) - Date.parse(view.asOfDate)) / 86400000);
   const eligible = view.expanded;
+  // IMBC-11, REV-07: "Published" only when operators see the company; a verified profile without a
+  // green or amber due-diligence result is "Verified" with a neutral note (no check details, GEN-08).
+  const live = eligible && view.visibleToOperators;
   const first = view.remarks[0];
   return (
     <section className="space-y-5" data-screen="MFR-01" data-lifecycle={lifecycle}>
@@ -152,10 +155,12 @@ function Overview({ view }: { view: ManufacturerPortal }) {
               </h2>
               <div className="flex flex-wrap gap-2">
                 <Badge
-                  label={t(eligible ? "published" : "state." + lifecycle)}
+                  label={t(live ? "published" : eligible ? "verifiedHidden" : "state." + lifecycle)}
                   tone={
-                    eligible
+                    live
                       ? "success"
+                      : eligible
+                        ? "info"
                       : lifecycle === "under_review"
                         ? "info"
                         : lifecycle === "needs_revision"
@@ -166,6 +171,11 @@ function Overview({ view }: { view: ManufacturerPortal }) {
                 {eligible && view.tier && <Badge tone="info" label={view.tier === "tier_2" ? "Tier 2" : "Tier 1"} />}{" "}
                 {eligible && view.surveyed && <Badge tone="success" label={t("surveyed")} />}
               </div>
+              {eligible && !view.visibleToOperators && (
+                <p className="text-sm text-slate-600" data-manufacturer-visibility>
+                  {t("verifiedHiddenNotice")}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -336,7 +346,7 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
         />
         <Kpi
           label={t("imbcStatus")}
-          value={view.tier ? (view.tier === "tier_2" ? "Tier 2" : "Tier 1") : t("state.verified")}
+          value={view.tier ? (view.tier === "tier_2" ? "Tier 2" : "Tier 1") : t(view.visibleToOperators ? "state.verified" : "verifiedHidden")}
           icon="shield-check"
           tone="success"
           sub={t(view.surveyed ? "development.surveyDone" : "development.surveyAvailable")}

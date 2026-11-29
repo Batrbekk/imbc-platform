@@ -11,6 +11,11 @@ export const manufacturerPortalSchema = z.strictObject({
   bin: z.string().nullable(),
   lifecycle: z.enum(['draft', 'under_review', 'needs_revision', 'verified', 'pending_changes']),
   published: z.boolean(),
+  /**
+   * IMBC-11, REV-07: the profile is in the operator catalogue now. A verified profile stays out of it
+   * until IMBC records a due-diligence result of green or amber; the reason is not disclosed here.
+   */
+  visibleToOperators: z.boolean(),
   expanded: z.boolean(),
   currentNdaAccepted: z.boolean(),
   tier: z.enum(['tier_1', 'tier_2']).nullable(),
