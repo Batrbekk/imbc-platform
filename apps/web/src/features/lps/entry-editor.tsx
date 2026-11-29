@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FieldDescription } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { lpsApi } from "./api";
@@ -33,6 +34,8 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
   const error = (path: string) => issues.has(path) ? t("errors.validation") : undefined;
   const disabled = save.isPending || companyPending;
+  // GEN-08/LPS-09: the company control never signals whether a hidden profile is linked.
+  const companyReadOnly = initial !== null && !mayLinkProfile(authority);
   useEffect(() => { onPendingChange(disabled); }, [disabled, onPendingChange]);
   const patch = (value: Partial<typeof draft>) => setDraft((previous) => ({ ...previous, ...value }));
   const rowActions = (index: number, size: number, move: (direction: -1 | 1) => void, remove: () => void) => <div className="flex flex-wrap gap-2">
@@ -41,8 +44,9 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={remove}>{t("remove")}</Button></div>;
   return <><LpsDialog title={t(initial ? "editEntry" : "newEntry")} description={t("entryDescription")} dirty={authority.visible && dirty} pending={authority.visible && disabled} onClose={onClose}>
     {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <form className="min-w-0 space-y-5 [&>*]:min-w-0" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
-      <LpsCompanyPicker value={draft.companyId} selected={company} error={error("companyId")} disabled={disabled} onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "", ...(draft.companyId!==value?.id && {manufacturerProfileId:""}) }); }} />
-      <Button type="button" variant="outline" disabled={disabled} onClick={() => setCompanyEditor(true)}>{t("newCompany")}</Button>
+      <LpsCompanyPicker value={draft.companyId} selected={company} error={error("companyId")} disabled={disabled || companyReadOnly} onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "", ...(draft.companyId!==value?.id && {manufacturerProfileId:""}) }); }} />
+      {companyReadOnly && <FieldDescription>{t("errors.profileLinkRequiresCatalog")}</FieldDescription>}
+      <Button type="button" variant="outline" disabled={disabled || companyReadOnly} onClick={() => setCompanyEditor(true)}>{t("newCompany")}</Button>
       <div className="grid gap-4 sm:grid-cols-2"><LpsReferencePicker kind="programme" label={t("columns.sourceType")} value={draft.sourceTypeId ?? null} selected={initial ? [initial.sourceType] : []} hint={initial ? undefined : t("defaultLps")} disabled={disabled} onChange={(value) => patch({ sourceTypeId: value ?? initial?.sourceType.id })} />
         <LpsReferencePicker kind="lps_status" label={t("statusRequired")} error={error("statusId")} value={draft.statusId || null} selected={initial ? [initial.status] : []} disabled={disabled} onChange={(value) => patch({ statusId: value ?? "" })} /></div>
       <LpsField label={t("scopeRequired")} error={error("scopeDescription")} multiline value={draft.scopeDescription} disabled={disabled} onChange={(value) => patch({ scopeDescription: value })} />

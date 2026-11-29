@@ -1648,6 +1648,7 @@
       "busy": "Another action is using this record. Try again shortly.",
       "reference": "Select valid current reference values. Existing retired choices can be retained in their original fields.",
       "childScope": "A location or contact no longer belongs to this entry. Check the form before saving again.",
+      "profileLinkRequiresCatalog": "Only an expert or director can change the project company or its manufacturer profile link.",
       "companyInUse": "This company has active LPS entries. Delete those entries before deleting the company.",
       "defaultUnavailable": "The LPS reference values are not yet available. Contact IMBC.",
       "conflict": "The record changed or cannot be saved now. Your form changes have been kept.",

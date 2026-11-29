@@ -157,7 +157,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect(forbidden.status).toBe(403);
     expect((await staff.send('POST','/api/v1/lps/entries','administrator',{companyId:first.company.id,statusId:refs.planning,scopeDescription:'Rejected link',manufacturerProfileId:profile})).status).toBe(403);
     expect((await pool.query('select manufacturer_profile_id from lps_entry where id=$1',[first.id])).rows[0].manufacturer_profile_id).toBeNull();
+    // GEN-08/LPS-09: use the identical URL before and after linking, including null and forged assignment.
+    const forbiddenWrites=async()=>Promise.all([{companyId:unknown.company.id},{manufacturerProfileId:null},{manufacturerProfileId:profile}].map(async patch=>{
+      const response=await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(first),...patch});
+      return {status:response.status,problem:await response.json()};
+    }));
+    const unlinkedDenials=await forbiddenWrites();
+    expect(unlinkedDenials.map(x=>x.status)).toEqual([403,403,403]);
     const linked=lpsEntryReadSchema.parse(await body(await staff.send('PUT','/api/v1/lps/entries/'+first.id,'expert',{...write(first),manufacturerProfileId:profile})));
+    const linkedDenials=await forbiddenWrites();
+    expect(linkedDenials).toEqual(unlinkedDenials);
+    for (const {problem} of linkedDenials) expect(problem).toMatchObject({code:'lps_profile_link_requires_catalog'});
+
     expect((await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(linked),manufacturerProfileId:null})).status).toBe(403);
     expect((await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(linked),companyId:unknown.company.id})).status).toBe(403);
     const ordinary=await body(await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(linked),comment:'ordinary staff edit'}));

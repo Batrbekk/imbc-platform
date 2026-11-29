@@ -45,6 +45,11 @@ class LpsScopeDenied extends ProblemException {
     super(403, code, title);
   }
 }
+const profileLinkRequiresCatalog = {
+  en: 'Only an expert or director can change the project company or its manufacturer profile link.',
+  ru: 'Изменить компанию проекта или его связь с профилем производителя могут только эксперт и директор.',
+  kk: 'Жобаның компаниясын немесе оның өндіруші профилімен байланысын тек сарапшы мен директор өзгерте алады.',
+} as const;
 const decisionSessionChanged = {
   kk: 'Ағымдағы сеанс шешім дайындалған аккаунтқа сәйкес келмейді.',
   ru: 'Текущий сеанс не соответствует аккаунту, в котором подготовили решение.',
@@ -95,13 +100,15 @@ export class LpsService {
       throw error;
     }
   }
-  private requireProfileSelection(policy: PolicyEngine, role: AuthUser['role']) {
-    if (policy.can(role, 'lps.edit', 'g_lps') !== 'all' ||
-        !canReadInternalProfileLink(policy, role)) throw new LpsScopeDenied();
+  private requireProfileSelection(policy: PolicyEngine, actor: AuthUser) {
+    if (policy.can(actor.role, 'lps.edit', 'g_lps') !== 'all' || !canReadInternalProfileLink(policy, actor.role)) {
+      const locale = actor.locale === 'en' || actor.locale === 'kk' ? actor.locale : 'ru';
+      throw new LpsScopeDenied('lps_profile_link_requires_catalog', profileLinkRequiresCatalog[locale]);
+    }
   }
   manufacturerProfiles(context: Context, raw: unknown) {
     return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.manufacturerProfiles, async (tx, policy) => {
-      this.requireProfileSelection(policy, context.actor.role);
+      this.requireProfileSelection(policy, context.actor);
       const { q, profileId, locale } = lpsManufacturerLookupQuerySchema.parse(raw);
       const like = q === undefined ? null : `%${escapeLpsLike(q)}%`;
       // Use the internal catalogue's current names, including the editable producer drafts visible to these staff.
@@ -410,7 +417,7 @@ export class LpsService {
         sourceTypeId = defaultType.rows[0]?.id;
         if (!sourceTypeId) throw new ProblemException(503, 'lps_default_unavailable', 'Справочник LPS ещё не настроен');
       }
-      await this.entryChoices(tx, policy, context.actor.role, input, sourceTypeId, null);
+      await this.entryChoices(tx, policy, context.actor, input, sourceTypeId, null);
       if (input.locations.some((value) => value.id) || input.contacts.some((value) => value.id)) throw childScope();
       const result = await tx.execute<{
         id: string;
@@ -442,7 +449,7 @@ export class LpsService {
       const profileId = input.manufacturerProfileId === undefined
         ? before.company.id === input.companyId ? before.manufacturerProfileId ?? null : null
         : input.manufacturerProfileId;
-      await this.entryChoices(tx, policy, context.actor.role, input, sourceTypeId, before);
+      await this.entryChoices(tx, policy, context.actor, input, sourceTypeId, before);
       const ownedLocations = new Set(before.locations.map((value) => value.id)),
         ownedContacts = new Set(before.contacts.map((value) => value.id));
       if (
@@ -462,15 +469,15 @@ export class LpsService {
   private async entryChoices(
     tx: Database,
     policy: PolicyEngine,
-    role: AuthUser['role'],
+    actor: AuthUser,
     input: LpsEntryWrite,
     sourceTypeId: string,
     before: Awaited<ReturnType<LpsService['entry']>> | null,
   ) {
-    // Moving companies drops the old association too; it requires the same permission as an explicit unlink.
-    const dropsLink = before?.manufacturerProfileId && (input.manufacturerProfileId === null || before.company.id !== input.companyId);
-    if (input.manufacturerProfileId || dropsLink)
-      this.requireProfileSelection(policy, role);
+    // GEN-08/LPS-09: authorize the requested operation without consulting the hidden link.
+    if (before ? input.manufacturerProfileId !== undefined || input.companyId !== before.company.id : input.manufacturerProfileId != null) {
+      this.requireProfileSelection(policy, actor);
+    }
     if (input.manufacturerProfileId && !(await tx.execute(sql`
       select p.id from manufacturer_profile p join organizations o on o.id=p.organization_id
       where p.id=${input.manufacturerProfileId} and o.type='manufacturer' for key share of p, o`)).rows.length)

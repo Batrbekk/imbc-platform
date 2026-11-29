@@ -207,6 +207,8 @@ describe("LPS producer-independent register", () => {
     const calls=stubLps("administrator",{"GET /api/v1/lps/entries":{body:lpsList([entry])},[`GET /api/v1/lps/entries/${entry.id}`]:{body:entry},[`PUT /api/v1/lps/entries/${entry.id}`]:{body:entry}});
     const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     const dialog=await screen.findByRole("dialog");expect(within(dialog).queryByDisplayValue(entry.manufacturerProfileId)).toBeNull();
+    expect(within(dialog).getByText("Only an expert or director can change the project company or its manufacturer profile link.")).toBeTruthy();
+    expect(within(dialog).getByRole("button",{name:en.lps.newCompany})).toHaveProperty("disabled",true);
     await user.click(within(dialog).getByRole("button",{name:en.lps.save}));
     await waitFor(()=>expect(responses(calls,"PUT","entries")).toHaveLength(1));
     expect(JSON.parse(String(responses(calls,"PUT","entries")[0][1]?.body))).not.toHaveProperty("manufacturerProfileId");
