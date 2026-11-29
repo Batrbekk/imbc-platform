@@ -80,7 +80,7 @@ def runtime(rev,cp):
     # Only execute the two fixed, administrator-reviewed installed files, never release code supplied in a request.
     check(digest(installed.read_bytes())==digest((src/TOOL).read_bytes()) and digest(library.read_bytes())==digest((src/GUARD).read_bytes()))
     sources=[TOOL,GUARD,'scripts/portal-qa/qa-target.mjs','scripts/portal-qa/owned-activation.mjs','scripts/portal-qa/manufacturer-request/stage-scope.mjs','scripts/portal-qa/manufacturer-request/run.mjs','scripts/portal-qa/manufacturer-request/profile.mjs','scripts/portal-qa/browser.mjs','compose.yaml','compose.azure.yaml']
-    sources += ['scripts/portal-qa/observer-invitation.mjs', 'scripts/portal-qa/lps-director.mjs', 'apps/api/src/modules/health/health.controller.ts', 'apps/api/src/modules/health/qa-instance.ts']
+    sources += ['scripts/portal-qa/observer-invitation.mjs', 'scripts/portal-qa/lps-director.mjs', 'scripts/portal-qa/lps-director-flow.mjs', 'apps/api/src/modules/health/health.controller.ts', 'apps/api/src/modules/health/qa-instance.ts']
     for f in sources:
         trusted_file(src/f)
         for directory in (src/f).parents:
