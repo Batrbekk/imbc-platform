@@ -16,3 +16,7 @@ export const adminRegistryPage=z.strictObject({items:z.array(adminRegistryRow),o
 export const adminRegistryChangeSchema=z.strictObject({archived:z.boolean(),version:z.int().min(0).max(2147483646),operationKey:z.uuid()});
 export const adminRegistryReceipt=z.strictObject({id:z.uuid(),archived:z.boolean(),version:z.int().positive()});
 export type AdminRegistryRow=z.infer<typeof adminRegistryRow>;
+export const adminFileFormats=['PDF','DOCX','XLSX','JPG','PNG'] as const;
+const portalFileFormats=z.array(z.enum(adminFileFormats)).min(1).max(5).refine(a=>new Set(a).size===a.length);
+export const adminRuntimeSettings=z.strictObject({version:count,maxFileMb:z.int().min(1).max(25),formats:portalFileFormats,idleMinutes:z.int().min(5).max(30)});
+export type AdminRuntimeSettings=z.infer<typeof adminRuntimeSettings>;

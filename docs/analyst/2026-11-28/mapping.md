@@ -18,7 +18,7 @@
 | `nda_acceptances` | — | уточняется в фазе 5 |
 | `help_articles` | — | уточняется в фазе 5 |
 | `help_article_roles` | — | уточняется в фазе 5 |
-| `portal_settings` | — | уточняется в фазе 5 |
+| `portal_settings` | `portal_runtime_settings` | ADM-11, 0085: [рабочая DBML](../../architecture/dbml/portal-runtime-settings.dbml). Размер/форматы загрузок и время бездействия с проверкой при использовании, версия и аудит. Правила пароля в Keycloak; период актуализации — календарный квартал. |
 | `integration_settings` | — | уточняется в фазе 5 |
 | `integration_runs` | — | уточняется в фазе 5 |
 | `regions` | — | уточняется в фазе 5 |

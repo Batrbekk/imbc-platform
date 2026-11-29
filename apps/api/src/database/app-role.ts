@@ -109,6 +109,11 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`GRANT SELECT (profile_id,archived,version) ON public.admin_registry_state TO ${name}`);
       await client.query(`GRANT EXECUTE ON FUNCTION public.admin_registry_set(uuid,uuid,uuid,text,uuid,boolean,int,uuid,inet) TO ${name}`);
     }
+    if ((await client.query("select to_regclass('public.portal_runtime_settings') is not null as present")).rows[0]?.present) {
+      await client.query(`REVOKE ALL ON public.portal_runtime_settings FROM ${name}`);
+      await client.query(`GRANT SELECT(singleton,version,max_file_mb,formats,idle_minutes) ON public.portal_runtime_settings TO ${name}`);
+      await client.query(`GRANT EXECUTE ON FUNCTION public.portal_runtime_settings_set(uuid,uuid,uuid,text,int,int,text[],int,inet) TO ${name}`);
+    }
     const help = await client.query("SELECT to_regclass('public.help_articles') IS NOT NULL AS present");
     if (help.rows[0]?.present) {
       await client.query(`REVOKE DELETE, TRUNCATE ON help_articles, portal_help_contact FROM ${name}`);

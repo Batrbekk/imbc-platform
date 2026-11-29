@@ -1,0 +1,10 @@
+// ADM-11, AUTH-03, DATA-06. Singleton preferences narrow file and idle limits. Previously stored files are unchanged.
+Table portal_runtime_settings {
+  singleton boolean [pk, default: true, note: "Must be true; exactly one installed row"]
+  version int [not null, default: 0, note: "Compared and incremented atomically; subsequent writes require an authenticated IMBC administrator"]
+  max_file_mb int [not null, default: 25, note: "1–25 MiB; bounded common multipart intake"]
+  formats text[] [not null, note: "Non-empty distinct subset of PDF, DOCX, XLSX, JPG, PNG; special private-inquiry presentation handling remains domain-specific"]
+  idle_minutes int [not null, default: 30, note: "5–30; absolute 12 h expiry and IdP password rules are never weakened"]
+  changed_by uuid [ref: > user_accounts.id]
+  changed_at timestamptz [not null, default: `now()`]
+}

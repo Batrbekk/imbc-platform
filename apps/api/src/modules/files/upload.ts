@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type AllowedMediaType, fileExtensionMatches, MAX_FILE_BYTES } from '@imbc/contracts';
+import { ALLOWED_FILE_TYPES, type AllowedMediaType, fileExtensionMatches, MAX_FILE_BYTES } from '@imbc/contracts';
 import {
   type CallHandler,
   type ExecutionContext,
@@ -14,7 +14,8 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Request, Response } from 'express';
-import { finalize, type Observable } from 'rxjs';
+import { defer, finalize, mergeMap, type Observable } from 'rxjs';
+import { uploadSettings } from '../admin/runtime-settings.js';
 import { ProblemException } from '../../common/problem.js';
 import { detectMediaType } from './file-type.js';
 import { UPLOAD_SLOTS, UploadSlots } from './upload-slots.js';
@@ -150,7 +151,17 @@ export function uploadInterceptor(options: {
       req.once('error', onDisconnect);
       try {
         // Ошибки самого маршрута идут через Observable и сюда не попадают.
-        const handled = await this.multer.intercept(context, next);
+        const handled = await this.multer.intercept(context, {handle:()=>defer(async()=>{
+          const part=req.file;
+          if (!part || !Buffer.isBuffer(part.buffer)) return;
+          const policy=await uploadSettings(req.auth!);
+          if(part.buffer.length>policy.maxFileMb*1024*1024) throw new ProblemException(413,'file_too_large','Размер файла превышает разрешённый предел');
+          if(policy.formats.length===5)return;
+          const actual=await detectMediaType(part.buffer);
+          if(actual && !policy.formats.some(f=>f.toLowerCase()===ALLOWED_FILE_TYPES[actual]))
+            throw new ProblemException(415,'file_type_not_allowed','Тип файла отключён в настройках портала');
+          // The domain still checks content, extension and structure, including the special presentation rule for private inquiries.
+        }).pipe(mergeMap(()=>next.handle()))});
         parsing = false;
         return handled.pipe(finalize(release));
       } catch (error) {

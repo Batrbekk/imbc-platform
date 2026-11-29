@@ -1,7 +1,8 @@
+import {readRuntimeSettings} from './runtime-settings.js';
 import {z} from 'zod';
 import {auditIp} from '../../common/audit-ip.js';
 import type {Database} from '../../database/database.module.js';
-import {adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
+import {adminRuntimeSettings,adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
 import {Body,Param,Put,Query,Controller,Get,Header,Headers,Inject,Req} from '@nestjs/common';
 import {sql} from 'drizzle-orm';
 import type {Request} from 'express';
@@ -26,6 +27,20 @@ export class AdminPortalOverviewController{
    if(!(await policyForTransaction(tx)).can(a.user.role,'accounts.manage'))throw denied();
    const value=await work(tx,token);if(!unexpired()||req.aborted)throw denied();return value;
   });if(result===null)throw denied();return result;
+ }
+ @Get('settings') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
+ settings(@Auth() a:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  return this.scoped(a,req,context,tx=>readRuntimeSettings(tx,true));
+ }
+ @Put('settings') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
+ updateSettings(@Auth() a:AuthContext,@Req() req:Request,@Body() raw:unknown,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  const f=parseOrThrow(adminRuntimeSettings,raw);
+  return this.scoped(a,req,context,async(tx,token)=>{
+   const v=(await tx.execute<{value:unknown}>(sql`select public.portal_runtime_settings_set(${a.user.id},${a.user.organizationId},${a.sessionId},${token},${f.version},${f.maxFileMb},ARRAY[${sql.join(f.formats.map(x=>sql`${x}`),sql`,`)}]::text[],${f.idleMinutes},${auditIp(req)}::inet) value`)).rows[0]?.value;
+   if(!v)throw denied();
+   if(z.object({error:z.literal('conflict')}).safeParse(v).success)throw new ProblemException(409,'conflict','Настройки изменились. Обновите страницу.');
+   return parseResponse(adminRuntimeSettings,v,'настройки портала');
+  });
  }
  @Get('manufacturers') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
  manufacturers(@Auth() a:AuthContext,@Req() req:Request,@Query() raw:unknown,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){

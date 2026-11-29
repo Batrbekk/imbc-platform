@@ -1,3 +1,6 @@
+import {DB} from '../src/database/database.module.js';
+import {OrgChartSampleController} from '../src/modules/files/org-chart-sample.controller.js';
+import {OrgChartSampleService} from '../src/modules/files/org-chart-sample.service.js';
 import {CatalogService} from '../src/modules/catalog/catalog.service.js';
 import {CatalogPullService} from '../src/modules/catalog/catalog-pull.service.js';
 import {CatalogDeliveryService} from '../src/modules/catalog/catalog-delivery.service.js';
@@ -12,7 +15,7 @@ import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {z} from 'zod';
-import {ROLES,adminOperationsOverviewSchema,adminRegistryPage,catalogDownloadContext,type Role} from '@imbc/contracts';
+import {ROLES,adminRuntimeSettings,adminOperationsOverviewSchema,adminRegistryPage,catalogDownloadContext,type Role} from '@imbc/contracts';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
 import * as schema from '../src/database/schema/index.js';
 import {AdminPortalOverviewController} from '../src/modules/admin/portal-overview.controller.js';
@@ -23,7 +26,7 @@ import {startHttp,type HttpStand} from './support/http.js';
 import {openTestPool,resetDatabase,migrateThrough} from './support/database.js';
 import {ORGANIZATION_TYPE} from './support/organization-type.js';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin operations overview',()=>{
- let owner:pg.Pool,runtime:pg.Pool,http:HttpStand,installed=false,pull:CatalogPullService;
+ let owner:pg.Pool,runtime:pg.Pool,http:HttpStand,installed=false,acceptedUploads=0,pull:CatalogPullService;
  const restricted='adm_ov_'+randomUUID().replaceAll('-','');
  type Who={user:AuthUser;token:string};
  const actors={} as Record<Role,Who>;
@@ -43,8 +46,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
  const db=drizzle(runtime,{schema,casing:'snake_case'});
  const audit=new AuditService(db),catalog=new CatalogService(db,{} as never,audit);
  pull=new CatalogPullService(db,audit,catalog,{} as never,{} as never);const delivery=new CatalogDeliveryService(db,audit,catalog,{} as never,{} as never);
- http=await startHttp({controllers:[AdminPortalOverviewController,CatalogController,CatalogDeliveryController,CatalogPullController],sessions:new SessionService(db,{} as never),
-   providers:[{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
+ http=await startHttp({controllers:[OrgChartSampleController,AdminPortalOverviewController,CatalogController,CatalogDeliveryController,CatalogPullController],sessions:new SessionService(db,{} as never),
+   providers:[{provide:DB,useValue:db},{provide:OrgChartSampleService,useValue:{upload:async()=>{acceptedUploads++;return {ok:true};}}},{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
  },120000);
  afterAll(async()=>{await http?.close();await runtime?.end();if(installed)await owner.query('drop owned by '+restricted+'; drop role '+restricted);await owner?.end();});
  function read(a:Who,context=catalogDownloadContext(a.user)){return fetch(http.base+'/api/v1/admin/portal/overview',{headers:{cookie:'imbc-session='+a.token,'x-imbc-catalog-context':context}});}
@@ -84,6 +87,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
    expect((await act(actors.administrator,draft.profile,true,0)).status).toBe(200);
    expect((await act(actors.administrator,draft.profile,false,1)).status).toBe(200);expect(await visible(draft.profile)).toBe(false);
   }finally{await wf.close();}
+ });
+ it('applies only authenticated administrative limits: concurrent revision conflict, unchanged old uploads, and an existing idle session is rejected',async()=>{
+  const who=actors.administrator,settings=(a:Who,data?:unknown)=>fetch(http.base+'/api/v1/admin/portal/settings',{method:data?'PUT':'GET',headers:{cookie:'imbc-session='+a.token,'x-imbc-catalog-context':catalogDownloadContext(a.user),origin:'https://imbc.example.kz','content-type':'application/json'},body:data?JSON.stringify(data):undefined});
+  const initial=await settings(who);expect(initial.status).toBe(200);const cfg=adminRuntimeSettings.parse(await initial.json());
+  const uploads=(bytes:Uint8Array<ArrayBuffer>,name:string)=>{const body=new FormData();body.append('file',new Blob([bytes]),name);return fetch(http.base+'/api/v1/org-chart-sample',{method:'POST',headers:{cookie:'imbc-session='+who.token,origin:'https://imbc.example.kz'},body});};
+  const png=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aunsAAAAASUVORK5CYII=','base64'));
+  const original=await uploads(png,'synthetic.png');expect(original.status).toBe(201);expect(acceptedUploads).toBe(1);
+  const next={...cfg,formats:['PDF'],maxFileMb:1,idleMinutes:5};
+  for(const role of ROLES.filter(r=>r!=='administrator'))expect((await settings(actors[role],next)).status).toBe(403);
+  for(const bad of [{...next,idleMinutes:31},{...next,formats:[]},{...next,maxFileMb:26},{...next,passwordComplexity:false}])expect((await settings(who,bad)).status).toBe(400);
+  const pair=await Promise.all([settings(who,next),settings(who,next)]);expect(pair.map(r=>r.status).sort()).toEqual([200,409]);
+  expect((await uploads(png,'synthetic.png')).status).toBe(415);expect((await uploads(new Uint8Array(1024*1024+1),'size.pdf')).status).toBe(413);expect(acceptedUploads).toBe(1);
+  const inactive={...actors.observer,token:randomToken()};
+  const inactiveHash=createHash('sha256').update(inactive.token).digest('hex');
+  await owner.query("insert into sessions(token_hash,user_id,auth_version,idp_session_id,idp_auth_time,mfa_passed,expires_at,last_seen_at) select $1,id,auth_version,$3,now(),true,now()+interval '1 hour',now()-interval '6 minutes' from user_accounts where id=$2",[inactiveHash,inactive.user.id,randomUUID()]);
+  expect((await read(inactive)).status).toBe(401);
+  const latest=adminRuntimeSettings.parse(await(await settings(who)).json());expect(latest.version).toBe(cfg.version+1);
+  expect((await settings(who,{...cfg,version:latest.version})).status).toBe(200);expect((await uploads(png,'synthetic.png')).status).toBe(201);
+  expect((await owner.query("select count(*)::int as n from audit_entries where action='portal.settings_changed'")).rows[0].n).toBe(2);
  });
  it('counts live accounts and organisations; never labels an unobserved integration healthy, or returns audit payloads',async()=>{
   const admin=actors.administrator;

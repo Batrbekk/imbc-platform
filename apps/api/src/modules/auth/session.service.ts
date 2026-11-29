@@ -1,3 +1,4 @@
+import {readRuntimeSettings,bindUploadPolicy} from '../admin/runtime-settings.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
@@ -255,8 +256,10 @@ export class SessionService {
     const sidRevoked = row.idpSessionId
       ? await db.query.revokedIdpSessions.findFirst({ where: eq(revokedIdpSessions.sid, row.idpSessionId) })
       : true;
+    const policy = await readRuntimeSettings(db);
+    const idleMs=policy.idleMinutes*60_000;
     const now = new Date();
-    const idleExpired = now.getTime() - row.lastSeenAt.getTime() > IDLE_TIMEOUT_MS;
+    const idleExpired = now.getTime() - row.lastSeenAt.getTime() >= idleMs;
     const revoked =
       row.sessionAuthVersion !== row.authVersion ||
       row.state !== 'active' ||
@@ -302,7 +305,8 @@ export class SessionService {
       const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId);
       manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false, expanded:false });
     }
-    return { auth, validUntil: Math.min(row.expiresAt.getTime(), row.lastSeenAt.getTime() + IDLE_TIMEOUT_MS) };
+    if(!locked) bindUploadPolicy(auth,db);
+    return { auth, validUntil: Math.min(row.expiresAt.getTime(), row.lastSeenAt.getTime() + idleMs) };
   }
 
   /** One lookup of the account's own profile: verified publication enables menu links.
