@@ -10,7 +10,6 @@ import {
 } from "@imbc/contracts";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,8 @@ import {
 import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
 import { api, ApiError } from "@/lib/api";
 import { CurrentSubmissionRequirements } from "./current-requirements";
-import { sectionPath } from "./profile-data";
+import { type MissingItem } from "./missing-label";
+import { MissingBySection } from "./missing-list";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 
 type Action = { kind: "send"; request: ProfileSubmitInput } | { kind: "unlock"; request: ProfileUnlockInput };
@@ -88,6 +88,13 @@ export function SubmissionWorkflow({
   );
   const retryable = failure !== null && (!(failure instanceof ApiError) || failure.status >= 500);
   const needsReload = requiresReread;
+  // MAN-41, MAN-42: what the saved sections still lack, shown before the confirmation instead of
+  // only after a refusal. Production does not block sending, as on the server.
+  const knownMissing: MissingItem[] = overview.sections.flatMap((section) =>
+    section.kind === "production" || !section.available
+      ? []
+      : section.completeness.missing.map((item) => ({ kind: section.kind, path: item.path, code: item.code })),
+  );
 
   function openSend() {
     if (busyRef.current || pendingEdits || window.matchMedia(SMALL_SCREEN_QUERY).matches || !sendAllowed || !allAvailable) return;
@@ -257,6 +264,14 @@ export function SubmissionWorkflow({
               {t(action?.kind === "unlock" ? "unlockDescription" : "sendDescription")}
             </DialogDescription>
           </DialogHeader>
+          {action?.kind === "send" && knownMissing.length > 0 && !failure && (
+            <Alert role="status">
+              <AlertDescription>
+                <p className="mb-2">{t("missingBefore")}</p>
+                <MissingBySection items={knownMissing} onNavigate={() => setAction(null)} />
+              </AlertDescription>
+            </Alert>
+          )}
           {action?.kind === "send" && (
             <Field orientation="horizontal">
               <Checkbox id="profile-accuracy" checked={accurate} disabled={busy} onCheckedChange={setAccurate} />
@@ -289,30 +304,23 @@ export function SubmissionWorkflow({
 
 function SubmissionMissing({ failure, onNavigate }: { failure: ApiError; onNavigate: () => void }) {
   const t = useTranslations("profileSubmission");
-  const editor = useTranslations("profileEditor");
-  const kinds = SECTION_KINDS.filter(
-    (kind) =>
-      failure.submissionMissing.some((item) => item.kind === kind) ||
-      failure.submissionRequirements.some((item) => item.kind === kind),
+  const requirementKinds = (["documents", "certificates"] as const).filter((kind) =>
+    failure.submissionRequirements.some((item) => item.kind === kind),
   );
   return (
     <div className="mt-3 space-y-3">
       <p>{t("missingHint")}</p>
-      <ul className="list-inside list-disc space-y-2">
-        {kinds.map((kind) => (
-          <li key={kind}>
-            <Link className="underline underline-offset-4" to={sectionPath(kind)} onClick={onNavigate}>
-              {editor(`sections.${kind}`)}
-            </Link>
-            {(kind === "documents" || kind === "certificates") &&
-              failure.submissionRequirements
-                .filter((item) => item.kind === kind)
-                .map((item, index) => (
-                  <CurrentSubmissionRequirements key={index} kind={kind} ids={item.requiredTypeIds} />
-                ))}
-          </li>
-        ))}
-      </ul>
+      <MissingBySection
+        items={failure.submissionMissing}
+        onNavigate={onNavigate}
+        extraKinds={requirementKinds}
+        extra={(kind) =>
+          (kind === "documents" || kind === "certificates") &&
+          failure.submissionRequirements
+            .filter((item) => item.kind === kind)
+            .map((item, index) => <CurrentSubmissionRequirements key={index} kind={kind} ids={item.requiredTypeIds} />)
+        }
+      />
     </div>
   );
 }

@@ -381,6 +381,72 @@ describe("manufacturer Send and Unlock", () => {
     );
   });
 
+  it("MAN-41/MAN-42: lists the missing fields by section before confirmation and after a refusal", async () => {
+    const missing: Partial<Record<(typeof SECTION_KINDS)[number], { path: string; code: string }[]>> = {
+      main_information: [{ path: "companyPhone", code: "required" }],
+      contacts: [
+        { path: "contacts", code: "contacts_too_few" },
+        { path: "contacts.0.phone", code: "required" },
+      ],
+      products: [{ path: "products.0.commodityTypeId", code: "required" }],
+      documents: [{ path: "requiredTypes.0", code: "document_type_required" }],
+      production: [{ path: "equipment", code: "required" }],
+    };
+    const incomplete = overview({
+      completenessPct: 40,
+      sections: SECTION_KINDS.map((kind, index) => ({
+        ...overview().sections[index],
+        kind,
+        available: true,
+        revisionId: uuid(20 + index),
+        revisionState: "working" as const,
+        editVersion: 3,
+        completeness: { percent: missing[kind] ? 50 : 100, missing: missing[kind] ?? [] },
+      })),
+    });
+    const api = fixture({
+      "GET /api/v1/profiles/own/sections": () => Response.json(incomplete),
+      "GET /api/v1/profiles/own/sections/documents/choices": {
+        body: {
+          requiredTypes: [
+            { id: uuid(701), code: "charter", names: { en: "Company charter", ru: null, kk: null }, customNameAllowed: false },
+          ],
+        },
+      },
+      "POST /api/v1/profiles/own/submit": () =>
+        Response.json(
+          {
+            code: "profile_incomplete",
+            title: "private",
+            missing: [{ kind: "personnel", path: "organisationChartIds", code: "organisation_chart_required" }],
+            requirements: [],
+          },
+          { status: 400 },
+        ),
+    });
+    const { user } = renderRoute("/profile", { locale: "en" });
+    const dialog = await openSend(user);
+    const s = en.profileSubmission;
+    expect(dialog.getByText(s.missingBefore)).toBeTruthy();
+    const list = dialog.getByRole("list", { name: s.missingTitle });
+    for (const kind of ["main_information", "contacts", "products", "documents"] as const)
+      expect(within(list).getByRole("link", { name: en.profileEditor.sections[kind] }).getAttribute("href")).toBe(
+        "/profile/" + kind.replaceAll("_", "-"),
+      );
+    expect(within(list).queryByRole("link", { name: en.profileEditor.sections.production })).toBeNull();
+    expect(within(list).getByText(en.profileEditor.companyPhone)).toBeTruthy();
+    expect(within(list).getByText(s.missing.contactsTooFew)).toBeTruthy();
+    expect(within(list).getByText("Contact 1 — Phone")).toBeTruthy();
+    expect(within(list).getByText(`Product 1 — ${en.profileProducts.type}`)).toBeTruthy();
+    expect(await within(list).findByText("Required document: Company charter")).toBeTruthy();
+    await user.click(dialog.getByRole("checkbox"));
+    await user.click(dialog.getByRole("button", { name: s.confirmSend }));
+    const refused = await dialog.findByRole("list", { name: s.missingTitle });
+    expect(within(refused).getByRole("link", { name: en.profileEditor.sections.personnel })).toBeTruthy();
+    expect(within(refused).getByText(en.profilePersonnel.organisationCharts)).toBeTruthy();
+    expect(postBodies(api.requests)).toHaveLength(1);
+  });
+
   it("uses canonical active review even when retained revisions have no pending pointers, then allows retained C2 resubmit", async () => {
     const api = fixture({}, { profileStatus: "verified", activeAssignmentId: uuid(900), hasUnsubmittedChanges: false });
     const { user } = renderRoute("/profile", { locale: "en" });

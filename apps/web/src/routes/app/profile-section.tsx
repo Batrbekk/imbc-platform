@@ -50,7 +50,7 @@ import { CertificatesForm } from "@/features/profile/certificates-form";
 import { routeSection, useSubmissionState } from "@/features/profile/profile-data";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useSectionDraft } from "@/features/profile/section-draft";
-import { useFormat } from "@/i18n/format";
+import { useMissingLabel } from "@/features/profile/missing-label";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import { useOwnProfileScope, useOwnProfileAuthority } from "@/features/profile/scope";
@@ -358,42 +358,4 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
       <UnsavedDialog {...editor.navigationGuard} />
     </>
   );
-}
-function useMissingLabel(kind: SectionKind) {
-  const t = useTranslations("profileEditor");
-  const format = useFormat();
-  const personnel = useTranslations("profilePersonnel");
-  const documents = useTranslations("profileDocuments");
-  const certificates = useTranslations("profileCertificates");
-  const products = useTranslations("profileProducts");
-  const production = useTranslations("profileProduction");
-  return (path: string) => {
-    const [list, index, field] = path.split(".");
-    if (list === "sites" && field)
-      return `${t("siteNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "address" ? "productionAddress" : field === "regionId" ? "region" : "city")}`;
-    if (list === "contacts" && field)
-      return `${t("contactNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "roleId" ? "role" : (field as "fullName" | "position" | "email" | "phone"))}`;
-    if (kind === "personnel")
-      return personnel(
-        ["managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount","citizenCount"].includes(list)
-          ? list
-          : list === "cvFileIds"
-            ? "cvs"
-            : "organisationCharts",
-      );
-    if (kind === "documents")
-      return /^\d+$/.test(index ?? "")
-        ? documents("requiredNumber", { number: format.number(Number(index) + 1) })
-        : documents("title");
-    if (kind === "certificates")
-      return /^\d+$/.test(index ?? "")
-        ? certificates("requiredNumber", { number: format.number(Number(index) + 1) })
-        : certificates("title");
-    if (kind === "products")
-      return list === "products" && /^\d+$/.test(index ?? "")
-        ? products("number", { number: format.number(Number(index) + 1) })
-        : products("title");
-    if (kind === "production") return production("equipment");
-    return t(path === "companyPhone" ? "companyPhone" : kind === "contacts" ? "contactsTitle" : "sitesTitle");
-  };
 }

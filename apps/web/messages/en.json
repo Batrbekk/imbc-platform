@@ -2667,6 +2667,8 @@
     "unlocked": "The profile has been unlocked.",
     "stateError": "The current review status could not be loaded. Reload before sending or unlocking.",
     "missingHint": "Review the following sections, save any corrections, then confirm accuracy again.",
+    "missingBefore": "The saved profile is not complete yet. IMBC will not accept it until you fill in:",
+    "missingTitle": "Missing information by section",
     "currentRequirements": "Current required types",
     "requirementsLoading": "Loading current requirements…",
     "requirementsError": "Current requirements could not be loaded.",
@@ -2683,7 +2685,17 @@
       "file_content_corrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
       "storage_unavailable": "File storage is unavailable. Try again in a few minutes."
     },
-    "reloadError": "The saved profile could not be reloaded completely. Try reloading again before confirming."
+    "reloadError": "The saved profile could not be reloaded completely. Try reloading again before confirming.",
+    "missing": {
+      "contactsTooFew": "At least three contacts",
+      "focalPoint": "Exactly one focal point among the contacts",
+      "site": "At least one production site",
+      "product": "At least one product",
+      "duplicateProduct": "the same product name and HS code are already used",
+      "document": "Required document: {name}",
+      "certificate": "Required certificate: {name}",
+      "requirementUnavailable": "A required type is not set up in the reference lists. Contact IMBC."
+    }
   },
   "profileReviewHistory": {
     "title": "Last reviewed version",
