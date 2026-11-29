@@ -196,6 +196,12 @@ function Registries({ rows }: { rows: Report["registries"] }) {
     </>
   );
 }
+function Provenance({ report, field }: { report: Report; field: string }) {
+  const t = useTranslations("portalDiligence");
+  return report.overview.manualFields?.includes(field) ? (
+    <small className="adata-note">{t("manualField")}</small>
+  ) : null;
+}
 function Overview({ report }: { report: Report }) {
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
@@ -266,11 +272,14 @@ function Overview({ report }: { report: Report }) {
           {[
             [t("legalName"), report.overview.companyName],
             [t("report.bin"), report.overview.bin],
-            [t("report.taxRegime"), report.overview.taxRegime],
-          ].map(([key, value]) => (
+            [t("report.taxRegime"), report.overview.taxRegime, "taxRegime"],
+          ].map(([key, value, field]) => (
             <div key={key}>
               <dt>{key}</dt>
-              <dd>{value ?? t("unknown")}</dd>
+              <dd>
+                {value ?? t("unknown")}
+                {field && value !== null ? <Provenance report={report} field={field} /> : null}
+              </dd>
             </div>
           ))}
         </dl>
@@ -349,7 +358,10 @@ export function ReportPanel({ report, company, close }: { report: Report; compan
                 <>
                   <div className="adata-regime">
                     <span>{t("report.taxRegime")}</span>
-                    <strong>{report.overview.taxRegime ?? t("unknown")}</strong>
+                    <strong>
+                      {report.overview.taxRegime ?? t("unknown")}
+                      {report.overview.taxRegime !== null ? <Provenance report={report} field="taxRegime" /> : null}
+                    </strong>
                   </div>
                   <Section id="taxYears" heading={t("report.tabTaxes")}>
                     <DataTable
@@ -360,7 +372,17 @@ export function ReportPanel({ report, company, close }: { report: Report; compan
                         const text = [String(r.year), money(r.tax), money(r.payroll), money(r.total)];
                         return {
                           text,
-                          cells: [<strong>{text[0]}</strong>, text[1], text[2], <strong>{text[3]}</strong>],
+                          cells: [
+                            <strong>{text[0]}</strong>,
+                            ...(["tax", "payroll", "total"] as const).map((field, i) => (
+                              <>
+                                {field === "total" ? <strong>{text[i + 1]}</strong> : text[i + 1]}
+                                {r[field] !== null ? (
+                                  <Provenance report={report} field={`tax:${r.year}:${field}`} />
+                                ) : null}
+                              </>
+                            )),
+                          ],
                         };
                       })}
                     />
@@ -372,11 +394,17 @@ export function ReportPanel({ report, company, close }: { report: Report; compan
                 <dl className="adata-contract-totals">
                   <div>
                     <dt>{t("report.count")}</dt>
-                    <dd>{report.contracts.count === null ? t("unknown") : fmt.decimal(report.contracts.count)}</dd>
+                    <dd>
+                      {report.contracts.count === null ? t("unknown") : fmt.decimal(report.contracts.count)}
+                      {report.contracts.count !== null ? <Provenance report={report} field="contracts:count" /> : null}
+                    </dd>
                   </div>
                   <div>
                     <dt>{t("report.allStatusesTotal")}</dt>
-                    <dd>{money(report.contracts.total)}</dd>
+                    <dd>
+                      {money(report.contracts.total)}
+                      {report.contracts.total !== null ? <Provenance report={report} field="contracts:total" /> : null}
+                    </dd>
                   </div>
                 </dl>
               ))}

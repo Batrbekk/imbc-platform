@@ -324,4 +324,25 @@ describe("OP-03 diligence / IMBC-09", () => {
     expect(payloads[0]).toMatchObject({ attachmentIds: [f] });
     expect(upload).toHaveBeenCalledTimes(1);
   });
+  it("marks only values supplemented by IMBC, including an explicit zero, on each authorized report tab", async () => {
+    const supplemented = {
+      ...report,
+      overview: {
+        ...report.overview,
+        taxRegime: "Manual regime",
+        manualFields: ["taxRegime", "contracts:count", "tax:2025:tax"],
+      },
+    };
+    stubApi({
+      "GET /api/auth/me": { body: actor("expert") },
+      ["GET " + path]: { body: { ...staff, report: supplemented } },
+    });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: /open.*report/i }));
+    expect(screen.getByText("Added by IMBC").parentElement?.textContent).toContain("Manual regime");
+    await user.click(screen.getByRole("tab", { name: /tax payments/i }));
+    expect(screen.getAllByText("Added by IMBC")).toHaveLength(2);
+    await user.click(screen.getByRole("tab", { name: /contracts/i }));
+    expect(screen.getByText("Added by IMBC").parentElement?.textContent).toContain("0");
+  });
 });
