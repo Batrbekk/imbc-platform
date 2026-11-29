@@ -16,13 +16,15 @@ export function AgarOverview({ data }: { data: Roster }) {
   const t = useTranslations("portal.overview.agar");
   const format = useFormat();
   const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status })}`;
-  const pct = (count: number) => t("percent", { value: format.number(Math.round(100 * count / data.total)) });
+  const pct = (count: number) => format.percent(count / data.total);
   const active = ORDER.filter((status) => data.counts[status] > 0);
   return (
     <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
       <header>
         <h2 className="section-title" id="op01-agar-title">{t("title")}</h2>
-        <p className="section-subtitle" role={data.total===0?"status":undefined}>{t(data.total===0?"notLoaded":"subtitle", { year: String(data.year) })}</p>
+        <p className="section-subtitle" role={data.total === 0 ? "status" : undefined}>
+          {t(data.total === 0 ? "empty" : "subtitle", { year: String(data.year) })} {t("purpose")}
+        </p>
       </header>
       {/* OP-01: the guide is static. Withhold unmeasured counts and drilldowns until the roster arrives. */}
       {data.total>0 && <div className="agar-kpis">

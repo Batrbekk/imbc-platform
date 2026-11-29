@@ -75,7 +75,7 @@ describe("operator overview OP-01", () => {
     expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50.0%");
   });
 
-  it("shows an unloaded year rather than zero KPI values; catalogue distinguishes this from no matches", async () => {
+  it("does not infer the import state from zero published participants; the catalogue honours explicit unloaded metadata", async () => {
     const counts = { under_assessment: 0, recommendations_issued: 0, in_implementation: 0, ceased: 0 };
     stubApi({
       "GET /api/auth/me": { body: OPERATOR },
@@ -84,7 +84,7 @@ describe("operator overview OP-01", () => {
     });
     const { router } = renderRoute("/dashboard", { locale: "en" });
     const region = await screen.findByRole("region", { name: en.portal.overview.agar.title });
-    expect(within(region).getByText("The 2026 programme participant list has not been loaded.")).toBeTruthy();
+    expect(within(region).getByRole("status").textContent).toContain("No programme participants are published for 2026.");
     expect(region.querySelector("[data-agar-kpi]")).toBeNull();
     await router.navigate("/catalog?agarYear=2025");
     expect(await screen.findByText("The 2025 programme participant list has not been loaded.")).toBeTruthy();

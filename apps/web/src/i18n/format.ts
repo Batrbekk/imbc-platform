@@ -19,6 +19,8 @@ export interface AppFormat {
   dateTime(value: DateInput): string;
   /** Число: «1 234 567,5» (kk, ru), «1,234,567.5» (en). */
   number(value: number): string;
+  /** Whole percentage of a fraction, including the locale’s space before the unit where applicable. */
+  percent(fraction: number): string;
   /** Exact decimal from PostgreSQL numeric, without conversion to a floating-point number. */
   decimal(value: string | null | undefined): string;
 }
@@ -42,6 +44,7 @@ export function useFormat(): AppFormat {
     dateNumeric,
     dateTime: (value) => withDate(value, (date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" })),
     number: (value) => format.number(value),
+    percent: (fraction) => format.number(fraction, { style: "percent", maximumFractionDigits: 0 }),
     decimal: (value) => exactDecimal(value, locale),
   };
 }
@@ -155,6 +158,12 @@ function kazakhNumber(value: number): string {
   return `${sign}${grouped}${digits ? `,${digits}` : ""}`;
 }
 
+// The approved reference falls back to ru-KZ when Chromium lacks native Kazakh ICU data.
+const kazakhPercentLocale =
+  new Intl.DateTimeFormat("kk-KZ", { month: "long", timeZone: "UTC" }).format(new Date("2020-01-01T00:00:00Z")) === "қаңтар"
+    ? "kk-KZ" : "ru-KZ";
+const kazakhPercent = new Intl.NumberFormat(kazakhPercentLocale, { style: "percent", maximumFractionDigits: 0 });
+
 const KAZAKH: AppFormat = {
   dateNumeric,
   date: (value) => withDate(value, (date) => almatyFields(date).date),
@@ -164,6 +173,7 @@ const KAZAKH: AppFormat = {
       return `${date}, ${time}`;
     }),
   number: kazakhNumber,
+  percent: (fraction) => kazakhPercent.format(fraction),
   decimal: (value) => exactDecimal(value, "kk"),
 };
 

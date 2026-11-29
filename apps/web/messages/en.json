@@ -2981,10 +2981,10 @@
         "title": "AGAR development programme",
         "subtitle": "Published programme participants for {year}. All entered at Tier 3.",
         "total": "Total AGAR participants",
-        "percent": "{value}%",
+        "purpose": "IMBC analyses technical gaps in depth and helps companies prepare to meet Operator requirements",
         "distribution": "Participants by status",
         "guide": "AGAR status guide",
-        "empty": "There are no published programme participants for this year.",
+        "empty": "No programme participants are published for {year}. The list may not have been loaded yet.",
         "status": {
           "under_assessment": "Under assessment",
           "recommendations_issued": "Recommendations issued",
