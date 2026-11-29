@@ -2,10 +2,9 @@
 // PORTAL_WRITE_CASE=observer-invitation PORTAL_ENV_FILE=... PORTAL_CHROME=... node scripts/portal-qa/observer-invitation.mjs
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { verifyOwnedObserverActivation } from './owned-activation.mjs';
+import { attestObserverQaScope, verifyOwnedObserverActivation } from './owned-activation.mjs';
 
 const receipt = {};
 const locale = 'en';
@@ -66,17 +65,6 @@ const verifiedDocument = async (page, path, fixture, reference) => {
     await d.delete();
   }
 };
-const checkPort = (service, port, protocol) => {
-  const project = 'imbc-portal-verification';
-  const name = project + '-' + service + '-1';
-  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 6000 };
-  const [row] = JSON.parse(execFileSync('docker', ['inspect', name], opts));
-  const labels = row.Config.Labels;
-  assert.equal(labels['com.docker.compose.project'], project);
-  assert.equal(labels['com.docker.compose.service'], service);
-  assert(row.State.Running);
-  assert.deepEqual(row.NetworkSettings.Ports[protocol], [{ HostIp: '127.0.0.1', HostPort: String(port) }]);
-};
 const ownedRow = async () => {
   const rows = await api(admin.page, accounts);
   assert.equal(rows.status, 200);
@@ -123,13 +111,7 @@ try {
   process.env.PORTAL_MAIL = wantMail;
   const env = lstatSync(process.env.PORTAL_ENV_FILE);
   assert(env.isFile() && !(env.mode & 0o077), 'The private demo env file is required');
-  if (!isStaging) {
-    const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 6000 };
-    const [context] = JSON.parse(execFileSync('docker', ['context', 'inspect'], opts));
-    assert((process.env.DOCKER_HOST ?? context.Endpoints.docker.Host).startsWith('unix://'));
-    checkPort('nginx', 8786, '80/tcp');
-    checkPort('mailpit', 8787, '8025/tcp');
-  } else {
+  if (isStaging) {
     assert.equal(process.env.PORTAL_STAGE_PROJECT, 'imbc-staging-e8f1692');
     const rev = process.env.PORTAL_STAGE_REVISION;
     assert(/^[a-f0-9]{40}$/.test(rev ?? '') && !rev.startsWith('7db4d11'), 'An updated isolated release revision is required');
@@ -141,6 +123,8 @@ try {
     'Receipt must attest the active isolated release, Admin API readiness and unchanged public service');
     receipt.stagingRevision = rev;
   }
+  attestObserverQaScope({ base: wantApp, revision: receipt.stagingRevision });
+  receipt.scopedRevisionVerified = true;
   const { base, browser: running, dictionary, getMail, signIn } = await import('./browser.mjs');
   browser = running;
   assert.equal(base, wantApp);

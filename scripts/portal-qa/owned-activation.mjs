@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const uuidSource = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
@@ -11,6 +12,7 @@ const manufacturerPrefix = new RegExp('^qa-manufacturer-(' + uuidSource + ')@cab
 const localOrigin = 'http://localhost:8786';
 const stagingOrigin = 'http://127.0.0.1:18080';
 const stageProject = 'imbc-staging-e8f1692';
+const stageHost = 'imbc@imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com';
 const localProject = 'imbc-portal-verification';
 const actions = ['VERIFY_EMAIL', 'UPDATE_PASSWORD'];
 const options = { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 20000, maxBuffer: 1024 * 1024 };
@@ -118,6 +120,35 @@ except Exception:
     sys.exit(1)
 `;
 
+function readObserverScope({ base, revision }, query) {
+  if (base === localOrigin) {
+    assert(!revision);
+    return localRead(query);
+  }
+  assert(base === stagingOrigin && /^[a-f0-9]{40}$/.test(revision ?? '') && !revision.startsWith('7db4d11'));
+  assert.equal(process.env.PORTAL_STAGE_PROJECT, stageProject);
+  const provided = process.env.PORTAL_STAGE_SSH_CONTROL;
+  assert(typeof provided === 'string' && isAbsolute(provided));
+  const own = process.getuid();
+  const info = lstatSync(provided);
+  const control = realpathSync(provided);
+  const directory = lstatSync(dirname(control));
+  assert(info.isSocket() && info.uid === own && (info.mode & 0o077) === 0 &&
+    directory.isDirectory() && directory.uid === own && (directory.mode & 0o077) === 0);
+  const ssh = ['-S', control, '-o', 'ControlMaster=no', '-o', 'ProxyCommand=false', '-o', 'BatchMode=yes'];
+  // Require the same already authenticated, private control session as the loopback tunnel.
+  // If it goes away, refuse instead of opening another connection.
+  execFileSync('/usr/bin/ssh', [...ssh, '-O', 'check', stageHost], options);
+  const request = Buffer.from(JSON.stringify({ revision, query })).toString('base64');
+  return execFileSync('/usr/bin/ssh', [...ssh, '-T', stageHost, 'sudo -n /usr/bin/python3 -'],
+    { ...options, timeout: 30000, input: 'INPUT = "' + request + '"\n' + stagingReadCode }).trim();
+}
+
+/** Confirm the actual isolated project is active before a browser can invite anyone. */
+export function attestObserverQaScope(scope) {
+  assert(readObserverScope(scope, 'begin read only; select true; commit;') === 't', 'Unable to attest the isolated QA database');
+}
+
 export function verifyOwnedObserverActivation(url, { base, revision, accountId, organizationId, email }) {
   assert(typeof accountId === 'string' && typeof organizationId === 'string' && uuid.test(accountId) && uuid.test(organizationId));
   const synthetic = observerPrefix.exec(email);
@@ -132,15 +163,5 @@ export function verifyOwnedObserverActivation(url, { base, revision, accountId, 
       and o.type = 'observer' and o.name = 'Наблюдатель (демо)' and u.state = 'invited' and u.last_sign_in_at is null
       and encode(sha256(convert_to(u.idp_subject, 'UTF8')), 'hex') = '${digest}';
     commit;`;
-  if (base === localOrigin) {
-    assert(!revision && localRead(query) === 't', 'Activation must match the exact invited synthetic account');
-  } else {
-    assert(base === stagingOrigin && /^[a-f0-9]{40}$/.test(revision ?? '') && !revision.startsWith('7db4d11'));
-    assert.equal(process.env.PORTAL_STAGE_PROJECT, stageProject);
-    const request = Buffer.from(JSON.stringify({ revision, query })).toString('base64');
-    const output = execFileSync('/usr/bin/ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-      '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=5', 'imbc-dev', 'sudo -n /usr/bin/python3 -'],
-    { ...options, timeout: 30000, input: 'INPUT = "' + request + '"\n' + stagingReadCode });
-    assert(output.trim() === 't', 'Activation must match the exact invited synthetic account');
-  }
+  assert(readObserverScope({ base, revision }, query) === 't', 'Activation must match the exact invited synthetic account');
 }

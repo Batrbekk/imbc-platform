@@ -37,9 +37,11 @@ the pinned synthetic registration PDF, checks the bytes against the fixture
 checksum, and verifies 401 for anonymous and blocked sessions. Text search
 by company name is covered by the separate staging catalog scenario.
 Coordinate a sole demo administrator login window before starting to avoid
-concurrent OTP attempts. The staged activation check also uses the pinned
-`imbc-dev` SSH alias to verify the active release and read only the exact
-invitation match. No reset or resend is part of the scenario.
+concurrent OTP attempts. Point `PORTAL_STAGE_SSH_CONTROL` to the private
+socket of the existing approved SSH tunnel. The scenario uses this
+connection to verify the active release before invitation and read only
+the exact invitation match before activation. No reset or resend is part
+of the scenario.
 
 The final account is kept blocked; that is also the safe, repeatable cleanup
 if a later check fails. The normal audit trail remains. Failed cleanup is
