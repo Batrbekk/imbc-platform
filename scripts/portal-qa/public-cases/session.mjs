@@ -16,6 +16,20 @@ export async function checkPublicRevision(sha) {
   assert.equal(r.status,200,'Public deployment has no release receipt');
   assert.equal((await r.json()).revision,sha,'Public release does not match target');
 }
+// A second independent browser may log in during the same account's one-minute resend window.
+export async function resolveIssuedChallenge(first, resend) {
+  assert.equal(first.status(), 202);
+  const state=await first.json();
+  if(state.sent===false && state.reason==='too_soon'){
+    assert(Number.isInteger(state.retryAfter)&&state.retryAfter>=1&&state.retryAfter<=60,'Invalid resend delay');
+    const next=await resend(state.retryAfter);assert.equal(next.status(),202);
+    const challenge=await next.json();
+    assert(challenge?.reason!=='too_soon','Server did not issue a fresh challenge after cooldown');
+    return challenge;
+  }
+  return state;
+}
+
 export function publicSessions({ chrome, accounts, revision, fixed=false, readMailbox, verifyOperatorReceipt }) {
   const byEmail = parseRoster(accounts), byRole = new Map(accounts.map(a => [a.role,a]));
   assert.equal(new Set(accounts.map(a=>a.password)).size,6,'Expected independent passwords');
@@ -41,9 +55,14 @@ export function publicSessions({ chrome, accounts, revision, fixed=false, readMa
       await f.locator('input[name=username]').fill(a.email);await f.locator('input[name=password]').fill(a.password);
       const response=path=>page.waitForResponse(r=>same(r.url(),path)&&r.request().method()==='POST');
       const [issued]=await Promise.all([response('/api/auth/otp/send'),f.locator('button[type=submit]').click()]);
-      assert.equal(issued.status(),202);
       const pending=await getMe(page);assert.equal(pending.user?.id,a.id,'Unexpected pending account');
-      const kind=challengeKind({account:nominated,role,email:a.email,session:pending,dispatch:await issued.json()});
+      const dispatch=await resolveIssuedChallenge(issued,async seconds=>{
+        assert(pending.user.email===a.email && pending.user.role===role && pending.gates?.mfa===false);
+        const resend=page.locator('button.auth-submit[type=button]');
+        await page.waitForFunction(()=>{const button=document.querySelector('button.auth-submit[type=button]');return button && !button.disabled;},undefined,{timeout:(seconds+15)*1000});
+        const [again]=await Promise.all([response('/api/auth/otp/send'),resend.click()]);return again;
+      });
+      const kind=challengeKind({account:nominated,role,email:a.email,session:pending,dispatch});
       const input=page.locator('input[name=code]'), button=page.locator('form:has(input[name=code]) button[type=submit]');
       let code;
       if(kind==='fixed'){
