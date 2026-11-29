@@ -1,0 +1,289 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { eq } from 'drizzle-orm';
+import { describe, it, beforeAll, afterAll, expect } from 'vitest';
+import {
+  ROLES,
+  catalogDownloadContext,
+  smeOverviewSchema,
+  smeTaskDetailSchema,
+  smeTaskPageSchema,
+  type Role,
+} from '@imbc/contracts';
+import { openTestPool, resetDatabase, migrateThrough } from './support/database.js';
+import { startHttp, type HttpStand } from './support/http.js';
+import { ORGANIZATION_TYPE } from './support/organization-type.js';
+import { seedSubmissionProfile, submissionHandlers } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+import * as schema from '../src/database/schema/index.js';
+import { type Database } from '../src/database/database.module.js';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
+import { AuditService } from '../src/common/audit.service.js';
+import { POLICY, loadDatabasePolicy } from '../src/common/policy.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { PortalDiligenceService } from '../src/modules/due-diligence/portal-diligence.service.js';
+import { SiteSurveyRequestsService } from '../src/modules/site-survey/site-survey-requests.service.js';
+import { ProfileSubmitService } from '../src/modules/profiles/profile-submit.service.js';
+import { profileCandidateRevisions } from '../src/modules/profiles/profile-candidate.js';
+import { SmeTasksController, SmeTaskAssignmentsController } from '../src/modules/sme-tasks/sme-tasks.controller.js';
+import { SmeTasksService } from '../src/modules/sme-tasks/sme-tasks.service.js';
+const actors: Record<string, AuthUser> = {};
+describe.skipIf(!process.env.TEST_DATABASE_URL)(
+  'D/REV-01/02, IMBC-09/16/21: canonical SME queue under the runtime role',
+  () => {
+    let pool: pg.Pool,
+      runtime: pg.Pool,
+      http: HttpStand,
+      flow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>,
+      assignment: string,
+      profile: string;
+    const roleName = 'sme_task_' + randomUUID().replaceAll('-', '');
+    async function call(who: string, path: string, body?: unknown) {
+      return fetch(http.base + '/api/v1/' + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: {
+          cookie: 'imbc-session=' + who,
+          origin: 'https://imbc.example.kz',
+          'content-type': 'application/json',
+          'x-imbc-catalog-context': catalogDownloadContext(actors[who]!),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    }
+    beforeAll(async () => {
+      pool = openTestPool('sme-task-workspace');
+      await resetDatabase(pool);
+      await migrateThrough(pool);
+      flow = await createVerifiedFixtureWorkflow(pool);
+      const mk = async (role: Role) => {
+        const type = ORGANIZATION_TYPE[role],
+          oid =
+            type === 'imbc'
+              ? (await pool.query("select id from organizations where type='imbc'")).rows[0].id
+              : (
+                  await pool.query('insert into organizations(type,name)values($1,$2)returning id', [
+                    type,
+                    randomUUID(),
+                  ])
+                ).rows[0].id;
+        const email = randomUUID() + '@tasks.local',
+          id = (
+            await pool.query(
+              "insert into user_accounts(organization_id,role,email,state,full_name)values($1,$2,$3,'active',$4)returning id",
+              [oid, role, email, 'Staff ' + randomUUID()],
+            )
+          ).rows[0].id;
+        return {
+          id,
+          organizationId: oid,
+          organizationType: type,
+          role,
+          email,
+          locale: 'en',
+          fullName: null,
+        } as AuthUser;
+      };
+      for (const role of ROLES) actors[role] = await mk(role);
+      actors.peer = await mk('expert');
+      const g = await seedSubmissionProfile(pool);
+      profile = g.profile;
+      const db = flow.db,
+        candidates = await profileCandidateRevisions(db, { profileId: profile, organizationId: g.org }),
+        revs = await db.select().from(schema.sectionRevision).where(eq(schema.sectionRevision.organizationId, g.org));
+      const receipt = await new ProfileSubmitService(
+        pool,
+        new AuditService(db),
+        flow.boss,
+        submissionHandlers(),
+      ).submit(g.actor, {
+        operationKey: randomUUID(),
+        accuracyConfirmed: true,
+        expectedSections: candidates.map((c) => ({
+          kind: c.kind,
+          revisionId: c.revisionId!,
+          editVersion: revs.find((r) => r.id === c.revisionId)!.editVersion,
+        })),
+      });
+      assignment = receipt.assignmentId;
+      await pool.query('create role ' + roleName + ' nologin');
+      await applyAppRoleGrants(pool, roleName);
+      runtime = new pg.Pool({ ...pool.options, options: '-c role=' + roleName });
+      const rdb = drizzle(runtime, { schema }) as Database;
+      http = await startHttp({
+        controllers: [SmeTasksController, SmeTaskAssignmentsController],
+        actors,
+        actorsBySession: { peer: actors.peer },
+        providers: [
+          { provide: POLICY, useValue: await loadDatabasePolicy(rdb) },
+          { provide: SmeTasksService, useValue: new SmeTasksService(runtime, new AuditService(rdb)) },
+        ],
+      });
+    }, 120000);
+    afterAll(async () => {
+      await http?.close();
+      await runtime?.end();
+      await flow?.close();
+      if (pool)
+        try {
+          await pool.query('drop owned by ' + roleName + ';drop role ' + roleName);
+        } finally {
+          await pool.end();
+        }
+    });
+    it('separates six roles, administrative metadata, stable sources and the empty annual roster', async () => {
+      for (const role of ROLES) {
+        expect((await call(role, 'sme/tasks')).status, role).toBe(role === 'expert' ? 200 : 403);
+        expect((await call(role, 'admin/sme-tasks')).status, role).toBe(role === 'administrator' ? 200 : 403);
+      }
+      const page = smeTaskPageSchema.parse(await (await call('expert', 'sme/tasks?tab=free')).json()),
+        ov = smeOverviewSchema.parse(await (await call('expert', 'sme/overview')).json());
+      expect(page.items.map((t) => t.id)).toEqual([assignment]);
+      expect(page.items[0]).toMatchObject({ kind: 'initial_profile', owner: null, profileId: profile, revision: '0' });
+      expect(ov).toMatchObject({
+        free: page.total,
+        mine: 0,
+        unanswered: 0,
+        pendingDiligence: 0,
+        agar: { rosterLoaded: false },
+      });
+      expect(ov.upcoming.map((t) => t.id)).toEqual([assignment]);
+    });
+    it('serializes two claims, rejects stale changes, synchronizes release/manual reassignment with the actual workbench', async () => {
+      const path = 'sme/tasks/initial_profile/' + assignment,
+        body = { expectedRevision: '0' };
+      const results = await Promise.all(
+        ['expert', 'peer'].map(async (who) => ({ who, response: await call(who, path + '/claim', body) })),
+      );
+      if (!results.some((r) => r.response.ok))
+        throw Error(
+          'Claims: ' +
+            (await Promise.all(results.map(async (r) => r.response.status + ' ' + (await r.response.clone().text())))),
+        );
+      expect(results.map((r) => r.response.status).sort()).toEqual([201, 409]);
+      const winner = results.find((r) => r.response.ok)!.who,
+        loser = winner === 'expert' ? 'peer' : 'expert';
+      const first = smeTaskDetailSchema.parse(await (await call(winner, path)).json());
+      expect(first.history).toHaveLength(1);
+      expect(first.task.owner?.id).toBe(actors[winner]!.id);
+      expect((await call(loser, path + '/release', { expectedRevision: first.task.revision })).status).toBe(403);
+      expect((await call(winner, path + '/release', body)).status).toBe(409);
+      const released = smeTaskDetailSchema.parse(
+        await (await call(winner, path + '/release', { expectedRevision: first.task.revision })).json(),
+      );
+      expect(released.task.owner).toBeNull();
+      expect(
+        (await pool.query('select assigned_expert_id from manufacturer_profile where id=$1', [profile])).rows[0]
+          .assigned_expert_id,
+      ).toBeNull();
+      const assigned = smeTaskDetailSchema.parse(
+        await (
+          await call('administrator', 'admin/sme-tasks/initial_profile/' + assignment + '/assign', {
+            expectedRevision: released.task.revision,
+            expertId: actors[loser]!.id,
+            comment: 'Staff transfer',
+          })
+        ).json(),
+      );
+      expect(assigned.task.owner?.id).toBe(actors[loser]!.id);
+      expect(assigned.history[0]?.comment).toBe('Staff transfer');
+      for (const who of [loser, winner]) {
+        const q = smeTaskPageSchema.parse(await (await call(who, 'sme/tasks?tab=mine')).json()),
+          ov = smeOverviewSchema.parse(await (await call(who, 'sme/overview')).json());
+        expect(q.total).toBe(who === loser ? 1 : 0);
+        expect(ov.mine).toBe(q.total);
+      }
+      expect(
+        (await pool.query('select expert_id from review_assignment where id=$1', [assignment])).rows[0].expert_id,
+      ).toBe(actors[loser]!.id);
+    });
+    it('joins a replayed manufacturer request only once and attaches only a real same-profile survey result chosen by its owner', async () => {
+      const g = await seedSubmissionProfile(pool);
+      await flow.verify(g);
+      await flow.green(g);
+      const service = new SiteSurveyRequestsService(pool, new AuditService(flow.db)),
+        key = randomUUID();
+      const r = await service.request(g.actor, g.profile, {}, key);
+      expect((await service.request(g.actor, g.profile, {}, key)).id).toBe(r.id);
+      const path = 'sme/tasks/site_inspection/' + r.id;
+      const rows = smeTaskPageSchema.parse(await (await call('expert', 'sme/tasks?kind=site_inspection')).json());
+      expect(rows.items.map((t) => t.id)).toEqual([r.id]);
+      const taken = smeTaskDetailSchema.parse(
+        await (await call('expert', path + '/claim', { expectedRevision: '0' })).json(),
+      );
+      await flow.addSurvey(g);
+      expect(
+        (
+          await call('expert', path + '/survey-result', {
+            expectedRevision: taken.task.revision,
+            resultId: randomUUID(),
+          })
+        ).status,
+      ).toBe(409);
+      const day = (await pool.query("select (now() at time zone 'Asia/Almaty')::date::text d")).rows[0].d;
+      const eligible = await flow.addSurvey(g, null, day);
+      const details = smeTaskDetailSchema.parse(await (await call('expert', path)).json());
+      expect(details.surveyResults.map((x) => x.id)).toEqual([eligible.id]);
+      expect(details.task.status).toBe('in_progress');
+      expect(
+        (await call('peer', path + '/survey-result', { expectedRevision: taken.task.revision, resultId: eligible.id }))
+          .status,
+      ).toBe(403);
+      expect(
+        smeTaskDetailSchema.parse(
+          await (
+            await call('expert', path + '/survey-result', {
+              expectedRevision: taken.task.revision,
+              resultId: eligible.id,
+            })
+          ).json(),
+        ).task.status,
+      ).toBe('completed');
+    });
+    it('keeps an operator diligence request, its exact inbox conversation, and its SME ownership together, without provider calls', async () => {
+      const g = await seedSubmissionProfile(pool);
+      await flow.verify(g);
+      await flow.green(g);
+      const dd = new PortalDiligenceService(pool, new AuditService(flow.db), flow.boss),
+        key = randomUUID(),
+        input = { subject: 'Synthetic follow-up', body: 'Please review this specific profile' };
+      const record = await dd.request(actors.operator!, g.profile, input, key, null);
+      expect((await dd.request(actors.operator!, g.profile, input, key, null)).id).toBe(record.id);
+      const path = 'sme/tasks/due_diligence/' + record.id,
+        first = smeTaskDetailSchema.parse(
+          await (await call('expert', path + '/claim', { expectedRevision: '0' })).json(),
+        );
+      const view = smeOverviewSchema.parse(await (await call('expert', 'sme/overview')).json());
+      expect(view.pendingDiligence).toBe(1);
+      expect(view.recent.filter((x) => x.threadId === record.threadId)).toMatchObject([
+        { id: record.id, kind: 'due_diligence', subject: 'Synthetic follow-up' },
+      ]);
+      const next = smeTaskDetailSchema.parse(
+        await (
+          await call('administrator', 'admin/sme-tasks/due_diligence/' + record.id + '/assign', {
+            expectedRevision: first.task.revision,
+            expertId: actors.peer!.id,
+            comment: 'Use peer reviewer',
+          })
+        ).json(),
+      );
+      expect(next.task.owner?.id).toBe(actors.peer!.id);
+      const notice = async () =>
+        (
+          await pool.query(
+            "select public.portal_notice_destination(n) dest from portal_notice n where n.user_id=$1 and n.target_id=$2 and n.event='assignment'",
+            [actors.peer!.id, record.id],
+          )
+        ).rows;
+      expect(await notice()).toEqual([{ dest: '/reviews?source=due_diligence&task=' + record.id }]);
+      await expect(
+        dd.complete(actors.expert!, record.id, { reportId: randomUUID(), body: 'Not authorized' }, randomUUID(), null),
+      ).rejects.toMatchObject({ status: 403 });
+      expect((await dd.tasks(actors.peer!, { task: record.id }, null)).items.map((t) => t.id)).toEqual([record.id]);
+      expect((await dd.tasks(actors.peer!, { task: randomUUID() }, null)).items).toEqual([]);
+      expect((await call('peer', path + '/release', { expectedRevision: next.task.revision })).status).toBe(201);
+      expect(await notice()).toEqual([{ dest: null }]);
+    });
+  },
+);

@@ -51,6 +51,7 @@ export * from './portal-inquiry-notice.js';
 export * from './portal-news.js';
 export * from './portal-help.js';
 export * from './portal-diligence.js';
+export * from './sme-tasks.js';
 
 export * from './operator-private-work.js';
 export * from './audit-event-context.js';

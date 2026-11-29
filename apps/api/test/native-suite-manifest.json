@@ -38,6 +38,7 @@
       "test/portal-help.integration.test.ts",
       "test/portal-notices.integration.test.ts",
       "test/portal-diligence.integration.test.ts",
+      "test/sme-task-workspace.integration.test.ts",
       "test/portal-director-overview.integration.test.ts",
       "test/portal-director-audit.integration.test.ts",
       "test/portal-export-workspace.integration.test.ts",

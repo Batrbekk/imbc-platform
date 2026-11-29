@@ -366,10 +366,11 @@ export class CatalogService {
   }
 
   private async dashboardV2(f:CatalogFilter,actor?:AuthUser):Promise<Dashboard>;
-  private async dashboardV2(f:CatalogFilter,actor:AuthUser,overview:true,lang?:Locale):Promise<CatalogOverview>;
-  private async dashboardV2(f:CatalogFilter,actor?:AuthUser,overview=false,lang?:Locale):Promise<Dashboard|CatalogOverview>{
+  private async dashboardV2(f:CatalogFilter,actor:AuthUser,overview:true,lang?:Locale,sme?:boolean):Promise<CatalogOverview>;
+  private async dashboardV2(f:CatalogFilter,actor?:AuthUser,overview=false,lang?:Locale,sme=false):Promise<Dashboard|CatalogOverview>{
     if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
-    return catalogSnapshot(this.db,this.audit,actor,'dashboard.read',overview?'/v1/dashboard/overview':'/v1/dashboard',async(tx,auth)=>{
+    return catalogSnapshot(this.db,this.audit,actor,sme?'catalog.search':'dashboard.read',sme?'/v1/sme/catalog-overview':overview?'/v1/dashboard/overview':'/v1/dashboard',async(tx,auth)=>{
+      if(sme&&(actor.role!=='expert'||actor.organizationType!=='imbc'||!auth?.policy.can(actor.role,'review.take')))throw new ProblemException(403,'forbidden','Нет доступа.');
       const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
       const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
       assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar);
@@ -408,6 +409,9 @@ export class CatalogService {
       if(!projection)throw new ProblemException(403,'forbidden','Нет прав на это действие');
       return directorSummarySchema.parse(projection);
     });
+  }
+  async smeOverview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {
+    return this.dashboardV2(f,actor,true,lang,true);
   }
   async overview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {
     if(!await catalogV2Available(this.db))

@@ -128,6 +128,8 @@ import { ManufacturerForecastService } from './modules/forecast/forecast-read.se
 import { ForecastAdministrationModule } from './modules/forecast/forecast-administration.module.js';
 import { ForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
 import { ForecastIntakeService } from './modules/forecast/forecast-intake.service.js';
+import { SmeTasksController, SmeTaskAssignmentsController } from './modules/sme-tasks/sme-tasks.controller.js';
+import { SmeTasksService } from './modules/sme-tasks/sme-tasks.service.js';
 import { ReviewsController } from './modules/reviews/reviews.controller.js';
 import { ReviewsService } from './modules/reviews/reviews.service.js';
 import {
@@ -229,6 +231,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ProfileReviewDetailsController,
     ProfileUploadController,
     ManufacturerPortalController,
+    SmeTasksController, SmeTaskAssignmentsController,
     ReviewsController,
     ReviewActionsController,
     ReviewAssignmentMetadataController,
@@ -352,6 +355,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     PortalInquiriesService,
     PortalInquiryFilesService,
     OperatorRequestsService,
+    SmeTasksService,
     ReviewsService,
     ReviewAssignmentService,
     ReviewWorkbenchService,

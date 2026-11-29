@@ -90,7 +90,7 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
       expectedUpdatedAt: current.record?.updatedAt ?? null,
     });
   }
-  async function addSurvey(g: Fixture, expiresOn: string | null = null) {
+  async function addSurvey(g: Fixture, expiresOn: string | null = null, visitStartedOn = '2020-01-01') {
     // Scanned fixture metadata proves the query boundary; bytes/scanner behavior has its own real HTTP suites.
     const [file] = await db
       .insert(s.fileObject)
@@ -112,7 +112,7 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
       expert,
       g.profile,
       {
-        visitStartedOn: '2020-01-01',
+        visitStartedOn,
         visitEndedOn: null,
         result: 'yes',
         expiresOn,

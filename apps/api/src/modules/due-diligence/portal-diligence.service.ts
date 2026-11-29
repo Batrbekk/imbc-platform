@@ -1,3 +1,4 @@
+import {checkAssignedWork} from '../sme-tasks/sme-task-lock.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -41,6 +42,7 @@ const roles = {
 } as const;
 const viewQuery = z.strictObject({ reportId: z.uuid().optional() });
 const queueQuery = z.strictObject({
+  task: z.uuid().optional(),
   status: z.enum(['pending', 'completed']).default('pending'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(2000000).default(0),
@@ -198,7 +200,7 @@ export class PortalDiligenceService {
       const cond = q.status === 'pending' ? sql`t.completed_at is null` : sql`t.completed_at is not null`;
       const found = (
         await tx.execute<{ v: unknown }>(
-          sql`with matching as materialized(select (${taskDto(true)}||jsonb_build_object('profileId',p.id,'companyName',o.name,'eligibleReportIds',case when t.completed_at is not null then '[]'::jsonb else (select coalesce(jsonb_agg(r.id order by r.published_at desc,r.id desc),'[]') from portal_diligence_report r where r.profile_id=t.profile_id and r.bin=t.bin and r.source_at>=t.requested_at and r.published_at>=t.requested_at and r.checked_on>=(t.requested_at at time zone 'Asia/Almaty')::date and not exists(select 1 from portal_diligence_task earlier where earlier.report_id=r.id)) end)) item,t.requested_at,t.id from portal_diligence_task t join manufacturer_profile p on p.id=t.profile_id join organizations o on o.id=p.organization_id where ${cond}),page as(select * from matching order by requested_at,id limit ${q.limit} offset ${q.offset}) select jsonb_build_object('total',(select count(*)from matching),'items',(select coalesce(jsonb_agg(item order by requested_at,id),'[]') from page)) v`,
+          sql`with matching as materialized(select (${taskDto(true)}||jsonb_build_object('profileId',p.id,'companyName',o.name,'eligibleReportIds',case when t.completed_at is not null then '[]'::jsonb else (select coalesce(jsonb_agg(r.id order by r.published_at desc,r.id desc),'[]') from portal_diligence_report r where r.profile_id=t.profile_id and r.bin=t.bin and r.source_at>=t.requested_at and r.published_at>=t.requested_at and r.checked_on>=(t.requested_at at time zone 'Asia/Almaty')::date and not exists(select 1 from portal_diligence_task earlier where earlier.report_id=r.id)) end)) item,t.requested_at,t.id from portal_diligence_task t join manufacturer_profile p on p.id=t.profile_id join organizations o on o.id=p.organization_id where ${cond} and ${q.task?sql`t.id=${q.task}::uuid`:sql`true`}),page as(select * from matching order by requested_at,id limit ${q.limit} offset ${q.offset}) select jsonb_build_object('total',(select count(*)from matching),'items',(select coalesce(jsonb_agg(item order by requested_at,id),'[]') from page)) v`,
         )
       ).rows[0];
       return portalDiligenceTasksSchema.parse(found!.v);
@@ -337,6 +339,7 @@ export class PortalDiligenceService {
         )
       ).rows[0];
       if (!t) throw notFound();
+      await checkAssignedWork(tx,a,'due_diligence',tid);
       if (!t.ready) throw conflict();
       await inquiryStore.append(tx, a, t.thread, { body: p.body, attachmentIds: [] }, randomUUID(), undefined, (e) =>
         queueThreadNotice(tx, q, this.boss, a, e),

@@ -1,3 +1,4 @@
+import { SmeTasksService } from '../src/modules/sme-tasks/sme-tasks.service.js';
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -201,6 +202,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     expect(await journal()).toEqual(complete);
     // The upgrade proof above freezes 0056; exercise the current HTTP service with its lifecycle migration.
     await migrate('0078_manufacturer_development_access');
+    await migrate('0079_sme_task_assignments');
     await applyAppRoleGrants(owner, role);
     sections = new ProfileSectionsService(runtime, audit, submissionHandlers().map((handler) =>
       handler.kind === 'products' ? defineSectionHandler(productHandler) : handler));
@@ -361,6 +363,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     const proof = (await owner.query(`select e.str_attachment_id,e.mapping_approval_id,count(*) over()::int total
       from agar_cdp_request_evidence e where e.record_id=$1`, [receipt.id])).rows;
     expect(proof).toEqual([{ str_attachment_id: live, mapping_approval_id: approval.approval.id, total: 1 }]);
+    const sme=new SmeTasksService(runtime,new AuditService(workflow.db));
+    const task=await sme.detail(expert,'expert','agar_assessment',receipt.id,null);
+    expect(task.task).toMatchObject({id:receipt.id,kind:'agar_assessment',profileId:a.fixture.profile,productId:a.stable,status:'free',revision:'0'});
+    const duplicates=await sme.list(expert,'expert',{kind:'agar_assessment',q:receipt.id},null);expect(duplicates.items.map(t=>t.id)).toEqual([receipt.id]);
+    const own=await sme.change(expert,'agar_assessment',receipt.id,'claim',{expectedRevision:'0'},null);expect(own.task.owner?.id).toBe(expert.id);
+
     const history = agarCdpHistorySchema.parse(await check(await fetchFor(`/api/v1/profiles/${a.fixture.profile}/agar-cdp/${receipt.id}/history`, {}, 'expert'), 200));
     expect(history.items).toEqual([expect.objectContaining({ action: 'agar_cdp.requested', before: null, after: expect.objectContaining({
       source: 'manufacturer_request', status: 'requested', requestedByManufacturer: true, recordedBy: null,

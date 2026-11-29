@@ -11,7 +11,7 @@ export const smeTaskKindSchema = z.enum([
   'agar_assessment',
   'due_diligence',
 ]);
-export const smeTaskTabSchema = z.enum(['all', 'mine', 'free', 'done']);
+export const smeTaskTabSchema = z.enum(['all', 'mine', 'free', 'in_progress', 'done']);
 export const smeTaskPersonSchema = z.strictObject({ id, name: z.string().nullable() });
 export const smeTaskItemSchema = z.strictObject({
   id,
@@ -41,8 +41,9 @@ export const smeTaskPageSchema = z.strictObject({
   total: count,
   offset: count,
   limit: z.int().min(1),
-  tabs: z.strictObject({ all: count, mine: count, free: count, done: count }),
+  tabs: z.strictObject({ all: count, mine: count, free: count, in_progress: count.optional(), done: count }),
   owners: z.array(smeTaskPersonSchema),
+  assignees: z.array(smeTaskPersonSchema.extend({ open: count })).optional(),
 });
 export const smeTaskActionSchema = z.strictObject({ expectedRevision: revision });
 export const smeAssignTaskSchema = smeTaskActionSchema.extend({

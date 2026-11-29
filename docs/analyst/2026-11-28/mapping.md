@@ -58,8 +58,8 @@
 | `agar_requests` | — | уточняется в фазе 3 |
 | `agar_cdp_records` | — | уточняется в фазе 3 |
 | `agar_program_participants` | `agar_program_participant` | Миграция 0062; `company_id` → `profile_id` производителя. Год, Tier при вступлении, статус и метка источника. [Рабочая DBML](../../architecture/dbml/portal-agar.dbml). |
-| `sme_tasks` | — | уточняется в фазе 4 |
-| `sme_task_revisions` | — | уточняется в фазе 4 |
+| `sme_tasks` | `review_assignment`, `site_survey_request`, `agar_cdp_request_evidence` + `agar_cdp_record`, `portal_diligence_task` | D: задача идентифицируется видом и UUID существующей подачи; заявку DD учитываем один раз, а работу ведём в её треде. |
+| `sme_task_revisions` | `sme_task_event` | 0079: [рабочая DBML](../../architecture/dbml/sme-task-workspace.dbml). Журнал назначений без ретрозаполнения. Владелец проверки профиля — `review_assignment.expert_id`. Завершение обследования требует явной ссылки на подходящий реальный результат этой компании. |
 | `localization_projects` | `lps_entry`, `lps_company` | Стадия из текущего `lps_status`, потенциал и необязательная связь с производителем — миграция 0061. [Рабочая DBML](../../architecture/dbml/portal-lps.dbml). |
 | `localization_project_regions` | `lps_location` | Регионы уже входят в действующую операторскую проекцию. |
 | `localization_project_products` | `lps_entry_commodity` | Действующие товарные группы и типы; связь с производителем отдельно в `lps_entry.manufacturer_profile_id`. |

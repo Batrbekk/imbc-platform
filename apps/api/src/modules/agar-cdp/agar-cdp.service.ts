@@ -1,3 +1,4 @@
+import {checkAssignedWork} from '../sme-tasks/sme-task-lock.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -180,6 +181,7 @@ export class AgarCdpService {
       if (replay) return replay;
       const before = await lockedAgarRecord(tx, scope, id);
       if (!before) throw agarNotFound();
+      await checkAssignedWork(tx,actor,'agar_assessment',id);
       if (
         !(
           await tx.execute<{ matches: boolean }>(

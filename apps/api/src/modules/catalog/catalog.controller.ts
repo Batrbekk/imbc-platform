@@ -49,6 +49,13 @@ export class CatalogController {
     return this.catalog.directorSummary(auth,typeof cookie==='string'?cookie:undefined);
   }
 
+  @Get('sme/catalog-overview')
+  @Can('review.take')
+  smeOverview(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?:string){
+    requireCatalogContext(auth,expected);
+    return this.catalog.smeOverview(parseOrThrow(catalogFilterSchema,query),auth.user,parseOrThrow(z.enum(LOCALES).optional(),query.lang));
+  }
+
   @Get('dashboard/overview')
   @Can('dashboard.read')
   overview(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,

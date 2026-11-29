@@ -1,0 +1,17 @@
+// REV-01/02, IMBC-09/16/21. Operational supplement to the analyst model.
+// SME task identity = source kind + native request/submission ID. No copy or backfill.
+Table sme_task_event {
+  revision bigint [pk, increment]
+  assignment_id uuid [ref: > review_assignment.id]
+  survey_request_id uuid [ref: > site_survey_request.id]
+  agar_record_id uuid [ref: > agar_cdp_record.id]
+  diligence_task_id uuid [ref: > portal_diligence_task.id]
+  actor_id uuid [not null, ref: > user_accounts.id]
+  previous_owner_id uuid [ref: > user_accounts.id]
+  owner_id uuid [ref: > user_accounts.id]
+  action text [not null, note: 'claim | assign | release | complete']
+  occurred_at timestamptz [not null]
+  comment text
+  survey_result_id uuid [ref: > site_survey_record.id, note: 'Unique; explicit one-to-one completion receipt']
+  Note: 'Exactly one source FK is set. Updating a native review_assignment tracks its true assignee; other sources use the latest ownership event. Only the current assignee may return or finish assigned work. A survey result cannot satisfy two requests.'
+}

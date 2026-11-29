@@ -168,6 +168,11 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE ALL ON portal_inquiry_notice FROM ${name}`);
       await client.query(`GRANT EXECUTE ON FUNCTION portal_inquiry_notice_context(uuid), portal_inquiry_notice_job(uuid,uuid,uuid), portal_inquiry_badge(uuid,uuid) TO ${name}`);
     }
+    if ((await client.query("select to_regclass('public.sme_task_event') is not null installed")).rows[0]?.installed) {
+      await client.query(`REVOKE UPDATE,DELETE,TRUNCATE ON public.sme_task_event FROM ${name}`);
+      await client.query(`GRANT EXECUTE ON FUNCTION public.sme_task_agar_sources(uuid,uuid) TO ${name}`);
+      await client.query(`GRANT USAGE ON SEQUENCE public.sme_task_event_revision_seq TO ${name}`);
+    }
     await applyOperatorRequestsGrants(client,role);
     await applyAgarCdpTier3Grants(client, role);
     await applyAgarRequestGrants(client, role);
