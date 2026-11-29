@@ -142,7 +142,7 @@ describe("manufacturer Send and Unlock", () => {
       expect(idleReads.filter(path=>path==="/api/v1/inquiries/badge").length).toBeGreaterThan(0);
       expect(idleReads).toContain("/api/v1/notifications?limit=5&offset=0");
       expect(idleReads.filter(path=>path!=="/api/v1/inquiries/badge"&&path!=="/api/v1/notifications?limit=5&offset=0")).toEqual([
-        "/api/v1/profiles/own/submission", "/api/v1/profiles/own", "/api/v1/profiles/own/sections",
+        "/api/v1/profiles/own/submission", "/api/v1/profiles/own/sections/main_information", "/api/v1/profiles/own", "/api/v1/profiles/own/sections",
       ]);
       expect(api.sent).toHaveLength(0);
       expect(api.unlocks).toHaveLength(0);

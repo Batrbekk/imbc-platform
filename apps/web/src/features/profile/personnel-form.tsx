@@ -1,4 +1,5 @@
 import type { PersonnelRead, PersonnelWrite } from "@imbc/contracts";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -10,46 +11,154 @@ import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
 
-export function PersonnelForm({ value, source, onChange, disabled, errors }: {
-  value: PersonnelWrite; source: PersonnelRead; onChange: (value: PersonnelWrite) => void;
-  disabled: boolean; errors: SectionFieldErrors;
+export function PersonnelForm({
+  value,
+  source,
+  onChange,
+  disabled,
+  errors,
+}: {
+  value: PersonnelWrite;
+  source: PersonnelRead;
+  onChange: (value: PersonnelWrite) => void;
+  disabled: boolean;
+  errors: SectionFieldErrors;
 }) {
   const update = useProfileChange(value, onChange);
   const fieldId = useProfileFieldId();
-  const t = useTranslations("profilePersonnel"); const format = useFormat();
+  const t = useTranslations("profilePersonnel");
+  const format = useFormat();
+  const w = useTranslations("manufacturerProfileWorkspace"),
+    mobile = useSmallScreen();
   const counts = [value.managersCount, value.engineersCount, value.productionWorkersCount];
-  const total = counts.every((count) => count !== null) ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
-  return <div className="space-y-5">
-    <div className="grid gap-4 sm:grid-cols-2">
-      {(["managersCount", "engineersCount", "productionWorkersCount", "nonresidentCount"] as const).map((path) =>
-        <CountField key={path} path={path} value={value[path]} label={t(path)} hint={path === "nonresidentCount" ? t("subsetHint") : undefined}
-          disabled={disabled} errors={errors} onChange={(count) => update((current) => ({ ...current, [path]: count }))} />)}
-      <Field><FieldLabel htmlFor={fieldId("totalHeadcount")}>{t("totalHeadcount")}</FieldLabel>
-        <Textarea id={fieldId("totalHeadcount")} rows={1} readOnly value={total === null ? "—" : format.number(total)} />
-        <p className="text-xs text-muted-foreground">{t("totalHint")}</p>
-      </Field>
+  const total = counts.every((count) => count !== null)
+    ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0)
+    : null;
+  const countField = (path: "managersCount" | "engineersCount" | "productionWorkersCount" | "nonresidentCount") => (
+    <CountField
+      key={path}
+      path={path}
+      value={value[path]}
+      label={t(path)}
+      hint={path === "nonresidentCount" ? t("subsetHint") : undefined}
+      disabled={disabled}
+      errors={errors}
+      onChange={(count) => update((current) => ({ ...current, [path]: count }))}
+    />
+  );
+  return (
+    <div className="mfr-main mfr-staff-sections">
+      <section className="profile-card mfr-card">
+        <header className="profile-card-header">
+          <h3>{w("headcount")}</h3>
+        </header>
+        <div className="profile-card-body">
+          <div className="mfr-staff-grid">
+            {(["managersCount", "engineersCount", "productionWorkersCount"] as const).map(countField)}
+            <div className="mfr-staff-metric">
+              <label htmlFor={fieldId("totalHeadcount")}>{t("totalHeadcount")}</label>
+              {mobile ? (
+                <output id={fieldId("totalHeadcount")}>{total === null ? "—" : format.number(total)}</output>
+              ) : (
+                <Textarea
+                  id={fieldId("totalHeadcount")}
+                  rows={1}
+                  readOnly
+                  value={total === null ? "—" : format.number(total)}
+                />
+              )}
+              <p className="text-xs text-muted-foreground">{t("totalHint")}</p>
+            </div>
+          </div>
+          <section className="mfr-staff-citizenship">
+            <h4>{w("residency")}</h4>
+            <div className="mfr-staff-grid">{countField("nonresidentCount")}</div>
+          </section>
+        </div>
+      </section>
+      <section className="profile-card mfr-card">
+        <header className="profile-card-header">
+          <h3>{w("staffDocs")}</h3>
+        </header>
+        <div className="profile-card-body mfr-staff-docs">
+          <ProfileOrgChartSample />
+          <ProfileAttachments
+            target={{ kind: "personnel", purpose: "organisation_chart" }}
+            path="organisationChartIds"
+            label={t("organisationCharts")}
+            ids={value.organisationChartIds}
+            files={source.organisationCharts}
+            disabled={disabled}
+            errors={errors}
+            onChange={(organisationChartIds) => update((current) => ({ ...current, organisationChartIds }))}
+          />
+          <ProfileAttachments
+            target={{ kind: "personnel", purpose: "cv" }}
+            path="cvFileIds"
+            label={t("cvs")}
+            ids={value.cvFileIds}
+            files={source.cvs}
+            disabled={disabled}
+            errors={errors}
+            onChange={(cvFileIds) => update((current) => ({ ...current, cvFileIds }))}
+          />
+        </div>
+      </section>
     </div>
-    <ProfileOrgChartSample />
-    <ProfileAttachments target={{ kind: "personnel", purpose: "organisation_chart" }} path="organisationChartIds"
-      label={t("organisationCharts")} ids={value.organisationChartIds} files={source.organisationCharts}
-      disabled={disabled} errors={errors} onChange={(organisationChartIds) => update((current) => ({ ...current, organisationChartIds }))} />
-    <ProfileAttachments target={{ kind: "personnel", purpose: "cv" }} path="cvFileIds"
-      label={t("cvs")} ids={value.cvFileIds} files={source.cvs} disabled={disabled} errors={errors}
-      onChange={(cvFileIds) => update((current) => ({ ...current, cvFileIds }))} />
-  </div>;
+  );
 }
-function CountField({ path, label, hint, value, disabled, errors, onChange }: {
-  path: string; label: string; hint?: string; value: number | null; disabled: boolean;
-  errors: SectionFieldErrors; onChange: (value: number | null) => void;
+function CountField({
+  path,
+  label,
+  hint,
+  value,
+  disabled,
+  errors,
+  onChange,
+}: {
+  path: string;
+  label: string;
+  hint?: string;
+  value: number | null;
+  disabled: boolean;
+  errors: SectionFieldErrors;
+  onChange: (value: number | null) => void;
 }) {
   const fieldId = useProfileFieldId();
-  const format = useFormat(); const error = useFieldMessage(errors[path]);
-  return <Field data-invalid={Boolean(error)}><FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
-    {disabled ? <Textarea id={fieldId(path)} rows={1} readOnly value={value === null ? "—" : format.number(value)} />
-      : <Input id={fieldId(path)} type="number" min={0} max={2_147_483_647} step={1} inputMode="numeric"
-        value={value ?? ""} onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
-        aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId(path)}-error` : undefined} />}
-    {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    {error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
-  </Field>;
+  const format = useFormat();
+  const error = useFieldMessage(errors[path]),
+    mobile = useSmallScreen();
+  if (mobile && disabled)
+    return (
+      <div className="mfr-read-value">
+        <label htmlFor={fieldId(path)}>{label}</label>
+        <output id={fieldId(path)} className="block">
+          {value === null ? "—" : format.number(value)}
+        </output>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      </div>
+    );
+  return (
+    <Field data-invalid={Boolean(error)}>
+      <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+      {disabled ? (
+        <Textarea id={fieldId(path)} rows={1} readOnly value={value === null ? "—" : format.number(value)} />
+      ) : (
+        <Input
+          id={fieldId(path)}
+          type="number"
+          min={0}
+          max={2_147_483_647}
+          step={1}
+          inputMode="numeric"
+          value={value ?? ""}
+          onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${fieldId(path)}-error` : undefined}
+        />
+      )}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+    </Field>
+  );
 }

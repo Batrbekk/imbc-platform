@@ -179,7 +179,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
       await router.navigate("/profile");
     });
     await screen.findByText(ownProfile().organizationName);
-    await user.click(screen.getAllByRole("link", { name: t.openSection })[0]);
+    await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
     await screen.findByRole("textbox", { name: t.companyPhone });
     expect(screen.getAllByRole("textbox", { name: t.productionAddress }).map(valueOf)).toEqual([
       "Existing address",
@@ -571,16 +571,16 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     const input = screen.getAllByRole("textbox", { name: t.fullName })[0];
     await user.clear(input);
     await user.type(input, "Keep this person");
-    await user.click(screen.getByRole("link", { name: t.backToProfile }));
+    await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
     let dialog = await screen.findByRole("alertdialog", { name: t.unsavedTitle });
     await user.click(within(dialog).getByRole("button", { name: t.stay }));
     expect(router.state.location.pathname).toBe("/profile/contacts");
     expect(valueOf(input)).toBe("Keep this person");
-    await user.click(screen.getByRole("link", { name: t.backToProfile }));
+    await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
     dialog = await screen.findByRole("alertdialog", { name: t.unsavedTitle });
     await user.click(within(dialog).getByRole("button", { name: t.discard }));
-    await screen.findByText(ownProfile().organizationName);
-    expect(router.state.location.pathname).toBe("/profile");
+    await waitFor(()=>expect(router.state.location.pathname).toBe("/profile/main-information"));
+    expect(router.state.location.pathname).toBe("/profile/main-information");
     expect(api.writes).toHaveLength(0);
   });
 });

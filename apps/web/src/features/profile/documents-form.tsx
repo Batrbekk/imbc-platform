@@ -1,3 +1,4 @@
+import { ProfileReviewNote } from "./review-notes";
 import { entryDisplayName, type DocumentsRead, type DocumentsWrite } from "@imbc/contracts";
 import { PlusIcon } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -34,7 +35,7 @@ export function DocumentsForm({ value, source, onChange, disabled, errors }: {
   }
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium">{t("title")}</h2>
-      <Button type="button" variant="outline" disabled={disabled} onClick={() => add()}><PlusIcon />{t("add")}</Button>
+      {!disabled && <Button type="button" variant="outline" onClick={() => add()}><PlusIcon />{t("add")}</Button>}
     </div>
     <p className="text-sm text-muted-foreground">{t("hint")}</p>
     {!disabled && <RequirementsLoading pending={current.isPending} error={current.isError} retry={() => void current.refetch()} />}
@@ -60,6 +61,7 @@ export function DocumentsForm({ value, source, onChange, disabled, errors }: {
             onRemove={() => update((current) => ({ documents: current.documents.filter((item) => item.identityId !== row.identityId) }))} />}
         </div></CardHeader>
         <CardContent className="space-y-4">
+          <ProfileReviewNote kind="document" id={row.identityId}/>
           <ProfileGroupError path={`documents.${index}.identityId`} errors={errors} />
           <ProfileChoiceField path={`documents.${index}.documentTypeId`} label={t("type")} value={row.documentTypeId}
             disabled={disabled || types.isPending || types.isError} errors={errors} choices={types.choices}

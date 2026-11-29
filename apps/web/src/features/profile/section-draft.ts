@@ -1,6 +1,8 @@
 import type { SectionKind, SectionRead } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
+import { ProfileChangesContext, ProfileReturnedContext, ProfileReviewLockContext } from "./workspace-state";
 import { useBeforeUnload, useBlocker } from "react-router";
 import type { z } from "zod";
 
@@ -16,16 +18,29 @@ export function useSectionDraft<Read, Write>(
   uploading = false,
 ) {
   const cache = useQueryClient();
+  const mobile = useSmallScreen(),
+    reportChanges = useContext(ProfileChangesContext);
   const scope = useOwnProfileScope("sections", kind);
   const [server, setServer] = useState(initial);
   const [draft, setDraft] = useState<Write>(() => editable(initial.data));
-  const [editing, setEditing] = useState(initial.profileStatus !== "verified");
+  const returned = useContext(ProfileReturnedContext),
+    reviewLocked = useContext(ProfileReviewLockContext);
+  const [editing, setEditing] = useState(initial.profileStatus !== "verified" || returned);
+  const wasReturned = useRef(returned);
+  useLayoutEffect(() => {
+    if (returned && !wasReturned.current) setEditing(true);
+    wasReturned.current = returned;
+  }, [returned]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [errors, setErrors] = useState<SectionFieldErrors>({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(editable(server.data));
-  const disabled = initial.readOnly || !editing || saving || !scope.allowed;
+  const disabled = mobile || reviewLocked || initial.readOnly || !editing || saving || !scope.allowed;
+  useLayoutEffect(() => {
+    reportChanges(dirty || uploading || saving);
+    return () => reportChanges(false);
+  }, [reportChanges, dirty, uploading, saving]);
   // Sync a clean draft when a new server value arrives; dirty input keeps its original editVersion.
   if (!dirty && !saving && initial !== server) {
     setServer(initial);
@@ -49,6 +64,7 @@ export function useSectionDraft<Read, Write>(
   );
 
   function change(value: Write) {
+    if (disabled || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
     setDraft(value);
     setSaved(false);
     setErrors({});
@@ -60,7 +76,7 @@ export function useSectionDraft<Read, Write>(
     setFailure(null);
   }
   async function save() {
-    if (saving || uploading || disabled) return;
+    if (saving || uploading || disabled || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
     const parsed = schema.safeParse(draft);
     if (!parsed.success) {
       setErrors(Object.fromEntries(parsed.error.issues.map((issue) => [issue.path.join("."), issue.message])));

@@ -1,3 +1,4 @@
+import { ProfileReviewNote } from "./review-notes";
 import { ALLOWED_FILE_TYPES, profileUploadSchema, type ProfileFile, type ProfileUploadTarget } from "@imbc/contracts";
 import { DownloadIcon, LoaderCircleIcon, UploadIcon } from "lucide-react";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { ProfileUploadActivity } from "./upload-activity";
 import { canDownloadFile, fileAvailabilityKey } from "./file-capabilities";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { ProfileRowActions } from "./form-fields";
+import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import type { SectionFieldErrors } from "./section-draft";
 
 /** New uploads stay in the local draft until Save; frozen attachments always use the captured section DTO. */
@@ -40,6 +42,7 @@ export function ProfileAttachments({
 }) {
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileAttachments");
+  const workspace = useTranslations("manufacturerProfileWorkspace");
   const scope = useOwnProfileScope();
   const cache = useQueryClient();
   const reportActivity = useContext(ProfileUploadActivity),
@@ -68,11 +71,12 @@ export function ProfileAttachments({
   const known = new Map(Object.values(uploads).map((file) => [file.fileId, file]));
   for (const file of files) known.set(file.fileId, file);
   async function upload(selected: FileList | null) {
-    if (!selected?.length || disabled || uploading || !scope.allowed) return;
+    if (!selected?.length || disabled || uploading || !scope.allowed || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
     setUploading(true);
     setFailure(null);
     try {
       for (const file of Array.from(selected)) {
+        if (window.matchMedia(SMALL_SCREEN_QUERY).matches || !isOwnProfileScopeCurrent(cache, scope.identity)) break;
         const form = new FormData();
         form.append("file", file);
         const result = profileUploadSchema.parse(
@@ -130,12 +134,12 @@ export function ProfileAttachments({
         type="file"
         className="sr-only"
         aria-label={t("choose", { label })}
-        accept={[...Object.values(ALLOWED_FILE_TYPES).map((extension) => `.${extension}`), ".jpeg"].join(",")}
+        accept={target.purpose==="company_logo"?".png,.jpg,.jpeg":[...Object.values(ALLOWED_FILE_TYPES).map((extension) => `.${extension}`), ".jpeg"].join(",")}
         multiple={multiple}
         disabled={disabled || uploading}
         onChange={(event) => void upload(event.target.files)}
       />
-      {!disabled && <p className="text-xs text-muted-foreground">{t("hint", { size: format.number(25) })}</p>}
+      {!disabled && <p className="text-xs text-muted-foreground">{target.purpose==="company_logo"?workspace("logoHint"):t("hint", { size: format.number(25) })}</p>}
       {!ids.length && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
       <ul className="space-y-3">
         {ids.map((id, index) => {
@@ -143,6 +147,7 @@ export function ProfileAttachments({
           const state = fileAvailabilityKey(file);
           return (
             <li key={id} className="space-y-2 rounded-md border p-3">
+              <ProfileReviewNote kind="file" id={file?.versionId} objectId={id}/>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="break-all text-sm font-medium">{file?.originalName ?? t("unnamed")}</p>

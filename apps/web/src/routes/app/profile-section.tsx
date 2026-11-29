@@ -18,12 +18,14 @@ import {
   type SectionRead,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { useTranslations } from "use-intl";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useContext, useState, type ReactNode } from "react";
 import { ProfileUploadActivity } from "@/features/profile/upload-activity";
 import type { z } from "zod";
-import { PageTitle } from "@/components/app/page-title";
+import { ProfileReturnedContext } from "@/features/profile/workspace-state";
+import { ReviewAnnotations } from "@/features/profile/review-notes";
+import { ProfileWorkspace } from "@/features/profile/workspace";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,7 +37,7 @@ import {
   EditorSaveBar,
   EditorState,
 } from "@/features/profile/editor-feedback";
-import { LegalInformationCard, MainInformationForm } from "@/features/profile/main-form";
+import { MainInformationForm } from "@/features/profile/main-form";
 import { PersonnelForm } from "@/features/profile/personnel-form";
 import { DocumentsForm } from "@/features/profile/documents-form";
 import { ProductsForm } from "@/features/profile/products-form";
@@ -51,29 +53,33 @@ import { useSectionDraft } from "@/features/profile/section-draft";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
-import { useOwnProfileScope } from "@/features/profile/scope";
+import { useOwnProfileScope, useOwnProfileAuthority } from "@/features/profile/scope";
 import { NotFoundPage } from "@/routes/not-found";
 
 type ImplementedRead =
   MainInformationRead | ContactsRead | PersonnelRead | DocumentsRead | CertificatesRead | ProductsRead | ProductionRead;
 
 export function ProfileSectionPage() {
-  const scope = useOwnProfileScope();
-  return <ScopedProfileSectionPage key={scope.identity} />;
-}
-function ScopedProfileSectionPage() {
   const { section } = useParams();
   const kind = routeSection(section);
+  return kind ? <ProfileSectionWorkspace kind={kind}/> : <NotFoundPage/>;
+}
+export function ProfileSectionWorkspace({kind,home=false}:{kind:SectionKind;home?:boolean}) {
+  const scope = useOwnProfileScope();
+  return <ProfileWorkspace key={scope.identity} kind={kind} home={home}><ProfileSectionContent key={kind} kind={kind} detailedFreshness={!home}/></ProfileWorkspace>;
+}
+function ProfileSectionContent({kind,detailedFreshness}:{kind:SectionKind;detailedFreshness:boolean}) {
   const t = useTranslations("profileEditor");
-  const available = Boolean(kind);
-  const scope = useOwnProfileScope("sections", kind);
+  const returnedProfile=useContext(ProfileReturnedContext);
+
+  const scope = useOwnProfileAuthority("sections", kind);
   const origin = useRefreshOrigin();
   const query = useQuery({
     queryKey: scope.queryKey,
-    queryFn: ({ signal }) => api<SectionRead<ImplementedRead>>(`/v1/profiles/own/sections/${kind}`, {
+    queryFn: ({ signal }) => scope.read(signal, () => api<SectionRead<ImplementedRead>>(`/v1/profiles/own/sections/${kind}`, {
       signal, passive: origin.passive.current,
-    }),
-    enabled: available && scope.allowed,
+    })),
+    enabled: scope.allowed,
     refetchOnWindowFocus: false,
     refetchOnReconnect: kind !== "main_information",
   });
@@ -81,25 +87,16 @@ function ScopedProfileSectionPage() {
     ? origin.run(() => query.refetch({ cancelRefetch: false, throwOnError: true }))
     : Promise.resolve());
   const data =
-    scope.allowed && !(query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))
+    scope.allowed && !scope.authorityDenied && !(query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))
       ? query.data
       : undefined;
   useLiveRefresh(kind === "main_information" &&
     (data?.data as MainInformationRead | undefined)?.source?.state === "waiting", 5000, () => {
       if (!query.isFetching) return origin.run(() => query.refetch({ cancelRefetch: false, throwOnError: true }));
     });
-  if (!kind) return <NotFoundPage />;
-  if (!available)
-    return (
-      <div className="mx-auto flex max-w-5xl flex-col gap-4">
-        <PageTitle title={t(`sections.${kind}`)} />
-        <Link to="/profile">{t("backToProfile")}</Link>
-        <h1 className="text-2xl font-semibold">{t(`sections.${kind}`)}</h1>
-        <p>{t(kind === "production" ? "optionalSoon" : "requiredSoon")}</p>
-      </div>
-    );
+  const returned=returnedProfile||data?.profileStatus==="returned";
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+    <ReviewAnnotations kind={kind} returned={returned}>
       {data ? (
         kind === "main_information" ? (
           <MainEditor key={kind} initial={data as SectionRead<MainInformationRead>} />
@@ -118,10 +115,7 @@ function ScopedProfileSectionPage() {
         )
       ) : (
         <>
-          <PageTitle title={t(`sections.${kind}`)} />
-          <Link to="/profile">{t("backToProfile")}</Link>
-          <h1 className="text-2xl font-semibold">{t(`sections.${kind}`)}</h1>
-          {query.isError ? (
+          {query.isError || scope.authorityDenied ? (
             <Alert variant="destructive">
               <AlertDescription>{t("loadError")}</AlertDescription>
               <Button variant="outline" onClick={() => void query.refetch()}>
@@ -133,13 +127,13 @@ function ScopedProfileSectionPage() {
           )}
         </>
       )}
-      {data?.profileStatus === "verified" && !submission.isError && !submission.authorityDenied &&
+      {detailedFreshness && data?.profileStatus === "verified" && !submission.isError && !submission.authorityDenied &&
         submission.data?.profileStatus === "verified" && (
           <FreshnessSectionConfirmation key={`${submission.data.profileId}:${kind}`} profileId={submission.data.profileId}
             kind={kind} fields={(section) => <VerifiedSectionFields section={section} />} />
         )}
-      {data && <ProfileReviewDetails kind={kind} returned={data.profileStatus === "returned"} />}
-    </div>
+      {data && <ProfileReviewDetails key={kind+String(returned)} kind={kind} returned={returned} />}
+    </ReviewAnnotations>
   );
 }
 const mainEditable = (data: MainInformationRead) => data.editable;
@@ -155,7 +149,6 @@ function VerifiedSectionFields({ section }: { section: ProfileFreshnessReview["s
   const locked = { disabled: true, errors: {}, onChange: () => {} };
   switch (section.kind) {
     case "main_information": return <>
-      <LegalInformationCard data={section.data} />
       <MainInformationForm {...locked} source={section.data} value={section.data.editable} />
     </>;
     case "contacts": return <ContactsForm {...locked} value={section.data} onError={() => {}} />;
@@ -260,7 +253,7 @@ function AdditionalEditor<Read, Write>({
     <>
       <EditorHeading kind={kind} section={editor.server} />
       <EditorState {...editor.server} />
-      <form
+      <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -293,32 +286,37 @@ function AdditionalEditor<Read, Write>({
 }
 
 function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) {
-  const editor = useSectionDraft("main_information", initial, mainEditable, mainInformationWriteSchema);
+  const [uploads,setUploads]=useState<Set<string>>(()=>new Set());
+  const report=useCallback((id:string,active:boolean)=>setUploads(prev=>{
+    if(prev.has(id)===active)return prev;const next=new Set(prev);if(active)next.add(id);else next.delete(id);return next;
+  }),[]);
+  const editor = useSectionDraft("main_information", initial, mainEditable, mainInformationWriteSchema, uploads.size>0);
   const label = useMissingLabel("main_information");
   return (
     <>
       <EditorHeading kind="main_information" section={initial} />
       <EditorState {...initial} />
-      <LegalInformationCard data={initial.data} />
-      <form
+      <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
           if (!editor.disabled) void editor.save();
         }}
       >
-        <MainInformationForm
+        <ProfileUploadActivity.Provider value={report}><MainInformationForm
           value={editor.draft}
           source={initial.data}
           onChange={editor.change}
           disabled={editor.disabled}
           errors={editor.errors}
-        />
+        /></ProfileUploadActivity.Provider>
       </form>
       <EditorMissing section={editor.server} fieldLabel={label} />
+      <ProfileFileHistory kind="main_information"/>
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
+        uploading={uploads.size>0}
         readOnly={initial.readOnly}
         save={() => void editor.save()}
         edit={() => editor.setEditing(true)}
@@ -334,7 +332,7 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
     <>
       <EditorHeading kind="contacts" section={initial} />
       <EditorState {...initial} />
-      <form
+      <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();

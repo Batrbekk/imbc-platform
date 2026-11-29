@@ -61,7 +61,7 @@ export function FreshnessPanel({ profileId }: { profileId: string }) {
               {!view.canConfirm && <p className="text-sm text-muted-foreground">{t("readOnly")}</p>}
               {view.state === "unresponsive" ? (
                 <FreshnessProgress confirmed={view.confirmedSections} />
-              ) : view.canConfirm && (
+              ) : view.canConfirm && !confirmation.mobile && (
                 <div className="flex flex-col items-start gap-2">
                   <p className="text-sm text-muted-foreground">{t("confirmationHint")}</p>
                   <Button type="button" disabled={!canConfirm} onClick={() => void confirmation.confirm(null)}>
@@ -171,7 +171,7 @@ export function FreshnessSectionConfirmation({ profileId, kind, fields }: {
           <div className="flex flex-wrap items-center gap-2">
             {view?.state === "unresponsive" && (done ? (
               <Badge variant="secondary"><CheckIcon aria-hidden="true" />{t("sectionConfirmed")}</Badge>
-            ) : review.data && (
+            ) : review.data && !confirmation.mobile && (
               <Button type="button" disabled={!canConfirm || review.isFetching}
                 onClick={() => void confirmation.confirm(kind, review.data?.generation)}>
                 {t(busy ? "confirming" : failure === "retryConfirm" ? "tryConfirmAgain" : "confirmSection")}

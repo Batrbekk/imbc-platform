@@ -1,10 +1,10 @@
 import { displayCompleteness, type SectionKind, type SectionOverview } from "@imbc/contracts";
-import { type ReactNode } from "react";
-import { Link } from "react-router";
+import { useContext, type ReactNode } from "react";
+import { ProfileReviewLockContext, ProfileReturnedContext } from "./workspace-state";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
-import { PageTitle } from "@/components/app/page-title";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { fieldId } from "./form-data";
@@ -14,19 +14,13 @@ export function EditorHeading({ kind, section }: { kind: SectionKind; section: S
   const profile = useTranslations("profile");
   const format = useFormat();
   return (
-    <header className="flex flex-col gap-3">
-      <PageTitle title={t(`sections.${kind}`)} />
-      <Link to="/profile" className="text-sm text-primary hover:underline">
-        {t("backToProfile")}
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{t(`sections.${kind}`)}</h1>
-        <Badge variant="secondary">{profile(`statusValue.${section.profileStatus}`)}</Badge>
-      </div>
-      <p className="text-sm text-muted-foreground">
+    <div className="sr-only">
+      <h2>{t(`sections.${kind}`)}</h2>
+      <span>{profile(`statusValue.${section.profileStatus}`)}</span>
+      <span>
         {t("completenessLabel", { percent: format.number(displayCompleteness(section.completeness.percent)) })}
-      </p>
-    </header>
+      </span>
+    </div>
   );
 }
 export function EditorState({
@@ -35,11 +29,13 @@ export function EditorState({
   hasWorkingChanges,
 }: Pick<SectionOverview, "readOnly" | "profileStatus" | "hasWorkingChanges">) {
   const t = useTranslations("profileEditor");
-  return readOnly ? (
+  const returned = useContext(ProfileReturnedContext),
+    locked = useContext(ProfileReviewLockContext);
+  return readOnly || locked ? (
     <Alert>
       <AlertDescription>{t("locked")}</AlertDescription>
     </Alert>
-  ) : profileStatus === "verified" ? (
+  ) : profileStatus === "verified" && !returned ? (
     <Alert>
       <AlertDescription>{hasWorkingChanges ? t("workingChanges") : t("verifiedHint")}</AlertDescription>
     </Alert>
@@ -102,26 +98,38 @@ export function EditorSaveBar({
   edit: () => void;
 }) {
   const t = useTranslations("profileEditor");
+  const mobile = useSmallScreen(),
+    locked = useContext(ProfileReviewLockContext);
+  if (mobile || readOnly || locked) return null;
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 shadow-sm">
-      {readOnly ? (
-        <p className="text-sm text-muted-foreground">{t("locked")}</p>
-      ) : editing ? (
+    <footer className="mfr-form-footer">
+      {editing ? (
         <>
-          <Button type="button" disabled={saving || uploading || !dirty} onClick={save}>
-            {t(saving ? "saving" : "save")}
-          </Button>
-          <Button type="button" variant="outline" disabled={saving || uploading} onClick={cancel}>
+          <Button
+            type="button"
+            variant="outline"
+            className="button button--secondary"
+            disabled={saving || uploading}
+            onClick={cancel}
+          >
             {t("cancel")}
           </Button>
-          <p className="text-xs text-muted-foreground">{t("partialSaveHint")}</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="button button--secondary"
+            disabled={saving || uploading || !dirty}
+            onClick={save}
+          >
+            {t(saving ? "saving" : "save")}
+          </Button>
         </>
       ) : (
-        <Button type="button" onClick={edit}>
+        <Button type="button" className="button button--primary" onClick={edit}>
           {t("edit")}
         </Button>
       )}
-    </div>
+    </footer>
   );
 }
 export function EditorMissing({

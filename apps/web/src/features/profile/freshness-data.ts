@@ -1,3 +1,4 @@
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import {
   profileFreshnessReceiptSchema,
   profileFreshnessReviewSchema,
@@ -45,6 +46,7 @@ export function useFreshnessReview(profileId: string, kind: SectionKind, generat
 }
 
 export function useFreshnessConfirmation(profileId: string) {
+  const mobile=useSmallScreen();
   const authority = useOwnProfileAuthority("freshness", profileId);
   const own = useOwnProfileAuthority("own");
   const user = useMe().data?.user;
@@ -75,7 +77,7 @@ export function useFreshnessConfirmation(profileId: string) {
   const view = authority.allowed && !authority.authorityDenied && !query.isError && failure !== "scopeChanged"
     ? query.data : undefined;
   const current = () => isOwnProfileScopeCurrent(client, authority.identity);
-  const canConfirm = view?.canConfirm === true && !busy && !query.isFetching && failure !== "permissionLost" &&
+  const canConfirm = !mobile && view?.canConfirm === true && !busy && !query.isFetching && failure !== "permissionLost" &&
     failure !== "confirmError";
 
   async function refresh() {
@@ -89,7 +91,7 @@ export function useFreshnessConfirmation(profileId: string) {
   async function confirm(sectionKind: SectionKind | null, reviewedGeneration?: string) {
     const state = client.getQueryState<ProfileFreshnessView>(authority.queryKey);
     const latest = state?.data;
-    if (!canConfirm || working.current || !current() || state?.status !== "success" || state.fetchStatus !== "idle" ||
+    if (window.matchMedia(SMALL_SCREEN_QUERY).matches || !canConfirm || working.current || !current() || state?.status !== "success" || state.fetchStatus !== "idle" ||
       !latest?.canConfirm || latest.profileId !== profileId || latest.organizationId !== user?.organizationId ||
       latest.accountId !== user?.id || latest.generation !== view.generation || latest.version !== view.version ||
       (sectionKind !== null && latest.generation !== reviewedGeneration) ||
@@ -156,5 +158,5 @@ export function useFreshnessConfirmation(profileId: string) {
     }
   }
 
-  return { view, query, busy, failure, confirmedAt, canConfirm, authorityDenied: authority.authorityDenied, confirm, refresh };
+  return { view, mobile, query, busy, failure, confirmedAt, canConfirm, authorityDenied: authority.authorityDenied, confirm, refresh };
 }

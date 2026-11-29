@@ -27,6 +27,7 @@ import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
 import { api, ApiError } from "@/lib/api";
 import { CurrentSubmissionRequirements } from "./current-requirements";
 import { sectionPath } from "./profile-data";
+import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 
 type Action = { kind: "send"; request: ProfileSubmitInput } | { kind: "unlock"; request: ProfileUnlockInput };
 const staleCodes = [
@@ -51,13 +52,16 @@ export function SubmissionWorkflow({
   state,
   stateError,
   reload,
+  pendingEdits = false,
 }: {
   overview: OwnSectionsOverview;
   state: ProfileSubmissionState | undefined;
   stateError: boolean;
   reload: () => Promise<void>;
+  pendingEdits?: boolean;
 }) {
   const t = useTranslations("profileSubmission");
+  const workspace = useTranslations("manufacturerProfileWorkspace");
   const client = useQueryClient();
   // Keep the stale barrier through dialog dismissal and route remounts within this session.
   const reloadBarrierKey = ["profile", "submission-reload-required", overview.profileId] as const;
@@ -86,7 +90,7 @@ export function SubmissionWorkflow({
   const needsReload = requiresReread;
 
   function openSend() {
-    if (busyRef.current || !sendAllowed || !allAvailable) return;
+    if (busyRef.current || pendingEdits || window.matchMedia(SMALL_SCREEN_QUERY).matches || !sendAllowed || !allAvailable) return;
     const request = profileSubmitInputSchema.safeParse({
       operationKey: crypto.randomUUID(),
       accuracyConfirmed: true,
@@ -107,7 +111,7 @@ export function SubmissionWorkflow({
     setAction({ kind: "send", request: request.data });
   }
   function openUnlock() {
-    if (busyRef.current || requiresReread || !active) return;
+    if (busyRef.current || pendingEdits || window.matchMedia(SMALL_SCREEN_QUERY).matches || requiresReread || !active) return;
     setFailure(null);
     setSuccess(null);
     setAction({ kind: "unlock", request: { operationKey: crypto.randomUUID(), expectedAssignmentId: active } });
@@ -135,6 +139,7 @@ export function SubmissionWorkflow({
   async function confirm() {
     if (
       !action ||
+      pendingEdits || window.matchMedia(SMALL_SCREEN_QUERY).matches ||
       busyRef.current ||
       requiresReread ||
       (action.kind === "send" && !accurate) ||
@@ -219,14 +224,14 @@ export function SubmissionWorkflow({
         </Alert>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">{active ? t("lockedHint") : t("savedHint")}</p>
-          <div className="flex flex-wrap gap-3">
+          {pendingEdits && <p className="text-xs text-muted-foreground">{workspace("localEdits")}</p>}
+          <div className="mfr-submit-actions flex flex-wrap gap-3">
             {active ? (
-              <Button variant="outline" disabled={busy || requiresReread} onClick={openUnlock}>
+              <Button variant="outline" className="button button--secondary" disabled={busy || pendingEdits || requiresReread} onClick={openUnlock}>
                 {t("unlock")}
               </Button>
             ) : (
-              <Button disabled={busy || !sendAllowed || !allAvailable} onClick={openSend}>
+              <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed || !allAvailable} onClick={openSend}>
                 {t(state?.profileStatus === "verified" ? "sendChanges" : "send")}
               </Button>
             )}

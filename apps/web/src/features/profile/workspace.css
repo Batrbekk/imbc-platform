@@ -1,0 +1,134 @@
+[data-manufacturer-profile] #manufacturer-profile-active > * {
+  min-width: 0;
+}
+[data-manufacturer-profile] .mfr-nav-item[aria-disabled="true"] {
+  color: var(--muted-foreground);
+  opacity: 0.65;
+}
+[data-manufacturer-profile] #submission .mfr-submit-actions,
+[data-manufacturer-profile] #submission .mfr-submit-actions > button {
+  width: 100%;
+}
+[data-manufacturer-profile] .mfr-summary {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+}
+[data-manufacturer-profile] .mfr-summary > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+[data-manufacturer-profile] .mfr-summary[open] > * + * {
+  margin-top: var(--space-3);
+}
+[data-manufacturer-profile] .mfr-work-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+[data-manufacturer-profile] [data-slot="card"] {
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: none;
+}
+[data-manufacturer-profile] [data-slot="card-header"] {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+[data-manufacturer-profile] [data-slot="card-content"] {
+  padding: var(--space-5);
+  min-width: 0;
+}
+[data-manufacturer-profile] [data-slot="card-title"] {
+  font-size: 17px;
+  font-weight: 650;
+}
+[data-manufacturer-profile] form > :is(section, div):not(.mfr-main) {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-5);
+  min-width: 0;
+}
+[data-manufacturer-profile] [data-slot="field"],
+[data-manufacturer-profile] .mfr-card [data-slot="input"] {
+  min-width: 0;
+  max-width: 100%;
+}
+[data-manufacturer-profile] .mfr-card [data-slot="field-label"] {
+  font-size: var(--text-sm);
+}
+[data-manufacturer-profile] .mfr-brand img {
+  max-width: 100%;
+}
+[data-manufacturer-profile] .mfr-read-value {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+[data-manufacturer-profile] .mfr-brand-files {
+  min-width: 0;
+  flex: 1;
+}
+[data-manufacturer-profile] .mfr-brand-files > section {
+  border: 0;
+  padding: 0;
+}
+[data-manufacturer-profile] form :is([data-slot="button"], [data-slot="select-trigger"]) {
+  max-width: 100%;
+  white-space: normal;
+}
+@media (max-width: 768px) {
+  [data-manufacturer-profile] form > :is(section, div):not(.mfr-main),
+  [data-manufacturer-profile] [data-slot="card-header"],
+  [data-manufacturer-profile] [data-slot="card-content"] {
+    padding: var(--space-4);
+  }
+  [data-manufacturer-profile] .mfr-read-value {
+    border-bottom: 1px solid var(--muted);
+    padding-bottom: var(--space-2);
+  }
+}
+@media (min-width: 769px) {
+  [data-manufacturer-profile] .mfr-profile-sidebar {
+    margin-top: var(--space-4);
+  }
+}
+
+[data-manufacturer-profile] .mfr-contact-table {
+  color: var(--foreground);
+}
+[data-manufacturer-profile] .mfr-contact-table th {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  padding: 0.65rem 0.5rem;
+}
+[data-manufacturer-profile] .mfr-contact-table td {
+  vertical-align: top;
+  padding: 0.7rem 0.45rem;
+  overflow-wrap: anywhere;
+}
+[data-manufacturer-profile] .mfr-contact-table tr {
+  border-bottom: 1px solid var(--border);
+}
+[data-manufacturer-profile] .mfr-contact-table [data-slot="field"]:not(.mfr-focal) > [data-slot="field-label"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-manufacturer-profile] .mfr-contact-actions button {
+  padding: 0.28rem;
+  min-width: 1.65rem;
+}
+[data-manufacturer-profile] .mfr-contact-actions > div {
+  gap: 0.2rem;
+  flex-wrap: wrap;
+}

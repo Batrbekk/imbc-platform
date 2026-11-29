@@ -4,7 +4,8 @@ import { PlusIcon } from "lucide-react";
 import { useId } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/field";
 import { useFormat } from "@/i18n/format";
@@ -33,6 +34,8 @@ export function ContactsForm({
   const titleId = `${id}-contacts-title`;
   const hintId = `${id}-contacts-hint`;
   const roles = useProfileChoices("contact_role");
+  const phoneView = useSmallScreen(),
+    w = useTranslations("manufacturerProfileWorkspace");
 
   function changeRows(contacts: Contact[]) {
     onChange({ ...value, contacts });
@@ -65,50 +68,112 @@ export function ContactsForm({
   }
 
   return (
-    <section id={fieldId("contacts")} className="space-y-4" aria-labelledby={titleId} aria-describedby={hintId}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id={titleId} className="text-base font-medium">
-          {t("contactsTitle")}
-        </h2>
-        <Button type="button" variant="outline" disabled={disabled} onClick={addContact}>
-          <PlusIcon />
-          {t("addContact")}
-        </Button>
-      </div>
-      <p id={hintId} className="text-sm text-muted-foreground">
-        {t("contactsHint")}
-      </p>
-      {roles.isError && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
-          <p>{t("referenceLoadError")}</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={roles.isFetching}
-            onClick={() => void roles.refetch()}
-          >
-            {t("retry")}
-          </Button>
+    <section
+      id={fieldId("contacts")}
+      className="mfr-main profile-card mfr-card"
+      aria-labelledby={titleId}
+      aria-describedby={hintId}
+    >
+      <header className="profile-card-header">
+        <div>
+          <h2 id={titleId} className="text-base font-medium">
+            {t("contactsTitle")}
+          </h2>
+          <p id={hintId} className="text-sm text-muted-foreground">
+            {t("contactsHint")}
+          </p>
         </div>
-      )}
-      {value.contacts.map((contact, index) => (
-        <ContactRow
-          key={index}
-          value={contact}
-          index={index}
-          count={value.contacts.length}
-          hintId={hintId}
-          disabled={disabled}
-          errors={errors}
-          choices={roles.choices}
-          choicesDisabled={roles.isPending || roles.isError}
-          onChange={(patch) => changeContact(index, patch)}
-          onFocalChange={(checked) => changeFocalPoint(index, checked)}
-          onMove={(to) => changeRows(moveRow(value.contacts, index, to))}
-          onRemove={() => changeRows(value.contacts.filter((_, position) => position !== index))}
-        />
-      ))}
+        {!disabled && (
+          <Button type="button" variant="outline" onClick={addContact}>
+            <PlusIcon />
+            {t("addContact")}
+          </Button>
+        )}
+      </header>
+      <div className="profile-card-body">
+        {roles.isError && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <p>{t("referenceLoadError")}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={roles.isFetching}
+              onClick={() => void roles.refetch()}
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        )}
+        {!value.contacts.length ? (
+          <p className="text-sm text-muted-foreground">{w("emptyContacts")}</p>
+        ) : phoneView ? (
+          <MobileCardList label={t("contactsTitle")}>
+            {value.contacts.map((contact, index) => (
+              <MobileRowCard
+                key={index}
+                title={contact.fullName || t("contactNumber", { number: index + 1 })}
+                badges={
+                  contact.isFocalPoint
+                    ? [
+                        <span key="focal" className="badge badge--info">
+                          {t("focalPoint")}
+                        </span>,
+                      ]
+                    : []
+                }
+                fields={[
+                  {
+                    label: t("role"),
+                    value: roles.choices.find((choice) => choice.value === contact.roleId)?.label ?? "—",
+                  },
+                  { label: t("position"), value: contact.position || "—" },
+                  { label: t("email"), value: contact.email || "—" },
+                  { label: t("phone"), value: contact.phone || "—" },
+                ]}
+              />
+            ))}
+          </MobileCardList>
+        ) : (
+          <div className="w-full overflow-x-auto thin-scroll">
+            <table className="data-table w-full table-fixed border-collapse text-left mfr-contact-table">
+              <colgroup>
+                {[21, 15, 17, 21, 16, 10].map((width, i) => (
+                  <col key={i} style={{ width: width + "%" }} />
+                ))}
+              </colgroup>
+              <thead>
+                <tr>
+                  {[t("fullName"), t("role"), t("position"), t("email"), t("phone"), w("actions")].map((label) => (
+                    <th scope="col" key={label}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {value.contacts.map((contact, index) => (
+                  <ContactRow
+                    key={index}
+                    value={contact}
+                    index={index}
+                    count={value.contacts.length}
+                    hintId={hintId}
+                    disabled={disabled}
+                    errors={errors}
+                    choices={roles.choices}
+                    choicesDisabled={roles.isPending || roles.isError}
+                    onChange={(patch) => changeContact(index, patch)}
+                    onFocalChange={(checked) => changeFocalPoint(index, checked)}
+                    onMove={(to) => changeRows(moveRow(value.contacts, index, to))}
+                    onRemove={() => changeRows(value.contacts.filter((_, position) => position !== index))}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -150,50 +215,21 @@ function ContactRow({
   const focalErrorId = `${fieldId(focalPath)}-error`;
   const selectedRole = choices.some((choice) => choice.value === value.roleId) ? value.roleId : null;
 
+  const textField = (key: "fullName" | "position" | "email" | "phone", type: "text" | "email" | "tel" = "text") => (
+    <ProfileTextField
+      path={`${path}.${key}`}
+      label={t(key)}
+      value={value[key]}
+      onChange={(next) => onChange({ [key]: next })}
+      disabled={disabled}
+      errors={errors}
+      type={type}
+    />
+  );
   return (
-    <Card size="sm" className="min-w-0" role="group" aria-labelledby={titleId}>
-      <CardHeader>
-        <CardTitle id={titleId}>{t("contactNumber", { number: format.number(index + 1) })}</CardTitle>
-        <CardAction>
-          <ProfileRowActions index={index} count={count} disabled={disabled} onMove={onMove} onRemove={onRemove} />
-        </CardAction>
-      </CardHeader>
-      <CardContent className="grid gap-4 sm:grid-cols-2">
-        <ProfileTextField
-          path={`${path}.fullName`}
-          label={t("fullName")}
-          value={value.fullName}
-          onChange={(fullName) => onChange({ fullName })}
-          disabled={disabled}
-          errors={errors}
-        />
-        <ProfileTextField
-          path={`${path}.position`}
-          label={t("position")}
-          value={value.position}
-          onChange={(position) => onChange({ position })}
-          disabled={disabled}
-          errors={errors}
-        />
-        <ProfileTextField
-          path={`${path}.email`}
-          label={t("email")}
-          type="email"
-          value={value.email}
-          onChange={(email) => onChange({ email })}
-          disabled={disabled}
-          errors={errors}
-        />
-        <ProfileTextField
-          path={`${path}.phone`}
-          label={t("phone")}
-          type="tel"
-          value={value.phone}
-          onChange={(phone) => onChange({ phone })}
-          disabled={disabled}
-          errors={errors}
-          hint={t("phoneHint")}
-        />
+    <tr data-manufacturer-profile-row={index}>
+      <td>{textField("fullName")}</td>
+      <td>
         <ProfileChoiceField
           path={`${path}.roleId`}
           label={t("role")}
@@ -203,7 +239,7 @@ function ContactRow({
           errors={errors}
           choices={choices}
         />
-        <Field orientation="horizontal" data-invalid={Boolean(focalError)} className="sm:self-end">
+        <Field orientation="horizontal" data-invalid={Boolean(focalError)} className="mt-2 mfr-focal">
           <Checkbox
             id={fieldId(focalPath)}
             checked={value.isFocalPoint}
@@ -217,7 +253,20 @@ function ContactRow({
             {focalError && <FieldError id={focalErrorId}>{focalError}</FieldError>}
           </FieldContent>
         </Field>
-      </CardContent>
-    </Card>
+      </td>
+      <td>{textField("position")}</td>
+      <td>{textField("email", "email")}</td>
+      <td>{textField("phone", "tel")}</td>
+      <td>
+        <div role="group" aria-labelledby={titleId} className="mfr-contact-actions">
+          <span className="sr-only" id={titleId}>
+            {t("contactNumber", { number: format.number(index + 1) })}
+          </span>
+          {!disabled && (
+            <ProfileRowActions index={index} count={count} disabled={disabled} onMove={onMove} onRemove={onRemove} />
+          )}
+        </div>
+      </td>
+    </tr>
   );
 }

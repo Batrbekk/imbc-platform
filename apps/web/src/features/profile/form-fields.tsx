@@ -1,3 +1,4 @@
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -31,6 +32,8 @@ export function ProfileTextField({
   const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
   const format = useFormat();
+  const mobile=useSmallScreen();
+  if(mobile&&disabled)return <div className="mfr-read-value"><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{(type==="date"?format.date(value):value)||"—"}</p></div>;
   return (
     <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
@@ -77,6 +80,8 @@ export function ProfileChoiceField({
   const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
   const items = [{ value: null, label: t("selectPlaceholder") }, ...choices];
+  const mobile=useSmallScreen();
+  if(mobile&&disabled)return <div className="mfr-read-value"><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{choices.find(choice=>choice.value===value)?.label??"—"}</p></div>;
   return (
     <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>

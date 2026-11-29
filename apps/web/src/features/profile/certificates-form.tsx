@@ -1,3 +1,4 @@
+import { ProfileReviewNote } from "./review-notes";
 import { CERTIFICATE_GROUPS, COMPANY_ISO_CODES, entryDisplayName, type CertificatesRead, type CertificatesWrite } from "@imbc/contracts";
 import { PlusIcon } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -39,7 +40,7 @@ export function CertificatesForm({ value, source, onChange, disabled, errors }: 
   }
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium">{t("title")}</h2>
-      <Button type="button" variant="outline" disabled={disabled} onClick={() => add()}><PlusIcon />{t("add")}</Button>
+      {!disabled && <Button type="button" variant="outline" onClick={() => add()}><PlusIcon />{t("add")}</Button>}
     </div>
     <p className="text-sm text-muted-foreground">{t("hint")}</p>
     {!disabled && <RequirementsLoading pending={current.isPending} error={current.isError} retry={() => void current.refetch()} />}
@@ -66,6 +67,7 @@ export function CertificatesForm({ value, source, onChange, disabled, errors }: 
             onRemove={() => update((current) => ({ certificates: current.certificates.filter((item) => item.identityId !== row.identityId) }))} />}
         </div></CardHeader>
         <CardContent className="space-y-4">
+          <ProfileReviewNote kind="certificate" id={row.identityId}/>
           <ProfileGroupError path={`certificates.${index}.identityId`} errors={errors} />
           <div className="grid gap-4 sm:grid-cols-2">
             <ProfileChoiceField path={`certificates.${index}.group`} label={t("groupLabel")} value={row.group} disabled={disabled}

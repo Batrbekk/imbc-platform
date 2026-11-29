@@ -15,7 +15,7 @@ import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { ContactLink, Kv, KvNote, ProfileCard } from "./profile-card";
 import { ProfileFile } from "./profile-documents";
 import { useFileSize } from "./use-file-size";
-import { joinParts, refLabel, type ProfileView } from "./profile-data";
+import { fileUrl, joinParts, refLabel, type ProfileView } from "./profile-data";
 
 /** Значение источника (`sourceText`): пустое — `null`, чтобы строка показала «—». */
 const source = (value: string | null | undefined) => (value ? <span translate="no">{value}</span> : null);
@@ -25,6 +25,7 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
   const catalogue = useTranslations("portal.catalogue");
   const old = useTranslations("company");
   const profile = useTranslations("profile");
+  const brand=useTranslations("manufacturerProfileWorkspace");
   const survey = useTranslations("siteSurvey");
   const personnelText = useTranslations("profilePersonnel");
   const editor = useTranslations("profileEditor");
@@ -79,6 +80,8 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
 
   const companyBody: ReactNode = (
     <>
+      {main?.logo&&fileUrl(main.logo)&&["image/png","image/jpeg"].includes(main.logo.mediaType??"")&&<Kv label={brand("logo")}><img className="mfr-logo" alt={brand("logo")} src={fileUrl(main.logo)!}/></Kv>}
+      {main?.description&&<Kv label={brand("description")}><span translate="no" className="whitespace-pre-wrap break-words">{main.description}</span></Kv>}
       <Kv label={t("kv.legalName")}>
         {source(legal?.legalName ?? ("legalName" in company ? company.legalName : null) ?? company.nameRu)}
       </Kv>

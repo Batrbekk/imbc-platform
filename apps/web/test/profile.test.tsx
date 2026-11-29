@@ -38,8 +38,8 @@ describe("seven-section manufacturer overview", () => {
     renderRoute("/profile", { locale: "en" });
     await screen.findByText(ownProfile().organizationName);
     const page = within(screen.getByRole("main"));
-    expect(page.getAllByRole("link", { name: en.profileEditor.openSection }).map((link) => link.getAttribute("href"))).toEqual([
-      "/profile/main-information", "/profile/contacts", "/profile/personnel", "/profile/products", "/profile/production", "/profile/certificates", "/profile/documents",
+    expect(within(page.getByRole("navigation",{name:en.manufacturerProfileWorkspace.sections})).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/profile/main-information", "/profile/contacts", "/profile/personnel", "/profile/certificates", "/profile/documents", "/profile/products", "/profile/production",
     ]);
     expect(page.queryByText(en.profileEditor.soon)).toBeNull();
     expect(field(en.profile.completeness)).toMatch(/^100\s%$/);
@@ -51,14 +51,13 @@ describe("seven-section manufacturer overview", () => {
     renderRoute("/profile", { locale: "en" });
     await screen.findByText(ownProfile().organizationName);
     const page = within(screen.getByRole("main"));
-    expect(page.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      en.profileFreshness.title, ...Object.values(en.profileEditor.sections),
-    ]);
-    const links = page.getAllByRole("link", { name: en.profileEditor.openSection });
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/profile/main-information", "/profile/contacts"]);
-    expect(page.getAllByText(en.profileEditor.soon)).toHaveLength(5);
-    expect(page.getAllByText(en.profileEditor.requiredSoon)).toHaveLength(4);
-    expect(page.getByText(en.profileEditor.optionalSoon)).toBeTruthy();
+    const rail=page.getByRole("navigation",{name:en.manufacturerProfileWorkspace.sections});
+    expect(rail.children).toHaveLength(7);
+    expect([...rail.children].map(x=>x.textContent)).toEqual(["main_information","contacts","personnel","certificates","documents","products","production"].map(k=>en.profileEditor.sections[k as keyof typeof en.profileEditor.sections]));
+    expect(within(rail).getAllByRole("link").map(link=>link.getAttribute("href"))).toEqual(["/profile/main-information","/profile/contacts"]);
+    expect(rail.querySelectorAll('[aria-disabled="true"]')).toHaveLength(5);
+    expect(page.getByRole("progressbar",{name:en.manufacturerProfileWorkspace.progress}).getAttribute("aria-valuenow")).toBe("33");
+    expect(page.getByText("2 of 6 required sections complete")).toBeTruthy();
     expect(field(en.profile.completeness)).toMatch(/^33\s%$/);
     expect(page.queryByText(/Shareholders|Акционеры/i)).toBeNull();
     expect(page.queryByRole("region", { name: en.profile.adata.title })).toBeNull();
@@ -79,8 +78,7 @@ describe("seven-section manufacturer overview", () => {
     const page = within(screen.getByRole("main"));
     const account = page.getByRole("link", { name: ru.nav.account });
     expect(account.getAttribute("href")).toBe("/account");
-    expect(account.classList.contains("border-border")).toBe(true);
-    expect(account.classList.contains("border-transparent")).toBe(false);
+    expect(account.classList.contains("button--secondary")).toBe(true);
     expect(page.queryByRole("button", { name: ru.nav.account })).toBeNull();
     expect(page.getByText(ru.profile.accountHint)).toBeTruthy();
   });
@@ -121,8 +119,8 @@ describe("seven-section manufacturer overview", () => {
     await screen.findByText(ownProfile().organizationName);
     expect(field(messages.profile.registeredAt)).toBe(registered);
     expect(field(messages.profile.verifiedAt)).toBe(verified);
-    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual([messages.nav.profile]);
-    await waitFor(() => expect(document.title).toBe(`${messages.nav.profile} · ${messages.common.appName}`));
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual([messages.manufacturerProfileWorkspace.title]);
+    await waitFor(() => expect(document.title).toBe(`${messages.manufacturerProfileWorkspace.title} · ${messages.common.appName}`));
     expect(document.querySelectorAll("title")).toHaveLength(1);
   });
 

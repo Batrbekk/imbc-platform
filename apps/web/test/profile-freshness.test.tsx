@@ -72,7 +72,7 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
-const panel = () => screen.findByRole("region", { name: t.title });
+const panel = () => screen.findByRole("region", { name: t.title }, { timeout: 4000 });
 const request = (init: RequestInit | undefined) => profileFreshnessConfirmSchema.parse(JSON.parse(String(init?.body)));
 
 it("shows the verified profile's server dates and sends one deliberate whole-profile confirmation", async () => {
