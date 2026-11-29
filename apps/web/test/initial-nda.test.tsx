@@ -20,7 +20,7 @@ const session = (gates: Me["gates"] = { mfa: true, responsibility: true, initial
     locale: "en",
   },
   gates,
-  homePath: "/profile",
+  homePath: "/manufacturer/overview",
 });
 const scope = { accountId: session().user.id, organizationId: session().user.organizationId };
 const state = (version: number, body: string, accepted = false, profileLinked = accepted) => ({
@@ -112,7 +112,7 @@ describe("FC-02: migrated manufacturer's first sign-in", () => {
     async (target) => {
       const api = stubApi({ [`GET ${mePath}`]: { body: session(acceptedSession) } });
       const { router } = renderRoute(ndaUrl(target));
-      await waitFor(() => expect(router.state.location.pathname).toBe("/profile"));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
       expect(api.mock.calls.some(([path]) => path === apiPath)).toBe(false);
     },
   );

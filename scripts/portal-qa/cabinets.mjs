@@ -15,6 +15,9 @@ import {
 const endpoints = {
   '/account': 'auth/me',
   '/profile': 'v1/profiles/own',
+  '/manufacturer/overview':'v1/profiles/own/portal',
+  '/manufacturer/preview':'v1/profiles/own/portal/preview',
+  '/manufacturer/development':'v1/profiles/own/portal',
   '/manufacturer/requests': 'v1/inquiries',
   '/reviews': 'v1/reviews/queue',
   '/catalog': 'v1/catalog/search',
@@ -51,7 +54,7 @@ const endpoints = {
   '/imbc/requests/reconciliation': 'v1/imbc/request-reconciliation',
 };
 const plans = {
-  manufacturer: ['/profile', '/manufacturer/requests'],
+  manufacturer: ['/manufacturer/overview','/profile','/manufacturer/preview','/manufacturer/development','/manufacturer/requests'],
   expert: [
     '/reviews',
     '/catalog',
@@ -183,7 +186,7 @@ try {
         const state = await s.page.evaluate(async () => {
           const response = await fetch('/api/auth/me', { cache: 'no-store', redirect: 'error' });
           const me = await response.json();
-          return { status: response.status, role: me.user?.role, published: me.manufacturerProfilePublished };
+          return { status: response.status, role: me.user?.role, published: me.manufacturerExtendedAccess };
         });
         assert.equal(state.status, 200);
         assert.equal(state.role, role);

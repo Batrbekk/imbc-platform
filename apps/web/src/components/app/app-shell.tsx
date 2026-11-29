@@ -78,7 +78,7 @@ export function AppShell() {
   const role = me.data.user.role;
   // Меню роли — по прототипу (js/rbac.js) и той же PolicyMatrix, что проверяет сервер (GEN-08, GEN-10).
   const items = portalNav(role, {
-    profilePublished: !me.isError && me.data.manufacturerProfilePublished === true,
+    profilePublished: !me.isError && (me.data.manufacturerExtendedAccess ?? me.data.manufacturerProfilePublished) === true,
     organizationType: me.data.user.organizationType,
   });
 

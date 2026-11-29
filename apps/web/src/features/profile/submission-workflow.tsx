@@ -207,7 +207,7 @@ export function SubmissionWorkflow({
     );
   }
   return (
-    <section aria-label={t("actions")} className="space-y-3">
+    <section id="submission" aria-label={t("actions")} className="space-y-3">
       {stateError && !requiresReread ? (
         <Alert variant="destructive">
           <AlertDescription>

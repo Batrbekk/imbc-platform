@@ -326,11 +326,11 @@ describe("technical requirements administration", () => {
     const manufacturer: Me = {
       ...session,
       user: { ...session.user, role: "manufacturer", organizationType: "manufacturer" },
-      homePath: "/profile",
+      homePath: "/manufacturer/overview",
     };
     const calls = stubApi({ "GET /api/auth/me": { body: manufacturer } });
     const { router } = renderRoute(`${route}/${initial.id}`, { locale: "en" });
-    await waitFor(() => expect(router.state.location.pathname).toBe("/profile"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
     expect(screen.queryByRole("link", { name: en.technicalRequirementsAdmin.title })).toBeNull();
     expect(calls.mock.calls.some(([url]) => String(url).includes(api))).toBe(false);
   });

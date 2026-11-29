@@ -94,6 +94,7 @@ const NAV: Record<Role, Entry[]> = {
   observer: [overview, manufacturers, localization("/lps")],
   director: [overview, manufacturers, localization("/lps"), audit("portal.shell.audit")],
   manufacturer: [
+    {id:"overview",labelKey:"portal.shell.overview",icon:"squares-four",to:"/manufacturer/overview",show:(role,ctx)=>role==="manufacturer" && ctx.organizationType==="manufacturer" && !!can(role,"profile.read")},
     {
       id: "profile",
       labelKey: "portal.shell.companyProfile",
@@ -101,6 +102,7 @@ const NAV: Record<Role, Entry[]> = {
       to: "/profile",
       show: (role) => !!can(role, "profile.edit"),
     },
+    {id:"development",labelKey:"portal.shell.development",icon:"chart-line-up",to:"/manufacturer/development",show:(role,ctx)=>role==="manufacturer" && ctx.organizationType==="manufacturer" && ctx.profilePublished && !!can(role,"profile.read")},
     {
       id: "forecast",
       labelKey: "portal.shell.forecast",

@@ -426,6 +426,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const result = await review.submitResult(expert, sent.assignmentId);
       expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'needs_revision',published:true,expanded:false});
       expect(await protectedReads()).toEqual(['profile_verification_required','profile_verification_required']);
+      const preview=await portal.preview(g.actor,null);
+      expect(preview.published).toBe(true);
+      expect(preview.sections.personnel?.managersCount).toBe(1);
+      expect(preview.sections.contacts?.contacts.map(c=>c.email)).not.toContain('new@review.local');
+      await expect(portal.preview({...g.actor,organizationId:other.organizationId},null)).rejects.toMatchObject({status:403});
       const current = await state(g);
       expect(result.profileStatus).toBe('verified');
       expect(current.profile.hasPendingChanges).toBe(false);

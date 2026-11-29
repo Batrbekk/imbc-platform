@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { expectedRoleMenu, currentMenuItem } from './cabinet-navigation.mjs';
 
 test('required menus come from the role and server publication state; no DOM input can shrink a plan', () => {
-  assert.deepEqual(expectedRoleMenu('manufacturer', false), ['/profile', '/manufacturer/requests']);
+  assert.deepEqual(expectedRoleMenu('manufacturer', false), ['/manufacturer/overview','/profile','/manufacturer/requests']);
   assert.deepEqual(expectedRoleMenu('manufacturer', true), [
+    '/manufacturer/overview',
     '/profile',
+    '/manufacturer/development',
     '/manufacturer/forecast',
     '/technical-requirements',
     '/manufacturer/requests',

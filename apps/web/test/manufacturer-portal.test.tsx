@@ -1,0 +1,196 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { ManufacturerPortal } from "@imbc/contracts";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+import { overview } from "./support/profile-fixtures";
+import { renderRoute } from "./support/render";
+const accountId = "00000000-0000-4000-8000-000000000001",
+  organizationId = "00000000-0000-4000-8000-000000000002",
+  profileId = "00000000-0000-4000-8000-000000000003";
+const portal: ManufacturerPortal = {
+  accountId,
+  organizationId,
+  profileId,
+  organizationName: "Synthetic Works",
+  bin: null,
+  lifecycle: "draft",
+  published: false,
+  expanded: false,
+  currentNdaAccepted: false,
+  tier: null,
+  surveyed: false,
+  agarProgramme: null,
+  lastConfirmedAt: null,
+  updatedAt: "2026-11-01T07:00:00.000Z",
+  submittedAt: null,
+  verifiedAt: null,
+  asOfDate: "2026-11-02",
+  certificates: [],
+  remarks: [],
+  history: [],
+};
+function stub(value: ManufacturerPortal) {
+  return stubApi({
+    "GET /api/auth/me": {
+      body: {
+        user: {
+          id: accountId,
+          organizationId,
+          role: "manufacturer",
+          organizationType: "manufacturer",
+          locale: "en",
+          email: "synthetic@qa.local",
+        },
+        gates: { mfa: true, responsibility: true },
+        manufacturerProfilePublished: value.published,
+        manufacturerExtendedAccess: value.expanded,
+      },
+    },
+    "GET /api/v1/profiles/own/portal": { body: value },
+    "GET /api/v1/profiles/own/portal/preview": {
+      body: {
+        accountId,
+        organizationId,
+        profileId,
+        published: value.published,
+        organizationName: value.organizationName,
+        bin: value.bin,
+        sections: {},
+      },
+    },
+    "GET /api/v1/profiles/own/sections": {
+      body: overview({ profileId, profileStatus: value.published ? "verified" : "draft", completenessPct: 42 }),
+    },
+    "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
+  });
+}
+describe("MFR-01 · own lifecycle and protected development", () => {
+  it("shows the actual company and all seven own section links without published KPIs", async () => {
+    mockSmallScreen(false);
+    stub(portal);
+    renderRoute("/manufacturer/overview", { locale: "en" });
+    await screen.findByRole("heading", { name: "Synthetic Works" });
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
+    const main = document.querySelector('[data-screen="MFR-01"]')!;
+    expect(main.querySelectorAll('a[data-fa="manufacturer-section"]')).toHaveLength(7);
+    expect(main.querySelector(".requests-kpis")).toBeNull();
+    fireEvent.click(within(main as HTMLElement).getByRole("link", { name: "Preview company page" }));
+    expect(await screen.findByText("Preview mode: your profile is awaiting publication")).toBeTruthy();
+    expect(document.querySelector('[data-screen="MFR-PREVIEW"]')?.textContent).toContain("Synthetic Works");
+  });
+  it("keeps the last publication separate from a returned review and hides unrelated development data on a direct link", async () => {
+    mockSmallScreen(true);
+    const api = stub({
+      ...portal,
+      published: true,
+      lifecycle: "needs_revision",
+      remarks: [{ kind: "contacts", comment: "Synthetic correction" }],
+    });
+    renderRoute("/manufacturer/development", { locale: "en" });
+    expect((await screen.findByRole("link", { name: "Back to overview" })).getAttribute("href")).toBe(
+      "/manufacturer/overview",
+    );
+    expect(
+      api.mock.calls.filter(([url]) => String(url).includes("agar-cdp") || String(url).includes("site-survey")),
+    ).toEqual([]);
+  });
+});
+
+it("provides the real NDA renewal entry and withholds development reads until the current agreement is signed", async () => {
+  mockSmallScreen(false);
+  const api = stub({ ...portal, published: true, expanded: true, lifecycle: "verified" });
+  renderRoute("/manufacturer/development", { locale: "en" });
+  expect((await screen.findByRole("link", { name: "Review the NDA" })).getAttribute("href")).toBe(
+    "/manufacturer/forecast",
+  );
+  expect(
+    api.mock.calls.filter(([url]) => String(url).includes("agar-cdp") || String(url).includes("site-survey")),
+  ).toHaveLength(0);
+});
+
+it("submits a site request only on confirmation and refreshes the scoped list", async () => {
+  const v: ManufacturerPortal = {
+    ...portal,
+    published: true,
+    expanded: true,
+    lifecycle: "verified",
+    currentNdaAccepted: true,
+    tier: "tier_1",
+  };
+  const renewed = {
+    id: "00000000-0000-4000-8000-000000000009",
+    profileId,
+    organizationId,
+    organizationName: v.organizationName,
+    requestedBy: accountId,
+    requestedAt: "2026-11-02T10:00:00.000000Z",
+  };
+  let submitted = false,
+    operationKey: string | null = null;
+  const me = {
+    user: {
+      id: accountId,
+      organizationId,
+      role: "manufacturer",
+      organizationType: "manufacturer",
+      locale: "en",
+      email: "synthetic@qa.local",
+    },
+    gates: { mfa: true, responsibility: true },
+    manufacturerExtendedAccess: true,
+    manufacturerProfilePublished: true,
+  };
+  const view = {
+    accountId,
+    profileId,
+    organizationId,
+    state: "active",
+    anchorOn: "2026-11-02",
+    currentQuarterOn: "2026-11-02",
+    responseDueOn: null,
+    outdatedByCertificate: false,
+    missedQuarters: 0,
+    generation: "1",
+    version: 1,
+    confirmedSections: [],
+    updatedAt: renewed.requestedAt,
+    canConfirm: false,
+  };
+  stubApi({
+    "GET /api/auth/me": { body: me },
+    "GET /api/v1/profiles/own/portal": { body: v },
+    "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
+    "GET /api/v1/profiles/own/sections/products/verified/agar-choices": {
+      body: {
+        reviewer: { expectedAccountId: accountId, expectedOrganizationId: organizationId },
+        profileId,
+        revisionId: renewed.id,
+        mainRevisionId: renewed.id,
+        items: [],
+      },
+    },
+    "GET /api/v1/profiles/own/agar-cdp-statuses": { body: { profileId, items: [], total: 0, offset: 0, limit: 25 } },
+    "GET /api/v1/profiles/own/freshness": { body: view },
+    "GET /api/v1/profiles/own/freshness/history": { body: { items: [], total: 0 } },
+    ["GET /api/v1/profiles/" + profileId + "/site-survey-requests"]: () =>
+      Response.json({ total: submitted ? 1 : 0, offset: 0, limit: 3, items: submitted ? [renewed] : [] }),
+    ["POST /api/v1/profiles/" + profileId + "/site-survey-requests"]: (_url, init) => {
+      operationKey = new Headers(init?.headers).get("Idempotency-Key");
+      submitted = true;
+      return Response.json(renewed);
+    },
+  });
+  mockSmallScreen(false);
+  const { user } = renderRoute("/manufacturer/development", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: "Request a site inspection" }));
+  expect(submitted).toBe(false);
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send inquiry" }));
+  await waitFor(() => expect(submitted).toBe(true));
+  await waitFor(() =>
+    expect(document.querySelector(".mfr-dev-survey time")?.getAttribute("datetime")).toBe(renewed.requestedAt),
+  );
+  expect(submitted).toBe(true);
+  expect(operationKey).toMatch(/^[0-9a-f-]{36}$/);
+  expect(screen.queryByRole("button", { name: "Request a site inspection" })).toBeNull();
+});

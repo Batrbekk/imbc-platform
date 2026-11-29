@@ -49,7 +49,9 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["audit", "/admin/audit"],
   ],
   manufacturer: [
+    ["overview", "/manufacturer/overview"],
     ["profile", "/profile"],
+    ["development", "/manufacturer/development"],
     ["forecast", "/manufacturer/forecast"],
     ["standards", "/technical-requirements"],
     ["requests", "/manufacturer/requests"],
@@ -101,11 +103,11 @@ describe("portalNav: меню роли по прототипу и матрице
       ["portal.shell.auditLog", "clipboard-text"],
     ]);
     expect(nav("director").find((item) => item.id === "audit")?.labelKey).toBe("portal.shell.audit");
-    expect(nav("manufacturer")[0]).toMatchObject({ labelKey: "portal.shell.companyProfile", icon: "factory" });
+    expect(nav("manufacturer").find(item=>item.id==="profile")).toMatchObject({ labelKey: "portal.shell.companyProfile", icon: "factory" });
   });
 
-  it("производитель без опубликованного профиля: только профиль и запросы", () => {
-    expect(nav("manufacturer", false).map((item) => item.id)).toEqual(["profile", "requests"]);
+  it("производитель без опубликованного профиля: только обзор, профиль и запросы", () => {
+    expect(nav("manufacturer", false).map((item) => item.id)).toEqual(["overview", "profile", "requests"]);
   });
 
   it("пункт исключается, если can() запрещает его маршрут", () => {

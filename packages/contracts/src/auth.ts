@@ -35,7 +35,7 @@ export function safeReturnTo(value: unknown, fallback = '/'): string {
  * Таблица по всем ролям: новая роль без стартовой страницы не компилируется.
  */
 const ROLE_HOME: Record<Role, string> = {
-  manufacturer: '/profile',
+  manufacturer: '/manufacturer/overview',
   expert: '/reviews',
   administrator: '/admin/accounts',
   director: '/dashboard',
@@ -53,6 +53,8 @@ const GUARDED_PAGES = new Map<string, Action>([
   ['/companies', 'catalog.search'],
   ['/dashboard', 'dashboard.read'],
   ['/profile', 'profile.edit'],
+  ['/manufacturer/overview','profile.read'],
+  ['/manufacturer/development','profile.read'],
   ['/reviews', 'review.take'],
   ['/help','help.read'],
   ['/admin/content/help','help.manage'],

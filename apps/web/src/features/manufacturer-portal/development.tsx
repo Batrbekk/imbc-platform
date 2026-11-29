@@ -1,0 +1,607 @@
+import {
+  manufacturerPortalSchema,
+  ownAgarCdpStatusListSchema,
+  profileFreshnessHistorySchema,
+  SECTION_KINDS,
+  type AgarVerifiedProductChoice,
+  type ManufacturerPortal,
+  type OwnAgarCdpStatus,
+} from "@imbc/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+import { productName } from "@/features/agar-cdp/data";
+import { currentAgarScope } from "@/features/agar-requests/access";
+import { readEligibility, requestAgar, verifiedProducts, type RequestAttempt } from "@/features/agar-requests/api";
+import { FRESHNESS, useFreshnessConfirmation } from "@/features/profile/freshness-data";
+import { sectionPath } from "@/features/profile/profile-data";
+import { readSurveyRequests, requestSurvey } from "@/features/site-survey/api";
+import { api, ApiError } from "@/lib/api";
+import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+import { Badge } from "@/portal/ui/badge";
+import { Button, buttonClass } from "@/portal/ui/button";
+import { DataTable } from "@/portal/ui/data-table";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { ErrorState } from "@/portal/ui/error-state";
+import { Icon } from "@/portal/ui/icon";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Panel } from "@/portal/ui/panel";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+
+const scope = (v: ManufacturerPortal) => ({ expectedAccountId: v.accountId, expectedOrganizationId: v.organizationId });
+const key = (v: ManufacturerPortal) =>
+  ["manufacturer-development", v.accountId, v.organizationId, v.profileId] as const;
+async function fresh(v: ManufacturerPortal, signal: AbortSignal) {
+  const current = manufacturerPortalSchema.parse(await api("/v1/profiles/own/portal", { signal, passive: true }));
+  if (
+    current.accountId !== v.accountId ||
+    current.organizationId !== v.organizationId ||
+    current.profileId !== v.profileId ||
+    !current.expanded ||
+    !current.currentNdaAccepted
+  )
+    throw new ApiError(403, "forbidden", "");
+}
+export function FreshnessBanner({ profile, link = false }: { profile: ManufacturerPortal; link?: boolean }) {
+  const t = useTranslations("manufacturerPortal"),
+    f = usePortalFormat(),
+    { view } = useFreshnessConfirmation(profile.profileId);
+  // The quarterly lifecycle opens the response window; no guessed client-side warning interval.
+  if (!view || (view.state === "active" && !view.responseDueOn)) return null;
+  return (
+    <aside className="mfr-dev-warning" role="status">
+      <Icon name="clock-countdown" />
+      {view.state === "active" ? (
+        <p>{t("warning", { date: f.date(view.responseDueOn!) })}</p>
+      ) : (
+        <>
+          <div>
+            <strong>{t("development.stale")}</strong>
+            <p>{t("development.staleBody")}</p>
+          </div>
+          {link && (
+            <Link className={buttonClass({ small: true })} to="/manufacturer/development#mfr-freshness">
+              {t("development.checkFresh")}
+              <Icon name="arrow-right" />
+            </Link>
+          )}
+        </>
+      )}
+    </aside>
+  );
+}
+export function Development({ view: v }: { view: ManufacturerPortal }) {
+  const t = useTranslations("manufacturerPortal"),
+    roster = useTranslations("portal.overview.agar.status"),
+    f = usePortalFormat(),
+    common = useTranslations("common"),
+    states = useTranslations("agarCdp.statuses"),
+    locale = useLocale(),
+    small = useSmallScreen();
+  const [offset, setOffset] = useState(0),
+    [record, setRecord] = useState<OwnAgarCdpStatus | null>(null),
+    [surveyKey, setSurveyKey] = useState<string | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(false);
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
+  const client = useQueryClient(),
+    owner = scope(v);
+  const surveys = useQuery({
+    queryKey: [...key(v), "survey"],
+    queryFn: async ({ signal }) => {
+      const result = await readSurveyRequests("offset=0&limit=3", v.profileId, signal, true);
+      if (result.items.some((r) => r.organizationId !== v.organizationId)) throw new ApiError(403, "forbidden", "");
+      return result;
+    },
+  });
+  const products = useQuery({
+    queryKey: [...key(v), "products"],
+    queryFn: ({ signal }) => verifiedProducts(owner, v.profileId, signal),
+  });
+  const records = useQuery({
+    queryKey: [...key(v), "records", offset],
+    queryFn: async ({ signal }) => {
+      const result = ownAgarCdpStatusListSchema.parse(
+        await api("/v1/profiles/own/agar-cdp-statuses?offset=" + offset + "&limit=25", { signal, passive: true }),
+      );
+      if (result.profileId !== v.profileId || result.offset !== offset) throw new ApiError(403, "forbidden", "");
+      return result;
+    },
+  });
+  useLiveRefresh(true, WORKFLOW_REFRESH_MS, async () => {
+    await Promise.all([
+      surveys.refetch({ cancelRefetch: false, throwOnError: true }),
+      products.refetch({ cancelRefetch: false, throwOnError: true }),
+      records.refetch({ cancelRefetch: false, throwOnError: true }),
+    ]);
+  });
+  const data = records.isSuccess ? records.data : undefined,
+    lines = products.isSuccess ? products.data : undefined,
+    survey = surveys.isSuccess ? surveys.data : undefined;
+  const name = (r: OwnAgarCdpStatus) => {
+    const p = lines?.items.find((p) => p.productLineIdentityId === r.productLineIdentityId);
+    return p ? (productName(p, locale) ?? "—") : "—";
+  };
+  const actions = (r: OwnAgarCdpStatus) => (
+    <RowMenu
+      name={name(r)}
+      fa="mfr-assessment-menu"
+      fv={r.id}
+      items={[{ id: "details", label: t("details"), icon: "eye", onSelect: () => setRecord(r) }]}
+    />
+  );
+  async function sendSurvey() {
+    if (!surveyKey || operation.current || !currentAgarScope(client, owner, "manufacturer")) return;
+    const ctl = new AbortController();
+    operation.current = ctl;
+    setBusy(true);
+    setError(false);
+    try {
+      await fresh(v, ctl.signal);
+      if (!currentAgarScope(client, owner, "manufacturer") || ctl.signal.aborted) return;
+      const result = await requestSurvey(v.profileId, surveyKey);
+      if (result.organizationId !== v.organizationId || result.requestedBy !== v.accountId) throw Error();
+      if (!ctl.signal.aborted) {
+        setSurveyKey(null);
+        await surveys.refetch({ throwOnError: true });
+      }
+    } catch {
+      if (!ctl.signal.aborted) setError(true);
+    } finally {
+      operation.current = null;
+      if (!ctl.signal.aborted) setBusy(false);
+    }
+  }
+  const showRecord = record && data?.items.some((r) => r.id === record.id) ? record : null;
+  return (
+    <section className="mfr-dev-page space-y-4" data-screen="MFR-DEVELOPMENT">
+      <PortalPageTitle title={t("development.title")} />
+      <section className="mfr-dev-tier imbc-card">
+        <span className="mfr-dev-icon">
+          <Icon name="seal-check" />
+        </span>
+        <div>
+          <h2 className="section-title">
+            {v.tier ? t("development.tier", { tier: v.tier === "tier_2" ? "Tier 2" : "Tier 1" }) : t("state.verified")}
+          </h2>
+          <p className="section-subtitle">{t("development.tierHint")}</p>
+        </div>
+      </section>
+      <div className="mfr-dev-grid">
+        <section className="imbc-card">
+          <header className="mfr-dev-table-head">
+            <h2 className="section-title">{t("development.survey")}</h2>
+          </header>
+          <div className="mfr-dev-survey">
+            {!survey ? (
+              surveys.isError ? (
+                <ErrorState onRetry={() => void surveys.refetch()} />
+              ) : (
+                <p role="status">{t("load")}</p>
+              )
+            ) : (
+              <>
+                <div>
+                  <Badge
+                    label={t(
+                      v.surveyed
+                        ? "development.surveyDone"
+                        : survey.total
+                          ? "development.sent"
+                          : "development.surveyAvailable",
+                    )}
+                    tone={v.surveyed ? "success" : survey.total ? "info" : "neutral"}
+                  />
+                </div>
+                <p className="section-subtitle">{t("development.surveyHint")}</p>
+                {survey.items[0] && (
+                  <div className="mfr-dev-survey-date">
+                    <time dateTime={survey.items[0].requestedAt}>{f.date(survey.items[0].requestedAt)}</time>
+                  </div>
+                )}
+                {!survey.total && (
+                  <div>
+                    <Button
+                      primary
+                      icon="calendar-blank"
+                      label={t("development.surveyRequest")}
+                      onClick={() => {
+                        setSurveyKey(crypto.randomUUID());
+                        setError(false);
+                      }}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+        {(!lines || lines.items.length > 0) && (
+          <section className="imbc-card">
+            <header className="mfr-dev-table-head">
+              <h2 className="section-title">{t("development.agar")}</h2>
+              {v.agarProgramme && <Badge tone="info" label={roster(v.agarProgramme.status)} />}
+            </header>
+            <div className="mfr-dev-products">
+              {!lines ? (
+                products.isError ? (
+                  <ErrorState onRetry={() => void products.refetch()} />
+                ) : (
+                  <p role="status">{t("load")}</p>
+                )
+              ) : !lines.items.length ? (
+                <EmptyState title={t("development.noProducts")} />
+              ) : (
+                lines.items.map((line) => (
+                  <Product
+                    key={line.productLineIdentityId + lines.revisionId + lines.mainRevisionId}
+                    view={v}
+                    line={line}
+                    revision={lines.revisionId}
+                    main={lines.mainRevisionId}
+                    record={data?.items.find(
+                      (r) => r.kind === "agar" && r.productLineIdentityId === line.productLineIdentityId,
+                    )}
+                    changed={() => records.refetch()}
+                  />
+                ))
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+      <section className="imbc-card mfr-dev-table-card">
+        <header className="mfr-dev-table-head">
+          <h2 className="section-title">{t("development.records")}</h2>
+        </header>
+        {!data ? (
+          records.isError ? (
+            <ErrorState onRetry={() => void records.refetch()} />
+          ) : (
+            <p role="status">{t("load")}</p>
+          )
+        ) : !data.items.length ? (
+          <EmptyState title={t("development.noRecords")} />
+        ) : small ? (
+          <ul className="mobile-card-list mfr-dev-cards">
+            {data.items.map((r) => (
+              <li key={r.id} className="mobile-row-card card">
+                <header className="mobile-card-header">
+                  <h3 className="mobile-card-heading">{name(r)}</h3>
+                  {actions(r)}
+                </header>
+                <dl className="mobile-card-fields">
+                  {[
+                    ["programme", r.kind.toUpperCase()],
+                    ["state", states(r.status)],
+                    ["date", "—"],
+                  ].map(([label, value]) => (
+                    <div key={label} className="mobile-card-field">
+                      <dt className="mobile-card-label">{t("development." + label)}</dt>
+                      <dd className="mobile-card-value">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <DataTable
+            rows={data.items}
+            rowKey={(r) => r.id}
+            columns={[
+              { id: "product", header: t("development.product"), cell: name },
+              { id: "programme", header: t("development.programme"), cell: (r) => r.kind.toUpperCase() },
+              {
+                id: "state",
+                header: t("development.state"),
+                cell: (r) => <Badge tone="info" label={states(r.status)} />,
+              },
+              {
+                id: "date",
+                header: t("development.date"),
+                cell: () => (
+                  <span title={t("dateRestricted")} aria-label={t("dateRestricted")}>
+                    —
+                  </span>
+                ),
+              },
+            ]}
+            rowActions={actions}
+            columnWidths={[37, 15, 22, 15, 11]}
+            empty={<EmptyState title={t("development.noRecords")} />}
+          />
+        )}
+        {data && data.total > 25 && (
+          <footer className="mfr-dev-footer">
+            <Button disabled={!offset} label={t("prev")} onClick={() => setOffset((n) => Math.max(0, n - 25))} />
+            <Button disabled={offset + 25 >= data.total} label={t("next")} onClick={() => setOffset((n) => n + 25)} />
+          </footer>
+        )}
+      </section>
+      <Freshness view={v} />
+      <Panel
+        open={!!surveyKey}
+        title={t("development.surveyRequest")}
+        onClose={() => {
+          if (!busy) setSurveyKey(null);
+        }}
+        footer={<Button primary disabled={busy} label={t("development.send")} onClick={() => void sendSurvey()} />}
+      >
+        <p>{t("development.surveyConfirm")}</p>
+        {error && <p role="alert">{common("error")}</p>}
+      </Panel>
+      <Panel open={!!showRecord} title={t("details")} onClose={() => setRecord(null)}>
+        {showRecord && (
+          <dl>
+            <dt>{t("development.product")}</dt>
+            <dd>{name(showRecord)}</dd>
+            <dt>{t("development.programme")}</dt>
+            <dd>{showRecord.kind.toUpperCase()}</dd>
+            <dt>{t("development.state")}</dt>
+            <dd>{states(showRecord.status)}</dd>
+          </dl>
+        )}
+      </Panel>
+    </section>
+  );
+}
+function Product({
+  view: v,
+  line,
+  revision,
+  main,
+  record,
+  changed,
+}: {
+  view: ManufacturerPortal;
+  line: AgarVerifiedProductChoice;
+  revision: string;
+  main: string;
+  record?: OwnAgarCdpStatus;
+  changed: () => Promise<unknown>;
+}) {
+  const t = useTranslations("manufacturerPortal"),
+    agar = useTranslations("agarRequests"),
+    states = useTranslations("agarCdp.statuses"),
+    locale = useLocale(),
+    client = useQueryClient(),
+    owner = scope(v),
+    [attempt, setAttempt] = useState<RequestAttempt | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(false);
+  const ctl = useRef<AbortController | null>(null);
+  useEffect(() => () => ctl.current?.abort(), []);
+  const eligibility = useQuery({
+    queryKey: [...key(v), "eligibility", line.productLineIdentityId, revision, main],
+    enabled: !record,
+    queryFn: ({ signal }) => readEligibility(owner, v.profileId, line.productLineIdentityId, revision, main, signal),
+  });
+  const d = eligibility.isSuccess ? eligibility.data : undefined,
+    cap = d?.status === "eligible" ? d.eligibilityToken : null,
+    show = attempt && attempt.eligibilityToken === cap ? attempt : null;
+  async function send() {
+    if (!show || ctl.current || !currentAgarScope(client, owner, "manufacturer")) return;
+    const c = new AbortController();
+    ctl.current = c;
+    setBusy(true);
+    setError(false);
+    try {
+      await fresh(v, c.signal);
+      if (!currentAgarScope(client, owner, "manufacturer") || c.signal.aborted) return;
+      await requestAgar(show, c.signal);
+      if (!c.signal.aborted) {
+        setAttempt(null);
+        await Promise.all([changed(), eligibility.refetch()]);
+      }
+    } catch {
+      if (!c.signal.aborted) setError(true);
+    } finally {
+      ctl.current = null;
+      if (!c.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <div className="mfr-dev-product">
+      <div>
+        <span className="mfr-dev-item-name">{productName(line, locale) ?? agar("unnamedProduct")}</span>
+        <span className="mfr-dev-item-code tabular-nums">
+          {t("development.code")} {line.tnVedCode ?? "—"}
+        </span>
+      </div>
+      {record ? (
+        <Badge label={states(record.status)} tone="info" />
+      ) : (
+        <div className="mfr-dev-agar-unavailable">
+          <Button
+            small
+            disabled={!cap || eligibility.isFetching}
+            label={t("development.agarRequest")}
+            aria-describedby={!cap ? "agar-" + line.productLineIdentityId : undefined}
+            onClick={() => {
+              if (cap) {
+                setAttempt({
+                  scope: owner,
+                  profileId: v.profileId,
+                  productLineIdentityId: line.productLineIdentityId,
+                  eligibilityToken: cap,
+                  key: crypto.randomUUID(),
+                });
+                setError(false);
+              }
+            }}
+          />
+          {!cap && (
+            <p id={"agar-" + line.productLineIdentityId} className="text-slate-500">
+              {d
+                ? d.status === "no_current_str"
+                  ? t("development.agarNoStr")
+                  : agar("eligibility." + d.status)
+                : eligibility.isError
+                  ? agar("eligibilityUnavailable")
+                  : agar("checking")}
+            </p>
+          )}
+        </div>
+      )}
+      <Panel
+        open={!!show}
+        title={agar("confirmTitle")}
+        onClose={() => {
+          if (!busy) setAttempt(null);
+        }}
+        footer={<Button primary disabled={busy} label={agar("confirm")} onClick={() => void send()} />}
+      >
+        <p>{agar("confirmDesc", { product: productName(line, locale) ?? agar("unnamedProduct") })}</p>
+        {error && <p role="alert">{agar("cannotSend")}</p>}
+      </Panel>
+    </div>
+  );
+}
+function Freshness({ view: v }: { view: ManufacturerPortal }) {
+  const t = useTranslations("manufacturerPortal"),
+    labels = useTranslations("profileEditor.sections"),
+    s = useFreshnessConfirmation(v.profileId),
+    f = usePortalFormat(),
+    [page, setPage] = useState(0),
+    general = useTranslations("profileFreshness");
+  const hist = useQuery({
+    queryKey: [...key(v), "fresh-history", page],
+    queryFn: async ({ signal }) => {
+      const data = profileFreshnessHistorySchema.parse(
+        await api(FRESHNESS + "/history?offset=" + page + "&limit=25", { signal, passive: true }),
+      );
+      if (
+        data.items.some((r) =>
+          [r.before, r.after].some(
+            (state) => state.profileId !== v.profileId || state.organizationId !== v.organizationId,
+          ),
+        )
+      )
+        throw Error("scope");
+      return data;
+    },
+  });
+  useLiveRefresh(true, WORKFLOW_REFRESH_MS, async () => {
+    await Promise.all([
+      hist.refetch({ cancelRefetch: false, throwOnError: true }),
+      s.query.refetch({ cancelRefetch: false, throwOnError: true }),
+    ]);
+  });
+  const histNames = (hist.isSuccess ? hist.data.items : []).filter(
+    (h) => h.action === "profile.update.confirmation" || h.action === "profile.freshness.confirmed",
+  );
+  const last = s.confirmedAt ?? v.lastConfirmedAt,
+    view = s.view,
+    stale = view && view.state !== "active";
+  return (
+    <>
+      <section id="mfr-freshness" className="imbc-card p-5 mfr-dev-status">
+        <div className="space-y-2">
+          <h2 className="section-title">{t("development.freshness")}</h2>
+          <p className="section-subtitle">
+            {t("development.lastConfirmed")} <time className="tabular-nums">{last ? f.date(last) : "—"}</time>
+          </p>
+        </div>
+        <div className="mfr-dev-status-actions">
+          {view ? (
+            <>
+              <Badge
+                tone={stale ? "warning" : "success"}
+                label={t(stale ? "development.stale" : "development.fresh")}
+              />
+              {!stale && view.canConfirm && (
+                <Button
+                  icon="check"
+                  label={t("development.freshConfirm")}
+                  disabled={!s.canConfirm}
+                  onClick={() => void s.confirm(null).then(() => hist.refetch())}
+                />
+              )}
+            </>
+          ) : s.query.isError ? (
+            <ErrorState onRetry={() => void s.refresh()} />
+          ) : (
+            <p role="status">{t("load")}</p>
+          )}
+        </div>
+      </section>
+      {s.failure && <p role="alert">{general(s.failure)}</p>}
+      {s.confirmedAt && <p role="status">{t("development.confirmed")}</p>}
+      <FreshnessBanner profile={v} />
+      {stale && (
+        <section className="imbc-card">
+          <header className="mfr-dev-table-head">
+            <h2 className="section-title">{t("development.beforeConfirm")}</h2>
+          </header>
+          <div className="mfr-dev-checks">
+            {(view.state === "unresponsive" ? SECTION_KINDS : (["main_information", "products"] as const)).map(
+              (kind) => (
+                <Link key={kind} to={sectionPath(kind)}>
+                  <Icon name={kind === "products" ? "package" : "buildings"} />
+                  {labels(kind)}
+                  <Icon name="caret-right" />
+                </Link>
+              ),
+            )}
+          </div>
+          <footer className="mfr-dev-footer">
+            <p>{t("development.freshAudit")}</p>
+            {view.state !== "unresponsive" && view.canConfirm && (
+              <Button
+                primary
+                icon="check"
+                disabled={!s.canConfirm}
+                label={t("development.freshConfirm")}
+                onClick={() => void s.confirm(null).then(() => hist.refetch())}
+              />
+            )}
+          </footer>
+        </section>
+      )}
+      <section className="imbc-card">
+        <header className="mfr-dev-table-head">
+          <h2 className="section-title">{t("development.freshHistory")}</h2>
+        </header>
+        {hist.isError ? (
+          <ErrorState onRetry={() => void hist.refetch()} />
+        ) : hist.isPending ? (
+          <p role="status">{t("load")}</p>
+        ) : (
+          <>
+            <ul className="mfr-dev-history">
+              {histNames.map((h) => (
+                <li className="mfr-dev-record" key={h.id}>
+                  <Icon name="check-circle" />
+                  <span>{t("development.confirmed")}</span>
+                  <time className="tabular-nums" dateTime={h.at}>
+                    {f.date(h.at)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+            {!histNames.length && <p className="mfr-dev-record">{t("noHistory")}</p>}
+            {hist.data.total > 25 && (
+              <footer className="mfr-dev-footer">
+                <Button
+                  disabled={page === 0}
+                  label={general("historyPrevious")}
+                  onClick={() => setPage((n) => n - 25)}
+                />
+                <Button
+                  disabled={page + 25 >= hist.data.total}
+                  label={general("historyNext")}
+                  onClick={() => setPage((n) => n + 25)}
+                />
+              </footer>
+            )}
+          </>
+        )}
+      </section>
+    </>
+  );
+}

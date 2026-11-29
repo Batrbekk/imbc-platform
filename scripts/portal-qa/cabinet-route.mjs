@@ -41,6 +41,27 @@ const resultNodes = {
 // Compare the response to the visible page. Unknown routes have no default "ready" condition.
 async function screenMarkers(api, pathname, data) {
   const key = api.slice('/api/'.length);
+  if (key==='v1/profiles/own/portal/preview') {
+    assert.equal(pathname,'/manufacturer/preview');
+    const dto=await data.json();
+    const uuid=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+    assert(uuid.test(dto.profileId) && uuid.test(dto.accountId) && uuid.test(dto.organizationId));
+    assert.equal(typeof dto.published,'boolean'); assert(typeof dto.organizationName==='string' && dto.organizationName.length>0);
+    const kinds=['main_information','personnel','products','production','certificates','documents','contacts'];
+    assert(dto.sections && Object.keys(dto.sections).every(kind=>kinds.includes(kind)));
+    const area='[data-screen="MFR-PREVIEW"][data-preview-profile="'+dto.profileId+'"][data-published="'+dto.published+'"]';
+    return {selectors:[area+' [data-manufacturer-preview] a[href="/profile"]',...kinds.map(kind=>area+' #preview-'+kind+' h2')]};
+  }
+  if(key==='v1/profiles/own/portal'){
+    const dto=await data.json();
+    assert(['draft','under_review','needs_revision','verified','pending_changes'].includes(dto.lifecycle));
+    assert.equal(typeof dto.currentNdaAccepted,'boolean');
+    assert.equal(dto.expanded,['verified','pending_changes'].includes(dto.lifecycle));
+    if(pathname==='/manufacturer/development')return {selectors:dto.expanded && dto.currentNdaAccepted?['[data-screen="MFR-DEVELOPMENT"] .mfr-dev-tier','[data-screen="MFR-DEVELOPMENT"] #mfr-freshness']:['[data-cabinet-result="manufacturer-limited"] a[href="/manufacturer/overview"]']};
+    assert.equal(pathname,'/manufacturer/overview');
+    const area='[data-screen="MFR-01"][data-lifecycle="'+dto.lifecycle+'"]';
+    return {selectors:[area+' [data-manufacturer-status] [role="progressbar"]',area+(dto.expanded?' [data-manufacturer-waiting]':' [data-fa="manufacturer-section"]')]};
+  }
   if (key === 'v1/audit/director/events') {
     const dto = await data.json();
     assert(Number.isSafeInteger(dto.total) && dto.total >= 0 && dto.summary?.entries === dto.total && Array.isArray(dto.items));

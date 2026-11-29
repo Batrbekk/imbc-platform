@@ -10,6 +10,7 @@ export { authDestination } from "./auth-navigation";
 export interface Me {
   /** Confirmed publication of this manufacturer's own profile, after sign-in gates. */
   manufacturerProfilePublished?: boolean;
+  manufacturerExtendedAccess?: boolean;
   /** Opaque comparison value, only returned for IMBC administrators; cannot authenticate a request. */
   adminSessionScope?: string;
   user: {

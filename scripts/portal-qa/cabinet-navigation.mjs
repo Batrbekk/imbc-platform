@@ -13,8 +13,9 @@ export function expectedRoleMenu(role, published) {
   if (role === 'manufacturer') {
     assert.equal(typeof published, 'boolean');
     return [
+      '/manufacturer/overview',
       '/profile',
-      ...(published ? ['/manufacturer/forecast', '/technical-requirements'] : []),
+      ...(published ? ['/manufacturer/development', '/manufacturer/forecast', '/technical-requirements'] : []),
       '/manufacturer/requests',
     ];
   }
@@ -24,7 +25,8 @@ export function expectedRoleMenu(role, published) {
 export function currentMenuItem(nav, pathname) {
   assert(nav.length > 0);
   if (pathname === '/account' || pathname === '/lps/audit') return null;
-  if (pathname === '/admin/content/news' || pathname === '/admin/content/help') return nav.includes('/admin/forecast') ? '/admin/forecast' : null;
+  if (pathname === '/admin/content/news' || pathname === '/admin/content/help')
+    return nav.includes('/admin/forecast') ? '/admin/forecast' : null;
   if (pathname.startsWith('/companies/')) return nav.includes('/catalog') ? '/catalog' : null;
   return (
     [...nav].sort((a, b) => b.length - a.length).find((href) => pathname === href || pathname.startsWith(href + '/')) ??
@@ -135,8 +137,6 @@ export function dashboardManifest(role, d) {
     assert(['A', 'B', 'C', 'D', 'E'].includes(v.group));
     add({ group: v.group }, v.count);
   }
-  list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  assert.equal(new Set(list.map((v) => v.key)).size, list.length, 'Repeated dashboard destination');
   if (role === 'observer')
     assert.equal(d.tier3Manufacturers, undefined, 'Observer response includes restricted product qualification');
   if (role === 'director' && d.tier3Manufacturers !== undefined) add({ productTier3: 'true' }, d.tier3Manufacturers);
@@ -150,6 +150,8 @@ export function dashboardManifest(role, d) {
       if (count) add({ agarYear: year, agarStatus: status }, count);
     }
   }
+  list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  assert.equal(new Set(list.map((v) => v.key)).size, list.length, 'Repeated dashboard destination');
   const digest = sha([role, ...list.map((v) => v.key + ':' + v.count)].join('\n'));
   return { digest, records: list };
 }
@@ -297,6 +299,7 @@ export async function checkDashboardLinks(s, group, base, nav) {
       }),
       link.click(),
     ]);
+    assert((await search.request().headerValue(context)) === proof, 'Catalogue scope changed');
     assert.equal(search.status(), 200);
     const catalog = await search.json();
     assert.equal(catalog.total, count, 'Catalogue query differs from the dashboard');
@@ -307,7 +310,6 @@ export async function checkDashboardLinks(s, group, base, nav) {
     await subtitle.waitFor();
     const shown = norm(await subtitle.innerText()).match(/^[\d]+(?:[ ,.][\d]{3})*/u)?.[0];
     assert.equal(shown, target, 'Rendered catalogue total differs from its API response');
-    assert((await search.request().headerValue(context)) === proof, 'Catalogue scope changed');
     checked.push(key);
   }
   if (group) {

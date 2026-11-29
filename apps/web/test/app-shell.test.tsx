@@ -57,7 +57,7 @@ async function openAccountMenu(user: ReturnType<typeof renderRoute>["user"]) {
 }
 
 const HOME: Record<Me["user"]["role"], string> = {
-  manufacturer: "/profile",
+  manufacturer: "/manufacturer/overview",
   administrator: "/admin/accounts",
   expert: "/reviews",
   director: "/dashboard",
@@ -124,7 +124,7 @@ const apiCalls = (api: ReturnType<typeof stubApi>) =>
 
 /** Запросы стартовой страницы роли: после перехода с закрытой страницы других запросов к /api/v1 нет. */
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
-  manufacturer: [OWN_PROFILE, OWN_SECTIONS, "/api/v1/profiles/own/submission", "/api/v1/inquiries/badge"],
+  manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
   expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts", SME_AGAR_INBOX],
   administrator: [ADMIN_ACCOUNTS],
   director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
@@ -169,6 +169,7 @@ function stubWorkspace(user: Me) {
     "GET /api/v1/dashboard/director-summary": {body:{verification:{total:0,verified:0,unverified:0},inquiries:{total:0,waiting:0,replied:0},surveys:{current:0,previous:0},generatedAt:DASHBOARD.generatedAt}},
     "GET /api/v1/dictionaries/commodity_type/choices": {body:{items:[],total:0,page:1,pageSize:100}},
     [`GET ${OWN_PROFILE}`]: { body: OWN_PROFILE_BODY },
+    "GET /api/v1/profiles/own/portal":{body:{accountId:ACCOUNT_ID,organizationId:ORGANIZATION_ID,profileId:OWN_PROFILE_BODY.profileId,organizationName:OWN_PROFILE_BODY.organizationName,bin:OWN_PROFILE_BODY.bin,lifecycle:"draft",published:false,expanded:false,currentNdaAccepted:false,tier:null,surveyed:false,agarProgramme:null,lastConfirmedAt:null,updatedAt:"2026-11-11T10:00:00Z",submittedAt:null,verifiedAt:null,asOfDate:"2026-11-11",certificates:[],remarks:[],history:[]}},
     [`GET ${OWN_SECTIONS}`]: { body: overview({ profileId: OWN_PROFILE_BODY.profileId, profileStatus: "draft", completenessPct: 0 }) },
     "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
     "GET /api/v1/reviews/queue/experts": { body: [] },
@@ -213,16 +214,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(router.state.location.search).toBe("?returnTo=%2Fcatalog%3Fregion%3DKZ-ATY");
   });
 
-  it("производитель на /catalog уходит на /profile; администратор на /dashboard — на /admin/accounts", async () => {
+  it("производитель на /catalog уходит на /manufacturer/overview; администратор на /dashboard — на /admin/accounts", async () => {
     stubWorkspace(me("manufacturer"));
     let { router } = renderRoute("/catalog");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/profile"));
-    expect(await screen.findByRole("heading", { level: 1, name: kk.nav.profile })).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
+    expect(await screen.findByRole("heading", { level: 1, name: kk.manufacturerPortal.overview })).toBeTruthy();
     const page = within(screen.getByRole("main"));
     // Ссылка с видом кнопки остаётся ссылкой, а не кнопкой Base UI.
-    expect(page.getByRole("link", { name: kk.nav.account }).getAttribute("href")).toBe("/account");
-    expect(page.queryByRole("button", { name: kk.nav.account })).toBeNull();
-    expect(document.title).toBe(`${kk.nav.profile} · ${kk.common.appName}`);
+    expect(page.getByRole("link", { name: kk.manufacturerPortal.submitTitle }).getAttribute("href")).toBe("/profile#submission");
+    expect(document.title).toBe(`${kk.manufacturerPortal.overview} · ${kk.common.appName}`);
     // Меню производителя — профиль компании, без каталога и дашборда.
     expect(screen.getByRole("link", { name: kk.portal.shell.companyProfile }).getAttribute("href")).toBe("/profile");
     expect(menuHrefs()).toContain("/profile");
@@ -252,12 +252,12 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     },
   );
 
-  it("производитель на /catalog/ уходит на /profile: завершающий / не обходит шлюз роли", async () => {
+  it("производитель на /catalog/ уходит на /manufacturer/overview: завершающий / не обходит шлюз роли", async () => {
     const api = stubWorkspace(me("manufacturer"));
     const { router } = renderRoute("/catalog/?q=steel");
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/profile"));
-    expect(await screen.findByRole("heading", { level: 1, name: kk.nav.profile })).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
+    expect(await screen.findByRole("heading", { level: 1, name: kk.manufacturerPortal.overview })).toBeTruthy();
     await expectStartRequestsOnly(api, "manufacturer");
   });
 
@@ -392,13 +392,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("производитель на /companies/x уходит на /profile, администратор — на /admin/accounts", async () => {
+  it("производитель на /companies/x уходит в обзор производителя, администратор — на /admin/accounts", async () => {
     for (const role of ["manufacturer", "administrator"] as const) {
       const api = stubWorkspace(me(role));
       const { router } = renderRoute("/companies/00000000-0000-4000-8000-000000000010?x=1");
 
       await waitFor(() =>
-        expect(router.state.location.pathname).toBe(role === "manufacturer" ? "/profile" : "/admin/accounts"),
+        expect(router.state.location.pathname).toBe(role === "manufacturer" ? "/manufacturer/overview" : "/admin/accounts"),
       );
       await screen.findAllByText(`${role}@${role}.local`);
       await expectStartRequestsOnly(api, role);
@@ -420,8 +420,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const api = stubWorkspace(me("manufacturer"));
     const { router } = renderRoute("/%63atalog");
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/profile"));
-    expect(await screen.findByRole("heading", { level: 1, name: kk.nav.profile })).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
+    expect(await screen.findByRole("heading", { level: 1, name: kk.manufacturerPortal.overview })).toBeTruthy();
     await expectStartRequestsOnly(api, "manufacturer");
   });
 
@@ -484,7 +484,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["observer", ["/dashboard", "/catalog", "/lps"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]],
-      ["manufacturer", ["/profile", "/manufacturer/requests"]],
+      ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
       ["administrator", ["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
@@ -493,13 +493,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       observer: ["overview", "manufacturers", "localization"],
       director: ["overview", "manufacturers", "localization", "audit"],
       expert: ["tasks", "manufacturers", "localization", "forecast", "requests"],
-      manufacturer: ["profile", "requests"],
+      manufacturer: ["overview", "profile", "requests"],
       administrator: ["users", "content", "system", "audit"],
     };
     for (const [role, hrefs] of expected) {
       const organizationType = me(role).user.organizationType;
       const route: Record<string, string | false | null> = {
-        overview: can(role, "dashboard.read") && "/dashboard",
+        overview: role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
         tasks: can(role, "review.take") && "/reviews",
         manufacturers: can(role, "catalog.search") && "/catalog",
         localization: role === "observer" ? can(role, "lps.read_open_projects", "g_lps") && "/lps" : role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
@@ -543,13 +543,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     });
     const { queryClient } = renderRoute("/account", { locale: "ru" });
     await screen.findByRole("heading", { name: ru.account.title });
-    expect(menuHrefs()).toEqual(["/profile", "/manufacturer/requests"]);
+    expect(menuHrefs()).toEqual(["/manufacturer/overview","/profile", "/manufacturer/requests"]);
     published = true;
     await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
-    await waitFor(() => expect(menuHrefs()).toEqual(["/profile", "/manufacturer/forecast", "/technical-requirements", "/manufacturer/requests"]));
+    await waitFor(() => expect(menuHrefs()).toEqual(["/manufacturer/overview","/profile", "/manufacturer/development", "/manufacturer/forecast", "/technical-requirements", "/manufacturer/requests"]));
     published = false;
     await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
-    await waitFor(() => expect(menuHrefs()).toEqual(["/profile", "/manufacturer/requests"]));
+    await waitFor(() => expect(menuHrefs()).toEqual(["/manufacturer/overview","/profile", "/manufacturer/requests"]));
     expect(apiCalls(api)).toEqual(["/api/v1/inquiries/badge"]);
   });
 

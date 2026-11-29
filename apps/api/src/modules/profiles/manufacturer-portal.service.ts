@@ -1,7 +1,8 @@
-import { manufacturerPortalSchema } from '@imbc/contracts';
+import { manufacturerPortalSchema, manufacturerPreviewSchema } from '@imbc/contracts';
 import { Controller, Get, Inject, Injectable, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'drizzle-orm';
+import { readCatalogSection } from '../catalog/catalog-company-projector.js';
 import type { Request } from 'express';
 import type pg from 'pg';
 import { auditIp } from '../../common/audit-ip.js';
@@ -16,13 +17,35 @@ import { selectedCandidateRevisionId } from './profile-candidate.js';
 
 @Injectable()
 export class ManufacturerPortalService {
-  constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,private readonly audit:AuditService) {}
-  read(actor:AuthUser,ip:string|null){
-    return runOwnProfileAction(this.pool,this.audit,actor,{action:'profile.read',route:'/api/v1/profiles/own/portal',ip},async(tx,_queue,{profile:p,sections})=>{
-      const certSection=sections.find(s=>s.kind==='certificates');
-      const cert=certSection?selectedCandidateRevisionId(certSection):null;
-      const verified=p.status==='verified' && p.verifiedAt!==null;
-      const [r]=(await tx.execute<{name:string;bin:string|null;lifecycle:string;currentNda:boolean;surveyed:boolean;agarProgramme:unknown;lastConfirmedAt:string|null;asOfDate:string;submittedAt:string|Date|null;certificates:unknown;remarks:unknown;history:unknown}>(sql`
+  constructor(
+    @Inject(PG_POOL) private readonly pool: pg.Pool,
+    private readonly audit: AuditService,
+  ) {}
+  read(actor: AuthUser, ip: string | null) {
+    return runOwnProfileAction(
+      this.pool,
+      this.audit,
+      actor,
+      { action: 'profile.read', route: '/api/v1/profiles/own/portal', ip },
+      async (tx, _queue, { profile: p, sections }) => {
+        const certSection = sections.find((s) => s.kind === 'certificates');
+        const cert = certSection ? selectedCandidateRevisionId(certSection) : null;
+        const verified = p.status === 'verified' && p.verifiedAt !== null;
+        const [r] = (
+          await tx.execute<{
+            name: string;
+            bin: string | null;
+            lifecycle: string;
+            currentNda: boolean;
+            surveyed: boolean;
+            agarProgramme: unknown;
+            lastConfirmedAt: string | null;
+            asOfDate: string;
+            submittedAt: string | Date | null;
+            certificates: unknown;
+            remarks: unknown;
+            history: unknown;
+          }>(sql`
         with assignments as materialized (select a.* from public.review_assignment a where a.profile_id=${p.id} and a.organization_id=${p.organizationId}),
         last_review as (select * from assignments where close_reason='review_result' order by assignment_order desc limit 1),
         reports as (select a.id,a.closed_at,exists(select 1 from public.review_assignment_section m join public.section_revision r
@@ -38,7 +61,7 @@ export class ManufacturerPortalService {
             where v.is_current and v.body ~ '[^[:space:]]' and a.user_account_id=${actor.id} and a.organization_id=o.id and
               (exists(select 1 from public.nda_acceptance n where n.account_nda_acceptance_id=a.id and n.profile_id=${p.id} and n.organization_id=o.id and n.nda_version_id=v.id)
               or exists(select 1 from public.nda_acceptance_bridge b where b.account_nda_acceptance_id=a.id and b.profile_id=${p.id} and b.organization_id=o.id and b.nda_version_id=v.id))) as "currentNda",
-          ${siteSurveyedPredicate(p.id,p.organizationId)} as surveyed,
+          ${siteSurveyedPredicate(p.id, p.organizationId)} as surveyed,
           (select max(received_at) from assignments) as "submittedAt",
           (select jsonb_build_object('year',a.program_year,'status',a.status) from public.agar_program_participant a where a.profile_id=${p.id} and a.program_year<=extract(year from current_timestamp at time zone 'Asia/Almaty') order by a.program_year desc limit 1) as "agarProgramme",
           (select to_char(max(c.confirmed_at) at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from public.update_confirmation c where c.profile_id=${p.id} and c.organization_id=o.id and c.kind='quarter') as "lastConfirmedAt",
@@ -53,20 +76,98 @@ export class ManufacturerPortalService {
             where r.state='rejected') as remarks,
           (select coalesce(jsonb_agg(jsonb_build_object('kind',e.kind,'at',to_char(e.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by e.at desc,e.kind),'[]')
             from (select * from events order by at desc,kind limit 5)e) as history
-        from public.organizations o where o.id=${p.organizationId}`)).rows;
-      return parseResponse(manufacturerPortalSchema,{accountId:actor.id,organizationId:p.organizationId,profileId:p.id,
-        organizationName:r!.name,bin:r!.bin,lifecycle:r!.lifecycle,published:verified,expanded:['verified','pending_changes'].includes(r!.lifecycle),
-        currentNdaAccepted:r!.currentNda,tier:verified?(r!.surveyed?'tier_2':'tier_1'):null,surveyed:verified && r!.surveyed,
-        updatedAt:p.updatedAt.toISOString(),submittedAt:r!.submittedAt?new Date(r!.submittedAt).toISOString():null,verifiedAt:p.verifiedAt?.toISOString()??null,
-        agarProgramme:verified?r!.agarProgramme:null,lastConfirmedAt:r!.lastConfirmedAt,asOfDate:r!.asOfDate,certificates:r!.certificates,remarks:r!.remarks,history:r!.history},'кабинет производителя');
-    });
+        from public.organizations o where o.id=${p.organizationId}`)
+        ).rows;
+        return parseResponse(
+          manufacturerPortalSchema,
+          {
+            accountId: actor.id,
+            organizationId: p.organizationId,
+            profileId: p.id,
+            organizationName: r!.name,
+            bin: r!.bin,
+            lifecycle: r!.lifecycle,
+            published: verified,
+            expanded: ['verified', 'pending_changes'].includes(r!.lifecycle),
+            currentNdaAccepted: r!.currentNda,
+            tier: verified ? (r!.surveyed ? 'tier_2' : 'tier_1') : null,
+            surveyed: verified && r!.surveyed,
+            updatedAt: p.updatedAt.toISOString(),
+            submittedAt: r!.submittedAt ? new Date(r!.submittedAt).toISOString() : null,
+            verifiedAt: p.verifiedAt?.toISOString() ?? null,
+            agarProgramme: verified ? r!.agarProgramme : null,
+            lastConfirmedAt: r!.lastConfirmedAt,
+            asOfDate: r!.asOfDate,
+            certificates: r!.certificates,
+            remarks: r!.remarks,
+            history: r!.history,
+          },
+          'кабинет производителя',
+        );
+      },
+    );
+  }
+  preview(actor: AuthUser, ip: string | null) {
+    return runOwnProfileAction(
+      this.pool,
+      this.audit,
+      actor,
+      { action: 'profile.read', route: '/api/v1/profiles/own/portal/preview', ip },
+      async (tx, _queue, { profile: p, sections }) => {
+        const published = p.status === 'verified' && p.verifiedAt !== null;
+        const result: Record<string, unknown> = {};
+        for (const section of sections) {
+          // A returned or pending edit must never appear in "as operators see it".
+          const revisionId = published ? section.verifiedRevisionId : selectedCandidateRevisionId(section);
+          if (!revisionId) continue;
+          result[section.kind] = await readCatalogSection(
+            tx,
+            {
+              profileId: p.id,
+              organizationId: p.organizationId,
+              sectionId: section.id,
+              revisionId,
+              ...(published ? { verifiedReview: true as const } : {}),
+            },
+            section.kind,
+            true,
+          );
+        }
+        const [org] = (
+          await tx.execute<{ name: string; bin: string | null }>(
+            sql`select name,bin from public.organizations where id=${p.organizationId}`,
+          )
+        ).rows;
+        return parseResponse(
+          manufacturerPreviewSchema,
+          {
+            accountId: actor.id,
+            organizationId: p.organizationId,
+            profileId: p.id,
+            published,
+            organizationName: org!.name,
+            bin: org!.bin,
+            sections: result,
+          },
+          'предпросмотр собственного профиля',
+        );
+      },
+    );
   }
 }
 
 @ApiTags('profiles')
 @Controller('v1/profiles/own')
 export class ManufacturerPortalController {
-  constructor(private readonly portal:ManufacturerPortalService){}
-  @Can('profile.read') @Get('portal')
-  read(@Auth() auth:AuthContext,@Req() req:Request){return this.portal.read(auth.user,auditIp(req));}
+  constructor(private readonly portal: ManufacturerPortalService) {}
+  @Can('profile.read')
+  @Get('portal')
+  read(@Auth() auth: AuthContext, @Req() req: Request) {
+    return this.portal.read(auth.user, auditIp(req));
+  }
+  @Can('profile.read')
+  @Get('portal/preview')
+  preview(@Auth() auth: AuthContext, @Req() req: Request) {
+    return this.portal.preview(auth.user, auditIp(req));
+  }
 }
