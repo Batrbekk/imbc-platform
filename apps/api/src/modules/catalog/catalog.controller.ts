@@ -14,8 +14,8 @@ export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
   /** Поиск по видимым верифицированным профилям; фильтры — те же, что в адресе страницы (OPR-01…08). */
+  // NFR-11 / OPR-04: preserve the common no-store response; Vary describes only the negotiated representation.
   @Get('catalog/search')
-  @Header('Cache-Control','private, no-store')
   @Header('Vary',CATALOG_AGAR_ROSTER_HEADER)
   @Can('catalog.search')
   search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext,
