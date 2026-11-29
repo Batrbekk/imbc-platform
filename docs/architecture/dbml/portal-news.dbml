@@ -1,0 +1,49 @@
+// OP-07. Executable schema: 0068_portal_news.sql. Existing tables are represented by their keys.
+Table manufacturer_profile { 
+  id uuid [pk]
+}
+Table user_accounts {
+  id uuid [pk]
+}
+Table portal_news_item {
+  id uuid [pk]
+  source text [not null, default: 'manual']
+  trigger_type text [not null, default: 'manual']
+  event_key text [unique]
+  category text [not null]
+  profile_id uuid
+  target_section text
+  title_i18n jsonb [not null, note: 'Exactly kk, ru, en; 1–240 characters per language.']
+  body_i18n jsonb [not null, note: 'Exactly kk, ru, en; 1–10000 characters per language.']
+  state text [not null, note: 'published or hidden; deleted items have archived_at.']
+  version integer [not null, default: 1]
+  published_by uuid
+  published_at timestamptz
+  updated_at timestamptz [not null, default: `now()`]
+  archived_at timestamptz
+  indexes {
+    (published_at, id) [name: 'portal_news_reader_page_idx', note: 'Only published, unarchived news.']
+  }
+  Note: 'Event keys are private and unique; manual announcements have no event key. Publication and the company, project or survey source must still be public at read time.'
+}
+Table portal_news_catalog_cursor {
+  profile_id uuid [pk]
+  products_revision uuid
+  Note: 'Initialised from the previously visible verified catalogue; ordinary projection rebuilds are silent.'
+}
+Table portal_news_command {
+  actor uuid [not null]
+  key uuid [not null]
+  input_sha text [not null]
+  item_id uuid [not null]
+  receipt jsonb [not null]
+  indexes {
+    (actor, key) [pk]
+  }
+  Note: 'Exact replay for one administrator and operation; a changed input with the same key conflicts.'
+}
+Ref: portal_news_item.profile_id > manufacturer_profile.id
+Ref: portal_news_item.published_by > user_accounts.id
+Ref: portal_news_catalog_cursor.profile_id > manufacturer_profile.id [delete: cascade]
+Ref: portal_news_command.actor > user_accounts.id
+Ref: portal_news_command.item_id > portal_news_item.id

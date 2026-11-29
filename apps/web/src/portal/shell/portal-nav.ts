@@ -89,6 +89,7 @@ const NAV: Record<Role, Entry[]> = {
       show: (role, ctx) =>
         role === "operator" && ctx.organizationType === "operator" && !!can(role, "subscriptions.manage", "d_operator"),
     },
+    { id:"news", labelKey:"portal.shell.news", icon:"newspaper", to:"/news", show:(role,ctx)=>ctx.organizationType==="operator" && !!can(role,"news.read") },
   ],
   observer: [overview, manufacturers, localization("/lps")],
   director: [overview, manufacturers, localization("/lps"), audit("portal.shell.audit")],
@@ -157,6 +158,7 @@ const NAV: Record<Role, Entry[]> = {
       labelKey: "portal.shell.content",
       icon: "books",
       to: "/admin/forecast",
+      active: ["/admin/forecast","/admin/content/news"],
       show: (role, ctx) =>
         role === "administrator" && ctx.organizationType === "imbc" && !!can(role, "forecast.manage", "f_forecast"),
     },

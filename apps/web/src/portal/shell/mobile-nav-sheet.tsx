@@ -1,4 +1,5 @@
 import { type MouseEvent, type RefObject, useState } from "react";
+import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
 import type { Me, useLogout } from "@/lib/session";
@@ -43,6 +44,7 @@ export function MobileNavSheet({
   onClose: () => void;
 }) {
   const t = useTranslations("portal.shell");
+  const news = useTranslations("portalNews");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const closeSheet = () => {
@@ -98,6 +100,7 @@ export function MobileNavSheet({
             </span>
             <Icon name="caret-right" />
           </button>
+          {(me.user.role === "observer" || me.user.role === "director") && <Link className="shell-mobile-setting" to="/news" onClick={closeSheet}><Icon name="newspaper"/><span>{news("title")}</span></Link>}
           <LogoutOption me={me} logout={logout} mobile />
         </div>
       </dialog>

@@ -983,6 +983,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
   // без правки этой таблицы, роняет тест (GEN-10).
   const SECTION_4: PolicyMatrix = {
     manufacturer: {
+      'inquiry.read': 'own', 'inquiry.write': 'own',
       'profile.read': 'own', // Own profile: edit
       'profile.edit': 'own',
       'operator_request.reply': 'own', // Operator request: reply
@@ -993,6 +994,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'focal_point.read': 'own',
     },
     expert: {
+      'inquiry.read': 'all', 'inquiry.write': 'all',
       'profile.read': 'all', // Own profile: view
       'profile.verify': 'all', // Verify profiles, sections, documents
       'review.take': 'all', // Assign reviews: take
@@ -1018,6 +1020,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     administrator: {
+      'news.manage': 'all',
       'review.assign': 'all', // Assign reviews: assign
       'accounts.manage': 'all', // Accounts of all organisations
       'reference.manage': 'all', // Reference lists, NDA versions, organisation-chart sample
@@ -1032,6 +1035,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'audit.read': 'account_events', // Audit log: account events only
     },
     director: {
+      'news.read': 'all',
       'profile.read': 'all', // Own profile: view
       'imbc_records.read': 'all', // Site survey, due diligence, IMBC notes: view
       'external_checks.read': 'all', // External checks: view
@@ -1053,6 +1057,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     operator: {
+      'inquiry.read': 'own', 'inquiry.write': 'own', 'news.read': 'all',
       'catalog.search': 'visible', // Search and company page: visible verified only
       'dashboard.read': 'visible', // Dashboard
       'catalog.export': 'visible', // Export search results
@@ -1070,6 +1075,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     observer: {
+      'news.read': 'all',
       'catalog.search': 'visible', // Search and company page: visible verified only, without the focal point
       'dashboard.read': 'visible', // Dashboard
       'tier.read': 'visible', // Tier, AGAR, and CDP: tier only
@@ -1088,8 +1094,9 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     for (const role of ROLES) expect(POLICY_MATRIX[role]).toBeDefined();
   });
 
-  it('наблюдатель: дашборд, список и тир — и больше ничего (GEN-13)', () => {
+  it('наблюдатель: дашборд, список, тир и опубликованные новости — и больше ничего (GEN-13)', () => {
     expect(POLICY_MATRIX.observer).toEqual({
+      'news.read': 'all',
       'catalog.search': 'visible',
       'dashboard.read': 'visible',
       'tier.read': 'visible',

@@ -478,7 +478,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     // Ожидаемые пункты — состав прототипа (js/rbac.js) с маршрутами приложения; сверяются и с PolicyMatrix
     // по условиям старой оболочки для тех же маршрутов, чтобы тест не разошёлся с ней.
     const expected: [Me["user"]["role"], string[]][] = [
-      ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions"]],
+      ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions", "/news"]],
       ["observer", ["/dashboard", "/catalog"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]],
@@ -487,7 +487,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     const PROTOTYPE: Record<Me["user"]["role"], string[]> = {
-      operator: ["overview", "manufacturers", "localization", "requests", "subscriptions"],
+      operator: ["overview", "manufacturers", "localization", "requests", "subscriptions", "news"],
       observer: ["overview", "manufacturers", "localization"],
       director: ["overview", "manufacturers", "localization", "audit"],
       expert: ["tasks", "manufacturers", "localization", "forecast", "requests"],
@@ -505,6 +505,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
           role === "operator" ? can(role, "imbc_request.read", "d_operator") && "/operator/requests"
           : role === "manufacturer" ? can(role, "operator_request.read", "b_manufacturer") && "/manufacturer/requests"
           : can(role, "imbc_request.read", "c_imbc") && "/imbc/requests",
+        news: role === "operator" && organizationType === "operator" && can(role, "news.read", "a_register") && "/news",
         subscriptions: role === "operator" && organizationType === "operator" && can(role, "subscriptions.manage", "d_operator") && "/catalog/subscriptions",
         profile: can(role, "profile.edit") && "/profile",
         forecast:

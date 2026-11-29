@@ -35,6 +35,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["localization", "/lps/operator"],
     ["requests", "/operator/requests"],
     ["subscriptions", "/catalog/subscriptions"],
+    ["news", "/news"],
   ],
   observer: [
     ["overview", "/dashboard"],

@@ -117,6 +117,7 @@ export function AccountMenu({
           <Icon name="squares-four" />
           <span>{t("portal.shell.overview")}</span>
         </button>
+        {(role === "observer" || role === "director") && <button className="shell-menu-option" type="button" onClick={()=>go("/news")}><Icon name="newspaper"/><span>{t("portalNews.title")}</span></button>}
         {/* Меню не закрывается: пока идёт выход, кнопка недоступна, при сбое здесь же сообщение. */}
         <LogoutOption me={me} logout={logout} mobile={false} />
       </div>

@@ -1,0 +1,508 @@
+import { useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
+import {
+  catalogDownloadContext,
+  portalNewsEditorialList,
+  portalNewsWrite,
+  type PortalNewsEditorialEntry,
+  type PortalNewsWrite,
+  PORTAL_NEWS_CATEGORIES,
+  PORTAL_NEWS_TARGETS,
+} from "@imbc/contracts";
+import { api } from "@/lib/api";
+import { useMe, type Me } from "@/lib/session";
+import { useFormat } from "@/i18n/format";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { DataTable } from "@/portal/ui/data-table";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { Panel } from "@/portal/ui/panel";
+import { Badge } from "@/portal/ui/badge";
+import { Button } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
+import { ErrorState } from "@/portal/ui/error-state";
+import { SearchInput } from "@/portal/ui/search-input";
+import { EmptyFiltered } from "@/portal/ui/empty-state";
+import { Pagination } from "@/portal/ui/pagination";
+const langs = ["ru", "kk", "en"] as const;
+type Lang = (typeof langs)[number];
+type Modal = { kind: "edit" | "preview" | "delete" | "visibility"; item: PortalNewsEditorialEntry } | { kind: "new" };
+const blank: PortalNewsWrite = {
+  title: { kk: "", ru: "", en: "" },
+  body: { kk: "", ru: "", en: "" },
+  state: "published",
+  category: "company",
+  profileId: null,
+  target: null,
+};
+export function NewsEditorialPage() {
+  const me = useMe({ revalidateSensitiveView: true }),
+    t = useTranslations("portalNews");
+  if (!me.data || me.isError) return <p role="status">{t(me.isError ? "denied" : "loading")}</p>;
+  if (me.data.user.role !== "administrator") return <p role="alert">{t("denied")}</p>;
+  return <Manager key={me.data.user.id + me.data.user.organizationId} user={me.data.user} />;
+}
+function Manager({ user }: { user: Me["user"] }) {
+  const t = useTranslations("portalNews"),
+    fmt = useFormat(),
+    lang = useLocale() as Lang,
+    phone = useSmallScreen(),
+    [q, S] = useState(""),
+    [page, P] = useState(1),
+    [size, Z] = useState(20),
+    [modal, M] = useState<Modal | null>(null);
+  const data = useQuery({
+    queryKey: ["portal-news", "admin", user.id, lang, q, page, size],
+    queryFn: async ({ signal }) =>
+      portalNewsEditorialList.parse(
+        await api(
+          "/v1/admin/news?" +
+            new URLSearchParams({ language: lang, q, offset: String((page - 1) * size), limit: String(size) }),
+          { signal },
+        ),
+      ),
+    retry: false,
+    refetchInterval: 30000,
+  });
+  const d = data.data;
+  const cols = ["headline", "source", "visibility", "date"] as const;
+  const cells = (n: PortalNewsEditorialEntry) => [
+    <button
+      type="button"
+      className="font-medium text-primary hover:underline text-left editorial-title"
+      key="title"
+      onClick={() => M({ kind: "preview", item: n })}
+    >
+      {n.title[lang]}
+    </button>,
+    <span key="source">
+      <Badge label={t(n.source)} tone={n.source === "manual" ? "neutral" : "info"} />
+      {n.source !== "manual" && <span className="admin-secondary">{t("triggers." + n.trigger)}</span>}
+    </span>,
+    <Badge key="state" label={t(n.state)} tone={n.state === "published" ? "success" : "neutral"} />,
+    <time key="date" dateTime={n.updatedAt}>
+      {fmt.date(n.publishedAt ?? n.updatedAt)}
+    </time>,
+  ];
+  const actions = (n: PortalNewsEditorialEntry) => (
+    <RowMenu
+      name={n.title[lang]}
+      fa="ed-news-menu"
+      fv={n.id}
+      items={(["preview", "edit", "visibility", "delete"] as const).map((k) => ({
+        id: "ed-news-" + k,
+        label: t(k === "visibility" ? (n.state === "published" ? "hide" : "publish") : k),
+        danger: k === "delete",
+        onSelect: () => M({ kind: k, item: n }),
+      }))}
+    />
+  );
+  const pager = d && (
+    <Pagination
+      scope="editorialNews"
+      page={page}
+      total={d.total}
+      pageSize={size}
+      onPage={P}
+      onPageSize={(n) => {
+        Z(n);
+        P(1);
+      }}
+    />
+  );
+  return (
+    <section className="space-y-4" data-editorial="news">
+      <div className="editorial-heading">
+        <div>
+          <h1 className="section-title">{t("manager")}</h1>
+        </div>
+        <Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />
+      </div>
+      <Link className="final-link" to="/admin/forecast">
+        {t("back")}
+      </Link>
+      <div className="editorial-info">
+        <Icon name="info" />
+        <p>{t("intro")}</p>
+      </div>
+      <div className="filter-panel admin-toolbar">
+        <SearchInput
+          value={q}
+          onChange={(v) => {
+            S(v);
+            P(1);
+          }}
+          placeholder={t("editorSearch")}
+        />
+        {q && (
+          <button
+            type="button"
+            className="final-link"
+            onClick={() => {
+              S("");
+              P(1);
+            }}
+          >
+            {t("reset")}
+          </button>
+        )}
+      </div>
+      {data.isError ? (
+        <ErrorState title={t("error")} onRetry={() => void data.refetch()} />
+      ) : !d ? (
+        <p role="status">{t("loading")}</p>
+      ) : (
+        <div data-cabinet-result="admin-news">
+          {!d.items.length ? (
+            <div className="imbc-card">
+              <EmptyFiltered
+                scope="editorialNews"
+                title={t("editorEmpty")}
+                subtitle={t("emptyHint")}
+                onReset={() => {
+                  S("");
+                  P(1);
+                }}
+              />
+            </div>
+          ) : phone ? (
+            <div className="imbc-card overflow-hidden">
+              <MobileCardList label={t("manager")}>
+                {d.items.map((n) => (
+                  <MobileRowCard
+                    key={n.id}
+                    title={n.title[lang]}
+                    open={{ fa: "ed-news-view", fv: n.id, onClick: () => M({ kind: "preview", item: n }) }}
+                    menu={actions(n)}
+                    badges={[cells(n)[2]]}
+                    fields={[
+                      { label: t("source"), value: cells(n)[1] },
+                      { label: t("date"), value: cells(n)[3] },
+                    ]}
+                  />
+                ))}
+              </MobileCardList>
+              {pager}
+            </div>
+          ) : (
+            <DataTable<PortalNewsEditorialEntry>
+              columns={cols.map((c, i) => ({ id: c, header: t(c), cell: (n) => cells(n)[i] }))}
+              rows={d.items}
+              rowKey={(n) => n.id}
+              rowActions={actions}
+              empty={null}
+              columnWidths={[37, 24, 16, 15, 8]}
+              footer={pager}
+            />
+          )}
+        </div>
+      )}
+      {modal && (
+        <NewsEditor
+          key={modal.kind + ("item" in modal ? modal.item.id : "+")}
+          user={user}
+          initial={modal}
+          close={() => M(null)}
+        />
+      )}
+    </section>
+  );
+}
+function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal; close: () => void }) {
+  const t = useTranslations("portalNews"),
+    fmt = useFormat(),
+    lang = useLocale() as Lang,
+    old = "item" in initial ? initial.item : null,
+    client = useQueryClient();
+  const [p, set] = useState<PortalNewsWrite>(
+    old
+      ? {
+          title: old.title,
+          body: old.body,
+          category: old.category,
+          state: old.state,
+          profileId: old.profileId,
+          target: old.target,
+        }
+      : blank,
+  );
+  const [l, L] = useState<Lang>(lang),
+    [err, E] = useState(""),
+    [busy, B] = useState(false),
+    [dirty, D] = useState(false),
+    [cq, Q] = useState("");
+  const inFlight = useRef(false);
+  const editing = initial.kind === "new" || initial.kind === "edit";
+  const choices = useQuery({
+    queryKey: ["portal-news", "company-options", user.id, cq],
+    queryFn: ({ signal }) =>
+      api<{ id: string; name: string }[]>("/v1/admin/news/companies?q=" + encodeURIComponent(cq), { signal }),
+    enabled: editing && old?.source !== "auto",
+    retry: false,
+  });
+  function change<X extends keyof PortalNewsWrite>(field: X, v: PortalNewsWrite[X]) {
+    D(true);
+    set((old) => ({ ...old, [field]: v }));
+  }
+  async function save() {
+    if (inFlight.current || err === t("saveError")) return;
+    if (editing && !portalNewsWrite.safeParse(p).success) {
+      E(t("missing"));
+      L(langs.find((loc) => !p.title[loc].trim() || !p.body[loc].trim()) ?? l);
+      return;
+    }
+    inFlight.current = true;
+    B(true);
+    E("");
+    const id = old?.id,
+      kind = initial.kind,
+      m = kind === "new" ? "POST" : kind === "edit" ? "PATCH" : kind === "delete" ? "DELETE" : "POST";
+    try {
+      await api("/v1/admin/news" + (id ? "/" + id : "") + (kind === "visibility" ? "/visibility" : ""), {
+        method: m,
+        headers: { "idempotency-key": crypto.randomUUID(), "x-imbc-news-context": catalogDownloadContext(user) },
+        json:
+          kind === "new"
+            ? p
+            : kind === "edit"
+              ? { version: old!.version, item: p }
+              : kind === "delete"
+                ? { version: old!.version }
+                : { version: old!.version, state: old!.state === "published" ? "hidden" : "published" },
+      });
+      await client.invalidateQueries({ queryKey: ["portal-news"] });
+      close();
+    } catch {
+      E(t("saveError"));
+      await client.invalidateQueries({ queryKey: ["portal-news", "admin"] });
+    } finally {
+      inFlight.current = false;
+      B(false);
+    }
+  }
+  return (
+    <Panel
+      open
+      title={
+        initial.kind === "preview"
+          ? old!.title[lang]
+          : t(
+              initial.kind === "new"
+                ? "add"
+                : initial.kind === "delete"
+                  ? "removeTitle"
+                  : initial.kind === "edit"
+                    ? "edit"
+                    : old!.state === "published"
+                      ? "hide"
+                      : "publish",
+            )
+      }
+      onClose={() => {
+        if (!busy) close();
+      }}
+      kind={initial.kind === "preview" ? "news-preview" : "ed-news"}
+      dirty={dirty}
+      footer={
+        <>
+          <Button label={t("close")} data-fa="close-panel" disabled={busy} />
+          {initial.kind !== "preview" && (
+            <Button
+              primary={initial.kind !== "delete"}
+              danger={initial.kind === "delete"}
+              label={t(
+                editing
+                  ? initial.kind === "new" && p.state === "published"
+                    ? "publish"
+                    : "save"
+                  : initial.kind === "delete"
+                    ? "delete"
+                    : old!.state === "published"
+                      ? "hide"
+                      : "publish",
+              )}
+              disabled={busy || (!!err && err === t("saveError"))}
+              onClick={() => void save()}
+            />
+          )}
+        </>
+      }
+    >
+      {err && (
+        <p className="admin-error" role="alert">
+          {err}
+        </p>
+      )}
+      {initial.kind === "preview" ? (
+        <div className="space-y-4 editorial-preview">
+          <Badge tone="info" label={t("triggers." + old!.trigger)} />
+          <div className="admin-secondary">
+            {old!.companyName ?? "IMBC"}, {fmt.date(old!.publishedAt ?? old!.updatedAt)}
+          </div>
+          <p>{old!.body[lang]}</p>
+        </div>
+      ) : !editing ? (
+        <p>{initial.kind === "delete" ? t("removeHint") : old!.title[lang]}</p>
+      ) : (
+        <form
+          id="editorial-form"
+          className="editorial-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <fieldset className="editorial-field">
+            <legend>{t("visibility")} *</legend>
+            <div className="editorial-chips">
+              {(["published", "hidden"] as const).map((v) => (
+                <label className="editorial-check" key={v}>
+                  <input
+                    name="status"
+                    type="radio"
+                    value={v}
+                    checked={p.state === v}
+                    onChange={() => change("state", v)}
+                  />
+                  {t(v)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div role="tablist" aria-label={t("langs")} className="final-tabs editorial-languages">
+            {langs.map((v, i) => (
+              <button
+                type="button"
+                key={v}
+                id={"ed-news-tab-" + v}
+                role="tab"
+                aria-controls={"ed-news-fields-" + v}
+                aria-selected={l === v}
+                tabIndex={l === v ? 0 : -1}
+                data-ed-language={v}
+                onClick={() => L(v)}
+                onKeyDown={(e) => {
+                  const n =
+                    e.key === "ArrowRight"
+                      ? (i + 1) % 3
+                      : e.key === "ArrowLeft"
+                        ? (i + 2) % 3
+                        : e.key === "Home"
+                          ? 0
+                          : e.key === "End"
+                            ? 2
+                            : -1;
+                  if (n >= 0) {
+                    e.preventDefault();
+                    L(langs[n]!);
+                    document.getElementById("ed-news-tab-" + langs[n])?.focus();
+                  }
+                }}
+              >
+                {{ ru: "РУС", kk: "ҚАЗ", en: "ENG" }[v]}
+                <i
+                  className="ph ph-check-circle"
+                  data-ed-complete=""
+                  hidden={!p.title[v].trim() || !p.body[v].trim()}
+                  aria-hidden="true"
+                />
+              </button>
+            ))}
+          </div>
+          {langs.map((v) => (
+            <section
+              key={v}
+              role="tabpanel"
+              aria-labelledby={"ed-news-tab-" + v}
+              id={"ed-news-fields-" + v}
+              className="editorial-fields"
+              hidden={l !== v}
+            >
+              <label>
+                {t("headline")} *
+                <input
+                  className="final-input"
+                  lang={v}
+                  value={p.title[v]}
+                  maxLength={240}
+                  onChange={(e) => change("title", { ...p.title, [v]: e.target.value })}
+                />
+              </label>
+              <label>
+                {t("body")} *
+                <textarea
+                  rows={5}
+                  className="final-input admin-textarea"
+                  lang={v}
+                  value={p.body[v]}
+                  maxLength={10000}
+                  onChange={(e) => change("body", { ...p.body, [v]: e.target.value })}
+                />
+              </label>
+            </section>
+          ))}
+          {old?.source !== "auto" && (
+            <>
+              <label>
+                {t("category")}
+                <select
+                  className="final-input"
+                  value={p.category}
+                  onChange={(e) => change("category", e.target.value as PortalNewsWrite["category"])}
+                >
+                  {PORTAL_NEWS_CATEGORIES.map((v) => (
+                    <option value={v} key={v}>
+                      {t("categories." + v)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <SearchInput value={cq} onChange={Q} placeholder={t("search")} />
+              <label>
+                {t("company")}
+                <select
+                  className="final-input"
+                  value={p.profileId ?? ""}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    set((v) => ({ ...v, profileId: id || null, target: id ? "about" : null }));
+                    D(true);
+                  }}
+                >
+                  <option value="">{t("notSelected")}</option>
+                  {old?.profileId && !choices.data?.some((c) => c.id === old.profileId) && (
+                    <option value={old.profileId}>{old.companyName ?? "IMBC"}</option>
+                  )}
+                  {choices.data?.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {choices.isError && <ErrorState title={t("error")} onRetry={() => void choices.refetch()} />}
+              {p.profileId && (
+                <label>
+                  {t("openProfile")}
+                  <select
+                    className="final-input"
+                    value={p.target ?? "about"}
+                    onChange={(e) => change("target", e.target.value as PortalNewsWrite["target"])}
+                  >
+                    {PORTAL_NEWS_TARGETS.map((v) => (
+                      <option value={v} key={v}>
+                        {t("targets." + v)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+        </form>
+      )}
+    </Panel>
+  );
+}

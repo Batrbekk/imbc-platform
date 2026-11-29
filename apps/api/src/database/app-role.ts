@@ -153,6 +153,12 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE ALL ON forecast_version, forecast_import_issue, forecast_line, forecast_classification FROM ${name}`);
     await applyForecastIntakeGrants(client, role);
     await applyTechnicalRequirementsGrants(client, role);
+    if ((await client.query("SELECT to_regclass('public.portal_news_item') IS NOT NULL present")).rows[0]?.present) {
+      await client.query(`REVOKE ALL ON portal_news_catalog_cursor FROM ${name}`);
+      await client.query(`REVOKE UPDATE,DELETE,TRUNCATE ON portal_news_command FROM ${name}`);
+      await client.query(`REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON portal_news_item FROM ${name}`);
+      await client.query(`GRANT INSERT(category,profile_id,target_section,title_i18n,body_i18n,state,published_by,published_at),UPDATE(category,profile_id,target_section,title_i18n,body_i18n,state,published_by,published_at,version,updated_at,archived_at) ON portal_news_item TO ${name}`);
+    }
     await client.query('COMMIT');
   } catch (error) {
     // Соединение, на котором не прошёл и ROLLBACK, в пул не возвращается.

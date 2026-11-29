@@ -136,6 +136,7 @@ describe("оболочка портала", () => {
       ["localization", "/lps/operator", ru.portal.shell.localization],
       ["requests", "/operator/requests", ru.portal.shell.requests],
       ["subscriptions", "/catalog/subscriptions", ru.portal.shell.subscriptions],
+      ["news", "/news", ru.portal.shell.news],
     ]);
     for (const a of desktopLinks()) {
       expect(a.className).toMatch(/^top-nav-tab nav-item( active)?$/);

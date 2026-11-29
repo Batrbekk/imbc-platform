@@ -30,7 +30,7 @@ const matchingScope = (expected: ForecastAdminScope, actual: ForecastAdminScope)
 const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", scope.expectedAccountId, scope.expectedOrganizationId] as const;
 
 export function AdminForecastImportPage() {
-  const t = useTranslations("forecastAdmin");
+  const t = useTranslations("forecastAdmin"), news = useTranslations("portalNews");
   const me = useMe({ revalidateSensitiveView: true });
   const user = me.isError ? null : me.data?.user;
   const scope = user?.role === "administrator" && user.organizationType === "imbc"
@@ -44,6 +44,7 @@ export function AdminForecastImportPage() {
       </header>
       {scope ? (
         <div key={JSON.stringify(scope)} className="space-y-5">
+          <Link className="final-link" to="/admin/content/news">{news("manager")}</Link>
           <ImportForm scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
           <VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
         </div>

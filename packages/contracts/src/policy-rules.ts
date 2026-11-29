@@ -53,6 +53,8 @@ const portalInquiryRules = (['operator','manufacturer','expert'] as const).flatM
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
     ...portalInquiryRules,
+    ...allow('operator','none',['news.read']), ...allow('observer','none',['news.read']), ...allow('director','none',['news.read']),
+    ...allow('administrator','none',['news.manage']),
     ...allow('manufacturer', 'own_organisation', [
       'profile.read',
       'profile.edit',
@@ -148,7 +150,8 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
 );
 
 /** Actual migration prefixes before 0039 do not install the three new read grants. */
-export const PRE_PORTAL_INQUIRY_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter(rule => rule.action !== 'inquiry.read' && rule.action !== 'inquiry.write'));
+export const PRE_PORTAL_NEWS_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter(rule=>rule.action!=='news.read'&&rule.action!=='news.manage'));
+export const PRE_PORTAL_INQUIRY_POLICY_RULES = Object.freeze(PRE_PORTAL_NEWS_POLICY_RULES.filter(rule => rule.action !== 'inquiry.read' && rule.action !== 'inquiry.write'));
 export const PRE_REQUESTS_POLICY_RULES = Object.freeze(PRE_PORTAL_INQUIRY_POLICY_RULES.filter((rule) => !requestsStageRules.has(rule)));
 
 const scope: Record<PolicyCondition, PolicyScope> = {

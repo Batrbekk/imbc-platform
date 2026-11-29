@@ -48,3 +48,4 @@ export * from './export-subscription-execution.js';
 export * from './export-subscription-warning.js';
 export * from './portal-inquiry.js';
 export * from './portal-inquiry-notice.js';
+export * from './portal-news.js';

@@ -69,7 +69,7 @@
 | `operator_relation_entries` | — | уточняется в фазе 1 |
 | `subscriptions` | `export_subscriptions`, `portal_subscription_edit` | OP-06, 0066. Владелец задаёт настройки; сервер сохраняет версию выбора. |
 | `export_jobs` | `portal_export_request`, `subscription_run`, `export_files` | OP-06, 0066. Общая история разовых и запланированных выгрузок, исходные байты и срок хранения. |
-| `news_items` | — | уточняется в фазе 1 |
+| `news_items` | `portal_news_item`, `portal_news_catalog_cursor`, `portal_news_command` | OP-07: миграция 0068; [рабочая DBML](../../architecture/dbml/portal-news.dbml). Тексты RU/KK/EN, журнал редакции и проверяемые источники публикаций. |
 | `notifications` | — | уточняется в фазе 6 |
 | `notification_email_deliveries` | `notification` | Только журнал писем (NOT-18, защита от повторов); адресных уведомлений в коде нет. |
 | `notification_preferences` | — | уточняется в фазе 6 |
