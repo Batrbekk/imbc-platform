@@ -135,12 +135,20 @@ async function checkPage(s, path, nav) {
     '/api/' +
     (path === '/technical-requirements' && role !== 'manufacturer'
       ? 'v1/staff/technical-requirements'
-      : role === 'operator' && path === '/dashboard'
+      : ['operator', 'observer', 'director'].includes(role) && path === '/dashboard'
         ? 'v1/dashboard/overview'
         : role === 'expert' && ['/imbc/requests', '/imbc/requests/operator'].includes(path)
           ? 'v1/inquiries'
           : endpoints[path]);
-  return checkCabinetRoute({ page, base, path, api, nav, staging: process.env.PORTAL_QA_SCOPE === 'isolated-staging' });
+  return checkCabinetRoute({
+    page,
+    base,
+    path,
+    api,
+    nav,
+    directorSummary: role === 'director' && path === '/dashboard',
+    staging: process.env.PORTAL_QA_SCOPE === 'isolated-staging',
+  });
 }
 
 try {

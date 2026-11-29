@@ -50,8 +50,8 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels, canReadProductTier, canReadWork, view, onViewChange }: {
-  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadWork?: boolean;
+export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, view, onViewChange }: {
+  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean;
   view: CatalogueView; onViewChange: (view: CatalogueView) => void;
 }) {
   const t = useTranslations("portal.catalogue");
@@ -287,7 +287,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadWo
           </button>
         </div>
       )}
-      {canReadProductTier && filters.agarYear !== null && (
+      {canReadAgarSummary && filters.agarYear !== null && (
         <div className="catalogue-selection-chips" aria-label={t("agarChip", { year: String(filters.agarYear) })}>
           <button type="button" className="catalogue-extra-condition" onClick={() => write({ agarYear: null, agarStatus: null })}>
             {t("agarChip", { year: String(filters.agarYear) })}{filters.agarStatus && ` · ${t(`agarStatuses.${filters.agarStatus}`)}`}

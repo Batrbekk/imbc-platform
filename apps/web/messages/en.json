@@ -1,4 +1,18 @@
 {
+  "directorOverview": {
+    "heading": "Platform Activity",
+    "subtitle": "Profile verification, organization inquiries and inspections",
+    "companies": "Registered manufacturers, including inactive ones",
+    "verified": "Verified",
+    "unverified": "Unverified",
+    "inquiries": "Inquiries Across Organizations",
+    "waiting": "Awaiting Reply",
+    "replied": "Replied",
+    "surveyHistory": "Inspections in 14 Days",
+    "thisWeek": "Last 7 Days",
+    "priorWeek": "Previous 7 Days",
+    "audit": "Audit Log"
+  },
   "portalDiligence": {
     "manualField": "Added by IMBC",
     "review": {
@@ -3259,6 +3273,7 @@
       "agar": {
         "notLoaded": "The {year} programme participant list has not been loaded.",
         "title": "AGAR development programme",
+        "publishedDrilldown": "The catalogue opens the published profiles available to you",
         "subtitle": "Published programme participants for {year}. All entered at Tier 3.",
         "total": "Total AGAR participants",
         "purpose": "IMBC analyses technical gaps in depth and helps companies prepare to meet Operator requirements",

@@ -44,12 +44,14 @@ const DASHBOARD: Dashboard = dashboardSchema.parse({
   generatedAt: "2026-11-11T10:00:00Z",
 });
 
+const OVERVIEW = { ...DASHBOARD, production: { products: 0, groups: [], types: [] }, unknownRegionCount: 0 };
+
 const searches = (api: Mock<typeof fetch>) =>
   api.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/catalog/search"));
 
 describe("дашборд (OPR-32, OPR-35)", () => {
   it("плитки «Тир 1» и «Тир 2» показывают счётчики и ведут в каталог с фильтром тира", async () => {
-    stubApi({ "GET /api/auth/me": { body: OBSERVER }, "GET /api/v1/dashboard": { body: DASHBOARD } });
+    stubApi({ "GET /api/auth/me": { body: OBSERVER }, "GET /api/v1/dashboard/overview": { body: OVERVIEW } });
     renderRoute("/dashboard", { locale: "ru" });
 
     const tier1 = (await screen.findByText(ru.dashboard.tier1)).closest("a")!;
@@ -65,7 +67,7 @@ describe("дашборд (OPR-32, OPR-35)", () => {
   it("плитка тира открывает каталог с уже применённым фильтром (OPR-35)", async () => {
     const api = stubApi({
       "GET /api/auth/me": { body: OBSERVER },
-      "GET /api/v1/dashboard": { body: DASHBOARD },
+      "GET /api/v1/dashboard/overview": { body: OVERVIEW },
       "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
     });
     const { router, user } = renderRoute("/dashboard", { locale: "en" });
@@ -87,7 +89,7 @@ describe("дашборд (OPR-32, OPR-35)", () => {
   it.each(["active", "outdated", "unresponsive"] as const)("плитка актуальности %s передаёт категорию в настоящий контракт поиска", async (status) => {
     const api = stubApi({
       "GET /api/auth/me": { body: OBSERVER },
-      "GET /api/v1/dashboard": { body: DASHBOARD },
+      "GET /api/v1/dashboard/overview": { body: OVERVIEW },
       "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 20 } },
     });
     const { user } = renderRoute("/dashboard", { locale: "en" });
@@ -95,39 +97,31 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     await waitFor(() => expect(searches(api)).toEqual([`/api/v1/catalog/search?updateStatus=${status}&pageSize=20`]));
   });
 
-  it("ответ прежней версии API без tier: плиток тира нет, остальные на месте, без экрана ошибки", async () => {
-    const older: Partial<Dashboard> = { ...DASHBOARD };
-    delete older.tier;
-    stubApi({ "GET /api/auth/me": { body: OBSERVER }, "GET /api/v1/dashboard": { body: older } });
+  it("не подставляет устаревшую сводку при неполной проекции нового контракта", async () => {
+    const older: Partial<Dashboard> = { ...DASHBOARD }; delete older.tier;
+    const api = stubApi({ "GET /api/auth/me": { body: OBSERVER }, "GET /api/v1/dashboard/overview": { body: older } });
     renderRoute("/dashboard", { locale: "en" });
-
-    const total = (await screen.findByText(en.dashboard.total)).closest("a")!;
-    expect(total.getAttribute("href")).toBe("/catalog");
-    expect(screen.getByText(en.dashboard.siteSurveyed)).toBeTruthy();
-    expect(screen.getByText(en.dashboard.unresponsive)).toBeTruthy();
-    expect(screen.queryByText(en.dashboard.tier1)).toBeNull();
-    expect(screen.queryByText(en.dashboard.tier2)).toBeNull();
-    expect(screen.queryByRole("heading", { name: en.routeError.title })).toBeNull();
+    await screen.findByText(en.common.error);
+    expect(document.getElementById("kpi-manufacturers")).toBeNull();
+    expect(api.mock.calls.some(([url]) => String(url) === "/api/v1/dashboard")).toBe(false);
   });
 
-  it("пока счётчики грузятся — скелет по числу плиток", async () => {
+  it("не рисует счётчики до получения разрешённой проекции", async () => {
     let reply: ((response: Response) => void) | undefined;
     stubApi({
       "GET /api/auth/me": { body: OBSERVER },
-      "GET /api/v1/dashboard": () =>
+      "GET /api/v1/dashboard/overview": () =>
         new Promise<Response>((resolve) => {
           reply = resolve;
         }) as unknown as Response,
     });
     renderRoute("/dashboard");
 
-    expect(await screen.findByRole("heading", { name: kk.dashboard.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: kk.portal.overview.title })).toBeTruthy();
     await waitFor(() => expect(reply).toBeDefined());
-    const skeletons = document.querySelectorAll('[data-slot="skeleton"]').length;
-
-    reply!(Response.json(DASHBOARD));
-    const tiles = (await screen.findByText(kk.dashboard.total)).closest("a")!.parentElement!;
-    expect(tiles.children).toHaveLength(skeletons);
-    expect(within(tiles).getByText(kk.dashboard.tier1)).toBeTruthy();
+    expect(document.querySelector("#op01-kpi-grid")).toBeNull();
+    reply!(Response.json(OVERVIEW));
+    await waitFor(() => expect(document.querySelector("#kpi-manufacturers")?.textContent?.replace(/\s/g, "")).toBe("1234"));
+    expect(screen.getByText(kk.dashboard.tier1)).toBeTruthy();
   });
 });

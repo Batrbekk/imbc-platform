@@ -119,7 +119,7 @@ async function screenMarkers(api, pathname, data) {
   return { selectors: [summary, item] };
 }
 
-export async function checkCabinetRoute({ page, base, path, api, nav, staging, timeoutMs }) {
+export async function checkCabinetRoute({ page, base, path, api, nav, staging, timeoutMs, directorSummary = false }) {
   const target = new URL(path, base);
   // One absolute deadline covers navigation, the real response body, and DOM readiness. No per-phase extension.
   const maximum = qaLoginPolicy(staging).navigationTimeout;
@@ -159,7 +159,8 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     phase = 'navigation';
   const current = new WeakSet(),
     pending = new Map(),
-    firstData = Promise.withResolvers();
+    firstData = Promise.withResolvers(),
+    executiveData = directorSummary ? Promise.withResolvers() : null;
   const onFrame = (frame) => {
     if (frame === page.mainFrame()) committed = frame.url() === target.href;
   };
@@ -177,6 +178,8 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     const u = new URL(response.url());
     if (response.status() >= 400)
       record.failedApi.push({ path: u.pathname.replace(/[a-f0-9-]{36}/gi, ':id'), status: response.status() });
+    if (executiveData && u.pathname === '/api/v1/dashboard/director-summary' && request.method() === 'GET')
+      executiveData.resolve(response);
     if (u.pathname === api && request.method() === 'GET' && record.dataStatus === null) {
       record.dataStatus = response.status();
       firstData.resolve(response);
@@ -213,10 +216,20 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     record.assertions.push('api');
     phase = 'api-shape';
     const markers = await within(screenMarkers(api, target.pathname, data));
+    if (executiveData) {
+      phase = 'director-summary-response';
+      const response = await within(executiveData.promise);
+      assert.equal(response.status(), 200);
+      assert.equal(await within(response.finished()), null);
+      const dto = await within(response.json());
+      assert(Number.isSafeInteger(dto?.verification?.total) && dto.verification.total >= 0);
+      markers.directorTotal = dto.verification.total;
+      record.assertions.push('director-summary-api');
+    }
     phase = 'render';
     // A polling page need not become globally idle. Wait for actual content or an explicit rendered error.
     await page.waitForFunction(
-      ([{ selectors, count, entryCode }, problem]) => {
+      ([{ selectors, count, entryCode, directorTotal }, problem]) => {
         const main = document.querySelector('#main-content');
         const visible = (el) => !!el?.getClientRects().length;
         if (Array.from(main?.querySelectorAll(problem) ?? []).some(visible)) return true;
@@ -232,6 +245,12 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
           )
         )
           return false;
+        if (directorTotal !== undefined) {
+          const metric = main.querySelector('[data-cabinet-result="director-verification-total"]');
+          if (!visible(metric)) return false;
+          const value = metric.textContent.trim();
+          if (!/^[0-9][0-9,\s]*$/.test(value) || Number(value.replace(/[,\s]/g, '')) !== directorTotal) return false;
+        }
         if (count === undefined) return true;
         const label = main.querySelector(selectors[0]).textContent.trim();
         return /^[0-9][0-9,\s]*$/.test(label) && Number(label.replace(/[,\s]/g, '')) === count;

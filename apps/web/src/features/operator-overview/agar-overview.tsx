@@ -12,10 +12,10 @@ type Status = (typeof AGAR_PROGRAM_STATUSES)[number];
 const ORDER: readonly Status[] = ["under_assessment", "recommendations_issued", "in_implementation", "ceased"];
 const TONE: Record<Status, string> = { under_assessment: "assessment", recommendations_issued: "recommended", in_implementation: "implementation", ceased: "ceased" };
 
-export function AgarOverview({ data }: { data: Roster }) {
+export function AgarOverview({ data, publishedRegister = false, publishedOnly = false }: { data: Roster; publishedRegister?: boolean; publishedOnly?: boolean }) {
   const t = useTranslations("portal.overview.agar");
   const format = useFormat();
-  const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status })}`;
+  const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status, ...(publishedRegister ? {register:"published" as const} : {}) })}`;
   const pct = (count: number) => format.percent(count / data.total);
   const active = ORDER.filter((status) => data.counts[status] > 0);
   return (
@@ -26,6 +26,7 @@ export function AgarOverview({ data }: { data: Roster }) {
           {t(data.total === 0 ? "empty" : "subtitle", { year: String(data.year) })} {t("purpose")}
         </p>
       </header>
+      {publishedOnly ? <p className="section-subtitle">{t("publishedDrilldown")}</p> : null}
       {/* OP-01: the guide is static. Withhold unmeasured counts and drilldowns until the roster arrives. */}
       {data.total>0 && <div className="agar-kpis">
         {(["all", ...ORDER] as const).map((status) => {

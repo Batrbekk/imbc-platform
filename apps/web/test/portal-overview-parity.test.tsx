@@ -61,7 +61,7 @@ describe("operator design interactions", () => {
     return { ...renderRoute("/dashboard", { locale: "en" }), api };
   }
   it("OP-01 preserves the overview toolbar, region coverage and type group in the reference markup", async () => {
-    stubApi({"GET /api/auth/me":{body:OPERATOR},"GET /api/v1/dashboard/overview":{body:{...OVERVIEW,byRegion:[]}},"GET /api/v1/dictionaries/commodity_type/choices":{body:{items:[],total:0,page:1,pageSize:100}}});
+    stubApi({"GET /api/auth/me":{body:OPERATOR},"GET /api/v1/dashboard/overview":{body:{...OVERVIEW,byRegion:[],unknownRegionCount:7}},"GET /api/v1/dictionaries/commodity_type/choices":{body:{items:[],total:0,page:1,pageSize:100}}});
     renderRoute("/dashboard",{locale:"en"});
     await screen.findByRole("group", { name: en.portal.overview.map });
     expect(document.querySelector(".overview-filter-panel")?.classList.contains("filter-panel")).toBe(false);

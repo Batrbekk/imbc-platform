@@ -25,9 +25,11 @@ async function fixture(fn, lag = 0) {
       const count = url.searchParams.get('mode') === 'empty' ? 0 : 1;
       return res.end(
         JSON.stringify(
-          url.pathname.endsWith('overview')
-            ? { total: 1 }
-            : { total: count, items: count ? [{ id, profileId: id }] : [] },
+          url.pathname.endsWith('director-summary')
+            ? { verification: { total: 9 } }
+            : url.pathname.endsWith('overview')
+              ? { total: 1 }
+              : { total: count, items: count ? [{ id, profileId: id }] : [] },
         ),
       );
     }
@@ -79,6 +81,11 @@ async function fixture(fn, lag = 0) {
               (mode === 'empty' || mode === 'wrong-empty' ? empty('op04') : rowLps) +
               '</div></section>';
       if (route === '/reviews') fragment = '<p role="status" data-cabinet-result="reviews">1</p>';
+      if (mode?.startsWith('director'))
+        fragment +=
+          '<strong data-cabinet-result="director-verification-total">' +
+          (mode === 'director-wrong' ? '8' : '9') +
+          '</strong>';
       if (mode === 'stuck') fragment = '<p role="status">Loading</p>';
       if (mode === 'dto-rejected')
         fragment += '<div role="alert" class="error-retry"><div class="empty-state">Rejected DTO</div></div>';
@@ -89,7 +96,11 @@ async function fixture(fn, lag = 0) {
           JSON.stringify(endpoint + '?mode=' + mode) +
           ').then(r=>r.json()).then(()=>document.querySelector("#result").innerHTML=' +
           JSON.stringify(fragment) +
-          ')</script>',
+          ');' +
+          (mode?.startsWith('director') && mode !== 'director-missing'
+            ? 'fetch("/api/v1/dashboard/director-summary");'
+            : '') +
+          '</script>',
       );
     }
     const program =
@@ -143,6 +154,7 @@ async function fixture(fn, lag = 0) {
           }[route],
           nav: fixtureNav,
           staging: true,
+          directorSummary: mode.startsWith('director'),
           timeoutMs,
         }),
       apiRequests,
@@ -244,5 +256,16 @@ test('a staff queue with HTTP 200 still requires the visible query result or its
     assert.equal(row.passed, false);
     assert.equal(row.failurePhase, 'render');
     assert.equal((await visit('good', 1800, '/reviews')).passed, true);
+  });
+});
+
+test('director needs the real management response and its matching value independently of published catalogue totals', async () => {
+  await fixture(async (visit) => {
+    const good = await visit('director-ok', 3000, '/dashboard');
+    assert.equal(good.passed, true);
+    const wrong = await visit('director-wrong', 900, '/dashboard');
+    assert.equal(wrong.passed, false);
+    const missing = await visit('director-missing', 900, '/dashboard');
+    assert.equal(missing.passed, false);
   });
 });

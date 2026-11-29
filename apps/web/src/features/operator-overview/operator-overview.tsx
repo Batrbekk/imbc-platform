@@ -1,4 +1,4 @@
-import { catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
+import { can, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -17,6 +17,7 @@ import { Icon } from "@/portal/ui/icon";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
+import { DirectorSummary } from "./director-summary";
 import { AgarOverview } from "./agar-overview";
 import { MapLegend, MapStage, type RegionCount, RegionsList } from "./overview-map";
 import { REGIONS } from "./region-codes";
@@ -49,7 +50,8 @@ function overviewFrame(title: string, subtitle: string, children: ReactNode, cat
   );
 }
 
-export function OperatorOverview() {
+type OverviewRole = "operator" | "observer" | "director";
+export function PortalOverview() {
   const t = useTranslations("portal.overview");
   const common = useTranslations("common");
   const client = useQueryClient();
@@ -60,29 +62,36 @@ export function OperatorOverview() {
   if (!session || !me.isSuccess || me.fetchStatus !== "idle" || invalidated) {
     return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>);
   }
-  if (session.user.role !== "operator" || session.user.organizationType !== "operator" ||
+  const role = session.user.role;
+  if ((role !== "operator" && role !== "observer" && role !== "director") || session.user.organizationType !== (role === "director" ? "imbc" : role) || !can(role, "dashboard.read") ||
     !session.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired) {
     return overviewFrame(t("title"), t("subtitle"), <p role="alert">{common("error")}</p>);
   }
   const identity = catalogDownloadContext(session.user);
   const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
-  return <OverviewWorkspace key={identity} authority={{ identity, proof }} />;
+  return <OverviewWorkspace key={identity} role={role} authority={{ identity, proof }} />;
 }
 
-function useOverview(authority: CatalogAuthority, query: string, enabled = true) {
+function useOverview(authority: CatalogAuthority, role: OverviewRole, query: string, enabled = true) {
   const client = useQueryClient();
   const locale = useLocale();
   const params = new URLSearchParams(query);
   params.set("lang", locale);
   return useQuery({
     queryKey: ["catalog", authority.identity, authority.proof, "overview", query, locale],
-    queryFn: async ({ signal }) => catalogOverviewSchema.parse(await readCatalog(client, authority, `/v1/dashboard/overview?${params}`, signal)),
+    queryFn: async ({ signal }) => {
+      const value = catalogOverviewSchema.parse(await readCatalog(client, authority, `/v1/dashboard/overview?${params}`, signal));
+      if (role !== "observer") return value;
+      const { tier3Manufacturers: privateTierCount, ...visible } = value;
+      void privateTierCount;
+      return visible;
+    },
     enabled,
     gcTime: 0,
   });
 }
 
-function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
+function OverviewWorkspace({ authority, role }: { authority: CatalogAuthority; role: OverviewRole }) {
   const navigate = useNavigate();
   const t = useTranslations("portal.overview");
   const common = useTranslations("common");
@@ -93,21 +102,21 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
   const [typesOpen, setTypesOpen] = useState(false);
   const snapshot = useRef<Criteria | null>(null);
   const query = queryFor(criteria);
-  const base = useOverview(authority, "");
+  const base = useOverview(authority, role, "");
   const directory = useCommodityDirectory(authority, Boolean(base.data));
-  const filtered = useOverview(authority, query, !!query);
+  const filtered = useOverview(authority, role, query, !!query);
   const results = query ? filtered : base;
   // Each region bar compares the same group/type/activity criteria, independently of map selection.
   const comparisonQuery = queryFor({ ...criteria, region: [] });
-  const comparison = useOverview(authority, comparisonQuery, comparisonQuery !== query && !!comparisonQuery);
+  const comparison = useOverview(authority, role, comparisonQuery, comparisonQuery !== query && !!comparisonQuery);
   // The share denominator follows the activity toggle, keeping all regions and products.
   const denominatorQuery = queryFor({ ...EMPTY, includeInactive: criteria.includeInactive });
-  const denominator = useOverview(authority, denominatorQuery, denominatorQuery !== query && denominatorQuery !== comparisonQuery && !!denominatorQuery);
+  const denominator = useOverview(authority, role, denominatorQuery, denominatorQuery !== query && denominatorQuery !== comparisonQuery && !!denominatorQuery);
   const regional = !comparisonQuery ? base : comparisonQuery === query ? results : comparison;
   const population = !denominatorQuery ? base : denominatorQuery === query ? results : denominatorQuery === comparisonQuery ? regional : denominator;
   // The all-types panel removes just the type condition. Its bars still respect region, group and activity.
   const typesQuery = queryFor({...criteria,type:[]});
-  const extraTypes = useOverview(authority,typesQuery,typesOpen && !["",query,comparisonQuery,denominatorQuery].includes(typesQuery));
+  const extraTypes = useOverview(authority, role,typesQuery,typesOpen && !["",query,comparisonQuery,denominatorQuery].includes(typesQuery));
   const typeCounts = !typesQuery ? base : typesQuery===query ? results : typesQuery===comparisonQuery ? regional : typesQuery===denominatorQuery ? population : extraTypes;
   const selected = results.data;
   const all = base.data;
@@ -115,7 +124,11 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
   const toggleRegion = (code: string) => set((value) => ({ ...value, region: toggle(value.region, code) }));
   const toggleGroup = (group: CommodityGroup) => set((value) => ({ ...value, group: toggle(value.group, group) }));
   const toggleType = (type: string) => set((value) => ({ ...value, type: toggle(value.type, type) }));
-  const href = `/catalog${query}`;
+  const drilldown = (filter: string) => {
+    const params = new URLSearchParams(filter); if (role === "director") params.set("register", "published");
+    return params.size ? "?" + params.toString() : "";
+  };
+  const href = "/catalog" + drilldown(query);
   const catalogLink = <Link className={`section-nav-btn${mobile ? " mobile-overview-catalogue" : ""}`} id="op01-catalogue-btn" to={href} data-selection-active={!!query}>
     <span>{query && selected ? t("filtered", { total: fmt.number(selected.total) }) : t("catalogue")}</span>
     <Icon name="arrow-right" className="text-[15px]" />
@@ -165,7 +178,7 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
     </div>
   );
 
-  const unlocated = selected && !selected.byRegion.length && selected.total>0 ? <p id="op01-unknown-region" className="text-[11px] text-slate-500 mt-3">{t("regionUnspecified",{count:fmt.number(selected.total)})}</p> : null;
+  const unlocated = selected?.unknownRegionCount !== undefined && selected.unknownRegionCount > 0 ? <p id="op01-unknown-region" className="text-[11px] text-slate-500 mt-3">{t("regionUnspecified",{count:fmt.number(selected.unknownRegionCount)})}</p> : null;
   const failed = [results, regional, population].find((result) => result.isError);
   return overviewFrame(t("title"), t("subtitle"), <>
     <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
@@ -176,13 +189,13 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
     {failed ? <ErrorState title={common("error")} onRetry={() => void failed.refetch()} /> :
       !selected || !regional.data || !population.data ? <p role="status">{common("loading")}</p> : (
         <>
-          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName).join(", ") || t("nationwide")} query={query} />
+          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName).join(", ") || t("nationwide")} query={drilldown(query)} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
                 <div className="flex items-center justify-between gap-2 mb-3"><ChartHeading title={t("regionsTitle")} hint={t("regionsHint")} /></div>
                 <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} />
-                {/* OP-01: profiles can have several regions. Only infer an unknown count when there are no regional facets. */}
+                {/* Regions overlap; only the server can count profiles with no published region. */}
                 {unlocated}
               </section>
             )}
@@ -202,9 +215,10 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
             <CommodityGroups rows={selected.production.groups} total={selected.production.products} chosen={criteria.group} toggle={toggleGroup} />
           </div>
           <CommodityTypes all={allTypes} rows={selected.production.types} chosen={criteria.type}
-            toggle={toggleType} open={typesOpen} setOpen={setTypesOpen} measured={directory.data?typeCounts.data?.production.types:undefined} error={directory.isError?<ErrorState title={common("error")} onRetry={()=>void directory.refetch()}/>:typeCounts.isError?<ErrorState title={common("error")} onRetry={()=>void typeCounts.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+queryFor({...criteria,type:types})); else patch({type:types}); }} />
-          {selected.agar && <AgarOverview data={selected.agar} />}
-          <RegistrySummary data={selected} query={query} />
+            toggle={toggleType} open={typesOpen} setOpen={setTypesOpen} measured={directory.data?typeCounts.data?.production.types:undefined} error={directory.isError?<ErrorState title={common("error")} onRetry={()=>void directory.refetch()}/>:typeCounts.isError?<ErrorState title={common("error")} onRetry={()=>void typeCounts.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
+          {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"} publishedOnly={role==="observer"} />}
+          {role === "director" ? <DirectorSummary authority={authority} /> : null}
+          <RegistrySummary data={selected} query={drilldown(query)} />
         </>
       )}
   </>, mobile ? undefined : catalogLink, mobile);
@@ -247,7 +261,7 @@ function ChartHeading({ title, hint, children }: { title: string; hint: string; 
 function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; all: number; coverage: string; query: string }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
-  const pct = t("percent", { value: fmt.decimal((all ? 100 * data.total / all : 0).toFixed(1)) });
+  const pct = all ? t("percent", { value: fmt.decimal((100 * data.total / all).toFixed(1)) }) : "—";
   const addFilter = (key: string, value: string) => {
     const params = new URLSearchParams(query);
     params.set(key, value);
@@ -255,7 +269,7 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   };
   const tiles = [
     { id: "region-name", label: t("coverage"), value: coverage, caption: t("coverageShare", { share: pct }), icon: "map-pin" },
-    { id: "manufacturers", label: t("manufacturers"), value: fmt.number(data.total), caption: t("currentSelection"), icon: "buildings" },
+    { id: "manufacturers", label: t("manufacturers"), value: <Link to={"/catalog"+query} aria-label={t("manufacturers")}>{fmt.number(data.total)}</Link>, caption: t("currentSelection"), icon: "buildings" },
     { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
     { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
     { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap gap-1">
@@ -271,7 +285,7 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
           <span className="overview-kpi-label">{label}</span>
           <span className={`w-8 h-8 rounded-[8px] ${id==="listings"?"bg-violet-50 text-violet-600":id==="types"?"bg-sky-50 text-sky-600":id==="audited"?"bg-emerald-50 text-emerald-600":"bg-blue-50 text-primary"} flex items-center justify-center shrink-0`}><Icon name={icon} className="text-[17px]" /></span>
         </div>
-        <div className="mt-2"><div id={`kpi-${id}`} className={id === "region-name"
+        <div className="mt-2"><div id={`kpi-${id}`} data-cabinet-result={id==="manufacturers"?"dashboard-total":undefined} className={id === "region-name"
           ? "font-heading text-[22px] font-bold text-primary tracking-tight leading-snug"
           : "kpi-number text-[32px] font-bold text-slate-900 tabular-nums leading-none tracking-tight"}>{value}</div>
           <div className="text-xs text-slate-500 mt-1.5">{caption}</div>
