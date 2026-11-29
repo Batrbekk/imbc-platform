@@ -74,6 +74,7 @@ export function CatalogueGridCard({ row, search, labels }: { row: CatalogueRow; 
       <div className="p-5 space-y-3 flex flex-col flex-1">
         <div>
           <Link {...link} className={`${linkClass} text-left`} data-fa="company-open" data-fv={`${row.profileId}|about`}>{row.nameRu}</Link>
+          <NameUnconfirmed row={row} />
           <div className="mt-1"><CopyValue value={row.bin} copyLabel={t("copyBin")} /></div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -181,6 +182,7 @@ export function CatalogueRowCells({
             {row.nameEn && row.nameEn !== row.nameRu ? (
               <div className="text-xs text-slate-500 mt-0.5">{row.nameEn}</div>
             ) : null}
+            <NameUnconfirmed row={row} />
             <div className="mt-1">
               <CopyValue value={row.bin} copyLabel={t("copyBin")} />
             </div>
@@ -279,10 +281,35 @@ export function CatalogueCard({
       ]}
       menu={<CompanyRowMenu row={row} search={search} role={role} small />}
       fields={[
-        { label: columns("bin"), value: <CopyValue value={row.bin} copyLabel={t("copyBin")} /> },
+        {
+          label: columns("bin"),
+          value: (
+            <>
+              <CopyValue value={row.bin} copyLabel={t("copyBin")} />
+              <NameUnconfirmed row={row} />
+            </>
+          ),
+        },
         { label: t("columns.region"), value: <RegionCellContent row={row} labels={labels} /> },
         { label: t("columns.product"), value: line.type || <Missing /> },
       ]}
     />
   );
+}
+
+/**
+ * MAN-06, MAN-09: the catalogue shows the legal name from e-Ondiris or Adata; when neither source has
+ * returned one, the projection falls back to the BIN. Say so next to it instead of presenting the BIN
+ * as a name. Whether the name typed at registration may stand in is an open question to the analyst.
+ */
+function nameIsBin(row: Pick<CatalogueRow, "nameRu" | "nameEn" | "bin">) {
+  return !!row.bin && row.nameRu === row.bin && (!row.nameEn || row.nameEn === row.bin);
+}
+function NameUnconfirmed({ row }: { row: Pick<CatalogueRow, "nameRu" | "nameEn" | "bin"> }) {
+  const t = useTranslations("portal.catalogue");
+  return nameIsBin(row) ? (
+    <div className="text-xs text-amber-700 mt-0.5" data-name-unconfirmed="">
+      {t("nameUnconfirmed")}
+    </div>
+  ) : null;
 }

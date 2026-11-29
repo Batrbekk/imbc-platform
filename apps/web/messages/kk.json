@@ -4345,6 +4345,7 @@
       "removeChip": "Тазарту: {label}",
       "codesLine": "СЭҚ ТН: {code}",
       "copyBin": "БСН көшіру",
+      "nameUnconfirmed": "Атауы дереккөзбен расталмаған: e-Ondiris пен Adata заңды атауды қайтармады",
       "exportDialog": {
         "title": "Өндірушілерді экспорттау",
         "companies": "Компаниялар",

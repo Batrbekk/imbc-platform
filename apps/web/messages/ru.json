@@ -4345,6 +4345,7 @@
       "removeChip": "Сбросить: {label}",
       "codesLine": "ТН ВЭД: {code}",
       "copyBin": "Скопировать БИН",
+      "nameUnconfirmed": "Название не подтверждено источником: e-Ondiris и Adata не вернули юридическое наименование",
       "exportDialog": {
         "title": "Выгрузить производителей",
         "companies": "Компании",

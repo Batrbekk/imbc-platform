@@ -85,6 +85,12 @@ export function ProfileHeaderFrame({
                 <span className="inline-flex items-center gap-1">
                   {t("kv.bin")} <CopyValue value={bin} copyLabel={catalogue("copyBin")} />
                 </span>
+                {/* MAN-06, MAN-09: no source returned a legal name, so the BIN stands in for it. */}
+                {name === bin ? (
+                  <span className="text-xs text-amber-700" data-name-unconfirmed="">
+                    {catalogue("nameUnconfirmed")}
+                  </span>
+                ) : null}
                 {regions.length ? <span>{regions.join(", ")}</span> : null}
                 <div className="profile-statuses">{statuses}</div>
               </div>

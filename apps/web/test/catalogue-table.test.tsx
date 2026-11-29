@@ -228,6 +228,14 @@ describe("ячейки по прототипу (OPR-06)", () => {
     expect(cell.querySelector(".font-medium")?.textContent).toBe("—");
   });
 
+  it("MAN-06/MAN-09: если источники не вернули название, рядом с БИН — «Название не подтверждено источником»", async () => {
+    stub(OPERATOR, publicPage([{ ...ITEM, nameRu: ITEM.bin, nameEn: ITEM.bin }, { ...ITEM, profileId: "00000000-0000-4000-8000-000000000011" }]));
+    renderRoute("/catalog", { locale: "ru" });
+    const unnamed = (await screen.findAllByText(ITEM.bin)).map((n) => n.closest("tr")!).find((tr) => tr.querySelector("a")?.textContent === ITEM.bin)!;
+    expect(within(unnamed).getByText(ru.portal.catalogue.nameUnconfirmed)).toBeTruthy();
+    expect(within(await rowOf("ТОО Сталь")).queryByText(ru.portal.catalogue.nameUnconfirmed)).toBeNull();
+  });
+
   it("без ответа — отдельная плашка, дата — «Обновлено» из verifiedAt", async () => {
     stub(OPERATOR, publicPage([{ ...ITEM, updateStatus: "unresponsive", pendingChanges: true }]));
     renderRoute("/catalog", { locale: "ru" });

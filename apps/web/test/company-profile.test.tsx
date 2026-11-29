@@ -645,6 +645,20 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
   });
 });
 
+describe("MAN-06/MAN-09: название, не подтверждённое источником", () => {
+  it("в шапке профиля рядом с БИН — пометка, если вместо названия показан БИН", async () => {
+    open("operator", operatorCard({ nameRu: "900000000001", nameEn: "900000000001", legalName: null }));
+    await screen.findByRole("heading", { level: 1, name: "900000000001" });
+    const header = document.querySelector("[data-profile-main-header]") as HTMLElement;
+    expect(within(header).getByText(en.portal.catalogue.nameUnconfirmed)).toBeTruthy();
+  });
+  it("обычное название пометки не получает", async () => {
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    expect(document.querySelector("[data-name-unconfirmed]")).toBeNull();
+  });
+});
+
 describe("внутренняя карточка без публикации и состояния", () => {
   it("внутренняя карточка без публикации — сведения и ссылка на записи IMBC", async () => {
     open("director", internalCard(null), `/companies/${ID}?tab=docs`);

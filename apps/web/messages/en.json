@@ -4345,6 +4345,7 @@
       "removeChip": "Clear: {label}",
       "codesLine": "HS Code: {code}",
       "copyBin": "Copy BIN",
+      "nameUnconfirmed": "Name not confirmed by a source: e-Ondiris and Adata returned no legal name",
       "exportDialog": {
         "title": "Export Manufacturers",
         "companies": "Companies",
