@@ -95,6 +95,14 @@ export async function lockSurveyProfile(
     if (own) throw new SurveyOwnScopeDenied();
     throw notFound();
   }
+  if (own) {
+    // Read the review result only after the profile lock: an SME may have just committed a return.
+    const permitted = (await tx.execute<{ allowed: boolean }>(sql`
+      select public.manufacturer_portal_lifecycle(${scope.profileId}::uuid,${scope.organizationId}::uuid)
+             in ('verified','pending_changes') as allowed`)).rows[0]?.allowed;
+    if (!permitted) throw new ProblemException(409, "site_survey_request_requires_verified",
+      "Запросить обследование можно из подтверждённого профиля.");
+  }
   return scope;
 }
 

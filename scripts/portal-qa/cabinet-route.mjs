@@ -57,7 +57,7 @@ async function screenMarkers(api, pathname, data) {
     assert(['draft','under_review','needs_revision','verified','pending_changes'].includes(dto.lifecycle));
     assert.equal(typeof dto.currentNdaAccepted,'boolean');
     assert.equal(dto.expanded,['verified','pending_changes'].includes(dto.lifecycle));
-    if(pathname==='/manufacturer/development')return {selectors:dto.expanded && dto.currentNdaAccepted?['[data-screen="MFR-DEVELOPMENT"] .mfr-dev-tier','[data-screen="MFR-DEVELOPMENT"] #mfr-freshness']:['[data-cabinet-result="manufacturer-limited"] a[href="/manufacturer/overview"]']};
+    if(pathname==='/manufacturer/development')return {selectors:dto.expanded?['[data-screen="MFR-DEVELOPMENT"] .mfr-dev-tier','[data-screen="MFR-DEVELOPMENT"] #mfr-freshness']:['[data-cabinet-result="manufacturer-limited"] a[href="/manufacturer/overview"]']};
     assert.equal(pathname,'/manufacturer/overview');
     const area='[data-screen="MFR-01"][data-lifecycle="'+dto.lifecycle+'"]';
     return {selectors:[area+' [data-manufacturer-status] [role="progressbar"]',area+(dto.expanded?' [data-manufacturer-waiting]':' [data-fa="manufacturer-section"]')]};
@@ -70,6 +70,13 @@ async function screenMarkers(api, pathname, data) {
     if (dto.items.length) { assert(typeof id==='string' && /^[0-9a-f-]{36}$/i.test(id)); selectors.push(area+' [data-fa="director-audit-detail"][data-fv="'+id+'"]'); }
     else selectors.push(area+' [data-cabinet-result="director-audit"] .empty-state');
     return {selectors, count:dto.total};
+  }
+  if (key === 'v1/notifications') {
+    const dto=await data.json();
+    assert(Array.isArray(dto.items) && Number.isInteger(dto.total) && Number.isInteger(dto.unread) && dto.unread<=dto.total);
+    const area='[data-cabinet-result="personal-notices"]', selectors=[area];
+    for(const item of dto.items){assert(/^[a-f0-9-]{36}$/i.test(item.id));selectors.push(area+' [data-notification-id="'+item.id+'"]');}
+    return {selectors};
   }
   if (key === 'v1/help' || key === 'v1/admin/help') {
     const dto = await data.json();

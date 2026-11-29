@@ -57,21 +57,25 @@ function PortalRoute({ development = false }: { development?: boolean }) {
       ) : !view ? (
         <ErrorState onRetry={() => void refetch()} />
       ) : development ? (
-        !view.expanded || !view.currentNdaAccepted ? (
+        !view.expanded ? (
           <section className="space-y-4" data-cabinet-result="manufacturer-limited">
             <PortalPageTitle title={title} />
             <p role="status">{t("restricted")}</p>
             <Link className={buttonClass({})} to="/manufacturer/overview">
               {t("back")}
             </Link>{" "}
-            {view.expanded && !view.currentNdaAccepted && (
-              <Link className={buttonClass({ primary: true })} to="/manufacturer/forecast">
-                {t("nda")}
-              </Link>
-            )}
           </section>
         ) : (
-          <Development key={view.accountId + view.profileId} view={view} />
+          <>
+            {!view.currentNdaAccepted && (
+              <p>
+                <Link className={buttonClass({})} to="/manufacturer/forecast">
+                  {t("nda")}
+                </Link>
+              </p>
+            )}
+            <Development key={view.accountId + view.profileId} view={view} />
+          </>
         )
       ) : (
         <Overview key={view.accountId + view.profileId} view={view} />

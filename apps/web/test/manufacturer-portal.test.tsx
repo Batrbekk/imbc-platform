@@ -97,16 +97,16 @@ describe("MFR-01 · own lifecycle and protected development", () => {
   });
 });
 
-it("provides the real NDA renewal entry and withholds development reads until the current agreement is signed", async () => {
+it("renewing the Class F NDA keeps own development available while linking to protected documents", async () => {
   mockSmallScreen(false);
   const api = stub({ ...portal, published: true, expanded: true, lifecycle: "verified" });
   renderRoute("/manufacturer/development", { locale: "en" });
   expect((await screen.findByRole("link", { name: "Review the NDA" })).getAttribute("href")).toBe(
     "/manufacturer/forecast",
   );
-  expect(
-    api.mock.calls.filter(([url]) => String(url).includes("agar-cdp") || String(url).includes("site-survey")),
-  ).toHaveLength(0);
+  expect(document.querySelector('[data-screen="MFR-DEVELOPMENT"]')).toBeTruthy();
+  expect(api.mock.calls.some(([url]) => String(url).includes("site-survey"))).toBe(true);
+  expect(api.mock.calls.some(([url]) => String(url).includes("/api/v1/forecast"))).toBe(false);
 });
 
 it("submits a site request only on confirmation and refreshes the scoped list", async () => {

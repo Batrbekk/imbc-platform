@@ -199,6 +199,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     expect(await cdp.history(expert, b.fixture.profile, advanced.id, {})).toEqual(historyBefore);
     await migrate(tag);
     expect(await journal()).toEqual(complete);
+    // The upgrade proof above freezes 0056; exercise the current HTTP service with its lifecycle migration.
+    await migrate('0078_manufacturer_development_access');
     await applyAppRoleGrants(owner, role);
     sections = new ProfileSectionsService(runtime, audit, submissionHandlers().map((handler) =>
       handler.kind === 'products' ? defineSectionHandler(productHandler) : handler));

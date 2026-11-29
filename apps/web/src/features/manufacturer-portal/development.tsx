@@ -40,8 +40,7 @@ async function fresh(v: ManufacturerPortal, signal: AbortSignal) {
     current.accountId !== v.accountId ||
     current.organizationId !== v.organizationId ||
     current.profileId !== v.profileId ||
-    !current.expanded ||
-    !current.currentNdaAccepted
+    !current.expanded
   )
     throw new ApiError(403, "forbidden", "");
 }

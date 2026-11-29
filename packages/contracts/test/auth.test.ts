@@ -138,6 +138,12 @@ describe('страница после входа: destinationFor', () => {
     }
   });
 
+  it('keeps own overview, preview and development within the manufacturer session', () => {
+    for (const role of ROLES) for (const target of ['/manufacturer/overview', '/manufacturer/preview', '/manufacturer/development']) {
+      expect(destinationFor(role,target),role).toBe(role==='manufacturer' ? target : roleHome(role));
+    }
+  });
+
   it('/profile только у производителя: у остальных ролей — стартовая страница', () => {
     for (const role of ROLES)
       expect(destinationFor(role, '/profile?tab=main'), role).toBe(

@@ -1,3 +1,4 @@
+import { manufacturerDevelopmentHttp } from './support/manufacturer-development-http.js';
 import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
 import { ManufacturerPortalService } from '../src/modules/profiles/manufacturer-portal.service.js';
 import { setFreshnessFixtureState } from './support/freshness-fixture-state.js';
@@ -413,6 +414,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await new CurrentNdaService(appPool,new AuditService(db)).accept(g.actor,{expectedAccountId:g.actor.id,expectedOrganizationId:g.actor.organizationId,versionNumber:version!.versionNumber,accepted:true},'127.0.0.1');
       expect(await portal.read(g.actor,null)).toMatchObject({currentNdaAccepted:true});
       expect(await protectedReads()).toEqual(['ok','ok']);
+      const development=await manufacturerDevelopmentHttp(pool,appPool,g,expert);
+      try {
+      const eligible=await development.eligibility();
+      expect(eligible).toMatchObject({status:'eligible',eligibilityToken:expect.any(String)});
+      const surveyKey=randomUUID(), agarKey=randomUUID();
+      expect((await development.requestSurvey(surveyKey)).status).toBe(201);
       await edit<{ contacts: { email: string | null }[] }>(g, 'contacts', (data) => {
         data.contacts[0]!.email = 'new@review.local';
       });
@@ -422,10 +429,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const sent = await send(g);
       expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'pending_changes',expanded:true});
       expect(await protectedReads()).toEqual(['ok','ok']);
+      expect(await development.eligibility()).toEqual(eligible);
       await decideAll(g, sent, ['contacts']);
       const result = await review.submitResult(expert, sent.assignmentId);
       expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'needs_revision',published:true,expanded:false});
       expect(await protectedReads()).toEqual(['profile_verification_required','profile_verification_required']);
+      const rejected={eligibility:await development.eligibility(),survey:(await development.requestSurvey(randomUUID())).status,
+        surveyReplay:(await development.requestSurvey(surveyKey)).status,agar:(await development.submitAgar(eligible.eligibilityToken!,agarKey)).status};
+      expect(rejected).toMatchObject({eligibility:{status:'profile_not_verified',eligibilityToken:null},survey:409,surveyReplay:409,agar:409});
+      expect(await development.count()).toEqual({surveys:1,agar:0});
       const preview=await portal.preview(g.actor,null);
       expect(preview.published).toBe(true);
       expect(preview.sections.personnel?.managersCount).toBe(1);
@@ -440,6 +452,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(current.sections.find((section) => section.kind === 'personnel')!.verifiedRevisionId).toBe(
         sent.sections.find((section) => section.kind === 'personnel')!.revisionId,
       );
+      await edit<{ contacts:{email:string|null}[] }>(g,'contacts',data=>{data.contacts[0]!.email='fixed@review.local';});
+      const repeat=await send(g);
+      expect(await portal.read(g.actor,null)).toMatchObject({published:true,lifecycle:'pending_changes',expanded:true});
+      expect(await protectedReads()).toEqual(['ok','ok']);
+      const fresh=await development.eligibility();
+      expect(fresh).toMatchObject({status:'eligible',eligibilityToken:expect.any(String)});
+      expect((await development.submitAgar(fresh.eligibilityToken!,agarKey)).status).toBe(200);
+      expect((await development.requestSurvey(randomUUID())).status).toBe(201);
+      expect(await development.count()).toEqual({surveys:2,agar:1});
+      await decideAll(g,repeat,['contacts']);
+      await review.submitResult(expert,repeat.assignmentId);
+      expect((await development.submitAgar(fresh.eligibilityToken!,agarKey)).status).toBe(409);
+      expect(await development.count()).toEqual({surveys:2,agar:1});
+      } finally { await development.close(); }
     });
     it('defers accepted Main removal behind rejected Products, then unchanged acceptance publishes jointly after correction', async () => {
       const g = await seedSubmissionProfile(pool);

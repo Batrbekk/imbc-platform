@@ -55,6 +55,7 @@ const GUARDED_PAGES = new Map<string, Action>([
   ['/profile', 'profile.edit'],
   ['/manufacturer/overview','profile.read'],
   ['/manufacturer/development','profile.read'],
+  ['/manufacturer/preview','profile.read'],
   ['/reviews', 'review.take'],
   ['/help','help.read'],
   ['/admin/content/help','help.manage'],
@@ -101,7 +102,7 @@ export function destinationFor(role: Role, saved: unknown): string {
   const pathname = raw.replace(/\/+$/, '') || '/';
   if (pathname === '/' || pathname === '/login' || pathname === '/register' || raw.startsWith('/auth/'))
     return home;
-  if ((pathname === '/manufacturer/forecast' || pathname.startsWith('/manufacturer/forecast/')) && role !== 'manufacturer') return home;
+  if (/^\/manufacturer\/(?:overview|preview|development|forecast)(?:\/|$)/.test(pathname) && role !== 'manufacturer') return home;
   if (pathname === '/imbc/forecast' || pathname.startsWith('/imbc/forecast/'))
     return isStaffForecastReader(role) && can(role, 'forecast.read', 'f_forecast') ? target : home;
   if ((pathname === '/technical-requirements' || pathname.startsWith('/technical-requirements/')) &&

@@ -133,12 +133,6 @@ export class SiteSurveyRequestsService {
             );
           return receipt;
         }
-        if (scope!.profileStatus !== "verified")
-          throw new ProblemException(
-            409,
-            "site_survey_request_requires_verified",
-            "Запросить обследование можно из подтверждённого профиля.",
-          );
         const id = randomUUID(),
           auditId = randomUUID();
         const raw = (

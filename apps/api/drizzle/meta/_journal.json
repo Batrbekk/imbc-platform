@@ -547,6 +547,13 @@
       "when": 1795964840114,
       "tag": "0077_portal_personal_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795965752533,
+      "tag": "0078_manufacturer_development_access",
+      "breakpoints": true
     }
   ]
 }

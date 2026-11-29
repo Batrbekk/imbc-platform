@@ -105,7 +105,10 @@ export class ProfileSectionsService {
   /** IMBC-25: show only the verified own product facts needed to choose which line to request. */
   async readAgarProductChoices(actor: AuthUser, expected: AgarVerifiedProductChoiceQuery, ip: string | null = null) {
     return this.run(actor, 'profile.read', '/api/v1/profiles/own/sections/products/verified/agar-choices', ip, async (tx, graph) => {
-      if (graph.profile.status !== 'verified') throw sectionUnavailable();
+      const eligibility = await tx.execute<{ allowed: boolean }>(sql`select
+        public.manufacturer_portal_lifecycle(${graph.profile.id}::uuid,${graph.profile.organizationId}::uuid)
+        in ('verified','pending_changes') as allowed`);
+      if (!eligibility.rows[0]?.allowed) throw sectionUnavailable();
       const main = this.revision(graph, graph.sections.find(({ kind }) => kind === 'main_information'), 'verified');
       if (!main) throw sectionUnavailable();
       const section = parseResponse(ownProductsSchema, await this.readIn(tx, graph, 'products', 'verified'), 'own verified AGAR choices');

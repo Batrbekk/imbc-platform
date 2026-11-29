@@ -1,3 +1,4 @@
+import { useMe } from "@/lib/session";
 import {
   displayCompleteness,
   type OwnProfile,
@@ -39,6 +40,8 @@ function ScopedProfilePage() {
   const common = useTranslations("common");
   const format = useFormat();
   const scope = useOwnProfileAuthority("own");
+  const me = useMe();
+  const development = me.data?.manufacturerExtendedAccess ?? me.data?.manufacturerProfilePublished;
   const summaryOrigin = useRefreshOrigin();
   const profile = useQuery({
     queryKey: scope.queryKey,
@@ -88,9 +91,9 @@ function ScopedProfilePage() {
             profile.data.profileId === overview.data.profileId && (
               <FreshnessPanel key={profile.data.profileId} profileId={profile.data.profileId} />
           )}
-          <SurveyOwnRequestCard currentProfile={profile.data} />
-          <OwnAgarCdpStatuses profile={profile.data} />
-          {profile.data.status === "verified" && overview.data.profileStatus === "verified" &&
+          {development && <SurveyOwnRequestCard currentProfile={profile.data} />}
+          {development && <OwnAgarCdpStatuses profile={profile.data} />}
+          {development && profile.data.status === "verified" && overview.data.profileStatus === "verified" &&
             profile.data.profileId === overview.data.profileId && (
               <ManufacturerAgarRequestCard profileId={profile.data.profileId} />
           )}
