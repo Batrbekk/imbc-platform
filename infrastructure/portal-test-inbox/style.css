@@ -1,0 +1,93 @@
+:root {
+  font:
+    16px/1.55 system-ui,
+    sans-serif;
+  color: #17282b;
+  background: #f5f8f7;
+  color-scheme: light;
+}
+body {
+  margin: 0;
+  padding: 20px;
+}
+main {
+  box-sizing: border-box;
+  max-width: 33rem;
+  margin: 6vh auto;
+  padding: clamp(20px, 5vw, 40px);
+  background: #fff;
+  border: 1px solid #d4e2df;
+  border-radius: 16px;
+}
+.brand {
+  color: #116b58;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+h1 {
+  font-size: clamp(1.55rem, 6vw, 2rem);
+  margin: 0.6em 0 0.2em;
+}
+p {
+  margin: 0.5em 0 1em;
+}
+.brand,
+nav {
+  display: inline-flex;
+}
+nav {
+  gap: 3px;
+  float: right;
+  flex-wrap: wrap;
+}
+button,
+a {
+  font: inherit;
+  min-height: 44px;
+  cursor: pointer;
+}
+nav button {
+  padding: 0 0.4em;
+  border: 0;
+  background: transparent;
+  color: #33534c;
+}
+nav button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+#refresh {
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: #116552;
+  padding: 0 1.3em;
+}
+#refresh:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+output {
+  display: block;
+  min-height: 1.1em;
+  font:
+    bold 2.3rem ui-monospace,
+    monospace;
+  letter-spacing: 0.12em;
+}
+a {
+  display: inline-flex;
+  align-items: center;
+  color: #125e52;
+  margin-top: 0.7em;
+}
+:focus-visible {
+  outline: 3px solid #207fbc;
+  outline-offset: 3px;
+}
+@media (max-width: 360px) {
+  nav {
+    float: none;
+    display: flex;
+  }
+}
