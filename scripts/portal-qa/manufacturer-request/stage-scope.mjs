@@ -113,13 +113,23 @@ async function openStage(){
     }catch{terminate();throw Error('Staging scope refused the named check');}
     finally{clearTimeout(timer);}
   }
+  let unknownOutcome, graceTimer;
   const fail=()=>{controller.abort();terminate();};
-  const supervisor=createStageRequestSupervisor({instance,signal:controller.signal,exchange,fail,ensureCurrent:async()=>{
+  const onUnknown=reason=>{
+    if(unknownOutcome)return;unknownOutcome=reason;
+    process.exitCode=1;process.stderr.write('qa_request_outcome_unknown: scenario stopped without retry\n');
+    controller.abort(reason);
+    // NFR-11: keep the broker input open without sending done/close. It owns the 7-second deadline.
+    graceTimer=setTimeout(terminate,7500);
+    void exited.then(()=>clearTimeout(graceTimer));
+  };
+  const supervisor=createStageRequestSupervisor({instance,signal:controller.signal,exchange,fail,onUnknown,ensureCurrent:async()=>{
     check(live&&!closing&&!closed&&!controller.signal.aborted);
     transport.ensure();
     const [keyBytes,stamp]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),readLoopback(receiptUrl)]);
     check(sha(keyBytes)===sha(jwks)&&JSON.parse(stamp).instance===instance);
     check((await exchange({op:'verify',instance})).ok===true&&live&&!closing&&!closed);
+    transport.ensure();
   }});
   const {ask}=supervisor;
   let imbcMailbox;
@@ -139,7 +149,16 @@ async function openStage(){
     async requestNoticeCounts(x){check(ident&&subjectChecked&&uuid.test(x.requestId)&&x.manufacturerEmail==='qa-manufacturer-'+ident.run+'@cabinet-qa.local'&&
       x.operatorEmail==='operator@operator.local'&&x.outsiderEmail==='manufacturer@demo.local');
       const r=await ask({op:'counts',request:x.requestId});check(r.manufacturerMessages===3&&r.operatorMessages===1&&r.otherManufacturerMessages===0&&r.imbcMailboxMessages===Number(imbcMailbox));return r;},
-    close(){return closePromise??=(async()=>{closing=true;try{check(live);check((await ask({op:'close'})).closed===true);child.stdin.end();}
-      finally{closed=true;process.removeListener('exit',whileLive);terminate();await exited;}})();},
+    close(){return closePromise??=(async()=>{
+      closing=true;
+      try {
+        if(unknownOutcome)throw unknownOutcome;
+        check(live);check((await ask({op:'close'})).closed===true);child.stdin.end();
+      }finally{
+        closed=true;process.removeListener('exit',whileLive);
+        if(!unknownOutcome)terminate();
+        await exited;
+      }
+    })();},
   };
 }

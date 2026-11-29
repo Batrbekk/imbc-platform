@@ -128,3 +128,45 @@ test('cookies and form bodies pass through separate leases on 303 and 307; direc
     }
   }
 });
+
+test('NFR-11: a real standalone APIRequestContext cannot retry a POST whose response disconnected', async () => {
+  const hits = [],
+    messages = [];
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) {
+    }
+    hits.push(req.method);
+    if (req.method === 'POST') {
+      res.destroy();
+    } else res.end('{}');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const authority = createStageRequestSupervisor({
+    instance: 'e'.repeat(64),
+    signal: new AbortController().signal,
+    ensureCurrent: async () => {},
+    exchange: async (x) => {
+      messages.push(x.op);
+      return x.op === 'pin' ? { pinned: x.nonce } : { released: true };
+    },
+    fail: () => {},
+  });
+  const page = { context: () => ({ cookies: async () => [] }) };
+  try {
+    await assert.rejects(
+      stageApiRequest(request, authority, page, origin, origin + '/api/write', {
+        method: 'POST',
+        data: { proof: 'fixture' },
+      }),
+      /outcome unknown/i,
+    );
+    await assert.rejects(stageApiRequest(request, authority, page, origin, origin + '/api/read'), /outcome unknown/i);
+    assert.deepEqual(hits, ['POST']);
+    assert.deepEqual(messages, ['pin']);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});

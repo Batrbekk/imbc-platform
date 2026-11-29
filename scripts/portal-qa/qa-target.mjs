@@ -249,52 +249,77 @@ async function createAuthority(e) {
 }
 
 // NFR-11: the pin, a single HTTP exchange and its release occupy one SSH protocol slot.
-// Coalesce overlapping identity checks, not completed checks or request leases.
+// Each queued hop checks the current local transport and instance independently before asking the broker to pin.
 export function createStageRequestSupervisor({
   instance,
   signal,
   ensureCurrent,
   exchange,
   fail,
+  onUnknown = fail,
   now = () => performance.now(),
   wall = () => Date.now(),
 }) {
   let queue = Promise.resolve(),
+    terminal,
     checking;
+  function requireLive() {
+    if (terminal) throw terminal;
+    signal.throwIfAborted();
+  }
+  function permanentlyRefuse() {
+    if (!terminal) {
+      terminal = Error('QA scope refused');
+      fail();
+    }
+    throw terminal;
+  }
+  function unknown() {
+    if (!terminal) {
+      terminal = Object.assign(Error('QA request outcome unknown; scenario stopped without retry'), {
+        code: 'qa_request_outcome_unknown',
+      });
+      onUnknown(terminal);
+    }
+    throw terminal;
+  }
   function enqueue(work) {
-    const result = queue.then(work);
+    const result = queue.then(() => {
+      requireLive();
+      return work();
+    });
     queue = result.catch(() => {});
     return result;
   }
-  function ensure() {
-    return (checking ??= enqueue(async () => {
-      signal.throwIfAborted();
+  async function verify() {
+    requireLive();
+    try {
       await ensureCurrent();
-      signal.throwIfAborted();
-    })
-      .catch(() => {
-        fail();
-        refuse();
-      })
-      .finally(() => {
-        checking = undefined;
-      }));
+      requireLive();
+    } catch {
+      permanentlyRefuse();
+    }
+  }
+  function ensure() {
+    return (checking ??= enqueue(verify).finally(() => {
+      checking = undefined;
+    }));
   }
   return {
     ensure,
     ask: (data) => enqueue(() => exchange(data)),
     async request(send, callerSignal) {
-      signal.throwIfAborted();
+      requireLive();
       callerSignal?.throwIfAborted();
-      await ensure();
       return enqueue(async () => {
-        signal.throwIfAborted();
+        callerSignal?.throwIfAborted();
+        await verify();
         callerSignal?.throwIfAborted();
         const nonce = randomBytes(16).toString('hex'),
           start = now(),
           startWall = wall(),
           left = () => 6000 - Math.max(now() - start, wall() - startWall);
-        let timeout, during, operationError, value;
+        let timeout, during, value;
         try {
           const reply = await exchange({ op: 'pin', instance, nonce }, 6000);
           check(reply?.pinned === nonce && Object.keys(reply).length === 1);
@@ -303,27 +328,39 @@ export function createStageRequestSupervisor({
           check(timeout > 0);
           during = AbortSignal.any([signal, AbortSignal.timeout(timeout), ...(callerSignal ? [callerSignal] : [])]);
         } catch {
-          fail();
-          refuse();
+          permanentlyRefuse();
         }
-        try {
-          during.throwIfAborted();
-          value = await send({ signal: during, timeout });
-          during.throwIfAborted();
-        } catch (error) {
-          operationError = error;
-        }
-        try {
+        async function release() {
           signal.throwIfAborted();
           const budget = Math.floor(left());
           check(budget > 0);
           const result = await exchange({ op: 'done', nonce }, budget);
           check(left() > 0 && result?.released === true && Object.keys(result).length === 1);
-        } catch {
-          fail();
-          refuse();
         }
-        if (operationError) throw operationError;
+        // A browser navigation can cancel a queued resource before send() is ever entered.
+        // Only this provably unsent case can acknowledge release and keep the authority usable.
+        if (during.aborted) {
+          try {
+            await release();
+          } catch {
+            permanentlyRefuse();
+          }
+          during.throwIfAborted();
+        }
+        try {
+          during.throwIfAborted();
+          value = await send({ signal: during, timeout });
+          during.throwIfAborted();
+        } catch {
+          // NFR-11: timeout, cancellation or disconnect cannot prove the server did not commit.
+          // Never send done, attempt compensation or permit another request on this authority.
+          unknown();
+        }
+        try {
+          await release();
+        } catch {
+          unknown();
+        }
         return value;
       });
     },
@@ -441,7 +478,12 @@ export async function createStageBrowserTransport(origin, authority) {
         return refuseHttp(407, { 'proxy-authenticate': 'Basic realm="local-portal-qa"' });
       if (target.pathname === probePath && !target.search && incoming.method === 'GET')
         return refuseHttp(200, { 'x-imbc-qa-transport': proof });
-      const body = await readBounded(incoming, 20 * 1024 * 1024),
+      const maxFile = 25 * 1024 * 1024;
+      const maxBody = /^multipart\/form-data(?:;|$)/i.test(incoming.headers['content-type'] ?? '')
+        ? maxFile + 1024 * 1024
+        : maxFile;
+      if (Number(incoming.headers['content-length'] ?? 0) > maxBody) return refuseHttp(413);
+      const body = await readBounded(incoming, maxBody),
         headers = endToEnd(incoming.headers);
       headers.host = upstream.host;
       const signal = AbortSignal.any([active.signal, disconnect.signal]);
@@ -591,7 +633,7 @@ export async function stageAnonymousDocumentHead(authority, origin, path) {
   check(/^\/api\/v1\/files\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/content\?version=1$/.test(path));
   const target = new URL(path, origin);
   check(target.origin === origin && target.protocol === 'http:' && target.hostname === '127.0.0.1');
-  const {status} = await authority.request(({signal}) => singleOriginHop(target, 'HEAD', {}, undefined, signal));
+  const { status } = await authority.request(({ signal }) => singleOriginHop(target, 'HEAD', {}, undefined, signal));
   check(status < 300 || status >= 400);
   return status;
 }

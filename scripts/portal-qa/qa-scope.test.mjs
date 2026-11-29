@@ -332,3 +332,54 @@ test('NFR-11: the anonymous observer document denial is proved by exactly one pi
     await assert.rejects(stageAnonymousDocumentHead({request:async()=>{throw Error('lost');}},origin,path));assert.equal(seen.length,1);
   }finally{fixture.closeAllConnections();await new Promise(r=>fixture.close(r));}
 });
+
+test('NFR-11: a delayed submitted POST has an unknown outcome; no done, retry or later HTTP request',async()=>{
+  const effects=[],protocol=[];let reach;
+  const received=Promise.withResolvers(),fixture=createServer(async(req,res)=>{
+    for await(const _ of req){}
+    effects.push(req.method);if(req.method==='POST'){received.resolve();reach=res;}else res.end('unexpected');});
+  fixture.listen(0,'127.0.0.1');await once(fixture,'listening');const origin='http://127.0.0.1:'+fixture.address().port;
+  const authority=createStageRequestSupervisor({instance:'d'.repeat(64),signal:new AbortController().signal,ensureCurrent:async()=>{},exchange:async x=>{protocol.push(x.op);return x.op==='pin'?{pinned:x.nonce}:{released:true};},fail:()=>{}});
+  const t=await createStageBrowserTransport(origin,authority),at=new URL(t.proxy.server);
+  const send=method=>{const q=request({hostname:at.hostname,port:at.port,path:origin+'/api/effect',method,agent:false,headers:{host:new URL(origin).host,'proxy-authorization':'Basic '+Buffer.from(t.proxy.username+':'+t.proxy.password).toString('base64')}});const result=new Promise((resolve,reject)=>{q.once('error',reject);q.once('response',r=>{r.resume();r.once('end',()=>resolve(r.statusCode));});});q.end(method==='POST'?'synthetic':undefined);return {q,result};};
+  try{
+    const first=send('POST');const closed=first.result.catch(()=>{});await received.promise;
+    first.q.destroy();await closed;
+    await assert.rejects(authority.request(async()=>{throw Error('next callback ran');}),/outcome unknown/i);
+    assert.equal(await send('GET').result,502);
+    assert.deepEqual(effects,['POST']);assert.deepEqual(protocol,['pin']);
+  }finally{reach?.destroy();await t.close();fixture.closeAllConnections();await new Promise(r=>fixture.close(r));}
+});
+
+test('NFR-11: queued hops recheck their physical binding at the head of the queue',async()=>{
+  const started=Promise.withResolvers(),release=Promise.withResolvers(),probes=[],messages=[];
+  let binding='verified',nextSent=false;
+  const supervisor=createStageRequestSupervisor({instance:'a'.repeat(64),signal:new AbortController().signal,
+    ensureCurrent:async()=>{probes.push(binding);assert.equal(binding,'verified');},exchange:async x=>{messages.push(x.op);return x.op==='pin'?{pinned:x.nonce}:{released:true};},fail:()=>{}});
+  const first=supervisor.request(async()=>{started.resolve();await release.promise;});
+  const second=supervisor.request(async()=>{nextSent=true;});
+  await started.promise;binding='replaced';release.resolve();await first;
+  await assert.rejects(second);assert.equal(nextSent,false);assert.deepEqual(probes,['verified','replaced']);assert.deepEqual(messages,['pin','done']);
+});
+
+test('NFR-11: the proxy passes a maximum 25 MiB synthetic file with multipart framing and bounds further bytes',async()=>{
+  const sizes=[],server=createServer(async(req,res)=>{let size=0;for await(const chunk of req)size+=chunk.length;sizes.push(size);res.end();});
+  server.listen(0,'127.0.0.1');await once(server,'listening');const origin='http://127.0.0.1:'+server.address().port;
+  const t=await createStageBrowserTransport(origin,{request:fn=>fn({signal:AbortSignal.timeout(4000)})}),at=new URL(t.proxy.server);
+  const pre=Buffer.from('--fixture\r\nContent-Disposition: form-data; name="file"; filename="synthetic.bin"\r\n\r\n'),post=Buffer.from('\r\n--fixture--\r\n');
+  const data=Buffer.alloc(25*1024*1024);const ok=pre.length+data.length+post.length;
+  const send=(size,payload)=>new Promise((resolve,reject)=>{
+    const q=request({hostname:at.hostname,port:at.port,path:origin+'/api/upload',method:'POST',agent:false,headers:{host:new URL(origin).host,'content-type':'multipart/form-data; boundary=fixture','content-length':size,'proxy-authorization':'Basic '+Buffer.from(t.proxy.username+':'+t.proxy.password).toString('base64')}});
+    q.on('error',reject);q.on('response',r=>{r.resume();r.on('end',()=>resolve(r.statusCode));});
+    if(payload){q.write(pre);q.write(data);q.end(post);}else q.end();
+  });
+  try{assert.equal(await send(ok,true),200);assert.equal(await send(26*1024*1024+1,false),413);assert.deepEqual(sizes,[ok]);}
+  finally{await t.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+
+test('NFR-11: a request cancelled while awaiting pin was never dispatched and can release safely',async()=>{
+  const cancelled=new AbortController(),messages=[];let sent=0;
+  const scope=createStageRequestSupervisor({instance:'c'.repeat(64),signal:new AbortController().signal,ensureCurrent:async()=>{},exchange:async m=>{messages.push(m.op);if(messages.length===1)cancelled.abort();return m.op==='pin'?{pinned:m.nonce}:{released:true};},fail:()=>{}});
+  await assert.rejects(scope.request(async()=>{sent++;},cancelled.signal),e=>e.name==='AbortError');
+  await scope.request(async()=>{sent++;});assert.equal(sent,1);assert.deepEqual(messages,['pin','done','pin','done']);
+});
