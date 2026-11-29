@@ -114,7 +114,8 @@ try {
                 },
               };
               window.IMBC_DATA = {
-                operations: {},
+                reference: {COMMODITY_TYPES:[],COMMODITY_GROUPS:[],ALL_REGIONS:[]},
+              operations: {},
                 users: [],
                 companies: [],
                 products: [],
