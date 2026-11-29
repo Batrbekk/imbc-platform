@@ -16,6 +16,8 @@ import { currentAgarScope } from "@/features/agar-requests/access";
 import { readEligibility, requestAgar, verifiedProducts, type RequestAttempt } from "@/features/agar-requests/api";
 import { FRESHNESS, useFreshnessConfirmation } from "@/features/profile/freshness-data";
 import { sectionPath } from "@/features/profile/profile-data";
+import { InspectionSitePicker } from "@/features/site-survey/site-picker";
+import { useInspectionSites } from "@/features/site-survey/site-choice";
 import { readSurveyRequests, requestSurvey } from "@/features/site-survey/api";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
@@ -85,6 +87,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     [surveyKey, setSurveyKey] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
+  const site=useInspectionSites(v.accountId,v.organizationId,v.profileId,surveyKey);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
   const client = useQueryClient(),
@@ -134,7 +137,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     />
   );
   async function sendSurvey() {
-    if (!surveyKey || operation.current || !currentAgarScope(client, owner, "manufacturer")) return;
+    if (!surveyKey || !site.selected || operation.current || !currentAgarScope(client, owner, "manufacturer")) return;
     const ctl = new AbortController();
     operation.current = ctl;
     setBusy(true);
@@ -142,7 +145,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     try {
       await fresh(v, ctl.signal);
       if (!currentAgarScope(client, owner, "manufacturer") || ctl.signal.aborted) return;
-      const result = await requestSurvey(v.profileId, surveyKey);
+      const result = await requestSurvey(v.profileId, surveyKey,site.selected,site.context);
       if (result.organizationId !== v.organizationId || result.requestedBy !== v.accountId) throw Error();
       if (!ctl.signal.aborted) {
         setSurveyKey(null);
@@ -329,9 +332,9 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
         onClose={() => {
           if (!busy) setSurveyKey(null);
         }}
-        footer={<Button primary disabled={busy} label={t("development.send")} onClick={() => void sendSurvey()} />}
+        footer={<Button primary disabled={busy||!site.selected} label={t("development.send")} onClick={() => void sendSurvey()} />}
       >
-        <p>{t("development.surveyConfirm")}</p>
+        <p>{t("development.surveyConfirm")}</p><InspectionSitePicker state={site} locked={busy||error}/>
         {error && <p role="alert">{common("error")}</p>}
       </Panel>
       <Panel open={!!showRecord} title={t("details")} onClose={() => setRecord(null)}>

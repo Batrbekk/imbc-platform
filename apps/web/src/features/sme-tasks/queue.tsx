@@ -96,7 +96,7 @@ export function TaskDrawer({
         <>
           <Button label={t("cancel")} data-fa="close-panel" />
           {r &&
-          (!small || r.kind === "initial_profile" || r.kind === "profile_changes") &&
+          (!small || r.kind === "initial_profile" || r.kind === "profile_changes" || r.kind === "site_inspection") &&
           !client.manager &&
           own &&
           !r.closedAt ? (

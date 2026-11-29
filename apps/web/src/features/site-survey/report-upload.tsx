@@ -1,7 +1,14 @@
-import { ALLOWED_FILE_TYPES, MAX_FILE_BYTES, profileUploadSchema, type ProfileFile } from "@imbc/contracts";
+import {
+  CATALOG_DOWNLOAD_CONTEXT_HEADER,
+  ALLOWED_FILE_TYPES,
+  MAX_FILE_BYTES,
+  profileUploadSchema,
+  type ProfileFile,
+} from "@imbc/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { surveyPath } from "./api";
@@ -23,7 +30,11 @@ export function SurveyReportUpload({
   onBlocked,
   onWorking,
   authorityLost,
+  pdfOnly = false,
+  context,
 }: {
+  context?: string;
+  pdfOnly?: boolean;
   profileId: string;
   actorId: string;
   value: string | null;
@@ -37,6 +48,7 @@ export function SurveyReportUpload({
   authorityLost: (error: unknown) => void;
 }) {
   const t = useTranslations("siteSurvey"),
+    formats = useTranslations("smeField"),
     format = useFormat();
   const [candidate, setCandidate] = useState<ProfileFile | null>(null),
     [uploading, setUploading] = useState(false),
@@ -70,7 +82,11 @@ export function SurveyReportUpload({
       return;
     }
     const extension = selected.name.split(".").at(-1)?.toLowerCase();
-    if (![...Object.values(ALLOWED_FILE_TYPES), "jpeg"].includes(extension ?? "")) {
+    if (
+      pdfOnly
+        ? extension !== "pdf" || (!!selected.type && selected.type !== "application/pdf")
+        : ![...Object.values(ALLOWED_FILE_TYPES), "jpeg"].includes(extension ?? "")
+    ) {
       setFailure(new ApiError(415, "file_type_not_allowed", ""));
       return;
     }
@@ -79,7 +95,13 @@ export function SurveyReportUpload({
     try {
       const body = new FormData();
       body.append("file", selected);
-      const response = profileUploadSchema.parse(await api(`${surveyPath(profileId)}/files`, { method: "POST", body }));
+      const response = profileUploadSchema.parse(
+        await api(`${surveyPath(profileId)}/files`, {
+          method: "POST",
+          body,
+          headers: context ? { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: context } : undefined,
+        }),
+      );
       if (
         mounted.current &&
         !current.current.disabled &&
@@ -99,6 +121,40 @@ export function SurveyReportUpload({
       if (input.current) input.current.value = "";
     }
   }
+  if (pdfOnly)
+    return (
+      <div className="field-review-upload">
+        {candidate && value === candidate.fileId ? (
+          <div className="field-review-file">
+            <span>{candidate.originalName ?? formats("report")}</span>
+            <button
+              type="button"
+              disabled={disabled || uploading}
+              onClick={() => {
+                setCandidate(null);
+                onChange(null);
+              }}
+            >
+              {formats("remove")}
+            </button>
+          </div>
+        ) : (
+          <label className="field-review-upload-box" title={formats("pdfLimit", { size: format.number(25) })}>
+            <Icon name="upload-simple" />
+            <span>{uploading ? t("uploading") : formats("attach")}</span>
+            <input
+              id="fr-report"
+              type="file"
+              aria-label={formats("report")}
+              accept=".pdf,application/pdf"
+              disabled={disabled || uploading}
+              onChange={(e) => void upload(e.currentTarget.files?.[0])}
+            />
+          </label>
+        )}
+        {failure !== null && <SurveyFailure error={failure} />}
+      </div>
+    );
   return (
     <section className="min-w-0 space-y-3" aria-label={t("uploadReport")}>
       <SurveyReport file={file} label={t("report")} />

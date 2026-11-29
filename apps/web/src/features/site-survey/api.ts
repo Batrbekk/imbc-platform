@@ -1,3 +1,4 @@
+import {CATALOG_DOWNLOAD_CONTEXT_HEADER} from "@imbc/contracts";
 import {
   siteSurveyHistorySchema, siteSurveyListReadSchema, siteSurveyRecordViewSchema,
   siteSurveyRequestListSchema, siteSurveyRequestReadSchema, type SiteSurveyCreate, type SiteSurveyUpdate,
@@ -40,9 +41,9 @@ export const readSurveyRequests = async (query: string, profileId?: string, sign
   const result = siteSurveyRequestListSchema.parse(await api(`${surveyRequestPath(profileId)}?${query}`, { signal, passive }));
   if (profileId && result.items.some(row => row.profileId !== profileId)) throw new Error('survey_request_scope'); return result;
 };
-export const requestSurvey = async (profileId: string, intentId: string) => {
+export const requestSurvey = async (profileId: string, intentId: string,site: {siteId:string;revisionId:string},context:string) => {
   const result = siteSurveyRequestReadSchema.parse(await api(surveyRequestPath(profileId), {
-    method: "POST", json: {}, headers: { "Idempotency-Key": intentId },
+    method: "POST", json: {site:{siteId:site.siteId,revisionId:site.revisionId}}, headers: { "Idempotency-Key": intentId,[CATALOG_DOWNLOAD_CONTEXT_HEADER]:context },
   }));
   if (result.profileId !== profileId) throw new Error('survey_request_scope'); return result;
 };

@@ -27,7 +27,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
   const t = useTranslations("siteSurvey"), common = useTranslations("common");
   const [draft, setDraft] = useState(() => values(initial)), [baseline, setBaseline] = useState(() => values(initial)), [token, setToken] = useState(initial?.updatedAt ?? null);
   const [failure, setFailure] = useState<unknown>(null), [pending, setPending] = useState(false), [needsReload, setNeedsReload] = useState(false), [rebased, setRebased] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<string[]>([]), [fileBlocked, setFileBlocked] = useState(!initial || initial.source === "expert" && initial.reportFileId === null);
+  const [fieldErrors, setFieldErrors] = useState<string[]>([]), [fileBlocked, setFileBlocked] = useState(!initial || initial.source === "expert" && initial.result !== "no" && initial.reportFileId === null);
   const [confirmClose, setConfirmClose] = useState(false), [uploadBusy, setUploadBusy] = useState(false), [currentRecord, setCurrentRecord] = useState<SiteSurveyRecordView | null>(null);
   const [intentId, setIntentId] = useState(() => crypto.randomUUID()), [capturedCreate, setCapturedCreate] = useState<SiteSurveyCreate | null>(null), [createConflict, setCreateConflict] = useState(false);
   const mounted = useRef(true), busy = useRef(false);
@@ -86,7 +86,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
         <SelectTrigger id="site-survey-result" className="w-full min-w-0"><SelectValue /></SelectTrigger><SelectContent alignItemWithTrigger={false}>{choices.map(choice => <SelectItem key={choice.value ?? "none"} value={choice.value}>{choice.label}</SelectItem>)}</SelectContent>
       </Select>{fieldErrors.includes("result") && <FieldError>{t("resultRequired")}</FieldError>}</Field>
       <Field className="min-w-0"><FieldLabel htmlFor="site-survey-comment">{t("comment")}</FieldLabel><Textarea id="site-survey-comment" className="min-w-0" rows={6} maxLength={10000} value={draft.comment} disabled={locked} onChange={event => update({ comment: event.target.value })} /></Field>
-      <SurveyReportUpload profileId={profileId} actorId={actorId} value={draft.reportFileId} retained={initial?.report ?? null} required={!initial || initial.source === "expert"}
+      <SurveyReportUpload profileId={profileId} actorId={actorId} value={draft.reportFileId} retained={initial?.report ?? null} required={!initial || initial.source === "expert" && (draft.result !== "no" || initial.reportFileId !== null)}
         allowRemove={!initial || initial.source === "migration"} disabled={locked} onChange={id => update({ reportFileId: id })} onBlocked={onBlocked} onWorking={setUploadBusy} authorityLost={authorityLost} />
       {failure !== null && <SurveyFailure error={failure} context={initial ? 'record' : 'operation'} />}{capturedCreate && !pending && !createConflict && <p role="status" className="text-sm">{t("createRetryHint")}</p>}
       {createConflict && <Button variant="outline" type="button" disabled={pending} onClick={() => void resetCreateIntent()}>{t('startNewSave')}</Button>}

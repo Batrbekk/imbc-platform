@@ -413,7 +413,7 @@ describe("Survey writes retain intent and exact evidence", () => {
     await waitFor(() => expect(writes).toHaveLength(3));
     expect(writes[0]).toEqual(writes[1]);
     expect(writes[2]!.key).not.toBe(writes[1]!.key);
-    expect(writes.map((write) => write.body)).toEqual([{}, {}, {}]);
+    expect(writes.map((write) => write.body)).toEqual(Array(3).fill({site:{siteId:uuid(601),revisionId:uuid(602)}}));
     expect(
       api.mock.calls.some(
         ([url]) =>

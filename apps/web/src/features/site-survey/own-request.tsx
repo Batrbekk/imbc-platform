@@ -13,6 +13,8 @@ import { useMe } from '@/lib/session';
 import { readSurveyRequests, requestSurvey, surveyKeys } from './api';
 import { SurveyFailure } from './feedback';
 import { surveyAuthorityLost } from './scope';
+import {useInspectionSites} from './site-choice';
+import {InspectionSitePicker} from './site-picker';
 import { SurveyPaging } from './paging';
 
 export function SurveyOwnRequestCard({ currentProfile }: { currentProfile?: OwnProfile } = {}) {
@@ -32,6 +34,7 @@ function OwnRequest({ actorId, organizationId, currentProfile }: { actorId: stri
     initialData: supplied.success ? supplied.data : undefined, refetchOnMount: !supplied.success,
     staleTime: supplied.success ? Infinity : 0, gcTime: 0 });
   const profileId = profile.data?.profileId;
+  const site=useInspectionSites(actorId,organizationId,profileId,open&&!barrier?intentId:null);
   const currentVerified = currentProfile === undefined || currentProfile.status === 'verified' && currentProfile.profileId === profileId;
   const requests = useQuery({ queryKey: surveyKeys.requests(actorId, `offset=${offset}&limit=50`, profileId), enabled: !!profileId && profile.data?.status === 'verified' && currentVerified && !profile.isError && !barrier,
     queryFn: async ({ signal }) => {
@@ -41,10 +44,10 @@ function OwnRequest({ actorId, organizationId, currentProfile }: { actorId: stri
   const allowed = profile.data?.status === 'verified' && currentVerified
     && !profile.isFetching && !profile.isError && !requests.isFetching && !requests.isError && !barrier;
   async function submit() {
-    if (!allowed || !profileId || busy.current || !intentId || keyConflict) return;
+    if (!allowed || !profileId || busy.current || !intentId || !site.selected || keyConflict) return;
     busy.current = true; setPending(true); setFailure(null);
     try {
-      const result = await requestSurvey(profileId, intentId);
+      const result = await requestSurvey(profileId, intentId,site.selected,site.context);
       if (result.organizationId !== organizationId || result.requestedBy !== actorId) throw new Error('survey_request_actor');
       if (mounted.current) { setAck(result); setUncertain(false); setIntentId(null); setOpen(false); setOffset(0); if (offset === 0) void requests.refetch(); }
     } catch (error) { if (mounted.current) { setFailure(error); if (surveyAuthorityLost(error) || error instanceof ApiError && error.code === 'site_survey_request_requires_verified') setBarrier(true);
@@ -86,8 +89,8 @@ function OwnRequest({ actorId, organizationId, currentProfile }: { actorId: stri
     {open && <Dialog open onOpenChange={next => { if (!next && !busy.current) setOpen(false); }}><DialogContent finalFocus={focus} showCloseButton={false} className="min-w-0 grid-cols-[minmax(0,1fr)]">
       <DialogHeader><DialogTitle>{t('confirmRequest')}</DialogTitle><DialogDescription>{t('requestHint')}</DialogDescription></DialogHeader>
       {failure !== null && <SurveyFailure error={failure} context="operation" />}{uncertain && <p role="status">{t('requestRetryHint')}</p>}
-      <DialogFooter><Button variant="outline" disabled={pending} onClick={() => setOpen(false)}>{t('close')}</Button>
-        {barrier ? <Button disabled={pending} onClick={() => void reload()}>{t('reloadAccess')}</Button> : keyConflict ? <Button disabled={pending} onClick={() => void resetIntent()}>{t('startNewRequest')}</Button> : <Button disabled={!allowed || pending} onClick={() => void submit()}>{t(pending ? 'sendingRequest' : uncertain ? 'retryRequest' : 'sendRequest')}</Button>}
+      <InspectionSitePicker state={site} locked={pending||uncertain}/><DialogFooter><Button variant="outline" disabled={pending} onClick={() => setOpen(false)}>{t('close')}</Button>
+        {barrier ? <Button disabled={pending} onClick={() => void reload()}>{t('reloadAccess')}</Button> : keyConflict ? <Button disabled={pending} onClick={() => void resetIntent()}>{t('startNewRequest')}</Button> : <Button disabled={!allowed || pending || !site.selected} onClick={() => void submit()}>{t(pending ? 'sendingRequest' : uncertain ? 'retryRequest' : 'sendRequest')}</Button>}
       </DialogFooter>
     </DialogContent></Dialog>}
     <UnsavedDialog open={blocker.state === 'blocked'} stay={() => { if (blocker.state === 'blocked') blocker.reset(); }} leave={() => { if (blocker.state === 'blocked') blocker.proceed(); }} />

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { ManufacturerPortal } from "@imbc/contracts";
+import { catalogDownloadContext, type ManufacturerPortal } from "@imbc/contracts";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
 import { overview } from "./support/profile-fixtures";
@@ -175,8 +175,26 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
     "GET /api/v1/profiles/own/freshness/history": { body: { items: [], total: 0 } },
     ["GET /api/v1/profiles/" + profileId + "/site-survey-requests"]: () =>
       Response.json({ total: submitted ? 1 : 0, offset: 0, limit: 3, items: submitted ? [renewed] : [] }),
+    ["GET /api/v1/profiles/" + profileId + "/site-survey-requests/sites"]: {
+      body: {
+        profileId,
+        sites: [
+          { siteId: profileId, revisionId: renewed.id, address: "North workshop", city: null },
+          { siteId: renewed.id, revisionId: renewed.id, address: "South workshop", city: null },
+        ],
+      },
+    },
     ["POST /api/v1/profiles/" + profileId + "/site-survey-requests"]: (_url, init) => {
       operationKey = new Headers(init?.headers).get("Idempotency-Key");
+      expect(new Headers(init?.headers).get("x-imbc-catalog-context")).toBe(
+        catalogDownloadContext({
+          id: accountId,
+          organizationId,
+          role: "manufacturer",
+          organizationType: "manufacturer",
+        }),
+      );
+      expect(JSON.parse(String(init?.body))).toEqual({ site: { siteId: renewed.id, revisionId: renewed.id } });
       submitted = true;
       return Response.json(renewed);
     },
@@ -185,7 +203,13 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
   const { user } = renderRoute("/manufacturer/development", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: "Request a site inspection" }));
   expect(submitted).toBe(false);
-  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send inquiry" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect((dialog.getByRole("button", { name: "Send inquiry" }) as HTMLButtonElement).disabled).toBe(true);
+  await user.selectOptions(
+    await dialog.findByRole("combobox", { name: "Production site" }),
+    dialog.getByRole("option", { name: "South workshop" }),
+  );
+  await user.click(dialog.getByRole("button", { name: "Send inquiry" }));
   await waitFor(() => expect(submitted).toBe(true));
   await waitFor(() =>
     expect(document.querySelector(".mfr-dev-survey time")?.getAttribute("datetime")).toBe(renewed.requestedAt),

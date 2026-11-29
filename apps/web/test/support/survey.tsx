@@ -110,6 +110,7 @@ export function me(role: Role): Me {
 }
 export function stubSurvey(role: Role = "expert", overrides: Record<string, ApiReply> = {}, fixture = list()) {
   return stubApi({
+    ["GET /api/v1/profiles/"+PROFILE+"/site-survey-requests/sites"]:{body:{profileId:PROFILE,sites:[{siteId:uuid(601),revisionId:uuid(602),address:"Test site",city:null}]}},
     "GET /api/auth/me": { body: me(role) },
     [`GET ${PATH}`]: { body: fixture },
     [`GET ${PATH}/${RECORD}`]: { body: fixture.items[0] },

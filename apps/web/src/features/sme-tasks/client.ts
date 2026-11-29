@@ -4,6 +4,9 @@ import {
   smeTaskDetailSchema,
   smeTaskPageSchema,
   smeOverviewSchema,
+  smeSurveyFieldViewSchema,
+  siteSurveyRecordViewSchema,
+  type SmeSurveyFieldInput,
   type SmeTaskKind,
   type SmeTaskItem,
 } from "@imbc/contracts";
@@ -45,7 +48,11 @@ export function useSmeClient(m: Me, manager = false) {
     const check = () => {
       if (!life.active() || !catalogSessionProof(cache, identity, proof)) throw Error("Session changed");
     };
-    async function read(path: string, signal: AbortSignal, method?: { method: "POST"; json: unknown }) {
+    async function read(
+      path: string,
+      signal: AbortSignal,
+      method?: { method: "POST"; json: unknown; headers?: Record<string, string> },
+    ) {
       check();
       const res = await readCatalog(cache, authority, path, AbortSignal.any([signal, life.signal]), method);
       check();
@@ -56,8 +63,8 @@ export function useSmeClient(m: Me, manager = false) {
       id: m.user.id,
       key: ["sme-workspace", identity, proof],
       manager,
-      canReadRecords: !manager && m.user.role === "expert" && can(m.user.role,"imbc_records.read") !== null,
-      canReadCooperation: !manager && m.user.role === "expert" && can(m.user.role,"works_with.read_who") !== null,
+      canReadRecords: !manager && m.user.role === "expert" && can(m.user.role, "imbc_records.read") !== null,
+      canReadCooperation: !manager && m.user.role === "expert" && can(m.user.role, "works_with.read_who") !== null,
       async list(params: string, signal: AbortSignal) {
         return smeTaskPageSchema.parse(await read(base + "?" + params, signal));
       },
@@ -66,6 +73,32 @@ export function useSmeClient(m: Me, manager = false) {
       },
       async overview(signal: AbortSignal) {
         return smeOverviewSchema.parse(await read("/v1/sme/overview", signal));
+      },
+      async field(profile: string, request: string, signal: AbortSignal) {
+        return smeSurveyFieldViewSchema.parse(
+          await read("/v1/profiles/" + profile + "/site-surveys/requests/" + request + "/field", signal),
+        );
+      },
+      async saveField(profile: string, request: string, body: SmeSurveyFieldInput, key: string) {
+        check();
+        if (manager || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw Error("Read-only view");
+        const fresh = await api<Me>("/auth/me", { signal: life.signal, passive: true });
+        if (
+          catalogDownloadContext(fresh.user) !== identity ||
+          !fresh.gates.mfa ||
+          !fresh.gates.responsibility ||
+          fresh.gates.initialNdaRequired
+        )
+          throw Error("Session changed");
+        check();
+        if (window.matchMedia(SMALL_SCREEN_QUERY).matches) throw Error("Read-only view");
+        return siteSurveyRecordViewSchema.parse(
+          await read("/v1/profiles/" + profile + "/site-surveys/requests/" + request + "/field", life.signal, {
+            method: "POST",
+            json: body,
+            headers: { "Idempotency-Key": key },
+          }),
+        );
       },
       async change(
         row: SmeTaskItem,
