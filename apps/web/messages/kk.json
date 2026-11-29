@@ -4261,7 +4261,26 @@
         "collapse": "Қысқа тізімге қайту",
         "hint": "Өндірушілерді салыстыру үшін өңірлер мен қалаларды таңдаңыз"
       },
-      "mobileGroupHint": "Сүзу үшін тауар топтарын таңдаңыз"
+      "mobileGroupHint": "Сүзу үшін тауар топтарын таңдаңыз",
+      "operational": {
+        "region": "Портал бөлімдері",
+        "requests": "Сұраулар",
+        "requestsHint": "Күйлер мен соңғы сұраулар",
+        "allRequests": "Барлық сұрау",
+        "requestsEmpty": "Сұраулар әзірге жоқ",
+        "noManufacturer": "Өндіруші көрсетілмеген",
+        "subscriptions": "Жазылымдар",
+        "subscriptionsHint": "Тұрақты экспорт және тарих",
+        "allSubscriptions": "Барлық жазылым",
+        "activeSubscriptions": "Белсенді жазылымдар",
+        "exports90": "90 күндегі экспорт",
+        "subscriptionsEmpty": "Белсенді жазылымдар әзірге жоқ",
+        "news": "Жаңалықтар",
+        "newsHint": "Өндірушілердің соңғы өзгерістері",
+        "allNews": "Барлық жаңалық",
+        "newsEmpty": "Өндірушілерден жаңартулар әзірге жоқ",
+        "loading": "Жүктелуде…"
+      }
     },
     "catalogue": {
       "subscriptionFilterUnavailable": "Tier 3 және AGAR сүзгілері әзірге бір реттік жүктеуге ғана қолжетімді.",

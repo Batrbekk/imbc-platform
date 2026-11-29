@@ -17,6 +17,7 @@ import { Icon } from "@/portal/ui/icon";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
+import { OperationalSummary } from "./operational-summary";
 import { DirectorSummary } from "./director-summary";
 import { AgarOverview } from "./agar-overview";
 import { MapLegend, MapStage, type RegionCount, RegionsList } from "./overview-map";
@@ -220,6 +221,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
             toggle={toggleType} open={typesOpen} setOpen={setTypesOpen} measured={directory.data?typeCounts.data?.production.types:undefined} error={directory.isError?<ErrorState title={common("error")} onRetry={()=>void directory.refetch()}/>:typeCounts.isError?<ErrorState title={common("error")} onRetry={()=>void typeCounts.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
           {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"||role==="expert"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} /> : null}
+          {role === "operator" ? <OperationalSummary /> : null}
           <RegistrySummary data={selected} query={drilldown(query)} />
         </>
       )}

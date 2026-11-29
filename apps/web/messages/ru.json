@@ -4261,7 +4261,26 @@
         "collapse": "Свернуть рейтинг",
         "hint": "Выберите регионы и города, чтобы сравнить производителей"
       },
-      "mobileGroupHint": "Выберите товарные группы для отбора"
+      "mobileGroupHint": "Выберите товарные группы для отбора",
+      "operational": {
+        "region": "Разделы кабинета",
+        "requests": "Запросы",
+        "requestsHint": "Статусы и последние запросы",
+        "allRequests": "Все запросы",
+        "requestsEmpty": "Запросов пока нет",
+        "noManufacturer": "Производитель не указан",
+        "subscriptions": "Подписки",
+        "subscriptionsHint": "Регулярные выгрузки и история",
+        "allSubscriptions": "Все подписки",
+        "activeSubscriptions": "Активных подписок",
+        "exports90": "Выгрузок за 90 дн.",
+        "subscriptionsEmpty": "Активных подписок пока нет",
+        "news": "Новости",
+        "newsHint": "Последние изменения производителей",
+        "allNews": "Все новости",
+        "newsEmpty": "Обновлений производителей пока нет",
+        "loading": "Загрузка…"
+      }
     },
     "catalogue": {
       "subscriptionFilterUnavailable": "Фильтры Tier 3 и AGAR пока доступны только для разовой выгрузки.",

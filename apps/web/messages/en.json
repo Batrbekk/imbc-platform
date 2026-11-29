@@ -4261,7 +4261,26 @@
         "collapse": "Show Fewer Regions",
         "hint": "Select regions and cities to compare manufacturers"
       },
-      "mobileGroupHint": "Select commodity groups to filter the overview"
+      "mobileGroupHint": "Select commodity groups to filter the overview",
+      "operational": {
+        "region": "Portal sections",
+        "requests": "Inquiries",
+        "requestsHint": "Statuses and recent inquiries",
+        "allRequests": "All inquiries",
+        "requestsEmpty": "No inquiries yet",
+        "noManufacturer": "Manufacturer not specified",
+        "subscriptions": "Subscriptions",
+        "subscriptionsHint": "Scheduled exports and history",
+        "allSubscriptions": "All subscriptions",
+        "activeSubscriptions": "Active subscriptions",
+        "exports90": "Exports in 90 days",
+        "subscriptionsEmpty": "No active subscriptions yet",
+        "news": "News",
+        "newsHint": "Latest manufacturer updates",
+        "allNews": "All news",
+        "newsEmpty": "No manufacturer updates yet",
+        "loading": "Loading…"
+      }
     },
     "catalogue": {
       "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3 or AGAR filters. Use a one-off export.",
