@@ -136,21 +136,22 @@ CREATE FUNCTION portal_inquiry_safe_filename(mime text) RETURNS text LANGUAGE sq
  WHEN 'application/vnd.openxmlformats-officedocument.presentationml.presentation' THEN '.pptx' ELSE '' END
 $$;
 --> statement-breakpoint
-CREATE FUNCTION portal_inquiry_rows(a uuid,o uuid,wanted uuid) RETURNS TABLE(id uuid,item jsonb,changed timestamptz,number bigint,first_body text) LANGUAGE plpgsql STABLE SECURITY DEFINER
+CREATE FUNCTION portal_inquiry_rows(a uuid,o uuid,wanted uuid) RETURNS TABLE(id uuid,item jsonb,created_time timestamptz,number bigint,first_body text) LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE r text:=public.portal_inquiry_actor(a,o);
 BEGIN
  RETURN QUERY SELECT t.id,jsonb_build_object('id',t.id,'displayId',(CASE WHEN t.origin='manufacturer' THEN 'MFR-REQ-' ELSE 'REQ-' END)||(CASE WHEN t.number<10000 THEN lpad(t.number::text,4,'0') ELSE t.number::text END),
- 'subject',t.subject,'direction',CASE WHEN t.origin=r THEN 'outgoing' ELSE 'incoming' END,
+ 'subject',t.subject,'direction',CASE WHEN r='expert' AND 'expert' NOT IN(t.origin,t.recipient) THEN 'direct' WHEN t.origin=r THEN 'outgoing' ELSE 'incoming' END,
  'counterparty',CASE WHEN party.kind='expert' THEN 'imbc' ELSE party.kind END,
  'counterpartyName',CASE party.kind WHEN 'expert' THEN 'IMBC' WHEN 'manufacturer' THEN mf.name WHEN 'operator' THEN CASE WHEN NOT masked.value THEN op.name END END,
  'authorName',CASE WHEN NOT masked.value THEN u.full_name END,'authorRole',t.origin,
  'profile',CASE WHEN t.profile_id IS NOT NULL THEN jsonb_build_object('id',t.profile_id,'organizationName',mf.name) END,
- 'sectionKind',t.section_kind,'status',CASE WHEN t.replied THEN 'received_reply' ELSE 'open' END,'anonymous',t.anonymous,
+ 'sectionKind',t.section_kind,'status',CASE WHEN legacy.id IS NOT NULL AND legacy.status='closed' AND legacy.reply IS NULL THEN 'closed_without_reply' WHEN t.replied THEN 'received_reply' ELSE 'open' END,'anonymous',t.anonymous,
  'isRead',CASE WHEN rd.version=t.version THEN rd.is_read ELSE coalesce(t.last_actor=a,false) END,'createdAt',public.portal_inquiry_time(t.created_at),
  'updatedAt',public.portal_inquiry_time(t.updated_at),'version',t.version,'attachmentCount',(SELECT count(*) FROM public.portal_inquiry_attachment f
- JOIN public.portal_inquiry_message m ON m.id=f.message_id WHERE m.inquiry_id=t.id)),t.updated_at,t.number,first_message.body
- FROM public.portal_inquiry t JOIN public.portal_inquiry_message first_message ON first_message.inquiry_id=t.id AND first_message.ordinal=1
+ JOIN public.portal_inquiry_message m ON m.id=f.message_id WHERE m.inquiry_id=t.id)) || CASE WHEN r='expert' AND 'expert' NOT IN(t.origin,t.recipient) THEN
+ jsonb_build_object('staffDirect',jsonb_build_object('operator',op.name,'manufacturer',mf.name)) ELSE '{}'::jsonb END,t.created_at,t.number,first_message.body
+ FROM public.portal_inquiry t LEFT JOIN public.imbc_request legacy ON legacy.id=t.old_imbc JOIN public.portal_inquiry_message first_message ON first_message.inquiry_id=t.id AND first_message.ordinal=1
  CROSS JOIN LATERAL(SELECT r='manufacturer' AND t.anonymous value)masked
  CROSS JOIN LATERAL(SELECT CASE WHEN t.origin=r THEN t.recipient ELSE t.origin END kind)party
  LEFT JOIN public.user_accounts u ON u.id=t.creator AND NOT masked.value
@@ -158,6 +159,20 @@ BEGIN
  LEFT JOIN public.organizations mf ON mf.id=t.manufacturer_org
  LEFT JOIN public.portal_inquiry_read rd ON rd.user_id=a AND rd.inquiry_id=t.id
  WHERE (wanted IS NULL OR t.id=wanted) AND public.portal_inquiry_visible(t,a,o,r);
+END $$;
+--> statement-breakpoint
+-- Only an active expert with write authority may look up delivery targets. A manufacturer target is its profile ID.
+CREATE FUNCTION portal_inquiry_recipients(a uuid,o uuid,kind text,term text) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+ IF public.portal_inquiry_actor(a,o,'inquiry.write')<>'expert' THEN RAISE EXCEPTION 'Not permitted' USING ERRCODE='PI403'; END IF;
+ IF kind NOT IN ('operator','manufacturer') OR length(btrim(term)) NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'Invalid search' USING ERRCODE='PI400'; END IF;
+ RETURN (SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY lower(name),id),'[]'::jsonb))
+ FROM (SELECT CASE WHEN kind='operator' THEN z.id ELSE pr.id END id,z.name
+ FROM public.organizations z LEFT JOIN public.manufacturer_profile pr ON kind='manufacturer' AND pr.organization_id=z.id
+ WHERE z.type::text=kind AND (kind='operator' OR pr.id IS NOT NULL) AND strpos(lower(z.name),lower(btrim(term)))>0
+ AND EXISTS(SELECT 1 FROM public.user_accounts u WHERE u.organization_id=z.id AND u.state='active' AND u.role::text=kind)
+ ORDER BY lower(z.name),id LIMIT 25) selectable);
 END $$;
 --> statement-breakpoint
 CREATE FUNCTION portal_inquiry_messages_for(a uuid,o uuid,wanted uuid) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -368,6 +383,7 @@ BEGIN
   SELECT l.status::text,l.reply,l.updated_at INTO old_state,old_reply,stamp FROM public.operator_request l WHERE l.id=legacy_id FOR NO KEY UPDATE;
  END IF;
  PERFORM 1 FROM public.portal_inquiry WHERE id=wanted FOR NO KEY UPDATE;
+ IF kind='imbc_request' AND old_state='closed' AND old_reply IS NULL THEN RAISE EXCEPTION 'Closed without a reply' USING ERRCODE='PI409'; END IF;
  IF kind IS NOT NULL AND r=t.recipient AND old_reply IS NULL THEN
   IF old_state<>'open' THEN RAISE EXCEPTION 'Closed without a reply' USING ERRCODE='PI409'; END IF;
   RETURN jsonb_build_object('legacy',jsonb_build_object('kind',kind,'id',legacy_id,'updatedAt',public.portal_inquiry_time(stamp)));
@@ -406,7 +422,7 @@ SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE r text:=public.portal_inquiry_actor(a,o);
 BEGIN
  RETURN public.portal_inquiry_allowed(r,'inquiry.write') AND EXISTS(SELECT 1 FROM public.portal_inquiry t WHERE t.id=wanted AND public.portal_inquiry_visible(t,a,o,r) AND NOT
- (r=t.recipient AND t.old_imbc IS NOT NULL AND EXISTS(SELECT 1 FROM public.imbc_request z WHERE z.id=t.old_imbc AND z.status='closed' AND z.reply IS NULL)));
+ (t.old_imbc IS NOT NULL AND EXISTS(SELECT 1 FROM public.imbc_request z WHERE z.id=t.old_imbc AND z.status='closed' AND z.reply IS NULL)));
 END $$;
 --> statement-breakpoint
 -- No raw runtime access to identities, receipts, file keys, or private helper functions.

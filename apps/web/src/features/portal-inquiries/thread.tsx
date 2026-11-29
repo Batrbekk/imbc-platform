@@ -162,10 +162,12 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
             <div>
               <dt>{t("counterparty")}</dt>
               <dd>
-                {row.counterparty === "imbc"
-                  ? t("support")
-                  : (row.counterpartyName ??
-                    (row.anonymous && row.counterparty === "operator" ? t("anonymous") : t(row.counterparty)))}
+                {role === "expert" && row.staffDirect
+                  ? row.staffDirect.operator + " ↔ " + row.staffDirect.manufacturer
+                  : row.counterparty === "imbc"
+                    ? t("support")
+                    : (row.counterpartyName ??
+                      (row.anonymous && row.counterparty === "operator" ? t("anonymous") : t(row.counterparty)))}
                 {row.counterparty === "imbc" && row.profile ? (
                   <span className="block mt-0.5 text-xs font-normal text-slate-500">
                     {t("relatedCompany")}: {row.profile.organizationName}

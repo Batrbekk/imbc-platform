@@ -24,6 +24,7 @@ export class PortalInquiriesController {
   @Get('badge') @Can('inquiry.read') badge(@Auth() a: AuthContext, @Req() r: Request) {
     return this.s.badge(a.user, auditIp(r));
   }
+  @Get('recipients') @Can('inquiry.write') recipients(@Auth() a: AuthContext, @Query() q:unknown,@Req() r:Request){return this.s.recipients(a.user,q,auditIp(r));}
   @Get(':id') @Can('inquiry.read') detail(@Auth() a: AuthContext, @Param('id') id: string, @Req() r: Request) {
     return this.s.detail(a.user, id, auditIp(r));
   }

@@ -389,14 +389,14 @@ function RequestWorkbench({
         )}
         <Link
           className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          to={audience === "operator" ? "/operator/requests?archive=1" : audience === "staff" ? "/imbc/requests" : "/profile"}
+          to={audience === "operator" ? "/operator/requests?archive=1" : audience === "staff" ? "/imbc/requests?archive=1" : "/profile"}
         >
           {t(audience === "manufacturer" ? "backProfile" : "requests")}
         </Link>
         {audience !== "manufacturer" && (
           <Link
             className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-            to={audience === "operator" ? "/operator/requests/manufacturer?archive=1" : "/imbc/requests/operator"}
+            to={audience === "operator" ? "/operator/requests/manufacturer?archive=1" : "/imbc/requests/operator?archive=1"}
           >
             {t("titleManufacturer")}
           </Link>

@@ -1,5 +1,5 @@
 import {
-  portalInquiryListQuerySchema,
+  portalInquiryListQuerySchema,portalInquiryRecipientQuerySchema,portalInquiryRecipientsSchema,
   portalInquiryBadgeSchema,
   portalInquiryListSchema,
   portalInquiryDetailSchema,
@@ -46,6 +46,11 @@ export class PortalInquiriesService {
     return inquiryTransaction(this.pool, this.audit, actor, 'inquiry.read', base, ip, async (tx) =>
       parseResponse(portalInquiryListSchema, await inquiryStore.list(tx, actor, filters), 'inquiry list'),
     );
+  }
+  recipients(actor:AuthUser,query:unknown,ip:string|null){
+    const q=parseOrThrow(portalInquiryRecipientQuerySchema,query);
+    return inquiryTransaction(this.pool,this.audit,actor,'inquiry.write',base+'/recipients',ip,async tx=>
+      parseResponse(portalInquiryRecipientsSchema,await inquiryStore.recipients(tx,actor,q),'inquiry recipients'));
   }
   badge(actor: AuthUser, ip: string | null) {
     return inquiryTransaction(this.pool, this.audit, actor, 'inquiry.read', base + '/badge', ip, async (tx) => {

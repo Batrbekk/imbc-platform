@@ -3464,6 +3464,13 @@
     }
   },
   "portalInquiries": {
+    "tabDirect": "Прямые диалоги ({count})",
+    "direct": "Оператор ↔ Производитель",
+    "closed_without_reply": "Закрыт без ответа",
+    "staffNew": "Новый запрос",
+    "organisation": "Организация",
+    "attachmentLabel": "Вложения",
+    "retrySame": "Повторить отправку",
     "relatedCompany": "Компания",
     "counterparty": "Контрагент",
     "directionLabel": "Направление",

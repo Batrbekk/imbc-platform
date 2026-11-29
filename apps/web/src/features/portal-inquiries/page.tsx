@@ -18,6 +18,7 @@ import { inquiryNavKey } from "./nav-badge";
 import { InquiryFilters } from "./filters";
 import { InquiryRows } from "./rows";
 import { Thread } from "./thread";
+import { RoleCompose } from "./role-compose";
 import { Compose } from "./compose";
 import { InquiryLifetime, allowed, defaults, query, transport, refused, columns, type FilterModel } from "./client";
 export type InboxRole = "operator" | "expert" | "manufacturer";
@@ -28,12 +29,16 @@ const boundedInt = (v: string | null, def: number, max: number) =>
 function filtersAt(params: URLSearchParams): FilterModel {
   return {
     ...defaults,
-    direction: ["incoming", "outgoing"].includes(params.get("direction") ?? "") ? params.get("direction")! : "all",
+    direction: ["incoming", "outgoing", "direct"].includes(params.get("direction") ?? "")
+      ? params.get("direction")!
+      : "all",
     q: (params.get("q") ?? "").slice(0, 256),
     counterparty: ["imbc", "manufacturer", "operator"].includes(params.get("counterparty") ?? "")
       ? params.get("counterparty")!
       : "",
-    status: params.getAll("status").filter((s) => s === "open" || s === "received_reply"),
+    status: params
+      .getAll("status")
+      .filter((s) => s === "open" || s === "received_reply" || s === "closed_without_reply"),
     author: params.getAll("author").slice(0, 50),
     anonymous: params.get("anonymous") === "true",
     from: /^\d{4}-\d\d-\d\d$/.test(params.get("from") ?? "") ? params.get("from")! : "",
@@ -197,7 +202,12 @@ function Mailbox({
     ["private", "privateKpi", "shield-check", "info", f.anonymous],
   ] as const;
   return (
-    <section data-screen={role === "manufacturer" ? "MFR-03" : "OP-05"} data-inbox-role={role} className="space-y-5">
+    <section
+      data-screen={role === "manufacturer" ? "MFR-03" : role === "expert" ? "SME-07" : "OP-05"}
+      data-manufacturer-screen={role === "manufacturer" ? "requests" : undefined}
+      data-inbox-role={role}
+      className="space-y-5"
+    >
       <PortalPageTitle
         title={t("title")}
         subtitle={t("subtitle")}
@@ -220,6 +230,14 @@ function Mailbox({
                 onClick={() => setCreate("manufacturer")}
               />
             </>
+          ) : role === "manufacturer" || (role === "expert" && !small) ? (
+            <Button
+              primary
+              icon="plus"
+              label={t(role === "expert" ? "staffNew" : "newImbc")}
+              data-fa={role === "expert" ? "sme-new-thread" : "manufacturer-request-new"}
+              onClick={() => setCreate("imbc")}
+            />
           ) : undefined
         }
       />
@@ -260,11 +278,17 @@ function Mailbox({
         <Tabs
           scope="requests"
           current={f.direction}
-          items={(["all", "incoming", "outgoing"] as const).map((k) => [
+          items={(role === "expert"
+            ? (["all", "incoming", "direct", "outgoing"] as const)
+            : (["all", "incoming", "outgoing"] as const)
+          ).map((k) => [
             k,
-            t(k === "all" ? "tabAll" : k === "incoming" ? "tabIncoming" : "tabOutgoing", {
-              count: l ? fmt.number(l.tabs[k]) : "—",
-            }),
+            t(
+              k === "all" ? "tabAll" : k === "incoming" ? "tabIncoming" : k === "direct" ? "tabDirect" : "tabOutgoing",
+              {
+                count: l ? fmt.number(l.tabs[k] ?? 0) : "—",
+              },
+            ),
           ])}
           onChange={(direction) => update({ ...f, direction, offset: 0 })}
         />
@@ -294,6 +318,7 @@ function Mailbox({
           reset={() => update({ ...defaults, direction: f.direction })}
           small={small}
           isOperator={role === "operator"}
+          isExpert={role === "expert"}
         />
       ) : !list.isError ? (
         <div aria-busy="true" role="status" aria-label={t("loading")}>
@@ -324,6 +349,20 @@ function Mailbox({
           onRefused={fail}
         />
       ) : null}
+      {create && (role === "manufacturer" || (role === "expert" && !small)) && (
+        <RoleCompose
+          role={role}
+          identity={identity}
+          client={client}
+          onClose={() => setCreate(null)}
+          onRefused={fail}
+          onSaved={(d) => {
+            saved(d);
+            setCreate(null);
+            select(d.thread.id);
+          }}
+        />
+      )}
       {create && role === "operator" && !small ? (
         <Compose
           kind={create}

@@ -14,8 +14,8 @@ const bounded = (max: number) =>
     .refine((s) => [...s].length <= max && !/[\u0000\uD800-\uDFFF]/u.test(s), 'Invalid text');
 const party = z.enum(['imbc', 'operator', 'manufacturer']);
 const sender = z.enum(['expert', 'operator', 'manufacturer']);
-const status = z.enum(['open', 'received_reply']);
-const direction = z.enum(['incoming', 'outgoing']);
+const status = z.enum(['open', 'received_reply', 'closed_without_reply']);
+const direction = z.enum(['incoming', 'outgoing', 'direct']);
 const fileIds = z
   .array(uuid)
   .max(12)
@@ -29,7 +29,7 @@ const selected = <T extends z.ZodType<string>>(item: T) =>
     .default([]);
 export const portalInquiryListQuerySchema = z
   .strictObject({
-    direction: z.enum(['all', 'incoming', 'outgoing']).default('all'),
+    direction: z.enum(['all', 'incoming', 'outgoing', 'direct']).default('all'),
     q: z.string().trim().max(256).optional(),
     counterparty: selected(party),
     status: selected(status),
@@ -61,6 +61,13 @@ export const portalInquiryCreateSchema = z
       (x.counterparty === 'operator' ? !!x.operatorOrganizationId : !x.operatorOrganizationId),
     'Invalid recipient',
   );
+export const portalInquiryRecipientQuerySchema = z.strictObject({
+  kind: z.enum(['operator', 'manufacturer']),
+  q: bounded(100),
+});
+export const portalInquiryRecipientsSchema = z.strictObject({
+  items: z.array(z.strictObject({ id: uuid, name: bounded(512) })).max(25),
+});
 export const portalInquiryAppendSchema = z.strictObject({ body: bounded(20_000), attachmentIds: fileIds });
 export const portalInquiryReadSchema = z.strictObject({ isRead: z.boolean(), version });
 export const portalInquiryReadAllSchema = z.strictObject({ asOf: instant });
@@ -81,6 +88,8 @@ export const portalInquiryRowSchema = z.strictObject({
   direction,
   counterparty: party,
   counterpartyName: z.string().nullable(),
+  /** Only the supervising expert can receive both participants of a direct inquiry. */
+  staffDirect: z.strictObject({ operator: z.string(), manufacturer: z.string() }).optional(),
   authorName: z.string().nullable(),
   authorRole: sender,
   profile: z.strictObject({ id: uuid, organizationName: z.string() }).nullable(),
@@ -107,7 +116,7 @@ export const portalInquiryListSchema = z.strictObject({
   total: count,
   offset: count,
   limit: z.int().min(1).max(100),
-  tabs: z.strictObject({ all: count, incoming: count, outgoing: count }),
+  tabs: z.strictObject({ all: count, incoming: count, outgoing: count, direct: count.optional() }),
   kpis: z.strictObject({ all: count, waiting: count, replied: count, private: count }),
   unreadCount: count,
   unreadRepliedCount: count,

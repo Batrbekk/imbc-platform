@@ -40,7 +40,7 @@ Table portal_inquiry {
     (manufacturer_org, updated_at, id)
     (updated_at, id)
   }
-  Note: 'Native threads are scoped to their organizations and SME. R2 threads keep their original operator user+organization boundary. Anonymous direct inquiries mask names and filename metadata for manufacturer recipients. A company linked as the subject of a request to IMBC is not a recipient. A close without written reply is not turned into an invented message.'
+  Note: 'Native threads are scoped to their organizations and SME. R2 threads keep their original operator user+organization boundary. Anonymous direct inquiries mask names and filename metadata for manufacturer recipients. A company linked as the subject of a request to IMBC is not a recipient. A closed R2 request without a written reply is terminal (closed_without_reply), omitted from waiting and replied counts. Mailbox dates, filters and sorting use created_at in Asia/Almaty. Only SME receives both organization names for direct conversations and may search eligible delivery targets.'
 }
 Table portal_inquiry_message {
   id uuid [pk]

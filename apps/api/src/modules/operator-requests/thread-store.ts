@@ -43,18 +43,18 @@ async function list(tx: Database, a: AuthUser, q: PortalInquiryListQuery): Promi
     refined: SQL[] = [];
   if (q.q)
     base.push(
-      sql`position(lower(${q.q}) in lower(concat_ws(' ',item->>'displayId',item->>'subject',item->>'counterpartyName',item->>'authorName',item->>'sectionKind',item#>>'{profile,organizationName}',first_body)))>0`,
+      sql`position(lower(${q.q}) in lower(concat_ws(' ',item->>'displayId',item->>'subject',item->>'counterpartyName',item->>'authorName',item#>>'{staffDirect,operator}',item#>>'{staffDirect,manufacturer}',item->>'sectionKind',item#>>'{profile,organizationName}',first_body)))>0`,
     );
   if (q.counterparty.length) base.push(options('counterparty', q.counterparty));
   if (q.author.length) base.push(options('authorName', q.author));
-  if (q.from) base.push(sql`(changed at time zone 'Asia/Almaty')::date>=${q.from}::date`);
-  if (q.to) base.push(sql`(changed at time zone 'Asia/Almaty')::date<=${q.to}::date`);
+  if (q.from) base.push(sql`(created_time at time zone 'Asia/Almaty')::date>=${q.from}::date`);
+  if (q.to) base.push(sql`(created_time at time zone 'Asia/Almaty')::date<=${q.to}::date`);
   if (q.status.length) refined.push(options('status', q.status));
   if (q.anonymous) refined.push(sql`(item->>'anonymous')::boolean`);
   const dir = q.direction === 'all' ? sql`true` : sql`item->>'direction'=${q.direction}`;
   const sort = {
     id: sql`number`,
-    date: sql`changed`,
+    date: sql`created_time`,
     author: sql`lower(item->>'authorName')`,
     recipient: sql`lower(item->>'counterpartyName')`,
     status: sql`item->>'status'`,
@@ -67,7 +67,7 @@ async function list(tx: Database, a: AuthUser, q: PortalInquiryListQuery): Promi
     base as materialized(select * from scoped where ${and(base)}), f as materialized(select * from base where ${and(refined)}),
     page as(select item,row_number() over(order by ${sort} ${order} nulls last,id ${order}) ord from f where ${dir} order by ord offset ${q.offset} limit ${q.limit})
     select jsonb_build_object('items',(select coalesce(jsonb_agg(item order by ord),'[]'::jsonb) from page),'total',(select count(*) from f where ${dir}),
-    'offset',${q.offset}::int,'limit',${q.limit}::int,'tabs',(select jsonb_build_object('all',count(*),'incoming',count(*)filter(where item->>'direction'='incoming'),'outgoing',count(*)filter(where item->>'direction'='outgoing')) from f),
+    'offset',${q.offset}::int,'limit',${q.limit}::int,'tabs',(select jsonb_build_object('all',count(*),'incoming',count(*)filter(where item->>'direction'='incoming'),'outgoing',count(*)filter(where item->>'direction'='outgoing')) || CASE WHEN ${a.role}='expert' THEN jsonb_build_object('direct',count(*)filter(where item->>'direction'='direct')) ELSE '{}'::jsonb END from f),
     'kpis',(select jsonb_build_object('all',count(*),'waiting',count(*)filter(where item->>'status'='open'),'replied',count(*)filter(where item->>'status'='received_reply'),'private',count(*)filter(where (item->>'anonymous')::boolean)) from base where ${dir}),
     'unreadCount',(select count(*) from scoped where not (item->>'isRead')::boolean),
     'unreadRepliedCount',(select count(*) from scoped where not (item->>'isRead')::boolean and item->>'status'='received_reply'),
@@ -85,6 +85,7 @@ async function detail(tx: Database, a: AuthUser, id: string): Promise<PortalInqu
   return result;
 }
 export const inquiryStore = {
+  recipients:(tx:Database,a:AuthUser,q:{kind:'operator'|'manufacturer';q:string})=>value<{items:{id:string;name:string}[]}>(tx,sql`select portal_inquiry_recipients(${a.id},${a.organizationId},${q.kind},${q.q}) v`),
   list,
   detail,
   async create(tx: Database, a: AuthUser, p: PortalInquiryCreate, key: string, afterNative?: InquiryNativeEvent) {

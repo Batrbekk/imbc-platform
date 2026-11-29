@@ -40,7 +40,7 @@ export async function applyOperatorRequestsGrants(
   if ((await client.query("select to_regclass('public.portal_inquiry') is not null installed")).rows[0]?.installed) {
     await client.query(`REVOKE ALL ON portal_inquiry,portal_inquiry_message,portal_inquiry_read,portal_inquiry_attachment,portal_inquiry_command,portal_inquiry_list_snapshot FROM ${q}`);
     for (const fn of [
-      'portal_inquiry_rows(uuid,uuid,uuid)', 'portal_inquiry_messages_for(uuid,uuid,uuid)', 'portal_inquiry_can_reply(uuid,uuid,uuid)',
+      'portal_inquiry_recipients(uuid,uuid,text,text)', 'portal_inquiry_rows(uuid,uuid,uuid)', 'portal_inquiry_messages_for(uuid,uuid,uuid)', 'portal_inquiry_can_reply(uuid,uuid,uuid)',
       'portal_inquiry_snapshot(uuid,uuid,pg_snapshot)', 'portal_inquiry_mark(uuid,uuid,uuid,integer,boolean)', 'portal_inquiry_mark_all(uuid,uuid,timestamptz)',
       'portal_inquiry_register_file(uuid,uuid,uuid,text,text,integer,text,text)', 'portal_inquiry_file(uuid,uuid,uuid,uuid)',
       'portal_inquiry_create(uuid,uuid,uuid,jsonb)', 'portal_inquiry_prepare(uuid,uuid,uuid,uuid,jsonb)', 'portal_inquiry_append(uuid,uuid,uuid,uuid,jsonb)',

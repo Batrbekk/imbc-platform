@@ -425,3 +425,81 @@ it.each(["administrator", "director", "observer"] as const)(
     expect(screen.queryByText(row.subject)).toBeNull();
   },
 );
+
+it.each([true, false])(
+  "opens the manufacturer default mailbox and sends a support inquiry without selecting another company (mobile=%s)",
+  async (small) => {
+    mockSmallScreen(small);
+    const m = { ...me, user: { ...me.user, role: "manufacturer", organizationType: "manufacturer" } };
+    let sent: Record<string, unknown> | undefined;
+    wire({
+      "GET /api/auth/me": { body: m },
+      ["POST " + base]: (_url, req) => {
+        sent = JSON.parse(String(req?.body));
+        return Response.json(detail);
+      },
+    });
+    const { user } = renderRoute("/manufacturer/requests", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Contact IMBC" }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel.querySelector("form#manufacturer-imbc-form")).toBeTruthy();
+    expect(panel.querySelector("#manufacturer-imbc-files")).toBeTruthy();
+    expect(within(panel).queryByRole("listbox")).toBeNull();
+    await user.type(within(panel).getByRole("textbox", { name: /subject/i }), "Manufacturing inquiry");
+    await user.type(within(panel).getByRole("textbox", { name: /message/i }), "Clarify the procedure.");
+    await user.click(within(panel).getByRole("button", { name: /send inquiry/i }));
+    await waitFor(() =>
+      expect(sent).toEqual({
+        counterparty: "imbc",
+        subject: "Manufacturing inquiry",
+        body: "Clarify the procedure.",
+        anonymous: false,
+        attachmentIds: [],
+      }),
+    );
+  },
+);
+it.each(["operator", "manufacturer"] as const)(
+  "opens the staff default mailbox and starts a real conversation with the selected %s",
+  async (kind) => {
+    const expert = { ...me, user: { ...me.user, role: "expert", organizationType: "imbc" } };
+    const target = { id: id(87), name: "Synthetic receiving organisation" };
+    let sent: Record<string, unknown> | undefined;
+    const direct = {
+      ...row,
+      direction: "direct",
+      staffDirect: { operator: "Synthetic buyer", manufacturer: "Synthetic plant" },
+    };
+    wire({
+      "GET /api/auth/me": { body: expert },
+      ["GET " + base]: { body: { ...list, items: [direct], tabs: { ...list.tabs, direct: 1 } } },
+      ["GET " + base + "/recipients"]: (url) =>
+        Response.json({ items: url.searchParams.get("kind") === kind ? [target] : [] }),
+      ["POST " + base]: (_url, req) => {
+        sent = JSON.parse(String(req?.body));
+        return Response.json(detail);
+      },
+    });
+    const { user } = renderRoute("/imbc/requests", { locale: "en" });
+    await user.click(await screen.findByRole("tab", { name: /direct conversations/i }));
+    await screen.findByText("Synthetic buyer ↔ Synthetic plant");
+    await user.click(screen.getByRole("button", { name: "New inquiry" }));
+    const panel = within(await screen.findByRole("dialog"));
+    await user.click(panel.getByRole("radio", { name: kind === "operator" ? "Operator" : "Manufacturer" }));
+    await user.type(panel.getByRole("textbox", { name: /organisation/i }), "Synthetic");
+    await user.click(await panel.findByRole("option", { name: target.name }));
+    await user.type(panel.getByRole("textbox", { name: /subject/i }), "A question");
+    await user.type(panel.getByRole("textbox", { name: /message/i }), "Verify these dates.");
+    await user.click(panel.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(sent).toEqual({
+        subject: "A question",
+        body: "Verify these dates.",
+        counterparty: kind,
+        ...(kind === "operator" ? { operatorOrganizationId: target.id } : { profileId: target.id }),
+        anonymous: false,
+        attachmentIds: [],
+      }),
+    );
+  },
+);

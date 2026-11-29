@@ -15,8 +15,14 @@ function MailboxRoute({
     me = useMe(),
     t = useTranslations("portalInquiries");
   const role = audience === "staff" ? "expert" : audience;
+  if (audience === "staff" && me.isPending) return <p role="status">{t("loading")}</p>;
   const alias = location.pathname.endsWith("/inbox");
-  if (params.get("archive") !== "1" && (audience === "operator" || alias || params.get("inbox") === "1"))
+  if (
+    params.get("archive") !== "1" &&
+    (audience !== "staff" ||
+      me.data?.user.role === "expert" ||
+      ((alias || params.get("inbox") === "1") && me.data?.user.role !== "director"))
+  )
     return <InboxPage audience={role} initialKind={family} />;
   return (
     <>
@@ -27,8 +33,8 @@ function MailboxRoute({
             role === "operator"
               ? "/operator/requests"
               : role === "manufacturer"
-                ? "/manufacturer/requests/inbox"
-                : "/imbc/requests/inbox"
+                ? "/manufacturer/requests"
+                : "/imbc/requests"
           }
         >
           {t("inbox")}

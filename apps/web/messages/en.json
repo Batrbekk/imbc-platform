@@ -3464,6 +3464,13 @@
     }
   },
   "portalInquiries": {
+    "tabDirect": "Direct conversations ({count})",
+    "direct": "Operator ↔ Manufacturer",
+    "closed_without_reply": "Closed without reply",
+    "staffNew": "New inquiry",
+    "organisation": "Organisation",
+    "attachmentLabel": "Attachments",
+    "retrySame": "Retry sending",
     "relatedCompany": "Company",
     "counterparty": "Counterparty",
     "directionLabel": "Direction",

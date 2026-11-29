@@ -70,6 +70,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
   beforeAll(async () => {
     pool = openTestPool('portal-thread-test');
     await resetDatabase(pool);
+    await migrateThrough(pool,'0038_quarterly_lifecycle');
+    const historyOwner=await account('operator',await org('operator'),'Historic sender');
+    await pool.query("insert into imbc_requests(sender_id,operator_org_id,subject,message,state) values($1,$2,'Closed no answer fixture','No reply','closed')",[historyOwner.id,historyOwner.organizationId]);
     await migrateThrough(pool, '0064_subscription_product_match');
     const m = await seedSubmissionProfile(pool),
       foreign = await seedSubmissionProfile(pool);
@@ -193,6 +196,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
     expect(
       (await detail(expert, (await list(expert, { q: 'Live R2' })).items[0]!.id)).messages.map((m) => m.body),
     ).toEqual(['Live body', 'Answer via old client']);
+  });
+  it('uses creation dates in Almaty, isolates staff direct conversations, and does not invent a reply for terminal archives', async()=>{
+    const op=operators[0]!;
+    const d=await send(op,{counterparty:'manufacturer',profileId:profile,subject:'Temporal direct subject',body:'First',anonymous:true});
+    const e=await send(expert,{counterparty:'operator',operatorOrganizationId:op.organizationId,subject:'Temporal follow-up',body:'Next'});
+    await pool.query("update portal_inquiry set created_at=$2,updated_at=$3 where id=$1",[d.thread.id,'2026-11-05T20:10:00Z','2026-11-09T20:10:00Z']);
+    await pool.query("update portal_inquiry set created_at=$2,updated_at=$2 where id=$1",[e.thread.id,'2026-11-06T20:10:00Z']);
+    expect((await list(expert,{q:'Temporal',from:'2026-11-06',to:'2026-11-06'})).items.map(r=>r.id)).toEqual([d.thread.id]);
+    expect((await list(expert,{q:'Temporal',sort:'date',order:'asc'})).items.map(r=>r.id)).toEqual([d.thread.id,e.thread.id]);
+    const direct=await list(expert,{q:'Temporal',direction:'direct'});expect(direct.items).toHaveLength(1);expect(direct.tabs.direct).toBe(1);
+    expect(direct.items[0]).toMatchObject({direction:'direct',staffDirect:{operator:expect.any(String),manufacturer:expect.any(String)}});
+    expect((await list(manufacturer,{q:'Temporal'})).items[0]).not.toHaveProperty('staffDirect');
+    const archived=(await list(expert,{q:'Closed no answer fixture'}));expect(archived.items[0]?.status).toBe('closed_without_reply');
+    expect(archived.kpis.waiting).toBe(0);expect(archived.kpis.replied).toBe(0);
+    expect((await detail(expert,archived.items[0]!.id)).canReply).toBe(false);
+    await expect(post(expert,archived.items[0]!.id,'This is terminal')).rejects.toMatchObject({status:409});
+  });
+  it('returns only delivery targets to an active SME and uses live profile and organization IDs', async()=>{
+    const label=(await pool.query('select name from organizations where id=$1',[operators[0]!.organizationId])).rows[0].name;
+    const lookup=(a:AuthUser,kind:'operator'|'manufacturer',q:string)=>run(tx=>store.recipients(tx,a,{kind,q}));
+    expect((await lookup(expert,'operator',label)).items).toContainEqual({id:operators[0]!.organizationId,name:label});
+    const manufacturerName=(await pool.query('select name from organizations where id=$1',[manufacturer.organizationId])).rows[0].name;
+    expect((await lookup(expert,'manufacturer',manufacturerName)).items).toContainEqual({id:profile,name:manufacturerName});
+    await expect(lookup(manufacturer,'operator',label)).rejects.toMatchObject({status:403});
   });
   it('scopes each normalized filter/facet, anonymizes files and sender, and rejects cross-tenant attachment or thread reads', async () => {
     const [op, op2, foreign] = operators as [AuthUser, AuthUser, AuthUser];

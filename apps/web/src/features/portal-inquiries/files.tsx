@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import type { PortalInquiryAttachment } from "@imbc/contracts";
 import { useFormat } from "@/i18n/format";
+import { Field, inputClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import type { Transport } from "./client";
@@ -20,6 +21,7 @@ export function Uploads({
   onBusy,
   id,
   locked,
+  variant,
 }: {
   client: Transport;
   files: PortalInquiryAttachment[];
@@ -28,6 +30,7 @@ export function Uploads({
   onBusy: (busy: boolean) => void;
   id: string;
   locked: boolean;
+  variant?: "field";
 }) {
   const t = useTranslations("portalInquiries"),
     size = useFileSize(),
@@ -72,6 +75,47 @@ export function Uploads({
       if (input.current) input.current.value = "";
     }
   }
+  if (variant === "field")
+    return (
+      <div className="space-y-2">
+        <Field id={id} label={t("attachmentLabel")}>
+          <input
+            id={id}
+            ref={input}
+            className={inputClass}
+            type="file"
+            multiple
+            accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx"
+            disabled={locked || busy}
+            aria-describedby={id + "-error " + id + "-hint"}
+            onChange={(e) => void upload(e.target.files)}
+          />
+        </Field>
+        <p className="text-xs text-slate-500" id={id + "-hint"}>
+          {t(busy ? "uploading" : "chooseFileHint")}
+        </p>
+        <p role="alert" id={id + "-error"} data-mfr-file-error="" className="text-xs text-red-700">
+          {err ? t("fileError") : ""}
+        </p>
+        <div className="space-y-2" data-mfr-attachment-list="">
+          {files.map((f) => (
+            <div className="attachment-row" key={f.id}>
+              <span className="min-w-0 break-words" translate="no">
+                {f.name}
+              </span>
+              <button
+                type="button"
+                aria-label={t("removeFile", { name: f.name })}
+                disabled={busy || locked}
+                onClick={() => change(files.filter((x) => x.id !== f.id))}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   return (
     <>
       <div className="conversation-upload">

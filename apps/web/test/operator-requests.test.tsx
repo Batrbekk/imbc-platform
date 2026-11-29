@@ -149,7 +149,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
   it("does not replace a drafted staff answer when the tab becomes visible", async () => {
     vi.spyOn(document,"visibilityState","get").mockReturnValue("visible");
     const calls=fixture("expert");
-    const {user}=renderRoute("/imbc/requests",{locale:"en"});
+    const {user}=renderRoute("/imbc/requests?archive=1",{locale:"en"});
     const dialog=await detail(user), input=dialog.getByRole("textbox");
     await user.type(input,"Unsaved answer");
     await act(async()=>{document.dispatchEvent(new Event("visibilitychange"));});
@@ -170,8 +170,8 @@ describe("requests ClassB/C/D mounted workflow", () => {
       role === "operator"
         ? "/operator/requests?archive=1"
         : role === "manufacturer"
-          ? "/manufacturer/requests"
-          : "/imbc/requests";
+          ? "/manufacturer/requests?archive=1"
+          : role === "director" ? "/imbc/requests" : "/imbc/requests?archive=1";
     renderRoute(path, { locale: "en" });
     if (["operator", "manufacturer", "expert", "director"].includes(role)) {
       await screen.findByText(role === "manufacturer" ? "Anonymous operator question" : "Original request message");
@@ -199,7 +199,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
         );
       },
     });
-    const { user } = renderRoute("/manufacturer/requests", { locale: "en" }),
+    const { user } = renderRoute("/manufacturer/requests?archive=1", { locale: "en" }),
       d = await detail(user);
     await user.type(d.getByRole("textbox", { name: en.operatorRequests.reply }), "One reply");
     await user.click(d.getByRole("button", { name: en.operatorRequests.sendReply }));
@@ -209,7 +209,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
   });
   it("director sees identity but no answer/close mutation", async () => {
     const mock = fixture("director"),
-      { user } = renderRoute("/imbc/requests", { locale: "en" }),
+      { user } = renderRoute("/imbc/requests?archive=1", { locale: "en" }),
       d = await detail(user);
     expect(d.getByText("Private operator organization — Private requester")).toBeTruthy();
     expect(d.queryByRole("textbox")).toBeNull();
@@ -225,7 +225,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
         return Response.json({ ...staff(), status: "closed", updatedAt: "2026-11-18T00:00:00.000002Z" });
       },
     });
-    const { user } = renderRoute("/imbc/requests", { locale: "en" }),
+    const { user } = renderRoute("/imbc/requests?archive=1", { locale: "en" }),
       d = await detail(user);
     await user.click(d.getByRole("button", { name: en.operatorRequests.closeWithoutReply }));
     await user.click(d.getByRole("button", { name: en.operatorRequests.sendReply }));
@@ -248,7 +248,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
         return writes.length === 1 ? problem(503, "busy") : Response.json(current);
       },
     });
-    const { user } = renderRoute("/manufacturer/requests", { locale: "en" }),
+    const { user } = renderRoute("/manufacturer/requests?archive=1", { locale: "en" }),
       d = await detail(user);
     await user.type(d.getByRole("textbox", { name: en.operatorRequests.reply }), "Lost response reply");
     await user.click(d.getByRole("button", { name: en.operatorRequests.sendReply }));
@@ -269,7 +269,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
       },
       [`GET ${M}`]: () => (fail ? problem(503, "busy") : Response.json(page([anon()]))),
     });
-    const { user, queryClient } = renderRoute("/manufacturer/requests", { locale: "en" }),
+    const { user, queryClient } = renderRoute("/manufacturer/requests?archive=1", { locale: "en" }),
       d = await detail(user);
     await user.type(d.getByRole("textbox", { name: en.operatorRequests.reply }), "Private unsent reply");
     await user.click(d.getByRole("button", { name: en.operatorRequests.sendReply }));
@@ -294,7 +294,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
       release!: (r: Response) => void;
     const p = new Promise<Response>((r) => (release = r)),
       mock = fixture("manufacturer", { "GET /api/auth/me": () => (held ? p : Response.json(me("manufacturer"))) });
-    const { user, queryClient } = renderRoute("/manufacturer/requests", { locale: "en" }),
+    const { user, queryClient } = renderRoute("/manufacturer/requests?archive=1", { locale: "en" }),
       d = await detail(user);
     await user.type(d.getByRole("textbox", { name: en.operatorRequests.reply }), "Pending private reply");
     held = true;
@@ -322,7 +322,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
                 children: r.children ? suspend(r.children) : undefined,
               },
         );
-    const { user, router } = renderRoute("/manufacturer/requests", { locale: "en", routes: suspend(routes) }),
+    const { user, router } = renderRoute("/manufacturer/requests?archive=1", { locale: "en", routes: suspend(routes) }),
       d = await detail(user);
     await user.type(d.getByRole("textbox", { name: en.operatorRequests.reply }), "Discarded reply");
     held = true;
@@ -370,7 +370,7 @@ describe('historical request reconciliation is a staff-only, read-only surface',
 });
 
 it('a confirmed CAS409 reload adopts the closed current record without pretending the old request is still writable',async()=>{
-  let current=anon();const writes:RequestInit[]=[];fixture('manufacturer',{[`GET ${M}`]:()=>Response.json(page([current])),[`GET ${M}/${R}`]:()=>Response.json(current),[`POST ${M}/${R}/reply`]:(_u,i)=>{writes.push(i!);current=anon({status:'closed',reply:'Previously confirmed answer',repliedAt:'2026-11-18T00:00:00.000020Z',updatedAt:'2026-11-18T00:00:00.000020Z'});return problem(409,'conflict');}});const{user}=renderRoute('/manufacturer/requests',{locale:'en'}),d=await detail(user);await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'My conflicting answer');await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await d.findByText(en.operatorRequests.errors.conflict);await user.click(d.getByRole('button',{name:en.operatorRequests.reloadKeep}));await d.findByText('Previously confirmed answer');expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.sendReply})).toBeNull();expect(writes).toHaveLength(1);
+  let current=anon();const writes:RequestInit[]=[];fixture('manufacturer',{[`GET ${M}`]:()=>Response.json(page([current])),[`GET ${M}/${R}`]:()=>Response.json(current),[`POST ${M}/${R}/reply`]:(_u,i)=>{writes.push(i!);current=anon({status:'closed',reply:'Previously confirmed answer',repliedAt:'2026-11-18T00:00:00.000020Z',updatedAt:'2026-11-18T00:00:00.000020Z'});return problem(409,'conflict');}});const{user}=renderRoute('/manufacturer/requests?archive=1',{locale:'en'}),d=await detail(user);await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'My conflicting answer');await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await d.findByText(en.operatorRequests.errors.conflict);await user.click(d.getByRole('button',{name:en.operatorRequests.reloadKeep}));await d.findByText('Previously confirmed answer');expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.sendReply})).toBeNull();expect(writes).toHaveLength(1);
 });
 
 it('retains the validated Company return origin when status filters change',async()=>{
@@ -397,7 +397,7 @@ it('a same-actor Me refresh during a history read fences old proof as transient,
 it('current GET write refusal cannot be bypassed by read-only reload after reply403',async()=>{
  let denied=false;let writes=0;
  fixture('manufacturer',{[`POST ${M}/${R}/reply`]:()=>{denied=true;writes++;return problem(403,'forbidden');},[`GET ${M}`]:()=>Response.json({...page([anon()]),capabilities:{canSend:false,canReply:false,canAnswer:false,canReplay:!denied}}),[`GET ${M}/${R}`]:()=>Response.json({record:anon(),capabilities:{canSend:false,canReply:!denied,canAnswer:false,canReplay:!denied}})});
- const{user}=renderRoute('/manufacturer/requests',{locale:'en'}),d=await detail(user);
+ const{user}=renderRoute('/manufacturer/requests?archive=1',{locale:'en'}),d=await detail(user);
  await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'Preserved policy-refused reply');
  await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await d.findByText(en.operatorRequests.errors.forbidden);
  expect(denied).toBe(true);await user.click(d.getByRole('button',{name:en.operatorRequests.reload}));
@@ -410,25 +410,25 @@ it('a read200 cannot restore a refused reply until fresh current capability auth
  let allowed=true;let writes=0;
  const caps=()=>({canSend:false,canReply:allowed,canAnswer:false,canReplay:allowed});
  fixture('manufacturer',{[`GET ${M}/${R}`]:()=>Response.json({record:anon(),capabilities:caps()}),[`POST ${M}/${R}/reply`]:()=>{writes++;allowed=false;return problem(403,'forbidden');}});
- const{user}=renderRoute('/manufacturer/requests',{locale:'en'}),d=await detail(user);await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'Retained exact answer');await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await d.findByText(en.operatorRequests.errors.forbidden);
+ const{user}=renderRoute('/manufacturer/requests?archive=1',{locale:'en'}),d=await detail(user);await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'Retained exact answer');await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await d.findByText(en.operatorRequests.errors.forbidden);
  await user.click(d.getByRole('button',{name:en.operatorRequests.reload}));expect(d.queryByRole('textbox')).toBeNull();expect((d.getByRole('button',{name:en.operatorRequests.retryIntent})as HTMLButtonElement).disabled).toBe(true);expect(writes).toBe(1);
  allowed=true;await user.click(d.getByRole('button',{name:en.operatorRequests.reload}));await d.findByDisplayValue('Retained exact answer');expect((d.getByRole('button',{name:en.operatorRequests.retryIntent})as HTMLButtonElement).disabled).toBe(false);
 });
 it('missing GET capabilities remain read-only without role-based fallback',async()=>{
  stubApi({'GET /api/auth/me':{body:me('manufacturer')},[`GET ${M}`]:{body:page([anon()])},[`GET ${M}/${R}`]:{body:{record:anon()}}});
- const{user}=renderRoute('/manufacturer/requests',{locale:'en'}),d=await detail(user);expect(d.getByText('Anonymous operator question')).toBeTruthy();expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.sendReply})).toBeNull();
+ const{user}=renderRoute('/manufacturer/requests?archive=1',{locale:'en'}),d=await detail(user);expect(d.getByText('Anonymous operator question')).toBeTruthy();expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.sendReply})).toBeNull();
 });
 it('a newly opened closed request cannot use canReplay to create another answer',async()=>{
  const row=anon({status:'closed',reply:'Previously committed reply',repliedAt:T});const mock=fixture('manufacturer',{[`GET ${M}`]:{body:page([row])},[`GET ${M}/${R}`]:{body:{record:row,capabilities:{canSend:false,canReply:false,canAnswer:false,canReplay:true}}}});
- const{user}=renderRoute('/manufacturer/requests',{locale:'en'}),d=await detail(user);expect(d.getByText('Previously committed reply')).toBeTruthy();expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.retryIntent})).toBeNull();expect(mock.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
+ const{user}=renderRoute('/manufacturer/requests?archive=1',{locale:'en'}),d=await detail(user);expect(d.getByText('Previously committed reply')).toBeTruthy();expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.retryIntent})).toBeNull();expect(mock.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
 });
 it('manufacturer requests are staff-read-only even for an expert',async()=>{
  const path='/api/v1/imbc/operator-requests',row={...anon(),senderUserId:A,operatorOrganizationId:O,operatorOrganizationName:'Private operator',senderName:'Private requester'};
  const mock=fixture('expert',{[`GET ${path}`]:{body:page([row])},[`GET ${path}/${R}`]:{body:{record:row,capabilities:{canSend:false,canReply:false,canAnswer:false,canReplay:false}}}});
- const{user}=renderRoute('/imbc/requests/operator',{locale:'en'}),d=await detail(user);expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.sendReply})).toBeNull();expect(mock.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
+ const{user}=renderRoute('/imbc/requests/operator?archive=1',{locale:'en'}),d=await detail(user);expect(d.queryByRole('textbox')).toBeNull();expect(d.queryByRole('button',{name:en.operatorRequests.sendReply})).toBeNull();expect(mock.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
 });
 it('a held fresh capability cannot POST after the actor organization changes',async()=>{
  let hold=false,release:(r:Response)=>void=()=>{};const pending=new Promise<Response>(r=>release=r);
  const mock=fixture('manufacturer',{[`GET ${M}/${R}`]:()=>hold?pending:Response.json({record:anon(),capabilities:{canSend:false,canReply:true,canAnswer:false,canReplay:true}})});
- const{user,queryClient}=renderRoute('/manufacturer/requests',{locale:'en'}),d=await detail(user);await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'Late scope answer');hold=true;await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await waitFor(()=>expect(mock.mock.calls.filter(([u])=>String(u).endsWith('/'+R)).length).toBeGreaterThan(1));const b=me('manufacturer',id(9099));await act(async()=>{queryClient.setQueryData(meKey,b);release(Response.json({record:anon(),capabilities:{canSend:false,canReply:true,canAnswer:false,canReplay:true}}));});expect(queryClient.getQueryData(meKey)).toEqual(b);expect(mock.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
+ const{user,queryClient}=renderRoute('/manufacturer/requests?archive=1',{locale:'en'}),d=await detail(user);await user.type(d.getByRole('textbox',{name:en.operatorRequests.reply}),'Late scope answer');hold=true;await user.click(d.getByRole('button',{name:en.operatorRequests.sendReply}));await waitFor(()=>expect(mock.mock.calls.filter(([u])=>String(u).endsWith('/'+R)).length).toBeGreaterThan(1));const b=me('manufacturer',id(9099));await act(async()=>{queryClient.setQueryData(meKey,b);release(Response.json({record:anon(),capabilities:{canSend:false,canReply:true,canAnswer:false,canReplay:true}}));});expect(queryClient.getQueryData(meKey)).toEqual(b);expect(mock.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
 });

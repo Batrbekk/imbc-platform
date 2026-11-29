@@ -3464,6 +3464,13 @@
     }
   },
   "portalInquiries": {
+    "tabDirect": "Тікелей диалогтер ({count})",
+    "direct": "Оператор ↔ Өндіруші",
+    "closed_without_reply": "Жауапсыз жабылды",
+    "staffNew": "Жаңа сұрау",
+    "organisation": "Ұйым",
+    "attachmentLabel": "Тіркемелер",
+    "retrySame": "Қайта жіберу",
     "relatedCompany": "Компания",
     "counterparty": "Контрагент",
     "directionLabel": "Бағыты",

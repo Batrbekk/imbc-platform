@@ -14,7 +14,12 @@ import { columnNames, columns, type FilterModel } from "./client";
 
 export function Status({ row }: { row: PortalInquiryRow }) {
   const t = useTranslations("portalInquiries");
-  return <Badge label={t(row.status)} tone={row.status === "open" ? "warning" : "success"} />;
+  return (
+    <Badge
+      label={t(row.status)}
+      tone={row.status === "open" ? "warning" : row.status === "received_reply" ? "success" : "neutral"}
+    />
+  );
 }
 export function InquiryRows({
   list,
@@ -25,6 +30,7 @@ export function InquiryRows({
   reset,
   small,
   isOperator,
+  isExpert,
 }: {
   list: PortalInquiryList;
   f: FilterModel;
@@ -34,14 +40,17 @@ export function InquiryRows({
   reset: () => void;
   small: boolean;
   isOperator: boolean;
+  isExpert: boolean;
 }) {
   const t = useTranslations("portalInquiries"),
     u = useTranslations("portal.ui"),
     fmt = usePortalFormat();
   const other = (r: PortalInquiryRow) =>
-    r.counterparty === "imbc"
-      ? t("support")
-      : (r.counterpartyName ?? (r.anonymous && r.counterparty === "operator" ? t("anonymous") : t(r.counterparty)));
+    isExpert && r.staffDirect
+      ? r.staffDirect.operator + " ↔ " + r.staffDirect.manufacturer
+      : r.counterparty === "imbc"
+        ? t("support")
+        : (r.counterpartyName ?? (r.anonymous && r.counterparty === "operator" ? t("anonymous") : t(r.counterparty)));
   const unread = (r: PortalInquiryRow) => (
     <span
       className={"requests-unread-dot" + (r.isRead ? " requests-unread-dot-hidden" : "")}
