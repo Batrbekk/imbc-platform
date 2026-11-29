@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProfileAttachments } from "./attachments";
+import { commodityTypeErrors, commodityTypeLabel } from "./commodity-label";
 import { useProfileFieldId, moveRow } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
@@ -191,7 +192,7 @@ export function ProductsForm({
                     value={row.commodityTypeId}
                     selected={source.selectedReferences.commodityTypes}
                     disabled={disabled}
-                    errors={errors}
+                    errors={commodityTypeErrors(errors, `${path}.commodityTypeId`)}
                     onChange={(commodityTypeId) => change(row.identityId, { commodityTypeId })}
                   />
                   <ProfileReferencePicker
@@ -269,14 +270,7 @@ export function ProductsForm({
                       const type = source.selectedReferences.commodityTypes.find(
                         (item) => item.id === stored?.commodityTypeId,
                       );
-                      return type
-                        ? [
-                            referenceLabel(type.code, type),
-                            type.group ? referenceLabel(type.group.code, type.group) : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : null;
+                      return type ? commodityTypeLabel(type, locale) : null;
                     })()}
                   />
                   <SourceValue

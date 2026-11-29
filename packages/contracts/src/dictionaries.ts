@@ -200,7 +200,11 @@ export const dictionaryChoicesQuerySchema = z
     lang: z.enum(LOCALES).default('kk'),
     page,
     pageSize,
-    scope: z.literal('lps').optional(),
+    /**
+     * `lps`: only commodity types under groups A–E, countries and programmes by their code pattern.
+     * `product` (MAN-23): only commodity types a manufacturer may choose — under a current group A–E.
+     */
+    scope: z.enum(['lps', 'product']).optional(),
   })
   .strict();
 export type DictionaryChoicesQuery = z.infer<typeof dictionaryChoicesQuerySchema>;

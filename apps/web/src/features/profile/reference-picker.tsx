@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import { commodityTypeLabel } from "./commodity-label";
 import { useProfileFieldId } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
@@ -22,16 +23,19 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   const [search, setSearch] = useState(""); const [query, setQuery] = useState(""); const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<ProductReference[]>([]);
   useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [search]);
+  // MAN-23: a manufacturer is offered only types under a current group A–E, named "D · Name".
+  const commodity = kind === "commodity_type";
   const result = useQuery({
     queryKey: ["profile", "reference-picker", kind, locale, query, page], enabled: !disabled,
-    queryFn: () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${new URLSearchParams({ lang: locale, q: query, page: String(page), pageSize: "100" })}`),
+    queryFn: () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${new URLSearchParams({ lang: locale, q: query, page: String(page), pageSize: "100", ...(commodity ? { scope: "product" } : {}) })}`),
   });
   const name = (item: ProductReference) => {
     const group = (item as ProductReference & { group?: ProductReference | null }).group;
+    if (commodity) return commodityTypeLabel({ ...item, group }, locale);
     return `${item.code} — ${entryDisplayName(item.names, locale, item.code)}${group ? ` (${group.code} — ${entryDisplayName(group.names, locale, group.code)})` : ""}`;
   };
   const choices = (result.data?.items ?? []).filter((item) => !allowedCodes || allowedCodes.includes(item.code))
-    .map((item) => ({ value: item.id, label: `${item.code} — ${item.name}${item.parentCode ? ` (${item.parentCode})` : ""}`, disabled: false }));
+    .map((item) => ({ value: item.id, label: commodity ? (item.parentCode ? `${item.parentCode} · ${item.name}` : item.name) : `${item.code} — ${item.name}${item.parentCode ? ` (${item.parentCode})` : ""}`, disabled: false }));
   const metadata = new Map([...chosen, ...selected].map((item) => [item.id, item]));
   for (const item of metadata.values()) if (!choices.some((choice) => choice.value === item.id))
     choices.push({ value: item.id, label: name(item), disabled: item.retired || Boolean(allowedCodes && !allowedCodes.includes(item.code)) });

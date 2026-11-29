@@ -31,6 +31,7 @@ export function useFieldMessage(code: string | undefined) {
     "file_invalid", "identity_invalid", "duplicate_certificate", "date_range_invalid",
     "absence_fields_not_empty", "absence_not_allowed", "absence_conflict", "certificate_in_use", "decimal_format", "decimal_precision", "percent_range", "duplicate_product", "duplicate_reference",
     "product_source_locked", "product_in_use", "certificate_invalid", "product_invalid",
+    "commodity_type_ungrouped",
   ];
   return code ? t(`errors.${known.includes(code) ? code : "validation"}`) : null;
 }

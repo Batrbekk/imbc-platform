@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ProfileReferencePicker } from "@/features/profile/reference-picker";
 import en from "../messages/en.json";
+import ru from "../messages/ru.json";
 import { stubApi, type ApiReply } from "./support/api";
 import { MANUFACTURER, mainSection, overview, ownProfile, uuid } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
@@ -53,7 +54,8 @@ describe("additional profile editors", () => {
     renderRoute("/profile/products", { locale: "en" });
     expect(await screen.findByText("0000000001 — Classified valve")).toBeTruthy();
     expect(screen.getByText("25.11 — Metal structures")).toBeTruthy();
-    expect(screen.getByText("valve — Valves · A — Group A")).toBeTruthy();
+    // MAN-23: group code and the type name, not the internal type code.
+    expect(screen.getByText("A · Valves")).toBeTruthy();
     expect(screen.getByText("pieces — Pieces")).toBeTruthy();
     expect(screen.getByText("9,007,199,254,740,993.25")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: en.profileProducts.nameEn })).toBeNull();
@@ -137,6 +139,27 @@ describe("additional profile editors", () => {
     await screen.findByRole("textbox", { name: en.profileProducts.capacity });
     await waitFor(() => expect(screen.getByText("North workshop, Almaty")).toBeTruthy());
     expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it("MAN-23: product types are offered with their group in the interface language and an ungrouped type gets a clear error", async () => {
+    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан", commodityTypeId: null,
+      tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: "1", capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
+    const typeId = uuid(520);
+    const api = sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, {
+      ...productReplies,
+      "GET /api/v1/dictionaries/commodity_type/choices": (url) => Response.json({ ...choices, total: 1, items:
+        url.searchParams.get("scope") === "product" && url.searchParams.get("lang") === "ru"
+          ? [{ id: typeId, code: "metal_structures", name: "Металлоконструкции", parentCode: "D" }] : [] }),
+      "PUT /api/v1/profiles/own/sections/products": () => Response.json({ type: "about:blank", title: "x", status: 400, code: "validation",
+        errors: [{ path: "products.0.commodityTypeId", code: "reference_invalid" }] }, { status: 400, headers: { "content-type": "application/problem+json" } }),
+    });
+    const { user } = renderRoute("/profile/products", { locale: "ru" });
+    await user.click(await screen.findByRole("combobox", { name: ru.profileProducts.type }));
+    await user.click(await screen.findByRole("option", { name: "D · Металлоконструкции" }));
+    await user.click(screen.getByRole("button", { name: ru.profileEditor.save }));
+    expect(await screen.findByText(ru.profileEditor.errors.commodity_type_ungrouped)).toBeTruthy();
+    expect(screen.queryByText(ru.profileEditor.errors.reference_invalid)).toBeNull();
+    expect(api.requests.mock.calls.some(([url]) => String(url).includes("commodity_type/choices") && String(url).includes("scope=product"))).toBe(true);
   });
 
   it("optional production saves incomplete equipment and rejects percentage precision before sending", async () => {

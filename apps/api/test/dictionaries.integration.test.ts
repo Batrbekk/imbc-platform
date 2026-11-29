@@ -797,6 +797,26 @@ describe.skipIf(!databaseUrl)('справочники: API администра�
     });
   });
 
+  it('MAN-23: product choices offer only commodity types under a current group A–E', async () => {
+    const allowed = await service.create(admin, 'commodity_type', createInput('mfrqa_valid', { parentCode: 'D' }), IP);
+    await pool.query(`
+      insert into dictionary_entry(dictionary_id, code) select id, 'mfrqa_ungrouped' from dictionary where code='commodity_type'
+    `);
+    const raw = await service.choices('commodity_type', choicesQuery({ q: 'mfrqa_' }));
+    expect(raw.items.map((i) => i.code).sort()).toEqual(['mfrqa_ungrouped', 'mfrqa_valid']);
+    const scoped = await service.choices('commodity_type', choicesQuery({ q: 'mfrqa_', scope: 'product' }));
+    expect(scoped.total).toBe(1);
+    expect(scoped.items).toEqual([expect.objectContaining({ id: allowed.entry.id, parentCode: 'D' })]);
+    // A retired group still holds earlier lines, but is not offered for a new one.
+    await pool.query(`update dictionary_entry set retired_at=now() where code='D' and dictionary_id=(select id from dictionary where code='commodity_group')`);
+    try {
+      expect((await service.choices('commodity_type', choicesQuery({ q: 'mfrqa_', scope: 'product' }))).total).toBe(0);
+      expect((await service.choices('commodity_type', choicesQuery({ q: 'mfrqa_', scope: 'lps' }))).total).toBe(1);
+    } finally {
+      await pool.query(`update dictionary_entry set retired_at=null where code='D' and dictionary_id=(select id from dictionary where code='commodity_group')`);
+    }
+  });
+
   it('удаление одного значения дважды параллельно — 204 и 404, одна запись аудита', async () => {
     // Два администратора (их строки не мешают друг другу); оба удаления стартуют, пока строка значения занята.
     const second = await administrator();

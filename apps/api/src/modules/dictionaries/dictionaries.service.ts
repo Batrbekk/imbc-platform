@@ -220,15 +220,23 @@ export class DictionariesService {
     const query = parseOrThrow(dictionaryChoicesQuerySchema, input);
     const { where, rank } = search(query.q);
     let scope: SQL | undefined;
-    if (query.scope === 'lps') {
+    if (query.scope) {
       if (dict === 'commodity_type') {
         const groupDictionaryId = await this.dictionaryId(this.db, 'commodity_group');
+        // MAN-23: a product line takes a type under a group A–E; a new choice needs a current group,
+        // as the products handler enforces (`reference_invalid` / `reference_retired`).
         const acceptedParents = this.db
           .select({ id: parent.id })
           .from(parent)
-          .where(and(eq(parent.dictionaryId, groupDictionaryId), inArray(parent.code, [...COMMODITY_GROUPS])));
+          .where(
+            and(
+              eq(parent.dictionaryId, groupDictionaryId),
+              inArray(parent.code, [...COMMODITY_GROUPS]),
+              query.scope === 'product' ? isNull(parent.retiredAt) : undefined,
+            ),
+          );
         scope = inArray(dictionaryEntry.parentEntryId, acceptedParents);
-      } else if (dict === 'country' || dict === 'programme') {
+      } else if (query.scope === 'lps' && (dict === 'country' || dict === 'programme')) {
         scope = sql`${dictionaryEntry.code} collate "C" ~ ${DICTIONARY_CODE_PATTERNS[dict].source}`;
       }
     }

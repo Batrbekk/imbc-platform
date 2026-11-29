@@ -2372,6 +2372,7 @@
       "text_format": "Remove unsupported characters.",
       "reference_invalid": "Select a value from this reference list.",
       "reference_retired": "This value is no longer available for new selections.",
+      "commodity_type_ungrouped": "This product type is not linked to a commodity group. Contact IMBC.",
       "site_in_use": "A current product uses this site. Change its site before removing it.",
       "site_invalid": "This saved site is unavailable. Reload the section.",
       "duplicate_site": "The same saved site is listed more than once.",
