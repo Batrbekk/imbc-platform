@@ -15,7 +15,7 @@ import {
 const endpoints = {
   '/account': 'auth/me',
   '/profile': 'v1/profiles/own',
-  '/manufacturer/requests': 'v1/manufacturer/operator-requests',
+  '/manufacturer/requests': 'v1/inquiries',
   '/reviews': 'v1/reviews/queue',
   '/catalog': 'v1/catalog/search',
   '/lps': 'v1/lps/entries',
@@ -38,9 +38,11 @@ const endpoints = {
   '/lps/audit': 'v1/lps/audit',
   '/dashboard': 'v1/dashboard',
   '/lps/operator': 'v1/lps/operator/projects',
-  '/operator/requests': 'v1/operator/imbc-requests',
-  '/operator/requests/manufacturer': 'v1/operator/manufacturer-requests',
-  '/catalog/subscriptions': 'v1/catalog/subscriptions',
+  '/operator/requests': 'v1/inquiries',
+  '/operator/requests/manufacturer': 'v1/inquiries',
+  '/catalog/subscriptions': 'v1/catalog/subscriptions/workspace',
+  '/news': 'v1/news',
+  '/admin/content/news': 'v1/admin/news',
   '/manufacturer/forecast': 'v1/forecast',
   '/technical-requirements': 'v1/technical-requirements',
   '/imbc/requests/reconciliation': 'v1/imbc/request-reconciliation',
@@ -63,6 +65,7 @@ const plans = {
   administrator: [
     '/admin/accounts',
     '/admin/forecast',
+    '/admin/content/news',
     '/references',
     '/references?list=region',
     '/admin/audit',
@@ -76,6 +79,7 @@ const plans = {
   ],
   director: [
     '/dashboard',
+    '/news',
     '/catalog',
     '/lps',
     '/lps?view=dashboard',
@@ -97,8 +101,9 @@ const plans = {
     '/operator/requests',
     '/operator/requests/manufacturer',
     '/catalog/subscriptions',
+    '/news',
   ],
-  observer: ['/dashboard', '/catalog'],
+  observer: ['/dashboard', '/catalog', '/news'],
 };
 const forbidden = {
   manufacturer: ['/lps', '/api/v1/lps/entries'],
@@ -132,7 +137,9 @@ async function checkPage(s, path, nav) {
       ? 'v1/staff/technical-requirements'
       : role === 'operator' && path === '/dashboard'
         ? 'v1/dashboard/overview'
-        : endpoints[path]);
+        : role === 'expert' && ['/imbc/requests', '/imbc/requests/operator'].includes(path)
+          ? 'v1/inquiries'
+          : endpoints[path]);
   return checkCabinetRoute({ page, base, path, api, nav, staging: process.env.PORTAL_QA_SCOPE === 'isolated-staging' });
 }
 
@@ -237,5 +244,5 @@ try {
     console.log(JSON.stringify({ role, passed: r.passed, failure: r.failure }));
   }
 } finally {
-  if (!await finalizeCabinets(receipt, () => browser.close(), process.env.PORTAL_RECEIPT)) process.exitCode = 1;
+  if (!(await finalizeCabinets(receipt, () => browser.close(), process.env.PORTAL_RECEIPT))) process.exitCode = 1;
 }

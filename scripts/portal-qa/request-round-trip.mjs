@@ -48,9 +48,9 @@ try {
     ot = dictionary('ru').operatorRequests,
     et = dictionary('en').operatorRequests;
   step = 'watch-inbox';
-  await visit(expert, '/imbc/requests?status=open', staffApi, 'open');
+  await visit(expert, '/imbc/requests?archive=1&status=open', staffApi, 'open');
   step = 'create';
-  await visit(operator, '/operator/requests', api);
+  await visit(operator, '/operator/requests?archive=1', api);
   await o.getByRole('button', { name: ot.create, exact: true }).click();
   const od = o.getByRole('dialog');
   await od.locator('input').fill(tag);
@@ -108,18 +108,18 @@ try {
   proof.liveAnswer = true;
   await od.getByRole('button', { name: ot.close, exact: true }).click();
   step = 'operator-filter';
-  await visit(operator, '/operator/requests?status=closed', api, 'closed');
+  await visit(operator, '/operator/requests?archive=1&status=closed', api, 'closed');
   const own = o.getByRole('listitem').filter({ has: o.getByRole('heading', { name: tag, exact: true }) });
   await own.getByText(answer, { exact: true }).waitFor();
   proof.shownClosed = true;
-  const open = await visit(operator, '/operator/requests?status=open', api, 'open');
+  const open = await visit(operator, '/operator/requests?archive=1&status=open', api, 'open');
   assert(!open.items.some((r) => r.id === row.id));
   // The open list always exposes its status filter after data renders, including when empty.
   await o.locator('#main-content [data-slot="select-trigger"]').first().waitFor();
   assert.equal(await o.getByText(tag, { exact: true }).count(), 0);
   proof.absentFromOpen = true;
   step = 'reload';
-  await visit(operator, '/operator/requests?status=closed', api, 'closed');
+  await visit(operator, '/operator/requests?archive=1&status=closed', api, 'closed');
   await own.getByRole('button', { name: ot.details, exact: true }).click();
   await od.getByText(answer, { exact: true }).waitFor();
   assert.equal(await od.locator('textarea').count(), 0);

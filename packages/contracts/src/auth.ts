@@ -109,7 +109,9 @@ export function destinationFor(role: Role, saved: unknown): string {
     && (role !== 'operator' || !can(role, 'subscriptions.manage', 'd_operator'))) return home;
   const requestClassPages=[['/operator/requests/manufacturer','operator_request.read','d_operator'],['/operator/requests','imbc_request.read','d_operator'],['/manufacturer/requests','operator_request.read','b_manufacturer']]as const;
   for(const [page,action,dataClass]of requestClassPages)if((pathname===page||pathname.startsWith(page+'/'))&&!can(role,action,dataClass))return home;
-  if ((pathname === '/admin/audit/snapshots' || pathname.startsWith('/admin/audit/snapshots/')) && role !== 'director') return home;
+  // The historical bookmark now opens the caller's own audit journal (AUD-03). No snapshot API is consulted.
+  if (pathname === '/admin/audit/snapshots') return can(role, 'audit.read', 'e_administration') ? '/admin/audit' : home;
+  if (pathname.startsWith('/admin/audit/snapshots/') && role !== 'director') return home;
   if ((pathname === '/lps/audit' || pathname.startsWith('/lps/audit/')) && (role === 'operator' || !can(role, 'lps.read', 'g_lps'))) return home;
   for (const [page, action] of GUARDED_PAGES)
     if ((pathname === page || pathname.startsWith(`${page}/`)) && !can(role, action)) return home;

@@ -28,7 +28,8 @@ const resultNodes = {
   'v1/admin/accounts': 'admin-accounts',
   'v1/admin/forecast/versions': 'admin-forecast-versions',
   'v1/admin/migration-invitations': 'admin-migration-invitations',
-  'v1/catalog/subscriptions': 'catalog-subscriptions',
+  'v1/news': 'news-feed',
+  'v1/admin/news': 'admin-news',
   'v1/imbc/forecast': 'forecast-staff',
   'v1/forecast': 'forecast-manufacturer',
   'v1/staff/technical-requirements': 'technical-requirements-staff',
@@ -46,6 +47,42 @@ async function screenMarkers(api, pathname, data) {
     const dto = await data.json();
     assert(Number.isSafeInteger(dto?.total) && dto.total >= 0);
     return { selectors: ['[data-cabinet-result="dashboard-total"]'], count: dto.total };
+  }
+  if (key === 'v1/inquiries') {
+    const dto = await data.json();
+    const role = pathname.startsWith('/manufacturer/')
+      ? 'manufacturer'
+      : pathname.startsWith('/imbc/')
+        ? 'expert'
+        : 'operator';
+    const area = '[data-inbox-role="' + role + '"]';
+    assert(
+      Number.isSafeInteger(dto.total) && dto.total >= 0 && Array.isArray(dto.items) && dto.items.length <= dto.total,
+    );
+    const count = dto.kpis?.all;
+    assert(Number.isSafeInteger(count) && count >= 0);
+    const first = dto.items[0]?.id;
+    if (dto.items.length) assert(typeof first === 'string' && /^[a-f0-9-]{36}$/i.test(first));
+    return {
+      selectors: [
+        area + ' [data-fa="request-kpi"][data-fv="all"] strong',
+        area +
+          (first
+            ? ' [data-fa="request-detail"][data-fv="' + first + '"]'
+            : ' .requests-table-card .empty-state [data-fa="reset-filters"]'),
+      ],
+      count,
+    };
+  }
+  if (key === 'v1/catalog/subscriptions/workspace' || key === 'v1/catalog/subscriptions/history') {
+    const dto = await data.json(),
+      area = '[data-screen="OP-06"] [data-cabinet-result="catalog-subscriptions"]';
+    assert(
+      Number.isSafeInteger(dto.total) && dto.total >= 0 && Array.isArray(dto.items) && dto.items.length <= dto.total,
+    );
+    const id = dto.items[0]?.id;
+    if (id) assert.match(id, /^[a-f0-9-]{36}$/i);
+    return { selectors: [area, id ? area + ' [data-fv="' + id + '"]' : area + ' .empty-state'] };
   }
   const dictionary = /^v1\/dictionaries\/(certificate_type|region)\/entries$/.exec(key);
   if (dictionary) {

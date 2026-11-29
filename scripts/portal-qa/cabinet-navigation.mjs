@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 // Expected public navigation for the six configured test roles. Never derive this list from rendered links.
 const links = {
-  operator: ['/dashboard', '/catalog', '/lps/operator', '/operator/requests', '/catalog/subscriptions'],
+  operator: ['/dashboard', '/catalog', '/lps/operator', '/operator/requests', '/catalog/subscriptions', '/news'],
   observer: ['/dashboard', '/catalog'],
   director: ['/dashboard', '/catalog', '/lps', '/admin/audit'],
   expert: ['/reviews', '/catalog', '/lps', '/imbc/forecast', '/imbc/requests'],
@@ -24,6 +24,7 @@ export function expectedRoleMenu(role, published) {
 export function currentMenuItem(nav, pathname) {
   assert(nav.length > 0);
   if (pathname === '/account' || pathname === '/lps/audit') return null;
+  if (pathname === '/admin/content/news') return nav.includes('/admin/forecast') ? '/admin/forecast' : null;
   if (pathname.startsWith('/companies/')) return nav.includes('/catalog') ? '/catalog' : null;
   return (
     [...nav].sort((a, b) => b.length - a.length).find((href) => pathname === href || pathname.startsWith(href + '/')) ??

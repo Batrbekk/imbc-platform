@@ -127,10 +127,12 @@ describe('страница после входа: destinationFor', () => {
     for (const role of ROLES) {
       const allowed = [
         ['/admin/audit?focus=current', role === 'director' || role === 'administrator'],
-        ['/admin/%61udit/snapshots/', role === 'director'],
+        ['/admin/audit/snapshots/old', role === 'director'],
         ['/lps/%61udit?focus=current', role === 'director' || role === 'administrator' || role === 'expert'],
       ] as const;
       for (const [saved, access] of allowed) expect(destinationFor(role, saved)).toBe(access ? saved : roleHome(role));
+      for (const bookmark of ['/admin/audit/snapshots','/admin/%61udit/snapshots/?old=1#history'])
+        expect(destinationFor(role, bookmark)).toBe(['director','administrator'].includes(role) ? '/admin/audit' : roleHome(role));
     }
   });
 

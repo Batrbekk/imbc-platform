@@ -285,8 +285,8 @@ try {
   const operatorApi = '/api/v1/operator/manufacturer-requests';
   const ownerApi = '/api/v1/manufacturer/operator-requests';
   const sendPath = '/api/v1/profiles/' + info.profileId + '/operator-requests';
-  const opPath = '/operator/requests/manufacturer?profile=' + info.profileId;
-  const producerPath = '/manufacturer/requests';
+  const opPath = '/operator/requests/manufacturer?archive=1&profile=' + info.profileId;
+  const producerPath = '/manufacturer/requests?archive=1';
   const list = await openInbox(operator, opPath, operatorApi);
   assert(list.capabilities.canSend);
   if (!stage) assert.equal(list.total, 0);
@@ -374,7 +374,7 @@ try {
   receipt.liveReply = 1;
   assert.equal((await api(operator, operatorApi + '/' + sent.id)).record.status, 'closed');
   await button(watching, copy.close).click();
-  const closed = await openInbox(operator, '/operator/requests/manufacturer?status=closed', operatorApi);
+  const closed = await openInbox(operator, '/operator/requests/manufacturer?archive=1&status=closed', operatorApi);
   assert.equal(exactlyOne(closed.items.filter((item) => item.id === sent.id)).reply, reply);
   await o.getByText(reply, { exact: true }).waitFor();
   receipt.reloaded = 1;
