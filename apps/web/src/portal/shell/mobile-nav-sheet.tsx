@@ -45,7 +45,6 @@ export function MobileNavSheet({
 }) {
   const t = useTranslations("portal.shell");
   const loc = useLocation(), help = useTranslations("portalHelp");
-  const news = useTranslations("portalNews");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const closeSheet = () => {
@@ -101,9 +100,8 @@ export function MobileNavSheet({
             </span>
             <Icon name="caret-right" />
           </button>
-          {(me.user.role === "observer" || me.user.role === "director") && <Link className="shell-mobile-setting" to="/news" onClick={closeSheet}><Icon name="newspaper"/><span>{news("title")}</span></Link>}
           <LogoutOption me={me} logout={logout} mobile />
-          <Link id="mobile-help-btn" className="shell-mobile-setting" to="/help" state={{from:loc.pathname+loc.search}} onClick={closeSheet}><Icon name="question"/><span>{help("help")}</span></Link>
+          <Link id="mobile-help-btn" className="shell-mobile-setting" to="/help" state={{from:loc.pathname+loc.search}} aria-current={loc.pathname==="/help"?"page":undefined} onClick={closeSheet}><Icon name="question"/><span>{help("help")}</span></Link>
         </div>
       </dialog>
       <dialog

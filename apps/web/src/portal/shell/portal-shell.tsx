@@ -207,7 +207,7 @@ export function PortalShell({
           <div className="shell-utilities">
             <NoticeBell key={catalogDownloadContext(me.user)} me={me} open={menus.open==="notice"} onToggle={()=>menus.toggle("notice")} onClose={menus.close}/>
             <LanguageMenu open={menus.open === "lang"} onToggle={() => menus.toggle("lang")} onClose={menus.close} />
-            <Link id="shell-help-btn" className="shell-utility-button shell-desktop-settings" to="/help" state={{ from: pathname+search }} aria-label={t("portalHelp.help")}><Icon name="question" /></Link>
+            <Link id="shell-help-btn" className="shell-utility-button shell-desktop-settings" to="/help" state={{ from: pathname+search }} aria-label={t("portalHelp.help")} aria-current={pathname==="/help"?"page":undefined}><Icon name="question" /></Link>
             <span className="shell-utility-divider shell-desktop-settings" aria-hidden="true" />
             <AccountMenu
               me={me}

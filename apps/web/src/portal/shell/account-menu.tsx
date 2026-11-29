@@ -1,6 +1,6 @@
 import { roleHome, type Role } from "@imbc/contracts";
 import { useEffect, useRef } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
 import type { Me, useLogout } from "@/lib/session";
@@ -18,8 +18,8 @@ const ROLE_CODE: Record<Role, string> = {
 };
 
 /**
- * Вторая строка сводки — организация. Для SME и администратора это подпись IMBC, как в прототипе;
- * у остальных ролей названия организации в `Me` нет, строка не выводится.
+ * Вторая строка сводки — организация (`displayOrganization` прототипа). Для SME и администратора это подпись IMBC,
+ * у остальных ролей — `Me.organizationName`; без названия строка не выводится.
  */
 const CONTEXT: Partial<Record<Role, string>> = { expert: "smeAccount", administrator: "adminAccount" };
 
@@ -54,7 +54,7 @@ export function LogoutOption({ me, logout, mobile }: { me: Me; logout: Logout; m
   );
 }
 
-/** Меню аккаунта — `#account-menu` из `renderShell` прототипа: сводка, «Мой профиль», «Обзор», «Выйти». */
+/** Меню аккаунта — `#account-menu` из `renderShell` прототипа: сводка, «Мой профиль», «Обзор», «Новости» (наблюдатель, ГД), «Справка», «Выйти». */
 export function AccountMenu({
   me,
   logout,
@@ -77,14 +77,15 @@ export function AccountMenu({
   const { role, fullName, email } = me.user;
   const label = t(`portal.roles.${role}`);
   const context = CONTEXT[role];
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
     if (open) panel.current?.querySelector<HTMLElement>('[aria-pressed="true"], button')?.focus({ preventScroll: true });
   }, [open]);
 
-  const go = (to: string) => {
+  const go = (to: string, state?: unknown) => {
     onClose();
-    void navigate(to);
+    void navigate(to, { state });
   };
 
   return (
@@ -108,7 +109,7 @@ export function AccountMenu({
       <div id="account-menu" className="shell-menu" hidden={!open} ref={panel}>
         <div className="shell-account-summary">
           <strong>{fullName ?? label}</strong>
-          {context && <span>{t(`portal.shell.${context}`)}</span>}
+          {context ? <span>{t(`portal.shell.${context}`)}</span> : me.organizationName && <span>{me.organizationName}</span>}
           <span translate="no">{email}</span>
         </div>
         <button className="shell-menu-option" type="button" data-shell-action="profile" onClick={()=>{onClose();onOpenProfile()}}>
@@ -120,6 +121,10 @@ export function AccountMenu({
           <span>{t("portal.shell.overview")}</span>
         </button>
         {(role === "observer" || role === "director") && <button className="shell-menu-option" type="button" onClick={()=>go("/news")}><Icon name="newspaper"/><span>{t("portalNews.title")}</span></button>}
+        <button className="shell-menu-option" type="button" data-shell-action="help" aria-current={pathname === "/help" ? "page" : undefined} onClick={() => go("/help", { from: pathname + search })}>
+          <Icon name="question" />
+          <span>{t("portal.shell.help")}</span>
+        </button>
         {/* Меню не закрывается: пока идёт выход, кнопка недоступна, при сбое здесь же сообщение. */}
         <LogoutOption me={me} logout={logout} mobile={false} />
       </div>

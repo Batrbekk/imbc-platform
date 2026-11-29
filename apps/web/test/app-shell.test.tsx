@@ -598,6 +598,20 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(within(panel).getByRole("link", { name: ru.portal.shell.manufacturers }).getAttribute("href")).toBe("/catalog");
     expect(within(panel).getByRole("button", { name: ru.portal.shell.close })).toBeTruthy();
     expect(screen.queryByText("Sidebar")).toBeNull();
+    // «Новости» наблюдателя — только в меню аккаунта, как в прототипе (index.html #mobile-nav-sheet).
+    expect(within(panel).queryByRole("link", { name: ru.portalNews.title })).toBeNull();
+  });
+
+  it("меню аккаунта: организация в сводке, «Справка» ведёт на /help и подсвечивает «?» (renderShell, syncActiveNavigation)", async () => {
+    stubWorkspace({ ...me("operator"), organizationName: "ТОО Синтетика" });
+    const { router, user } = renderRoute("/dashboard", { locale: "ru" });
+
+    await screen.findByRole("heading", { name: ru.portal.overview.title });
+    const account = await openAccountMenu(user);
+    expect(within(account).getByText("ТОО Синтетика")).toBeTruthy();
+    await user.click(within(account).getByRole("button", { name: ru.portal.shell.help }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
+    expect(document.getElementById("shell-help-btn")?.getAttribute("aria-current")).toBe("page");
   });
 
   it("меню наблюдателя: производители и обзор, аккаунт — в меню аккаунта; без профиля компании", async () => {
