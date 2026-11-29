@@ -1,5 +1,5 @@
 // OP-07. Executable schema: 0068_portal_news.sql. Existing tables are represented by their keys.
-Table manufacturer_profile { 
+Table manufacturer_profile {
   id uuid [pk]
 }
 Table user_accounts {
