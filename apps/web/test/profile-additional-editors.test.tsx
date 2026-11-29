@@ -1,5 +1,5 @@
 import { type SectionKind, type SectionRead, type ProductsRead, type ProfileProductWrite } from "@imbc/contracts";
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ProfileReferencePicker } from "@/features/profile/reference-picker";
@@ -117,6 +117,26 @@ describe("additional profile editors", () => {
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect((api.writes[0].data.products as ProfileProductWrite[])[0]).toMatchObject({ capacityQuantity: "9007199254740993.123456789", kind: "manual" });
     expect((api.writes[0].data.products as Record<string, unknown>[])[0]).not.toHaveProperty("inCountryValueShare");
+  });
+
+  it("MAN-23: the site hint appears only while there is no saved site and names the section as in the navigation", async () => {
+    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null, commodityTypeId: null,
+      tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
+    const hint = en.profileProducts.siteHint.replace("{section}", en.profileEditor.sections.main_information);
+    sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, productReplies);
+    renderRoute("/profile/products", { locale: "en" });
+    expect(await screen.findByText(hint)).toBeTruthy();
+    cleanup();
+    sectionApi("products", { ...emptyProducts, editable: { products: [{ ...row, productionSiteIdentityId: second }], unifiedRegisterExtractId: null } }, {
+      ...productReplies,
+      "GET /api/v1/profiles/own/sections/products/choices": {
+        body: { sites: [{ identityId: second, address: "North workshop", city: "Almaty", regionId: null }], productCertificates: [] },
+      },
+    });
+    renderRoute("/profile/products", { locale: "en" });
+    await screen.findByRole("textbox", { name: en.profileProducts.capacity });
+    await waitFor(() => expect(screen.getByText("North workshop, Almaty")).toBeTruthy());
+    expect(screen.queryByText(hint)).toBeNull();
   });
 
   it("optional production saves incomplete equipment and rejects percentage precision before sending", async () => {

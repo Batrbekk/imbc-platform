@@ -42,6 +42,7 @@ export function ProductsForm({
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileProducts");
   const records = useTranslations("profileRecords");
+  const editor = useTranslations("profileEditor");
   const locale = useLocale() as "en" | "ru" | "kk";
   const format = useFormat();
   const scope = useOwnProfileScope("editor-choices", "products");
@@ -337,7 +338,12 @@ export function ProductsForm({
                 disabled={disabled || candidates.isPending || candidates.isError}
                 onChange={(productionSiteIdentityId) => change(row.identityId, { productionSiteIdentityId })}
               />
-              <p className="text-xs text-muted-foreground">{t("siteHint")}</p>
+              {/* MAN-23: the hint is only for the case it explains — no saved site to choose yet. */}
+              {!disabled && candidates.isSuccess && siteChoices.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t("siteHint", { section: editor("sections.main_information") })}
+                </p>
+              )}
               <section
                 id={fieldId(`${path}.certificateIdentityIds`)}
                 aria-label={t("certificates")}

@@ -2545,7 +2545,7 @@
     "site": "Production site",
     "siteNumber": "Site {number}",
     "linkedSite": "Linked saved site",
-    "siteHint": "Save the site in Main information before selecting it here.",
+    "siteHint": "There is no saved production site yet. Save one in “{section}” first, then select it here.",
     "certificates": "Shared product certificates",
     "certificateNumber": "Linked certificate {number}",
     "addCertificate": "Select a product certificate",
