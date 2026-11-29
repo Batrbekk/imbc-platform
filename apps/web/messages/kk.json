@@ -28,6 +28,16 @@
     "startNew": "Жаңа бағалауды бастау"
   },
   "smeField": {
+    "history": "Тарих",
+    "backProfile": "Компания тарихына",
+    "inspectionHistory": "Алаңдарды тексеру",
+    "recordAction": "Тексеруді тіркеу",
+    "plannedOrigin": "Жоспарлы тексеру",
+    "requestOrigin": "Өтінім бойынша тексеру",
+    "unspecifiedOrigin": "Негізі көрсетілмеген тексеру",
+    "details": "Толығырақ",
+    "historyEmpty": "Тексерулер әзірше жоқ.",
+    "historyError": "Тексерулер тарихы жүктелмеді.",
     "chooseOutcome": "Мәнді таңдаңыз",
     "pdfLimit": "PDF, {size} МБ дейін.",
     "title": "Алаңды тексеруді тіркеу",
@@ -4153,6 +4163,7 @@
       "root": "Өндірушілер",
       "sections": "Профиль бөлімдері",
       "tab": {
+        "history": "Тарих",
         "about": "Мәліметтер",
         "products": "Өнімдер",
         "production": "Өндіріс",

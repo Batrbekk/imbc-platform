@@ -5,6 +5,9 @@ import {
   smeTaskPageSchema,
   smeOverviewSchema,
   smeSurveyFieldViewSchema,
+  smePlannedSurveyViewSchema,
+  smeInspectionHistoryPageSchema,
+  type SmePlannedSurveyInput,
   smeAgarFieldSchema,
   type SmeAgarDecisionInput,
   siteSurveyRecordViewSchema,
@@ -106,6 +109,32 @@ export function useSmeClient(m: Me, manager = false) {
       },
       async overview(signal: AbortSignal) {
         return smeOverviewSchema.parse(await read("/v1/sme/overview", signal));
+      },
+      async planned(profile: string, signal: AbortSignal) {
+        return smePlannedSurveyViewSchema.parse(
+          await read("/v1/profiles/" + profile + "/site-surveys/planned", signal),
+        );
+      },
+      async recordPlanned(profile: string, body: SmePlannedSurveyInput, key: string) {
+        await checkpoint(true);
+        return siteSurveyRecordViewSchema.parse(
+          await read("/v1/profiles/" + profile + "/site-surveys/planned", life.signal, {
+            method: "POST",
+            json: body,
+            headers: { "Idempotency-Key": key },
+          }),
+        );
+      },
+      async inspectionHistory(profile: string, offset: number, limit: number, signal: AbortSignal) {
+        return smeInspectionHistoryPageSchema.parse(
+          await read(
+            "/v1/profiles/" + profile + "/site-surveys/field-history?offset=" + offset + "&limit=" + limit,
+            signal,
+          ),
+        );
+      },
+      async inspectionRecord(profile: string, id: string, signal: AbortSignal) {
+        return siteSurveyRecordViewSchema.parse(await read("/v1/profiles/" + profile + "/site-surveys/" + id, signal));
       },
       async field(profile: string, request: string, signal: AbortSignal) {
         return smeSurveyFieldViewSchema.parse(

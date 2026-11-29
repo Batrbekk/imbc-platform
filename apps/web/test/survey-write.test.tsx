@@ -1,6 +1,7 @@
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useState } from "react";
+import {mockSmallScreen} from "./support/media";
 import { SurveyPage } from "@/features/site-survey/collection";
 import { SurveyOwnRequestCard } from "@/features/site-survey/own-request";
 import { problem } from "./support/api";
@@ -18,7 +19,7 @@ import {
   request,
   REQUEST_PATH,
   stubSurvey,
-  TIME,
+  TIME, URL as surveyPageUrl,
   uuid,
 } from "./support/survey";
 import { ownProfileSchema, ROLES, type SiteSurveyCreate, type SiteSurveyUpdate } from "@imbc/contracts";
@@ -29,11 +30,19 @@ async function openEditor(user: ReturnType<typeof mount>["user"]) {
   return within(await screen.findByRole("dialog"));
 }
 describe("Survey writes retain intent and exact evidence", () => {
+  it("opens the site-pinned planned visit by default and exposes only reading actions for mobile staff",async()=>{
+    const media=mockSmallScreen(false);stubSurvey();mount(<SurveyPage profileId={PROFILE}/>);
+    await screen.findByText("Demo surveyed manufacturer");
+    expect(screen.getByRole("link",{name:"Record inspection"}).getAttribute("href")).toBe('/imbc/profiles/'+PROFILE+'/inspections/new');
+    expect(screen.queryByRole("button",{name:messages.en.newRecord})).toBeNull();
+    expect(screen.getByRole("button",{name:messages.en.editRecord})).toBeTruthy();
+    media.set(true);expect(screen.queryByRole("link",{name:"Record inspection"})).toBeNull();expect(screen.queryByRole("button",{name:messages.en.editRecord})).toBeNull();
+  });
   it.each(["en", "ru", "kk"] as const)(
     "%s opens a localized empty editor and closes cleanly by keyboard without a dirty warning",
     async (locale) => {
       stubSurvey();
-      const { user } = mount(<SurveyPage profileId={PROFILE} />, locale);
+      const { user } = mount(<SurveyPage profileId={PROFILE} />, locale,surveyPageUrl+"?archive=1");
       await screen.findByText("Demo surveyed manufacturer");
       const trigger = screen.getByRole("button", { name: messages[locale].newRecord });
       await user.click(trigger);
@@ -184,7 +193,7 @@ describe("Survey writes retain intent and exact evidence", () => {
         return Response.json(receipt, { status: 201 });
       },
     });
-    const { user } = mount(<SurveyPage profileId={PROFILE} />);
+    const { user } = mount(<SurveyPage profileId={PROFILE} />,"en",surveyPageUrl+"?archive=1");
     await screen.findByText("Demo surveyed manufacturer");
     await user.click(screen.getByRole("button", { name: messages.en.newRecord }));
     const dialog = within(await screen.findByRole("dialog"));
@@ -271,7 +280,7 @@ describe("Survey writes retain intent and exact evidence", () => {
             );
       },
     });
-    const { user } = mount(<SurveyPage profileId={PROFILE} />);
+    const { user } = mount(<SurveyPage profileId={PROFILE} />,"en",surveyPageUrl+"?archive=1");
     await screen.findByText("Demo surveyed manufacturer");
     await user.click(screen.getByRole("button", { name: messages.en.newRecord }));
     const dialog = within(await screen.findByRole("dialog"));

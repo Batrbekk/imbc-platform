@@ -6,14 +6,14 @@ const [out, dist, mode = 'inspection'] = process.argv.slice(2),
   ref = path.resolve('design-reference/imbc-portal');
 if (!out || !dist || !path.isAbsolute(out) || !path.isAbsolute(dist) || (await fs.readdir(out)).length)
   throw Error('Pass an empty absolute output directory and a built web directory');
-if (!['inspection', 'agar'].includes(mode)) throw Error('Select inspection or agar');
-const isAgar = mode === 'agar',
+if (!['inspection','planned','agar'].includes(mode)) throw Error('Select inspection, planned or agar');
+const isAgar = mode === 'agar',isPlanned=mode==='planned',
   type = isAgar ? 'agar_assessment' : 'site_inspection';
 const R = 'http://127.0.0.1:48331',
   C = 'http://127.0.0.1:48332',
   uid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const referenceJS =
-  'window.drawField=()=>{const F=window.FinalUI;F.role="sme";RBAC.activate("sme");F.state.view="review";document.getElementById("view-final").innerHTML=SmeFieldReview.render(F,{type:window.fixtureTask.type,companyId:"x",task:window.fixtureTask});I18N.localize(document.body);};';
+  'window.drawField=()=>{const F=window.FinalUI;F.role="sme";RBAC.activate("sme");F.state.view="review";document.getElementById("view-final").innerHTML=SmeFieldReview.render(F,{type:window.fixtureTask.type,companyId:"x",task:window.independentVisit?null:window.fixtureTask});I18N.localize(document.body);};';
 const scripts = ['js/rbac.js', 'js/i18n.js', 'js/ui.js', 'js/sme-field-review.js', 'render-reference.js'];
 const css = [...(await fs.readFile(ref + '/index.html', 'utf8')).matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)]
   .map((m) => m[0])
@@ -40,7 +40,7 @@ async function send(r, p) {
 
 const profileId = uid(3),
   requestId = uid(4),
-  route = (isAgar ? '/reviews/agar-assessment/' : '/reviews/site-inspection/') + profileId + '/' + requestId;
+  route = isPlanned?'/imbc/profiles/'+profileId+'/inspections/new':(isAgar ? '/reviews/agar-assessment/' : '/reviews/site-inspection/') + profileId + '/' + requestId;
 const site = { siteId: uid(5), revisionId: uid(6), address: 'North workshop', city: null },
   company = 'Factory Z',
   bin = '000000000000',
@@ -75,9 +75,10 @@ try {
       await ctx.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: C }]);
       const apiCalls = [];
       await ctx.addInitScript(
-        ({ R, locale, site, company, bin, at, type, productId }) => {
+        ({ R, locale, site, company, bin, at, type, productId,isPlanned }) => {
           if (location.origin !== R) return;
           localStorage.setItem('imbc-portal-language', locale);
+          window.independentVisit=isPlanned;
           window.fixtureTask = {
             id: 't',
             type,
@@ -101,7 +102,7 @@ try {
           };
           window.IMBCAuth = { account: () => ({ id: 'sme', name: 'Field expert', organization: '' }) };
           window.ManufacturerReview = {
-            get: () => ({ approved: { general: { sites: [{ id: site.siteId, address: site.address }] } } }),
+            get: () => ({ approved: { general: { sites: [{ id: site.siteId, address: site.address },...(isPlanned?[{id:'second',address:'South workshop'}]:[])] } } }),
           };
           window.SmeRecords = {
             company: () => ({
@@ -116,7 +117,7 @@ try {
           };
           window.SmeTasks = { canWork: () => true };
         },
-        { R, locale, site, company, bin, at, type, productId: task.productId },
+        { R, locale, site, company, bin, at, type, productId: task.productId,isPlanned },
       );
       await ctx.route('**/*', async (r) => {
         const u = new URL(r.request().url()),
@@ -185,6 +186,7 @@ try {
           const val =
             p === 'api/auth/me'
               ? me
+              : isPlanned&&p==='api/v1/profiles/'+profileId+'/site-surveys/planned'?{profileId,companyName:company,bin,sites:[site,{...site,siteId:uid(21),address:'South workshop'}]}
               : p === 'api/v1/sme/tasks/' + type + '/' + requestId
                 ? { task, history: [], surveyResults: [] }
                 : isAgar && p === 'api/v1/profiles/' + profileId + '/agar-cdp/' + requestId + '/assessment'
@@ -225,7 +227,7 @@ try {
         const root = page.locator(
           isAgar ? '[data-screen="SME-AGAR-ASSESSMENT"]' : '[data-screen="SME-SITE-INSPECTION"]',
         );
-        await root.getByText(site.address, { exact: true }).first().waitFor();
+        if(isPlanned)await root.locator('.field-review-card-head').first().waitFor();else await root.getByText(site.address, { exact: true }).first().waitFor();
         await page.evaluate(() => document.fonts.ready);
         const geometry = await root.evaluate((f) => {
           const rect = (x) => {
@@ -268,6 +270,10 @@ try {
             await page.setViewportSize({ width: 1024, height: 768 });
           }
           await form.waitFor();
+          if(isPlanned){
+            if(await root.locator('.field-review-request').count())throw Error('An unrequested visit received a request');
+            await root.locator('#inspection-site').click();await page.getByRole('option',{name:'South workshop'}).click();
+          }
           if ((await fileInput.getAttribute('accept')) !== '.pdf,application/pdf')
             throw Error('wrong attachment types');
           if (isAgar) {
@@ -310,7 +316,8 @@ try {
           )
             throw Error('rotation lost draft');
           const back = root.locator('.field-review-nav a');
-          if ((await back.getAttribute('href')) !== '/reviews?tab=mine') throw Error('queue scope lost');
+          if ((await back.getAttribute('href')) !== (isPlanned?'/companies/'+profileId+'?tab=history':'/reviews?tab=mine')) throw Error('Return scope lost');
+          if(isPlanned&&!((await root.locator('#inspection-site').innerText()).includes('South workshop')))throw Error('Selected site changed on rotation');
         }
         await page.close();
       }

@@ -120,4 +120,25 @@ describe("SME field inspection", () => {
     expect(screen.queryByRole("button", { name: en.smeField.save })).toBeNull();
     expect(posts).toEqual([]);
   });
+  it('records a planned visit for the explicitly chosen second site and returns to this company history without an invented request',async()=>{
+    const path='/api/v1/profiles/'+profileId+'/site-surveys/planned',second={...site,siteId:id(12),address:'Second real site'};
+    const posted:Record<string,unknown>[]=[];stubApi({
+      'GET /api/auth/me':{body:me},
+      ['GET '+path]:{body:{profileId,companyName:'Synthetic works',bin:null,sites:[site,second]}},
+      ['POST '+path]:(_u,init)=>{posted.push(JSON.parse(String(init?.body)));return Response.json({id:id(50),profileId,organizationId:id(6),visitStartedOn:'2026-11-23',visitEndedOn:null,expiresOn:null,comment:null,result:'no',report:null,reportFileId:null,reportFileVersionId:null,reportFileVersionNumber:null,needsReconciliation:false,source:'expert',recordedBy:actor.id,recordedByName:actor.fullName,recordedAt:'2026-11-23T00:00:00.000000Z',updatedAt:'2026-11-23T00:00:00.000000Z'},{status:201})},
+    });
+    const {user,router}=renderRoute('/imbc/profiles/'+profileId+'/inspections/new',{locale:'en'});
+    await screen.findByText('Synthetic works');expect(document.querySelector('.field-review-request')).toBeNull();
+    await user.click(screen.getByRole('button',{name:en.smeField.site}));await user.click(await screen.findByRole('option',{name:second.address}));
+    await user.type(screen.getByLabelText('Visit date'),'2026-11-23');await user.click(screen.getByRole('button',{name:en.smeField.outcome}));await user.click(await screen.findByRole('option',{name:en.smeField.negative}));
+    await user.click(screen.getByRole('button',{name:en.smeField.save}));
+    await waitFor(()=>expect(posted).toHaveLength(1));expect(posted[0]).toMatchObject({site:{siteId:second.siteId,revisionId:second.revisionId}});
+    expect(posted[0]).not.toHaveProperty('expectedRevision');expect(posted[0]).not.toHaveProperty('requestId');
+    await waitFor(()=>expect(router.state.location.pathname+router.state.location.search).toBe('/companies/'+profileId+'?tab=history'));
+  });
+  it('opens a direct mobile planned inspection only for reading, without a site mutation', async()=>{
+    mockSmallScreen(true);stubApi({'GET /api/auth/me':{body:me},['GET /api/v1/profiles/'+profileId+'/site-surveys/planned']:{body:{profileId,companyName:'Synthetic works',bin:null,sites:[site]}}});
+    renderRoute('/imbc/profiles/'+profileId+'/inspections/new',{locale:'en'});await screen.findByText('Synthetic works');
+    expect(screen.queryByRole('button',{name:en.smeField.save})).toBeNull();expect(document.querySelector('input[type=file]')).toBeNull();
+  });
 });

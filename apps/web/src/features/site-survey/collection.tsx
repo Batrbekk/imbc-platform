@@ -9,6 +9,7 @@ import { useMe } from '@/lib/session';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { readSurvey, readSurveys, surveyKeys } from './api';
+import {useSmallScreen,SMALL_SCREEN_QUERY} from '@/portal/ui/use-small-screen';
 import { SurveyEditor } from './editor';
 import { SurveyFailure } from './feedback';
 import { SurveyHistory } from './history';
@@ -26,6 +27,7 @@ export function SurveyPage({ profileId }: { profileId: string }) {
   return <SurveyCollection key={`${profileId}:${me.data.user.id}:${me.data.user.role}`} profileId={profileId} actorId={me.data.user.id} expert={me.data.user.role === 'expert'} />;
 }
 function SurveyCollection({ profileId, actorId, expert }: { profileId: string; actorId: string; expert: boolean }) {
+  const small=useSmallScreen(),field=useTranslations('smeField');
   const t = useTranslations('siteSurvey'), client = useQueryClient(), [search, setSearch] = useSearchParams(), location = useLocation();
   const back = surveyReturn(location.state?.from, profileId, expert);
   const params = surveyParams(search), { offset, limit } = params.value;
@@ -40,13 +42,13 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
   const list = useQuery({ queryKey: surveyKeys.list(profileId, actorId, offset, limit), queryFn: async ({ signal }) => {
     try { return await readSurveys(profileId, surveyQuery({ offset, limit }), signal); } catch (error) { loseAuthority(error); throw error; }
   }, enabled: params.valid && authority === null, placeholderData: keepPreviousData, staleTime: 0, gcTime: 0 });
-  const canEdit = expert && list.data?.canEdit === true && !list.isError && !list.isFetching && !list.isPlaceholderData && authority === null;
+  const canEdit = expert && !small && list.data?.canEdit === true && !list.isError && !list.isFetching && !list.isPlaceholderData && authority === null;
   const change = useCallback((nextOffset: number) => { const next = new URLSearchParams(search); next.set('offset', String(nextOffset)); next.set('limit', String(limit)); setSearch(next); }, [limit, search, setSearch]);
   useEffect(() => { if (list.data && !list.isPlaceholderData && !list.isFetching && offset > 0 && offset >= list.data.total)
     change(list.data.total ? Math.floor((list.data.total - 1) / limit) * limit : 0); }, [list.data, list.isPlaceholderData, list.isFetching, offset, limit, change]);
   async function freshAccess() {
     const fresh = await readSurveys(profileId, surveyQuery({ offset, limit }));
-    if (!expert || !fresh.canEdit) throw new ApiError(403, 'forbidden', '');
+    if (!expert || !fresh.canEdit || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new ApiError(403, 'forbidden', '');
     client.setQueryData(surveyKeys.list(profileId, actorId, offset, limit), fresh); return fresh;
   }
   async function reload(recordId: string) {
@@ -62,13 +64,13 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
   async function openEdit(row: SiteSurveyRecordView, trigger: HTMLButtonElement) {
     if (!canEdit || opening || editor || history || row.needsReconciliation) return;
     focus.current = trigger; setOpening(true); setOpeningError(null);
-    try { const latest = await reload(row.id); if (mounted.current) setEditor({ initial: latest }); }
+    try { const latest = await reload(row.id); if (mounted.current && !window.matchMedia(SMALL_SCREEN_QUERY).matches) setEditor({ initial: latest }); }
     catch (error) { if (mounted.current) setOpeningError(error); }
     finally { if (mounted.current) setOpening(false); }
   }
   return <div className="mx-auto flex max-w-5xl flex-col gap-5">
     <PageTitle title={t('title')} /><div className="flex min-w-0 flex-wrap items-start justify-between gap-3"><h1 className="wrap-anywhere text-2xl font-semibold">{t('title')}</h1>
-      {expert && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}</div>
+      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}{canEdit && search.get('archive')!=='1'&&<Link className={buttonVariants({variant:'outline'})} to={'/imbc/profiles/'+profileId+'/inspections/new'}>{field('recordAction')}</Link>}</div>
     <Link className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-auto w-fit max-w-full whitespace-normal')} to={back.to}>{t(back.label)}</Link>
     {!params.valid ? <><SurveyFailure error="invalid_filters" /><Button variant="outline" onClick={() => setSearch({ offset: '0', limit: '50' })}>{t('resetFilters')}</Button></> : <>
       {list.isPending && authority === null && <p role="status">{t('loading')}</p>}
@@ -82,7 +84,7 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
         <div className="min-w-0 space-y-5">{list.data.items.map(row => <section key={row.id} className="min-w-0 space-y-3">
           <SurveyRecord record={row} selected={list.data.summary.currentSurveyId === row.id} />
           <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={list.isFetching || !!editor || !!history || opening} onClick={event => { focus.current = event.currentTarget; setHistory(row.id); }}>{t('history')}</Button>
-            {expert && !row.needsReconciliation && <Button variant="outline" disabled={!canEdit || !!editor || !!history || opening} onClick={event => void openEdit(row, event.currentTarget)}>{t('editRecord')}</Button>}
+            {expert && !small && !row.needsReconciliation && <Button variant="outline" disabled={!canEdit || !!editor || !!history || opening} onClick={event => void openEdit(row, event.currentTarget)}>{t('editRecord')}</Button>}
           </div></section>)}</div>
         <SurveyPaging offset={offset} limit={limit} total={list.data.total} disabled={list.isFetching || !!editor || !!history || opening} change={change} />
       </>}

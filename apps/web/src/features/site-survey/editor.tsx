@@ -1,3 +1,4 @@
+import {useSmallScreen,SMALL_SCREEN_QUERY} from '@/portal/ui/use-small-screen';
 import { siteSurveyCreateSchema, siteSurveyUpdateSchema, type SiteSurveyCreate, type SiteSurveyRecordView } from "@imbc/contracts";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useBeforeUnload, useBlocker } from "react-router";
@@ -32,6 +33,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
   const [intentId, setIntentId] = useState(() => crypto.randomUUID()), [capturedCreate, setCapturedCreate] = useState<SiteSurveyCreate | null>(null), [createConflict, setCreateConflict] = useState(false);
   const mounted = useRef(true), busy = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const small=useSmallScreen();
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline), unresolved = initial?.needsReconciliation === true;
   const navigating = dirty || pending || uploadBusy || capturedCreate !== null;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => navigating && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
@@ -41,7 +43,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
   function requestClose() { if (busy.current) return; if (navigating) setConfirmClose(true); else close(); }
   function update(patch: Partial<Draft>) { setDraft(current => ({ ...current, ...patch })); setRebased(false); setFieldErrors([]); }
   async function submit() {
-    if (busy.current || disabled || needsReload || createConflict || fileBlocked || unresolved) return;
+    if (window.matchMedia(SMALL_SCREEN_QUERY).matches || busy.current || disabled || needsReload || createConflict || fileBlocked || unresolved) return;
     const write = { ...draft, visitEndedOn: draft.visitEndedOn || null, expiresOn: draft.expiresOn || null, comment: draft.comment || null };
     const parsed = initial ? siteSurveyUpdateSchema.safeParse({ ...write, expectedUpdatedAt: token }) : siteSurveyCreateSchema.safeParse(capturedCreate ?? write);
     if (!parsed.success) { setFieldErrors(parsed.error.issues.flatMap(issue => issue.message === 'visit_date_order' ? ['visitStartedOn', 'visitEndedOn'] : [String(issue.path[0] ?? "")])); setFailure("validation"); return; }
@@ -75,6 +77,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
     finally { busy.current = false; if (mounted.current) setPending(false); }
   }
   const choices = [{ value: null, label: t("chooseResult") }, ...(["yes", "no"] as const).map(value => ({ value, label: common(value) }))];
+  if(small)return null;
   return <><Dialog open onOpenChange={open => { if (!open) requestClose(); }}><DialogContent finalFocus={finalFocus} showCloseButton={false} className="max-h-[calc(100dvh-2rem)] min-w-0 grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-2xl">
     <DialogHeader><DialogTitle>{t(initial ? "editRecord" : "newRecord")}</DialogTitle><DialogDescription>{t("editorHint")}</DialogDescription></DialogHeader>
     {unresolved ? <><p className="text-sm">{t("reconciliationReadOnly")}</p><SurveyRecord record={initial!} /></> : <form id="site-survey-editor" className="min-w-0 space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>

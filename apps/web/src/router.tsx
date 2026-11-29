@@ -112,6 +112,8 @@ export const routes: RouteObject[] = [
           },
           {path:"reviews/agar-assessment/:profileId/:recordId",handle:{title:"smeAgarField.title"} satisfies AppRouteHandle,
             lazy:lazyPage(()=>import("@/features/sme-tasks/agar-field"),m=>m.AgarFieldPage)},
+          {path:"imbc/profiles/:profileId/inspections/new",handle:{title:"smeField.title"} satisfies AppRouteHandle,
+            lazy:lazyPage(()=>import("@/features/sme-tasks/survey-field"),m=>m.SurveyFieldPage)},
           {path:"reviews/site-inspection/:profileId/:requestId",handle:{title:"smeField.title"} satisfies AppRouteHandle,
             lazy:lazyPage(()=>import("@/features/sme-tasks/survey-field"),m=>m.SurveyFieldPage)},
           {

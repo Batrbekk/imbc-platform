@@ -28,6 +28,16 @@
     "startNew": "Start a new assessment"
   },
   "smeField": {
+    "history": "History",
+    "backProfile": "Back to company history",
+    "inspectionHistory": "Site inspection history",
+    "recordAction": "Record inspection",
+    "plannedOrigin": "Planned inspection",
+    "requestOrigin": "Requested inspection",
+    "unspecifiedOrigin": "Inspection with no recorded origin",
+    "details": "Details",
+    "historyEmpty": "No inspections have been recorded.",
+    "historyError": "Inspection history could not be loaded.",
     "chooseOutcome": "Select an option",
     "pdfLimit": "PDF, up to {size} MB.",
     "title": "Record a site inspection",
@@ -4153,6 +4163,7 @@
       "root": "Manufacturers",
       "sections": "Profile Sections",
       "tab": {
+        "history": "History",
         "about": "Details",
         "products": "Products",
         "production": "Production",

@@ -1,7 +1,7 @@
-import { smeSurveyFieldInputSchema, type SmeSurveyFieldInput, type SurveySiteOption } from "@imbc/contracts";
+import { smeSurveyFieldInputSchema, smePlannedSurveyInputSchema, type SurveySiteOption } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslations } from "use-intl";
 import type { Me } from "@/lib/session";
 import { almatyIsoDate, useFormat } from "@/i18n/format";
@@ -25,7 +25,7 @@ export function SurveyFieldPage() {
     { profileId, requestId } = useParams(),
     t = useTranslations("common");
   if (me === undefined) return <p role="status">{t("loading")}</p>;
-  if (!me || !profileId || !requestId) return <Navigate to="/" replace />;
+  if (!me || !profileId) return <Navigate to="/" replace />;
   return (
     <Case
       key={[me.user.id, me.user.organizationId, profileId, requestId].join("/")}
@@ -35,7 +35,7 @@ export function SurveyFieldPage() {
     />
   );
 }
-function Case({ me, profileId, requestId }: { me: Me; profileId: string; requestId: string }) {
+function Case({ me, profileId, requestId }: { me: Me; profileId: string; requestId?: string }) {
   const c = useSmeClient(me),
     cache = useQueryClient(),
     t = useTranslations("smeField"),
@@ -43,9 +43,12 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
     common = useTranslations("common"),
     f = useFormat(),
     small = useSmallScreen();
+  const navigate = useNavigate(),
+    planned = !requestId,
+    returnToHistory = "/companies/" + profileId + "?tab=history";
   const loc = useLocation(),
     origin = (loc.state as { from?: unknown } | null)?.from,
-    back = isReviewQueueOrigin(origin) ? origin : "/reviews?tab=mine";
+    back = planned ? returnToHistory : isReviewQueueOrigin(origin) ? origin : "/reviews?tab=mine";
   const [chosen, setChosen] = useState(""),
     [date, setDate] = useState(""),
     [result, setResult] = useState<"yes" | "no" | null>(null),
@@ -63,6 +66,18 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
   const detail = useQuery({
     queryKey: [...c.key, "field", profileId, requestId],
     queryFn: async ({ signal }) => {
+      const today = almatyIsoDate(Date.now());
+      if (!requestId) {
+        const profile = await c.planned(profileId, signal);
+        if (profile.profileId !== profileId) throw Error("Profile changed");
+        return {
+          task: null,
+          company: profile.companyName,
+          bin: profile.bin,
+          view: { sites: profile.sites, requestedSite: null, resultSite: null, result: null },
+          today,
+        };
+      }
       const [task, view] = await Promise.all([
         c.detail("site_inspection", requestId, signal),
         c.field(profileId, requestId, signal),
@@ -74,7 +89,7 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
         task.task.owner?.id !== me.user.id
       )
         throw Error("Task changed");
-      return { task: task.task, view, today: almatyIsoDate(Date.now()) };
+      return { task: task.task, company: task.task.company, bin: task.task.bin, view, today };
     },
     retry: false,
     gcTime: 0,
@@ -84,15 +99,15 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
   const value = detail.isError || denied ? null : detail.data,
     task = value?.task,
     v = value?.view,
-    site = v?.requestedSite ?? v?.sites.find((s) => s.siteId === chosen),
+    site = v?.requestedSite ?? v?.sites.find((s) => s.siteId + "/" + s.revisionId === chosen),
     completed = !!task?.closedAt;
   const title = t("title"),
-    subtitle = task ? [task.company, task.bin ? q("bin") + " " + task.bin : null].filter(Boolean).join(", ") : "";
+    subtitle = value ? [value.company, value.bin ? q("bin") + " " + value.bin : null].filter(Boolean).join(", ") : "";
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (
       inFlight.current ||
-      !task ||
+      (!planned && !task) ||
       !v ||
       small ||
       window.matchMedia(SMALL_SCREEN_QUERY).matches ||
@@ -112,29 +127,37 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
       fail("invalid");
       return;
     }
-    const parsed = smeSurveyFieldInputSchema.safeParse({
+    const fields = {
       site: { siteId: site.siteId, revisionId: site.revisionId },
-      expectedRevision: task.revision,
       visitStartedOn: date,
       visitEndedOn: null,
       result,
       expiresOn: limited ? expires || null : null,
       comment: note.trim() || null,
       reportFileId: file,
-    });
+    };
+    const parsed = smePlannedSurveyInputSchema.safeParse(fields);
     if (!parsed.success || (limited && !expires)) {
       fail("invalid");
       return;
     }
-    const body: SmeSurveyFieldInput = parsed.data,
-      payload = JSON.stringify(body);
+    const body = parsed.data,
+      payload = JSON.stringify([task?.revision ?? null, body]);
     if (intent.current?.payload !== payload) intent.current = { key: crypto.randomUUID(), payload };
     inFlight.current = true;
     save(true);
     fail(null);
     try {
-      await c.saveField(profileId, requestId, body, intent.current.key);
+      if (requestId && task)
+        await c.saveField(
+          profileId,
+          requestId,
+          smeSurveyFieldInputSchema.parse({ ...body, expectedRevision: task.revision }),
+          intent.current.key,
+        );
+      else await c.recordPlanned(profileId, body, intent.current.key);
       await cache.invalidateQueries({ queryKey: c.key });
+      if (planned && c.current()) navigate(returnToHistory);
     } catch {
       fail("error");
       await detail.refetch();
@@ -146,7 +169,7 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
   const backLink = (
     <Link className={buttonClass({ small: true })} to={back}>
       <Icon name="arrow-left" />
-      {t("back")}
+      {planned ? t("backProfile") : t("back")}
     </Link>
   );
   return (
@@ -155,13 +178,13 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
       <div className="field-review-nav">
         {backLink}
         <nav aria-label={q("queue")}>
-          <span>{q("queue")}</span>
+          <span>{planned ? t("history") : q("queue")}</span>
           <Icon name="caret-right" />
           <span aria-current="page">{title}</span>
         </nav>
       </div>
       <PortalPageTitle title={title} subtitle={subtitle} />
-      {!v || !task ? (
+      {!v || (!planned && !task) ? (
         <p role={detail.isError || denied ? "alert" : "status"}>
           {detail.isError || denied ? t("error") : common("loading")}
         </p>
@@ -176,7 +199,11 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
               {!v.result && (
                 <div className="field-review-properties">
                   <Property label={t("site")}>
-                    {v.requestedSite ? siteName(v.requestedSite) || t("unknown") : t("unknown")}
+                    {v.requestedSite
+                      ? siteName(v.requestedSite) || t("unknown")
+                      : planned
+                        ? v.sites.map(siteName).filter(Boolean).join("; ") || t("noSites")
+                        : t("unknown")}
                   </Property>
                   <Badge label={t("readonly")} />
                 </div>
@@ -190,16 +217,18 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
             </section>
           ) : (
             <form noValidate className="field-review-form" id="field-review-form" onSubmit={(e) => void submit(e)}>
-              <aside className="field-review-request">
-                <Icon name="calendar-blank" />
-                <span>
-                  {t("requested")} <strong className="tabular-nums">{f.dateNumeric(task.createdAt)}</strong>
-                </span>
-                <span>
-                  {t("site")}{" "}
-                  <strong>{v.requestedSite ? siteName(v.requestedSite) || t("unknown") : t("unknown")}</strong>
-                </span>
-              </aside>
+              {task && (
+                <aside className="field-review-request">
+                  <Icon name="calendar-blank" />
+                  <span>
+                    {t("requested")} <strong className="tabular-nums">{f.dateNumeric(task.createdAt)}</strong>
+                  </span>
+                  <span>
+                    {t("site")}{" "}
+                    <strong>{v.requestedSite ? siteName(v.requestedSite) || t("unknown") : t("unknown")}</strong>
+                  </span>
+                </aside>
+              )}
               <section className="imbc-card field-review-card">
                 <header className="field-review-card-head">
                   <Icon name="clipboard-text" />
@@ -208,14 +237,20 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                 <fieldset disabled={saving} className="field-review-card-body">
                   {!v.requestedSite &&
                     (v.sites.length ? (
-                      <Choice
-                        id="inspection-site"
-                        ariaLabel={t("site")}
-                        placeholder={t("choose")}
-                        value={chosen}
-                        options={v.sites.map((s) => ({ value: s.siteId, label: siteName(s) || t("unknown") }))}
-                        onChange={setChosen}
-                      />
+                      <Field id="inspection-site" label={t("site") + " *"}>
+                        <Choice
+                          id="inspection-site"
+                          ariaLabel={t("site")}
+                          placeholder={t("choose")}
+                          value={chosen}
+                          options={v.sites.map((s) => ({
+                            value: s.siteId + "/" + s.revisionId,
+                            label: siteName(s) || t("unknown"),
+                          }))}
+                          onChange={setChosen}
+                          fieldPopover
+                        />
+                      </Field>
                     ) : (
                       <p>{t("noSites")}</p>
                     ))}
@@ -314,7 +349,13 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                 <Link to={back} className={buttonClass({})}>
                   {q("cancel")}
                 </Link>
-                <Button type="submit" icon="check" primary disabled={saving || uploading} label={t("save")} />
+                <Button
+                  type="submit"
+                  icon="check"
+                  primary
+                  disabled={saving || uploading || (!v.requestedSite && !v.sites.length)}
+                  label={t("save")}
+                />
               </footer>
             </form>
           )}

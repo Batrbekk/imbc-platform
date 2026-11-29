@@ -5,6 +5,7 @@ import { type ReactNode, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
+import {InspectionHistory} from "@/features/sme-tasks/inspection-history";
 import { DiligenceCard } from "@/features/portal-diligence/card";
 import { useCatalogDownload } from "@/features/catalog-downloads/actions";
 import { useFormat } from "@/i18n/format";
@@ -19,7 +20,7 @@ import { Badge } from "@/portal/ui/badge";
 import { WorkProvider, WorkQuick, WorkHistory } from "./private-work";
 import { ProfileAbout } from "./profile-about";
 import { ProfileContacts } from "./profile-contacts";
-import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, profileRights, profileView } from "./profile-data";
+import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, profileRights, profileView } from "./profile-data";
 import { ProfileDocuments } from "./profile-documents";
 import { ProfileProducts } from "./profile-products";
 import { ProfileProduction } from "./profile-production";
@@ -46,7 +47,7 @@ export function ProfilePage({ company, internal, session, back, onCardUnavailabl
       <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
         back={back} onCardUnavailable={onCardUnavailable} />
     );
-  return internal ? <InternalProfile company={internal} back={back} showDiligence={session?.user.role === "expert" || session?.user.role === "director"} /> : null;
+  return internal ? <InternalProfile company={internal} back={back} session={session} showDiligence={session?.user.role === "expert" || session?.user.role === "director"} /> : null;
 }
 
 function ProfileFrame({
@@ -60,7 +61,8 @@ function ProfileFrame({
   const rights = profileRights(company, session?.user);
   const view = profileView(company, useLocale() as Locale, rights);
   const ownWork = session?.user.role === "operator" && session.user.organizationType === "operator" && session.gates.mfa && session.gates.responsibility && !session.gates.initialNdaRequired && !internal;
-  const tabs = ownWork ? OPERATOR_PROFILE_TABS : PROFILE_TABS;
+  const sme=internal && session?.user.role==="expert" && session.user.organizationType==="imbc";
+  const tabs = ownWork ? OPERATOR_PROFILE_TABS : sme ? SME_PROFILE_TABS : PROFILE_TABS;
   const [params] = useSearchParams();
   const tab = params.get("tab");
   const page = useRef<HTMLElement>(null);
@@ -98,6 +100,7 @@ function ProfileFrame({
             aria-label={t(`tab.${key}`)}>
             {key === "about" ? <ProfileAbout company={company} view={view} work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
             {key === "work" ? <WorkHistory /> : null}
+            {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
             {key === "production" ? <ProfileProduction view={view} /> : null}
             {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} /> : null}
@@ -111,7 +114,7 @@ function ProfileFrame({
 }
 
 /** Внутренняя карточка без публикации (`InternalCompanyOverview`): та же рамка без навигации и одна карточка «Сведения». */
-function InternalProfile({ company, back, showDiligence }: { company: CatalogInternalCompany; back: string; showDiligence: boolean }) {
+function InternalProfile({ company, back, showDiligence,session }: { company: CatalogInternalCompany; back: string; showDiligence: boolean;session:Me|undefined }) {
   const t = useTranslations("company");
   const portal = useTranslations("portal.company");
   const profile = useTranslations("profile");
@@ -158,6 +161,7 @@ function InternalProfile({ company, back, showDiligence }: { company: CatalogInt
             </div>
           </div>
         </section>
+        {session?.user.role==="expert" && session.user.organizationType==="imbc" ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active />:null}
         {showDiligence ? <DiligenceCard profileId={company.profileId} companyName={name} bin={company.bin} /> : null}
       </div>
     </section>

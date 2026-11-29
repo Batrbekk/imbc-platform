@@ -561,6 +561,25 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
   });
 });
 
+describe("IMBC-16: actual SME profile inspection history",()=>{
+ it("opens a dated historical site, pages to another actual result, and removes the recording link on mobile",async()=>{
+  const root='/api/v1/profiles/'+ID+'/site-surveys/',row={id:uuid(205),visitStartedOn:'2026-11-03',result:'no',site:{siteId:uuid(203),revisionId:uuid(204),address:'First accepted address',city:null},origin:'planned'};
+  const note='Expert signed-off site observation';
+  const calls:number[]=[];
+  stubApi({...privateFixtures,'GET /api/auth/me':{body:me('expert')},['GET '+API]:{body:internalCard(operatorCard())},
+    ['GET '+root+'field-history']:(url)=>{const offset=Number(new URL(url,'https://fixture.local').searchParams.get('offset'));calls.push(offset);
+      return Response.json({profileId:ID,limit:10,offset,total:11,items:offset?[{...row,id:uuid(206),site:null,origin:'unknown'}]:[row]});},
+    ['GET '+root+row.id]:{body:{id:row.id,profileId:ID,organizationId:uuid(210),visitStartedOn:row.visitStartedOn,visitEndedOn:null,result:'no',expiresOn:null,comment:note,source:'expert',recordedBy:uuid(1),recordedByName:'Synthetic SME',recordedAt:'2026-11-03T00:00:00.000000Z',updatedAt:'2026-11-03T00:00:00.000000Z',reportFileId:null,reportFileVersionId:null,reportFileVersionNumber:null,report:null,needsReconciliation:false}}});
+  const {user}=renderRoute('/companies/'+ID+'?tab=history',{locale:'en'});
+  await screen.findByText(/First accepted address/);
+  const host=within(document.querySelector('[data-module="inspection-history"]') as HTMLElement);
+  expect(host.getByRole('link',{name:en.smeField.recordAction}).getAttribute('href')).toBe('/imbc/profiles/'+ID+'/inspections/new');
+  await user.click(host.getByRole('button',{name:en.smeField.details}));expect(await within(await screen.findByRole('dialog')).findByText(note)).toBeTruthy();await user.keyboard('{Escape}');
+  await user.click(host.getByRole('button',{name:en.siteSurvey.next}));await host.findByText(en.smeField.unspecifiedOrigin);expect(calls).toContain(10);
+  cleanup();mockSmallScreen(true);renderRoute('/companies/'+ID+'?tab=history',{locale:'en'});await screen.findByText(/First accepted address/);expect(screen.queryByRole('link',{name:en.smeField.recordAction})).toBeNull();
+ });
+});
+
 describe("OP-03: private organization work in the actual company profile", () => {
   const work = `/api/v1/operator/companies/${ID}/work`;
   const entry = (id:number,own:boolean) => ({ id:uuid(id), kind:"note", date:"2026-01-02", createdAt:"2026-01-02T08:00:00Z", updatedAt:null, own, authorName:own?"Author":"Colleague", version:1, text:own?"Synthetic owner note":"Synthetic colleague note", cooperation:null, attachments:[] });
