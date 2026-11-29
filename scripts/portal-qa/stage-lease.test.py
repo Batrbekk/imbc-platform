@@ -1,16 +1,16 @@
-import hashlib, importlib.util, json, pathlib, unittest
+import hashlib, importlib.util, json, pathlib, unittest, tempfile, contextlib, os, fcntl
 from unittest.mock import patch
 p=pathlib.Path(__file__).resolve().parent/'manufacturer-request/stage-scope.py'
 spec=importlib.util.spec_from_file_location('stage_lease',p)
 guard=importlib.util.module_from_spec(spec);spec.loader.exec_module(guard)
 class Lease(unittest.TestCase):
-    def session(self, extra, mode='browser', connect=True):
+    def session(self, extra, mode='browser', connect=True, wrong_instance=False):
         jwks=b'{"keys":[{}]}';mid='qa-fixture-mail';digest=lambda v:hashlib.sha256(v).hexdigest()
-        hello={'op':'hello','case':mode,'web':digest(jwks if connect else b'other'), 'mail':digest(mid.encode())}
+        hello={'op':'hello','case':mode,'web':digest(jwks if connect else b'other'), 'mail':digest(mid.encode()), 'instance':('b' if wrong_instance else 'a')*64}
         mails=json.dumps({'messages':[{'ID':mid,'To':[{'Address':'operator@operator.local'}]}]}).encode()
         commands=iter([hello,*extra]);out=[]
         with patch.object(guard,'main_facts',return_value=None):
-            guard.protocol(None,lambda:next(commands),out.append,lambda url:jwks if url.endswith('/certs') else mails)
+            guard.protocol(None,lambda:next(commands),out.append,lambda:contextlib.nullcontext(),lambda:'a'*64,lambda url:jwks if url.endswith('/certs') else mails)
         return out
     def test_browser_leases_bind_loopback_to_isolated_runtime(self):
         self.assertEqual(self.session([{'op':'close'}]),[{'ready':True,'imbcMailbox':False},{'closed':True}])
@@ -25,6 +25,43 @@ class Lease(unittest.TestCase):
         self.assertTrue(guard.observer(sql,{'op':'observer','run':run,'account':acct,'organization':org,'hash':'a'*64}))
         db,stmt,params=received[0];self.assertEqual(db,'imbc');self.assertIn("u.state='invited'",stmt);self.assertEqual(params['email'],'qa-observer-'+run+'@auth-qa.local')
         with self.assertRaises(ValueError):guard.observer(sql,{'op':'observer','run':run,'account':acct,'organization':org,'hash':'a'*64,'query':'select true'})
+
+    # NFR-11: credentials/mail can be restored into a clone. The API instance is independently bound.
+    def test_same_realm_and_same_mail_still_reject_other_api(self):
+        with self.assertRaises(ValueError): self.session([{'op':'close'}],wrong_instance=True)
+        self.assertEqual(self.session([{'op':'verify','instance':'a'*64},{'op':'close'}])[1],{'ok':True})
+        with self.assertRaises(ValueError): self.session([{'op':'verify','instance':'b'*64}])
+    def test_host_must_match_protected_enrollment(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d)/'expected';p.write_text('qa-fixture-host\n')
+            def owner(path):
+                if path.stat().st_mode&0o077: raise ValueError('refused')
+            with patch.object(guard,'trusted_file',side_effect=owner),patch.object(guard,'trusted_parents'):
+                p.chmod(0o600);guard.expected_host(p,'qa-fixture-host')
+                with self.assertRaises(ValueError):guard.expected_host(p,'sibling-qa')
+                p.chmod(0o644)
+                with self.assertRaises(ValueError):guard.expected_host(p,'qa-fixture-host')
+    def test_reader_does_not_hold_deployment_lock_between_checks(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d)/'lock';p.touch()
+            with p.open('rb') as writer:
+                with guard.short_lock(p):
+                    with self.assertRaises(BlockingIOError):fcntl.flock(writer.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+                fcntl.flock(writer.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+                with self.assertRaises(ValueError):
+                    with guard.short_lock(p):self.fail('entered during release')
+    def test_deployment_receipt_rejects_modified_content_and_wrong_revision(self):
+        lib=pathlib.Path(__file__).parent/'synthetic-catalog/staging.py';ds=importlib.util.spec_from_file_location('receipt_test',lib)
+        mod=importlib.util.module_from_spec(ds);ds.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as d:
+            base=pathlib.Path(d);src=base/'src';(src/'.git').mkdir(parents=True)
+            rev='a'*40;(src/'.git/HEAD').write_text(rev+'\n');(src/'sample').write_bytes(b'first')
+            stamp=base/'qa-source-receipt.json';stamp.write_text(json.dumps({'revision':rev,'files':{'sample':hashlib.sha256(b'first').hexdigest()}}))
+            with patch.object(mod,'safe_file'),patch.object(mod,'safe_parents'):
+                mod.source_receipt(src,rev,['sample'])
+                with self.assertRaises(RuntimeError):mod.source_receipt(src,'b'*40,['sample'])
+                (src/'sample').write_bytes(b'changed')
+                with self.assertRaises(RuntimeError):mod.source_receipt(src,rev,['sample'])
     def test_no_remote_program_path_or_argv_in_envelope(self):
         v='a'*40;c='checkpoint.12345678'
         self.assertEqual(guard.scope_header({'revision':v,'checkpoint':c}),(v,c))

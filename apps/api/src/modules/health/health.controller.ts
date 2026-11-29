@@ -1,5 +1,6 @@
 import { HeadBucketCommand, type S3Client } from '@aws-sdk/client-s3';
-import { Controller, Get, HttpCode, Inject, Res } from '@nestjs/common';
+import { hostname } from 'node:os';
+import { Controller, Get, Header, HttpCode, Inject, NotFoundException, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -9,6 +10,8 @@ import { PG_POOL } from '../../database/database.module.js';
 import { S3, VALKEY } from '../../infra/infra.module.js';
 import { Public } from '../auth/guards.js';
 import { FilePublicationReconciliationService } from '../site-survey/file-publication-reconciliation.service.js';
+
+import { qaInstanceReceipt } from './qa-instance.js';
 
 type Check = 'ok' | 'fail';
 
@@ -29,6 +32,14 @@ export class HealthController {
   @HttpCode(200)
   live() {
     return { status: 'ok' };
+  }
+
+  @Get('qa-instance')
+  @Header('Cache-Control', 'no-store')
+  qaInstance() {
+    const instance = qaInstanceReceipt(this.env.PUBLIC_URL, hostname());
+    if (!instance) throw new NotFoundException();
+    return { instance };
   }
 
   @Get('ready')

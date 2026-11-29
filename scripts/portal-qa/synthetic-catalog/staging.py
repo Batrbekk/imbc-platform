@@ -29,6 +29,25 @@ def safe_file(p,private=False):
     s=p.lstat()
     require(p.resolve()==p and stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink==1,'unexpected file ownership')
     require(not(stat.S_IMODE(s.st_mode)&(0o077 if private else 0o022)),'release or private file permissions')
+def safe_parents(path):
+    for d in path.parents:
+        a=d.lstat();require(d.resolve()==d and stat.S_ISDIR(a.st_mode) and a.st_uid==0 and not a.st_mode&0o022,'unsafe ancestor')
+def machine_identity():
+    path=Path('/etc/imbc-qa/expected-hostname');safe_parents(path);safe_file(path,True)
+    require(stat.S_IMODE(path.stat().st_mode)==0o600 and path.stat().st_size<=255,'missing private enrollment')
+    value=path.read_text(encoding='ascii').removesuffix('\n')
+    require(re.fullmatch(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',value)
+            and value==socket.gethostname().lower().rstrip('.'),'wrong machine identity')
+def source_receipt(src,rev,names):
+    # NFR-11: independent digest list supplied by the deployment from the reviewed Git revision.
+    path=src.parent/'qa-source-receipt.json';head=src/'.git/HEAD'
+    for p in (path,head):safe_parents(p);safe_file(p,private=p==path)
+    require(path.stat().st_size<=32768 and head.read_text().strip()==rev,'invalid release identity')
+    index=json.loads(path.read_bytes())
+    require(set(index)=={'revision','files'} and index['revision']==rev and isinstance(index['files'],dict),'invalid source receipt')
+    for name in names:
+        p=src/name;safe_parents(p);safe_file(p)
+        require(hashlib.sha256(p.read_bytes()).hexdigest()==index['files'].get(name),'source differs from reviewed release')
 def inspect(kind,name):return json.loads(cmd([DOCKER,kind,'inspect',name]))[0]
 def check_endpoints(e):
     d=urlsplit(e.get('DATABASE_URL',''))
@@ -93,7 +112,8 @@ def main():
     global phase
     a=sys.argv[1:];require(len(a) in (2,3) and a[0] in ('preflight','verify','apply') and re.fullmatch('[a-f0-9]{40}',a[1]),'usage: preflight|verify REVISION or apply REVISION checkpoint.XXXXXXXX')
     mode,rev=a[:2];require((mode=='apply')==(len(a)==3) and (mode!='apply' or re.fullmatch(r'checkpoint\.[A-Za-z0-9]{8}',a[2])),'explicit checkpoint required')
-    require(os.geteuid()==0 and platform.system()=='Linux' and platform.machine()=='x86_64' and socket.gethostname().split('.')[0]=='imbc-dev','wrong host')
+    require(os.geteuid()==0 and platform.system()=='Linux' and platform.machine()=='x86_64','wrong host')
+    machine_identity()
     require(not any(k in os.environ for k in ('DOCKER_CONTEXT','DOCKER_HOST','COMPOSE_FILE','DATABASE_URL','S3_ENDPOINT')),'unexpected inherited environment')
     require(BASE.resolve()==BASE and BASE.is_dir() and BASE.stat().st_uid==0,'wrong project directory')
     for f in ['staging.env','staging.yaml','portal-active','run.lock']:safe_file(BASE/f,private=f.endswith('.env'))
@@ -104,8 +124,7 @@ def main():
         require(src.resolve()==src and suite.resolve()==suite,'unexpected release path')
         for f in ['owner.sql','fixture.mjs','staging.py']:safe_file(suite/f)
         require(Path(__file__).resolve()==suite/'staging.py','use checked-out release tool')
-        require(cmd(['/usr/bin/git','-C',str(src),'rev-parse','HEAD'])==rev and not cmd(['/usr/bin/git','-C',str(src),'status','--porcelain','--','scripts/portal-qa/synthetic-catalog']),'fixture is not reviewed checkout')
-        require(len(cmd(['/usr/bin/git','-C',str(src),'ls-files','--','scripts/portal-qa/synthetic-catalog/fixture.mjs','scripts/portal-qa/synthetic-catalog/staging.py','scripts/portal-qa/synthetic-catalog/owner.sql']).splitlines())==3,'untracked fixture')
+        source_receipt(src,rev,['scripts/portal-qa/synthetic-catalog/'+f for f in ('fixture.mjs','staging.py','owner.sql')]+['compose.yaml','compose.azure.yaml'])
         safe_file(work/'result');require((work/'result').read_text().startswith('IMBC_PORTAL_STAGING=ok revision='+rev+' '),'release not healthy')
         if mode=='apply':phase='checkpoint';check_checkpoint(work,a[2])
         phase='compose';cid=containers(src,rev)

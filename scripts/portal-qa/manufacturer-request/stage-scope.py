@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Read-only attestations over a private stdin protocol. No SQL, subject, mail body or credentials in output."""
 from pathlib import Path
-import fcntl, hashlib, importlib.util, json, os, platform, re, select, signal, stat, subprocess, sys, time, urllib.request
+from contextlib import contextmanager
+import fcntl, hashlib, importlib.util, json, os, platform, re, select, signal, stat, sys, time, urllib.request
 
 PROJECT='imbc-staging-e8f1692'
 BASE=Path('/var/lib')/PROJECT
@@ -28,6 +29,25 @@ def read_web(url):
         data=r.read(100_001);check(r.status==200 and len(data)<=100_000);return data
 def trusted_file(p):
     s=p.lstat();check(p.resolve()==p and stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink==1 and not s.st_mode&0o022)
+def trusted_parents(p):
+    for d in p.parents:
+        a=d.lstat();check(d.resolve()==d and stat.S_ISDIR(a.st_mode) and a.st_uid==0 and not a.st_mode&0o022)
+def expected_host(path,node):
+    trusted_parents(path);trusted_file(path)
+    check(stat.S_IMODE(path.stat().st_mode)==0o600 and path.stat().st_size<=255)
+    value=path.read_text(encoding='ascii').removesuffix('\n')
+    check(re.fullmatch(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',value) and value==node.lower().rstrip('.'))
+@contextmanager
+def short_lock(path):
+    # NFR-11: a client waiting for a browser or SSH input must not block deployments.
+    end=time.monotonic()+0.5
+    with path.open('rb') as handle:
+        while True:
+            try:fcntl.flock(handle.fileno(),fcntl.LOCK_SH|fcntl.LOCK_NB);break
+            except BlockingIOError:
+                check(time.monotonic()<end);time.sleep(0.025)
+        try:yield
+        finally:fcntl.flock(handle.fileno(),fcntl.LOCK_UN)
 def runtime(rev,cp):
     check(os.geteuid()==0 and platform.system()=='Linux' and platform.machine()=='x86_64')
     check(not any(k in os.environ for k in ['DOCKER_CONTEXT','DOCKER_HOST','COMPOSE_FILE','DATABASE_URL','S3_ENDPOINT']))
@@ -35,7 +55,7 @@ def runtime(rev,cp):
     work=BASE/'releases'/rev;src=work/'src';check(src.resolve()==src)
     for f in ['run.lock','staging.yaml','staging.env','portal-active']:trusted_file(BASE/f)
     check(not (BASE/'staging.env').stat().st_mode&0o077)
-    lock=(BASE/'run.lock').open('rb');fcntl.flock(lock.fileno(),fcntl.LOCK_SH|fcntl.LOCK_NB)
+    expected_host(Path('/etc/imbc-qa/expected-hostname'),platform.node())
     installed=Path('/usr/local/libexec/imbc-qa-attest')
     library=Path('/usr/local/libexec/imbc-qa-catalog-scope.py')
     for file in (installed,library,src/TOOL,src/GUARD):trusted_file(file)
@@ -49,13 +69,16 @@ def runtime(rev,cp):
         trusted_file(src/f)
         for directory in (src/f).parents:
             check(directory.resolve()==directory and directory.is_dir() and directory.stat().st_uid==0 and not directory.stat().st_mode&0o022)
-    safe_env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','HOME':'/root','LC_ALL':'C'}
-    def git(*args):
-        r=subprocess.run(['/usr/bin/git','-C',str(src),'-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',*args],env=safe_env,check=True,capture_output=True,text=True,timeout=8);return r.stdout.strip()
-    check(git('rev-parse','HEAD')==rev and not git('status','--porcelain','--',*sources) and set(git('ls-files','--',*sources).splitlines())==set(sources))
-    trusted_file(work/'result');check((work/'result').read_text().startswith('IMBC_PORTAL_STAGING=ok revision='+rev+' '))
+    pointer=BASE/'portal-active';result=work/'result';head=src/'.git/HEAD'
+    # NFR-11: use deployment-owned evidence; do not run Git or load repository config as root.
+    def receipt():
+        for p in (pointer,result,head):
+            trusted_parents(p);trusted_file(p)
+        check(pointer.read_text().strip()==rev and head.read_text().strip()==rev and
+              result.read_text().startswith('IMBC_PORTAL_STAGING=ok revision='+rev+' '))
+    receipt()
     spec=importlib.util.spec_from_file_location('catalog_scope',library);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-    mod.check_checkpoint(work,cp);cids=mod.containers(src,rev)
+    mod.source_receipt(src,rev,sources);mod.check_checkpoint(work,cp);cids=mod.containers(src,rev)
     dc=[mod.DOCKER,'compose','--project-name',PROJECT,'--project-directory',str(src),'--env-file',str(BASE/'staging.env'),'-f',str(src/'compose.yaml'),'-f',str(src/'compose.azure.yaml'),'-f',str(BASE/'staging.yaml')]
     services=json.loads(mod.cmd(dc+['config','--format','json']))['services']
     for svc,cid in cids.items():
@@ -77,7 +100,16 @@ def runtime(rev,cp):
         result=mod.cmd([mod.DOCKER,'exec','-i',cids['postgres'],'psql','-XqAt','-v','ON_ERROR_STOP=1',*flags,'-U','imbc','-d',db],
                        "BEGIN READ ONLY;SET LOCAL statement_timeout='4s';"+stmt+";ROLLBACK;")
         return result
-    return lock,sql
+    api=cids['api']
+    check(re.fullmatch('[a-f0-9]{64}',api))
+    def instance():
+        row=mod.inspect('container',api)
+        check(row['Id']==api and row['State']['Running'] and not row['State']['Restarting'] and row['Config']['Hostname']==api[:12])
+        return digest(('imbc-qa-instance-v1:'+api[:12]).encode('ascii'))
+    @contextmanager
+    def current():
+        with short_lock(BASE/'run.lock'):receipt();yield
+    return current,sql,instance
 def configured_mailbox(sql):
     row=json.loads(sql('imbc',"""select json_build_object('count',count(*),'value',min(notification_mailbox))
       from organizations where type='imbc'""",{}))
@@ -162,32 +194,45 @@ def scope_header(data):
     check(isinstance(cp,str) and re.fullmatch(r'checkpoint[.][a-zA-Z0-9]{8}',cp))
     return rev,cp
 
-def protocol(sql,ask,send,load=read_web):
-    hello=ask();check(set(hello)=={'op','case','web','mail'} and hello['case'] in ('browser','observer','manufacturer') and hello['op']=='hello' and all(isinstance(hello[k],str) and re.fullmatch('[a-f0-9]{64}',hello[k]) for k in ['web','mail']))
+def protocol(sql,ask,send,current,instance,load=read_web):
+    hello=ask()
+    with current():
+        check(set(hello)=={'op','case','web','mail','instance'} and hello['case'] in ('browser','observer','manufacturer') and hello['op']=='hello' and all(isinstance(hello[k],str) and re.fullmatch('[a-f0-9]{64}',hello[k]) for k in ['web','mail','instance']))
+        check(hello['instance']==instance())
     keys=load(APP+'/kc/realms/imbc/protocol/openid-connect/certs');check(json.loads(keys)['keys'] and digest(keys)==hello['web'])
     messages=json.loads(load(MAIL+'/api/v1/search?query=to%3Aoperator%40operator.local&start=0&limit=10')).get('messages') or []
     check(any(digest(x['ID'].encode())==hello['mail'] and any(a['Address'].lower()=='operator@operator.local' for a in x['To']) for x in messages))
-    mailbox=main_facts(sql);send({'ready':True,'imbcMailbox':mailbox is not None});p=None;proof=False
+    with current():
+        mailbox=main_facts(sql)
+    send({'ready':True,'imbcMailbox':mailbox is not None});p=None;proof=False
     while True:
         data=ask();op=data.get('op')
         if op=='close' and set(data)=={'op'}:send({'closed':True});return
-        if op=='observer' and hello['case']=='observer' and not proof:
-            proof=observer(sql,data);send({'ok':proof})
-        elif op=='absent' and hello['case']=='manufacturer' and p is None and set(data)=={'op','run','bin'}:
-            proposed=identity(data['run'],data['bin']);ok=absent(sql,proposed)
-            if ok:p=proposed
-            send({'ok':ok})
-        elif op=='subject' and p is not None and not proof and set(data)=={'op','hash'}:
-            proof=subject(sql,p,data['hash']);send({'ok':proof})
-        elif op=='counts' and p is not None and proof and set(data)=={'op','request'}:send(counts(sql,p,data['request'],mailbox))
-        else:raise ValueError('unknown operation')
+        with current():
+            if op=='verify' and set(data)=={'op','instance'}:
+                check(data['instance']==hello['instance']==instance());reply={'ok':True}
+            elif op=='observer' and hello['case']=='observer' and not proof:
+                proof=observer(sql,data);reply={'ok':proof}
+            elif op=='absent' and hello['case']=='manufacturer' and p is None and set(data)=={'op','run','bin'}:
+                proposed=identity(data['run'],data['bin']);ok=absent(sql,proposed)
+                if ok:p=proposed
+                reply={'ok':ok}
+            elif op=='subject' and p is not None and not proof and set(data)=={'op','hash'}:
+                proof=subject(sql,p,data['hash']);reply={'ok':proof}
+            elif op=='counts' and p is not None and proof and set(data)=={'op','request'}:reply=None
+            else:raise ValueError('unknown operation')
+        if reply is None:
+            def guarded_sql(*args):
+                with current():return sql(*args)
+            reply=counts(guarded_sql,p,data['request'],mailbox)
+        send(reply)
 def main():
     check(len(sys.argv)==1);sys.dont_write_bytecode=True;signal.alarm(900);end=time.monotonic()+900
     reader=os.fdopen(os.dup(sys.stdin.fileno()),'rb',buffering=0)
     def ask():
         left=end-time.monotonic();check(left>0 and select.select([reader],[],[],left)[0]);raw=reader.readline(600);check(raw.endswith(b'\n'));d=json.loads(raw);check(isinstance(d,dict));return d
-    rev,cp=scope_header(ask());lock,sql=runtime(rev,cp)
-    with lock:protocol(sql,ask,lambda x:print(json.dumps(x,separators=(',',':')),flush=True))
+    rev,cp=scope_header(ask());current,sql,instance=runtime(rev,cp)
+    protocol(sql,ask,lambda x:print(json.dumps(x,separators=(',',':')),flush=True),current,instance)
 if __name__=='__main__':
     try:main()
     except Exception:print('{"refused":true}',flush=True);sys.exit(1)

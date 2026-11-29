@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 import platform
 import re
-import socket
 import stat
 import subprocess
 import sys
@@ -213,8 +213,7 @@ def main() -> None:
     revision, checkpoint, fd = sys.argv[1:]
     check(bool(re.fullmatch(r"[a-f0-9]{40}", revision)) and not revision.startswith("7db4d11")
           and bool(re.fullmatch(r"checkpoint\.[A-Za-z0-9]{8}", checkpoint)) and fd == "8", "invalid activation envelope")
-    check(os.geteuid() == 0 and platform.system() == "Linux" and platform.machine() == "x86_64"
-          and socket.gethostname().split(".")[0] == "imbc-dev", "wrong activation host")
+    check(os.geteuid() == 0 and platform.system() == "Linux" and platform.machine() == "x86_64", "wrong activation host")
     check(not any(key in os.environ for key in ("DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_FILE", "DATABASE_URL", "S3_ENDPOINT")),
           "unexpected inherited environment")
     st = SOCKET.lstat()
@@ -232,12 +231,21 @@ def main() -> None:
     check(Path(__file__).resolve() == src / TOOL, "use the checked-out activation helper")
     for entry in SOURCES:
         private_file(src / entry)
-    git = ["/usr/bin/git", "-C", str(src), "-c", "core.hooksPath=/dev/null"]
-    check(run(git + ["rev-parse", "HEAD"]) == revision and not run(git + ["status", "--porcelain=v1", "--untracked-files=normal"]),
-          "expected a clean exact activation checkout")
-    check(set(run(git + ["ls-files", "--", *SOURCES]).splitlines()) == set(SOURCES), "untracked release helper")
+    # NFR-11: the private deploy receipt authenticates the guard itself before importing it.
+    receipt = work / "qa-source-receipt.json"
+    private_file(receipt, True)
+    check(receipt.stat().st_size <= 32768, "invalid activation receipt")
+    head = src / ".git" / "HEAD"; private_file(head)
+    check(head.read_text().strip() == revision, "wrong checkout revision")
+    entries = json.loads(receipt.read_bytes())
+    check(set(entries) == {"revision", "files"} and entries["revision"] == revision and isinstance(entries["files"], dict), "wrong source receipt")
+    for entry in SOURCES:
+        path = src / entry
+        for parent in path.parents: private_directory(parent)
+        check(hashlib.sha256(path.read_bytes()).hexdigest() == entries["files"].get(entry), "source differs from reviewed release")
     sys.dont_write_bytecode = True
     guard = load(src / GUARD, "staging_scope_guard")
+    guard.machine_identity()
     sync = load(src / SYNC, "staging_scope_reconcile")
     PHASE = "checkpoint"
     guard.check_checkpoint(work, checkpoint)

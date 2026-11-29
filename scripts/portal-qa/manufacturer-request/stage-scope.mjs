@@ -10,6 +10,7 @@ import {get} from 'node:http';
 
 const project='imbc-staging-e8f1692';
 const app='http://127.0.0.1:18080',mail='http://127.0.0.1:18025/dev-mail';
+const receiptUrl=app+'/api/health/qa-instance';
 const relative='scripts/portal-qa/manufacturer-request/stage-scope.py';
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -21,7 +22,7 @@ function privateFile(path){
   check(st.isFile()&&st.uid===process.getuid()&&st.nlink===1&&!(st.mode&0o077));return path;
 }
 function readLoopback(url){
-  check(url.startsWith(app+'/kc/')||url.startsWith(mail+'/api/v1/search?'));
+  check(url===receiptUrl||url.startsWith(app+'/kc/')||url.startsWith(mail+'/api/v1/search?'));
   return new Promise((resolve,reject)=>{
     const req=get(url,{agent:false,timeout:5000},res=>{
       const chunks=[];let size=0;
@@ -92,28 +93,32 @@ async function openStage(){
   const {rev,cp,transport}=localScope(process.env);
   const {opts,host}=transport.broker;
   const mode=process.env.PORTAL_WRITE_CASE==='manufacturer-request'?'manufacturer':process.env.PORTAL_WRITE_CASE==='observer-invitation'?'observer':'browser';
-  const [jwks,listing]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),
+  const [jwks,instanceBytes,listing]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),readLoopback(receiptUrl),
     readLoopback(mail+'/api/v1/search?query=to%3Aoperator%40operator.local&start=0&limit=1')]);
+  const instance=JSON.parse(instanceBytes).instance;check(typeof instance==='string'&&/^[a-f0-9]{64}$/.test(instance));
   const last=JSON.parse(listing).messages?.[0];
   check(JSON.parse(jwks).keys?.length&&typeof last?.ID==='string'&&last.To?.some(x=>x.Address.toLowerCase()==='operator@operator.local'));
   const child=spawn('/usr/bin/ssh',[...opts,host,'sudo','-n','--','/usr/local/libexec/imbc-qa-attest'],{stdio:['pipe','pipe','ignore']});
   child.stdin.on('error',()=>{});const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
-  let closed=false,closing=false,live=true,pending=false,ident,subjectChecked=false,closePromise;const controller=new AbortController();
+  let closed=false,closing=false,live=true,ident,subjectChecked=false,closePromise;const controller=new AbortController();
   const terminate=()=>{child.stdin.end();if(child.exitCode===null)child.kill();};
   const exited=new Promise(resolve=>{const ended=()=>{live=false;if(!closing&&!closed)controller.abort(new Error('Staging attestation lost'));resolve();};child.once('exit',ended);child.once('error',ended);});
   const whileLive=()=>{if(!closed)terminate();};process.once('exit',whileLive);
-  async function ask(data){
-    check(!closed&&live&&!pending);pending=true;let timer;
+  // NFR-11: concurrent browser routes share one ordered request/reply stream.
+  let queue=Promise.resolve();
+  function ask(data){const next=queue.then(()=>exchange(data));queue=next.catch(()=>{});return next;}
+  async function exchange(data){
+    check(!closed&&live);let timer;
     try{
       child.stdin.write(JSON.stringify(data)+'\n');
       const r=await Promise.race([lines.next(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Staging scope timed out')),35000);})]);
       check(!r.done&&r.value.length<500);const result=JSON.parse(r.value);check(result?.refused!==true);return result;
     }catch{terminate();throw Error('Staging scope refused the named check');}
-    finally{clearTimeout(timer);pending=false;}
+    finally{clearTimeout(timer);}
   }
   let imbcMailbox;
   try{child.stdin.write(JSON.stringify({revision:rev,checkpoint:cp})+'\n');
-  const ready=await ask({op:'hello',case:mode,web:sha(jwks),mail:sha(last.ID)});check(ready.ready===true&&typeof ready.imbcMailbox==='boolean');
+  const ready=await ask({op:'hello',case:mode,web:sha(jwks),mail:sha(last.ID),instance});check(ready.ready===true&&typeof ready.imbcMailbox==='boolean');
     imbcMailbox=ready.imbcMailbox;}
   catch(err){process.removeListener('exit',whileLive);terminate();throw err;}
   return {revision:rev,signal:controller.signal,imbcMailbox,commodityCode:'qa_synthetic_alpha_v1',
@@ -121,8 +126,9 @@ async function openStage(){
       try {
       check(live&&!closing&&!closed&&!controller.signal.aborted);
       transport.ensure();
-      const keyBytes=await readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs');
-      check(live&&!closing&&!closed&&sha(keyBytes)===sha(jwks));
+      const [keyBytes,stamp]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),readLoopback(receiptUrl)]);
+      check(sha(keyBytes)===sha(jwks)&&JSON.parse(stamp).instance===instance);
+      check((await ask({op:'verify',instance})).ok===true&&live&&!closing&&!closed);
       } catch { controller.abort();terminate();throw Error('Staging identity lost'); }
     },
     async checkObserver({account,organization,run,hash}){

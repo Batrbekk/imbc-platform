@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { qaInstanceReceipt } from '../src/modules/health/qa-instance.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { writeNativeArtifact } from './support/native-artifacts.js';
@@ -208,6 +209,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
     configureHttp(a);
     return a;
   };
+  // NFR-11: only the isolated Docker API instance can identify itself to the browser QA broker.
+  it('binds the isolated staging receipt to the Docker hostname; other origins have no QA route', async () => {
+    const isolated = 'http://127.0.0.1:18080';
+    const id = 'abbacafe7890';
+    expect(qaInstanceReceipt(isolated, id)).toBe(createHash('sha256').update('imbc-qa-instance-v1:' + id).digest('hex'));
+    expect(qaInstanceReceipt(isolated, 'not-a-container')).toBeNull();
+    expect(qaInstanceReceipt('https://fixture.example.invalid', id)).toBeNull();
+  });
   beforeAll(async () => {
     const u = new URL(process.env.TEST_DATABASE_URL!);
     if (u.hostname !== '127.0.0.1' || u.port !== String(nativeContext().port) || u.pathname !== '/imbc_auth_test')
@@ -443,6 +452,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
     expect(app.get(FilePublicationReconciliationService).isReady()).toBe(true);
+    expect((await call('GET', '/api/health/qa-instance', 'none')).status).toBe(404);
     const ready = await call('GET', '/api/health/ready', 'none');
     expect(ready.status).toBe(200);
     expect(ready.data.checks).toEqual({
