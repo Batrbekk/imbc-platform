@@ -54,16 +54,7 @@ async function screenMarkers(api, pathname, data) {
     const dto = await data.json();
     assert(Array.isArray(dto.items) && (dto.supportEmail === null || typeof dto.supportEmail === 'string'));
     const selectors = ['[data-cabinet-result="'+resultNodes[key]+'"]'];
-    if (key === 'v1/audit/director/events') {
-    const dto = await data.json();
-    assert(Number.isSafeInteger(dto.total) && dto.total >= 0 && dto.summary?.entries === dto.total && Array.isArray(dto.items));
-    const area='[data-screen="GD-audit"]', selectors=[area+' [data-audit-kpi="entries"] .kpi-value'];
-    const id=dto.items[0]?.id;
-    if (dto.items.length) { assert(typeof id==='string' && /^[0-9a-f-]{36}$/i.test(id)); selectors.push(area+' [data-fa="director-audit-detail"][data-fv="'+id+'"]'); }
-    else selectors.push(area+' [data-cabinet-result="director-audit"] .empty-state');
-    return {selectors, count:dto.total};
-  }
-  if (key === 'v1/help') {
+    if (key === 'v1/help') {
       if (dto.items.length) {
         const first = dto.items[0]; assert(typeof first.id === 'string' && /^[0-9a-f-]{36}$/i.test(first.id) && typeof first.title === 'string');
         selectors.push('#help-question-'+first.id);

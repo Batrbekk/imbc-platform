@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import {observeProject,checkProjectAudit} from './phase-b-witness.mjs';
 
 // OP-04 browser assertions shared by the genuine two-role staging run and an offline, synthetic UI receipt.
 
@@ -122,6 +123,8 @@ async function runDirectorOperator() {
     process.exit(1);
   }
 
+  const phaseB=process.env.PORTAL_PHASE_B_PROOF==='1';
+  if(phaseB) assert.notEqual(process.env.PORTAL_QA_SCOPE,'isolated-staging','B4 is a local witness; historical staging remains unchanged');
   const apiRoot = '/api/v1/lps/';
   const locale = 'en';
   const marker = 'SYNTHETIC LPS QA ' + randomUUID();
@@ -174,7 +177,7 @@ async function runDirectorOperator() {
     operatorSearchAndSort: 0,
     commodityGroupExercised: 0,
   };
-  let base, browser, session, operator, page, actorId, permit, t, complete;
+  let base, browser, session, operator, observer, page, actorId, permit, t, complete;
   let step = 1;
 
   function detail(record) {
@@ -251,13 +254,21 @@ async function runDirectorOperator() {
   const dialog = (name) => page.getByRole('dialog', { name, exact: true });
   const field = (scope, name) => scope.getByRole('textbox', { name, exact: true });
   const save = (scope) => button(scope, t.lps.save).click();
-  const rowWith = (label) => page.getByRole('row').filter({ has: page.getByRole('cell', { name: label, exact: true }) });
+  const rowWith = (label) => phaseB && [entry.initial,entry.updated].includes(label)
+    ? page.locator('tr[data-open-lps]').filter({has:page.getByText(label,{exact:true})})
+    : page.getByRole('row').filter({ has: page.getByRole('cell', { name: label, exact: true }) });
+  const entryAction=async(label,action)=>{
+    if(!phaseB)return button(rowWith(label),action).click();
+    const record=rowWith(label);assert.equal(await record.getAttribute('data-open-lps'),entry.id);
+    await record.locator('#project-open-'+entry.id).click();
+    await button(page.locator('[data-panel-kind="lps-detail"]'),action).click();
+  };
 
   async function gotoFiltered(record) {
     // This acceptance case proves the historical full staff table; the normal director landing is the project register.
-    const url = base + record.page + '?' + new URLSearchParams({ ...(record===entry?{archive:'1'}:{}), q: marker });
+    const url = base + record.page + '?' + new URLSearchParams({ ...(record===entry && !phaseB?{archive:'1'}:{}), q: marker });
     const [response] = await Promise.all([
-      page.waitForResponse(r => matchesLpsGet(r, base, record.api, { q: marker, locale })),
+      page.waitForResponse(r => matchesLpsGet(r, base, phaseB && record===entry?apiRoot+"director/projects":record.api, { q: marker, locale })),
       page.goto(url),
     ]);
     assert.equal(response.status(), 200);
@@ -346,7 +357,7 @@ async function runDirectorOperator() {
     assert.equal(receipt[key], 404);
     assert.equal((await list(record)).length, 0);
     await gotoFiltered(record);
-    await page.getByText(t.lps.noMatches, { exact: true }).waitFor();
+    if(phaseB && record===entry)await page.locator("#view-op04 .empty-state").waitFor();else await page.getByText(t.lps.noMatches, { exact: true }).waitFor();
     receipt.rereadChecks++;
   }
 
@@ -395,6 +406,7 @@ async function runDirectorOperator() {
     [session, operator] = logins.map(({ value }) => value);
     assert.notEqual(session.context, operator.context);
     assert.notEqual(session.page, operator.page);
+    if(phaseB){observer=await runner.signIn('observer',locale);assert(observer.context!==operator.context&&observer.context!==session.context);receipt.phaseB={observerReads:0,observedCsvEvents:0,observerJournalRefused:false};}
     ({ page } = session);
     t = runner.dictionary(locale);
     const [me, opMe] = await Promise.all([get('/api/auth/me'), get('/api/auth/me', operator.page)]);
@@ -535,10 +547,11 @@ async function runDirectorOperator() {
     receipt.operatorStaffRead = (await get(detail(entry) + '?locale=' + locale, operator.page)).status();
     assert.equal(receipt.operatorStaffRead, 403);
     await checkOperator(made, 'operatorAfterCreate');
+    if(phaseB){await observeProject({base,page:observer.page,marker,id:entry.id,expected:made,privateMarker});receipt.phaseB.observerReads++;}
 
     // 4: Edit only the exact linked project and re-read it after navigation.
     step = 4;
-    await button(rowWith(entry.initial), t.lps.edit).click();
+    await entryAction(entry.initial,t.lps.edit);
     const editEntry = dialog(t.lps.editEntry);
     await field(editEntry, t.lps.scopeRequired).fill(entry.updated);
     await field(editEntry, t.lps.columns.plannedLaunch).fill(launches.updated);
@@ -573,6 +586,7 @@ async function runDirectorOperator() {
     receipt.rereadChecks++;
     step = 40;
     await checkOperator(changed, 'operatorAfterUpdate', entry.initial);
+    if(phaseB){await observeProject({base,page:observer.page,marker,id:entry.id,expected:changed,privateMarker});receipt.phaseB.observerReads++;}
 
     // 5: Rename the owned company and confirm the project displays the joined name after reload.
     step = 5;
@@ -604,10 +618,11 @@ async function runDirectorOperator() {
     receipt.rereadChecks++;
     step = 50;
     await checkOperator(renamed, 'operatorAfterRename');
+    if(phaseB){await observeProject({base,page:observer.page,marker,id:entry.id,expected:renamed,privateMarker});receipt.phaseB.observerReads++;}
 
     // 6–7: Delete the verified IDs in dependency order; both lists and detail GETs must agree.
     step = 6;
-    await button(rowWith(entry.updated), t.lps.delete).click();
+    await entryAction(entry.updated,t.lps.delete);
     const deleteEntry = dialog(t.lps.deleteEntry);
     await deleteEntry.getByText(company.updated + ' — ' + entry.updated, { exact: true }).waitFor();
     await mutate('DELETE', detail(entry), 204, 'deleteEntry', () => button(deleteEntry, t.lps.delete).click());
@@ -615,6 +630,7 @@ async function runDirectorOperator() {
     await absent(entry, 'entryAfterDelete');
     step = 60;
     await checkOperator(null, 'operatorAfterDelete');
+    if(phaseB){await observeProject({base,page:observer.page,marker,id:entry.id,expected:null,privateMarker});receipt.phaseB.observerReads++;}
 
     step = 7;
     await gotoFiltered(company);
@@ -626,9 +642,15 @@ async function runDirectorOperator() {
     await deleteCompany.waitFor({ state: 'hidden' });
     await absent(company, 'companyAfterDelete');
     complete = true;
+    if(phaseB){
+      step=70;receipt.phaseB.observedCsvEvents=await checkProjectAudit({base,page,id:entry.id,actorId,privateMarker});
+      await Promise.all([observer.page.waitForURL(base+'/dashboard'),observer.page.goto(base+'/admin/audit')]);
+      await observer.page.locator('#view-op01 #kpi-manufacturers a').waitFor();
+      assert.equal(await observer.page.locator('[data-screen="GD-audit"]').count(),0);receipt.phaseB.observerJournalRefused=true;
+    }
 
     step = 8;
-    const signingOut = await Promise.allSettled([runner.signOut(session), runner.signOut(operator)]);
+    const signingOut = await Promise.allSettled([runner.signOut(session), runner.signOut(operator), ...(observer?[runner.signOut(observer)]:[])]);
     assert(signingOut.every(({ status }) => status === 'fulfilled'));
     receipt.logout = 1;
     receipt.operatorLogout = 1;
