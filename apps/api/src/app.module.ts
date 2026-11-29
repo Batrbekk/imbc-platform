@@ -1,4 +1,9 @@
 import { OwnImbcRequestsController, OwnManufacturerRequestsController, SendManufacturerRequestController, StaffImbcRequestsController, StaffOperatorRequestsController, ManufacturerRequestsController, RequestReconciliationController } from './modules/operator-requests/operator-requests.controller.js';
+import { PortalInquiriesController } from './modules/operator-requests/thread-controller.js';
+import { PortalInquiriesService } from './modules/operator-requests/thread-service.js';
+import { InquiryContextGuard } from './modules/operator-requests/thread-access.js';
+import { PortalInquiryFilesController } from './modules/operator-requests/portal-inquiry-files.controller.js';
+import { PortalInquiryFilesService } from './modules/operator-requests/portal-inquiry-files.service.js';
 import { OperatorRequestsService } from './modules/operator-requests/operator-requests.service.js';
 import { MigrationInvitesModule } from './modules/migration-invites/migration-invites.module.js';
 import { OperatorCooperationController, OperatorCooperationReviewsController } from './modules/operator-cooperation/operator-cooperation.controller.js';
@@ -50,6 +55,8 @@ import { InitialImportModule } from './modules/initial-import/initial-import.mod
 import { CatalogService } from './modules/catalog/catalog.service.js';
 import { ExportSubscriptionDownloadsController } from './modules/catalog/export-subscription-download.controller.js';
 import { ExportSubscriptionDownloadService } from './modules/catalog/export-subscription-download.service.js';
+import { PortalExportWorkspaceController } from './modules/catalog/portal-export-workspace.controller.js';
+import { PortalExportWorkspaceService } from './modules/catalog/portal-export-workspace.service.js';
 import { ExportSubscriptionsController } from './modules/catalog/export-subscriptions.controller.js';
 import { ExportSubscriptionsService } from './modules/catalog/export-subscriptions.service.js';
 import { DictionariesController } from './modules/dictionaries/dictionaries.controller.js';
@@ -188,10 +195,13 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ForecastIntakeController,
     CatalogController,
     CatalogDeliveryController,
+    PortalExportWorkspaceController,
     ExportSubscriptionsController,
     ExportSubscriptionDownloadsController,
     CatalogPullAdminController,
     CatalogPullController,
+    PortalInquiriesController,
+    PortalInquiryFilesController,
     OwnImbcRequestsController,
     OwnManufacturerRequestsController,
     SendManufacturerRequestController,
@@ -319,9 +329,13 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     },
     CatalogService,
     CatalogDeliveryService,
+    PortalExportWorkspaceService,
     ExportSubscriptionsService,
     ExportSubscriptionDownloadService,
     CatalogPullService,
+    InquiryContextGuard,
+    PortalInquiriesService,
+    PortalInquiryFilesService,
     OperatorRequestsService,
     ReviewsService,
     ReviewAssignmentService,

@@ -98,3 +98,11 @@ Table portal_inquiry_list_snapshot {
   }
   Note: 'Opaque per-user list cutoff for bulk read, retained 24 hours and at most 128 per user. Uncommitted messages excluded from the list remain unread even if their wall-clock timestamp predates the list.'
 }
+
+
+// NOT-07, NOT-08, NOT-13, NOT-14. Snapshot is private; neither list nor thread DTO returns it.
+Table portal_inquiry_notice {
+  message_id uuid [pk, ref: > portal_inquiry_message.id]
+  rule text [not null, note: 'Opening notice or first answer by the original counterparty']
+  contacts jsonb [not null, note: 'Immutable list of manufacturer contact recipients for NOT-13; otherwise empty']
+}

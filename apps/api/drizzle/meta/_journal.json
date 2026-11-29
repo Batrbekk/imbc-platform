@@ -470,6 +470,13 @@
       "when": 1795958740239,
       "tag": "0066_portal_export_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795959122451,
+      "tag": "0067_portal_inquiry_notice",
+      "breakpoints": true
     }
   ]
 }

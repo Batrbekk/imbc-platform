@@ -101,6 +101,7 @@ export const portalInquiryMessageSchema = z.strictObject({
   sentAt: instant,
   attachments: z.array(portalInquiryAttachmentSchema),
 });
+export const portalInquiryBadgeSchema = z.strictObject({ unreadRepliedCount: count });
 export const portalInquiryListSchema = z.strictObject({
   items: z.array(portalInquiryRowSchema).max(100),
   total: count,
@@ -109,6 +110,7 @@ export const portalInquiryListSchema = z.strictObject({
   tabs: z.strictObject({ all: count, incoming: count, outgoing: count }),
   kpis: z.strictObject({ all: count, waiting: count, replied: count, private: count }),
   unreadCount: count,
+  unreadRepliedCount: count,
   authors: z.array(z.string()),
   asOf: instant,
 });

@@ -36,6 +36,7 @@
       "test/native-exclusive-reset.integration.test.ts",
       "test/portal-export-workspace.integration.test.ts",
       "test/portal-thread.integration.test.ts",
+      "test/portal-inquiry-http.integration.test.ts",
       "test/account-inactivity.integration.test.ts",
       "test/account-lifecycle.integration.test.ts",
       "test/accounts.integration.test.ts",

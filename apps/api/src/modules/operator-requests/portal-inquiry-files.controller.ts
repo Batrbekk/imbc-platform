@@ -10,6 +10,7 @@ import {
   StreamableFile,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiConsumes, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -18,11 +19,13 @@ import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, Can } from '../auth/guards.js';
 import { PRESENTATION_MEDIA_TYPE } from '../files/file-format.js';
 import { contentDisposition } from '../files/files.controller.js';
+import { InquiryContextGuard } from './thread-access.js';
 import { inquiryUploadInterceptor } from './portal-inquiry-files.validation.js';
 import { PortalInquiryFilesService } from './portal-inquiry-files.service.js';
 
 @ApiTags('inquiries')
 @Controller('v1/inquiries')
+@UseGuards(InquiryContextGuard)
 export class PortalInquiryFilesController {
   constructor(private readonly files: PortalInquiryFilesService) {}
 

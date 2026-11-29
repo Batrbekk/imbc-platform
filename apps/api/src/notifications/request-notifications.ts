@@ -25,6 +25,22 @@ export async function requestNoticeContext(db: Database, job: NotifyJob) {
     new PermanentNotificationError(
       "request notification: invalid immutable event scope",
     );
+  if (job.related?.type === "portal_inquiry_message") {
+    if (!isRequestNotice(job.rule) || job.eventKey !== job.rule + ":inquiry:" + job.related.id ||
+        job.organizationId !== undefined || Object.keys(job.params).length) throw fail();
+    const raw = (await db.execute<{ context: unknown }>(
+      sql`select portal_inquiry_notice_context(${job.related.id}) context`,
+    )).rows[0]?.context;
+    const result = z.strictObject({
+      id: z.uuid(), rule: z.enum(rules), senderId: z.uuid(), operatorOrg: z.uuid(), profileId: z.uuid().nullable(),
+      manufacturerOrg: z.uuid().nullable(), contacts, record: z.record(z.string(),z.unknown()), view: z.record(z.string(),z.unknown()),
+    }).safeParse(raw);
+    if (!result.success) throw fail();
+    const c = result.data;
+    if (c.id !== job.related.id || c.rule !== job.rule || (job.profileId ?? null) !== c.profileId ||
+        (c.rule === "NOT-08" || c.rule === "NOT-14" ? job.accountId !== c.senderId : job.accountId !== undefined)) throw fail();
+    return c;
+  }
   if (
     !isRequestNotice(job.rule) ||
     job.related?.type !== "request_operation" ||
@@ -139,8 +155,9 @@ export async function renderRequestNotice(
               ?.organizationName === "string"
           ? (v.profile as { organizationName: string }).organizationName
           : "";
-  const target =
-    job.rule === "NOT-07"
+  const target = job.related?.type === "portal_inquiry_message"
+    ? (job.rule === "NOT-07" || (job.rule === "NOT-13" && !producerSafe) ? "/imbc/requests/inbox" : producerSafe ? "/manufacturer/requests/inbox" : "/operator/requests")
+    : job.rule === "NOT-07"
       ? "/imbc/requests"
       : job.rule === "NOT-13"
         ? producerSafe

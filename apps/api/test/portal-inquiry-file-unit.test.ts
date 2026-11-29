@@ -23,7 +23,10 @@ const doubles = vi.hoisted(() => ({
   audit: vi.fn(),
   rolledBack: new WeakSet<object>(),
 }));
-vi.mock('../src/modules/operator-requests/thread-access.js', () => ({ inquiryTransaction: doubles.transaction }));
+vi.mock('../src/modules/operator-requests/thread-access.js', async (original) => ({
+  ...(await original<typeof import('../src/modules/operator-requests/thread-access.js')>()),
+  inquiryTransaction: doubles.transaction,
+}));
 vi.mock('../src/modules/operator-requests/thread-store.js', () => ({
   inquiryStore: { registerAttachment: doubles.register, getAttachment: doubles.get },
 }));
@@ -211,6 +214,8 @@ it('serves the concrete HTTP routes as a private attachment download through the
     const base = (await app.getUrl()) + '/api/v1/inquiries';
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(pdf)]), 'OP.name.pdf');
+    const stale = await fetch(base + '/attachments', {method:'POST',body:form,headers:{'x-imbc-inquiry-context':'stale-session'}});
+    expect(stale.status).toBe(409);
     const receipt = await fetch(base + '/attachments', { method: 'POST', body: form });
     expect(receipt.status).toBe(201);
     const meta = (await receipt.json()) as { id: string };

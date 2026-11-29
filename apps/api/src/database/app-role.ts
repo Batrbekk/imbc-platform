@@ -139,6 +139,10 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     await applyExportSubscriptionGrants(client, role);
     await applyNdaPublicationGrants(client, role);
     await applyInitialImportGrants(client, role);
+    if ((await client.query("select to_regclass('public.portal_inquiry_notice') is not null installed")).rows[0]?.installed) {
+      await client.query(`REVOKE ALL ON portal_inquiry_notice FROM ${name}`);
+      await client.query(`GRANT EXECUTE ON FUNCTION portal_inquiry_notice_context(uuid), portal_inquiry_notice_job(uuid,uuid,uuid), portal_inquiry_badge(uuid,uuid) TO ${name}`);
+    }
     await applyOperatorRequestsGrants(client,role);
     await applyAgarCdpTier3Grants(client, role);
     await applyAgarRequestGrants(client, role);
