@@ -10,8 +10,10 @@ import {
   verifyStageBrowserTransport,
 } from './qa-target.mjs';
 import { checkCabinetRoute } from './cabinet-route.mjs';
+import { assertMobileAccountMenu } from './cabinet-navigation.mjs';
 
 const { chromium } = await import(process.env.PORTAL_PLAYWRIGHT_MODULE || 'playwright');
+const fixtureNav = ['/dashboard', '/catalog', '/lps/operator'];
 const account = '<h1>Account</h1><dl><dt>Role</dt><dd>Manufacturer</dd></dl>';
 async function fixture(fn, lag = 0) {
   const apiRequests = [];
@@ -36,6 +38,19 @@ async function fixture(fn, lag = 0) {
     }
     if (url.pathname.startsWith('/assets/')) return res.end('static');
     const mode = url.searchParams.get('mode');
+    const nav =
+      '<nav id="desktop-role-nav">' +
+      (mode === 'missing-menu' ? [] : fixtureNav)
+        .map(
+          (h) =>
+            '<a class="top-nav-tab" ' +
+            (h === url.pathname || (mode === 'wrong-current' && h === '/dashboard') ? 'aria-current="page"' : '') +
+            ' href="' +
+            h +
+            '">Menu</a>',
+        )
+        .join('') +
+      '</nav>';
     res.writeHead(200, { 'content-type': 'text/html' });
     if (url.pathname !== '/account') {
       const route = url.pathname,
@@ -67,7 +82,8 @@ async function fixture(fn, lag = 0) {
         fragment += '<div role="alert" class="error-retry"><div class="empty-state">Rejected DTO</div></div>';
       if (mode === 'old-error') fragment += '<div role="alert" data-slot="alert" class="text-destructive">Error</div>';
       return res.end(
-        '<link rel="icon" href="data:,"><main id="main-content"><h1>Screen title</h1><div id="result"></div></main><script>fetch(' +
+        nav +
+          '<link rel="icon" href="data:,"><main id="main-content"><h1>Screen title</h1><div id="result"></div></main><script>fetch(' +
           JSON.stringify(endpoint + '?mode=' + mode) +
           ').then(r=>r.json()).then(()=>document.querySelector("#result").innerHTML=' +
           JSON.stringify(fragment) +
@@ -83,7 +99,8 @@ async function fixture(fn, lag = 0) {
       if (${mode !== 'stuck'}) setTimeout(()=>document.querySelector('main').innerHTML=${JSON.stringify(account)},75);
     })();`;
     res.end(
-      '<link rel="icon" href="data:,"><main id="main-content"><h1>Account</h1><p>Loading…</p></main><script>' +
+      nav +
+        '<link rel="icon" href="data:,"><main id="main-content"><h1>Account</h1><p>Loading…</p></main><script>' +
         program +
         '</script>',
     );
@@ -121,11 +138,12 @@ async function fixture(fn, lag = 0) {
             '/catalog': '/api/v1/catalog/search',
             '/lps/operator': '/api/v1/lps/operator/projects',
           }[route],
-          nav: [],
+          nav: fixtureNav,
           staging: true,
           timeoutMs,
         }),
       apiRequests,
+      page,
     );
   } finally {
     await chrome?.close();
@@ -179,5 +197,38 @@ test('an operator screen must render results matching its 200 DTO; errors and ti
         assert.equal(check.failurePhase, 'render');
       }
     }
+  });
+});
+
+test('an empty role menu or wrong aria-current on the account page is not a passing cabinet', async () => {
+  await fixture(async (visit) => {
+    for (const mode of ['missing-menu', 'wrong-current']) {
+      const result = await visit(mode, 1200);
+      assert.equal(result.dataStatus, 200);
+      assert.equal(result.passed, false);
+      assert.equal(result.failurePhase, 'navigation-menu');
+    }
+  });
+});
+
+test('a responsive navigation check opens the mobile sheet, inspects its links and restores desktop', async () => {
+  await fixture(async (_visit, _requests, page) => {
+    const anchors = fixtureNav.map((h) => '<a href="' + h + '">Menu</a>').join('');
+    await page.setContent(
+      '<style>@media(max-width:700px){#desktop-role-nav{display:none}}@media(min-width:701px){#mobile-nav-trigger{display:none}}</style><nav id="desktop-role-nav">' +
+        anchors +
+        '</nav><button id="mobile-nav-trigger" onclick="this.nextElementSibling.showModal()">Menu</button><dialog id="mobile-nav-sheet"><nav id="mobile-role-nav">' +
+        anchors +
+        '</nav><button id="mobile-nav-close" onclick="this.parentElement.close()">Close</button></dialog>',
+    );
+    const viewport = page.viewportSize();
+    await assertMobileAccountMenu(page, fixtureNav);
+    assert.deepEqual(page.viewportSize(), viewport);
+    await page
+      .locator('#mobile-role-nav a')
+      .last()
+      .evaluate((e) => e.remove());
+    await assert.rejects(assertMobileAccountMenu(page, fixtureNav), { name: 'AssertionError' });
+    assert.deepEqual(page.viewportSize(), viewport);
   });
 });

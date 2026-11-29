@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { qaLoginPolicy } from './qa-target.mjs';
+import { assertRoleMenu } from './cabinet-navigation.mjs';
 
 const cleanType = (e) => (e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name || 'error');
 const timeoutError = () => Object.assign(new Error('Cabinet route deadline exceeded'), { name: 'TimeoutError' });
@@ -155,11 +156,8 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     assert.equal(await main.locator(problemSelector).count(), 0);
     assert((await main.innerText({ timeout: remaining() })).trim().length > 0);
     assert.equal(new URL(page.url()).pathname, target.pathname);
-    if (nav.includes(target.pathname)) {
-      const active = page.locator('.top-nav-tab[aria-current="page"]');
-      assert.equal(await active.count(), 1);
-      assert.equal(await active.getAttribute('href', { timeout: remaining() }), target.pathname);
-    }
+    phase = 'navigation-menu';
+    await assertRoleMenu(page, nav, target.pathname, { timeout: remaining() });
     // Include the requests the screen has already started, without waiting on the next polling cycle.
     phase = 'render-requests';
     await within(Promise.all([...pending.values()].map((v) => v.promise)));

@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { base, browser, roles, signIn, signOut } from './browser.mjs';
 
 import { checkCabinetRoute } from './cabinet-route.mjs';
+import { expectedRoleMenu, assertRoleMenu, assertMobileAccountMenu } from './cabinet-navigation.mjs';
 
 const endpoints = {
   '/account': 'auth/me',
@@ -27,7 +28,6 @@ const endpoints = {
   '/admin/technical-requirements': 'v1/admin/technical-requirements/products',
   '/admin/migration-invitations': 'v1/admin/migration-invitations',
   '/admin/audit': 'v1/audit',
-  '/admin/audit/snapshots': 'v1/audit/snapshots',
   '/lps/audit': 'v1/lps/audit',
   '/dashboard': 'v1/dashboard',
   '/lps/operator': 'v1/lps/operator/projects',
@@ -110,9 +110,13 @@ const locales = {
   observer: 'en',
 };
 const receipt = { roles: [], started: new Date().toISOString() };
+if (process.env.PORTAL_QA_SCOPE === 'isolated-staging') {
+  assert(/^[0-9a-f]{40}$/.test(process.env.PORTAL_STAGE_REVISION ?? ''));
+  receipt.revision = process.env.PORTAL_STAGE_REVISION;
+}
 const cleanType = (e) => (e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name || 'error');
 async function checkPage(s, path, nav) {
-  const {page,role}=s;
+  const { page, role } = s;
   const api =
     '/api/' +
     (path === '/technical-requirements' && role !== 'manufacturer'
@@ -120,7 +124,7 @@ async function checkPage(s, path, nav) {
       : role === 'operator' && path === '/dashboard'
         ? 'v1/dashboard/overview'
         : endpoints[path]);
-  return checkCabinetRoute({page,base,path,api,nav,staging:process.env.PORTAL_QA_SCOPE === "isolated-staging"});
+  return checkCabinetRoute({ page, base, path, api, nav, staging: process.env.PORTAL_QA_SCOPE === 'isolated-staging' });
 }
 async function checkDashboardLinks(s) {
   const { page, role } = s;
@@ -183,9 +187,20 @@ try {
     try {
       s = await signIn(role, locales[role]);
       r.auth = true;
-      const nav = await s.page
-        .locator('.top-nav-tab[href]')
-        .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('href')));
+      step = 'menu-contract';
+      let published;
+      if (role === 'manufacturer') {
+        // The API, independent of the menu, decides whether publication-gated links must exist.
+        const state = await s.page.evaluate(async () => {
+          const response = await fetch('/api/auth/me', { cache: 'no-store', redirect: 'error' });
+          const me = await response.json();
+          return { status: response.status, role: me.user?.role, published: me.manufacturerProfilePublished };
+        });
+        assert.equal(state.status, 200);
+        assert.equal(state.role, role);
+        published = state.published;
+      }
+      const nav = expectedRoleMenu(role, published);
       const paths = [...new Set([...plans[role], ...nav, '/account'])];
       step = 'routes';
       for (const path of paths) {
@@ -210,14 +225,35 @@ try {
         if (!check.passed && (check.failurePhase === 'navigation' || check.failure === 'TimeoutError'))
           throw new Error('Unfinished cabinet route');
       }
+      if (r.routes.find((item) => item.path === '/account')?.passed) {
+        step = 'mobile-navigation';
+        await assertMobileAccountMenu(s.page, nav);
+        r.mobileNavigation = true;
+      }
+      if (role === 'administrator') {
+        step = 'legacy-audit-redirect';
+        const response = await s.page.goto(base + '/admin/audit/snapshots', { waitUntil: 'commit' });
+        assert.equal(response?.status(), 200);
+        await s.page.waitForURL(base + '/admin/audit');
+        await s.page.locator('#main-content h1').first().waitFor();
+        await assertRoleMenu(s.page, nav, '/admin/audit');
+        r.legacyAuditRedirect = true;
+      }
       if (['observer', 'director'].includes(role)) {
         step = 'dashboard-drilldowns';
         r.dashboard = await checkDashboardLinks(s);
       }
       step = 'boundaries';
       const [path, api] = forbidden[role];
-      const denied = await s.page.evaluate(async (x) => (await fetch(x, { cache: 'no-store' })).status, api);
-      assert.equal(denied, 403);
+      r.deniedApi = [];
+      for (const endpoint of role === 'operator' ? [api, '/api/v1/reviews/queue'] : [api]) {
+        const denied = await s.page.evaluate(
+          async (x) => (await fetch(x, { cache: 'no-store', redirect: 'error' })).status,
+          endpoint,
+        );
+        r.deniedApi.push({ path: endpoint, status: denied });
+        assert.equal(denied, 403);
+      }
       await s.page.goto(base + path);
       await s.page.waitForURL((u) => u.origin === base && u.pathname === s.home);
       r.permissions = true;
