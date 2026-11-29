@@ -7,7 +7,7 @@ import {
   mainInformationReadSchema,
 } from '@imbc/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import {
   companyFounder,
@@ -63,8 +63,14 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
   }
 
   private async row(tx: Database, context: SectionContext) {
+    // The exact 0033 recovery path also rebuilds cards with this reader. JSON field lookup
+    // returns SQL NULL when the historical row predates branding (0083); writes still use typed columns.
     const [row] = await tx
-      .select()
+      .select({
+        ...getTableColumns(mainInformation),
+        companyDescription: sql<string | null>`to_jsonb(${mainInformation}) ->> 'company_description'`,
+        logoFileId: sql<string | null>`to_jsonb(${mainInformation}) ->> 'logo_file_id'`,
+      })
       .from(mainInformation)
       .where(
         and(

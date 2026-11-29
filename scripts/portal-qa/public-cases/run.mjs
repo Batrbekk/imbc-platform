@@ -85,8 +85,14 @@ export async function runPublic({revision,accounts,fixed,operator,writeCases,out
         catch{report.cases[name]=result('public',false,'Проверка интерфейса, ответа сервера или прав не прошла');}save();
       }
       for(const n of manufacturerCases)if(writeCases.has(n))report.cases[n]=result('public',null,'Нет зарегистрированной, принадлежащей этому прогону тестовой компании');
+      ctx.recordProducerCase=async(k,status,detail)=>{
+        assert(manufacturerCases.includes(k)&&['passed','failed','untested'].includes(status));
+        if(status==='passed'){const good=producerResult(k,detail);report.cases[k]=result('public',good,good?undefined:'Не получено подтверждение сценария');}
+        else report.cases[k]=result('public',status==='failed'?false:null,typeof detail==='string'&&/^[a-z_]{3,90}$/.test(detail)?detail:'Не подтверждено');
+        save();
+      };
       if(provision && manufacturerCases.some(n=>writeCases.has(n))){
-        try{const evidence=await runOwnedManufacturerCases(ctx,provision);for(const [k,v] of Object.entries(evidence)){const good=producerResult(k,v);report.cases[k]=result('public',good,good?undefined:'Не получено подтверждение сценария');}}
+        try{await runOwnedManufacturerCases(ctx,provision);}
         catch{report.fixtureError='Прогон производителя прерван; успешный результат не присвоен';}
       }
     }else for(const n of Object.keys(report.cases))report.cases[n]=result('public',null,'Вход, права и выход шести ролей не подтверждены');
