@@ -59,7 +59,10 @@ export async function read(ctx, page, path, expected = 200) {
     const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     return { status: r.status, body: await r.json() };
   }, path);
-  assert.equal(response.status, expected, 'Scoped read returned unexpected status');
+  assert(
+    (Array.isArray(expected) ? expected : [expected]).includes(response.status),
+    'Scoped read returned unexpected status',
+  );
   return response.body;
 }
 export async function actor(ctx, session, role) {
@@ -111,7 +114,20 @@ export async function participants(ctx, f, roles, work) {
 export async function choose(p, trigger, label) {
   await trigger.click();
   const opt = p.getByRole('option', { name: label, exact: typeof label === 'string' });
-  await opt.click();
+  try {
+    await opt.click();
+  } catch (error) {
+    // Bounded, nonidentifying diagnostics only; never copy the DOM, labels, URLs, or browser error messages.
+    const count = await opt.count();
+    error.safeChoice = {
+      found: count,
+      expanded: (await trigger.getAttribute('aria-expanded')) === 'true',
+      visible: count === 1 && (await opt.isVisible()),
+      disabled: count === 1 && !(await opt.isEnabled()),
+      visibleOptions: await p.getByRole('option').count(),
+    };
+    throw error;
+  }
 }
 export async function pageCard(ctx, p, f) {
   const c = await got(ctx, p, '/api/v1/catalog/companies/' + f.profileId, 'GET', () =>

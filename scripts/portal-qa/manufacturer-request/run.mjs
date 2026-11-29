@@ -440,7 +440,11 @@ try {
   await blockRegisteredAccount();
   mark('sign-out');
   const logout = [expert, administrator, operator, other];
-  await Promise.all(logout.map((session) => runner.signOut(session)));
+  const signouts = await Promise.allSettled(logout.map(async (session) => {
+    if (matrix) await session.page.goto(base + '/'); // A read-only drawer or the returned inbox can cover the shell menu.
+    await runner.signOut(session);
+  }));
+  assert(signouts.every((s)=>s.status==='fulfilled'), 'owned participant logout failed');
   receipt.logouts = logout.length;
   receipt.passed = 1;
 } catch (error) {
@@ -450,6 +454,7 @@ try {
   if(ownCheck) {receipt.check=ownCheck[1]+':'+ownCheck[2];receipt.failureType=error?.name==='TimeoutError'?'timeout':'assertion_or_browser';}
   else if(source) receipt.check=source[1]+':'+source[2];
   if (!isStaging && error?.safeFactCheck) receipt.factCheck = error.safeFactCheck;
+  if (!isStaging && error?.safeChoice) receipt.choice=error.safeChoice;
   if (apiFailure) receipt.apiFailure = apiFailure;
   process.exitCode = 1;
 } finally {

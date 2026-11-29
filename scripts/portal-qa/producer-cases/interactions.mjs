@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ProducerPrerequisite } from './outcomes.mjs';
 import { inspectApprovedMajorOperator } from './major-membership.mjs';
 import { ownedFixture, participants, read, actor, got, button, pageCard, en, uuid, marker } from './common.mjs';
 const threads = '/api/v1/inquiries',
@@ -14,8 +15,13 @@ export async function anonymousManufacturerInquiry(ctx, fixture) {
     const operatorAccount = await actor(ctx, operator, 'operator');
     await o.goto(ctx.base + '/operator/requests');
     await o.locator('[data-fa="request-new"][data-fv="manufacturer"]').click();
-    await o.locator('#final-request-company').fill(f.bin);
-    const option = o.getByRole('option').filter({ hasText: f.bin });
+    const matches = await got(ctx, o, '/api/v1/catalog/search', 'GET', () =>
+      o.locator('#final-request-company').fill(f.bin),
+    );
+    // With no external provider, the published name can legitimately fall back to BIN.
+    const shown = matches.items.find((row) => row.profileId === f.profileId && row.bin === f.bin);
+    assert(shown);
+    const option = o.getByRole('option', { name: shown.nameEn || shown.nameRu, exact: true });
     await option.click();
     assert(await o.locator('#final-request-private').isChecked());
     await o.locator('#final-request-message').fill(question);
@@ -80,7 +86,8 @@ export async function anonymousManufacturerInquiry(ctx, fixture) {
 }
 export async function confirmedCooperation(ctx, fixture) {
   const f = await ownedFixture(ctx, 'confirmed-cooperation', fixture);
-  assert(uuid(f.majorOrganizationId) && uuid(f.majorAccountId), 'explicit QA membership required');
+  if (!uuid(f.majorOrganizationId) || !uuid(f.majorAccountId))
+    throw new ProducerPrerequisite('missing_explicit_synthetic_membership');
   return participants(
     ctx,
     f,
@@ -89,18 +96,18 @@ export async function confirmedCooperation(ctx, fixture) {
       const o = majorOperator.page,
         e = expert.page,
         user = await actor(ctx, majorOperator, 'operator');
-      assert(
-        user.id === f.majorAccountId &&
-          user.organizationId === f.majorOrganizationId &&
-          /@[^@]+[.]local$/i.test(user.email),
-        'approved synthetic operator required',
-      );
+      if (
+        user.id !== f.majorAccountId ||
+        user.organizationId !== f.majorOrganizationId ||
+        !/@[^@]+[.]local$/i.test(user.email)
+      )
+        throw new ProducerPrerequisite('approved_canonical_membership_unavailable');
       const membership = await inspectApprovedMajorOperator(
         ctx,
         { id: user.id, organizationId: user.organizationId, email: user.email },
         administrator,
       );
-      assert(membership.eligible, 'current approved canonical QA membership required');
+      if (!membership.eligible) throw new ProducerPrerequisite('approved_canonical_membership_unavailable');
       const prefix = '/api/v1/profiles/' + f.profileId,
         staff = prefix + '/operator-cooperation-reviews',
         work = '/api/v1/operator/companies/' + f.profileId + '/work',

@@ -76,11 +76,14 @@ test('a workflow failure releases its owned fixture; no cleanup is called for a 
     },
   };
   // Deliberately missing its approved commodity classification; no session or browser request can start.
-  await assert.rejects(() => runOwnedManufacturerCases(ctx, lifecycle));
+  const missing = await runOwnedManufacturerCases(ctx, lifecycle);
+  assert.deepEqual(missing[caseNames[0]], { status: 'untested', reason: 'missing_approved_commodity' });
   assert.equal(closes, 1);
-  await assert.rejects(() =>
-    runOwnedManufacturerCases(ctx, { ...lifecycle, open: async () => ({ ...make(), runId: profileId }) }),
-  );
+  const invalid = await runOwnedManufacturerCases(ctx, {
+    ...lifecycle,
+    open: async () => ({ ...make(), runId: profileId }),
+  });
+  assert.deepEqual(invalid[caseNames[0]], { status: 'untested', reason: 'invalid_owned_fixture' });
   assert.equal(closes, 1);
   assert(checks >= 2);
 });

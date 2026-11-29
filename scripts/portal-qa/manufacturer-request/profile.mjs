@@ -99,7 +99,7 @@ export async function prepareProfile({ api, owner, administrator, expert, info, 
   const picture = await upload('production', 'production_photo', 'photo.png', photo, 'image/png');
   const main = await save('main_information', {
     companyPhone: '+70000000100', contactEmail: identity.email, website: null,
-    sites: [{ identityId: null, address: 'SYNTHETIC QA street', city: 'SYNTHETIC QA city', regionId: region }],
+    sites: [{ identityId: null, address: identity.siteAddress ?? 'SYNTHETIC QA street', city: 'SYNTHETIC QA city', regionId: region }],
   });
   const site = main.editable.sites[0]?.identityId;
   assert(id.test(site));

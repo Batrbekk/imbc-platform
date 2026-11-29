@@ -72,6 +72,11 @@ def main():
     storage = os.environ.get('PORTAL_MFR_EPHEMERAL_STORAGE', 'disk')
     if storage not in ('disk', 'memory'):
         raise RuntimeError('Choose disk or memory for private rehearsal volumes')
+    matrix_cases = os.environ.get('PORTAL_MFR_MATRIX_CASES', '')
+    selected = matrix_cases.split(',') if matrix_cases else []
+    if selected and (not revision or len(set(selected)) != len(selected) or any(v not in (
+            'manufacturer-profile-review', 'anonymous-manufacturer-inquiry', 'confirmed-cooperation', 'manufacturer-survey') for v in selected)):
+        raise RuntimeError('Expected explicitly named, nonduplicate manufacturer cases for an immutable local candidate')
     copy = os.environ.get('PORTAL_QA_TEST_IMBC_COPY', '0')
     if copy not in ('0', '1'):
         raise RuntimeError('PORTAL_QA_TEST_IMBC_COPY must be 0 or 1')
@@ -170,7 +175,7 @@ networks:
             playground = {
                 **environment, 'PORTAL_WRITE_CASE': 'manufacturer-request', 'PORTAL_QA_SCOPE': 'isolated-local',
                 'PORTAL_QA_PROJECT': project, 'PORTAL_BASE': app, 'PORTAL_MAIL': mail, 'PORTAL_ENV_FILE': str(env_file),
-                'PORTAL_CHROME': str(chrome), 'PORTAL_PLAYWRIGHT_MODULE': module, 'PORTAL_MFR_MATRIX_REVISION': revision, 'PORTAL_QA_TEST_IMBC_COPY': copy,
+                'PORTAL_CHROME': str(chrome), 'PORTAL_PLAYWRIGHT_MODULE': module, 'PORTAL_MFR_MATRIX_REVISION': revision, 'PORTAL_QA_TEST_IMBC_COPY': copy, 'PORTAL_MFR_MATRIX_CASES': matrix_cases,
             }
             result = command(['node', str(HERE / 'run.mjs')], playground, check=False, timeout=1100 if revision else 360)
             receipt = json.loads(result.stdout.strip().splitlines()[-1]) if result.stdout.strip() else {'passed': 0}

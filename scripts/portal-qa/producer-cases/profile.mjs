@@ -194,7 +194,7 @@ async function submit(ctx, p, f) {
   assert(uuid(result.assignmentId));
   return result.assignmentId;
 }
-async function review(ctx, p, f, id, returnIt) {
+async function review(ctx, p, f, id, returnIt, pins) {
   const route = '/api/v1/reviews/assignments/' + id;
   const queue = await got(ctx, p, '/api/v1/sme/tasks', 'GET', () => p.goto(ctx.base + '/reviews?tab=all&q=' + f.bin));
   const row = queue.items.find((x) => x.id === id && x.profileId === f.profileId && x.bin === f.bin);
@@ -227,13 +227,33 @@ async function review(ctx, p, f, id, returnIt) {
     await p.locator('.review-nav-item').filter({ hasText: en.profileEditor.sections[k] }).click();
     const form = p.locator('.review-page form:visible');
     await form.waitFor();
+    const capture = await read(ctx, p, route + '/sections/' + k);
+    assert.equal(capture.revisionId, sec.revisionId);
+    if (k === 'documents') {
+      for (const pin of pins) {
+        const original = capture.data.documents.find((x) => x.file?.fileId === pin.fileId)?.file;
+        assert(
+          original?.contentAvailable && original.versionId === pin.versionId && original.byteSize === pin.byteSize,
+          'SME must see the submitted document version',
+        );
+      }
+    }
+    const prefix = returnIt ? 'return-' : 'approve-';
+    ctx.mark?.(prefix + 'outcome-' + k);
     await choose(
       p,
       form.locator('[id="review-decision-' + k + '"]'),
       en.reviewWorkflow.outcome[returnIt && k === 'main_information' ? 'rejected' : 'verified'],
     );
+    // The staff form requires item decisions for a held certificate or a document.
+    // Its standalone file decision is explicitly optional; the document version was verified above.
     for (const pick of await form.getByRole('combobox').all()) {
-      if ((await pick.getAttribute('id')) === 'review-decision-' + k) continue;
+      const selector = await pick.getAttribute('id');
+      if (!selector || selector === 'review-decision-' + k) continue;
+      const subject = JSON.parse(selector.slice(('review-decision-' + k + '-').length));
+      assert(['document', 'certificate', 'file'].includes(subject.kind));
+      if (subject.kind === 'file') continue;
+      ctx.mark?.(prefix + 'item-' + k);
       await choose(p, pick, en.reviewWorkflow.outcome.verified);
     }
     if (returnIt && k === 'main_information') await form.locator('textarea').fill(note);
@@ -280,7 +300,7 @@ export async function manufacturerProfileReview(ctx, fixture) {
     ctx.mark?.('profile-first-submit');
     const first = await submit(ctx, p, f);
     ctx.mark?.('profile-fix-request');
-    const note = await review(ctx, e, f, first, true);
+    const note = await review(ctx, e, f, first, true, pins);
     const rb = await enter(ctx, p, 'main_information');
     assert.equal(rb.profileStatus, 'returned');
     await p.getByText(note, { exact: false }).first().waitFor();
@@ -294,7 +314,7 @@ export async function manufacturerProfileReview(ctx, fixture) {
     const second = await submit(ctx, p, f);
     assert.notEqual(second, first);
     ctx.mark?.('profile-accept');
-    await review(ctx, e, f, second, false);
+    await review(ctx, e, f, second, false, pins);
     assert.equal((await read(ctx, p, own)).status, 'verified');
     // Public visibility additionally requires an approved diligence fact; isolated fixtures may use the normal SME decision with no provider.
     if (f.preparePublication) await f.preparePublication(expert);
