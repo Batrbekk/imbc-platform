@@ -317,3 +317,18 @@ test('NFR-11: even a suspended monotonic clock cannot reuse a pin received after
   );
   assert.equal(dispatched, false);
 });
+
+test('NFR-11: the anonymous observer document denial is proved by exactly one pinned HEAD without session credentials', async () => {
+  const {stageAnonymousDocumentHead}=await import('./qa-target.mjs');
+  const path='/api/v1/files/12345678-1234-4234-abcd-123456789012/content?version=1',seen=[];
+  let pinned=false,pins=0;
+  const fixture=createServer((req,res)=>{seen.push({path:req.url,method:req.method,pinned,credentials:Boolean(req.headers.cookie||req.headers.authorization||req.headers['proxy-authorization'])});res.writeHead(401);res.end();});
+  fixture.listen(0,'127.0.0.1');await once(fixture,'listening');
+  try{
+    const origin='http://127.0.0.1:'+fixture.address().port;
+    const scope={request:async fn=>{pins++;pinned=true;try{return await fn({signal:AbortSignal.timeout(4000)});}finally{pinned=false;}}};
+    assert.equal(await stageAnonymousDocumentHead(scope,origin,path),401);
+    assert.deepEqual(seen,[{path,method:'HEAD',pinned:true,credentials:false}]);assert.equal(pins,1);
+    await assert.rejects(stageAnonymousDocumentHead({request:async()=>{throw Error('lost');}},origin,path));assert.equal(seen.length,1);
+  }finally{fixture.closeAllConnections();await new Promise(r=>fixture.close(r));}
+});

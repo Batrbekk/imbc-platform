@@ -267,9 +267,8 @@ try {
     phase = 'scoped synthetic registration document';
     const reference = company.data.verifiedSections.documents.documents.find(row => row.file?.fileId === stagingAlpha.registration.fileId)?.file;
     await verifiedDocument(observer.page, documentPath, stagingAlpha.registration, reference);
-    const anonymous = await fetch(base + documentPath, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(8000) });
-    receipt.anonymousDocumentStatus = anonymous.status;
-    assert.equal(anonymous.status, 401);
+    receipt.anonymousDocumentStatus = await (await import('./browser.mjs')).anonymousDocumentStatus(documentPath);
+    assert.equal(receipt.anonymousDocumentStatus, 401);
   }
   await observer.page.goBack();
   await observer.page.waitForURL(u => u.origin === base && u.pathname === '/catalog');

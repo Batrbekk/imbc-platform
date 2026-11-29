@@ -584,3 +584,14 @@ export async function stageMailJson(authority, target) {
   check(result.status === 200);
   return JSON.parse(result.body.toString('utf8'));
 }
+
+// NFR-11: a 401 from any other runtime proves nothing. Use a fresh socket with no cookie jar,
+// bearer or proxy credentials; do not follow any redirect from the negative control.
+export async function stageAnonymousDocumentHead(authority, origin, path) {
+  check(/^\/api\/v1\/files\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/content\?version=1$/.test(path));
+  const target = new URL(path, origin);
+  check(target.origin === origin && target.protocol === 'http:' && target.hostname === '127.0.0.1');
+  const {status} = await authority.request(({signal}) => singleOriginHop(target, 'HEAD', {}, undefined, signal));
+  check(status < 300 || status >= 400);
+  return status;
+}

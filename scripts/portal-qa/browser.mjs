@@ -1,6 +1,6 @@
 // Run only against a local demo or an existing loopback tunnel to isolated staging.
 import assert from 'node:assert/strict';
-import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson} from './qa-target.mjs';
+import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson,stageAnonymousDocumentHead} from './qa-target.mjs';
 
 // Do not load credentials, Playwright, or issue even an auth GET until the runtime is identified.
 const authority=await browserAuthority();
@@ -73,6 +73,7 @@ export const browser={
     try{await chrome.close();}finally{try{await transport?.close();}finally{await authority.close();}}
   }
 };
+export function anonymousDocumentStatus(path){assert(stage);return stageAnonymousDocumentHead(authority,base,path);}
 export const scopedApiRequest=(page,target,options)=>stage
   ? stageApiRequest(module.request,authority,page,base,target,options)
   : page.request.fetch(target,options);
