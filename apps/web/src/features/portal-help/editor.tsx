@@ -142,7 +142,7 @@ function Manager({ context }: { context: string }) {
           <h1 className="page-title">{t("centre")}</h1>
           <p className="section-subtitle">{t("centreHint")}</p>
         </div>
-        <Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />
+        {!phone&&<Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />}
       </header>
       <div className="filter-panel admin-toolbar">
         <SearchInput value={q} onChange={v=>{P(1);Q(v)}} placeholder={t("search")} />
@@ -179,7 +179,7 @@ function Manager({ context }: { context: string }) {
                 key={a.id}
                 title={title(a)}
                 open={{ fa: "ed-article-view", fv: a.id, onClick: () => M({ kind: "view", item: a }) }}
-                menu={menu(a)}
+                menu={undefined}
                 badges={[cells(a)[3]]}
                 fields={[
                   { label: t("roles"), value: cells(a)[1] },
@@ -205,12 +205,12 @@ function Manager({ context }: { context: string }) {
           <h2 className="section-title">{t("supportEmail")}</h2>
           <p>{data.supportEmail ?? t("unconfigured")}</p>
         </div>
-        <Button
+        {!phone&&<Button
           label={t("edit")}
           onClick={() => M({ kind: "contact", v: data.contactVersion, email: data.supportEmail })}
-        />
+        />}
       </div>
-      {modal && (
+      {modal && (!phone||modal.kind==="view") && (
         <Edit
           key={modal.kind + ("item" in modal ? modal.item.id : "")}
           context={context}
@@ -261,7 +261,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                   : "publish"
                 : "view";
   async function save() {
-    if (busyRef.current) return;
+    if (busyRef.current || window.matchMedia("(max-width: 768px)").matches) return;
     const art = kind === "visibility" ? { ...a, state: visibility } : a;
     if ((editing || kind === "visibility") && !helpWrite.safeParse(art).success) {
       F("translations");

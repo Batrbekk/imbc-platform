@@ -78,4 +78,9 @@ describe("Role help", () => {
     await waitFor(() => expect(within(d).getByRole("alert").textContent).toContain("all three languages"));
     expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
   });
+  it("keeps the admin registry read-only on the approved phone layout",async()=>{
+    mockSmallScreen(true);stubApi({"GET /api/auth/me":{body:actor("administrator")},"GET /api/v1/admin/help":{body:{items:[],supportEmail:null,contactVersion:0}}});
+    renderRoute("/admin/content/help",{locale:"en"});await screen.findByRole("heading",{name:"Help Centre"});
+    expect(screen.queryByRole("button",{name:"Add article"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit",exact:true})).toBeNull();
+  });
 });
