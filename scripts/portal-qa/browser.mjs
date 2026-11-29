@@ -33,8 +33,8 @@ const password = readFileSync(file, 'utf8').match(/^KEYCLOAK_DEV_USER_PASSWORD=(
 assert(password, 'Missing demo password');
 const homes = {
   manufacturer: ['manufacturer@demo.local', '/manufacturer/overview'],
-  expert: ['expert@imbc.local', '/reviews'],
-  administrator: ['admin@imbc.local', '/admin/accounts'],
+  expert: ['expert@imbc.local', '/imbc/overview'],
+  administrator: ['admin@imbc.local', '/admin/overview'],
   director: ['director@imbc.local', '/dashboard'],
   operator: ['operator@operator.local', '/dashboard'],
   observer: ['observer@observer.local', '/dashboard'],
