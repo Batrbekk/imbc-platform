@@ -70,7 +70,7 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
   }
   return <div className="mx-auto flex max-w-5xl flex-col gap-5">
     <PageTitle title={t('title')} /><div className="flex min-w-0 flex-wrap items-start justify-between gap-3"><h1 className="wrap-anywhere text-2xl font-semibold">{t('title')}</h1>
-      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}{canEdit && search.get('archive')!=='1'&&<Link className={buttonVariants({variant:'outline'})} to={'/imbc/profiles/'+profileId+'/inspections/new'}>{field('recordAction')}</Link>}</div>
+      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}{canEdit && search.get('archive')!=='1'&&<Link className={cn(buttonVariants({variant:'outline'}))} to={'/imbc/profiles/'+profileId+'/inspections/new'}>{field('recordAction')}</Link>}</div>
     <Link className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-auto w-fit max-w-full whitespace-normal')} to={back.to}>{t(back.label)}</Link>
     {!params.valid ? <><SurveyFailure error="invalid_filters" /><Button variant="outline" onClick={() => setSearch({ offset: '0', limit: '50' })}>{t('resetFilters')}</Button></> : <>
       {list.isPending && authority === null && <p role="status">{t('loading')}</p>}
