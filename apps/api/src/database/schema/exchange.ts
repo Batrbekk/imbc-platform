@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id } from './_shared.js';
-import { userAccounts } from './access.js';
+import { organizations, userAccounts } from './access.js';
 import { commodityGroup, exportFormat, runResult, subscriptionPeriod } from './enums.js';
 import { fileObject, fileVersion } from './files.js';
 
@@ -20,6 +20,9 @@ export const exportSubscriptions = pgTable('export_subscriptions', {
   paused: boolean('paused').notNull().default(false),
   pausedReason: text('paused_reason'),
   createKey: uuid('create_key'),
+  portalOwnerOrg: uuid('portal_owner_org').references(() => organizations.id),
+  settingsVersion: integer('settings_version').notNull().default(1),
+  originalSettings: jsonb('original_settings'),
   nextDueAt: timestamp('next_due_at', { withTimezone: true }),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: createdAt(),
@@ -35,6 +38,20 @@ export const exportSubscriptions = pgTable('export_subscriptions', {
     else ${table.pausedReason} is null and ${table.nextDueAt} is not null end`),
 ]);
 
+/** A personal on-demand operation is reserved before rendering and never delivers mail. */
+export const portalExportRequests = pgTable('portal_export_request', {
+  id:id(), ownerId:uuid('owner_id').notNull().references(()=>userAccounts.id), orgId:uuid('org_id').notNull().references(()=>organizations.id),
+  operationId:uuid('operation_id').notNull(), name:text('name').notNull(), format:exportFormat('format').notNull(), filters:jsonb('filters').notNull(),
+  storageKey:uuid('storage_key').notNull().defaultRandom(), state:text('state').notNull().default('processing'), policySha:text('policy_sha').notNull(),
+  createdAt:createdAt(), purgedAt:timestamp('purged_at',{withTimezone:true}), purgeRetryAt:timestamp('purge_retry_at',{withTimezone:true}),
+},t=>[uniqueIndex('portal_export_operation_uq').on(t.ownerId,t.operationId),uniqueIndex('portal_export_key_uq').on(t.storageKey),
+  index('portal_export_owner_time_idx').on(t.ownerId,t.orgId,t.createdAt),check('portal_export_state_ck',sql`${t.state} in ('processing','ready','failed')`)]);
+export const portalSubscriptionEdits = pgTable('portal_subscription_edit',{
+  id:id(), ownerId:uuid('owner_id').notNull().references(()=>userAccounts.id), orgId:uuid('org_id').notNull().references(()=>organizations.id),
+  subscriptionId:uuid('subscription_id').notNull().references(()=>exportSubscriptions.id), operationId:uuid('operation_id').notNull(),
+  intent:jsonb('intent').notNull(), receipt:jsonb('receipt').notNull(), createdAt:createdAt(),
+},t=>[uniqueIndex('portal_subscription_edit_owner_key_uq').on(t.ownerId,t.operationId)]);
+
 /** Subscription output. The historical unbound receipts remain intact; one-off exports are streamed. */
 export const exportFiles = pgTable(
   'export_files',
@@ -43,6 +60,7 @@ export const exportFiles = pgTable(
     ownerId: uuid('owner_id')
       .notNull()
       .references(() => userAccounts.id, { onDelete: 'cascade' }),
+    onDemandId:uuid('on_demand_id').references(()=>portalExportRequests.id),
     subscriptionId: uuid('subscription_id').references(() => exportSubscriptions.id, { onDelete: 'set null' }),
     format: exportFormat('format').notNull(),
     filters: jsonb('filters').notNull(),
@@ -63,6 +81,7 @@ export const exportFiles = pgTable(
   },
   (t) => [
     index('export_files_owner_idx').on(t.ownerId, t.createdAt),
+    uniqueIndex('export_file_on_demand_uq').on(t.onDemandId),
     uniqueIndex('export_files_id_subscription_uq').on(t.id, t.subscriptionId),
     uniqueIndex('export_files_bound_object_uq').on(t.fileObjectId),
     foreignKey({
@@ -71,7 +90,7 @@ export const exportFiles = pgTable(
     }),
     check('export_files_bound_receipt_ck', sql`(${t.fileObjectId} is null and ${t.fileVersionId} is null)
       or (${t.fileObjectId} is not null and ${t.fileVersionId} is not null
-        and ${t.subscriptionId} is not null and ${t.result} = 'success'
+        and ((${t.subscriptionId} is not null) <> (${t.onDemandId} is not null)) and ${t.result} = 'success'
         and ${t.rowCount} is not null and ${t.rowCount} >= 0 and ${t.error} is null
         and ${t.bucket} is null and ${t.objectKey} is null
         and ${t.expiresAt} = ${t.createdAt} + interval '2160 hours')`),
@@ -83,6 +102,7 @@ export const exportFiles = pgTable(
  * machine reason and cannot have a file. Successful files bind to the same subscription.
  */
 export const subscriptionRuns = pgTable('subscription_run', {
+  selection:jsonb('selection'), generationOrg:uuid('generation_org').references(()=>organizations.id),
   id: id(),
   subscriptionId: uuid('export_subscription_id').notNull()
     .references(() => exportSubscriptions.id, { onDelete: 'cascade' }),

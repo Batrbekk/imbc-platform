@@ -5,7 +5,7 @@ export * from './records.js';
 export * from './reference.js';
 export * from './files.js';
 export * from './notifications.js';
-export { exportSubscriptions, exportFiles, subscriptionRuns, forecastVersions, forecastLines, techSpecFiles } from './exchange.js';
+export { exportSubscriptions, exportFiles, portalExportRequests, portalSubscriptionEdits, subscriptionRuns, forecastVersions, forecastLines, techSpecFiles } from './exchange.js';
 export { auditEntries, activitySnapshots, catalogVisible } from './platform.js';
 export * from './profile.js';
 export * from './profile-content.js';

@@ -3,6 +3,53 @@
 Table export_subscriptions {
   id uuid [pk]
   filters jsonb [not null]
+  portal_owner_org uuid
+  settings_version integer [not null, default: 1]
+  original_settings jsonb [note: 'Creation key replay uses original selection even after edits']
   group_and_type text [not null, default: 'independent', check: `group_and_type in ('independent', 'same-product')`]
   Note: 'independent: group and type may belong to different products of this producer. same-product: at least one published product must satisfy both facets. Immutable through the management API; included in creation-key replay checks.'
+}
+
+// OP-06 / OPR-15–18: concrete incremental schema for 0066 (unchanged keys omitted).
+Table portal_export_request {
+  id uuid [pk]
+  owner_id uuid [not null]
+  org_id uuid [not null]
+  operation_id uuid [not null]
+  name text [not null]
+  format export_format [not null]
+  filters jsonb [not null]
+  storage_key uuid [not null, unique]
+  state text [not null, note: 'processing, ready or failed']
+  policy_sha text [not null]
+  created_at timestamptz [not null]
+  purged_at timestamptz
+  purge_retry_at timestamptz
+  indexes {(owner_id,operation_id) [unique]}
+}
+Table portal_subscription_edit {
+  id uuid [pk]
+  owner_id uuid [not null]
+  org_id uuid [not null]
+  subscription_id uuid [not null, ref: > export_subscriptions.id]
+  operation_id uuid [not null]
+  intent jsonb [not null]
+  receipt jsonb [not null]
+  created_at timestamptz [not null]
+  indexes {(owner_id,operation_id) [unique]}
+}
+Table export_files {
+  id uuid [pk]
+  on_demand_id uuid [unique, ref: > portal_export_request.id]
+  subscription_id uuid [ref: > export_subscriptions.id]
+  file_object_id uuid
+  file_version_id uuid
+  expires_at timestamptz [not null]
+  Note: 'A bound successful export pins one version and belongs to either a one-off request or a scheduled run. Expiry is exactly 2160 hours after file generation.'
+}
+Table subscription_run {
+  id uuid [pk]
+  export_subscription_id uuid [not null, ref: > export_subscriptions.id]
+  selection jsonb [note: 'Snapshot of name, filters, format and groupAndType at completion']
+  generation_org uuid
 }
