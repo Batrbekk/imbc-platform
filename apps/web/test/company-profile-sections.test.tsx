@@ -603,7 +603,9 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(iso.textContent).toContain("2 MB");
     expect(items[1]!.textContent).toContain(en.catalogCompany.certificateValidity.expired);
     expect(items[2]!.textContent).toContain("DOCX");
-    expect(docs.querySelector(".profile-documents-toolbar")?.textContent).toBe("9 documents");
+    // `profileDocuments`: не все файлы доступны — «Доступно для скачивания: N из M» и «Уточнить данные».
+    expect(docs.querySelector(".profile-documents-toolbar > span")?.textContent).toBe("Available to download: 5 of 9");
+    expect(docs.querySelector(".profile-documents-toolbar > button.profile-section-clarify")?.textContent).toBe(P.clarify);
     expect(items[8]!.textContent).toContain("01.09.2026 — 03.09.2026");
     expect(items[8]!.textContent).toContain("survey.pdf");
     expect(items[8]!.textContent).toContain("9/4/26");

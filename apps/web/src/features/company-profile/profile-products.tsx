@@ -14,6 +14,7 @@ import { RowMenu } from "@/portal/ui/row-menu";
 import { nextSort, type SortState } from "@/portal/ui/table-layout";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
+import { ClarifySection } from "./profile-header";
 import { ProfileProductDetails } from "./profile-product-details";
 import { type ProductRow, productRows, type ProfileRights, type ProfileView, TIER_3 } from "./profile-data";
 
@@ -75,6 +76,7 @@ export function ProfileProducts({
           <h2>{t("tab.products")}</h2>
           <span className="text-xs text-slate-500 tabular-nums">{count}</span>
         </div>
+        <ClarifySection profileId={company.profileId} section="products" />
       </header>
       {small ? (
         <div className="w-full overflow-x-auto thin-scroll" data-mobile-cards-viewport="">
@@ -187,6 +189,7 @@ export function ProfileProducts({
         <ProfileProductDetails
           row={ordered.find((row) => row.id === openId)}
           view={view}
+          profileId={company.profileId}
           onClose={() => setOpenId(null)}
         />
       ) : null}

@@ -516,14 +516,14 @@ describe("профиль компании: рамка по прототипу (O
 });
 
 describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
-  const request = () => screen.queryByRole("link", { name: company.requestData });
+  const request = () => screen.queryByRole("button", { name: company.requestData });
   const pdf = () => screen.queryByRole("button", { name: company.downloadPdf });
 
-  it("оператор: «Запросить данные» и PDF", async () => {
+  it("оператор: «Запросить данные» и PDF; запрос — шторкой поверх профиля (OPR-26)", async () => {
     const { router, user } = open("operator", operatorCard());
     await screen.findByRole("heading", { level: 1 });
     const link = request()!;
-    expect(link.getAttribute("href")).toBe(`/operator/requests/manufacturer?profile=${ID}`);
+    expect(link.tagName).toBe("BUTTON");
     expect(link.classList.contains("profile-primary")).toBe(true);
     expect(link.getAttribute("data-fa")).toBe("profile-request");
     expect(link.querySelector("i.ph-paper-plane-tilt")).toBeTruthy();
@@ -536,8 +536,25 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     expect(bar.getByText(company.requestData, { selector: ".profile-sticky-request" })).toBeTruthy();
     expect(stickyBar().querySelector('[data-fa="profile-pdf-download"]')?.classList.contains("profile-sticky-request")).toBe(true);
     await user.click(link);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/operator/requests/manufacturer"));
-    expect(router.state.location.state).toEqual({ from: `/companies/${ID}` });
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(en.portalInquiries.newManufacturer)).toBeTruthy();
+    // Получатель — эта компания, раздел предвыбран: «Основные сведения» (`profileRequest(company, 'Общие сведения')`).
+    await dialog.findByText(en.portalInquiries.binValue.replace("{bin}", operatorCard().bin));
+    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.operatorRequests.sections.main_information);
+    expect(router.state.location.pathname).toBe(`/companies/${ID}`);
+  });
+
+  it("оператор: «Уточнить данные» в шапках карточек открывает запрос с разделом карточки", async () => {
+    const { user } = open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1 });
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button.profile-section-clarify"));
+    expect(buttons.map((b) => b.getAttribute("data-fv")?.split("|")[1])).toEqual([
+      "main_information", "products", "production", "documents", "contacts",
+    ]);
+    expect(buttons.every((b) => b.hasAttribute("data-mobile-desktop-only") && b.textContent === company.clarify)).toBe(true);
+    await user.click(buttons[3]!);
+    await screen.findByRole("dialog");
+    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.operatorRequests.sections.documents);
   });
 
   it("наблюдатель: только PDF", async () => {
@@ -545,6 +562,7 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     await screen.findByRole("heading", { level: 1 });
     expect(pdf()).toBeTruthy();
     expect(request()).toBeNull();
+    expect(document.querySelector("button.profile-section-clarify")).toBeNull();
     expect(stickyBar().querySelector(".profile-sticky-request")?.getAttribute("data-fa")).toBe("profile-pdf-download");
   });
 
@@ -601,21 +619,19 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
   const links = () =>
     Array.from(block()?.querySelectorAll(".sme-buttons > a") ?? []).map((a) => [a.textContent, a.getAttribute("href")]);
 
-  it("оператор: заметки, оба вида запросов, сотрудничество, визиты", async () => {
-    const { router, user } = open("operator", operatorCard(), `/companies/${ID}`);
+  it("оператор: блока ссылок нет, как в прототипе — работа с компанией в своём разделе, запросы шторкой", async () => {
+    open("operator", operatorCard(), `/companies/${ID}`);
     await screen.findByRole("heading", { level: 1 });
-    expect(block()?.querySelector("header > h2.section-title")?.textContent).toBe(company.work);
-    expect(links()).toEqual([
+    expect(block()).toBeNull();
+    expect(document.querySelectorAll("h2.section-title")).toHaveLength(0);
+    // Записи прежних страниц (в новый раздел не перенесены) — тихой строкой под разделом «Работа с компанией».
+    const legacy = document.querySelector('[data-profile-section="work"] [data-operator-legacy-links]') as HTMLElement;
+    expect(Array.from(legacy.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")])).toEqual([
       [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
-      [en.operatorRequests.titleManufacturer, `/operator/requests/manufacturer?profile=${ID}`],
-      [en.operatorRequests.titleImbc, `/operator/requests?profile=${ID}`],
-      [en.operatorCooperation.title, `/companies/${ID}/operator-cooperation`],
       [en.operatorVisits.title, `/companies/${ID}/operator-visits`],
+      [en.operatorCooperation.title, `/companies/${ID}/operator-cooperation`],
     ]);
-    expect(block()?.querySelector(".sme-buttons > a")?.className).toContain("button--secondary");
-    await user.click(within(block()!).getByRole("link", { name: en.operatorNotes.title }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/companies/${ID}/operator-notes`));
-    expect(router.state.location.state).toEqual({ from: `/companies/${ID}`, companyFrom: undefined });
+    expect(document.querySelector(`.profile-content a[href^="/operator/requests"]`)).toBeNull();
   });
 
   it.each(["expert", "director"] as const)("%s: сотрудничество и визиты IMBC, due diligence, записи", async (role) => {
@@ -632,7 +648,7 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     ]);
   });
 
-  it("наблюдатель: блока нет; на телефоне у оператора ссылки остаются", async () => {
+  it("наблюдатель и оператор на телефоне: блока нет", async () => {
     open("observer", observerCard());
     await screen.findByRole("heading", { level: 1 });
     expect(block()).toBeNull();
@@ -641,7 +657,7 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     mockSmallScreen(true);
     open("operator", operatorCard());
     await screen.findByRole("heading", { level: 1 });
-    expect(links()).toHaveLength(5);
+    expect(block()).toBeNull();
   });
 });
 

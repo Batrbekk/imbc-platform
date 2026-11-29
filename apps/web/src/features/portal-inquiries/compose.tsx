@@ -12,6 +12,7 @@ import {
 import { Button } from "@/portal/ui/button";
 import { Choice } from "@/portal/ui/choice";
 import { Field, inputClass } from "@/portal/ui/field";
+import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
 import { type Transport } from "./client";
 import { Uploads } from "./files";
@@ -50,7 +51,7 @@ export function Compose({
     [anonymous, setAnonymous] = useState(true),
     [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
     [uploading, setUploading] = useState(false),
-    [invalid, setInvalid] = useState(false);
+    [errors, setErrors] = useState({ company: "", subject: "", message: "" });
   const [q, setQ] = useState(""),
     [term, setTerm] = useState(""),
     [chosen, setChosen] = useState<{ id: string; name: string; bin: string } | null>(null);
@@ -86,15 +87,23 @@ export function Compose({
   const company = initialProfile ? fixed.data : chosen;
   const save = useSubmit(client, null, onSaved, onRefused);
   const locked = uploading || save.sending || save.uncertain;
+  const clear = (key: keyof typeof errors) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
+  /** `submitRequest`: ошибки у полей (`aria-invalid`), фокус — на первое ошибочное поле. */
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (uploading || save.sending) return;
-    if (
-      !save.uncertain &&
-      (!body.trim() || (imbc && !subject.trim()) || ((!imbc || !!initialProfile || !!q.trim()) && !company))
-    ) {
-      setInvalid(true);
-      return;
+    if (!save.uncertain) {
+      const next = {
+        company: !imbc && !company ? t("errorCompany") : imbc && !initialProfile && q.trim() && !company ? t("errorOptionalCompany") : "",
+        subject: imbc && !subject.trim() ? t("errorSubject") : "",
+        message: !body.trim() ? t("errorMessage") : "",
+      };
+      setErrors(next);
+      const first = (["company", "subject", "message"] as const).find((key) => next[key]);
+      if (first) {
+        document.getElementById(`final-request-${first}`)?.focus();
+        return;
+      }
     }
     const summary = imbc
       ? subject.trim()
@@ -111,52 +120,64 @@ export function Compose({
       attachmentIds: files.map((x) => x.id),
     });
   }
-  const recipient = company ? (
-    <div className="profile-recipient">
-      <span className="text-xs text-slate-500">{t(imbc ? "relatedCompany" : "counterparty")}</span>
-      <div className="flex items-center gap-3 mt-2">
-        <div className="min-w-0">
-          <div className="text-[13px] font-semibold text-slate-900">{company.name}</div>
-          <div className="text-xs text-slate-500 mt-1 tabular-nums">{company.bin}</div>
+  const errorLine = (key: keyof typeof errors) => (
+    <p id={`final-request-${key}-error`} className="text-xs text-red-700 mt-1.5 whitespace-pre-line" role="alert">
+      {errors[key]}
+    </p>
+  );
+  const nameOf = (p: { nameRu: string; nameEn?: string | null }) => (locale === "en" ? p.nameEn : p.nameRu) || p.nameRu;
+  const open = !chosen && !!q.trim() && q.trim() === term;
+  const recipient = initialProfile ? (
+    company ? (
+      <div className="profile-recipient">
+        <span className="text-xs text-slate-500">{t(imbc ? "relatedCompany" : "recipient")}</span>
+        <div className="flex items-center gap-3 mt-2">
+          <CompanyLogo name={company.name} />
+          <div className="min-w-0">
+            <div className="text-[13px] font-semibold text-slate-900">{company.name}</div>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums">{t("binValue", { bin: company.bin })}</div>
+          </div>
         </div>
       </div>
-      {!initialProfile ? (
-        <button
-          type="button"
-          className="filter-reset"
-          disabled={locked}
-          onClick={() => {
-            setChosen(null);
-            setQ("");
-          }}
-        >
-          {t("searchCompany")}
-        </button>
-      ) : null}
-    </div>
-  ) : initialProfile ? (
-    <p role={fixed.isError ? "alert" : "status"}>{t(fixed.isError ? "unavailable" : "loading")}</p>
+    ) : (
+      <p role={fixed.isError ? "alert" : "status"}>{t(fixed.isError ? "unavailable" : "loading")}</p>
+    )
   ) : (
-    <Field label={t(imbc ? "optionalCompany" : "manufacturer") + (imbc ? "" : " *")} id="final-request-company">
+    <Field
+      label={imbc ? t("optionalCompany") : t("manufacturer") + " *"}
+      id="final-request-company"
+    >
       <div className="relative">
         <input
           id="final-request-company"
           className={inputClass}
           disabled={locked}
-          value={q}
-          placeholder={t("searchCompany")}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls="final-request-company-options"
+          aria-describedby="final-request-company-error"
+          aria-invalid={errors.company ? true : undefined}
+          value={chosen ? chosen.name : q}
+          placeholder={t("companyPlaceholder")}
           onChange={(e) => {
+            setChosen(null);
             setQ(e.target.value);
-            setInvalid(false);
+            clear("company");
           }}
           autoComplete="off"
         />
-        {q.trim() && q.trim() === term ? (
-          <div className="choice-options" role="listbox" aria-label={t("searchCompany")}>
+        {open ? (
+          <div
+            id="final-request-company-options"
+            role="listbox"
+            aria-label={t("companyPlaceholder")}
+            className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-border rounded-[10px] shadow-popover z-30 p-1.5 max-h-60 overflow-y-auto thin-scroll"
+          >
             {search.isPending ? (
-              <p role="status">{t("loading")}</p>
+              <p className="text-xs text-slate-500 p-3" role="status">{t("loading")}</p>
             ) : search.isError ? (
-              <p role="alert">{t("loadError")}</p>
+              <p className="text-xs text-slate-500 p-3" role="alert">{t("loadError")}</p>
             ) : search.data?.items.length ? (
               search.data.items.map((p) => (
                 <button
@@ -167,24 +188,22 @@ export function Compose({
                   className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[7px] text-xs text-slate-700 hover:bg-slate-50 text-left cursor-pointer"
                   disabled={locked}
                   onClick={() => {
-                    setChosen({
-                      id: p.profileId,
-                      name: (locale === "en" ? p.nameEn : p.nameRu) || p.nameRu,
-                      bin: p.bin,
-                    });
+                    setChosen({ id: p.profileId, name: nameOf(p), bin: p.bin });
                     setQ("");
-                    setInvalid(false);
+                    clear("company");
                   }}
                 >
-                  {(locale === "en" ? p.nameEn : p.nameRu) || p.nameRu}
+                  <CompanyLogo name={nameOf(p)} />
+                  <span>{nameOf(p)}</span>
                 </button>
               ))
             ) : (
-              <p>{t("noCompanies")}</p>
+              <p className="text-xs text-slate-500 p-3">{t("noCompanies")}</p>
             )}
           </div>
         ) : null}
       </div>
+      {errorLine("company")}
     </Field>
   );
   return (
@@ -224,10 +243,16 @@ export function Compose({
               disabled={locked}
               maxLength={120}
               required
+              aria-describedby="final-request-subject-error"
+              aria-invalid={errors.subject ? true : undefined}
               value={subject}
               placeholder={t("brief")}
-              onChange={(e) => setSubject(e.target.value)}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                if (e.target.value.trim()) clear("subject");
+              }}
             />
+            {errorLine("subject")}
           </Field>
         ) : (
           <Field label={t("section")} id="final-request-section">
@@ -255,10 +280,16 @@ export function Compose({
             maxLength={5000}
             disabled={locked}
             required
+            aria-describedby="final-request-message-error"
+            aria-invalid={errors.message ? true : undefined}
             placeholder={t("bodyHint")}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              setBody(e.target.value);
+              if (e.target.value.trim()) clear("message");
+            }}
           />
+          {errorLine("message")}
         </Field>
         {imbc ? (
           recipient
@@ -276,7 +307,9 @@ export function Compose({
               />
               <span>{t("privacy")}</span>
             </label>
-            <p className="text-xs text-slate-500 leading-relaxed mt-2">{t("privacyHint")}</p>
+            <p id="final-request-private-hint" className="text-xs text-slate-500 leading-relaxed mt-2">
+              {t(anonymous ? "privacyHint" : "privacyOffHint")}
+            </p>
           </div>
         )}
         <Uploads
@@ -286,15 +319,12 @@ export function Compose({
           busy={uploading}
           onBusy={setUploading}
           id="request-files"
+          variant="chips"
           locked={save.sending || save.uncertain}
         />
-        <p className="text-xs text-slate-500 leading-relaxed">{t("threadHint")}</p>
+        <p className="text-xs text-slate-500 leading-relaxed">{t("replyOnce")}</p>
         <p className="conversation-error" role="alert">
-          {invalid
-            ? t((!imbc || q.trim()) && !company ? "chooseCompany" : "invalid")
-            : save.failed
-              ? t("writeError")
-              : ""}
+          {save.failed ? t("writeError") : ""}
         </p>
       </form>
     </Panel>

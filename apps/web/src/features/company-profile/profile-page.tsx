@@ -1,6 +1,6 @@
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
-import { catalogDownloadContext, can, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
+import { catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
 import { type ReactNode, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -9,6 +9,8 @@ import {InspectionHistory} from "@/features/sme-tasks/inspection-history";
 import { DiligenceCard } from "@/features/portal-diligence/card";
 import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
 import { useCatalogDownload } from "@/features/catalog-downloads/actions";
+import { ProfileRequestProvider } from "@/features/portal-inquiries/profile-request";
+import { canSendProfileRequest } from "@/features/portal-inquiries/profile-request-context";
 import { useFormat } from "@/i18n/format";
 import type { Me } from "@/lib/session";
 import { buttonClass } from "@/portal/ui/button";
@@ -26,7 +28,7 @@ import { ProfileDocuments } from "./profile-documents";
 import { ProfileProducts } from "./profile-products";
 import { ProfileProduction } from "./profile-production";
 import { ProfileBreadcrumbs, ProfileHeader, ProfileHeaderActions, ProfileHeaderFrame, ProfileStickyBar } from "./profile-header";
-import { ProfileLinks } from "./profile-links";
+import { OperatorLegacyLinks, ProfileLinks } from "./profile-links";
 import { useProfileSpy } from "./use-profile-spy";
 
 type Props = {
@@ -82,10 +84,9 @@ function ProfileFrame({
   });
   // Одно скачивание PDF на страницу: обе кнопки (шапка, панель) делят его; сообщение — у той, что на виду.
   const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
-  const role = session?.user.role;
-  const canRequestData = role === "operator" && can(role, "operator_request.send") !== null;
+  const canRequestData = canSendProfileRequest(session) && !internal;
   const actions = (compact: boolean) => (
-    <ProfileHeaderActions profileId={company.profileId} role={session?.user.role} download={internal ? null : download}
+    <ProfileHeaderActions profileId={company.profileId} download={internal ? null : download}
       compact={compact} messages={compact === spy.stickyVisible} />
   );
   const frame = (
@@ -95,23 +96,26 @@ function ProfileFrame({
       <ProfileStickyBar tabs={tabs} view={view} active={spy.active} visible={spy.stickyVisible} actions={actions(true)} barRef={bar}
         onSelect={spy.scrollTo} />
       <div className="profile-content">
-        <ProfileLinks company={company} role={session?.user.role} />
+        {/* У Оператора блока ссылок нет, как в прототипе: заметки, визиты и сотрудничество — в разделе «Работа с
+            компанией», запросы — шторкой «Запросить данные» / «Уточнить данные» (OPR-09, OPR-26). */}
+        {session?.user.role === "operator" ? null : <ProfileLinks company={company} role={session?.user.role} />}
         {tabs.map((key) => (
           <section key={key} id={`sec-${key}`} className="profile-anchor-section" data-profile-section={key}
             aria-label={t(`tab.${key}`)}>
             {key === "about" ? <ProfileAbout company={company} view={view} work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
-            {key === "work" ? <WorkHistory /> : null}
+            {key === "work" ? <WorkHistory legacy={<OperatorLegacyLinks profileId={company.profileId} />} /> : null}
             {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
-            {key === "production" ? <ProfileProduction view={view} /> : null}
-            {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} /> : null}
+            {key === "production" ? <ProfileProduction view={view} profileId={company.profileId} /> : null}
+            {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} profileId={company.profileId} /> : null}
             {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}
       </div>
     </section>
   );
-  return ownWork && session ? <WorkProvider key={catalogDownloadContext(session.user)+company.profileId} identity={catalogDownloadContext(session.user)} profile={company.profileId} name={view.name} bin={view.bin}>{frame}</WorkProvider> : frame;
+  const body = ownWork && session ? <WorkProvider key={catalogDownloadContext(session.user)+company.profileId} identity={catalogDownloadContext(session.user)} profile={company.profileId} name={view.name} bin={view.bin}>{frame}</WorkProvider> : frame;
+  return <ProfileRequestProvider me={internal ? undefined : session}>{body}</ProfileRequestProvider>;
 }
 
 /** Внутренняя карточка без публикации (`InternalCompanyOverview`): та же рамка без навигации и одна карточка «Сведения». */

@@ -1,10 +1,11 @@
-import { can, type Role } from "@imbc/contracts";
+import type { SectionKind } from "@imbc/contracts";
 import type { ReactNode, RefObject } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { CatalogDownloadControl, type CatalogDownload } from "@/features/catalog-downloads/actions";
 import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
+import { useProfileRequest } from "@/features/portal-inquiries/profile-request-context";
 import { Badge } from "@/portal/ui/badge";
 import { CopyValue } from "@/portal/ui/copy-value";
 import { linkClass } from "@/portal/ui/field";
@@ -85,15 +86,17 @@ export function ProfileHeaderFrame({
                 <span className="inline-flex items-center gap-1">
                   {t("kv.bin")} <CopyValue value={bin} copyLabel={catalogue("copyBin")} />
                 </span>
-                {/* MAN-06, MAN-09: no source returned a legal name, so the BIN stands in for it. */}
-                {name === bin ? (
-                  <span className="text-xs text-amber-700" data-name-unconfirmed="">
-                    {catalogue("nameUnconfirmed")}
-                  </span>
-                ) : null}
                 {regions.length ? <span>{regions.join(", ")}</span> : null}
                 <div className="profile-statuses">{statuses}</div>
               </div>
+              {/* MAN-06, MAN-09: no source returned a legal name, so the BIN stands in for it. The note sits on its
+                  own line under the meta row: inside `.profile-meta` (nowrap, overflow-x hidden scroll) it pushed the
+                  status and Tier badges out of view. */}
+              {name === bin ? (
+                <p className="profile-name-unconfirmed" data-name-unconfirmed="">
+                  {catalogue("nameUnconfirmed")}
+                </p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -109,41 +112,40 @@ export function ProfileStatuses({ statuses }: { statuses: ProfileStatus[] }) {
 }
 
 /**
- * `profileHeaderAction`. Оператор с `operator_request.send` — «Запросить данные»; оператору и наблюдателю
+ * `profileHeaderAction`. Оператор с `operator_request.send` — «Запросить данные»: шторка запроса поверх профиля с
+ * предвыбранным разделом «Основные сведения» (`profileRequest(company, 'Общие сведения')`); оператору и наблюдателю
  * публичной карточки — PDF (OPR-13; у Оператора прототипа PDF нет, решение плана — оба). Сотруднику IMBC ни того,
  * ни другого. Права решает сервер, интерфейс только прячет (GEN-08). Скачивание одно на страницу (`download`):
  * кнопки шапки и панели его делят, а сообщение о ходе и сбое показывает та из них, что на виду (`messages`).
  */
 export function ProfileHeaderActions({
   profileId,
-  role,
   download,
   compact = false,
   messages,
 }: {
   profileId: string;
-  role: Role | undefined;
   /** `null` — внутренняя карточка: PDF не предлагается. */
   download: CatalogDownload | null;
   compact?: boolean;
   messages: boolean;
 }) {
   const t = useTranslations("portal.company");
-  const request = role === "operator" && can(role, "operator_request.send") !== null;
+  const request = useProfileRequest();
   if (!request && !download) return null;
   return (
     <div className="flex items-start gap-2 shrink-0">
       {request ? (
-        <Link
+        <button
+          type="button"
           className={compact ? "profile-primary profile-sticky-request" : "profile-primary"}
           data-fa="profile-request"
           data-fv={profileId}
-          to={`/operator/requests/manufacturer?profile=${profileId}`}
-          state={{ from: `/companies/${profileId}` }}
+          onClick={() => request(profileId, "main_information")}
         >
           <Icon name="paper-plane-tilt" />
           {t("requestData")}
-        </Link>
+        </button>
       ) : null}
       {download ? (
         <CatalogDownloadControl
@@ -154,6 +156,30 @@ export function ProfileHeaderActions({
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * `clarifySection`: «Уточнить данные» в шапке карточки раздела — шторка запроса с этим разделом. Только на компьютере
+ * (`data-mobile-desktop-only`, как `profile-request` в `desktopActions` прототипа).
+ */
+export function ClarifySection({ profileId, section }: { profileId: string; section: SectionKind }) {
+  const t = useTranslations("portal.company");
+  const request = useProfileRequest();
+  if (!request) return null;
+  return (
+    <button
+      type="button"
+      className="profile-section-clarify"
+      data-profile-clarify=""
+      data-fa="profile-request"
+      data-fv={`${profileId}|${section}`}
+      data-mobile-desktop-only=""
+      onClick={() => request(profileId, section)}
+    >
+      <Icon name="chat-circle-text" />
+      {t("clarify")}
+    </button>
   );
 }
 

@@ -7,6 +7,7 @@ import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import type { Transport } from "./client";
 
+const ACCEPT = ["pdf", "jpg", "jpeg", "png", "docx", "xlsx", "pptx"];
 function useFileSize() {
   const locale = useLocale(),
     format = useFormat();
@@ -31,14 +32,17 @@ export function Uploads({
   onBusy: (busy: boolean) => void;
   id: string;
   locked: boolean;
-  variant?: "field";
+  /** `field` — поле файла (производитель); `chips` — `F.attachmentControl` прототипа (новый запрос оператора). */
+  variant?: "field" | "chips";
   maxFiles?: number;
 }) {
   const t = useTranslations("portalInquiries"),
     size = useFileSize(),
     input = useRef<HTMLInputElement>(null),
     alive = useRef<AbortController | null>(null),
-    [err, setErr] = useState(false);
+    [err, setErr] = useState(false),
+    [failures, setFailures] = useState<string[]>([]),
+    format = useFormat();
   useEffect(
     () => () => {
       alive.current?.abort();
@@ -77,6 +81,97 @@ export function Uploads({
       if (input.current) input.current.value = "";
     }
   }
+  /**
+   * `selectAttachments` прототипа: каждый файл проверяется отдельно; неподходящие не загружаются, ошибка — строкой
+   * «имя: причина» по каждому; подходящие загружаются.
+   */
+  async function uploadEach(selected: FileList | null) {
+    if (!selected?.length || alive.current || locked) return;
+    const batch = Array.from(selected),
+      problems: string[] = [],
+      accepted: File[] = [];
+    for (const f of batch) {
+      const ext = f.name.split(".").at(-1)?.toLowerCase() ?? "";
+      if (!ACCEPT.includes(ext)) problems.push(t("fileNotAllowed", { name: f.name }));
+      else if (!f.size || f.size > 25 * 1024 * 1024) problems.push(t("fileTooLarge", { name: f.name }));
+      else accepted.push(f);
+    }
+    if (files.length + accepted.length > maxFiles) {
+      setFailures([t("fileLimit", { max: format.number(maxFiles) })]);
+      if (input.current) input.current.value = "";
+      return;
+    }
+    setFailures(problems);
+    if (!accepted.length) {
+      if (input.current) input.current.value = "";
+      return;
+    }
+    const op = new AbortController();
+    alive.current = op;
+    onBusy(true);
+    const next = [...files];
+    try {
+      for (const f of accepted) {
+        try {
+          const item = await client.upload(f, op.signal);
+          if (op.signal.aborted) return;
+          next.push(item);
+        } catch {
+          if (op.signal.aborted) return;
+          problems.push(t("fileSaveError", { name: f.name }));
+        }
+      }
+      change(next);
+      setFailures([...problems]);
+    } finally {
+      if (!op.signal.aborted) {
+        onBusy(false);
+        alive.current = null;
+      }
+      if (input.current) input.current.value = "";
+    }
+  }
+  if (variant === "chips")
+    return (
+      <div className="profile-attachments">
+        <label htmlFor={id} className="section-nav-btn" aria-disabled={busy || locked || undefined}>
+          <Icon name="paperclip" />
+          <span>{t("addAttachment")}</span>
+        </label>
+        <input
+          id={id}
+          ref={input}
+          type="file"
+          className="sr-only"
+          multiple
+          accept={ACCEPT.map((x) => "." + x).join(",")}
+          disabled={busy || locked}
+          onChange={(e) => void uploadEach(e.target.files)}
+        />
+        <div className="profile-file-list" data-attachment-list="">
+          {files.map((f) => (
+            <span className="profile-file-chip" key={f.id}>
+              <Icon name="paperclip" />
+              <span className="truncate" title={f.name} translate="no">
+                {f.name}
+              </span>
+              <button
+                type="button"
+                aria-label={t("removeAttachment", { name: f.name })}
+                disabled={busy || locked}
+                onClick={() => change(files.filter((x) => x.id !== f.id))}
+              >
+                <Icon name="x" />
+              </button>
+            </span>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500 mt-2">{t(busy ? "uploading" : "chooseFileHint")}</p>
+        <p className="text-xs text-red-700 mt-1 whitespace-pre-line" role="alert" data-attachment-error="">
+          {failures.join("\n")}
+        </p>
+      </div>
+    );
   if (variant === "field")
     return (
       <div className="space-y-2">

@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import { REQUEST_REFRESH_MS, useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import { Button } from "@/portal/ui/button";
 import { Tabs } from "@/portal/ui/tabs";
+import { toast } from "@/portal/ui/toast-store";
 import { Icon } from "@/portal/ui/icon";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { SkeletonCards, SkeletonTable } from "@/portal/ui/skeleton";
@@ -373,9 +374,22 @@ function Mailbox({
           client={client}
           onClose={() => setCreate(null)}
           onSaved={(d) => {
+            // `submitRequest`: шторка закрывается, включается вкладка «Исходящие», тост «Запрос отправлен».
             saved(d);
             setCreate(null);
-            select(d.thread.id);
+            update({ ...f, direction: "outgoing", offset: 0 });
+            toast(t("sent"), {
+              open: () =>
+                setParams(
+                  (current) => {
+                    const p = new URLSearchParams(current);
+                    p.set("inquiry", d.thread.id);
+                    return p;
+                  },
+                  { state: location.state },
+                ),
+              openLabel: t("openAction"),
+            });
           }}
           onRefused={fail}
         />

@@ -11,6 +11,7 @@ import { ownerKey, ownerScope } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
+import { ProfileRequestProvider } from "@/features/portal-inquiries/profile-request";
 import { meKey, useMe, type Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { ErrorState } from "@/portal/ui/error-state";
@@ -58,8 +59,13 @@ export function CataloguePage() {
   // Preserve same-owner write intent through a transient Me check; each new proof rereads private data.
   const authority = me.isSuccess && me.fetchStatus === "idle" && !invalidated;
   const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
-  return <CatalogueWorkspace key={identity} identity={identity} session={session} refresh={me.refetch}
-    authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />;
+  // «Запросить данные» из меню строки открывает шторку запроса поверх каталога (`profile-request`, OPR-26).
+  return (
+    <ProfileRequestProvider me={session}>
+      <CatalogueWorkspace key={identity} identity={identity} session={session} refresh={me.refetch}
+        authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />
+    </ProfileRequestProvider>
+  );
 }
 
 function CatalogueWorkspace({ identity, session, refresh, authority, sessionError, proof }: {

@@ -10,6 +10,7 @@ import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import { ProfileCard } from "./profile-card";
+import { ClarifySection } from "./profile-header";
 import { useFileSize } from "./use-file-size";
 import {
   type DocumentItem,
@@ -169,14 +170,30 @@ function Item({ item }: { item: DocumentItem }) {
   }
 }
 
-export function ProfileDocuments({ items }: { items: DocumentItem[] }) {
+/** Файл позиции, который ответ отмечает доступным для скачивания (`downloadFilesFor` прототипа). */
+function downloadable(item: DocumentItem) {
+  const file =
+    item.kind === "certificate" ? item.certificate.file
+    : item.kind === "document" ? item.document.file
+    : item.kind === "survey" ? item.survey.report
+    : item.kind === "legacy" ? null
+    : item.file;
+  return !!fileUrl(file);
+}
+
+export function ProfileDocuments({ items, profileId }: { items: DocumentItem[]; profileId: string }) {
   const t = useTranslations("portal.company");
   const format = useFormat();
+  const available = items.filter(downloadable).length;
+  // «Скачать все (ZIP)» прототипа не перенесена: архива документов профиля в API нет (вопрос OPR-09/12).
   const toolbar = (
     <div className="profile-documents-toolbar">
       <span className="text-xs text-slate-500 tabular-nums">
-        {t("documentCount", { count: items.length, total: format.number(items.length) })}
+        {available === items.length
+          ? t("documentCount", { count: items.length, total: format.number(items.length) })
+          : t("documentsAvailable", { count: format.number(available), total: format.number(items.length) })}
       </span>
+      <ClarifySection profileId={profileId} section="documents" />
     </div>
   );
   return (
