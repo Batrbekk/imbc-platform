@@ -81,6 +81,6 @@ describe("Role help", () => {
   it("keeps the admin registry read-only on the approved phone layout",async()=>{
     mockSmallScreen(true);stubApi({"GET /api/auth/me":{body:actor("administrator")},"GET /api/v1/admin/help":{body:{items:[],supportEmail:null,contactVersion:0}}});
     renderRoute("/admin/content/help",{locale:"en"});await screen.findByRole("heading",{name:"Help Centre"});
-    expect(screen.queryByRole("button",{name:"Add article"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit",exact:true})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Add article"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit"})).toBeNull();
   });
 });

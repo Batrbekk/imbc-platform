@@ -78,6 +78,13 @@ async function screenMarkers(api, pathname, data) {
     for(const item of dto.items){assert(/^[a-f0-9-]{36}$/i.test(item.id));selectors.push(area+' [data-notification-id="'+item.id+'"]');}
     return {selectors};
   }
+  if (key === 'v1/notifications') {
+    const dto=await data.json();
+    assert(Array.isArray(dto.items) && Number.isInteger(dto.total) && Number.isInteger(dto.unread) && dto.unread<=dto.total);
+    const area='[data-cabinet-result="personal-notices"]', selectors=[area];
+    for(const item of dto.items){assert(/^[a-f0-9-]{36}$/i.test(item.id));selectors.push(area+' [data-notification-id="'+item.id+'"]');}
+    return {selectors};
+  }
   if (key === 'v1/help' || key === 'v1/admin/help') {
     const dto = await data.json();
     assert(Array.isArray(dto.items) && (dto.supportEmail === null || typeof dto.supportEmail === 'string'));

@@ -8,16 +8,18 @@ import brandMark from "@/portal/assets/brand.svg";
 import { Icon } from "@/portal/ui/icon";
 import { ToastStack } from "@/portal/ui/toast";
 
+import { NoticeBell } from "@/features/portal-notices/view";
+import { catalogDownloadContext } from "@imbc/contracts";
 import { AccountMenu } from "./account-menu";
 import { LanguageMenu } from "./language-menu";
 import { MobileNavSheet } from "./mobile-nav-sheet";
 import type { PortalNavItem } from "./portal-nav";
 import { type PortalNavCounts, RoleNavItems } from "./role-nav";
 
-type ShellMenu = "lang" | "account";
-const MENU_TRIGGER: Record<ShellMenu, string> = { lang: "lang-trigger-btn", account: "shell-account-btn" };
+type ShellMenu = "lang" | "account" | "notice";
+const MENU_TRIGGER: Record<ShellMenu, string> = { lang: "lang-trigger-btn", account: "shell-account-btn", notice: "notification-bell-btn" };
 /** Щелчок внутри этих блоков не закрывает меню (`closeMenus` в js/app.js). */
-const MENU_AREAS = ".shell-language-control, .shell-account-control, .mobile-nav-settings";
+const MENU_AREAS = ".shell-language-control, .shell-account-control, .mobile-nav-settings, #notifications-anchor";
 const COMPACT_QUERY = "(max-width: 768px)";
 
 /** Открыто не больше одного меню шапки; Escape возвращает фокус на его кнопку, щелчок вне — закрывает. */
@@ -119,8 +121,7 @@ function useCompactHeader(header: RefObject<HTMLElement | null>, onNarrowChange:
 /**
  * Оболочка портала — разметка `index.html` прототипа от `#portal-header` до `#mobile-language-drawer`.
  * Классы `<body>` прототипа — на внешнем блоке: `<body>` общий с экранами входа.
- * Переключатель ролей и «экран входа» — демо-функции прототипа, их нет; колокольчик и «?»
- * появятся вместе со своими модулями.
+ * Переключатель ролей — демо-функция; роль задаётся сеансом IMBC.
  */
 export function PortalShell({
   me,
@@ -202,6 +203,7 @@ export function PortalShell({
             </span>
           </div>
           <div className="shell-utilities">
+            <NoticeBell key={catalogDownloadContext(me.user)} me={me} open={menus.open==="notice"} onToggle={()=>menus.toggle("notice")} onClose={menus.close}/>
             <LanguageMenu open={menus.open === "lang"} onToggle={() => menus.toggle("lang")} onClose={menus.close} />
             <Link id="shell-help-btn" className="shell-utility-button shell-desktop-settings" to="/help" state={{ from: pathname+search }} aria-label={t("portalHelp.help")}><Icon name="question" /></Link>
             <span className="shell-utility-divider shell-desktop-settings" aria-hidden="true" />

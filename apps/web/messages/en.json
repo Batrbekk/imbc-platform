@@ -4088,5 +4088,48 @@
       "development": "Development",
       "documents": "Documents and publications"
     }
+  },
+  "portalNotices": {
+    "title": "Notifications",
+    "unread": "Notifications: {count} unread",
+    "all": "All notifications",
+    "sent": "Email delivered",
+    "empty": "No notifications",
+    "error": "Could not load notifications.",
+    "loading": "Loading…",
+    "openError": "This notification could not be opened. Refresh the list and try again.",
+    "settings": "Notification settings",
+    "readAll": "Mark all as read",
+    "retry": "Retry",
+    "open": "Open",
+    "prev": "Previous",
+    "next": "Next",
+    "settingsHint": "Choose how you receive updates. Security emails are always sent.",
+    "inApp": "In the portal",
+    "email": "By email",
+    "changed": "Settings changed in another window. Review the latest values.",
+    "events": {
+      "incoming": "New inquiry",
+      "reply": "New reply",
+      "exportReady": "Your export is ready",
+      "subscription": "Subscription export is ready",
+      "review": "Profile submitted for review",
+      "assignment": "Review assigned to you",
+      "reviewResult": "Profile review completed",
+      "diligence": "Due diligence update",
+      "programme": "Development programme updated",
+      "news": "News published",
+      "forecast": "Forecast published",
+      "standard": "Technical requirement updated",
+      "account": "Account administration update"
+    },
+    "categories": {
+      "inquiries": "Inquiries",
+      "exports": "Exports and subscriptions",
+      "reviews": "Reviews and due diligence",
+      "programme": "Development programmes",
+      "publications": "Publications",
+      "accounts": "Administration"
+    }
   }
 }
