@@ -20,6 +20,12 @@ const lpsRouteConditions = sql.join(Object.entries(LPS_AUDIT_ROUTES_BY_ACTION).m
   ))`;
 }), sql` or `);
 
+export const visibleLpsAudit = sql`(
+    (a.action in ('lps.read','lps.edit','lps.dashboard') and a.object_type in ('lps_company','lps_entry','lps_contact','lps_location'))
+    or (a.object_type='route' and (${lpsRouteConditions}))
+)`;
+export const adminAuditVisibility = sql`(a.is_account_event or ${visibleLpsAudit})`;
+
 @Injectable()
 export class ActivityAuditService {
  constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,private readonly audit:AuditService){}
@@ -45,11 +51,7 @@ export class ActivityAuditService {
    // Apply the same profile visibility to both journal views. The append-only audit row is unchanged.
    const diff=canReadLink?sql`diff`:sql`case when object_type='lps_entry'
     then diff #- '{before,manufacturerProfileId}' #- '{after,manufacturerProfileId}' else diff end`;
-   const lps=sql`(
-    (a.action in ('lps.read','lps.edit','lps.dashboard') and a.object_type in ('lps_company','lps_entry','lps_contact','lps_location'))
-    or (a.object_type='route' and (${lpsRouteConditions}))
-   )`;
-   const where:SQL[]=[lpsOnly?lps:role==='administrator'?sql`(a.is_account_event or ${lps})`:sql`true`];
+   const where:SQL[]=[lpsOnly?visibleLpsAudit:role==='administrator'?adminAuditVisibility:sql`true`];
    if(q.action)where.push(sql`a.action=${q.action}`);if(q.objectType)where.push(sql`a.object_type=${q.objectType}`);if(q.objectId)where.push(sql`a.object_id=${q.objectId}`);
    if(q.userId)where.push(sql`a.user_id=${q.userId}::uuid`);if(q.organizationId)where.push(sql`a.organization_id=${q.organizationId}::uuid`);
    if(q.outcome)where.push(sql`a.outcome=${q.outcome}`);if(q.from)where.push(sql`a.at>=${q.from}::timestamptz`);if(q.to)where.push(sql`a.at<=${q.to}::timestamptz`);

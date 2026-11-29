@@ -1527,6 +1527,34 @@
     "description": "The platform may have been updated. Reload the page to continue.",
     "reload": "Reload the page"
   },
+  "adminPortal": {
+    "overview": "Overview",
+    "overviewSub": "Users, integrations and security events",
+    "activeUsers": "Active users",
+    "activeContext": "{roles} roles, {orgs} organizations",
+    "organizations": "Organizations",
+    "organizationContext": "Operators and Observers, active API keys: {keys}",
+    "syncKpi": "Adata / e-Ondiris sync",
+    "updated": "Last updated",
+    "last24": "Audit events in 24 hours",
+    "integrations": "Integration status",
+    "allAudit": "Full audit log",
+    "critical": "Recent critical audit events",
+    "emptyCritical": "No critical events in your audit scope.",
+    "state": {
+      "accepted": "Latest operation completed",
+      "working": "In progress",
+      "unobserved": "No observations",
+      "unavailable": "Unavailable"
+    },
+    "event": {
+      "accountBlocked": "Account blocked",
+      "apiKeyRevoked": "API key revoked",
+      "denied": "Access denied",
+      "failed": "Operation failed",
+      "other": "Audit event"
+    }
+  },
   "manufacturerPortal": {
     "dateRestricted": "The internal IMBC record date is not shared with manufacturers.",
     "prev": "Previous",

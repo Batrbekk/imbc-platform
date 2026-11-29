@@ -1,0 +1,47 @@
+import {adminOperationsOverviewSchema,can,catalogDownloadContext} from '@imbc/contracts';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {Link} from 'react-router';
+import {useTranslations} from 'use-intl';
+import {PageTitle} from '@/components/app/page-title';
+import {readCatalog,useCatalogSessionInvalidated} from '@/features/catalog-downloads/session-proof';
+import {useFormat} from '@/i18n/format';
+import {meKey,useMe} from '@/lib/session';
+import {WORKFLOW_REFRESH_MS,useLiveRefresh} from '@/lib/live-refresh';
+import {Badge} from '@/portal/ui/badge';
+import {Icon} from '@/portal/ui/icon';
+import {ErrorState} from '@/portal/ui/error-state';
+import {buttonClass} from '@/portal/ui/button';
+import type {ReactNode} from 'react';
+function Metric({title,value,icon,caption,to}:{title:string;value:string;icon:string;caption?:string;to?:string}){
+ const inner=<><div className="admin-kpi-label"><h2>{title}</h2><span aria-hidden="true"><Icon name={icon}/></span></div><div className="kpi-value">{value}</div>{caption&&<div className="admin-kpi-caption">{caption}</div>}</>;
+ return to?<Link className="kpi-card admin-kpi" to={to}>{inner}</Link>:<article className="kpi-card admin-kpi">{inner}</article>;
+}
+function CardTitle({children,action}:{children:ReactNode;action?:ReactNode}){
+ return <header className="admin-card-title"><h2 className="section-title">{children}</h2>{action}</header>;
+}
+export function AdminOverview(){
+ const me=useMe({revalidateSensitiveView:true}),client=useQueryClient(),invalid=useCatalogSessionInvalidated(client);
+ const a=me.data,t=useTranslations('adminPortal'),common=useTranslations('common'),f=useFormat();
+ const allowed=me.isSuccess&&!invalid&&a.user.role==='administrator'&&a.user.organizationType==='imbc'&&a.gates.mfa&&a.gates.responsibility&&!a.gates.initialNdaRequired&&!!can(a.user.role,'accounts.manage');
+ const authority={identity:a?catalogDownloadContext(a.user):'',proof:client.getQueryState(meKey)?.dataUpdateCount??0};
+ const q=useQuery({queryKey:['catalog',authority.identity,authority.proof,'admin-operations-overview'],enabled:!!allowed,gcTime:0,
+ queryFn:async({signal})=>adminOperationsOverviewSchema.parse(await readCatalog(client,authority,'/v1/admin/portal/overview',signal))});
+ useLiveRefresh(!!allowed,WORKFLOW_REFRESH_MS,async()=>{await q.refetch({cancelRefetch:false,throwOnError:true});});
+ const d=q.isSuccess&&allowed?q.data:undefined;
+ if(!d)return <><PageTitle title={t('overview')}/>{q.isError||me.isError||me.isSuccess&&!allowed?<ErrorState onRetry={()=>void q.refetch()}/>:<p role="status">{common('loading')}</p>}</>;
+ const latest=d.integrations.flatMap(v=>v.observedAt?[v.observedAt]:[]).sort().at(-1);
+ const status=d.integrations.some(v=>v.state==='unavailable')?'unavailable':d.integrations.some(v=>v.state==='unobserved')?'unobserved':d.integrations.some(v=>v.state==='working')?'working':'accepted';
+ const from=new Date(Date.parse(d.asOf)-86400000).toISOString(),auditQuery=new URLSearchParams({from,to:d.asOf});
+ return <section data-screen="ADM-01" className="space-y-5"><PageTitle title={t('overview')}/><div className="space-y-5" data-overview-lead="">
+ <div className="page-header"><h1 className="page-title">{t('overview')}</h1><p className="section-subtitle">{t('overviewSub')}</p></div>
+ <div className="admin-kpis">
+ <Metric title={t('activeUsers')} value={f.number(d.metrics.activeUsers)} icon="users" caption={t('activeContext',{roles:d.metrics.activeRoles,orgs:d.metrics.userOrganizations})} to="/admin/accounts?state=active"/>
+ <Metric title={t('organizations')} value={f.number(d.metrics.organizations)} icon="buildings" caption={t('organizationContext',{keys:d.metrics.activeKeys})} to="/admin/accounts?tab=organizations"/>
+ <Metric title={t('syncKpi')} value={t('state.'+status)} icon="arrows-clockwise" caption={latest?t('updated')+', '+f.dateTime(latest):undefined}/>
+ <Metric title={t('last24')} value={f.number(d.metrics.events24h)} icon="clipboard-text" to={'/admin/audit?'+auditQuery}/>
+ </div><div className="admin-dashboard"><section className="imbc-card admin-section" data-admin-integrations><CardTitle>{t('integrations')}</CardTitle>
+ {d.integrations.map(r=><div key={r.provider} className="admin-line"><div className="min-w-0"><div className="admin-inline"><strong>{r.provider==='adata'?'Adata':'e-Ondiris'}</strong><Badge tone={r.state==='accepted'?'success':r.state==='unavailable'?'danger':r.state==='working'?'info':'neutral'} label={t('state.'+r.state)}/></div><p className="admin-secondary">{t('updated')}, {r.observedAt?f.dateTime(r.observedAt):'—'}</p></div></div>)}
+ </section><section className="imbc-card admin-section"><CardTitle action={<Link className={buttonClass({small:true})} to="/admin/audit">{t('allAudit')} <Icon name="arrow-right"/></Link>}>{t('critical')}</CardTitle>
+ {!d.critical.length?<p className="admin-secondary">{t('emptyCritical')}</p>:d.critical.map(r=><div key={r.id} className="admin-line"><div><Link className="admin-detail-link" to={'/admin/audit?event='+r.id}>{t('event.'+r.kind)}</Link><p className="admin-secondary">{r.actorLabel&&r.actorLabel+', '}{f.dateTime(r.at)}</p></div></div>)}
+ </section></div></div></section>;
+}
