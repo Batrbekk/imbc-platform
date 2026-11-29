@@ -112,10 +112,32 @@ export async function participants(ctx, f, roles, work) {
   }
 }
 export async function choose(p, trigger, label) {
-  await trigger.click();
+  await trigger.press('Enter');
   const opt = p.getByRole('option', { name: label, exact: typeof label === 'string' });
   try {
-    await opt.click();
+    await opt.waitFor({ state: 'visible' });
+    assert(await opt.isEnabled(), 'choice must be enabled');
+    // The fixed height Base UI popup may scroll or animate under the mouse. Navigate its actual active option.
+    const n = await p.getByRole('option').count();
+    let active = false;
+    for (let i = 0; i <= n + 1; i++) {
+      active = await opt.evaluate(
+        (el) =>
+          el.hasAttribute('data-highlighted') ||
+          el === document.activeElement ||
+          (el.id && el.closest('[role=listbox]')?.getAttribute('aria-activedescendant') === el.id),
+      );
+      if (active) break;
+      await p.keyboard.press(i === 0 ? 'Home' : 'ArrowDown');
+    }
+    assert(active, 'target option did not receive keyboard focus');
+    await p.keyboard.press('Enter');
+    await opt.waitFor({ state: 'hidden' });
+    const selected = await trigger.innerText();
+    assert(
+      typeof label === 'string' ? selected.trim() === label : label.test(selected),
+      'chosen label does not match the visible selection',
+    );
   } catch (error) {
     // Bounded, nonidentifying diagnostics only; never copy the DOM, labels, URLs, or browser error messages.
     const count = await opt.count();
