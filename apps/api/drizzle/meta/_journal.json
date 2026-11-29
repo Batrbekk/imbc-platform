@@ -568,6 +568,13 @@
       "when": 1795967469328,
       "tag": "0080_portal_notice_destinations",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795967515288,
+      "tag": "0081_admin_manufacturer_registry",
+      "breakpoints": true
     }
   ]
 }

@@ -56,3 +56,5 @@ export * from './sme-tasks.js';
 export * from './operator-private-work.js';
 export * from './audit-event-context.js';
 export * from './portal-notices.js';
+
+export * from './admin-portal-registry.js';

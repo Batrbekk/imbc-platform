@@ -1649,6 +1649,33 @@
     "description": "The platform may have been updated. Reload the page to continue.",
     "reload": "Reload the page"
   },
+  "adminRegistry": {
+    "title": "Manufacturer catalog",
+    "subtitle": "Manufacturer register: publication and record status.",
+    "manufacturers": "Manufacturers",
+    "localization": "Localization",
+    "search": "Company name or BIN",
+    "status": "Status",
+    "name": "Company",
+    "bin": "BIN",
+    "updated": "Updated",
+    "archived": "Archived",
+    "published": "Published",
+    "unpublished": "Not published",
+    "archiveCompany": "Deactivate company",
+    "restoreCompany": "Restore company",
+    "archiveBody": "The profile will be removed from the catalog, Pull API and new exports. The record will remain in the administrative archive.",
+    "restoreBody": "The company will return to the main catalog only if it has a current, approved publication.",
+    "failed": "The result could not be confirmed. Retry the operation for this record.",
+    "conflict": "The record has changed. Close this dialog and check its current status.",
+    "denied": "You do not have access to the administrative register.",
+    "filter": {
+      "all": "All records",
+      "active": "Active",
+      "published": "Published records",
+      "archived": "Inactive"
+    }
+  },
   "adminPortal": {
     "overview": "Overview",
     "overviewSub": "Users, integrations and security events",

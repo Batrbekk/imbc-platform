@@ -9,3 +9,10 @@ export const adminOperationsOverviewSchema=z.strictObject({
  critical:z.array(z.strictObject({id:z.uuid(),at:z.iso.datetime(),kind:z.enum(['accountBlocked','apiKeyRevoked','denied','failed','other']),actorLabel:z.string().max(512).nullable()})).max(5),
 });
 export type AdminOperationsOverview=z.infer<typeof adminOperationsOverviewSchema>;
+
+export const adminRegistryFilterSchema=z.strictObject({q:z.string().trim().max(150).default(''),state:z.enum(['all','active','archived','published']).default('all'),offset:z.coerce.number().int().min(0).max(2_000_000).default(0),limit:z.coerce.number().int().min(1).max(100).default(25)});
+export const adminRegistryRow=z.strictObject({id:z.uuid(),name:z.string(),bin:z.string().nullable(),archived:z.boolean(),published:z.boolean(),version:z.int().nonnegative(),updatedAt:z.iso.datetime()});
+export const adminRegistryPage=z.strictObject({items:z.array(adminRegistryRow),offset:count,limit:count,total:count});
+export const adminRegistryChangeSchema=z.strictObject({archived:z.boolean(),version:z.int().min(0).max(2147483646),operationKey:z.uuid()});
+export const adminRegistryReceipt=z.strictObject({id:z.uuid(),archived:z.boolean(),version:z.int().positive()});
+export type AdminRegistryRow=z.infer<typeof adminRegistryRow>;

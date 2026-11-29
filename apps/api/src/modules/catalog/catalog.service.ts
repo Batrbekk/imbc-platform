@@ -269,7 +269,8 @@ export class CatalogService {
     if(!policy.can(actor.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
     const p=(await tx.execute<{organizationId:string;bin:string;profileStatus:string;profileRegisteredAt:Date;verifiedAt:Date|null}>(sql`
       select p.organization_id as "organizationId",o.bin,p.status as "profileStatus",p.registered_at as "profileRegisteredAt",p.verified_at as "verifiedAt"
-      from manufacturer_profile p join organizations o on o.id=p.organization_id where p.id=${profileId}`)).rows[0];
+      from manufacturer_profile p join organizations o on o.id=p.organization_id where p.id=${profileId}
+      and not exists(select from public.admin_registry_state archive where archive.profile_id=p.id and archive.archived)`)).rows[0];
     if(!p)throw new ProblemException(404,'not_found','Компания не найдена');
     const current=await profileCandidateRevisions(tx,{profileId,organizationId:p.organizationId});
     const sources=(await tx.execute<{sectionId:string;working:string|null;pending:string|null;verified:string|null;state:string|null;revisionId:string}>(sql`

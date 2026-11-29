@@ -22,7 +22,7 @@ function CardTitle({children,action}:{children:ReactNode;action?:ReactNode}){
 export function AdminOverview(){
  const me=useMe({revalidateSensitiveView:true}),client=useQueryClient(),invalid=useCatalogSessionInvalidated(client);
  const a=me.data,t=useTranslations('adminPortal'),common=useTranslations('common'),f=useFormat();
- const allowed=me.isSuccess&&!invalid&&a.user.role==='administrator'&&a.user.organizationType==='imbc'&&a.gates.mfa&&a.gates.responsibility&&!a.gates.initialNdaRequired&&!!can(a.user.role,'accounts.manage');
+ const allowed=!!a&&me.isSuccess&&!invalid&&a.user.role==='administrator'&&a.user.organizationType==='imbc'&&a.gates.mfa&&a.gates.responsibility&&!a.gates.initialNdaRequired&&!!can(a.user.role,'accounts.manage');
  const authority={identity:a?catalogDownloadContext(a.user):'',proof:client.getQueryState(meKey)?.dataUpdateCount??0};
  const q=useQuery({queryKey:['catalog',authority.identity,authority.proof,'admin-operations-overview'],enabled:!!allowed,gcTime:0,
  queryFn:async({signal})=>adminOperationsOverviewSchema.parse(await readCatalog(client,authority,'/v1/admin/portal/overview',signal))});

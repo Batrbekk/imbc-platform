@@ -1,0 +1,19 @@
+// ADM-03: separate publication suppression state. Original profile, reviews, published section pointers and audit are retained.
+Table admin_registry_state {
+ profile_id uuid [pk,ref: > manufacturer_profile.id]
+ archived boolean [not null]
+ version integer [not null]
+ changed_at timestamptz [not null]
+ changed_by uuid [not null,ref: > user_accounts.id]
+}
+Table admin_registry_change {
+ actor_id uuid [not null,ref: > user_accounts.id]
+ operation_key uuid [not null]
+ profile_id uuid [not null,ref: > manufacturer_profile.id]
+ archived boolean [not null]
+ previous_version integer [not null]
+ at timestamptz [not null]
+ indexes {
+  (actor_id,operation_key) [pk]
+ }
+}

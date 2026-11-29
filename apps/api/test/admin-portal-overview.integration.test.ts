@@ -1,3 +1,11 @@
+import {CatalogService} from '../src/modules/catalog/catalog.service.js';
+import {CatalogPullService} from '../src/modules/catalog/catalog-pull.service.js';
+import {CatalogDeliveryService} from '../src/modules/catalog/catalog-delivery.service.js';
+import {CatalogController} from '../src/modules/catalog/catalog.controller.js';
+import {CatalogDeliveryController,CatalogPullController} from '../src/modules/catalog/catalog-delivery.controller.js';
+import {AuditService} from '../src/common/audit.service.js';
+import {createVerifiedFixtureWorkflow} from './support/verified-fixture.js';
+import {seedSubmissionProfile} from './support/profile-submit.js';
 import 'reflect-metadata';
 import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
@@ -14,7 +22,7 @@ import {startHttp,type HttpStand} from './support/http.js';
 import {openTestPool,resetDatabase,migrateThrough} from './support/database.js';
 import {ORGANIZATION_TYPE} from './support/organization-type.js';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin operations overview',()=>{
- let owner:pg.Pool,runtime:pg.Pool,http:HttpStand,installed=false;
+ let owner:pg.Pool,runtime:pg.Pool,http:HttpStand,installed=false,pull:CatalogPullService;
  const restricted='adm_ov_'+randomUUID().replaceAll('-','');
  type Who={user:AuthUser;token:string};
  const actors={} as Record<Role,Who>;
@@ -32,10 +40,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
  await owner.query('create role '+restricted+' nologin');installed=true;await applyAppRoleGrants(owner,restricted);
  runtime=new pg.Pool({...owner.options,options:'-c role='+restricted});
  const db=drizzle(runtime,{schema,casing:'snake_case'});
- http=await startHttp({controllers:[AdminPortalOverviewController],sessions:new SessionService(db,{} as never)});
+ const audit=new AuditService(db),catalog=new CatalogService(db,{} as never,audit);
+ pull=new CatalogPullService(db,audit,catalog,{} as never,{} as never);const delivery=new CatalogDeliveryService(db,audit,catalog,{} as never,{} as never);
+ http=await startHttp({controllers:[AdminPortalOverviewController,CatalogController,CatalogDeliveryController,CatalogPullController],sessions:new SessionService(db,{} as never),
+   providers:[{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
  },120000);
  afterAll(async()=>{await http?.close();await runtime?.end();if(installed)await owner.query('drop owned by '+restricted+'; drop role '+restricted);await owner?.end();});
  function read(a:Who,context=catalogDownloadContext(a.user)){return fetch(http.base+'/api/v1/admin/portal/overview',{headers:{cookie:'imbc-session='+a.token,'x-imbc-catalog-context':context}});}
+ it('archives only the administration record: publication disappears and restoration never grants an unverified company a publication',async()=>{
+  const wf=await createVerifiedFixtureWorkflow(owner);
+  try{
+   const m=await seedSubmissionProfile(owner),draft=await seedSubmissionProfile(owner);
+   await wf.verify(m);await wf.green(m);
+   const visible=async(id:string)=>(await owner.query('select public.catalog_projection_current($1) as current',[id])).rows[0]?.current;
+   expect(await visible(m.profile)).toBe(true);expect(await visible(draft.profile)).toBe(false);
+   const r=async(a:Who,path:string,data?:unknown)=>(await fetch(http.base+'/api/v1/admin/portal/manufacturers'+path,{method:data?'PUT':'GET',
+    headers:{cookie:'imbc-session='+a.token,'x-imbc-catalog-context':catalogDownloadContext(a.user),origin:'https://imbc.example.kz','content-type':'application/json'},body:data?JSON.stringify(data):undefined}));
+   const list=await r(actors.administrator,'?limit=25');expect(list.status).toBe(200);
+   const body=await list.json();expect(body.items.find((x:{id:string})=>x.id===m.profile)).toMatchObject({archived:false,version:0,published:true});
+   expect(JSON.stringify(body)).not.toContain('verifiedRevisionId');
+   const key=randomUUID();
+   const {key:bearer,id:keyId}=await pull.issue(actors.administrator.user,actors.operator.user.organizationId,null);
+   const bin=(await owner.query('select bin from organizations where id=$1',[m.org])).rows[0].bin;
+   async function checkOrdinary(isVisible:boolean){
+    const pub=await fetch(http.base+'/api/v1/pull/catalog/'+m.profile,{headers:{authorization:'Bearer '+bearer}});expect(pub.status,'pull detail').toBe(isVisible?200:404);
+    const search=await fetch(http.base+'/api/v1/pull/catalog?'+new URLSearchParams({q:bin}),{headers:{authorization:'Bearer '+bearer}});expect(search.status,'pull search').toBe(200);expect((await search.json()).total,'pull total').toBe(isVisible?1:0);
+    for(const a of [actors.operator,actors.director]){
+      const headers={cookie:'imbc-session='+a.token,'x-imbc-catalog-context':catalogDownloadContext(a.user),'content-type':'application/json',origin:'https://imbc.example.kz'};
+      const list=await fetch(http.base+'/api/v1/catalog/search?'+new URLSearchParams({q:bin}),{headers});expect(list.status,a.user.role+' catalog').toBe(200);expect((await list.json()).total,a.user.role+' list total').toBe(isVisible?1:0);
+      const detail=await fetch(http.base+'/api/v1/catalog/companies/'+m.profile,{headers});expect(detail.status,a.user.role+' direct profile').toBe(isVisible?200:404);
+      const exportFile=await fetch(http.base+'/api/v1/catalog/exports',{method:'POST',headers,body:JSON.stringify({format:'csv',filters:{q:bin}})});expect(exportFile.status,'export '+a.user.role).toBe(201);
+      const bytes=await exportFile.text();if(isVisible)expect(bytes,'csv '+a.user.role).toContain(bin);else expect(bytes,'csv '+a.user.role).not.toContain(bin);
+    }
+   }
+   await checkOrdinary(true);const act=(a:Who,id:string,archive:boolean,version:number,operationKey=randomUUID())=>r(a,'/'+id,{archived:archive,version,operationKey});
+   for(const role of ROLES.filter(r=>r!=='administrator'))expect((await act(actors[role],m.profile,true,0)).status).toBe(403);
+   expect((await act(actors.administrator,m.profile,true,0,key)).status).toBe(200);
+   expect(await visible(m.profile)).toBe(false);await checkOrdinary(false);
+   expect((await act(actors.administrator,m.profile,true,0,key)).status).toBe(200);
+   expect((await act(actors.administrator,m.profile,false,0)).status).toBe(409);
+   expect((await act(actors.administrator,m.profile,false,1)).status).toBe(200);expect(await visible(m.profile)).toBe(true);await checkOrdinary(true);await pull.revoke(actors.administrator.user,actors.operator.user.organizationId,keyId);
+   expect((await act(actors.administrator,draft.profile,true,0)).status).toBe(200);
+   expect((await act(actors.administrator,draft.profile,false,1)).status).toBe(200);expect(await visible(draft.profile)).toBe(false);
+  }finally{await wf.close();}
+ });
  it('counts live accounts and organisations; never labels an unobserved integration healthy, or returns audit payloads',async()=>{
   const admin=actors.administrator;
   const secretMarker='Synthetic confined body '+randomUUID();

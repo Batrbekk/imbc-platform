@@ -1,10 +1,13 @@
-import {adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
-import {Controller,Get,Header,Headers,Inject,Req} from '@nestjs/common';
+import {z} from 'zod';
+import {auditIp} from '../../common/audit-ip.js';
+import type {Database} from '../../database/database.module.js';
+import {adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
+import {Body,Param,Put,Query,Controller,Get,Header,Headers,Inject,Req} from '@nestjs/common';
 import {sql} from 'drizzle-orm';
 import type {Request} from 'express';
 import {policyForTransaction} from '../../common/policy.js';
 import {parseResponse} from '../../common/response.js';
-import {ProblemException} from '../../common/problem.js';
+import {parseOrThrow,ProblemException} from '../../common/problem.js';
 import {ENV,type Env} from '../../config/env.js';
 import {Auth,Can} from '../auth/guards.js';
 import type {AuthContext} from '../auth/auth.types.js';
@@ -14,15 +17,46 @@ const denied=()=>new ProblemException(403,'forbidden','Нет доступа к 
 @Controller('v1/admin/portal')
 export class AdminPortalOverviewController{
  constructor(private readonly sessions:SessionService,@Inject(ENV) private readonly env:Env){}
- @Get('overview') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
- async read(@Auth() original:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+ private async scoped<T>(original:AuthContext,req:Request,context:string|undefined,work:(tx:Database,token:string)=>Promise<T>){
   if(context!==catalogDownloadContext(original.user))throw new ProblemException(409,'admin_context_changed','Изменился сеанс.');
   const token:unknown=req.cookies?.[this.env.SESSION_COOKIE_NAME];if(typeof token!=='string') throw denied();
   const result=await this.sessions.withCurrentSession(token,original,async(a,tx,unexpired)=>{
    if(a.user.role!=='administrator'||a.user.organizationType!=='imbc'||context!==catalogDownloadContext(a.user)||!a.mfaPassed||!a.responsibilityAccepted||!unexpired())throw denied();
    await tx.execute(sql`select pg_advisory_xact_lock_shared(19761118,40)`);
+   if(!(await policyForTransaction(tx)).can(a.user.role,'accounts.manage'))throw denied();
+   const value=await work(tx,token);if(!unexpired()||req.aborted)throw denied();return value;
+  });if(result===null)throw denied();return result;
+ }
+ @Get('manufacturers') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
+ manufacturers(@Auth() a:AuthContext,@Req() req:Request,@Query() raw:unknown,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  const f=parseOrThrow(adminRegistryFilterSchema,raw);
+  return this.scoped(a,req,context,async(tx)=>{
+    const term='%'+f.q.replace(/[!%_]/g,'!$&')+'%';
+    const result=(await tx.execute<{value:unknown}>(sql`with scoped as materialized(select p.id,o.name,o.bin,coalesce(s.archived,false) as archived,coalesce(s.version,0) as version,
+      public.catalog_projection_current(p.id) as published,p.updated_at as "updatedAt" from manufacturer_profile p join organizations o on o.id=p.organization_id and o.type='manufacturer'
+      left join admin_registry_state s on s.profile_id=p.id where (${f.q}::text='' or o.name ilike ${term} escape '!' or o.bin ilike ${term} escape '!')),
+      filtered as (select * from scoped where case ${f.state}::text when 'active' then not archived when 'archived' then archived when 'published' then published else true end),
+      page as(select * from filtered order by name,id offset ${f.offset} limit ${f.limit})
+      select jsonb_build_object('items',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'bin',bin,'published',published,'archived',archived,'version',version,'updatedAt',to_char("updatedAt" at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by name,id),'[]') from page),
+        'total',(select count(*) from filtered),'limit',${f.limit}::int,'offset',${f.offset}::int) value`)).rows[0]?.value;
+    return parseResponse(adminRegistryPage,result,'административный реестр');
+  });
+ }
+ @Put('manufacturers/:id') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
+ mutate(@Auth() a:AuthContext,@Req() req:Request,@Param('id') id:string,@Body() raw:unknown,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  const subject=parseOrThrow(z.uuid(),id),f=parseOrThrow(adminRegistryChangeSchema,raw);
+  return this.scoped(a,req,context,async(tx,token)=>{
+   const v=(await tx.execute<{v:unknown}>(sql`select public.admin_registry_set(${a.user.id},${a.user.organizationId},${a.sessionId},${token},${subject}::uuid,${f.archived},${f.version},${f.operationKey}::uuid,${auditIp(req)}::inet) v`)).rows[0]?.v;
+   if(!v)throw denied();const err=z.object({error:z.enum(['conflict','not_found'])}).safeParse(v);
+   if(err.success)throw new ProblemException(err.data.error==='conflict'?409:404,err.data.error,'Проверьте текущее состояние записи.');
+   return parseResponse(adminRegistryReceipt,v,'статус в реестре');
+  });
+ }
+ @Get('overview') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
+ async read(@Auth() original:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  return this.scoped(original,req,context,async(tx)=>{
    const policy=await policyForTransaction(tx);
-   if(!policy.can(a.user.role,'accounts.manage')||!policy.can(a.user.role,'audit.read','e_administration')||!policy.can(a.user.role,'pull_api.manage'))throw denied();
+   if(!policy.can(original.user.role,'audit.read','e_administration')||!policy.can(original.user.role,'pull_api.manage'))throw denied();
    const {rows}=await tx.execute<{value:unknown}>(sql`
     with observed as (select transaction_timestamp() as t), visible_events as materialized
     (select a.id,a.at,a.action,a.outcome,ctx.actor_name from audit_entries a left join audit_event_actor_context ctx on ctx.event_id=a.id
@@ -45,9 +79,7 @@ export class AdminPortalOverviewController{
         'observedAt',(select to_char(at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from eo))),
       'critical',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'actorLabel',actor_name,'at',to_char(at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by at desc,id desc),'[]') from critical)
      ) value from observed`);
-   if(!unexpired()||req.aborted)throw denied();
    return parseResponse(adminOperationsOverviewSchema,rows[0]?.value,'административный обзор');
   });
-  if(!result)throw denied();return result;
  }
 }
