@@ -26,6 +26,7 @@ export type MobileFilterDrawerProps = {
   search: ReactNode;
   /** Класс строки действий для экрана без поля поиска. */
   rowClassName?: string;
+  desktopPanelClass?: string;
   /** На телефоне — в теле шторки после фильтров (`.catalogue-list-controls`), на компьютере — после панели. */
   extras?: ReactNode;
   panelProps?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string>;
@@ -56,6 +57,7 @@ export function MobileFilterDrawer({
   count,
   search,
   rowClassName,
+  desktopPanelClass = "filter-panel",
   extras,
   panelProps,
   onOpen,
@@ -128,7 +130,7 @@ export function MobileFilterDrawer({
   if (!small) {
     return (
       <>
-        <div {...panelProps} className={["filter-panel", panelProps?.className].filter(Boolean).join(" ")}>
+        <div {...panelProps} className={[desktopPanelClass, panelProps?.className].filter(Boolean).join(" ")}>
           {children(search)}
         </div>
         {extras}

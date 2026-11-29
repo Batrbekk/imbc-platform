@@ -9,7 +9,7 @@ import { Icon } from "@/portal/ui/icon";
 
 type Roster = NonNullable<CatalogOverview["agar"]>;
 type Status = (typeof AGAR_PROGRAM_STATUSES)[number];
-const ORDER: readonly Status[] = ["recommendations_issued", "in_implementation", "under_assessment", "ceased"];
+const ORDER: readonly Status[] = ["under_assessment", "recommendations_issued", "in_implementation", "ceased"];
 const TONE: Record<Status, string> = { under_assessment: "assessment", recommendations_issued: "recommended", in_implementation: "implementation", ceased: "ceased" };
 
 export function AgarOverview({ data }: { data: Roster }) {
@@ -18,19 +18,14 @@ export function AgarOverview({ data }: { data: Roster }) {
   const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status })}`;
   const pct = (count: number) => t("percent", { value: format.number(Math.round(100 * count / data.total)) });
   const active = ORDER.filter((status) => data.counts[status] > 0);
-  if (data.total === 0) return (
-    <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
-      <header><h2 className="section-title" id="op01-agar-title">{t("title")}</h2></header>
-      <p className="section-subtitle" role="status">{t("notLoaded", { year: String(data.year) })}</p>
-    </section>
-  );
   return (
     <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
       <header>
         <h2 className="section-title" id="op01-agar-title">{t("title")}</h2>
-        <p className="section-subtitle">{t("subtitle", { year: String(data.year) })}</p>
+        <p className="section-subtitle" role={data.total===0?"status":undefined}>{t(data.total===0?"notLoaded":"subtitle", { year: String(data.year) })}</p>
       </header>
-      <div className="agar-kpis">
+      {/* OP-01: the guide is static. Withhold unmeasured counts and drilldowns until the roster arrives. */}
+      {data.total>0 && <div className="agar-kpis">
         {(["all", ...ORDER] as const).map((status) => {
           const count = status === "all" ? data.total : data.counts[status];
           const label = status === "all" ? t("total") : t(`status.${status}`);
@@ -44,11 +39,11 @@ export function AgarOverview({ data }: { data: Roster }) {
             ? <Link key={status} className={cls} data-agar-kpi={status} to={drilldown(status === "all" ? undefined : status)}>{body}</Link>
             : <div key={status} className={cls} data-agar-kpi={status}>{body}</div>;
         })}
-      </div>
+      </div>}
       <div className="agar-details">
         <section className="agar-distribution" aria-labelledby="agar-distribution-title">
           <h3 id="agar-distribution-title">{t("distribution")}</h3>
-            <div className="agar-stack" role="group" aria-labelledby="agar-distribution-title">
+            {data.total===0 ? <p className="section-subtitle">{t("distributionUnavailable")}</p> : <><div className="agar-stack" role="group" aria-labelledby="agar-distribution-title">
               {active.map((status) => (
                 <span key={status} className={`agar-slice agar-tone-${TONE[status]}`} style={{ flex: data.counts[status] }}>
                   <Link className="agar-segment" data-agar-segment={status} to={drilldown(status)} aria-label={t(`status.${status}`)} aria-describedby={`agar-tip-${status}`} />
@@ -67,6 +62,7 @@ export function AgarOverview({ data }: { data: Roster }) {
                 </Link>
               ))}
             </div>
+          </>}
         </section>
         <section id="agar-status-guide">
           <h3>{t("guide")}</h3>

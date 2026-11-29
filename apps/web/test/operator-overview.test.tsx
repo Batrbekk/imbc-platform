@@ -68,11 +68,11 @@ describe("operator overview OP-01", () => {
     const toggle = await screen.findByRole("switch", { name: en.portal.overview.inactive });
     await user.click(toggle);
     await screen.findByRole("link", { name: "Show selection (6)" });
-    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("100%");
+    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("100.0%");
     const map = screen.getByRole("group", { name: en.portal.overview.map });
     await user.click(within(map).getByRole("button", { name: "Atyrau Region: 3" }));
     await screen.findByRole("link", { name: "Show selection (3)" });
-    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50%");
+    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50.0%");
   });
 
   it("shows an unloaded year rather than zero KPI values; catalogue distinguishes this from no matches", async () => {

@@ -60,6 +60,22 @@ describe("operator design interactions", () => {
     });
     return { ...renderRoute("/dashboard", { locale: "en" }), api };
   }
+  it("OP-01 preserves the overview toolbar, region coverage and type group in the reference markup", async () => {
+    stubApi({"GET /api/auth/me":{body:OPERATOR},"GET /api/v1/dashboard/overview":{body:{...OVERVIEW,byRegion:[]}},"GET /api/v1/dictionaries/commodity_type/choices":{body:{items:[],total:0,page:1,pageSize:100}}});
+    renderRoute("/dashboard",{locale:"en"});
+    await screen.findByRole("group", { name: en.portal.overview.map });
+    expect(document.querySelector(".overview-filter-panel")?.classList.contains("filter-panel")).toBe(false);
+    expect(document.querySelector("#op01-unknown-region")?.textContent).toContain("7");
+    expect(document.querySelector("[data-type-bar] .sm\\:inline-flex")?.textContent).toContain("A");
+    expect(document.querySelector("#donut-group-rows [data-group-click=A]")).toBeTruthy();
+  });
+  it("OP-01 keeps the status guide when the roster is unavailable, without presenting a zero count",async()=>{
+    stubApi({"GET /api/auth/me":{body:OPERATOR},"GET /api/v1/dashboard/overview":{body:{...OVERVIEW,agar:{...OVERVIEW.agar!,total:0,counts:{under_assessment:0,recommendations_issued:0,in_implementation:0,ceased:0}}}},"GET /api/v1/dictionaries/commodity_type/choices":{body:{items:[],total:0,page:1,pageSize:100}}});
+    renderRoute("/dashboard",{locale:"en"});
+    const agar=await screen.findByRole("region",{name:en.portal.overview.agar.title});
+    expect(within(agar).getByRole("heading",{name:en.portal.overview.agar.guide})).toBeTruthy();
+    expect(agar.querySelector("[data-agar-kpi]")).toBeNull();
+  });
   it("opens the commodity catalogue with a cancellable draft and submits only on Apply", async () => {
     const { user, api } = start();
     const trigger = await screen.findByRole("button", { name: /All types/i });

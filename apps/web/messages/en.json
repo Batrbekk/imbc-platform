@@ -2906,13 +2906,13 @@
       "inactive": "Show inactive",
       "coverage": "Selected coverage",
       "nationwide": "All Kazakhstan",
-      "coverageShare": "{share} of the Kazakhstan catalogue",
+      "coverageShare": "{share} of the catalogue",
       "manufacturers": "Manufacturers",
       "currentSelection": "In the current selection",
       "products": "Product listings",
-      "verified": "In published profiles",
+      "verified": "In the IMBC catalogue",
       "types": "Commodity types",
-      "groupCount": "Commodity groups: {total}",
+      "groupCount": "{total} commodity groups",
       "audited": "Inspected by IMBC",
       "showAudited": "View in catalogue",
       "tier3": "Tier 3: {total}",
@@ -2920,6 +2920,7 @@
       "shareOf": "Out of {total} companies",
       "percent": "{value}%",
       "regionsTitle": "Manufacturers by region",
+      "regionUnspecified": "Region not specified: {count}",
       "regionsHint": "Select regions to compare",
       "map": "Map of Kazakhstan manufacturers",
       "mapHint": "Company density by region and city",
@@ -2966,12 +2967,12 @@
       },
       "agar": {
         "notLoaded": "The {year} programme participant list has not been loaded.",
-        "title": "AGAR Development Programme",
+        "title": "AGAR development programme",
         "subtitle": "Published programme participants for {year}. All entered at Tier 3.",
-        "total": "Total participants",
+        "total": "Total AGAR participants",
         "percent": "{value}%",
-        "distribution": "Status distribution",
-        "guide": "Status guide",
+        "distribution": "Participants by status",
+        "guide": "AGAR status guide",
         "empty": "There are no published programme participants for this year.",
         "status": {
           "under_assessment": "Under assessment",
@@ -2980,11 +2981,12 @@
           "ceased": "Ceased"
         },
         "hint": {
-          "under_assessment": "IMBC is carrying out the technical assessment.",
-          "recommendations_issued": "IMBC issued recommendations after the assessment.",
-          "in_implementation": "The manufacturer is implementing the recommendations.",
-          "ceased": "Work in the programme is on hold."
-        }
+          "under_assessment": "The technical assessment or preparation of the AGAR report is planned or in progress",
+          "recommendations_issued": "Following the technical assessment, IMBC prepared recommendations for closing the identified gaps and sent them to the manufacturer",
+          "in_implementation": "The company is carrying out its agreed technical improvement plan",
+          "ceased": "Work has stopped or the company has not begun implementing the recommendations"
+        },
+        "distributionUnavailable": "No data is available to calculate the distribution."
       },
       "mapOsm": "OpenStreetMap contributors",
       "mapSourceLabel": "Map sources",
@@ -3006,7 +3008,8 @@
         "expand": "All Regions and Cities ({count})",
         "collapse": "Show Fewer Regions",
         "hint": "Select regions and cities to compare manufacturers"
-      }
+      },
+      "mobileGroupHint": "Select commodity groups to filter the overview"
     },
     "catalogue": {
       "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3 or AGAR filters. Use a one-off export.",

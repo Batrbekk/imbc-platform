@@ -165,9 +165,10 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
     </div>
   );
 
+  const unlocated = selected && !selected.byRegion.length && selected.total>0 ? <p id="op01-unknown-region" className="text-[11px] text-slate-500 mt-3">{t("regionUnspecified",{count:fmt.number(selected.total)})}</p> : null;
   const failed = [results, regional, population].find((result) => result.isError);
   return overviewFrame(t("title"), t("subtitle"), <>
-    <MobileFilterDrawer scope="overview" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
+    <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
       search={mobile ? catalogLink : null} rowClassName="mobile-overview-actions" panelProps={{ className: "overview-filter-panel" }}
       onOpen={() => { snapshot.current = criteria; }} onApply={() => { snapshot.current = null; }}
       onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
@@ -179,8 +180,10 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
-                <ChartHeading title={t("regionsTitle")} hint={t("regionsHint")} />
+                <div className="flex items-center justify-between gap-2 mb-3"><ChartHeading title={t("regionsTitle")} hint={t("regionsHint")} /></div>
                 <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} />
+                {/* OP-01: profiles can have several regions. Only infer an unknown count when there are no regional facets. */}
+                {unlocated}
               </section>
             )}
             <section className={`imbc-card p-5 flex flex-col justify-between relative${mobile ? " mobile-region-card" : ""}`}>
@@ -194,7 +197,7 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
                 :<MapStage rows={regions} total={population.data.total} selected={criteria.region} toggle={toggleRegion} mobile={false}/>}
               <MapLegend mobile={mobile} />
               {mobile&&<><p className="mobile-region-hint">{t("mobileRanking.hint")}</p><RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} collapsed={!expandedRegions}/>
-                {regions.length>5&&<button type="button" className="button button--secondary mobile-region-disclosure" aria-controls="region-bars-list" aria-expanded={expandedRegions} onClick={()=>setExpandedRegions(!expandedRegions)}><span>{t(expandedRegions?"mobileRanking.collapse":"mobileRanking.expand",{count:fmt.number(regions.length)})}</span><Icon name="caret-down"/></button>}</>}
+                {regions.length>5&&<button type="button" className="button button--secondary mobile-region-disclosure" aria-controls="region-bars-list" aria-expanded={expandedRegions} onClick={()=>setExpandedRegions(!expandedRegions)}><span>{t(expandedRegions?"mobileRanking.collapse":"mobileRanking.expand",{count:fmt.number(regions.length)})}</span><Icon name="caret-down"/></button>}{unlocated}</>}
             </section>
             <CommodityGroups rows={selected.production.groups} total={selected.production.products} chosen={criteria.group} toggle={toggleGroup} />
           </div>
@@ -236,15 +239,15 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
   );
 }
 
-function ChartHeading({ title, hint }: { title: string; hint: string }) {
-  return <div className="mb-2"><h2 className="font-heading text-[15.5px] font-bold text-slate-900">{title}</h2>
-    <p className="text-xs text-slate-500 mt-0.5">{hint}</p></div>;
+function ChartHeading({ title, hint, children }: { title: string; hint: string; children?:ReactNode }) {
+  return <div><h2 className="font-heading text-[15.5px] font-bold text-slate-900">{title}</h2>
+    <p className="text-xs text-slate-500 mt-0.5">{hint}</p>{children}</div>;
 }
 
 function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; all: number; coverage: string; query: string }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
-  const pct = t("percent", { value: fmt.number(all ? Math.round(1000 * data.total / all) / 10 : 0) });
+  const pct = t("percent", { value: fmt.decimal((all ? 100 * data.total / all : 0).toFixed(1)) });
   const addFilter = (key: string, value: string) => {
     const params = new URLSearchParams(query);
     params.set(key, value);
@@ -253,10 +256,9 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   const tiles = [
     { id: "region-name", label: t("coverage"), value: coverage, caption: t("coverageShare", { share: pct }), icon: "map-pin" },
     { id: "manufacturers", label: t("manufacturers"), value: fmt.number(data.total), caption: t("currentSelection"), icon: "buildings" },
-    { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "package" },
-    { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(data.production.groups.length) }), icon: "squares-four" },
-    { id: "audited", label: t("audited"), value: fmt.number(data.siteSurveyed), caption: <span className="mt-1 flex flex-wrap gap-1">
-      <Link className="text-primary" to={addFilter("surveyed", "true")}>{t("showAudited")}</Link>
+    { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
+    { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
+    { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap gap-1">
       {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums"
         to={addFilter("productTier3", "true")}>{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</Link>}
     </span>, icon: "shield-check" },
@@ -264,10 +266,10 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   ];
   return (
     <div id="op01-kpi-grid" className="overview-kpi-grid">
-      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} className="kpi-card flex flex-col justify-between min-h-[116px]">
+      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} className="kpi-card flex flex-col justify-between min-h-[116px] hover:border-slate-300 transition-colors">
         <div className="flex items-center justify-between gap-2">
           <span className="overview-kpi-label">{label}</span>
-          <span className="w-8 h-8 rounded-[8px] bg-blue-50 text-primary flex items-center justify-center shrink-0"><Icon name={icon} className="text-[17px]" /></span>
+          <span className={`w-8 h-8 rounded-[8px] ${id==="listings"?"bg-violet-50 text-violet-600":id==="types"?"bg-sky-50 text-sky-600":id==="audited"?"bg-emerald-50 text-emerald-600":"bg-blue-50 text-primary"} flex items-center justify-center shrink-0`}><Icon name={icon} className="text-[17px]" /></span>
         </div>
         <div className="mt-2"><div id={`kpi-${id}`} className={id === "region-name"
           ? "font-heading text-[22px] font-bold text-primary tracking-tight leading-snug"
@@ -286,6 +288,7 @@ function CommodityGroups({ rows, total, chosen, toggle: select }: {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const counts = new Map(rows.map(({ group, count }) => [group, count]));
+  const small=useSmallScreen();
   const circumference = 2 * Math.PI * 66;
   const segments = COMMODITY_GROUPS.map((group, index) => ({
     group,
@@ -294,7 +297,7 @@ function CommodityGroups({ rows, total, chosen, toggle: select }: {
   }));
   return (
     <section className="imbc-card p-5 flex flex-col justify-between">
-      <ChartHeading title={t("groupsTitle")} hint={t("groupsHint")} />
+      <ChartHeading title={t("groupsTitle")} hint={t("groupsHint")}>{small && <p className="mobile-group-hint">{t("mobileGroupHint")}</p>}</ChartHeading>
       <div className="flex items-center justify-center my-2.5 relative">
         <svg width="166" height="166" viewBox="0 0 180 180" className="overflow-visible" aria-hidden="true">
           <g id="donut-slices-layer" transform="rotate(-90 90 90)">
@@ -319,19 +322,17 @@ function CommodityGroups({ rows, total, chosen, toggle: select }: {
           const share = total ? Math.round(1000 * count / total) / 10 : 0;
           return (
             <button type="button" key={group} aria-pressed={active} data-overview-group={group} onClick={() => select(group)}
-              className={`group-row-btn w-full flex items-center gap-2 rounded-[7px] border border-slate-100 px-2 py-1.5 text-xs hover:bg-slate-50${active ? " bg-primary-soft border-primary-border" : ""}`}>
-              <span aria-hidden="true" className={`size-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "bg-white border-slate-300"}`}>
-                {active && <Icon name="check" className="text-[10px]" />}
+              data-group-click={group} className={`group-row-btn w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border text-left transition-all cursor-pointer ${active ? "bg-primary-soft border-primary-border shadow-xs" : "bg-white border-slate-200/75 hover:bg-slate-50 hover:border-slate-300"}${chosen.length && !active ? " opacity-55 hover:opacity-100" : ""}`}>
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span aria-hidden="true" className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "bg-white border-slate-300"}`}>
+                  {active && <Icon name="check" className="text-[10px]" />}
+                </span>
+                <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: GROUP_COLOR[group] }} />
+                <span className="min-w-0"><span className={`block text-xs font-semibold leading-tight ${active ? "text-primary" : "text-slate-900"}`}>{t("groupName", { group })}</span>
+                  <span className="block text-[11px] text-slate-500 truncate" title={caption}>{caption}</span></span>
               </span>
-              <span aria-hidden="true" className="size-2.5 rounded-full shrink-0" style={{ backgroundColor: GROUP_COLOR[group] }} />
-              <span className="flex-1 min-w-0 text-left">
-                <span className="block font-semibold leading-tight">{t("groupName", { group })}</span>
-                <span className="block truncate text-[10px] leading-tight text-slate-500" title={caption}>{caption}</span>
-              </span>
-              <span className="text-right tabular-nums shrink-0">
-                <strong className="block leading-tight">{fmt.number(count)}</strong>
-                <span className="block text-[10px] leading-tight text-slate-500">{t("percent", { value: fmt.number(share) })}</span>
-              </span>
+              <span className="text-right tabular-nums shrink-0"><strong className="block text-xs font-bold text-slate-900">{fmt.number(count)}</strong>
+                <span className="block text-[10.5px] text-slate-400">{t("percent", { value: fmt.decimal(share.toFixed(1)) })}</span></span>
             </button>
           );
         })}
@@ -358,7 +359,11 @@ function CommodityTypes({ all, rows, chosen, toggle: select, open, setOpen, meas
           <button key={code} data-type-bar={code} type="button" aria-pressed={chosen.includes(code)} onClick={() => select(code)}
             className={`type-bar-row w-full text-left px-2.5 py-2 rounded-[8px] border transition-all cursor-pointer ${chosen.includes(code) ? "bg-primary-soft border-primary-border" : "bg-white border-transparent hover:bg-slate-50"}`}>
             <span className="flex items-center justify-between gap-2 text-[13px] mb-1.5">
-              <span className="truncate" title={label}>{label}</span><strong>{fmt.number(count)}</strong>
+              <span className="flex items-center gap-2 min-w-0">
+                <span aria-hidden="true" className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 ${chosen.includes(code) ? "bg-primary border-primary text-white" : "bg-white border-slate-300"}`}>{chosen.includes(code) && <Icon name="check" className="text-[10px]"/>}</span>
+                <span className={`font-medium truncate ${chosen.includes(code) ? "text-primary" : "text-slate-800"}`} title={label}>{label}</span>
+                {group && <span className="hidden sm:inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 text-slate-500">{t("groupName",{group})}</span>}
+              </span><span className="font-semibold text-slate-900 tabular-nums shrink-0">{fmt.number(count)}</span>
             </span>
             <span className="block rounded-full h-2 bg-slate-100 overflow-hidden">
               <span className="block h-full rounded-full" style={{ width: `${count / max * 100}%`, backgroundColor: group ? GROUP_COLOR[group] : "var(--primary)" }} />
