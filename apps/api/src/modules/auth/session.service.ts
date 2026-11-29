@@ -37,7 +37,7 @@ export const RESPONSIBILITY_TEXT_VERSION = '1';
 export const REACTIVATION_CLOCK_SKEW_MS = 60_000;
 
 // This decision belongs to this resolved request, never to a cookie or cached session.
-type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean; expanded:boolean };
+type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean; expanded: boolean | null };
 const ownOrganizationNames = new WeakMap<AuthContext,string>();
 export const currentOrganizationName = (auth:AuthContext)=>ownOrganizationNames.get(auth);
 const manufacturerStates = new WeakMap<AuthContext, ManufacturerPortalState>();
@@ -55,7 +55,7 @@ export function manufacturerProfilePublished(auth: AuthContext): boolean | undef
 
 export function manufacturerExtendedAccess(auth: AuthContext): boolean | undefined {
   const state = manufacturerStates.get(auth);
-  return state?.initialNdaRequired ? undefined : state?.expanded;
+  return state?.initialNdaRequired ? undefined : state?.expanded ?? undefined;
 }
 @Injectable()
 export class SessionService {
@@ -308,14 +308,17 @@ export class SessionService {
         organizationType: row.organizationType,
       },
     };
-    if(auth.mfaPassed && auth.responsibilityAccepted)ownOrganizationNames.set(auth,row.organizationName);
-    if (auth.mfaPassed && auth.responsibilityAccepted && row.role === 'manufacturer' &&
-        row.organizationType === 'manufacturer') {
-      const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId);
-      manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false, expanded:false });
-    }
-    if (auth.mfaPassed && auth.responsibilityAccepted){
-      const caps=(await db.execute<{nda:boolean;forecast:boolean}>(sql`select to_regclass('public.portal_nda_document') is not null as nda,to_regclass('public.portal_forecast_release') is not null as forecast`)).rows[0];
+    if (auth.mfaPassed && auth.responsibilityAccepted) {
+      ownOrganizationNames.set(auth, row.organizationName);
+      const caps = (await db.execute<{ nda: boolean; forecast: boolean; lifecycle: boolean }>(sql`
+        select to_regclass('public.portal_nda_document') is not null as nda,
+               to_regclass('public.portal_forecast_release') is not null as forecast,
+               to_regprocedure('public.manufacturer_portal_lifecycle(uuid,uuid)') is not null as lifecycle
+      `)).rows[0]!;
+      if (row.role === 'manufacturer' && row.organizationType === 'manufacturer') {
+        const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId, caps.lifecycle);
+        manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false, expanded: caps.lifecycle ? false : null });
+      }
       if(caps?.nda){if(row.role==='administrator'&&row.organizationType==='imbc')editors.add(auth);
         if(await renewalRequired(db,row.userId,row.organizationId,row.role==='manufacturer')) renewals.add(auth);}
       if(caps?.forecast && (row.role==='manufacturer'||row.role==='expert'||row.role==='administrator'||row.role==='director'))forecastEditors.add(auth);
@@ -326,10 +329,14 @@ export class SessionService {
 
   /** One lookup of the account's own profile: verified publication enables menu links.
    * An older linked NDA satisfies first sign-in; the forecast and STR endpoints check the current version. */
-  private async manufacturerPortalState(db: Database, accountId: string, organizationId: string) {
+  private async manufacturerPortalState(db: Database, accountId: string, organizationId: string, hasLifecycle: boolean) {
+    // Until 0074 the menu only had the publication flag. PostgreSQL resolves even unexecuted CASE branches.
+    const expanded = hasLifecycle
+      ? sql`public.manufacturer_portal_lifecycle(p.id,p.organization_id) in ('verified','pending_changes')`
+      : sql`null::boolean`;
     const [profile] = (await db.execute<ManufacturerPortalState>(sql`
       select p.status='verified' and p.verified_at is not null as published,
-        public.manufacturer_portal_lifecycle(p.id,p.organization_id) in ('verified','pending_changes') as expanded,
+        ${expanded} as expanded,
         p.migrated and not exists(select 1 from account_nda_acceptance a
           where a.user_account_id=${accountId} and a.organization_id=p.organization_id and (
             exists(select 1 from nda_acceptance n where n.account_nda_acceptance_id=a.id

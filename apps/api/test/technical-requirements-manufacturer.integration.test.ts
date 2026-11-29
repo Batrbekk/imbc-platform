@@ -15,7 +15,7 @@ import { applyMigrations } from '../src/database/migrator.js';
 import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { sha256 } from '../src/modules/auth/crypto.js';
-import { SessionService } from '../src/modules/auth/session.service.js';
+import { manufacturerExtendedAccess, manufacturerProfilePublished, SessionService } from '../src/modules/auth/session.service.js';
 import { reconcileLegacyFileStorage } from '../src/modules/files/file-storage-reconciliation.js';
 import { FilesController } from '../src/modules/files/files.controller.js';
 import { FilesService } from '../src/modules/files/files.service.js';
@@ -159,6 +159,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Published technical requirement
         return { actor, token: session.token, sessionId: session.id };
       }
       const browserSession = await authenticated(maker.actor);
+      async function manufacturerMenu(token: string) {
+        const auth = await sessions.resolve(token);
+        if (!auth) throw new Error('Expected an active manufacturer session');
+        return { published: manufacturerProfilePublished(auth), expanded: manufacturerExtendedAccess(auth) };
+      }
       const viewerHttp = await startHttp({
         controllers: [TechnicalRequirementsViewerController, StaffTechnicalRequirementsController],
         sessions,
@@ -384,6 +389,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Published technical requirement
       expect(raw.headers.get('content-disposition')).toBeNull();
       expect(privateReads).not.toHaveBeenCalled();
       const strKey = await populateStorage(str.version);
+      expect(await manufacturerMenu(browserSession.token)).toStrictEqual({ published: true, expanded: undefined });
       const raster = await check(await sendPage(str.id), 200);
       expect(raster.headers.get('content-type')).toBe('image/png');
       expect(raster.headers.get('content-disposition')).toBeNull();
@@ -597,6 +603,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Published technical requirement
         { object_id: staffApi, count: 2 },
         { object_id: 'technical_requirements.staff.render_binding', count: 2 },
       ]);
+      // The same running session service starts using review lifecycle only once 0074 lands.
+      await migrate('0074_manufacturer_portal_lifecycle');
+      await applyAppRoleGrants(owner, role);
+      expect(await manufacturerMenu(browserSession.token)).toStrictEqual({ published: true, expanded: true });
+      const draftSession = await authenticated(draft.actor);
+      expect(await manufacturerMenu(draftSession.token)).toStrictEqual({ published: false, expanded: false });
       writeNativeArtifact(
         'technical-requirements-fc08-mounted.json',
         JSON.stringify(
