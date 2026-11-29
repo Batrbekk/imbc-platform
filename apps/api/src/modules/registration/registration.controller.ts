@@ -1,3 +1,4 @@
+import {localizedNdaText,ndaLocale} from './portal-nda-store.js';
 import {
   checkBin,
   loginEmailSchema,
@@ -34,13 +35,13 @@ const registrationUnavailable = () =>
  * Текущая версия NDA для формы и для регистрации — одно условие: нет текущей или её текст пуст
  * (одни пробелы) — принимать нечего, `503 nda_unavailable` (MAN-01, FC-02).
  */
-async function currentNda(db: Database): Promise<{ version: number; body: string }> {
+async function currentNda(db: Database, locale?:unknown): Promise<{ version: number; body: string }> {
   const [current] = await db
-    .select({ version: ndaVersion.versionNumber, body: ndaVersion.body })
+    .select({ id:ndaVersion.id,version: ndaVersion.versionNumber, body: ndaVersion.body })
     .from(ndaVersion)
     .where(eq(ndaVersion.isCurrent, true));
   if (!current || !current.body.trim()) throw ndaUnavailable();
-  return current;
+  return {version:current.version,body:locale===undefined?current.body:await localizedNdaText(db,current.id,locale,current.body)};
 }
 const ndaVersionChanged = () =>
   new ProblemException(409, 'nda_version_changed', 'Текст NDA обновлён', 'Прочитайте новую версию и примите её снова');
@@ -77,7 +78,7 @@ export class RegistrationController {
   @Get('terms')
   async terms(@Req() req: Request): Promise<RegistrationTerms> {
     await this.rates.enforce('registration-terms-ip', req.ip ?? 'unknown', 120, 3600);
-    return parseResponse(registrationTermsSchema, { nda: await currentNda(this.db) }, 'условия регистрации');
+    return parseResponse(registrationTermsSchema, { nda: await currentNda(this.db,ndaLocale(req.query?.locale)) }, 'условия регистрации');
   }
 
   @Public()

@@ -26,7 +26,6 @@ export class CurrentNdaController {
 
   @Get('initial')
   @AllowInitialNdaPending()
-  @Can('profile.read')
   readInitial(@Auth() auth: AuthContext, @Req() req: Request) {
     return this.nda.readInitial(auth.user, auditIp(req));
   }
@@ -34,7 +33,6 @@ export class CurrentNdaController {
   @Post('initial')
   @HttpCode(200)
   @AllowInitialNdaPending()
-  @Can('profile.read')
   acceptInitial(@Auth() auth: AuthContext, @Req() req: Request, @Body() body: unknown) {
     return this.nda.acceptInitial(auth.user, initialNdaDecisionSchema.parse(body), auditIp(req));
   }

@@ -486,11 +486,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       return version!.number;
     };
     const publishNext = async (client: pg.Pool | pg.PoolClient, previous: number, body: string) => {
-      const [row] = (await client.query<{ number: number; previous: number; created: boolean }>(
-        'select version_number as number, previous_version_number as previous, created from public.publish_nda_version($1,$2,$3,$4)',
-        [publicationActorId, randomUUID(), previous, body],
+      // Current-schema tests use the same constrained multilingual publication operation as the administrator.
+      // Keep this caller's transaction (including the independently observed lock barriers) intact.
+      const documentId=randomUUID();
+      const org=(await client.query<{organization_id:string}>('select organization_id from user_accounts where id=$1',[publicationActorId])).rows[0]!.organization_id;
+      await client.query('select portal_nda_write($1,$2,$3,0,$4,$5::jsonb,$6,false,null,null)',[
+        publicationActorId,org,documentId,'QA '+(previous+1),JSON.stringify({ru:'Синтетическая редакция '+previous,kk:'Сынақ келісім '+previous,en:body}),'',
+      ]);
+      const [row]=(await client.query<{id:string;number:number;created:boolean}>(
+        'select version_id id,n number,created from portal_nda_publish($1,$2,$3,1,$4,$5)',[publicationActorId,org,documentId,previous,randomUUID()],
       )).rows;
-      expect(row).toMatchObject({ number: previous + 1, previous, created: true });
+      expect(row).toMatchObject({number:previous+1,created:true});
+      expect((await client.query('select previous_version_number from nda_publication_operation where nda_version_id=$1',[row!.id])).rows[0]!.previous_version_number).toBe(previous);
       return row!.number;
     };
     it('public signup persists original tick before password; invitation retry and version changes preserve original history', async () => {

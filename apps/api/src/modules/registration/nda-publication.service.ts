@@ -1,3 +1,4 @@
+import {editionInstalled,localizedNdaText} from './portal-nda-store.js';
 import {
   ndaPublicationReceiptSchema,
   ndaVersionDetailSchema,
@@ -34,7 +35,7 @@ const summary = {
 export class NdaPublicationService {
   constructor(@Inject(PG_POOL) private readonly pool: pg.Pool, private readonly audit: AuditService) {}
 
-  private run<T>(actor: AuthUser, ip: string | null, work: (tx: Database) => Promise<T>, expected?: NdaAdminScope, role: NdaRole = 'administrator') {
+  run<T>(actor: AuthUser, ip: string | null, work: (tx: Database) => Promise<T>, expected?: NdaAdminScope, role: NdaRole = 'administrator') {
     const admin = role === 'administrator';
     const action = admin ? 'forecast.manage' : 'forecast.read';
     const route = admin ? '/api/v1/admin/nda/versions' : '/api/v1/imbc/nda/versions';
@@ -80,7 +81,7 @@ export class NdaPublicationService {
         .leftJoin(ndaPublicationOperation, eq(ndaPublicationOperation.ndaVersionId, ndaVersion.id))
         .where(eq(ndaVersion.versionNumber, version));
       if (!row) throw new ProblemException(404, 'not_found', 'Версия NDA не найдена.');
-      return parseResponse(ndaVersionDetailSchema, { ...row, publishedAt: row.publishedAt.toISOString() }, 'версия NDA');
+      return parseResponse(ndaVersionDetailSchema, { ...row, body: await localizedNdaText(tx,row.id,actor.locale,row.body), publishedAt: row.publishedAt.toISOString() }, 'версия NDA');
     }, expected, role);
   }
 
@@ -88,6 +89,7 @@ export class NdaPublicationService {
     const { operationKey, previousVersionNumber, body } = publishNdaVersionInputSchema.parse(input);
     try {
       return await this.run(actor, ip, async (tx) => {
+        if (await editionInstalled(tx)) throw new ProblemException(422,'nda_translations_required','Опубликуйте редакцию с переводом на трёх языках.');
         const [row] = (await tx.execute<{
           id: string; versionNumber: number; previousVersionNumber: number | null;
           publishedAt: Date | string; publishedBy: string; created: boolean;

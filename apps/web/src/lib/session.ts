@@ -23,7 +23,8 @@ export interface Me {
     organizationType: OrganizationType;
     locale: string;
   };
-  gates: { mfa: boolean; responsibility: boolean; initialNdaRequired?: boolean };
+  ndaPortalEditor?:boolean;
+  gates: { mfa: boolean; responsibility: boolean; initialNdaRequired?: boolean; ndaRenewalRequired?:boolean };
   /** Только для сведения: web его не читает, правило страницы после входа — `destinationFor` из @imbc/contracts. */
   homePath: string;
   otpDelivery?: "email" | "development_code";

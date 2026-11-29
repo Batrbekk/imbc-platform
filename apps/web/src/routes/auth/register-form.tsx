@@ -64,9 +64,9 @@ export function RegisterForm() {
   const [focusRequest, setFocusRequest] = useState(0);
   const cooldown = useCooldown();
   const terms = useQuery({
-    queryKey: ["registration", "terms"],
+    queryKey: ["registration", "terms", locale],
     // Ответ неверной формы — ошибка загрузки, а не «undefined нұсқа» и галочка без номера версии.
-    queryFn: async () => registrationTermsReadSchema.parse(await api<unknown>("/v1/registrations/terms")),
+    queryFn: async () => registrationTermsReadSchema.parse(await api<unknown>("/v1/registrations/terms?locale="+encodeURIComponent(locale))),
   });
   const ndaUnavailable = terms.error instanceof ApiError && terms.error.code === "nda_unavailable";
   // Последний удачный ответ остаётся на экране и при сбое перечитывания; устаревшую версию отвергнет сервер (409).

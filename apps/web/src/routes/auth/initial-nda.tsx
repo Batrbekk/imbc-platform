@@ -34,7 +34,7 @@ export function InitialNdaPage() {
   const ready =
     !!me.data &&
     !me.isError &&
-    me.data.user.role === "manufacturer" &&
+    (me.data.user.role === "manufacturer" || me.data.gates.ndaRenewalRequired === true) &&
     me.data.gates.mfa &&
     me.data.gates.responsibility &&
     me.data.gates.initialNdaRequired === true;
@@ -51,6 +51,7 @@ export function InitialNdaPage() {
       {ready && me.data ? (
         <NdaForm
           key={me.data.user.id + ":" + me.data.user.organizationId}
+          requireProfile={me.data.user.role==="manufacturer"&&!me.data.gates.ndaRenewalRequired}
           accountId={me.data.user.id}
           organizationId={me.data.user.organizationId}
           target={authDestination(me.data, returnTo)}
@@ -65,7 +66,7 @@ export function InitialNdaPage() {
   );
 }
 
-function NdaForm({ accountId, organizationId, target }: { accountId: string; organizationId: string; target: string }) {
+function NdaForm({ accountId, organizationId, target,requireProfile }: { requireProfile:boolean; accountId: string; organizationId: string; target: string }) {
   const t = useTranslations("initialNda");
   const legal = useTranslations("legal");
   const format = useFormat();
@@ -89,7 +90,7 @@ function NdaForm({ accountId, organizationId, target }: { accountId: string; org
   const accept = useMutation({
     mutationFn: async (decision: InitialNdaDecision) => {
       const state = parsedState(await api<unknown>(initialNda, { method: "POST", json: decision }));
-      if (!state.accepted || !state.profileLinked || state.nda.version !== decision.versionNumber)
+      if (!state.accepted || (requireProfile && !state.profileLinked) || state.nda.version !== decision.versionNumber)
         throw new Error("nda_acceptance_not_linked");
     },
     onSuccess: async () => {

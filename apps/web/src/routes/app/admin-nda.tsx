@@ -1,3 +1,4 @@
+import {NdaEditions} from '@/features/admin-portal/nda-editions';
 import {AdminContentFrame} from '@/features/admin-portal/content-frame';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
@@ -33,7 +34,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { useMe,type Me } from "@/lib/session";
 
 const privateRead = { retry: false, gcTime: 0, staleTime: 0, refetchOnMount: "always" } as const;
 const lostSession = (e: unknown) =>
@@ -58,17 +59,18 @@ function NdaPage({ role }: { role: "administrator" | "director" }) {
     !!can(account.role, canPublish ? "forecast.manage" : "forecast.read", "f_forecast");
   const checking = me.fetchStatus !== "idle";
   return (
-    <section className="mx-auto w-full max-w-5xl space-y-6 print:hidden">
+    <section className={canPublish&&me.data?.ndaPortalEditor?"space-y-4 print:hidden":"mx-auto w-full max-w-5xl space-y-6 print:hidden"}>
       <PageTitle title={t("title")} />
-      <header className="space-y-2">
+      {!(canPublish&&me.data?.ndaPortalEditor)&&<header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">{t("title")}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{t(canPublish ? "intro" : "directorIntro")}</p>
-      </header>
+      </header>}
       {allowed && (!me.isError || !(me.error instanceof ApiError && me.error.status === 401)) ? (
         <Workspace
           key={`${role}:${account.id}:${account.organizationId}`}
           scope={{ accountId: account.id, organizationId: account.organizationId }}
           canPublish={canPublish}
+          modern={canPublish&&!!me.data?.ndaPortalEditor}
           checking={checking || me.isError}
           verify={async () => {
             const fresh = await me.refetch();
@@ -94,17 +96,17 @@ function NdaPage({ role }: { role: "administrator" | "director" }) {
 
 function Workspace({
   scope,
-  canPublish,
+  canPublish,modern,
   checking,
   verify,
 }: {
   scope: NdaAdminScope;
-  canPublish: boolean;
+  canPublish: boolean;modern:boolean;
   checking: boolean;
   verify: () => Promise<boolean>;
 }) {
   const t = useTranslations("ndaAdmin");
-  const small=useSmallScreen(), editable=canPublish&&!small;
+  const small=useSmallScreen(), editable=canPublish&&!small&&!modern;
   const format = useFormat();
   const queryClient = useQueryClient();
   const endpoint = canPublish ? "/v1/admin/nda/versions" : "/v1/imbc/nda/versions";
@@ -265,6 +267,10 @@ function Workspace({
 
   return (
     <div className="space-y-6">
+      {modern&&<NdaEditions scope={scope} legacyCurrent={current?{version:current.versionNumber,date:current.publishedAt,open:()=>select(current.versionNumber)}:undefined} verify={async()=>{
+        const f=await api<Me>('/auth/me');
+        return f.user.id===scope.accountId&&f.user.organizationId===scope.organizationId&&f.user.role==='administrator'&&f.user.organizationType==='imbc'&&f.gates.mfa&&f.gates.responsibility&&!f.gates.initialNdaRequired&&f.ndaPortalEditor===true;
+      }}/>}
       {published !== undefined && (
         <p role="status" className="text-sm">
           {t("published", { version: format.number(published) })}

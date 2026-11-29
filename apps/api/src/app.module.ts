@@ -120,6 +120,7 @@ import { DiligenceRunController } from './modules/due-diligence/diligence-run.co
 import { DiligenceRunService } from './modules/due-diligence/diligence-run.service.js';
 import { ManufacturerOnboardingService } from './modules/registration/onboarding.service.js';
 import { RegistrationController } from './modules/registration/registration.controller.js';
+import { PortalNdaController } from './modules/registration/portal-nda.controller.js';
 import { CurrentNdaController } from './modules/registration/current-nda.controller.js';
 import { CurrentNdaService } from './modules/registration/current-nda.service.js';
 import { NdaDirectorController, NdaPublicationController } from './modules/registration/nda-publication.controller.js';
@@ -204,6 +205,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     AuthController,
     RegistrationController,
     CurrentNdaController,
+    PortalNdaController,
     NdaPublicationController,
     NdaDirectorController,
     ManufacturerForecastController,

@@ -14,8 +14,8 @@
 | `user_sessions` | `sessions` | Сессии BFF. |
 | `audit_logs` | `audit_entries` | Администратору доступна только разрешённая административная проекция. |
 | `organization_api_keys` | `api_access` | Ключ Pull API организации-оператора. 0082: два независимых слота и назначение, [рабочая DBML](../../architecture/dbml/operator-api-key-slots.dbml). |
-| `nda_versions` | `nda_version` | Версии NDA. |
-| `nda_acceptances` | — | уточняется в фазе 5 |
+| `nda_versions` | `nda_version`, `portal_nda_document` | ADM-10, 0088: редакция на трёх языках, черновик с номером ревизии, публикация и неизменная история ([рабочая DBML](../../architecture/dbml/portal-nda-editions.dbml)). Исходный текст старой редакции сохраняется без выдуманных переводов. |
+| `nda_acceptances` | `account_nda_acceptance`, `nda_acceptance`, `portal_nda_staff_acceptance` | FC-02/03: конкретные аккаунт, организация и редакция; согласия производителей и прежние привязки сохранены, другие роли подтверждают явно отмеченную редакцию. |
 | `help_articles` | — | уточняется в фазе 5 |
 | `help_article_roles` | — | уточняется в фазе 5 |
 | `portal_settings` | `portal_runtime_settings` | ADM-11, 0085: [рабочая DBML](../../architecture/dbml/portal-runtime-settings.dbml). Размер/форматы загрузок и время бездействия с проверкой при использовании, версия и аудит. Правила пароля в Keycloak; период актуализации — календарный квартал. |

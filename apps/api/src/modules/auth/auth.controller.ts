@@ -16,7 +16,7 @@ import { postLoginPath } from './post-login.js';
 import { AllowInitialNdaPending, AllowMfaPending, AllowResponsibilityPending, Auth, Public, SignedBackchannel } from './guards.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { OidcService } from './oidc.service.js';
-import { ABSOLUTE_TIMEOUT_MS, OTP_TTL_MS, isInitialNdaPending, currentOrganizationName, manufacturerExtendedAccess, manufacturerProfilePublished, SessionService, TRUSTED_DEVICE_MS } from './session.service.js';
+import { ABSOLUTE_TIMEOUT_MS, OTP_TTL_MS, isInitialNdaPending, isRenewalPending, hasPortalNdaEditor, currentOrganizationName, manufacturerExtendedAccess, manufacturerProfilePublished, SessionService, TRUSTED_DEVICE_MS } from './session.service.js';
 import { AuthRateLimitService } from './rate-limit.service.js';
 import { ManufacturerOnboardingService } from '../registration/onboarding.service.js';
 
@@ -206,9 +206,11 @@ export class AuthController {
       ...(published === undefined ? {} : { manufacturerProfilePublished: published, manufacturerExtendedAccess: manufacturerExtendedAccess(auth) }),
       ...(auth.user.role === 'administrator' && auth.user.organizationType === 'imbc'
         ? { adminSessionScope: adminSessionScope(auth.sessionId) } : {}),
+      ...(hasPortalNdaEditor(auth)?{ndaPortalEditor:true}:{}),
       gates: {
         mfa: auth.mfaPassed, responsibility: auth.responsibilityAccepted,
         ...(isInitialNdaPending(auth) ? { initialNdaRequired: true } : {}),
+        ...(isRenewalPending(auth) ? {ndaRenewalRequired:true} : {}),
       },
       homePath: roleHome(auth.user.role),
       otpDelivery: otpDeliveryFor(this.env, auth.user),

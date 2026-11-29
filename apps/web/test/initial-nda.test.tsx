@@ -38,6 +38,20 @@ const acceptedSession = { mfa: true, responsibility: true };
 const ndaUrl = (target: string) => `/auth/nda?returnTo=${encodeURIComponent(target)}`;
 
 describe("FC-02: migrated manufacturer's first sign-in", () => {
+  it("ADM-10: a staff member must accept a specifically flagged edition, without a manufacturer profile link",async()=>{
+    let complete=false;const own=session({mfa:true,responsibility:true});own.user={...own.user,role:'observer',organizationType:'observer'};
+    const values:unknown[]=[];const target='/account?tab=details';
+    stubApi({
+      [`GET ${mePath}`]:()=>Response.json({...own,gates:complete?own.gates:{...own.gates,initialNdaRequired:true,ndaRenewalRequired:true}}),
+      [`GET ${apiPath}`]:{body:state(44,'Updated agreement for this account')},
+      [`POST ${apiPath}`]:(_,init)=>{values.push(JSON.parse(String(init?.body)));complete=true;return Response.json(state(44,'Updated agreement for this account',true,false));},
+    });
+    const {user,router}=renderRoute(target,{locale:'en'});
+    await screen.findByText('Updated agreement for this account');
+    await user.click(screen.getByRole('checkbox'));await user.click(screen.getByRole('button',{name:en.initialNda.accept}));
+    await waitFor(()=>expect(router.state.location.pathname).toBe('/account'));
+    expect(values).toEqual([decision(44)]);
+  });
   it("blocks the requested workspace while pending and restores the allowed query and fragment after an exact tick", async () => {
     let completed = false;
     const seen: unknown[] = [];

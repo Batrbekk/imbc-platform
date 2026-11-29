@@ -1,0 +1,613 @@
+import {
+  ndaAdminScopeHeaders,
+  portalNdaDraftInput,
+  portalNdaEdition,
+  portalNdaEditionTexts,
+  portalNdaList,
+  type NdaAdminScope,
+  type PortalNdaDraft,
+  type PortalNdaEdition,
+} from "@imbc/contracts";
+import {meKey} from "@/lib/session";
+import { useQuery,useQueryClient } from "@tanstack/react-query";
+import { useId, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { api, ApiError } from "@/lib/api";
+import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+import { Badge } from "@/portal/ui/badge";
+import { Button } from "@/portal/ui/button";
+import { DataTable } from "@/portal/ui/data-table";
+import { ErrorState } from "@/portal/ui/error-state";
+import { Field, inputClass } from "@/portal/ui/field";
+import { Icon } from "@/portal/ui/icon";
+import { Pagination } from "@/portal/ui/pagination";
+import { Panel } from "@/portal/ui/panel";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
+import { type z } from "zod";
+
+const path = "/v1/admin/nda/documents",
+  langs = ["kk", "ru", "en"] as const,
+  code = { kk: "ҚАЗ", ru: "РУС", en: "ENG" };
+type Lang = (typeof langs)[number];
+type Row = z.infer<typeof portalNdaList>["items"][number];
+type Mode = "new" | "view" | "edit" | "copy" | "remove";
+type Target = { id: string; mode: Mode; key: string };
+const headers = (s: NdaAdminScope) => ({
+  [ndaAdminScopeHeaders.account]: s.accountId,
+  [ndaAdminScopeHeaders.organization]: s.organizationId,
+});
+const blank = (v: number | null): PortalNdaDraft => ({
+  revision: 0,
+  label: String((v ?? 0) + 1),
+  texts: { ru: "", kk: "", en: "" },
+  notes: "",
+  requireReacceptance: false,
+  validFrom: null,
+  validUntil: null,
+});
+const fields = (v: PortalNdaEdition): PortalNdaDraft => ({
+  revision: v.revision,
+  label: v.label,
+  texts: v.texts,
+  notes: v.notes,
+  requireReacceptance: v.requireReacceptance,
+  validFrom: v.validFrom,
+  validUntil: v.validUntil,
+});
+export function NdaEditions({
+  scope,
+  verify,
+  legacyCurrent,
+}: {
+  scope: NdaAdminScope;
+  verify: () => Promise<boolean>;
+  legacyCurrent?: { version: number; date: string; open: () => void };
+}) {
+  const t = useTranslations("portalNda"),
+    common = useTranslations("common"),
+    fmt = usePortalFormat(),
+    small = useSmallScreen();
+  const qc=useQueryClient();
+  const [offset, at] = useState(0),
+    [target, go] = useState<Target | null>(null),
+    [notice, note] = useState("");
+  const [wasSmall, resize] = useState(small);
+  if (small !== wasSmall) {
+    resize(small);
+    if (small && target?.mode !== "view") go(null);
+  }
+  const q = useQuery({
+    queryKey: ["portal-nda", scope.accountId, scope.organizationId, offset],
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) =>
+      portalNdaList.parse(await api(path + "?offset=" + offset, { signal, headers: headers(scope) })),
+  });
+  useLiveRefresh(!target, WORKFLOW_REFRESH_MS, async () => {
+    await q.refetch({ cancelRefetch: false, throwOnError: true });
+  });
+  const open = (mode: Mode, id: string) => {
+    note("");
+    go({ mode, id, key: crypto.randomUUID() });
+  };
+  const badge = (r: Row) => (
+    <Badge
+      key="state"
+      tone={r.state === "active" ? "success" : r.state === "draft" ? "warning" : "neutral"}
+      label={t(r.state)}
+    />
+  );
+  const period = (r: Row) => [r.validFrom, r.validUntil].map((v) => (v ? fmt.date(v) : "—")).join(" – ");
+  if (q.isError) return <ErrorState onRetry={() => void q.refetch()} />;
+  if (!q.data) return <p role="status">{common("loading")}</p>;
+  const data = q.data,
+    active = data.active,
+    draft = data.items.find((d) => d.state === "draft"),
+    activeLabel = active?.label ?? (legacyCurrent ? fmt.number(legacyCurrent.version) : null),
+    pager = (
+      <Pagination
+        scope="nda"
+        page={1 + Math.floor(offset / 25)}
+        pageSize={25}
+        total={data.total}
+        onPage={(page) => at((page - 1) * 25)}
+      />
+    );
+  const menu = (row: Row) => (
+    <RowMenu
+      name={row.label}
+      fa="pub-nda-menu"
+      fv={row.id}
+      items={(small
+        ? (["view"] as const)
+        : (["view", ...(row.state === "draft" ? (["edit", "remove"] as const) : []), "copy"] as const)
+      ).map((m) => ({
+        id: "pub-nda-" + m,
+        label: t(m === "edit" ? "editDraft" : m),
+        icon: m === "view" ? "eye" : m === "edit" ? "pencil-simple" : m === "copy" ? "copy" : "trash",
+        danger: m === "remove",
+        onSelect: () => open(m, row.id),
+      }))}
+    />
+  );
+  return (
+    <div className="space-y-4" data-publication="nda">
+      <PortalPageTitle
+        title={t("nda")}
+        subtitle={t("intro")}
+        actions={
+          small ? undefined : (
+            <Button
+              primary
+              icon={draft ? "pencil-simple" : "plus"}
+              label={t(draft ? "editDraft" : "newNda")}
+              onClick={() => (draft ? open("edit", draft.id) : open("new", crypto.randomUUID()))}
+            />
+          )
+        }
+      />
+      {notice && <p role="status">{notice}</p>}
+      {activeLabel && (
+        <section className="imbc-card pub-active">
+          <div className="pub-active-main">
+            <div className="pub-document-icon">
+              <Icon name="file-text" />
+            </div>
+            <div>
+              <h2 className="section-title">{t("activeNda")}</h2>
+              <div className="pub-version">
+                {activeLabel} <Badge tone="success" label={t("active")} />
+              </div>
+              <div className="pub-meta">
+                <span>
+                  {t("date")} {fmt.date(active?.validFrom || legacyCurrent?.date || "")}
+                </span>
+                {active?.author && <span translate="no">{active.author}</span>}
+              </div>
+            </div>
+          </div>
+          <div className="pub-sign">
+            <strong>
+              {t("signedCount", {
+                count: fmt.number(data.activeCounts.signed),
+                total: fmt.number(data.activeCounts.eligible),
+              })}
+            </strong>
+            {data.activeCounts.eligible > 0 && (
+              <progress aria-label={t("signed")} max={data.activeCounts.eligible} value={data.activeCounts.signed} />
+            )}
+          </div>
+          <div className="admin-toolbar">
+            <Button
+              label={t("read")}
+              icon="eye"
+              onClick={() => (active ? open("view", active.id) : legacyCurrent?.open())}
+            />
+            {!small && active && (
+              <Button
+                label={t("basedOn", { version: activeLabel })}
+                icon="copy"
+                onClick={() => open("copy", active.id)}
+              />
+            )}
+          </div>
+        </section>
+      )}
+      <section className="imbc-card pub-section">
+        <h2 className="section-title">{t("ndaTable")}</h2>
+        {small ? (
+          <>
+            <div className="pub-mobile-list" role="list" aria-label={t("ndaTable")}>
+              {data.items.length ? (
+                data.items.map((r) => (
+                  <article key={r.id} role="listitem" className="mobile-row-card card">
+                    <header className="mobile-card-header">
+                      <h3 className="mobile-card-heading">
+                        <button onClick={() => open("view", r.id)}>{r.label}</button>
+                      </h3>
+                      {menu(r)}
+                    </header>
+                    <dl className="mobile-card-fields">
+                      {[
+                        { label: t("status"), value: badge(r) },
+                        { label: t("period"), value: period(r) },
+                        { label: t("signed"), value: fmt.number(r.signed) },
+                        { label: t("author"), value: r.author || "—" },
+                      ].map((v) => (
+                        <div key={v.label} className="mobile-card-field">
+                          <dt className="mobile-card-label">{v.label}</dt>
+                          <dd className="mobile-card-value">{v.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </article>
+                ))
+              ) : (
+                <p role="status">{t("empty")}</p>
+              )}
+            </div>
+            {data.total > 25 && pager}
+          </>
+        ) : (
+          <DataTable
+            rows={data.items}
+            rowKey={(r) => r.id}
+            columns={[
+              {
+                id: "version",
+                header: t("version"),
+                cell: (r) => (
+                  <button className="admin-detail-link" onClick={() => open("view", r.id)}>
+                    {r.label}
+                  </button>
+                ),
+              },
+              { id: "status", header: t("status"), cell: badge },
+              { id: "period", header: t("period"), cell: period },
+              { id: "signed", header: t("signed"), cell: (r) => fmt.number(r.signed) },
+              { id: "author", header: t("author"), cell: (r) => r.author || "—" },
+            ]}
+            rowActions={menu}
+            empty={t("empty")}
+            footer={data.total > 25 ? pager : undefined}
+          />
+        )}
+      </section>
+      {target && (!small || target.mode === "view") && (
+        <DocumentWindow
+          key={target.key}
+          target={target}
+          basis={data.currentVersionNumber}
+          scope={scope}
+          verify={verify}
+          close={() => go(null)}
+          done={async (notice,requiresConsent) => {
+            go(null);
+            note(notice);
+            if(requiresConsent){await qc.invalidateQueries({queryKey:meKey});return;}
+            await Promise.all([q.refetch(),qc.invalidateQueries({queryKey:["nda-versions"]})]);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+function DocumentWindow({
+  target,
+  basis,
+  scope,
+  verify,
+  close,
+  done,
+}: {
+  target: Target;
+  basis: number | null;
+  scope: NdaAdminScope;
+  verify: () => Promise<boolean>;
+  close: () => void;
+  done: (message: string, requiresConsent?:boolean) => Promise<void>;
+}) {
+  const t = useTranslations("portalNda"),
+    common = useTranslations("common");
+  const q = useQuery({
+    queryKey: ["portal-nda", scope.accountId, scope.organizationId, "document", target.id],
+    enabled: target.mode !== "new",
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const value = portalNdaEdition.parse(await api(path + "/" + target.id, { signal, headers: headers(scope) }));
+      if (value.id !== target.id) throw Error("NDA edition mismatch");
+      return value;
+    },
+  });
+  if (target.mode !== "new" && (!q.data || q.isError))
+    return (
+      <Panel open title={t("nda")} onClose={close} icon="file-text">
+        {q.isError ? <ErrorState onRetry={() => void q.refetch()} /> : <p role="status">{common("loading")}</p>}
+      </Panel>
+    );
+  return (
+    <Editor target={target} initial={q.data} basis={basis} scope={scope} verify={verify} close={close} done={done} />
+  );
+}
+function Editor({
+  target,
+  initial,
+  basis,
+  scope,
+  verify,
+  close,
+  done,
+}: {
+  target: Target;
+  initial?: PortalNdaEdition;
+  basis: number | null;
+  scope: NdaAdminScope;
+  verify: () => Promise<boolean>;
+  close: () => void;
+  done: (message: string, requiresConsent?:boolean) => Promise<void>;
+}) {
+  const t = useTranslations("portalNda"),
+    locale = useLocale(),
+    ids = useId(),
+    [lang, L] = useState<Lang>(langs.find((l) => l === locale) ?? "ru");
+  const [doc, D] = useState<PortalNdaDraft>(() => {
+    if (!initial) return blank(basis);
+    return target.mode === "copy"
+      ? {
+          ...blank(basis),
+          notes: initial.notes,
+          texts: { ...initial.texts },
+          requireReacceptance: initial.requireReacceptance,
+        }
+      : fields(initial);
+  });
+  const [id] = useState(() => (target.mode === "copy" ? crypto.randomUUID() : target.id)),
+    [op] = useState(() => crypto.randomUUID());
+  const [discard, askDiscard] = useState(false);
+  const [dirty, mark] = useState(target.mode === "new" || target.mode === "copy"),
+    [conf, C] = useState(false),
+    [busy, B] = useState(false),
+    [err, E] = useState(""),
+    [conflict, stale] = useState(false);
+  const lock = useRef(false),
+    view = target.mode === "view",
+    remove = target.mode === "remove";
+  const set = <K extends keyof PortalNdaDraft>(k: K, v: PortalNdaDraft[K]) => {
+    D((x) => ({ ...x, [k]: v }));
+    mark(true);
+    E("");
+  };
+  const send = async (opType: "draft" | "confirm" | "delete") => {
+    if (view || window.matchMedia(SMALL_SCREEN_QUERY).matches || lock.current || conflict) return;
+    if (!remove && !portalNdaDraftInput.safeParse(doc).success) {
+      E(t("numberError"));
+      return;
+    }
+    if (opType === "confirm" && !portalNdaEditionTexts.safeParse(doc.texts).success) {
+      const miss = langs.find((l) => !doc.texts[l].trim());
+      if (miss) L(miss);
+      C(false);
+      E(t("contentError"));
+      return;
+    }
+    lock.current = true;
+    B(true);
+    E("");
+    try {
+      if (!(await verify()) || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw Error("scope");
+      const h = headers(scope),
+        url = path + "/" + id;
+      if (remove) {
+        await api(url, { headers: h, method: "DELETE", json: { revision: doc.revision } });
+        await done(t("saved"));
+        return;
+      }
+      let revision = doc.revision;
+      if (dirty || !revision) {
+        const saved = portalNdaEdition.parse(await api(url, { method: "PUT", headers: h, json: doc }));
+        if (saved.id !== id || saved.revision !== revision + 1 || saved.state !== "draft") throw Error("stale");
+        revision = saved.revision;
+        D(fields(saved));
+        mark(false);
+      }
+      if (opType === "confirm") {
+        if (window.matchMedia(SMALL_SCREEN_QUERY).matches) throw Error("desktop");
+        const published = portalNdaEdition.parse(
+          await api(url + "/publish", {
+            method: "POST",
+            headers: h,
+            json: { revision, previousVersionNumber: basis, operationKey: op },
+          }),
+        );
+        if (published.id !== id || published.state !== "active" || published.revision !== revision + 1)
+          throw Error("unexpected");
+      }
+      await done(t(opType === "confirm" ? "published" : "saved"),opType==="confirm"&&doc.requireReacceptance);
+    } catch (e) {
+      const staleError = e instanceof ApiError && [403, 409].includes(e.status);
+      stale(staleError);
+      E(t(staleError ? "conflict" : "error"));
+    } finally {
+      lock.current = false;
+      B(false);
+    }
+  };
+  const requestPublish = () => {
+    if (!portalNdaDraftInput.safeParse(doc).success) {
+      E(t("numberError"));
+      return;
+    }
+    if (!portalNdaEditionTexts.safeParse(doc.texts).success) {
+      L(langs.find((l) => !doc.texts[l].trim()) ?? lang);
+      E(t("contentError"));
+      return;
+    }
+    E("");
+    C(true);
+  };
+  if (discard)
+    return (
+      <Panel
+        open
+        alert
+        icon="file-text"
+        title={t("discard")}
+        onClose={() => askDiscard(false)}
+        dirty={false}
+        footer={
+          <>
+            <Button label={t("cancel")} onClick={() => askDiscard(false)} />
+            <Button danger label={t("discard")} onClick={close} />
+          </>
+        }
+      >
+        {null}
+      </Panel>
+    );
+  if (conf || remove)
+    return (
+      <Panel
+        open
+        alert
+        kind="nda-publication"
+        icon="file-text"
+        title={t(remove ? "remove" : "publish")}
+        dirty={false}
+        onClose={() => {
+          if (!busy) {
+            if (remove) close();
+            else C(false);
+          }
+        }}
+        footer={
+          <>
+            <Button label={t("cancel")} disabled={busy} onClick={() => (remove ? close() : C(false))} />
+            <Button
+              danger
+              label={t(remove ? "remove" : "confirm")}
+              disabled={busy || conflict}
+              onClick={() => void send(remove ? "delete" : "confirm")}
+            />
+          </>
+        }
+      >
+        <p>
+          {remove
+            ? t("removeHint")
+            : t("publishHint", { version: doc.label, old: basis === null ? "—" : String(basis) })}
+        </p>
+        {!remove && doc.requireReacceptance && <p>{t("requiresConsent")}</p>}
+        {err && <p role="alert">{err}</p>}
+      </Panel>
+    );
+  return (
+    <Panel
+      open
+      kind="nda-editor"
+      icon="file-text"
+      eyebrow={view ? undefined : doc.label}
+      title={view ? t("nda") + " / " + doc.label : t("editDraft")}
+      dirty={!view && dirty}
+      onClose={() => {
+        if (!busy) close();
+      }}
+      footer={
+        <>
+          <Button
+            disabled={busy}
+            label={t(view ? "close" : "cancel")}
+            onClick={() => (!view && dirty ? askDiscard(true) : close())}
+          />
+          {!view && (
+            <>
+              <Button disabled={busy || conflict} label={t("saveDraft")} onClick={() => void send("draft")} />
+              <Button primary disabled={busy || conflict} label={t("publish")} onClick={requestPublish} />
+            </>
+          )}
+        </>
+      }
+    >
+      <div className="pub-form">
+        {view ? (
+          <>{doc.notes && <p>{doc.notes}</p>}</>
+        ) : (
+          <>
+            <Field label={t("number")} id={ids + "number"}>
+              <input
+                id={ids + "number"}
+                aria-required="true"
+                className={inputClass}
+                maxLength={32}
+                value={doc.label}
+                onChange={(e) => set("label", e.target.value)}
+              />
+            </Field>
+            <Field label={t("changeNotes")} id={ids + "notes"}>
+              <textarea
+                id={ids + "notes"}
+                rows={2}
+                className={inputClass}
+                maxLength={2000}
+                value={doc.notes}
+                onChange={(e) => set("notes", e.target.value)}
+              />
+            </Field>
+            <label className="admin-check">
+              <input
+                type="checkbox"
+                checked={doc.requireReacceptance}
+                onChange={(e) => set("requireReacceptance", e.target.checked)}
+              />
+              {t("requireAccept")}
+            </label>
+          </>
+        )}
+        <div className="pub-languages" role="tablist" aria-label={t("text")}>
+          {langs.map((l, i) => (
+            <button
+              key={l}
+              type="button"
+              role="tab"
+              id={ids + l}
+              aria-selected={lang === l}
+              aria-controls={ids + "copy"}
+              tabIndex={lang === l ? 0 : -1}
+              data-filled={!!doc.texts[l].trim()}
+              onClick={() => L(l)}
+              onKeyDown={(e) => {
+                const n =
+                  e.key === "ArrowRight"
+                    ? (i + 1) % 3
+                    : e.key === "ArrowLeft"
+                      ? (i + 2) % 3
+                      : e.key === "Home"
+                        ? 0
+                        : e.key === "End"
+                          ? 2
+                          : -1;
+                if (n !== -1) {
+                  e.preventDefault();
+                  L(langs[n]!);
+                  document.getElementById(ids + langs[n])?.focus();
+                }
+              }}
+            >
+              {code[l]}
+              <Icon name={doc.texts[l].trim() ? "check-circle" : "circle"} />
+            </button>
+          ))}
+        </div>
+        {view ? (
+          <article
+            id={ids + "copy"}
+            role="tabpanel"
+            aria-labelledby={ids + lang}
+            className="pub-legal-copy"
+            lang={lang}
+          >
+            {doc.texts[lang] || "—"}
+          </article>
+        ) : (
+          <div id={ids + "copy"} role="tabpanel" aria-labelledby={ids + lang}>
+            <Field label={t("text")} id={ids + "body"}>
+              <textarea
+                id={ids + "body"}
+                lang={lang}
+                rows={7}
+                className={inputClass}
+                maxLength={50000}
+                value={doc.texts[lang]}
+                onChange={(e) => set("texts", { ...doc.texts, [lang]: e.target.value })}
+              />
+            </Field>
+          </div>
+        )}
+        {err && <p role="alert">{err}</p>}
+      </div>
+    </Panel>
+  );
+}

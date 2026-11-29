@@ -1,0 +1,27 @@
+// ADM-10 / FC-02/03 — extends immutable legacy nda_version and account_nda_acceptance.
+// Original releases retain their exact historical text and signatures, with no inferred translations.
+Table portal_nda_document {
+ id uuid [pk]
+ label text [not null, note: 'unique ignoring case']
+ texts jsonb [not null, note:'exact ru/kk/en strings; unfinished translations only while a draft']
+ notes text [not null]
+ require_reacceptance boolean [not null]
+ revision integer [not null, note:'optimistic concurrency']
+ valid_from date
+ valid_until date
+ nda_version_id uuid [unique, ref: > nda_version.id, note:'NULL for draft. Pinned forever after publication.']
+ publish_key uuid [unique]
+ updated_at timestamptz [not null]
+ updated_by uuid [not null, ref: > user_accounts.id]
+}
+Table portal_nda_staff_acceptance {
+ id uuid [pk]
+ nda_version_id uuid [not null, ref: > nda_version.id]
+ account_id uuid [not null]
+ organization_id uuid [not null]
+ accepted_at timestamptz [not null]
+ ip_address text [not null]
+ locale text [not null]
+ indexes { (account_id,nda_version_id) [unique] }
+}
+Ref: portal_nda_staff_acceptance.(account_id,organization_id) > user_accounts.(id,organization_id)
