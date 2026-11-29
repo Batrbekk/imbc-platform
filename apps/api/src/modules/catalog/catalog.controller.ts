@@ -1,5 +1,5 @@
-import { CATALOG_DOWNLOAD_CONTEXT_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
-import { Controller, Get, Headers, Param, Query } from '@nestjs/common';
+import { CATALOG_AGAR_ROSTER_HEADER, CATALOG_DOWNLOAD_CONTEXT_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
+import { Controller, Get, Header, Headers, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { parseOrThrow } from '../../common/problem.js';
@@ -15,12 +15,16 @@ export class CatalogController {
 
   /** Поиск по видимым верифицированным профилям; фильтры — те же, что в адресе страницы (OPR-01…08). */
   @Get('catalog/search')
+  @Header('Cache-Control','private, no-store')
+  @Header('Vary',CATALOG_AGAR_ROSTER_HEADER)
   @Can('catalog.search')
   search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext,
-    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string,
+    @Headers(CATALOG_AGAR_ROSTER_HEADER) rosterVersion?: string) {
     requireCatalogContext(auth, expected);
     const parsed=parseOrThrow(catalogFilterSchema,query),normalized=catalogFilterSchema.parse(Object.fromEntries(Object.entries(parsed).filter(([,value])=>value!==undefined)));
-    return this.catalog.search(normalized,auth.scope!,...(auth.user?[auth.user]:[]));
+    // OP-01: a pre-roster tab has a strict decoder. Its wire envelope must remain unchanged.
+    return auth.user ? this.catalog.search(normalized,auth.scope!,auth.user,rosterVersion==='1') : this.catalog.search(normalized,auth.scope!);
   }
 
   /**

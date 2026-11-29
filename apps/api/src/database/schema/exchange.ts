@@ -13,6 +13,8 @@ export const exportSubscriptions = pgTable('export_subscriptions', {
     .references(() => userAccounts.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   filters: jsonb('filters').notNull(),
+  // OPR-04: no historical subscription is reinterpreted on upgrade.
+  groupAndType: text('group_and_type').notNull().default('independent'),
   format: exportFormat('format').notNull(),
   period: subscriptionPeriod('period').notNull(),
   paused: boolean('paused').notNull().default(false),
@@ -25,6 +27,7 @@ export const exportSubscriptions = pgTable('export_subscriptions', {
   uniqueIndex('export_subscriptions_owner_idempotency_uq').on(table.ownerId, table.createKey),
   index('export_subscriptions_due_idx').on(table.nextDueAt, table.id)
     .where(sql`${table.createKey} is not null and not ${table.paused} and ${table.deletedAt} is null`),
+  check('export_subscriptions_group_and_type_ck',sql`${table.groupAndType} in ('independent','same-product')`),
   check('export_subscriptions_managed_state_ck', sql`${table.createKey} is null or
     case when ${table.deletedAt} is not null or ${table.paused} then
       ${table.paused} and coalesce(${table.pausedReason} in ('user', 'inactive_account'), false)

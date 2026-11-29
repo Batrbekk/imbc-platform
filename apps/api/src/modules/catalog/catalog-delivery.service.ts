@@ -1,7 +1,7 @@
 import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {catalogAuthorityStream} from './catalog-authority-stream.js';
 import { Inject, Injectable } from '@nestjs/common';
-import type { CatalogFilter } from '@imbc/contracts';
+import type { CatalogFilter, CatalogProductMatch } from '@imbc/contracts';
 import { sql, and } from 'drizzle-orm';
 import { DB,type Database } from '../../database/database.module.js';
 import { AuditService } from '../../common/audit.service.js';
@@ -27,12 +27,12 @@ export class CatalogDeliveryService{
      objectType:'manufacturer_profile',objectId:profileId},tx);
    return {body,filename:`company-${company.bin}.pdf`,mediaType:'application/pdf'};
  });}
- async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',source:'portal'|'subscription',budget?:CatalogExportWorkBudget){
+ async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',groupAndType:CatalogProductMatch,budget?:CatalogExportWorkBudget){
    const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
    assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'));
    const selection = filters.register === 'published' ? 'visible' : scope;
-   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',source==='portal'?'same-product':'independent');
+   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType);
    if(selection==='visible')conditions.push(sql`catalog_projection_current(catalog_visible.profile_id)`);
    const where=conditions.length?and(...conditions)!:sql`true`;
    const snapshot=(await tx.execute<{now:Date}>(sql`select current_timestamp as now`)).rows[0]!.now;
@@ -42,12 +42,12 @@ export class CatalogDeliveryService{
    return {...result,snapshotTime:new Date(snapshot).toISOString(),selectionBasis:selection==='all'?'internal_matched_profiles_verified_products':'visible_verified_products'};
  }
  async preview(actor:AuthUser,filters:CatalogFilter){return catalogSnapshot(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports/preview',async(tx,auth)=>{
-   const prepared=await this.prepareExport(tx,actor,filters,auth!.scope==='all'?'all':'visible','portal');
+   const prepared=await this.prepareExport(tx,actor,filters,auth!.scope==='all'?'all':'visible','same-product');
    return {contractVersion:2,rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis};
  });}
  /** DBML1682: one-off output is streamed, not persisted. The authority snapshot remains owned until response consumption ends. */
  export(actor:AuthUser,filters:CatalogFilter,format:'csv'|'xlsx',signal?:AbortSignal){return catalogAuthorityStream(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports',async(tx,auth)=>{
-   const prepared=await this.prepareExport(tx,actor,filters,auth.scope==='all'?'all':'visible','portal');
+   const prepared=await this.prepareExport(tx,actor,filters,auth.scope==='all'?'all':'visible','same-product');
    await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'catalog.export',objectType:'catalog',diff:{format,filters,contractVersion:2,
      rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis}},tx);
    return {body:format==='csv'?catalogCsv(prepared.rows):await catalogXlsx(prepared.rows,{snapshotTime:prepared.snapshotTime,filters}),

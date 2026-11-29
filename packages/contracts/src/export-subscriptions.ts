@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { catalogFilterFields, validateCatalogRanges } from './catalog.js';
+import { catalogFilterFields, catalogProductMatchSchema, validateCatalogRanges } from './catalog.js';
 
 const format = z.enum(['csv', 'xlsx']);
 const period = z.enum(['daily', 'weekly', 'monthly']);
@@ -22,6 +22,8 @@ export type ExportSubscriptionIdentity = z.infer<typeof exportSubscriptionIdenti
 export const createExportSubscriptionSchema = z.strictObject({
   ...identityFields,
   operationId: z.uuid(),
+  // OPR-04: older clients omit the rule; their subscriptions keep independent product facets.
+  groupAndType: catalogProductMatchSchema.optional(),
   name,
   filters: strictCatalogFilters,
   format,

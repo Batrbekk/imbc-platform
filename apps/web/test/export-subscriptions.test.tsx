@@ -79,6 +79,7 @@ describe("export subscription workspace", () => {
     expect(router.state.location.pathname).toBe(page);
     expect(requests).toHaveLength(2);
     expect(requests[0]).toEqual(requests[1]);
+    expect(requests[0]).toMatchObject({ groupAndType: "same-product" }); // OPR-04: snapshot the portal rule on retry.
     expect(parsed[0]).toMatchObject({ ...expected, name: item.name, format: "xlsx", period: "weekly",
       filters: { q: "pipes", region: ["KZ-ATY"] }, operationId: expect.any(String) });
     expect(parsed[0]?.filters).not.toHaveProperty("page");

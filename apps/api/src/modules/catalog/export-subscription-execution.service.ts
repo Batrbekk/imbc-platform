@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { MAX_FILE_BYTES, catalogFilterSchema, savedExportFilterSchema } from '@imbc/contracts';
+import { MAX_FILE_BYTES, catalogFilterSchema, catalogProductMatchSchema, savedExportFilterSchema } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -25,6 +25,7 @@ const claimSchema = z.strictObject({
   phase: z.enum(['allocated', 'uploaded']),
   format: z.enum(['xlsx', 'csv']),
   filters: savedExportFilterSchema,
+  groupAndType: catalogProductMatchSchema, // OPR-04: captured at creation and returned by the owned claim.
   authoritySha: z.string().regex(/^[a-f0-9]{64}$/),
 });
 type Claim = z.infer<typeof claimSchema>;
@@ -51,7 +52,7 @@ export class ExportSubscriptionExecutionService {
   ) {}
 
   async runDue() {
-    const candidates = await this.db.execute<Candidate>(sql`SELECT * FROM export_subscription_due(8)`);
+    const candidates = await this.db.execute<Candidate>(sql`SELECT * FROM export_subscription_due_v2(8,true)`);
     let published = 0;
     let failed = 0;
     for (const candidate of candidates.rows) {
@@ -68,7 +69,7 @@ export class ExportSubscriptionExecutionService {
   private async runCandidate(candidate: Candidate): Promise<boolean> {
     const { owner_id: owner, organization_id: org, subscription_id: subscriptionId } = candidate;
     const claimed = await this.transaction(async tx => (await tx.execute<{ c: unknown }>(sql`
-      SELECT export_subscription_claim(${owner}::uuid,${org}::uuid,${subscriptionId}::uuid) AS c
+      SELECT export_subscription_claim_v2(${owner}::uuid,${org}::uuid,${subscriptionId}::uuid) AS c
     `)).rows[0]?.c);
     if (!claimed) return false;
     const claim = claimSchema.parse(claimed);
@@ -148,7 +149,7 @@ export class ExportSubscriptionExecutionService {
       `);
       const policySha = z.string().regex(/^[a-f0-9]{64}$/).parse(rows[0]?.sha);
       if (policySha !== claim.authoritySha) return null;
-      const prepared = await this.catalog.prepareExport(tx, actor, catalogFilterSchema.parse(claim.filters), 'visible', 'subscription',
+      const prepared = await this.catalog.prepareExport(tx, actor, catalogFilterSchema.parse(claim.filters), 'visible', claim.groupAndType,
         SUBSCRIPTION_RENDER_BUDGET);
       return { prepared, policySha,
         focal: !!auth.policy.can('operator', 'focal_point.read', 'b_manufacturer'),

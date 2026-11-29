@@ -63,12 +63,12 @@ export async function readCatalog<T>(
   authority: CatalogAuthority,
   path: string,
   signal: AbortSignal,
-  init?: { method: "POST"; json: unknown },
+  init?: { method?: "POST"; json?: unknown; headers?: Record<string,string> },
 ) {
   const proof = catalogSessionProof(client, authority.identity, authority.proof);
   if (!proof || signal.aborted) throw refusedAuthority();
   try {
-    return await api<T>(path, { ...init, signal, headers: { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: authority.identity } });
+    return await api<T>(path, { ...init, signal, headers: { ...init?.headers, [CATALOG_DOWNLOAD_CONTEXT_HEADER]: authority.identity } });
   } catch (error) {
     if (error instanceof ApiError && staleCatalogSession(error.status, error.code)) {
       if (!signal.aborted) proof.refuse();

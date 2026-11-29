@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {and} from 'drizzle-orm';
 import {getTableConfig} from 'drizzle-orm/pg-core';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
@@ -244,9 +245,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   try{
    expect((await catalog.overview(filter({agarYear:year-1}),actors.operator)).agar).toMatchObject({year:year-1,total:0});
    expect((await catalog.overview(filter({agarYear:year}),actors.operator)).agar).toMatchObject({year,total:1});
-   expect(await catalog.search(filter({agarYear:year+1}),'visible',actors.operator)).toMatchObject({total:0,agarRoster:{year:year+1,loaded:false}});
-   expect(await catalog.search(filter({agarYear:year,agarStatus:'ceased'}),'all',actors.director)).toMatchObject({total:0,agarRoster:{year,loaded:true}});
+   expect(await catalog.search(filter({agarYear:year+1}),'visible',actors.operator,true)).toMatchObject({total:0,agarRoster:{year:year+1,loaded:false}});
+   expect(await catalog.search(filter({agarYear:year,agarStatus:'ceased'}),'all',actors.director,true)).toMatchObject({total:0,agarRoster:{year,loaded:true}});
    expect(await catalog.search(filter(),'visible',actors.observer)).not.toHaveProperty('agarRoster');
+   // OP-01: old open tabs still parse the strict v2 envelope; only capable clients request roster metadata.
+   const url=http.base+'/api/v1/catalog/search?agarYear='+year;
+   for(const [header,wants] of [['',false],['unknown',false],['1',true]] as const){
+    const response=await fetch(url,{headers:{cookie:'imbc-session=operator',...(header?{'x-imbc-agar-roster':header}:{})}});
+    expect(response.status).toBe(200);
+    const page=await response.json();
+    if(wants)expect(page).toHaveProperty('agarRoster',{year,loaded:true});else expect(page).not.toHaveProperty('agarRoster');
+   }
   }finally{await pool.query('delete from agar_program_participant where program_year in ($1::int,$1::int+1) and profile_id in ($2,$3)',[year,g.profile,draft.profile]);}
  });
  it('OP-01 annual AGAR roster counts only current published profiles and drills into the same protected catalogue',async()=>{
@@ -331,7 +340,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const receipt=await delivery.export(actors.operator,filter(),'csv'),csv=(await readStream(receipt.stream)).toString('utf8');await receipt.settled;
   expect(receipt.rowCount).toBe(2);expect(CATALOG_EXPORT_COLUMNS).toHaveLength(35);expect(csv.charCodeAt(0)).toBe(0xfeff);expect(csv.split('\r\n')).toHaveLength(4);expect(csv).toContain('9007199254740993');expect(csv).toContain("'=formula");
   const prepared=await delivery.preview(actors.director,filter());expect(prepared.rowCount).toBe(2);expect(prepared.selectionBasis).toBe('internal_matched_profiles_verified_products');
-  const facts=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,filter(),'visible','portal'));
+  const facts=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,filter(),'visible','same-product'));
   expect(facts.rows).toHaveLength(2);expect(facts.rows.map(r=>r[6]).sort()).toEqual(['Factory street','catalog_R1dup'].sort());
   for(const row of facts.rows){for(const code of ['catalog_kpved_001','catalog_kpved_002','catalog_kpved_003'])expect(row[20]).toContain(code);expect(String(row[25])).toContain('2030-01-01');expect(String(row[25])).toContain('2029-01-01');expect(String(row[25])).not.toContain('2026-01-02');}
  });
@@ -683,13 +692,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
     from product_line where id=$3`,[identity.id,type.id,producer.rows.product_line!.id]);
   await w.verify(producer); await w.green(producer);
   const mixed=filter({q:bin,group:['A'],type:[secondType]});
+  // OPR-04: callers omitting the rule retain legacy independent product facets.
+  const defaultSelection=await db.select({id:schema.catalogVisible.profileId}).from(schema.catalogVisible)
+    .where(and(...catalog.buildConditions(mixed,'public')));
+  expect(defaultSelection.map(row=>row.id)).toEqual([producer.profile]);
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null);
   try{
    const response=await fetch(http.base+'/api/v1/pull/catalog?'+new URLSearchParams({q:bin,group:'A',type:secondType}),{headers:{authorization:'Bearer '+credential.key}});
    expect(response.status).toBe(200);
    expect(catalogPullPageSchema.parse(await response.json()).items.map(x=>x.profileId)).toEqual([producer.profile]);
   }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
-  const scheduled=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,mixed,'visible','subscription',{rows:100,factBytes:1_000_000}));
+  const scheduled=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,mixed,'visible','independent',{rows:100,factBytes:1_000_000}));
   expect(scheduled.eligibleIds).toEqual([producer.profile]);
   expect((await catalog.overview(mixed,actors.operator)).total).toBe(0);
   for(const register of [undefined,'published'] as const) {

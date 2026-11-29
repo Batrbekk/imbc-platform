@@ -43,7 +43,7 @@ export async function createExport(scope: ExportSubscriptionIdentity, request: {
   name: string; filters: CatalogFilter; format: ExportSubscription["format"];
   period: ExportSubscription["period"]; operationId: string;
 }) {
-  return exportSubscriptionSchema.parse(await api<unknown>(root, { method: "POST", json: { ...request, ...scope } }));
+  return exportSubscriptionSchema.parse(await api<unknown>(root, { method: "POST", json: { ...request, ...scope, groupAndType: "same-product" } }));
 }
 export async function changeExport(scope: ExportSubscriptionIdentity, id: string, state: ExportSubscription["state"]) {
   const path = `${root}/${encodeURIComponent(id)}`;

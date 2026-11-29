@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES, type OrganizationType, type Role } from './enums.js';
 
+/** OP-01: opt-in response metadata for clients with the new strict catalogue schema. */
+export const CATALOG_AGAR_ROSTER_HEADER = 'x-imbc-agar-roster';
+/** OPR-04: are the group and type selected on a single product or anywhere on the same producer? */
+export const catalogProductMatchSchema = z.enum(['independent','same-product']);
+export type CatalogProductMatch = z.infer<typeof catalogProductMatchSchema>;
+
 export const CATALOG_DOWNLOAD_CONTEXT_HEADER = 'x-imbc-catalog-context';
 /** A request precondition, never a credential or a substitute for the persisted policy. */
 export const catalogDownloadContext = (user: {

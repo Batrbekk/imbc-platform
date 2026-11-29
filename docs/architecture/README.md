@@ -5,4 +5,4 @@
 
 Новые решения уровня репозитория оформляются как `decisions/NNNN-название.md` (контекст → решение → последствия).
 
-Рабочие дополнения DBML к утверждённому снимку: [проекты локализации](dbml/portal-lps.dbml) и [годовой реестр AGAR](dbml/portal-agar.dbml).
+Рабочие дополнения DBML к утверждённому снимку: [проекты локализации](dbml/portal-lps.dbml), [годовой реестр AGAR](dbml/portal-agar.dbml) и [правило фильтра подписки](dbml/portal-export-subscriptions.dbml).

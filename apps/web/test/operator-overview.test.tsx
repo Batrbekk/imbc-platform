@@ -1,3 +1,4 @@
+import { catalogPublicPageSchema } from "@imbc/contracts";
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, type CatalogOverview } from "@imbc/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -87,6 +88,22 @@ describe("operator overview OP-01", () => {
     expect(region.querySelector("[data-agar-kpi]")).toBeNull();
     await router.navigate("/catalog?agarYear=2025");
     expect(await screen.findByText("The 2025 programme participant list has not been loaded.")).toBeTruthy();
+  });
+
+  it("OP-01 reads an older API without roster metadata and opts into it on newer APIs", async () => {
+    const api=stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": { body: { contractVersion:2,view:"public",items:[],total:0,page:1,pageSize:20 } },
+    });
+    renderRoute("/catalog?agarYear=2025", { locale: "en" });
+    await screen.findByRole("button",{name:/AGAR · 2025/});
+    await waitFor(()=>expect(api.mock.calls.some(([url,init])=>String(url).includes("catalog/search")
+      && new Headers(init?.headers).get("x-imbc-agar-roster")==="1")).toBe(true));
+    expect(await screen.findByText(en.portal.catalogue.emptyTitle)).toBeTruthy();
+    expect(screen.queryByText("The 2025 programme participant list has not been loaded.")).toBeNull();
+    const oldPage = { contractVersion:2,view:"public",items:[],total:0,page:1,pageSize:20 };
+    expect(catalogPublicPageSchema.safeParse({ ...oldPage, unknownField: true }).success).toBe(false);
+    expect(catalogPublicPageSchema.safeParse({ ...oldPage, agarRoster:{year:2025,loaded:"false"} }).success).toBe(false);
   });
 
   it("drills into a roster status and shows the year/status crumb with a reset", async () => {

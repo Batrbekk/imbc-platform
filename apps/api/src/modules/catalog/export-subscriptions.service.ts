@@ -83,7 +83,8 @@ export class ExportSubscriptionsService {
         SELECT export_subscription_create(${actor.id}::uuid,${actor.organizationId}::uuid,
           ${data.operationId}::uuid,${data.name},${JSON.stringify(data.filters)}::jsonb,
           ${data.format}::export_format,${data.period}::subscription_period,
-          ${data.expectedAccountId}::uuid,${data.expectedOrganizationId}::uuid) AS result
+          ${data.expectedAccountId}::uuid,${data.expectedOrganizationId}::uuid
+          ${data.groupAndType ? sql`,${data.groupAndType}::text` : sql``}) AS result
       `);
       const { item, changed } = mutationResult.parse(rows[0]?.result);
       // A successful operation cannot be replayed to resurrect a deleted subscription.

@@ -1,6 +1,6 @@
 // Поиск каталога: фильтры в адресе, запрос к API и условие готовности выгрузки (OPR-05, OPR-06).
 // Размер страницы зависит от экрана, если он не закреплён в адресе.
-import { catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
+import { CATALOG_AGAR_ROSTER_HEADER, catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createLoader, debounce, useQueryStates } from "nuqs";
 import { useEffect } from "react";
@@ -67,7 +67,8 @@ export function useCatalogueSearch({ identity, proof, authority }: {
 
   const result = useQuery({
     queryKey: ["catalog", identity, proof, query],
-    queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal),
+    queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal,
+      {headers:{[CATALOG_AGAR_ROSTER_HEADER]:"1"}}), // OP-01: pre-roster APIs safely ignore the header.
     placeholderData: (previous, source) =>
       source?.queryKey[1] === identity && source.queryKey[2] === proof ? previous : undefined,
     enabled: authority && valid,

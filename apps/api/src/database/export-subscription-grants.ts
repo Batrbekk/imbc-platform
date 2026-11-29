@@ -25,6 +25,12 @@ export async function applyExportSubscriptionGrants(client: pg.PoolClient, role:
     export_subscription_expired_candidates(integer), export_subscription_expired_remove_claim(uuid),
     export_subscription_abandoned_candidates(integer), export_subscription_abandoned_remove_claim(uuid),
     export_subscription_purge_defer(uuid,boolean) TO ${quoted}`);
+  // OPR-04: only the established application role can create or claim with a persisted match rule.
+  if ((await client.query("select to_regprocedure('export_subscription_claim_v2(uuid,uuid,uuid)') is not null as present")).rows[0]?.present) {
+    await client.query(`GRANT EXECUTE ON FUNCTION
+      export_subscription_create(uuid,uuid,uuid,text,jsonb,export_format,subscription_period,uuid,uuid,text),
+      export_subscription_claim_v2(uuid,uuid,uuid), export_subscription_due_v2(integer,boolean) TO ${quoted}`);
+  }
   if (!(await client.query("select to_regclass('export_subscription_pause_warning') is not null as present")).rows[0]?.present) return;
   await client.query(`REVOKE ALL ON export_subscription_pause_warning FROM ${quoted}`);
   await client.query(`GRANT EXECUTE ON FUNCTION export_subscription_warning_candidates(boolean,timestamptz,uuid,integer),

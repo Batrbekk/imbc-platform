@@ -1,0 +1,8 @@
+// OPR-04 / OPR-15–18: additive fragment for 0064_subscription_product_match.
+// The pinned analyst DBML remains unchanged. Unchanged columns are omitted.
+Table export_subscriptions {
+  id uuid [pk]
+  filters jsonb [not null]
+  group_and_type text [not null, default: 'independent', check: `group_and_type in ('independent', 'same-product')`]
+  Note: 'independent: group and type may belong to different products of this producer. same-product: at least one published product must satisfy both facets. Immutable through the management API; included in creation-key replay checks.'
+}

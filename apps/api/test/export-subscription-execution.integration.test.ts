@@ -108,6 +108,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
       }
       const subscriber = await account('subscriber');
       const colleague = await account('colleague');
+      // OPR-04: migrate an actual old saved search; its operation key and rule survive the additive migration.
+      const legacyOperation=randomUUID();
+      const preMigration=(await owner.query(`select export_subscription_create($1,$2,$3,'Pre-migration CSV','{}','csv','daily',$1,$2) created`,
+        [subscriber.id,operatorOrg,legacyOperation])).rows[0]!.created.item.id;
+      await apply('0064_subscription_product_match');
+      expect((await owner.query('select group_and_type from export_subscriptions where id=$1',[preMigration])).rows)
+        .toEqual([{group_and_type:'independent'}]);
       const password = randomUUID();
       await owner.query(`create role ${roleSql} login password ${pg.escapeLiteral(password)}`);
       created = true;
@@ -132,16 +139,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
       http = await startHttp({ controllers: [ExportSubscriptionDownloadsController],
         providers: [{ provide: ExportSubscriptionDownloadService, useValue: download }],
         actors: { operator: subscriber }, actorsBySession: { 'operator-colleague': colleague } });
-      const due = async (format: 'csv' | 'xlsx', name: string, actor = subscriber, filters: { group?: string[]; type?: string[] } = {}) => {
+      const due = async (format: 'csv' | 'xlsx', name: string, actor = subscriber, filters: { group?: string[]; type?: string[] } = {}, groupAndType?: 'same-product'|'independent', operationId=randomUUID()) => {
         const item = await manage.create(actor, {
-          ...expected(actor), operationId: randomUUID(), name, format, period: 'daily', filters,
+          ...expected(actor), operationId, name, format, period: 'daily', filters, ...(groupAndType?{groupAndType}:{}),
         }, null);
         await owner.query(`with t as (select clock_timestamp()-interval '10 seconds' as slot)
           update export_subscriptions set next_due_at=t.slot,created_at=t.slot-interval '24 hours' from t where id=$1`, [item.id]);
         return item;
       };
       const prepareWithLimit = (rows: number, factBytes: number) => catalogSnapshot(db, audit, subscriber,
-        'catalog.export', 'subscription_fixture', tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({}), 'visible', 'subscription', { rows, factBytes }));
+        'catalog.export', 'subscription_fixture', tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({}), 'visible', 'independent', { rows, factBytes }));
       await expect(prepareWithLimit(0, 1024 * 1024)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
       await expect(prepareWithLimit(1, 1)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
       expect((await prepareWithLimit(1, 1024 * 1024)).rows).toHaveLength(1);
@@ -339,9 +346,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
       expect(savedRun).toMatchObject({ outcome: 'success', rowCount: 2 });
       const savedDownload = await http.get(fileRoute(savedRun.file!.id), 'operator');
       expect(savedDownload.status).toBe(200);
-      const dataRows = (await savedDownload.text()).trim().split('\r\n').slice(1);
+      const [savedHeader,...dataRows] = (await savedDownload.text()).trim().split('\r\n');
       // The original one-product company matches group A only and must not leak into this file.
       expect(dataRows.map(row => row.split(';', 1)[0])).toEqual(['"' + mixedBin + '"', '"' + mixedBin + '"']);
+
+      // OPR-04: the actual downloaded CSV must reproduce the saved portal selection, including zero matches.
+      for(const [group,count] of [['A',0],['B',2]] as const){
+        const key=randomUUID();
+        const filters={ group:[group], type:[secondType] };
+        const name='Portal '+group;
+        const item=await due('csv',name,subscriber,filters,'same-product',key);
+        // OPR-04: a waiting portal file cannot block older workers' bounded queue of legacy subscriptions.
+        expect((await runtime.query('select subscription_id from export_subscription_due(8)')).rows.map(row=>row.subscription_id))
+          .not.toContain(item.id);
+        const oldWorker=await runtime.query('select export_subscription_claim($1,$2,$3) as claim',[subscriber.id,operatorOrg,item.id]);
+        expect(oldWorker.rows[0]?.claim).toBeNull();
+        await expect(manage.create(subscriber,{...expected(subscriber),operationId:key,name,format:'csv',period:'daily',filters},null))
+          .rejects.toMatchObject({status:409});
+        expect(await worker.runDue()).toEqual({published:1,failed:0});
+        const run=(await manage.runs(subscriber,item.id,expected(subscriber),null)).items[0]!;
+        expect(run).toMatchObject({outcome:'success',rowCount:count});
+        const file=await http.get(fileRoute(run.file!.id),'operator');
+        expect(file.status).toBe(200);
+        const lines=(await file.text()).trim().split('\r\n');
+        expect(lines[0]).toBe(savedHeader);
+        expect(lines.slice(1).map(row=>row.split(';',1)[0])).toEqual(Array<string>(count).fill('"'+mixedBin+'"'));
+      }
 
       writeNativeArtifact('subscription-execution.json', JSON.stringify({
         previousJournalCount: prefix.length, exclusiveSuccessSlot: true, standardExports: ['csv', 'xlsx'],
