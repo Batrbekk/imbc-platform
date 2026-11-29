@@ -47,9 +47,9 @@
 | `inquiry_user_reads` | `portal_inquiry_read` | OP-05, 0065. Личная прочитанность конкретной версии сообщения. |
 | `due_diligence_reports` | `portal_diligence_report`, `sme_diligence_run` | 0070/[0092](../../architecture/dbml/sme-diligence-journal.dbml): отдельный журнал SME по БИН, основанию и исполнителю. Вне каталога профиль пуст; [безопасная проекция отчёта](../../architecture/dbml/portal-diligence.dbml) неизменна. |
 | `due_diligence_requests` | `portal_diligence_task`, `portal_diligence_command` | 0070: одна организация, компания, исходящий тред, задача и результат. |
-| `demand_forecast_versions` | — | уточняется в фазе 3 |
-| `forecast_commodities` | — | уточняется в фазе 3 |
-| `demand_forecast_items` | — | уточняется в фазе 3 |
+| `demand_forecast_versions` | `forecast_version`, `portal_forecast_edition`, `portal_forecast_release` | Книга с SHA-256, название редакции и неизменяемый журнал публикации/восстановления. Для старых версий имя и автор не восстанавливаются догадками. [DBML 0090](../../architecture/dbml/portal-forecast-editions.dbml). |
+| `forecast_commodities` | `dictionary_entry`, `forecast_classification`, `portal_forecast_document` | Commodity/Subcommodity привязаны к согласованным словарям. Публикация привязывает проверенный файл к редакции и commodity; отсутствующий исторический файл не подменяется. |
+| `demand_forecast_items` | `forecast_line`, `forecast_source_row_group` | Принятые строки книги относятся к конкретной версии. Первая товарная группа — буквальное значение необязательной исходной колонки; классификация IMBC хранится отдельно. [DBML 0084](../../architecture/dbml/forecast-workspace.dbml). |
 | `commodity_pdf_documents` | — | уточняется в фазе 3 |
 | `str_ktre_documents` | — | уточняется в фазе 3 |
 | `product_standard_applicability` | — | уточняется в фазе 3 |

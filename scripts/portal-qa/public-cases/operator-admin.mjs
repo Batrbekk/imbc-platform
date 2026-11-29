@@ -171,6 +171,7 @@ export async function helpPublication(ctx) {
   } catch (e) {
     problem = safeErr(e);
     if (attempted && !id) proof.cleanup = 'unknown_outcome';
+    if (removing && proof.cleanup === 'due') proof.cleanup = 'unverified';
   } finally {
     if (id && !removing && proof.cleanup === 'due')
       try {
@@ -427,6 +428,7 @@ export async function subscriptionCsv(ctx) {
   } catch (e) {
     problem = safeErr(e);
     if (attempted && !id) proof.cleanup = 'unknown_outcome';
+    if (removing && proof.cleanup === 'due') proof.cleanup = 'unverified';
   } finally {
     if (id && !removing && proof.cleanup === 'due')
       try {
