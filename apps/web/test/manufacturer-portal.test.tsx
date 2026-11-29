@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { catalogDownloadContext, type ManufacturerPortal } from "@imbc/contracts";
 import en from "../messages/en.json";
-import { stubApi } from "./support/api";
+import kk from "../messages/kk.json";
+import { problem, stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
 import { overview } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
@@ -255,4 +256,43 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
   expect(submitted).toBe(true);
   expect(operationKey).toMatch(/^[0-9a-f-]{36}$/);
   expect(screen.queryByRole("button", { name: "Request a site inspection" })).toBeNull();
+});
+
+it("IMBC-25: without verified products the AGAR card explains what to do instead of a load error", async () => {
+  const v: ManufacturerPortal = {
+    ...portal,
+    published: true,
+    visibleToOperators: true,
+    expanded: true,
+    lifecycle: "verified",
+    currentNdaAccepted: true,
+    tier: "tier_1",
+  };
+  const choices = vi.fn(problem(409, "section_unavailable"));
+  stubApi({
+    "GET /api/auth/me": {
+      body: {
+        user: { id: accountId, organizationId, role: "manufacturer", organizationType: "manufacturer", locale: "kk", email: "synthetic@qa.local" },
+        gates: { mfa: true, responsibility: true },
+        manufacturerExtendedAccess: true,
+        manufacturerProfilePublished: true,
+      },
+    },
+    "GET /api/v1/profiles/own/portal": { body: v },
+    "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
+    "GET /api/v1/profiles/own/sections/products/verified/agar-choices": choices,
+    "GET /api/v1/profiles/own/agar-cdp-statuses": { body: { profileId, items: [], total: 0, offset: 0, limit: 25 } },
+    ["GET /api/v1/profiles/" + profileId + "/site-survey-requests"]: { body: { total: 0, offset: 0, limit: 3, items: [] } },
+  });
+  mockSmallScreen(false);
+  renderRoute("/manufacturer/development", { locale: "kk" });
+  const d = kk.manufacturerPortal.development;
+  const title = await screen.findByText(d.noVerifiedProducts);
+  const card = title.closest("section.imbc-card") as HTMLElement;
+  expect(within(card).getByRole("heading", { name: d.agar })).toBeTruthy();
+  expect(within(card).getByText(d.noVerifiedProductsHint)).toBeTruthy();
+  expect(within(card).getByRole("link", { name: d.openProducts }).getAttribute("href")).toBe("/profile/products");
+  expect(within(card).queryByRole("alert")).toBeNull();
+  expect(within(card).queryByText(kk.portal.shell.loadError)).toBeNull();
+  expect(choices).toHaveBeenCalled();
 });
