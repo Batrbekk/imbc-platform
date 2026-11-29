@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { challengeKind, parseRoster } from '../otp-challenge.mjs';
 
-export const publicOrigin = 'https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com';
+export const publicOrigin = process.env.PORTAL_PUBLIC_ORIGIN ?? '';
+const originPin = 'fdfaf2423dfcdba9e97a4e39c908e981675ef0b7301aca604085170e32ce2ff0';
 const homes = { manufacturer: '/manufacturer/overview', expert: '/imbc/overview', administrator: '/admin/overview',
   observer: '/dashboard', operator: '/dashboard', director: '/dashboard' };
 const same = (url, path) => { const u = new URL(url); return u.origin === publicOrigin && u.pathname === path; };
 export async function checkPublicRevision(sha) {
+  assert.equal(createHash('sha256').update(publicOrigin).digest('hex'),originPin,'Unknown public QA origin');
   assert(/^[a-f0-9]{40}$/.test(sha));
   const r = await fetch(publicOrigin+'/api/health/release', { redirect:'error', cache:'no-store', signal:AbortSignal.timeout(15000) });
   assert.equal(r.status,200,'Public deployment has no release receipt');
