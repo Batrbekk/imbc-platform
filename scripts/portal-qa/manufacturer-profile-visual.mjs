@@ -114,8 +114,9 @@ try {
                 },
               };
               window.IMBC_DATA = {
-                reference: {COMMODITY_TYPES:[],COMMODITY_GROUPS:[],ALL_REGIONS:[]},
-              operations: {},
+                reference: { COMMODITY_TYPES: [], COMMODITY_GROUPS: [], ALL_REGIONS: [] },
+                subscriptionAuditSeeds: [],
+                operations: {},
                 users: [],
                 companies: [],
                 products: [],
@@ -208,10 +209,12 @@ try {
                       engineersCount: 4,
                       productionWorkersCount: 8,
                       nonresidentCount: 1,
+                      citizenCount: 13,
                       organisationChartIds: [],
                       cvFileIds: [],
                     },
                     totalHeadcount: 14,
+                    citizenSharePct: 93,
                     organisationCharts: [],
                     cvs: [],
                   },
@@ -260,7 +263,10 @@ try {
           [proto, 'reference'],
           [portal, 'candidate'],
         ])
-          p.on('pageerror', (e) => errors.push(n + ': ' + e.message));
+          p.on('pageerror', (e) => {
+            errors.push(n + ': ' + e.message);
+            console.error(n + ': ' + e.stack);
+          });
         await proto.goto(original + '/index.html');
         await proto.evaluate(
           ({ name, email, bin, section }) => {
