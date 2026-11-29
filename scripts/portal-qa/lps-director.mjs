@@ -254,7 +254,8 @@ async function runDirectorOperator() {
   const rowWith = (label) => page.getByRole('row').filter({ has: page.getByRole('cell', { name: label, exact: true }) });
 
   async function gotoFiltered(record) {
-    const url = base + record.page + '?' + new URLSearchParams({ q: marker });
+    // This acceptance case proves the historical full staff table; the normal director landing is the project register.
+    const url = base + record.page + '?' + new URLSearchParams({ ...(record===entry?{archive:'1'}:{}), q: marker });
     const [response] = await Promise.all([
       page.waitForResponse(r => matchesLpsGet(r, base, record.api, { q: marker, locale })),
       page.goto(url),

@@ -111,7 +111,7 @@ async function screenMarkers(api, pathname, data) {
     return { selectors: ['[role=tabpanel] [data-entry]'], entryCode: dto.items[0].code };
   }
   assert(
-    ['v1/dashboard/overview', 'v1/lps/operator/projects', 'v1/catalog/search'].includes(key),
+    ['v1/dashboard/overview', 'v1/lps/operator/projects', 'v1/lps/observer/projects', 'v1/lps/director/projects', 'v1/catalog/search'].includes(key),
     'Unknown cabinet data contract',
   );
   const dto = await data.json();
@@ -121,7 +121,7 @@ async function screenMarkers(api, pathname, data) {
   assert(Array.isArray(dto.items) && dto.items.length <= dto.total);
   // Cabinet navigation opens the unfiltered first page.
   assert.equal(dto.items.length === 0, dto.total === 0);
-  const lps = api === '/api/v1/lps/operator/projects',
+  const lps = /^v1\/lps\/(operator|observer|director)\/projects$/.test(key),
     area = lps ? '#op04-data-container' : '[data-screen="OP-02"]';
   const summary = lps ? '#view-op04 #op04-kpi-strip' : area + ' #catalogue-page-size';
   const scope = lps ? 'op04' : 'catalogue';

@@ -22,6 +22,7 @@ const endpoints = {
   '/lps?view=dashboard': 'v1/lps/dashboard',
   '/lps/companies': 'v1/lps/companies',
   '/imbc/forecast': 'v1/imbc/forecast',
+  '/lps?archive=1&view=dashboard': 'v1/lps/dashboard',
   '/imbc/requests': 'v1/imbc/imbc-requests',
   '/imbc/requests/operator': 'v1/imbc/operator-requests',
   '/imbc/site-survey-requests': 'v1/site-survey-requests',
@@ -85,7 +86,7 @@ const plans = {
     '/news',
     '/catalog',
     '/lps',
-    '/lps?view=dashboard',
+    '/lps?archive=1&view=dashboard',
     '/lps/companies',
     '/references',
     '/admin/audit',
@@ -106,7 +107,7 @@ const plans = {
     '/catalog/subscriptions',
     '/news',
   ],
-  observer: ['/dashboard', '/catalog', '/news'],
+  observer: ['/dashboard', '/catalog', '/lps', '/news'],
 };
 const forbidden = {
   manufacturer: ['/lps', '/api/v1/lps/entries'],
@@ -114,7 +115,7 @@ const forbidden = {
   administrator: ['/catalog', '/api/v1/catalog/search'],
   director: ['/admin/accounts', '/api/v1/admin/accounts'],
   operator: ['/reviews', '/api/v1/lps/entries'],
-  observer: ['/lps', '/api/v1/lps/entries'],
+  observer: ['/lps/companies', '/api/v1/lps/entries'],
 };
 const locales = {
   manufacturer: 'ru',
@@ -140,7 +141,9 @@ async function checkPage(s, path, nav) {
       ? 'v1/staff/technical-requirements'
       : ['operator', 'observer', 'director'].includes(role) && path === '/dashboard'
         ? 'v1/dashboard/overview'
-        : role === 'expert' && ['/imbc/requests', '/imbc/requests/operator'].includes(path)
+        : path === '/lps' && ['observer', 'director'].includes(role)
+          ? 'v1/lps/' + role + '/projects'
+          : role === 'expert' && ['/imbc/requests', '/imbc/requests/operator'].includes(path)
           ? 'v1/inquiries'
           : endpoints[path]);
   return checkCabinetRoute({

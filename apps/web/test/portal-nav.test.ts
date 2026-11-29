@@ -40,6 +40,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
   observer: [
     ["overview", "/dashboard"],
     ["manufacturers", "/catalog"],
+    ["localization", "/lps"],
   ],
   director: [
     ["overview", "/dashboard"],
@@ -113,9 +114,9 @@ describe("portalNav: меню роли по прототипу и матрице
       action === "audit.read" ? null : actual.can(role, action, dataClass),
     );
     expect(nav("director").map((item) => item.id)).toEqual(["overview", "manufacturers", "localization"]);
-    // У наблюдателя нет lps.read: проекты по локализации из js/rbac.js в меню не попадают.
+    // Наблюдателю доступны только отдельные открытые проекты.
     expect(actual.can("observer", "lps.read")).toBeNull();
-    expect(nav("observer").map((item) => item.id)).not.toContain("localization");
+    expect(nav("observer").map((item) => item.id)).toContain("localization");
   });
 
   it("условия старой оболочки сохраняются: подписки — только организации-оператору, аудит — только IMBC", () => {

@@ -481,7 +481,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     // по условиям старой оболочки для тех же маршрутов, чтобы тест не разошёлся с ней.
     const expected: [Me["user"]["role"], string[]][] = [
       ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions", "/news"]],
-      ["observer", ["/dashboard", "/catalog"]],
+      ["observer", ["/dashboard", "/catalog", "/lps"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/profile", "/manufacturer/requests"]],
@@ -502,7 +502,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         overview: can(role, "dashboard.read") && "/dashboard",
         tasks: can(role, "review.take") && "/reviews",
         manufacturers: can(role, "catalog.search") && "/catalog",
-        localization: role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
+        localization: role === "observer" ? can(role, "lps.read_open_projects", "g_lps") && "/lps" : role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
         requests:
           role === "operator" ? can(role, "imbc_request.read", "d_operator") && "/operator/requests"
           : role === "manufacturer" ? can(role, "operator_request.read", "b_manufacturer") && "/manufacturer/requests"

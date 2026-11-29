@@ -1,0 +1,301 @@
+import {
+  can,
+  catalogDownloadContext,
+  lpsObserverProjectSchema,
+  lpsObserverProjectQuerySchema,
+  lpsObserverProjectListSchema,
+  lpsObserverProjectOverviewSchema,
+  lpsProjectSchema,
+  lpsProjectListSchema,
+  lpsProjectOverviewSchema,
+  type LpsEntryRead,
+} from "@imbc/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+import { PageTitle } from "@/components/app/page-title";
+import { SessionStatus } from "@/components/auth/session-status";
+import {
+  readCatalog,
+  useCatalogSessionInvalidated,
+  type CatalogAuthority,
+} from "@/features/catalog-downloads/session-proof";
+import { lpsApi } from "@/features/lps/api";
+import { LpsStaffBoundary } from "@/features/lps/authority-boundary";
+import { useLpsAuthority, type LpsAuthority } from "@/features/lps/authority";
+import { LpsLeaveGuard } from "@/features/lps/feedback";
+import { LpsDeleteDialog } from "@/features/lps/delete-dialog";
+import { LpsEntryEditor } from "@/features/lps/entry-editor";
+import { readOperatorLpsParams, operatorLpsRequest, changeOperatorLpsParams } from "@/features/lps-operator/params";
+import { LocalizationProjects, ProjectDetails, type ProjectDisplay } from "@/features/lps-operator/projects";
+import { ApiError } from "@/lib/api";
+import { meKey, useMe } from "@/lib/session";
+import { Button, buttonClass } from "@/portal/ui/button";
+import { ErrorState } from "@/portal/ui/error-state";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { LpsPage } from "@/routes/app/lps";
+import { DirectorFields } from "./director-fields";
+
+const denied = (e: unknown) => e instanceof ApiError && [401, 403, 404, 409].includes(e.status);
+type Role = "observer" | "director";
+export function RoleProjectsPage() {
+  const me = useMe({ revalidateSensitiveView: true }),
+    client = useQueryClient(),
+    invalid = useCatalogSessionInvalidated(client),
+    [search] = useSearchParams(),
+    t = useTranslations("lpsOperator");
+  if (!me.data || me.isError || me.isFetching || invalid)
+    return <SessionStatus error={me.isError || invalid} retry={() => void me.refetch()} />;
+  const { user, gates } = me.data;
+  if (user.role !== "director" && user.role !== "observer") return <LpsPage />;
+  if (
+    !gates.mfa ||
+    !gates.responsibility ||
+    gates.initialNdaRequired ||
+    user.organizationType !== (user.role === "director" ? "imbc" : "observer")
+  )
+    return <p role="alert">{t("forbidden")}</p>;
+  if (user.role === "director" && search.get("archive") === "1") return <LpsPage />;
+  const a = { identity: catalogDownloadContext(user), proof: client.getQueryState(meKey)?.dataUpdateCount ?? 0 };
+  return user.role === "director" ? (
+    <LpsStaffBoundary>
+      <DirectorWorkspace key={a.identity + ":" + a.proof} authority={a} />
+    </LpsStaffBoundary>
+  ) : (
+    <Workspace key={a.identity + ":" + a.proof} role="observer" authority={a} />
+  );
+}
+function DirectorWorkspace({ authority }: { authority: CatalogAuthority }) {
+  const staff = useLpsAuthority();
+  return <Workspace role="director" authority={authority} staff={staff} />;
+}
+
+function Workspace({ role, authority, staff }: { role: Role; authority: CatalogAuthority; staff?: LpsAuthority }) {
+  const locale = useLocale(),
+    t = useTranslations("lpsOperator"),
+    p = useTranslations("lpsProjects"),
+    l = useTranslations("lps"),
+    client = useQueryClient();
+  const [search, setSearch] = useSearchParams(),
+    mobile = useSmallScreen(),
+    trigger = useRef<HTMLElement | null>(null);
+  const [selected, select] = useState<string | null>(null),
+    [editor, edit] = useState<LpsEntryRead | null | undefined>(),
+    [remove, del] = useState<LpsEntryRead | null>(null);
+  const [dirty, setDirty] = useState(false),
+    [pending, setPending] = useState(false),
+    [notice, setNotice] = useState(""),
+    [epoch, next] = useState(0);
+  const observer = role === "observer",
+    parsed = readOperatorLpsParams(search, locale, true, mobile);
+  // The observer URL is itself a strict public query: no filter, ordering or date on a hidden value.
+  const raw: Record<string, unknown> = { locale, ...(mobile && !search.has("offset") ? { limit: 10 } : {}) };
+  for (const key of new Set(search.keys())) {
+    if (key === "view") continue;
+    const values = search.getAll(key);
+    raw[key] = values.length === 1 ? values[0] : values;
+  }
+  const query =
+    parsed.success && (!observer || lpsObserverProjectQuerySchema.safeParse(raw).success) ? parsed.data : null;
+  const allowed = observer ? !!can("observer", "lps.read_open_projects", "g_lps") : !!staff?.visible;
+  const url = "/v1/lps/" + role + "/projects",
+    scope = ["portal-projects", role, authority.identity, authority.proof, epoch];
+  const read = (path: string, signal: AbortSignal) => readCatalog(client, authority, path, signal);
+  const listParams = query ? operatorLpsRequest(query) : "",
+    overviewParams = query ? operatorLpsRequest(query, true) : "",
+    facetParams = new URLSearchParams({ locale }).toString();
+  const list = useQuery({
+    queryKey: [...scope, "list", listParams],
+    enabled: allowed && !!query,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const value = await read(url + "?" + listParams, signal);
+      if (!observer) return lpsProjectListSchema.parse(value);
+      const data = lpsObserverProjectListSchema.parse(value);
+      return {
+        ...data,
+        items: data.items.map(({ companyName, ...other }) => ({ ...other, company: { name: companyName } })),
+      };
+    },
+  });
+  const figures = (params: string) => ({
+    queryKey: [...scope, "graph", params],
+    enabled: allowed && !!query,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const value = await read(url + "/overview?" + params, signal);
+      return (observer ? lpsObserverProjectOverviewSchema : lpsProjectOverviewSchema).parse(value);
+    },
+  });
+  const graph = useQuery(figures(overviewParams)),
+    facets = useQuery(figures(facetParams));
+  const details = useQuery({
+    queryKey: [...scope, "project", selected, locale],
+    enabled: allowed && !!query && !!selected,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }): Promise<ProjectDisplay> => {
+      const value = await read(url + "/" + encodeURIComponent(selected!) + "?" + facetParams, signal);
+      if (!observer) return lpsProjectSchema.parse(value);
+      const { companyName, ...data } = lpsObserverProjectSchema.parse(value);
+      return { ...data, company: { name: companyName } };
+    },
+  });
+  const inner = useQuery({
+    queryKey: [...scope, "staff", selected, locale],
+    enabled: !!staff?.visible && !!query && !!selected && details.isSuccess,
+    gcTime: 0,
+    retry: false,
+    queryFn: ({ signal }) => staff!.read(signal, () => lpsApi.entry(selected!, locale, signal)),
+  });
+  const retry = () => {
+    select(null);
+    setNotice("");
+    if (staff && !staff.visible)
+      void staff.recover(async (signal) => {
+        await read(url + "/overview?" + facetParams, signal);
+      });
+    else next((n) => n + 1);
+  };
+  const error = [list, graph, facets, details, inner].find((q) => q.isError)?.error;
+  const err = (e: unknown) => <ErrorState title={t(denied(e) ? "forbidden" : "unexpected")} onRetry={retry} />;
+  const close = () => {
+    select(null);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  const complete = (message: string) => {
+    edit(undefined);
+    del(null);
+    setPending(false);
+    setDirty(false);
+    select(null);
+    setNotice(message);
+    void client.invalidateQueries({ queryKey: ["portal-projects", role, authority.identity] });
+  };
+  const editing = !!staff?.visible && can("director", "lps.edit", "g_lps") === "all";
+  const row = inner.data,
+    title = <PageTitle title={p("title")} />;
+  if (!allowed || denied(error))
+    return (
+      <>
+        {title}
+        {err(error ?? staff?.error)}
+      </>
+    );
+  if (!query)
+    return (
+      <>
+        {title}
+        <h1 className="page-title">{p("title")}</h1>
+        <div role="alert" className="error-retry">
+          {t("invalidFilters")} <Button label={t("clear")} onClick={() => setSearch({})} />
+        </div>
+      </>
+    );
+  return (
+    <>
+      {title}
+      {staff && <LpsLeaveGuard dirty={dirty} pending={pending} />}
+      {notice && <p role="status">{notice}</p>}
+      <LocalizationProjects
+        query={query}
+        items={list.data?.items ?? []}
+        total={list.data?.total}
+        overview={graph.data ?? null}
+        facets={facets.data ?? null}
+        pending={list.isPending || graph.isPending || facets.isPending}
+        cards={search.get("view") === "cards"}
+        hideBusinessDate={observer}
+        change={(patch, reset = true) => setSearch(changeOperatorLpsParams(search, patch, reset))}
+        clear={() => setSearch({})}
+        open={(id, el) => {
+          trigger.current = el;
+          select(id);
+        }}
+        error={list.error || graph.error || facets.error ? err(error) : null}
+        headerActions={
+          editing ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Link className={buttonClass()} to="/lps/companies">
+                {l("companies")}
+              </Link>
+              <Button
+                primary
+                icon="plus"
+                label={l("newEntry")}
+                onClick={() => {
+                  setNotice("");
+                  edit(null);
+                }}
+              />
+            </div>
+          ) : null
+        }
+      />
+      {selected && !remove && editor === undefined && (
+        <ProjectDetails
+          row={details.data ?? null}
+          close={close}
+          audience={role}
+          status={details.isError ? err(details.error) : null}
+          internal={
+            !observer &&
+            (inner.isError ? (
+              err(inner.error)
+            ) : row ? (
+              <DirectorFields row={row} />
+            ) : (
+              <p role="status">{l("loading")}</p>
+            ))
+          }
+          actions={
+            editing && row ? (
+              <>
+                <Button
+                  label={l("edit")}
+                  icon="pencil-simple"
+                  onClick={() => {
+                    setNotice("");
+                    edit(row);
+                  }}
+                />
+                <Button danger label={l("delete")} icon="trash" onClick={() => del(row)} />
+              </>
+            ) : null
+          }
+        />
+      )}
+      {editing && editor !== undefined && (
+        <LpsEntryEditor
+          retry={retry}
+          initial={editor}
+          onDirtyChange={setDirty}
+          onPendingChange={setPending}
+          onClose={() => {
+            edit(undefined);
+            setDirty(false);
+            setPending(false);
+          }}
+          onSaved={() => complete(l("saved"))}
+        />
+      )}
+      {editing && remove && (
+        <LpsDeleteDialog
+          retry={retry}
+          kind="entry"
+          id={remove.id}
+          name={remove.company.name + " — " + remove.scopeDescription}
+          onPendingChange={setPending}
+          onClose={() => {
+            del(null);
+            setPending(false);
+          }}
+          onDeleted={() => complete(l("deleted"))}
+        />
+      )}
+    </>
+  );
+}

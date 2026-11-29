@@ -1,0 +1,222 @@
+// GEN-08/13, LPS-03/09, OPR-39–43: the same project can be read without gaining staff permissions.
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect } from "vitest";
+import { renderRoute } from "./support/render";
+import { type ApiReply } from "./support/api";
+import { LPS_COMPANY, LPS_ENTRY, lpsId, lpsMe, stubLps } from "./support/lps";
+import { mockSmallScreen } from "./support/media";
+import en from "../messages/en.json";
+import ru from "../messages/ru.json";
+import kk from "../messages/kk.json";
+
+const stage = { id: lpsId(70), code: "planning", names: { en: "Planning", ru: "Планирование", kk: "Жоспарлау" } };
+const publicCompany = "Fixture Open Works",
+  name = "Local pump fixture",
+  profile = lpsId(77);
+const open = {
+  id: LPS_ENTRY.id,
+  companyName: publicCompany,
+  scopeDescription: name,
+  status: stage,
+  regions: [],
+  commodityTypes: [],
+  potential: "high",
+  plannedLaunch: "2028",
+  manufacturerProfileId: profile,
+};
+const overview = {
+  totalEntries: 1,
+  statuses: [{ reference: stage, count: 1 }],
+  regions: [],
+  commodityTypes: [],
+  potentialByStatus: [{ statusId: stage.id, potential: "high", count: 1 }],
+};
+const base = (role: string) => "/api/v1/lps/" + role + "/projects";
+function setup(role: "observer" | "director", extra: Record<string, ApiReply> = {}) {
+  const observed = role === "observer";
+  const me = lpsMe(role);
+  if (observed) me.user.organizationType = "observer";
+  const row = observed
+    ? open
+    : {
+        id: open.id,
+        company: { id: lpsId(2), name: publicCompany },
+        scopeDescription: name,
+        status: stage,
+        regions: [],
+        commodityGroups: [],
+        commodityTypes: [],
+        potential: "high",
+        plannedLaunch: "2028",
+        lastUpdatedOn: "2026-11-28",
+        manufacturerProfileId: profile,
+      };
+  const total = observed ? overview : { ...overview, totalCompanies: 1, commodityGroups: [] };
+  const { rowNumber: _, ...staff } = LPS_ENTRY;
+  void _;
+  return stubLps(role, {
+    "GET /api/auth/me": { body: me },
+    ["GET " + base(role)]: { body: { items: [row], total: 1, offset: 0, limit: 20 } },
+    ["GET " + base(role) + "/overview"]: { body: total },
+    ["GET " + base(role) + "/" + open.id]: { body: row },
+    ["GET /api/v1/lps/entries/" + open.id]: { body: { ...staff, comment: "Private fixture note" } },
+    ...extra,
+  });
+}
+describe("Phase B localization projects", () => {
+  it.each([
+    { locale: "en", messages: en },
+    { locale: "ru", messages: ru },
+    { locale: "kk", messages: kk },
+  ] as const)(
+    "observer opens only public projects in $locale, with no internal or attachment section in the DOM",
+    async ({ locale, messages: m }) => {
+      const api = setup("observer"),
+        { user } = renderRoute("/lps", { locale });
+      const table = await screen.findByRole("table");
+      expect(within(table).queryByText(m.lpsProjects.updated)).toBeNull();
+      await user.click(
+        within(table).getByRole("button", { name: m.lpsOperator.openDetails.replace("{company}", publicCompany) }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: publicCompany });
+      expect(within(dialog).getByText(name)).toBeTruthy();
+      expect(within(dialog).getByRole("link", { name: m.lpsProjects.profileLookup.open }).getAttribute("href")).toBe(
+        "/companies/" + profile,
+      );
+      expect(within(dialog).queryByText(m.lpsProjects.attachments)).toBeNull();
+      expect(within(dialog).queryByText(m.lpsProjects.site)).toBeNull();
+      expect(screen.queryByText("Private fixture note")).toBeNull();
+      expect(
+        api.mock.calls
+          .filter(([url]) => String(url).includes("/v1/lps/"))
+          .every(([url, init]) => String(url).startsWith(base("observer")) && (init?.method ?? "GET") === "GET"),
+      ).toBe(true);
+    },
+  );
+  it("starts the observer's narrow query from stage × potential; a direct private filter cannot issue a G read", async () => {
+    const api = setup("observer"),
+      { user, router } = renderRoute("/lps?q=Fixture", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Planning, High, 1" }));
+    await waitFor(() =>
+      expect(
+        api.mock.calls.some(([url]) => {
+          const u = new URL(String(url), "http://localhost");
+          return (
+            u.pathname === base("observer") &&
+            u.searchParams.get("potentials") === "high" &&
+            u.searchParams.get("statusIds") === stage.id &&
+            u.searchParams.get("q") === "Fixture"
+          );
+        }),
+      ).toBe(true),
+    );
+    const before = api.mock.calls.filter(([url]) => String(url).includes("/v1/lps/")).length;
+    await router.navigate("/lps?sort=lastUpdatedOn");
+    expect((await screen.findByRole("alert")).textContent).toContain(en.lpsOperator.invalidFilters);
+    expect(api.mock.calls.filter(([url]) => String(url).includes("/v1/lps/")).length).toBe(before);
+  });
+  it("mobile shows the unlinked project without a profile URL, project files, or any staff endpoint", async () => {
+    mockSmallScreen(true);
+    const { manufacturerProfileId: _, ...rest } = open;
+    void _;
+    const row = { ...rest, manufacturerProfileId: null };
+    setup("observer", {
+      ["GET " + base("observer")]: { body: { items: [row], total: 1, offset: 0, limit: 10 } },
+      ["GET " + base("observer") + "/" + row.id]: { body: row },
+    });
+    const { user } = renderRoute("/lps", { locale: "en" });
+    await waitFor(() => expect(document.querySelector("[data-card-key]")).toBeTruthy());
+    await user.click(document.querySelector("[data-card-key]")!);
+    const drawer = await screen.findByRole("dialog", { name: publicCompany });
+    expect(within(drawer).getByText(en.lpsProjects.noProfile)).toBeTruthy();
+    expect(within(drawer).queryByRole("link")).toBeNull();
+  });
+  it("director opens the register, reads authorized internal details on demand and can manage the project", async () => {
+    const api = setup("director"),
+      { user } = renderRoute("/lps", { locale: "en" });
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("button", { name: en.lps.newEntry })).toBeTruthy();
+    expect(api.mock.calls.some(([url]) => String(url).includes("/lps/entries/"))).toBe(false);
+    await user.click(within(table).getByText(name));
+    const drawer = await screen.findByRole("dialog", { name: publicCompany });
+    expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: en.lps.delete })).toBeTruthy();
+  });
+  it("completes a director's create → edit → delete through the staff service, refreshing the public-shaped register each time", async () => {
+    const { rowNumber: _, ...original } = LPS_ENTRY;
+    void _;
+    let exists = false,
+      description = "Synthetic project creation",
+      desired = "Synthetic revised project";
+    const log: string[] = [];
+    const scoped = () => ({
+      id: open.id,
+      company: { id: LPS_COMPANY.id, name: LPS_COMPANY.name },
+      scopeDescription: description,
+      status: stage,
+      regions: [],
+      commodityGroups: [],
+      commodityTypes: [],
+      potential: "high",
+      plannedLaunch: "2028",
+      lastUpdatedOn: "2026-11-28",
+      manufacturerProfileId: null,
+    });
+    const staff = () => ({ ...original, scopeDescription: description });
+    const save =
+      (method: string): ApiReply =>
+      (_url, init) => {
+        const v = JSON.parse(String(init?.body));
+        description = v.scopeDescription;
+        exists = true;
+        log.push(method);
+        return Response.json(staff());
+      };
+    setup("director", {
+      ["GET " + base("director")]: () =>
+        Response.json({ items: exists ? [scoped()] : [], total: Number(exists), offset: 0, limit: 20 }),
+      ["GET " + base("director") + "/" + open.id]: () => Response.json(scoped()),
+      ["GET /api/v1/lps/entries/" + open.id]: () => Response.json(staff()),
+      "POST /api/v1/lps/entries": save("POST"),
+      ["PUT /api/v1/lps/entries/" + open.id]: save("PUT"),
+      ["DELETE /api/v1/lps/entries/" + open.id]: () => {
+        log.push("DELETE");
+        exists = false;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const { user } = renderRoute("/lps", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    let form = screen.getByRole("dialog");
+    await waitFor(() =>
+      expect(within(form).getByRole("combobox", { name: en.lps.companyRequired }).hasAttribute("disabled")).toBe(false),
+    );
+    await user.click(within(form).getByRole("combobox", { name: en.lps.companyRequired }));
+    await user.click(await screen.findByRole("option", { name: new RegExp(LPS_COMPANY.name) }));
+    await user.click(within(form).getByRole("combobox", { name: en.lps.statusRequired }));
+    await user.click(await screen.findByRole("option", { name: "planning — Planning" }));
+    await user.type(within(form).getByRole("textbox", { name: en.lps.scopeRequired }), description);
+    await user.click(within(form).getByRole("button", { name: en.lps.save }));
+    await user.click(
+      await screen.findByRole("button", { name: en.lpsOperator.openDetails.replace("{company}", LPS_COMPANY.name) }),
+    );
+    let drawer = await screen.findByRole("dialog", { name: LPS_COMPANY.name });
+    await user.click(await within(drawer).findByRole("button", { name: en.lps.edit }));
+    form = screen.getByRole("dialog");
+    const scope = within(form).getByRole("textbox", { name: en.lps.scopeRequired });
+    await user.clear(scope);
+    await user.type(scope, desired);
+    await user.click(within(form).getByRole("button", { name: en.lps.save }));
+    await user.click(await screen.findByText(desired));
+    drawer = await screen.findByRole("dialog", { name: LPS_COMPANY.name });
+    await user.click(await within(drawer).findByRole("button", { name: en.lps.delete }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: en.lps.deleteEntry })).getByRole("button", {
+        name: en.lps.delete,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText(desired)).toBeNull());
+    expect(log).toEqual(["POST", "PUT", "DELETE"]);
+  });
+});

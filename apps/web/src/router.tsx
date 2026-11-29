@@ -149,7 +149,7 @@ export const routes: RouteObject[] = [
           {
             path: "lps",
             handle: { title: "lps.title", preserveTransientSession: true } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/lps"), (m) => m.LpsPage),
+            lazy: lazyPage(() => import("@/features/role-projects/page"), (m) => m.RoleProjectsPage),
           },
           {
             path: "lps/companies",

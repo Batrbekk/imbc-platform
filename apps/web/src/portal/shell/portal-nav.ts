@@ -57,7 +57,7 @@ const localization = (to: string, labelKey = "portal.shell.localization"): Entry
   labelKey,
   icon: "globe-hemisphere-east",
   to,
-  show: (role) => role !== "administrator" && !!can(role, "lps.read"),
+  show: (role) => role === "observer" ? !!can(role, "lps.read_open_projects", "g_lps") : role !== "administrator" && !!can(role, "lps.read"),
 });
 const audit = (labelKey: string): Entry => ({
   id: "audit",

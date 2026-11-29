@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 // Expected public navigation for the six configured test roles. Never derive this list from rendered links.
 const links = {
   operator: ['/dashboard', '/catalog', '/lps/operator', '/operator/requests', '/catalog/subscriptions', '/news'],
-  observer: ['/dashboard', '/catalog'],
+  observer: ['/dashboard', '/catalog', '/lps'],
   director: ['/dashboard', '/catalog', '/lps', '/admin/audit'],
   expert: ['/reviews', '/catalog', '/lps', '/imbc/forecast', '/imbc/requests'],
   administrator: ['/admin/accounts', '/admin/forecast', '/references', '/admin/audit'],

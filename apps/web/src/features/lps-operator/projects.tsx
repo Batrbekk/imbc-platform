@@ -18,6 +18,10 @@ import { SortGlyph } from "@/portal/ui/data-table";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { operatorLpsName } from "./name";
 
+export type ProjectDisplay = Pick<LpsProject,"id"|"scopeDescription"|"status"|"regions"|"commodityTypes"|"potential"|"plannedLaunch"|"manufacturerProfileId"> & {
+  company: {name:string}; lastUpdatedOn?:LpsProject["lastUpdatedOn"];
+};
+type ProjectFigures = Pick<LpsProjectOverview,"totalEntries"|"statuses"|"regions"|"commodityTypes"|"potentialByStatus">;
 const stages = [
   ["planning", "calendar-blank"], ["in_process", "gear"], ["localized", "check-circle"], ["on_hold", "pause-circle"],
 ] as const;
@@ -52,14 +56,14 @@ function Monogram({name,card=false}:{name:string;card?:boolean}) {
   return <span aria-hidden="true" className={`${card?"w-9 h-9 text-xs":"w-8 h-8 text-[11px]"} rounded-[8px] border font-semibold flex items-center justify-center shrink-0 bg-slate-50 text-slate-700 border-border`}>{initials(name)}</span>;
 }
 
-function CompanyName({ row }: { row: LpsProject }) {
+function CompanyName({ row }: { row: ProjectDisplay }) {
   return row.manufacturerProfileId
     ? <Link className="project-company-link" data-fa="lps-open-profile" data-fv={row.id} to={`/companies/${row.manufacturerProfileId}`}>{row.company.name}</Link>
     : <span>{row.company.name}</span>;
 }
 
 function ProjectOverview({ overview, facets, query, change, clear }: {
-  overview: LpsProjectOverview; facets: LpsProjectOverview; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
+  overview: ProjectFigures; facets: ProjectFigures; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
 }) {
   const t = useTranslations("lpsProjects"), locale = useLocale(), format = useFormat(), mobile=useSmallScreen();
   const groups = stages.map(([code, icon]) => {
@@ -117,9 +121,9 @@ function ProjectOverview({ overview, facets, query, change, clear }: {
   </div></div>;
 }
 
-function ProjectFilters({ query, facets, change, clear, cards, mobile }: {
-  query: LpsProjectQuery; facets: LpsProjectOverview | null; change:(patch:Patch, reset?:boolean)=>void;
-  clear:()=>void; cards:boolean; mobile:boolean;
+function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusinessDate }: {
+  query: LpsProjectQuery; facets: ProjectFigures | null; change:(patch:Patch, reset?:boolean)=>void;
+  clear:()=>void; cards:boolean; mobile:boolean; hideBusinessDate:boolean;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
   const [draft,setDraft]=useState(query.q??"");
@@ -175,7 +179,7 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile }: {
 
       </div>
       <div className="flex items-center gap-2">
-        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.map(value=>({value,label:t(value)}))} onChange={value=>sort(String(value))}/>
+        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value)}))} onChange={value=>sort(String(value))}/>
         {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
       </div>
     </div>
@@ -192,21 +196,22 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile }: {
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error }: {
-  query: LpsProjectQuery; items: LpsProject[]; total?: number; overview:LpsProjectOverview|null; facets:LpsProjectOverview|null;
+export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error, hideBusinessDate=false, headerActions }: {
+  query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
   pending:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
-  open:(id:string,trigger:HTMLElement)=>void; error:ReactNode;
+  open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
+  const visibleColumns=columns.filter(column=>!hideBusinessDate||column!=="lastUpdatedOn");
   const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ");
-  const scopeButton=(row:LpsProject)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{row.scopeDescription}</button>;
-  const onRowClick=(event:MouseEvent<HTMLElement>,row:LpsProject)=>{
+  const scopeButton=(row:ProjectDisplay)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{row.scopeDescription}</button>;
+  const onRowClick=(event:MouseEvent<HTMLElement>,row:ProjectDisplay)=>{
     if(!(event.target instanceof Element)||event.target.closest("a,button,[role=menu]"))return;
     const trigger=event.currentTarget.querySelector<HTMLButtonElement>("[id^='project-open-']");
     if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
   };
-  const menu=(row:LpsProject)=><RowMenu fa="project-menu" fv={row.id} name={row.company.name} items={[
+  const menu=(row:ProjectDisplay)=><RowMenu fa="project-menu" fv={row.id} name={row.company.name} items={[
     {id:"project-detail",label:actionLabel("project"),icon:"file-text",onSelect:()=>{
       const trigger=document.getElementById("project-open-"+row.id)??document.querySelector<HTMLElement>(`[data-card-key="lps:${row.id}"]`);
       if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
@@ -214,7 +219,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[])
   ]}/>;
   const sort=(column:string)=>change({sort:column,direction:query.sort===column&&query.direction==="asc"?"desc":"asc"});
-  const field=(row:LpsProject,column:typeof columns[number])=>{
+  const field=(row:ProjectDisplay,column:typeof columns[number])=>{
     switch(column){
       case "company": return <div className="flex items-center gap-3"><Monogram name={row.company.name}/><CompanyName row={row}/></div>;
       case "scopeDescription": return scopeButton(row);
@@ -222,14 +227,14 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
       case "status": return <StageBadge status={row.status}/>;
       case "potential": return <PotentialBadge value={row.potential}/>;
       case "plannedLaunch": return row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—";
-      case "lastUpdatedOn": return format.dateNumeric(row.lastUpdatedOn);
+      case "lastUpdatedOn": return format.dateNumeric(row.lastUpdatedOn??null);
     }
   };
   return <section data-screen="OP-04" id="view-op04" className="space-y-5">
-    <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" className="section-subtitle">{facets?t("count",{count:facets.totalEntries,total:format.number(facets.totalEntries)}):t("subtitle")}</p></div></div>
+    <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{facets?t("count",{count:facets.totalEntries,total:format.number(facets.totalEntries)}):t("subtitle")}</p></div>{headerActions}</div>
     {error}
     {overview&&facets&&<ProjectOverview overview={overview} facets={facets} query={query} change={change} clear={clear}/>}
-    <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile}/>
+    <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
     <div className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&<p className="p-4 text-sm text-slate-600" role="status">{legacy("loading")}</p>}
       {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}
@@ -241,11 +246,11 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
           <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5 min-w-0"><Monogram name={row.company.name} card/><div className="min-w-0"><div className="text-[14px] font-semibold"><CompanyName row={row}/></div><div className="text-xs text-slate-500 truncate">{references(row.regions)||t("notSpecified")}</div></div></div>{menu(row)}</div>
           <div><div className="text-[13px] font-medium text-slate-900">{field(row,"scopeDescription")}</div><div className="text-xs text-slate-500 mt-0.5">{references(row.commodityTypes)}</div></div>
           <div className="flex flex-wrap items-center gap-1.5">{field(row,"status")}{field(row,"potential")}</div>
-          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500 tabular-nums"><span>{t("plannedLaunch")}: {field(row,"plannedLaunch")}</span><span>{t("lastUpdatedOn")}: {field(row,"lastUpdatedOn")}</span></div>
+          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500 tabular-nums"><span>{t("plannedLaunch")}: {field(row,"plannedLaunch")}</span>{!hideBusinessDate&&<span>{t("lastUpdatedOn")}: {field(row,"lastUpdatedOn")}</span>}</div>
         </article>)}</div>:<div className="w-full overflow-x-auto"><table className="lps-table w-full border-collapse text-left">
-        <colgroup>{[15,18,16,13,11,10,10,7].map((width,index)=><col key={index} style={{width:index===7?"max(7%, 84px)":`${width}%`}}/>)}</colgroup>
+        <colgroup>{(hideBusinessDate?[17,20,18,15,12,11,7]:[15,18,16,13,11,10,10,7]).map((width,index)=><col key={index} style={{width:width===7?"max(7%, 84px)":`${width}%`}}/>)}</colgroup>
         <thead><tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
-          {columns.map((column,index)=>{
+          {visibleColumns.map((column,index)=>{
             const active=query.sort===column,label=t(column==="status"?"stageHeading":column==="lastUpdatedOn"?"updated":column);
             return <th key={column} scope="col" className={`${index?"py-3 px-3.5":"py-3 px-4"} font-medium`} aria-sort={active?(query.direction==="asc"?"ascending":"descending"):"none"}>
               <button className="sort-header-button" type="button" data-op04-sort={["company","item","region","stage","potential","launch","updated"][index]} data-sort-active={active} aria-label={`${label}: ${t(!active?"sortAsc":query.direction==="asc"?"ascNext":"descNext")}`} onClick={()=>sort(column)}>
@@ -253,7 +258,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
           })}
           <th scope="col" className="row-actions-cell">{actionLabel("heading")}</th>
         </tr></thead><tbody className="divide-y divide-slate-100 text-[13px]">{items.map(row=><tr key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger group hover:bg-slate-50/90 transition-colors cursor-pointer">
-          {columns.map(column=><td className={tableCell[column]} key={column}>{field(row,column)}</td>)}<td className="row-actions-cell">{menu(row)}</td>
+          {visibleColumns.map(column=><td className={tableCell[column]} key={column}>{field(row,column)}</td>)}<td className="row-actions-cell">{menu(row)}</td>
         </tr>)}</tbody></table></div>)}
       </div>{total!==undefined&&total>0&&<ProjectPagination query={query} total={total} change={change}/>}
     </div>
@@ -278,11 +283,11 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
   </div>;
 }
 
-export function ProjectDetails({ row, close, status }: { row:LpsProject|null; close:()=>void; status:ReactNode }) {
+export function ProjectDetails({ row, close, status, audience="operator", internal, actions }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
-    footer={<><Button label={legacy("close")} data-fa="close-panel"/>{row&&(row.manufacturerProfileId
+    footer={<><Button label={legacy("close")} data-fa="close-panel"/>{actions}{row&&(row.manufacturerProfileId
       ?<Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>
       :<span className="text-xs text-slate-500">{t("noProfile")}</span>)}</>}>
     {status??(row?<div className="space-y-5">
@@ -295,10 +300,11 @@ export function ProjectDetails({ row, close, status }: { row:LpsProject|null; cl
         </div>
       </div>
       {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
-      <dl className="space-y-3.5 text-[13px]">{[["classification",row.commodityTypes.length?refs(row.commodityTypes):""],["site",t("siteUnavailable")],["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn)]].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
-      <section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
+      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
+      {internal}
+      {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
         <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><p className="p-4 text-xs text-slate-500">{t("filesUnavailable")}</p></div>
-      </section>
+      </section>}
     </div>:<p role="status">{legacy("loading")}</p>)}
   </Panel>;
 }

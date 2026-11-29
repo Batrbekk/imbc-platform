@@ -73,7 +73,7 @@ describe('страница после входа: destinationFor', () => {
     ['/admin/accounts', 'accounts.manage'],
     ['/admin/reviews', 'review.assign'],
     ['/references', 'reference.read'],
-    ['/lps', 'lps.read'],
+    ['/lps/companies', 'lps.read'],
     ['/imbc', 'imbc_records.read'],
   ];
 
@@ -198,11 +198,11 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor('manufacturer', '/%63ompanies/x')).toBe('/profile');
   });
 
-  it('LPS route intent covers all staff and operator while runtime operator projection is gated', () => {
+  it('LPS route intent separates open observer projects from the privileged subroutes', () => {
     for (const role of ROLES) {
       const allowed = ['expert', 'administrator', 'operator', 'director'].includes(role);
       for (const saved of ['/lps', '/lps/', '/lps?programme=LC&programme=LPS#results', '/lps/companies/x', '/%6cps/companies/?page=2'])
-        expect(destinationFor(role, saved), `${role} ${saved}`).toBe(allowed ? saved : roleHome(role));
+        expect(destinationFor(role, saved), `${role} ${saved}`).toBe(allowed || (role==='observer' && /^\/lps(?:\/?$|\?)/.test(saved)) ? saved : roleHome(role));
     }
     expect(destinationFor('manufacturer', '/lps-more')).toBe('/lps-more');
     expect(destinationFor('observer', '/lps%2Fcompanies')).toBe('/lps%2Fcompanies');
