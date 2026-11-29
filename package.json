@@ -18,6 +18,7 @@
     "format": "prettier --write ."
   },
   "devDependencies": {
+    "playwright": "1.62.1",
     "prettier": "^3.6.2",
     "turbo": "^2.11.10",
     "typescript": "5.9.3"
