@@ -3,8 +3,8 @@
 #   bash infrastructure/azure/test/dry-run-github.sh [<sha>]     настоящий архив GitHub; по умолчанию origin/main
 #   bash infrastructure/azure/test/dry-run-github.sh --local-head архив git archive HEAD этого клона
 #                                                                 в формате GitHub (для ещё не отправленных коммитов)
-# Одноразовый контейнер ubuntu:24.04 от root с путями как на VM (/home/imbc/imbc-platform,
-# /var/log/imbc-deploy, runuser → imbc). Распаковка, проверка SHA и синхронизация настоящие;
+# Одноразовый контейнер ubuntu:24.04 от root с путями как на VM (/home/fixturedeploy/imbc-platform,
+# /var/log/imbc-deploy, runuser → fixturedeploy). Распаковка, проверка SHA и синхронизация настоящие;
 # docker заменён заглушкой (Compose и Keycloak для настоящего sync-realm.py), проверка готовности
 # https://<хост>/api/health/ready отвечает успехом. Серверная .env — фиктивная.
 set -euo pipefail
@@ -27,9 +27,9 @@ fi
 cat > "$INNER" <<'CONTAINER'
 set -euo pipefail
 apt-get update -qq >/dev/null && apt-get install -y -qq rsync python3 curl ca-certificates >/dev/null 2>&1
-useradd -m imbc
+useradd -m fixturedeploy
 HOST=imbc-dev.example.test
-APP=/home/imbc/imbc-platform
+APP=/home/fixturedeploy/imbc-platform
 
 cat > /usr/local/bin/docker <<'STUB'
 #!/usr/bin/env bash
@@ -60,8 +60,8 @@ STUB
 chmod 0755 /usr/local/bin/docker /usr/local/bin/curl
 
 # Каталог приложения с серверными файлами, которых нет в репозитории.
-runuser -u imbc -- mkdir -p "$APP/infrastructure/mailpit" "$APP/obsolete-dir"
-runuser -u imbc -- bash -c "umask 077; cat > '$APP/.env'" <<ENV
+runuser -u fixturedeploy -- mkdir -p "$APP/infrastructure/mailpit" "$APP/obsolete-dir"
+runuser -u fixturedeploy -- bash -c "umask 077; cat > '$APP/.env'" <<ENV
 PUBLIC_URL=https://$HOST
 PUBLIC_HOST=$HOST
 COOKIE_SECURE=true
@@ -85,8 +85,8 @@ KEYCLOAK_SMTP_STARTTLS=false
 KEYCLOAK_SMTP_USER=dry-run
 KEYCLOAK_SMTP_PASSWORD=dry-run-only
 ENV
-runuser -u imbc -- bash -c "umask 077; echo 'password: dry-run-only' > '$APP/infrastructure/mailpit/.env.smtp-relay.yaml'"
-runuser -u imbc -- bash -c "echo stale > '$APP/obsolete-file.txt'; echo stale > '$APP/obsolete-dir/x'"
+runuser -u fixturedeploy -- bash -c "umask 077; echo 'password: dry-run-only' > '$APP/infrastructure/mailpit/.env.smtp-relay.yaml'"
+runuser -u fixturedeploy -- bash -c "echo stale > '$APP/obsolete-file.txt'; echo stale > '$APP/obsolete-dir/x'"
 before_env="$(sha256sum < "$APP/.env")"
 before_relay="$(sha256sum < "$APP/infrastructure/mailpit/.env.smtp-relay.yaml")"
 
@@ -95,7 +95,7 @@ snapshot() { (cd "$APP" && find . -printf '%p %m %U\n' | sort && find . -type f 
 before_preview="$(snapshot)"
 cp /opt/vm-deploy.sh /var/tmp/preview.sh
 set +e
-sh /var/tmp/preview.sh preview "$SHA" Batrbekk/imbc-platform > /var/tmp/preview.txt
+sh /var/tmp/preview.sh preview "$SHA" Batrbekk/imbc-platform fixturedeploy > /var/tmp/preview.txt
 preview_rc=$?
 set -e
 echo "--- предпросмотр (код выхода $preview_rc), начало и итог ---"
@@ -107,7 +107,7 @@ grep -Eq '^  \*deleting +obsolete-file.txt$' /var/tmp/preview.txt || preview_ok=
 
 set +e
 cp /opt/vm-deploy.sh /var/tmp/script.sh
-sh /var/tmp/script.sh pipeline "$SHA" Batrbekk/imbc-platform "$HOST" > /var/tmp/out.txt
+sh /var/tmp/script.sh pipeline "$SHA" Batrbekk/imbc-platform "$HOST" fixturedeploy > /var/tmp/out.txt
 rc=$?
 set -e
 echo "--- сводка (код выхода $rc) ---"; cat /var/tmp/out.txt
@@ -128,7 +128,7 @@ else
 fi
 check '.env и relay-секрет не изменены' '[[ "$(sha256sum < $APP/.env)" == "$before_env" && "$(sha256sum < $APP/infrastructure/mailpit/.env.smtp-relay.yaml)" == "$before_relay" && "$(stat -c %a $APP/.env)" == 600 ]]'
 check 'журнал 0600 в каталоге 0700 root' '[[ "$(stat -c %a:%U /var/log/imbc-deploy)" == 700:root && "$(stat -c %a:%U /var/log/imbc-deploy/*.log)" == 600:root ]]'
-check 'временные каталоги удалены' '! compgen -G "/home/imbc/.imbc-stage.*" >/dev/null'
+check 'временные каталоги удалены' '! compgen -G "/home/fixturedeploy/.imbc-stage.*" >/dev/null'
 echo '--- вызовы docker (заглушка) ---'; cut -c1-110 /var/tmp/docker.calls
 exit $(( rc != 0 || fails != 0 ))
 CONTAINER

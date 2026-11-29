@@ -8,7 +8,7 @@ Root v8 source1298 is pinned by `badafa01383e53c4170977453d9c937dccd1c390b203815
 
 The overview `5e6dc280f3b64ad7ac40a290ba8b12b646a19766f727a6dfe78ad1ed3cf95eaf`, observed16 November20:58:42UTC /17 November01:58Almaty, establishes:
 
-- Main Compose project `imbc`, directory `/home/imbc/imbc-platform`, two Compose files, source marker `335ef02ba5ce1436a3e184c8f20729a08a9f3707`;14 selected Docker containers,11 running and3 exited bootstrap/migration containers.
+- Main Compose project `imbc`, directory `${HOME}/imbc-platform`, two Compose files, source marker `335ef02ba5ce1436a3e184c8f20729a08a9f3707`;14 selected Docker containers,11 running and3 exited bootstrap/migration containers.
 - Separate K3s namespace `imbc-dev`:9 Running and2 Succeeded application pods, six Deployments and three StatefulSets. Both Compose and K3s still include ClamAV.
 - Another46 exited and1 created Docker objects are only counted. Their ownership, attached state and capacity for restarting work are unqualified.
 

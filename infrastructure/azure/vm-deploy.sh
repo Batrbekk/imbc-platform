@@ -28,7 +28,7 @@ umask 022
 exec </dev/null
 
 EXPECTED_REPOSITORY='Batrbekk/imbc-platform'
-PIPELINE_APP_USER='imbc'
+PIPELINE_APP_USER=''  # NFR-11: only the isolated test harness supplies a local default.
 KEEP_LOGS=20
 SAFE_PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 COMPOSE_FILES=(-f compose.yaml -f compose.azure.yaml)
@@ -124,19 +124,21 @@ parse_args() {
   case "$MODE" in
     pipeline)
       # Только публичный репозиторий: токенов скрипт не принимает, архив скачивается анонимно.
-      [[ $# -eq 4 ]] || die 'Ожидаются аргументы: pipeline <sha> <репозиторий> <хост>'
+      [[ $# -eq 5 || ( $# -eq 4 && -n "$TEST_ROOT" ) ]] || die 'Ожидаются аргументы: pipeline <sha> <репозиторий> <хост> <пользователь VM>'
       valid_sha "$2" || die 'Некорректный SHA коммита: нужны 40 шестнадцатеричных символов'
       [[ "$3" == "$EXPECTED_REPOSITORY" ]] || die "Разрешён только репозиторий $EXPECTED_REPOSITORY"
       valid_host "$4" || die 'Некорректное DNS-имя стенда'
       REVISION="$2"; REPOSITORY="$3"; HOST="$4"
-      APP_USER="$PIPELINE_APP_USER" ;;
+      APP_USER="${5:-$PIPELINE_APP_USER}"
+      [[ "$APP_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$APP_USER" != root ]] || die 'Недопустимый пользователь приложения' ;;
     preview)
       RESULT_PREFIX='IMBC_PREVIEW_RESULT'
-      [[ $# -eq 3 ]] || die 'Ожидаются аргументы: preview <sha> <репозиторий>'
+      [[ $# -eq 4 || ( $# -eq 3 && -n "$TEST_ROOT" ) ]] || die 'Ожидаются аргументы: preview <sha> <репозиторий> <пользователь VM>'
       valid_sha "$2" || die 'Некорректный SHA коммита: нужны 40 шестнадцатеричных символов'
       [[ "$3" == "$EXPECTED_REPOSITORY" ]] || die "Разрешён только репозиторий $EXPECTED_REPOSITORY"
       REVISION="$2"; REPOSITORY="$3"
-      APP_USER="$PIPELINE_APP_USER" ;;
+      APP_USER="${4:-$PIPELINE_APP_USER}"
+      [[ "$APP_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$APP_USER" != root ]] || die 'Недопустимый пользователь приложения' ;;
     local)
       [[ $# -eq 7 ]] || die 'Ожидаются аргументы: local <пользователь> <каталог> <хост> <sha> <SSH allowlist> <ADMIN_ALLOWED_IPS>'
       [[ "$2" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$2" != root ]] || die 'Недопустимый пользователь приложения'

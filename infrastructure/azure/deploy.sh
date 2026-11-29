@@ -19,11 +19,11 @@ set -euo pipefail
 
 RG="${RG:-imbc-dev-rg}"
 VM="${VM:-imbc-dev}"
-LOCATION="${LOCATION:-polandcentral}"
+LOCATION="${LOCATION:-}"
 SIZE="${SIZE:-Standard_D4as_v5}"
-ADMIN_USER="${ADMIN_USER:-imbc}"
-SSH_KEY="${SSH_KEY:-$HOME/.ssh/imbc-dev-azure}"
-DNS_LABEL="${DNS_LABEL:-imbc-dev-e1cde8dd}"
+ADMIN_USER="${ADMIN_USER:-}"
+SSH_KEY="${SSH_KEY:-}"
+DNS_LABEL="${DNS_LABEL:-}"
 APP_DIR="/home/${ADMIN_USER}/imbc-platform"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -93,13 +93,21 @@ resolve_ssh_allowlist() {
 }
 
 validate_settings() {
+  # NFR-11: no real routing metadata, SSH login or key path is a release default.
+  local mode="${1:-up}"
+  if [[ "$mode" == up ]]; then
+    [[ "$LOCATION" =~ ^[a-z0-9]+$ ]] || die 'Set LOCATION to the Azure region'
+    [[ "$DNS_LABEL" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]] || die 'Set DNS_LABEL to a valid Azure DNS label'
+  fi
+  if [[ "$mode" != down ]]; then
+    [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$ADMIN_USER" != root ]] || die 'Set ADMIN_USER to the Azure VM deployment account'
+    [[ "$SSH_KEY" == /* ]] || die 'Set SSH_KEY to the absolute path of the operator key'
+  fi
   command -v python3 >/dev/null || die 'Python 3 не найден'
   if [[ -n "$ADMIN_ALLOW_OVERRIDE" ]]; then
     ADMIN_ALLOW_OVERRIDE="$(normalize_networks "$ADMIN_ALLOW_OVERRIDE")" || die 'Некорректный ADMIN_ALLOWED_IPS'
   fi
-  [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die 'Недопустимый ADMIN_USER'
   [[ "$VM" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || die 'Недопустимое имя VM'
-  [[ "$DNS_LABEL" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]] || die 'Недопустимый DNS_LABEL'
   if [[ -n "${PUBLIC_HOST:-}" ]]; then
     [[ "$PUBLIC_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || die 'PUBLIC_HOST должен быть DNS-именем без схемы и пути'
   fi
@@ -249,7 +257,12 @@ preview_on_vm() {
   # Правила синхронизации — из самого коммита, а не из рабочего дерева оператора.
   printf '%s\n' "$content" | remote "cat > '$REMOTE_SCRIPT'"
   log "Предпросмотр синхронизации конвейера для $sha"
-  remote "sudo bash '$REMOTE_SCRIPT' preview '$sha' 'Batrbekk/imbc-platform'" || die 'Предпросмотр не выполнен'
+  # NFR-11: historical preview scripts retain their original three-argument interface.
+  if grep -Fq 'preview <sha> <репозиторий> <пользователь VM>' <<< "$content"; then
+    remote "sudo bash '$REMOTE_SCRIPT' preview '$sha' 'Batrbekk/imbc-platform' '$ADMIN_USER'" || die 'Предпросмотр не выполнен'
+  else
+    remote "sudo bash '$REMOTE_SCRIPT' preview '$sha' 'Batrbekk/imbc-platform'" || die 'Предпросмотр не выполнен'
+  fi
   remote "rm -f '$REMOTE_SCRIPT'"
   REMOTE_SCRIPT=""
 }
@@ -272,7 +285,7 @@ SSH:            ssh -i "$SSH_KEY" ${ADMIN_USER}@${VM_IP}
 INFO
 }
 
-validate_settings
+validate_settings "${1:-up}"
 case "${1:-up}" in
   up)
     require_qualified_journal; ensure_login; create_vm; wait_for_docker; upload_code; deploy_on_vm; publish_https; info ;;

@@ -130,8 +130,13 @@ jobs:
       id-token: write
     env:
       SHA: ${{ needs.resolve.outputs.sha }}
-      DEV_HOST: ${{ vars.AZURE_DEV_HOST }}
+      DEV_HOST_CONFIGURED: ${{ vars.AZURE_DEV_HOST != '' }}
     steps:
+      # NFR-11: validate the environment before checkout, identity exchange or cloud access.
+      - name: Validate Azure dev destination
+        shell: bash
+        run: |
+          [[ "$DEV_HOST_CONFIGURED" == true ]] || { echo "::error::Set AZURE_DEV_HOST in the dev environment"; exit 1; }
       # Скрипт для VM берётся из развёртываемого коммита.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,8 +144,6 @@ jobs:
           persist-credentials: false
       - name: Check deployment script
         run: |
-          [[ "$DEV_HOST" == *.* && "$DEV_HOST" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ ]] || { echo "::error::Set AZURE_DEV_HOST in the dev environment"; exit 1; }
-          echo "::add-mask::$DEV_HOST"
           [[ "$(git rev-parse HEAD)" == "$SHA" ]] || { echo "::error::Checkout не совпадает с $SHA"; exit 1; }
           for file in infrastructure/azure/vm-deploy.sh infrastructure/azure/check-deploy-result.sh; do
             [[ -f "$file" ]] || { echo "::error::В коммите $SHA нет $file"; exit 1; }
@@ -163,13 +166,51 @@ jobs:
               echo "::error::VM $AZURE_VM_NAME в состоянии ${state:-неизвестно}; развёртывание возможно только на запущенной VM"
               exit 1 ;;
           esac
+      - name: Resolve and mask deployed destination
+        shell: bash
+        run: |
+          # NFR-11: the Actions log prints step env before execution; pass only a boolean until the VM hostname is masked.
+          account="$(az vm show -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_VM_NAME" --query osProfile.adminUsername -o tsv)"
+          [[ "$account" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$account" != root ]] || { echo "::error::Invalid VM deployment account"; exit 1; }
+          echo "::add-mask::$account"
+          # Only read PUBLIC_HOST, as the application owner. No network discovery permissions or real hostname in Actions inputs.
+          file="$(mktemp "$RUNNER_TEMP/imbc-destination.XXXXXXXX")"; trap 'rm -f -- "$file"' EXIT
+          cat > "$file" <<'PROBE'
+          #!/bin/sh
+          set -eu
+          export LC_ALL=C
+          case "${1:-}" in ''|root|*[!a-z0-9_-]*) exit 1 ;; esac
+          printf '%s\n' "$1" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' || exit 1
+          name="$(runuser -u "$1" -- sed -n 's/^PUBLIC_HOST=//p' "/home/$1/imbc-platform/.env")"
+          case "$name" in ''|*[!a-zA-Z0-9.-]*) exit 1 ;; esac
+          label='[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+          [ "${#name}" -le 253 ] && printf '%s\n' "$name" | grep -Eq "^($label\.)+$label$" || exit 1
+          printf 'IMBC_DEV_DESTINATION=%s\n' "$name"
+          PROBE
+          name="$(az vm run-command invoke -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_VM_NAME" --command-id RunShellScript --scripts @"$file" --parameters "$account" --query 'value[0].message' -o tsv | sed -n 's/^IMBC_DEV_DESTINATION=//p')"
+          label='[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+          [[ ${#name} -le 253 && "$name" =~ ^($label\.)+$label$ ]] || { echo "::error::Cannot verify deployed PUBLIC_HOST"; exit 1; }
+          echo "::add-mask::$name"
+          printf 'DEV_HOST=%s\n' "$name" >> "$GITHUB_ENV"
+      - name: Reject an unexpected deployment destination
+        if: ${{ env.DEV_HOST != vars.AZURE_DEV_HOST }}
+        run: |
+          echo "::error::VM PUBLIC_HOST differs from the configured dev destination"; exit 1
       - name: Deploy on VM (run-command)
         run: |
           output="$RUNNER_TEMP/vm-deploy.txt"
-          # Код выхода скрипта run-command не передаёт: результат — строка IMBC_DEPLOY_RESULT.
+          # NFR-11: run the CLI from the selected source revision using its own interface.
+          pipeline_args=(pipeline "$SHA" "$GITHUB_REPOSITORY" "$DEV_HOST")
+          if grep -Fq 'APP_USER="${5:-$PIPELINE_APP_USER}"' infrastructure/azure/vm-deploy.sh; then
+            deploy_account="$(az vm show -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_VM_NAME" --query osProfile.adminUsername -o tsv)"
+            [[ "$deploy_account" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$deploy_account" != root ]] || { echo "::error::VM deployment account is missing or invalid"; exit 1; }
+            echo "::add-mask::$deploy_account"
+            # Код выхода скрипта run-command не передаёт: результат — строка IMBC_DEPLOY_RESULT.
+            pipeline_args+=("$deploy_account")
+          fi
           az vm run-command invoke -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_VM_NAME" \
             --command-id RunShellScript --scripts @infrastructure/azure/vm-deploy.sh \
-            --parameters pipeline "$SHA" "$GITHUB_REPOSITORY" "$DEV_HOST" \
+            --parameters "${pipeline_args[@]}" \
             --query 'value[0].message' -o tsv > "$output"
           bash infrastructure/azure/check-deploy-result.sh "$output" "$SHA"
       - name: Check public readiness from runner

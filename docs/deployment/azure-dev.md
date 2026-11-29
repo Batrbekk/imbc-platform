@@ -8,17 +8,38 @@
 |---|---|
 | Resource group | `imbc-dev-rg` |
 | VM | `imbc-dev` |
-| Регион | Poland Central, `polandcentral` |
+| Регион | `$LOCATION` |
 | Размер | `Standard_D4as_v5`: 4 vCPU, 16 ГБ RAM |
 | ОС | Ubuntu 24.04 LTS |
 | Диск | Standard SSD LRS, 128 ГБ |
-| Статический публичный IP | `20.215.209.224` |
+| Статический публичный IP | `${DEV_PUBLIC_IP}` |
 | DNS | `${DEV_HOST}` |
-| SSH-пользователь | `imbc` |
-| SSH-ключ на локальной машине | `~/.ssh/imbc-dev-azure` |
-| Исходники и серверная конфигурация | `/home/imbc/imbc-platform` |
+| SSH-пользователь | `$ADMIN_USER` |
+| SSH-ключ на локальной машине | `${SSH_KEY}` |
+| Исходники и серверная конфигурация | `${HOME}/imbc-platform` |
 
-Платформа: `https://${DEV_HOST}`. Уполномоченный оператор задаёт DNS в переменной среды GitHub **dev → AZURE_DEV_HOST** (без схемы или пути). Публичного значения по умолчанию нет.
+Локальный Bash: в доверенном терминале загрузите частный профиль своей среды (вне Git) или задайте переменные интерактивно. Введите действительные значения, не подставляйте образцы. Скрипты останавливаются, если обязательного значения нет.
+
+```bash
+read -rp 'Azure resource group: ' RG
+read -rp 'VM name: ' VM
+read -rp 'Azure region: ' LOCATION
+read -rp 'Azure DNS label: ' DNS_LABEL
+read -rp 'Deployment SSH user: ' ADMIN_USER
+read -rp 'Absolute SSH key path: ' SSH_KEY
+export RG VM LOCATION DNS_LABEL ADMIN_USER SSH_KEY
+DEV_HOST="$(az vm show -d -g "$RG" -n "$VM" --query fqdns -o tsv)"
+DEV_PUBLIC_IP="$(az vm show -d -g "$RG" -n "$VM" --query publicIps -o tsv)"
+export DEV_HOST DEV_PUBLIC_IP
+```
+
+Для первого `up` достаточно первых шести значений; получите адреса после создания VM. Далее `${HOME}/imbc-platform` в командах **на VM** — рабочее дерево вошедшего пользователя развёртывания. Регион и метку DNS нельзя угадывать из имени проекта.
+
+Платформа: `https://${DEV_HOST}`. Уполномоченный оператор задаёт DNS в переменной среды GitHub **dev → AZURE_DEV_HOST** (без схемы или пути). Публичного значения по умолчанию нет. Чтобы владелец обновил переменную из своего приватного окружения без вывода значения, достаточно:
+```bash
+printf '%s' "${DEV_HOST:?Set DEV_HOST locally}" | gh variable set AZURE_DEV_HOST --env dev
+```
+Конвейер проверяет значение до входа в Azure, а имя пользователя выбранной VM получает из её ARM-профиля во время запуска (NFR-11).
 
 | Сервис | Ссылка |
 |---|---|
@@ -31,7 +52,7 @@
 
 HTTPS/443 доступен всем получателям ссылок, в том числе с мобильных устройств и из других сетей. SSH/22 ограничен в NSG адресами из `ALLOW_FROM` (по умолчанию текущий IP разработчика). HTTP/80 доступен для ACME-проверок сертификата и перенаправления на HTTPS. Caddy завершает TLS и передаёт запросы прямо в API, Web, Keycloak или Mailpit. Сервисы данных не имеют публичных портов; диагностические порты nginx/8080, Mailpit/8025 и RustFS console/9001 слушают только localhost VM.
 
-Caddy разрешает `/dev-mail/`, `/kc/admin/` и `/kc/realms/master/` только адресам из серверной `ADMIN_ALLOWED_IPS`. Проверяется адрес TCP-соединения, а не переданный клиентом `X-Forwarded-For`; регистр, завершающие слеши и неоднозначные пути не обходят ограничение. При отсутствии переменной разрешён только loopback. Пользовательский realm IMBC, формы входа, ресурсы темы и регистрация остаются публичными. Mailpit дополнительно требует свой пароль.
+Caddy разрешает `/dev-mail/`, `/kc/admin/` и `/kc/realms/master/` только адресам из серверной `ADMIN_ALLOWED_IPS`. Проверяется адрес TCP-соединения, а не переданный клиентом `X-Forwarded-For`; регистр, завершающие слеши и неоднозначные пути не обходят ограничение. При отсутствии переменной разрешён только loopback. Пользовательский realm `$ADMIN_USER`, формы входа, ресурсы темы и регистрация остаются публичными. Mailpit дополнительно требует свой пароль.
 
 Подключение из локального репозитория:
 
@@ -42,10 +63,10 @@ Caddy разрешает `/dev-mail/`, `/kc/admin/` и `/kc/realms/master/` то
 Или напрямую:
 
 ```bash
-ssh -i ~/.ssh/imbc-dev-azure imbc@20.215.209.224
+ssh -i "$SSH_KEY" "${ADMIN_USER}@${DEV_HOST}"
 ```
 
-Основная конфигурация и секреты хранятся на VM в `/home/imbc/imbc-platform/.env` с правами `0600`. Отдельный SMTP relay-секрет находится в `infrastructure/mailpit/.env.smtp-relay.yaml`, также `0600`. Скрипт создаёт основную `.env` при первом запуске, сохраняет серверные файлы при обновлениях и не выводит секреты через `info`. Нужные значения основной `.env` доступны через SSH:
+Основная конфигурация и секреты хранятся на VM в `${HOME}/imbc-platform/.env` с правами `0600`. Отдельный SMTP relay-секрет находится в `infrastructure/mailpit/.env.smtp-relay.yaml`, также `0600`. Скрипт создаёт основную `.env` при первом запуске, сохраняет серверные файлы при обновлениях и не выводит секреты через `info`. Нужные значения основной `.env` доступны через SSH:
 
 - `KEYCLOAK_DEV_USER_PASSWORD` — начальный пароль демо-пользователей; адреса и роли перечислены в разделе 11 README.
 - `ADMIN_ALLOWED_IPS` — разрешённые IP/CIDR через пробел для служебных страниц; при первой настройке берётся `ALLOW_FROM` и loopback, после этого значение сохраняется.
@@ -58,7 +79,7 @@ Mailpit хранит копии отправленных кодов входа �
 Консоль S3 доступна через туннель, который нужно оставить работающим:
 
 ```bash
-ssh -i ~/.ssh/imbc-dev-azure -N -L 9001:127.0.0.1:9001 imbc@20.215.209.224
+ssh -i "$SSH_KEY" -N -L 9001:127.0.0.1:9001 "${ADMIN_USER}@${DEV_HOST}"
 ```
 
 Затем откройте [http://127.0.0.1:9001](http://127.0.0.1:9001) на своей машине.
@@ -111,10 +132,12 @@ Workflow [`.github/workflows/deploy-dev.yml`](../../.github/workflows/deploy-dev
 2. **Выбор коммита** (задание без доступа к Azure). `ref` превращается в полный SHA; при ручном запуске коммит должен входить в ветку или тег `Batrbekk/imbc-platform`.
 3. **Вход в Azure** (задание в окружении GitHub `dev`, которое принимает только ветку `main`). `azure/login` получает OIDC-токен GitHub для окружения `dev` и входит как управляемая идентичность `imbc-dev-github-deploy`, которая доверяет ровно одному subject — тому, который GitHub выдаёт этому репозиторию (см. «Настройка»). Её роль «IMBC dev deploy» назначена только на VM `imbc-dev` и разрешает три действия: чтение VM, чтение её состояния и `runCommand`. NSG, другие ресурсы и другие проекты подписки ей недоступны.
 4. **Проверка VM.** Если VM освобождена (`deallocated`) или не запущена, задание завершается с подсказкой `az vm start`.
-5. **Развёртывание.** `az vm run-command invoke` выполняет от root `infrastructure/azure/vm-deploy.sh` из развёртываемого коммита с аргументами `pipeline <sha> Batrbekk/imbc-platform <хост>`. Скрипт проверяет аргументы, берёт блокировку, скачивает архив коммита `https://api.github.com/repos/Batrbekk/imbc-platform/tarball/<sha>`, сверяет SHA в заголовке архива и безопасно распаковывает его от имени `imbc`. Архив с путями `..`, абсолютными путями, ссылками за пределы каталога, жёсткими ссылками или устройствами отклоняется; коммит без `compose.yaml`, `compose.azure.yaml`, `.env.example`, `Caddyfile` или `sync-realm.py` — тоже, до любых изменений. Коммит без `vm-deploy.sh` и `check-deploy-result.sh` отклоняет ещё workflow. Далее — те же шаги, что у `deploy.sh redeploy`: проверка серверной `.env`, синхронизация в `/home/imbc/imbc-platform`, `docker compose -f compose.yaml -f compose.azure.yaml config` и `up -d --build --remove-orphans --wait`, reload Caddy, `sync-realm.py --theme imbc`, готовность HTTPS/API и отказ закрытых маршрутов.
+5. **Развёртывание.** `az vm run-command invoke` выполняет от root `infrastructure/azure/vm-deploy.sh` из развёртываемого коммита с аргументами `pipeline <sha> <репозиторий> <хост> <пользователь VM>`. Скрипт проверяет аргументы, берёт блокировку, скачивает архив коммита `https://api.github.com/repos/Batrbekk/imbc-platform/tarball/<sha>`, сверяет SHA в заголовке архива и безопасно распаковывает его от имени `$ADMIN_USER`. Архив с путями `..`, абсолютными путями, ссылками за пределы каталога, жёсткими ссылками или устройствами отклоняется; коммит без `compose.yaml`, `compose.azure.yaml`, `.env.example`, `Caddyfile` или `sync-realm.py` — тоже, до любых изменений. Коммит без `vm-deploy.sh` и `check-deploy-result.sh` отклоняет ещё workflow. Далее — те же шаги, что у `deploy.sh redeploy`: проверка серверной `.env`, синхронизация в `${HOME}/imbc-platform`, `docker compose -f compose.yaml -f compose.azure.yaml config` и `up -d --build --remove-orphans --wait`, reload Caddy, `sync-realm.py --theme imbc`, готовность HTTPS/API и отказ закрытых маршрутов.
 6. **Результат.** run-command не передаёт код выхода и возвращает только около 4 КБ вывода, поэтому скрипт печатает краткую сводку и последнюю строку `IMBC_DEPLOY_RESULT=ok revision=<sha>` или `IMBC_DEPLOY_RESULT=failed step=<шаг>`. Строку разбирает `infrastructure/azure/check-deploy-result.sh` (команды workflow `::…::` в выводе VM при печати отключаются). Задание успешно только при `ok` с ожидаемым SHA и ответе `https://${DEV_HOST}/api/health/ready` с runner GitHub.
 
-Синхронизация конвейера приводит каталог приложения к коммиту: файлы, удалённые из репозитория, удаляются и на сервере. Правила те же, что у `deploy.sh`: не передаются и не удаляются `.env*` (кроме `.env.example`), `infrastructure/mailpit/.env.smtp-relay.yaml`, `.git`, `node_modules`, результаты сборки, `*.pem`, `*.key`, `*.log`. Docker volumes с данными и TLS-данные Caddy находятся вне каталога и не затрагиваются. Владелец файлов — `imbc`. Маркеры в `/home/imbc/imbc-platform`: `.synced-revision` — какой коммит синхронизирован на диск (`<sha> pipeline|local`, пишется сразу после синхронизации); `.deployed-revision` — коммит, развёрнутый конвейером, пишется **только после успешной** проверки состояния (после сбоя Compose там остаётся прежнее значение); после успешного `deploy.sh redeploy` вместо него — `.deployed-source-commit`. Миграции применяет сервис `migrate` стека, как и при ручном развёртывании (expand → migrate → contract, NFR-06); своей логики миграций у конвейера нет.
+При ручном откате конвейер использует интерфейс скрипта из выбранного SHA. Предыдущие версии принимали четыре аргумента; имя системного пользователя для новой версии получается из профиля VM. Имя хоста для шага проверки задайте в GitHub Environment `dev`: из локального checkout выполните `printf '%s' "${DEV_HOST:?Задайте DEV_HOST локально}" | gh variable set AZURE_DEV_HOST --env dev`. Значение не нужно коммитить или публиковать.
+
+Синхронизация конвейера приводит каталог приложения к коммиту: файлы, удалённые из репозитория, удаляются и на сервере. Правила те же, что у `deploy.sh`: не передаются и не удаляются `.env*` (кроме `.env.example`), `infrastructure/mailpit/.env.smtp-relay.yaml`, `.git`, `node_modules`, результаты сборки, `*.pem`, `*.key`, `*.log`. Docker volumes с данными и TLS-данные Caddy находятся вне каталога и не затрагиваются. Владелец файлов — `$ADMIN_USER`. Маркеры в `${HOME}/imbc-platform`: `.synced-revision` — какой коммит синхронизирован на диск (`<sha> pipeline|local`, пишется сразу после синхронизации); `.deployed-revision` — коммит, развёрнутый конвейером, пишется **только после успешной** проверки состояния (после сбоя Compose там остаётся прежнее значение); после успешного `deploy.sh redeploy` вместо него — `.deployed-source-commit`. Миграции применяет сервис `migrate` стека, как и при ручном развёртывании (expand → migrate → contract, NFR-06); своей логики миграций у конвейера нет.
 
 ### Публичный репозиторий
 
@@ -175,7 +198,7 @@ gh workflow run deploy-dev.yml --repo Batrbekk/imbc-platform --ref main -f ref=<
 ./infrastructure/azure/deploy.sh ssh
 sudo ls -t /var/log/imbc-deploy/
 sudo less "/var/log/imbc-deploy/$(sudo ls -t /var/log/imbc-deploy/ | head -n 1)"
-cat /home/imbc/imbc-platform/.deployed-revision /home/imbc/imbc-platform/.synced-revision
+cat ${HOME}/imbc-platform/.deployed-revision ${HOME}/imbc-platform/.synced-revision
 ```
 
 Без SSH, с правами владельца подписки (вывод — только у вас в терминале; журнал не публикуйте целиком):
@@ -216,7 +239,7 @@ az vm run-command invoke -g imbc-dev-rg -n imbc-dev --command-id RunShellScript 
 
 **Что выкатывается на стенд.** Стенд работает на ветке стенда `demo/prototype-cabinets` (`8c748ea`): в её дереве есть прототип кабинетов (`apps/api/src/modules/prototype/*`, `apps/api/src/database/prototype-store.ts`, `packages/contracts/src/prototype.ts`, `apps/web/src/prototype/**`). Ручной выкат загружает дерево через `rsync` без `--delete` (`sync_tree` в `infrastructure/azure/vm-deploy.sh`), поэтому файлы прототипа на VM остаются, даже если в загружаемом дереве их нет. Дерево без прототипа на сборке образа остановится: `prototype.controller.ts` импортирует `prototypeWriteSchema`, а `@imbc/contracts` этой ветки его не экспортирует. Поэтому этот релиз выкатывается на стенд **из ветки стенда `demo/prototype-cabinets`, в которую влита ветка этапа**: прототип остаётся в дереве, сборка проходит. `apps/api/src/database/migrate.ts` при слиянии конфликтует: в ветке стенда он вызывает `backfillSpecV13` и сам выдаёт права, в ветке этапа перенос удалён, а права выдаёт `applyAppRoleGrants`. После слияния в нём должно быть: миграции Drizzle → при `PROTOTYPE_CABINETS=true` `createPrototypeTable(pool)` (таблица прототипа создаётся **до** выдачи прав, чтобы `GRANT` её захватил) → `applyAppRoleGrants(pool, appRole)` из `./app-role.js` (выдаёт права и отзывает UPDATE/DELETE на `audit_entries` и `nda_acceptance`); импорта `./backfill.js` и вызова `backfillSpecV13` нет — файл удалён. До выката в чистом checkout слитой ветки стенда должны пройти `pnpm install --frozen-lockfile && pnpm typecheck && pnpm build`: оставшийся на VM старый `backfill.ts` (ручной выкат его не удаляет) иначе спрятал бы забытый импорт — сборка на VM прошла бы, а локальная бы упала. Общее правило для любого выката дерева, в котором нет части файлов, лежащих на VM: до `redeploy` удалить на VM файлы, которых нет в выкатываемом коммите (см. «[Файлы, которых нет в выкатываемом коммите](#файлы-которых-нет-в-выкатываемом-коммите)»).
 
-**До выката** — в `/home/imbc/imbc-platform` на VM (`./infrastructure/azure/deploy.sh ssh`). Команды можно вставлять блоком: у каждой `docker compose exec -T` без входного файла стоит `</dev/null`, иначе она прочитала бы следующие строки вставленного текста. Успех команд, которые создают или меняют что-то, виден по строке `…-ok` после `&&`; если её нет, дальше не идти.
+**До выката** — в `${HOME}/imbc-platform` на VM (`./infrastructure/azure/deploy.sh ssh`). Команды можно вставлять блоком: у каждой `docker compose exec -T` без входного файла стоит `</dev/null`, иначе она прочитала бы следующие строки вставленного текста. Успех команд, которые создают или меняют что-то, виден по строке `…-ok` после `&&`; если её нет, дальше не идти.
 
 1. Строк со старыми значениями и строк в таблицах каркаса нет — все семь чисел `0`:
 
@@ -279,12 +302,12 @@ az vm run-command invoke -g imbc-dev-rg -n imbc-dev --command-id RunShellScript 
 
    Если не `0` — выкат остановить и разобрать эти аккаунты с владельцем.
 
-5. Резервная копия базы — единственный способ вернуться после `0006` на версию до v1.3 (см. «Откат»). `umask 077` делает файл доступным только пользователю `imbc`; `&& echo dump-ok` печатается, только если `pg_dump` завершился успешно — без `dump-ok` дальше не идти. Проверьте, что на диске хватит места на копию и на пробную базу (`df -h /`):
+5. Резервная копия базы — единственный способ вернуться после `0006` на версию до v1.3 (см. «Откат»). `umask 077` делает файл доступным только пользователю `$ADMIN_USER`; `&& echo dump-ok` печатается, только если `pg_dump` завершился успешно — без `dump-ok` дальше не идти. Проверьте, что на диске хватит места на копию и на пробную базу (`df -h /`):
 
    ```bash
    umask 077
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_dump -U imbc -d imbc -Fc </dev/null > /home/imbc/backup-before-0006.dump && echo dump-ok
-   ls -lh /home/imbc/backup-before-0006.dump
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_dump -U imbc -d imbc -Fc </dev/null > ${HOME}/backup-before-0006.dump && echo dump-ok
+   ls -lh ${HOME}/backup-before-0006.dump
    ```
 
    Файл хранится на VM вне каталога приложения и Git; удалить его можно, когда откат на версию до v1.3 больше не нужен.
@@ -293,7 +316,7 @@ az vm run-command invoke -g imbc-dev-rg -n imbc-dev --command-id RunShellScript 
 
    ```bash
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres createdb -U imbc -O imbc imbc_restore_check </dev/null && echo createdb-ok
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore_check --exit-on-error --single-transaction < /home/imbc/backup-before-0006.dump && echo restore-ok
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore_check --exit-on-error --single-transaction < ${HOME}/backup-before-0006.dump && echo restore-ok
    for db in imbc imbc_restore_check; do
      printf '%s: ' "$db"
      sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d "$db" -At -v ON_ERROR_STOP=1 -c "
@@ -322,7 +345,7 @@ az vm run-command invoke -g imbc-dev-rg -n imbc-dev --command-id RunShellScript 
 
 ```bash
 ./infrastructure/azure/deploy.sh ssh
-cd /home/imbc/imbc-platform
+cd ${HOME}/imbc-platform
 sudo docker compose -f compose.yaml -f compose.azure.yaml logs migrate </dev/null | grep 'Миграции применены'
 sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d imbc -c "
   select enum_range(null::role) as role, enum_range(null::organization_type) as organization_type,
@@ -346,7 +369,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
 Ожидаемый вход: `observer@observer.local` с прежним паролем демо-аккаунтов (`KEYCLOAK_DEV_USER_PASSWORD`) и кодом `000000` открывает `/dashboard`; страница компании не показывает focal point.
 
-**Проверки этапа 1** (регистрация, организации, аккаунты). Все команды, кроме `curl`, — на VM в `/home/imbc/imbc-platform`.
+**Проверки этапа 1** (регистрация, организации, аккаунты). Все команды, кроме `curl`, — на VM в `${HOME}/imbc-platform`.
 
 1. Организации NCOC, TCO и KPO есть и отмечены major operator (`0008`) — три строки, в каждой `t`:
 
@@ -396,14 +419,14 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
 `deploy.sh redeploy` дополняет каталог приложения и ничего в нём не удаляет. Сборка образа (`tsc` по всему `src`) подхватывает файлы, оставшиеся от прежних выкатов. Поэтому перед выкатом дерева, в котором части файлов VM нет (откат, выкат другой ветки), эти файлы удаляют на VM. Удаляются файлы, добавленные после целевого коммита, — по всем коммитам, которые выкатывались на VM. Защищённых файлов (`.env*`, relay-секрет) в списке быть не может: Git их не отслеживает.
 
-Развёрнутые коммиты записывает `vm-deploy.sh`: `.deployed-source-commit` (последний успешный `deploy.sh redeploy`), `.deployed-revision` (конвейер), `.synced-revision` (что синхронизировано на диск, `<sha> pipeline|local`) в `/home/imbc/imbc-platform`, а также имена журналов `/var/log/imbc-deploy/deploy-<время>-<режим>-<sha12>-<pid>.log` (последние 20). Список строится локально, в чистом checkout репозитория с актуальными ветками (`git fetch`), из корня:
+Развёрнутые коммиты записывает `vm-deploy.sh`: `.deployed-source-commit` (последний успешный `deploy.sh redeploy`), `.deployed-revision` (конвейер), `.synced-revision` (что синхронизировано на диск, `<sha> pipeline|local`) в `${HOME}/imbc-platform`, а также имена журналов `/var/log/imbc-deploy/deploy-<время>-<режим>-<sha12>-<pid>.log` (последние 20). Список строится локально, в чистом checkout репозитория с актуальными ветками (`git fetch`), из корня:
 
 ```bash
 TARGET=   # целевой коммит, например TARGET=d6ea422
 (
   set -eo pipefail
   : "${TARGET:?задайте целевой коммит}"
-  ssh -i ~/.ssh/imbc-dev-azure imbc@20.215.209.224 'cd /home/imbc/imbc-platform && cat .deployed-source-commit .deployed-revision .synced-revision 2>/dev/null; sudo ls /var/log/imbc-deploy/' </dev/null \
+  ssh -i "$SSH_KEY" "${ADMIN_USER}@${DEV_HOST}" 'cd ${HOME}/imbc-platform && cat .deployed-source-commit .deployed-revision .synced-revision 2>/dev/null; sudo ls /var/log/imbc-deploy/' </dev/null \
     | sed -nE 's/^([0-9a-f]{7,40})( .*)?$/\1/p; s/^deploy-[0-9TZ]+-[a-z]+-([0-9a-f]{7,40})-[0-9]+\.log$/\1/p' | sort -u > /tmp/imbc-revs.txt
   cat /tmp/imbc-revs.txt
   while read -r rev; do
@@ -419,7 +442,7 @@ TARGET=   # целевой коммит, например TARGET=d6ea422
 Строка «нет в локальном репозитории» означает, что коммит не получен (`git fetch` нужной ветки). На стенде к этому списку должны попасть `8c748ea` и выкатываемый сейчас коммит ветки стенда. Просмотрите `/tmp/imbc-added.txt` и удалите эти файлы на VM:
 
 ```bash
-ssh -i ~/.ssh/imbc-dev-azure imbc@20.215.209.224 'cd /home/imbc/imbc-platform && sudo xargs -d "\n" rm -f -- && echo rm-ok' < /tmp/imbc-added.txt
+ssh -i "$SSH_KEY" "${ADMIN_USER}@${DEV_HOST}" 'cd ${HOME}/imbc-platform && sudo xargs -d "\n" rm -f -- && echo rm-ok' < /tmp/imbc-added.txt
 ```
 
 Если журналы старше последних 20 выкатов уже удалены, а целевой коммит содержит режим `preview`, сверьте результат: `./infrastructure/azure/deploy.sh preview <целевой коммит>` (коммит должен быть отправлен в GitHub) сравнивает дерево VM с целевым и печатает в строках `*deleting` всё, что осталось лишним, с теми же правилами защиты.
@@ -430,7 +453,7 @@ GitHub Actions на аккаунте владельца заблокирован
 
 **После `0006` — на версию v1.3 до contract** (любой коммит, начиная с `851660b`; на стенде — `8c748ea` ветки `demo/prototype-cabinets`). Схема назад не откатывается и не нужна: код этих версий не пишет удалённых значений, его `backfillSpecV13()` сравнивает текст (`type::text = 'spectator'`) и на базе после `0006` ничего не меняет, Drizzle не применяет миграций старше последней применённой, а удалённые таблицы каркаса этот код не читает. Порядок — ручной, описанный выше; серверную `.env` менять не нужно, эти версии принимают роль `observer`. `migrate` прежней версии снова выдаёт роли приложения UPDATE и DELETE на `nda_acceptance` (его список прав не знает об отзыве для этой таблицы); следующий выкат этого релиза снимает их снова.
 
-**После `0006` — на версию до v1.3** (`d6ea422`). Только восстановлением резервной копии `/home/imbc/backup-before-0006.dump` (шаги 5–6 «До выката»): типам базы нужны прежние значения, а `0006` их удалила. Всё, что записано после копии, теряется. Копия восстанавливается в новую базу; живая база `imbc` не удаляется, пока замена не проверена и прежняя версия не выкачена. Команды — в `/home/imbc/imbc-platform` на VM; база Keycloak `keycloak` и роли кластера не затрагиваются.
+**После `0006` — на версию до v1.3** (`d6ea422`). Только восстановлением резервной копии `${HOME}/backup-before-0006.dump` (шаги 5–6 «До выката»): типам базы нужны прежние значения, а `0006` их удалила. Всё, что записано после копии, теряется. Копия восстанавливается в новую базу; живая база `imbc` не удаляется, пока замена не проверена и прежняя версия не выкачена. Команды — в `${HOME}/imbc-platform` на VM; база Keycloak `keycloak` и роли кластера не затрагиваются.
 
 1. Остановить новую версию:
 
@@ -442,7 +465,7 @@ GitHub Actions на аккаунте владельца заблокирован
 
    ```bash
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres createdb -U imbc -O imbc imbc_restore </dev/null && echo createdb-ok
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore --exit-on-error --single-transaction < /home/imbc/backup-before-0006.dump && echo restore-ok
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore --exit-on-error --single-transaction < ${HOME}/backup-before-0006.dump && echo restore-ok
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d imbc_restore -At -v ON_ERROR_STOP=1 -c "
      select (select count(*) from user_accounts) || ' user_accounts, ' || (select count(*) from manufacturer_profiles)
        || ' manufacturer_profiles, role ' || enum_range(null::role)::text;" </dev/null
@@ -472,7 +495,7 @@ GitHub Actions на аккаунте владельца заблокирован
 
    Если подключения есть, посмотрите, чьи они (`select pid, usename, application_name, state from pg_stat_activity where datname = 'imbc'`), и остановите их источник. Если первое переименование прошло, а второе нет, `swap-ok` не печатается: верните базу командой `ALTER DATABASE imbc_after_0006 RENAME TO imbc` и разберитесь. После `swap-ok` новую версию не запускать: её `migrate` применил бы `0006` к восстановленной базе снова.
 
-5. Сверить Keycloak с восстановленной базой. База Keycloak `keycloak` при восстановлении копии не откатывается: пользователи, созданные или изменённые после времени копии (регистрации, приглашения, смена почты-логина администратором), остаются в Keycloak без строк в базе платформы или с другим адресом. Повторная регистрация или приглашение с тем же адресом получат отказ «адрес занят», а почта-логин, сменённая после копии, не совпадёт со строкой `user_accounts`. Консоль `/kc/admin/` (IP из `ADMIN_ALLOWED_IPS`), realm `imbc`, Users: просмотрите пользователей, созданных или изменённых после времени копии (время файла — `ls -l --time-style=full-iso /home/imbc/backup-before-0006.dump`), и сравните с восстановленной базой:
+5. Сверить Keycloak с восстановленной базой. База Keycloak `keycloak` при восстановлении копии не откатывается: пользователи, созданные или изменённые после времени копии (регистрации, приглашения, смена почты-логина администратором), остаются в Keycloak без строк в базе платформы или с другим адресом. Повторная регистрация или приглашение с тем же адресом получат отказ «адрес занят», а почта-логин, сменённая после копии, не совпадёт со строкой `user_accounts`. Консоль `/kc/admin/` (IP из `ADMIN_ALLOWED_IPS`), realm `imbc`, Users: просмотрите пользователей, созданных или изменённых после времени копии (время файла — `ls -l --time-style=full-iso ${HOME}/backup-before-0006.dump`), и сравните с восстановленной базой:
 
    ```bash
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d imbc -At -v ON_ERROR_STOP=1 \
@@ -503,7 +526,7 @@ GitHub Actions на аккаунте владельца заблокирован
 
 Шаги:
 
-1. Остановить новую версию: `sudo docker compose -f compose.yaml -f compose.azure.yaml stop api worker </dev/null` в `/home/imbc/imbc-platform`.
+1. Остановить новую версию: `sudo docker compose -f compose.yaml -f compose.azure.yaml stop api worker </dev/null` в `${HOME}/imbc-platform`.
 2. Вернуть данные одной транзакцией. Значения и колонки — как в схеме `d6ea422` (`organizations.type`, `user_accounts.role`, `manufacturer_profiles.update_status`, `catalog_visible.update_status`); в типах базы есть и прежние, и новые значения:
 
    ```bash
@@ -552,7 +575,7 @@ WHERE lower(email) = 'spectator@spectator.local' AND state = 'invited'
 
 ### До выката этапа 2
 
-Команды — в `/home/imbc/imbc-platform` на VM (`./infrastructure/azure/deploy.sh ssh`); формат тот же, что в разделе «[Релиз contract (0006)](#релиз-contract-0006)»: блоки можно вставлять целиком, у каждой `docker compose exec -T` стоит `</dev/null`.
+Команды — в `${HOME}/imbc-platform` на VM (`./infrastructure/azure/deploy.sh ssh`); формат тот же, что в разделе «[Релиз contract (0006)](#релиз-contract-0006)»: блоки можно вставлять целиком, у каждой `docker compose exec -T` стоит `</dev/null`.
 
 1. **Что выкатывается.** Выкат — из ветки стенда `demo/prototype-cabinets`, в которую влита ветка этапа (как при выкате этапа 1: прототип остаётся в дереве, ручной выкат файлов на VM не удаляет). При слиянии `feat/stage-2-foundation` в `demo/prototype-cabinets` конфликтуют два файла (проверено `git merge-tree` для `306b58e` и `c0e7e2e`; остальное сливается само):
    - `apps/api/src/database/migrate.ts` — порядок должен быть: миграции Drizzle (`applyMigrations` из `./migrator.js`, на одном соединении с `lock_timeout`) → при `PROTOTYPE_CABINETS=true` `createPrototypeTable(pool)` → `applyAppRoleGrants(pool, appRole)` → строка «Миграции применены» → `loadReferenceDirectory(…, 'release')` (таблица прототипа создаётся до выдачи прав, чтобы `GRANT` её захватил, а справочники грузятся после прав);
@@ -593,8 +616,8 @@ WHERE lower(email) = 'spectator@spectator.local' AND state = 'invited'
 
    ```bash
    umask 077
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_dump -U imbc -d imbc -Fc </dev/null > /home/imbc/backup-before-0009.dump && echo dump-ok
-   ls -lh /home/imbc/backup-before-0009.dump
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_dump -U imbc -d imbc -Fc </dev/null > ${HOME}/backup-before-0009.dump && echo dump-ok
+   ls -lh ${HOME}/backup-before-0009.dump
    ```
 
    Без `dump-ok` дальше не идти. Пробное восстановление — шаг 6 релиза `0006` с именем файла `backup-before-0009.dump`. Удалить копию можно, когда она больше не нужна; копия перед релизом contract (`0011`) обязательна — после него возврата кодом нет.
@@ -619,7 +642,7 @@ WHERE lower(email) = 'spectator@spectator.local' AND state = 'invited'
 **Если `migrate` упал с `55P03`.** Мигратор ждёт блокировку не дольше 10 с (`MIGRATION_LOCK_TIMEOUT`, `lock_timeout` его соединения): внешние ключи `0009` берут на `user_accounts` и `organizations` блокировку, несовместимую с записью, и открытая транзакция записи прежних `api` и `worker` дольше 10 с делает ожидание невозможным. Это безопасный отказ выката, а не зависание: пачка миграций откатилась целиком (в `drizzle.__drizzle_migrations` по-прежнему 9 строк), новые `api` и `worker` не стартуют (`service_completed_successfully`), прежние работают на прежней схеме. Выглядит так: последняя строка выката `IMBC_DEPLOY_RESULT=failed step=compose-up`, контейнер `migrate` завершился с кодом 1, в его журнале ошибка `canceling statement due to lock timeout` с `code: '55P03'` (Drizzle печатает её как `cause` строки `Failed query: …`). Что делать: найти долгую транзакцию и повторить выкат.
 
 ```bash
-cd /home/imbc/imbc-platform
+cd ${HOME}/imbc-platform
 sudo docker compose -f compose.yaml -f compose.azure.yaml logs --tail 40 migrate </dev/null
 sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d imbc -v ON_ERROR_STOP=1 -c "
   select pid, usename, application_name, state, now() - xact_start as xact_age
@@ -633,7 +656,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 **Если `clamav` не стал healthy.** Выкат идёт с `up -d --build --remove-orphans --wait --wait-timeout 600`, а `clamav` пересоздаётся с новым `clamd.conf` и заново загружает сигнатуры. Если за 600 секунд он не стал `healthy` (ошибка разбора `clamd.conf`, нехватка памяти, долгая загрузка сигнатур), `--wait` вернёт ошибку и выкат будет объявлен неудачным — `IMBC_DEPLOY_RESULT=failed step=compose-up`, — хотя `migrate` прошёл и остальные сервисы подняты (`api` и `worker` от `clamav` не зависят). Шаги после `compose-up` — `caddy-reload`, `realm-sync` (`emailTheme` realm), `readiness`, `route-check` и маркер выката — в этом случае не выполнены. Посмотреть, что с контейнером:
 
 ```bash
-cd /home/imbc/imbc-platform
+cd ${HOME}/imbc-platform
 sudo docker compose -f compose.yaml -f compose.azure.yaml ps -a clamav </dev/null
 sudo docker compose -f compose.yaml -f compose.azure.yaml logs --tail 50 clamav </dev/null
 free -h
@@ -658,7 +681,7 @@ free -h
 
 ### Проверки после выката этапа 2
 
-Команды — на VM в `/home/imbc/imbc-platform` (`curl` для порта 9000 — на VM). Расхождение с ожидаемым выводом — выкат не принят: разобраться до приёмки. Все одиннадцать пунктов выполнены на стенде 14.11.2026 и совпали с ожидаемым — значения в [записи проверки](verification-2026-11-14.md), здесь не повторяются.
+Команды — на VM в `${HOME}/imbc-platform` (`curl` для порта 9000 — на VM). Расхождение с ожидаемым выводом — выкат не принят: разобраться до приёмки. Все одиннадцать пунктов выполнены на стенде 14.11.2026 и совпали с ожидаемым — значения в [записи проверки](verification-2026-11-14.md), здесь не повторяются.
 
 1. Миграции и загрузка справочников. «Миграции применены» и строки «Справочники: …» — в журнале одноразового `migrate`; в базе 11 миграций:
 
@@ -931,7 +954,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
 #### До выката 0011
 
-Команды — в `/home/imbc/imbc-platform` на VM (`./infrastructure/azure/deploy.sh ssh`), формат как в «[Релиз contract (0006)](#релиз-contract-0006)»: блоки можно вставлять целиком (у каждой `docker compose exec -T` без входного файла стоит `</dev/null`); если после `&&` нет строки `…-ok`, дальше не идти.
+Команды — в `${HOME}/imbc-platform` на VM (`./infrastructure/azure/deploy.sh ssh`), формат как в «[Релиз contract (0006)](#релиз-contract-0006)»: блоки можно вставлять целиком (у каждой `docker compose exec -T` без входного файла стоит `</dev/null`); если после `&&` нет строки `…-ok`, дальше не идти.
 
 1. **На стенде этап 2 — 11 миграций; что выкачено сейчас:**
 
@@ -983,8 +1006,8 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
    ```bash
    umask 077
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_dump -U imbc -d imbc -Fc </dev/null > /home/imbc/backup-before-0011.dump && echo dump-ok
-   ls -l --time-style=full-iso /home/imbc/backup-before-0011.dump
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_dump -U imbc -d imbc -Fc </dev/null > ${HOME}/backup-before-0011.dump && echo dump-ok
+   ls -l --time-style=full-iso ${HOME}/backup-before-0011.dump
    ```
 
    Запишите время файла — по нему при откате сверяется Keycloak. Файл хранится на VM вне каталога приложения и Git; удалить его можно, когда R1 принят и откат больше не нужен.
@@ -993,7 +1016,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
    ```bash
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres createdb -U imbc -O imbc imbc_restore_check </dev/null && echo createdb-ok
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore_check --exit-on-error --single-transaction < /home/imbc/backup-before-0011.dump && echo restore-ok
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore_check --exit-on-error --single-transaction < ${HOME}/backup-before-0011.dump && echo restore-ok
    for db in imbc imbc_restore_check; do
      printf '%s: ' "$db"
      sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d "$db" -At -v ON_ERROR_STOP=1 -c "
@@ -1061,7 +1084,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 **Если `migrate` завершился с ошибкой.** Признаки: последняя строка выката `IMBC_DEPLOY_RESULT=failed step=compose-up`, `ps -a migrate` — `Exited (1)`, новые `api` и `worker` не стартовали (`service_completed_successfully`), прежние `api` и `worker` этапа 2 продолжают работать. Контейнер `migrate` выполняет подряд: миграции одной транзакцией → на стенде таблицу прототипа (строка «Таблица prototype_state готова») → права роли приложения → строку «Миграции применены» → загрузку `release` (строки «Справочники: …») → `seed` (строки «Справочники (временные): …»). Поэтому первое, что выяснить, — **зафиксирована ли `0011`**:
 
 ```bash
-cd /home/imbc/imbc-platform
+cd ${HOME}/imbc-platform
 sudo docker compose -f compose.yaml -f compose.azure.yaml ps -a migrate </dev/null
 sudo docker compose -f compose.yaml -f compose.azure.yaml logs --tail 60 migrate </dev/null
 sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d imbc -At -v ON_ERROR_STOP=1 -c "
@@ -1098,7 +1121,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
 #### Проверки после выката 0011
 
-Команды — на VM в `/home/imbc/imbc-platform`. Расхождение с ожидаемым — выкат не принят: разобраться до R2. Результаты записать в `docs/deployment/verification-<дата>.md`. Запросы разделов этапа 2, которые читают `notifications_sent` (шаг 4 «Проверок после выката этапа 2»), после `0011` не выполняются: таблицы нет.
+Команды — на VM в `${HOME}/imbc-platform`. Расхождение с ожидаемым — выкат не принят: разобраться до R2. Результаты записать в `docs/deployment/verification-<дата>.md`. Запросы разделов этапа 2, которые читают `notifications_sent` (шаг 4 «Проверок после выката этапа 2»), после `0011` не выполняются: таблицы нет.
 
 1. **Миграции:**
 
@@ -1199,7 +1222,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
 #### Откат после 0011
 
-Только восстановлением `/home/imbc/backup-before-0011.dump` — кодом на этап 2 не вернуться: его worker читает `notifications_sent`, которой нет, а `0011` назад не откатывается. Всё, что записано после копии, теряется: в том числе задания pg-boss (схема `pgboss` — в той же базе) и строки журнала писем, поэтому прежний worker, прочитав события Keycloak от курсора копии, может повторить NOT-03 по блокировкам, случившимся после копии. Копия восстанавливается в новую базу; живая база не удаляется, пока замена не проверена. База Keycloak `keycloak` и роли кластера не затрагиваются. Команды — в `/home/imbc/imbc-platform` на VM.
+Только восстановлением `${HOME}/backup-before-0011.dump` — кодом на этап 2 не вернуться: его worker читает `notifications_sent`, которой нет, а `0011` назад не откатывается. Всё, что записано после копии, теряется: в том числе задания pg-boss (схема `pgboss` — в той же базе) и строки журнала писем, поэтому прежний worker, прочитав события Keycloak от курсора копии, может повторить NOT-03 по блокировкам, случившимся после копии. Копия восстанавливается в новую базу; живая база не удаляется, пока замена не проверена. База Keycloak `keycloak` и роли кластера не затрагиваются. Команды — в `${HOME}/imbc-platform` на VM.
 
 1. Остановить новую версию:
 
@@ -1211,7 +1234,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
    ```bash
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres createdb -U imbc -O imbc imbc_restore </dev/null && echo createdb-ok
-   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore --exit-on-error --single-transaction < /home/imbc/backup-before-0011.dump && echo restore-ok
+   sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres pg_restore -U imbc -d imbc_restore --exit-on-error --single-transaction < ${HOME}/backup-before-0011.dump && echo restore-ok
    sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql -U imbc -d imbc_restore -At -v ON_ERROR_STOP=1 -c "
      select (select count(*) from drizzle.__drizzle_migrations) || ' migrations, '
        || (select count(*) from user_accounts) || ' user_accounts, ' || (select count(*) from manufacturer_profiles)
@@ -1315,7 +1338,7 @@ Task 5: 89/89 SQL-тестов на PostgreSQL 18.6, включая точные
 После подключения по SSH:
 
 ```bash
-cd /home/imbc/imbc-platform
+cd ${HOME}/imbc-platform
 sudo docker compose -f compose.yaml -f compose.azure.yaml ps -a
 sudo docker compose -f compose.yaml -f compose.azure.yaml logs --tail 100 api worker caddy
 sudo docker compose -f compose.yaml -f compose.azure.yaml logs --tail 100 keycloak migrate
@@ -1378,7 +1401,7 @@ await boss.stop();"
 В серверной `.env` не должно быть строки `ADATA_MONTHLY_LIMIT`, иначе «закрыто по умолчанию» не действует. С 12.11.2026 на стенде это исключение сделано сознательно: владелец открыл чтение (`ADATA_MONTHLY_LIMIT=25`), и проверка ниже сегодня вернёт `1` — перед выкатом этапа 1 см. шаг 7 «До выката» в разделе «[Релиз contract (0006)](#релиз-contract-0006)».
 
 ```bash
-cd /home/imbc/imbc-platform
+cd ${HOME}/imbc-platform
 sudo grep -c '^ADATA_MONTHLY_LIMIT=' .env
 ```
 
@@ -1386,7 +1409,7 @@ sudo grep -c '^ADATA_MONTHLY_LIMIT=' .env
 
 ### Порядок одного чтения
 
-Все команды — на VM в `/home/imbc/imbc-platform` (`./infrastructure/azure/deploy.sh ssh`), в bash.
+Все команды — на VM в `${HOME}/imbc-platform` (`./infrastructure/azure/deploy.sh ssh`), в bash.
 
 1. **Перед чтением** — непосредственно перед шагом 2. Проверить курсор событий и число производителей, которые займут единицу, как только чтение откроется:
 
