@@ -41,6 +41,8 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     const policy = await client.query<{ exists: boolean }>("SELECT to_regclass('policy_rule') IS NOT NULL AS exists");
     if (policy.rows[0]?.exists)
       await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON policy_rule FROM ${name}`);
+    if ((await client.query("select to_regprocedure('public.manufacturer_portal_lifecycle(uuid,uuid)') is not null as installed")).rows[0]?.installed)
+      await client.query(`grant execute on function public.manufacturer_portal_lifecycle(uuid,uuid) to ${name}`);
     const agarRoster = await client.query<{ exists: boolean }>("SELECT to_regclass('agar_program_participant') IS NOT NULL AS exists");
     if (agarRoster.rows[0]?.exists) {
       // The programme owner imports the approved roster; the runtime can read only public rollup inputs.

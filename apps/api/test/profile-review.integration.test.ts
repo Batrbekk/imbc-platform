@@ -1,3 +1,5 @@
+import { CurrentNdaService } from '../src/modules/registration/current-nda.service.js';
+import { ManufacturerPortalService } from '../src/modules/profiles/manufacturer-portal.service.js';
 import { setFreshnessFixtureState } from './support/freshness-fixture-state.js';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -396,6 +398,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     it('rejected verified changes keep baseline pointers while accepted changes publish independently', async () => {
       const g = await verifiedFixture(),
         baseline = await state(g);
+      const portal = new ManufacturerPortalService(appPool,new AuditService(drizzle(appPool,{schema:s,casing:"snake_case"})));
+      expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'verified',published:true,expanded:true});
+      await expect(portal.read({...g.actor,organizationId:other.organizationId},null)).rejects.toMatchObject({status:403});
+      const protectedReads=async()=> {
+        const args=[g.actor.id,g.actor.organizationId];
+        const f=await appPool.query("select public.forecast_manufacturer_read($1,$2,'en',null,null,null,null,null,null,null,null,1,null,null,$1,$2)->>'status' as result",args);
+        const t=await appPool.query("select public.technical_requirements_manufacturer_list($1,$2,$1,$2,'en',null,1,null,null)->>'status' as result",args);
+        return [f.rows[0].result,t.rows[0].result];
+      };
+      const existing=await db.select().from(s.ndaVersion).where(eq(s.ndaVersion.isCurrent,true));
+      const [version]=existing.length?existing:await db.insert(s.ndaVersion).values({versionNumber:999,body:'Synthetic QA NDA',isCurrent:true}).returning();
+      expect(await protectedReads()).toEqual(['nda_acceptance_required','nda_acceptance_required']);
+      await new CurrentNdaService(appPool,new AuditService(db)).accept(g.actor,{expectedAccountId:g.actor.id,expectedOrganizationId:g.actor.organizationId,versionNumber:version!.versionNumber,accepted:true},'127.0.0.1');
+      expect(await portal.read(g.actor,null)).toMatchObject({currentNdaAccepted:true});
+      expect(await protectedReads()).toEqual(['ok','ok']);
       await edit<{ contacts: { email: string | null }[] }>(g, 'contacts', (data) => {
         data.contacts[0]!.email = 'new@review.local';
       });
@@ -403,8 +420,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         data.managersCount = 1;
       });
       const sent = await send(g);
+      expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'pending_changes',expanded:true});
+      expect(await protectedReads()).toEqual(['ok','ok']);
       await decideAll(g, sent, ['contacts']);
       const result = await review.submitResult(expert, sent.assignmentId);
+      expect(await portal.read(g.actor,null)).toMatchObject({lifecycle:'needs_revision',published:true,expanded:false});
+      expect(await protectedReads()).toEqual(['profile_verification_required','profile_verification_required']);
       const current = await state(g);
       expect(result.profileStatus).toBe('verified');
       expect(current.profile.hasPendingChanges).toBe(false);

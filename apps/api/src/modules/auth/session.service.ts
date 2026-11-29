@@ -35,7 +35,7 @@ export const RESPONSIBILITY_TEXT_VERSION = '1';
 export const REACTIVATION_CLOCK_SKEW_MS = 60_000;
 
 // This decision belongs to this resolved request, never to a cookie or cached session.
-type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean };
+type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean; expanded:boolean };
 const manufacturerStates = new WeakMap<AuthContext, ManufacturerPortalState>();
 export const isInitialNdaPending = (auth: AuthContext): boolean => manufacturerStates.get(auth)?.initialNdaRequired === true;
 export function manufacturerProfilePublished(auth: AuthContext): boolean | undefined {
@@ -43,6 +43,10 @@ export function manufacturerProfilePublished(auth: AuthContext): boolean | undef
   return state?.initialNdaRequired ? undefined : state?.published;
 }
 
+export function manufacturerExtendedAccess(auth: AuthContext): boolean | undefined {
+  const state = manufacturerStates.get(auth);
+  return state?.initialNdaRequired ? undefined : state?.expanded;
+}
 @Injectable()
 export class SessionService {
   constructor(
@@ -294,7 +298,7 @@ export class SessionService {
     if (auth.mfaPassed && auth.responsibilityAccepted && row.role === 'manufacturer' &&
         row.organizationType === 'manufacturer') {
       const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId);
-      manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false });
+      manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false, expanded:false });
     }
     return { auth, validUntil: Math.min(row.expiresAt.getTime(), row.lastSeenAt.getTime() + IDLE_TIMEOUT_MS) };
   }
@@ -304,6 +308,7 @@ export class SessionService {
   private async manufacturerPortalState(db: Database, accountId: string, organizationId: string) {
     const [profile] = (await db.execute<ManufacturerPortalState>(sql`
       select p.status='verified' and p.verified_at is not null as published,
+        public.manufacturer_portal_lifecycle(p.id,p.organization_id) in ('verified','pending_changes') as expanded,
         p.migrated and not exists(select 1 from account_nda_acceptance a
           where a.user_account_id=${accountId} and a.organization_id=p.organization_id and (
             exists(select 1 from nda_acceptance n where n.account_nda_acceptance_id=a.id

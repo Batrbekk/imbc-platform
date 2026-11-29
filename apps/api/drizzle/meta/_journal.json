@@ -519,6 +519,13 @@
       "when": 1795963360465,
       "tag": "0073_portal_help",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795963920205,
+      "tag": "0074_manufacturer_portal_lifecycle",
+      "breakpoints": true
     }
   ]
 }

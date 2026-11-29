@@ -81,6 +81,7 @@ import { ProfileUnlockController } from './modules/profiles/profile-unlock.contr
 import { ProfileUnlockService } from './modules/profiles/profile-unlock.service.js';
 import { ProfileSubmissionStateController } from './modules/profiles/profile-submission-state.controller.js';
 import { ProfileSubmissionStateService } from './modules/profiles/profile-submission-state.service.js';
+import { ManufacturerPortalController, ManufacturerPortalService } from './modules/profiles/manufacturer-portal.service.js';
 import { ProfileReviewDetailsController } from './modules/profiles/profile-review-details.controller.js';
 import { ProfileReviewDetailsService } from './modules/profiles/profile-review-details.service.js';
 import { ProfileReviewService } from './modules/profiles/profile-review.service.js';
@@ -223,6 +224,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ProfileSubmissionStateController,
     ProfileReviewDetailsController,
     ProfileUploadController,
+    ManufacturerPortalController,
     ReviewsController,
     ReviewActionsController,
     ReviewAssignmentMetadataController,
@@ -272,6 +274,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ProfileSubmissionStateService,
     ProfileReviewDetailsService,
     ProfileReviewService,
+    ManufacturerPortalService,
     ProfileUploadService,
     ProfileUploadGuard,
     DiligenceUploadGuard,

@@ -1,0 +1,14 @@
+import { z } from 'zod';
+import { SECTION_KINDS } from './profile-sections.js';
+
+/** MFR-01: the private workspace follows its review; publication stays per section (REV-08). */
+export const manufacturerPortalSchema = z.strictObject({
+  accountId:z.uuid(), organizationId:z.uuid(), profileId:z.uuid(), organizationName:z.string(), bin:z.string().nullable(),
+  lifecycle:z.enum(['draft','under_review','needs_revision','verified','pending_changes']),
+  published:z.boolean(),expanded:z.boolean(),currentNdaAccepted:z.boolean(),tier:z.enum(['tier_1','tier_2']).nullable(),
+  surveyed:z.boolean(),agarProgramme:z.strictObject({year:z.int().min(2000).max(9999),status:z.enum(["under_assessment","recommendations_issued","in_implementation","ceased"])}).nullable(),lastConfirmedAt:z.iso.datetime().nullable(),updatedAt:z.iso.datetime(),submittedAt:z.iso.datetime().nullable(),verifiedAt:z.iso.datetime().nullable(),
+  asOfDate:z.iso.date(),certificates:z.array(z.strictObject({id:z.uuid(),label:z.string().nullable(),expiresOn:z.iso.date().nullable()})),
+  remarks:z.array(z.strictObject({kind:z.enum(SECTION_KINDS),comment:z.string().nullable()})),
+  history:z.array(z.strictObject({kind:z.enum(['submitted','published','returned','registered']),at:z.iso.datetime()})),
+});
+export type ManufacturerPortal = z.infer<typeof manufacturerPortalSchema>;

@@ -16,6 +16,7 @@ export * from './policy-actions.js';
 export * from './policy-rules.js';
 export * from './auth.js';
 export * from './registration.js';
+export * from './manufacturer-portal.js';
 export * from './profile-sections.js';
 export * from './profile-fields.js';
 export * from './profile-main.js';
