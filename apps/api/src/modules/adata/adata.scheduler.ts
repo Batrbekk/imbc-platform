@@ -1,3 +1,4 @@
+import { ADATA_ATTEMPT_AUDIT_OBJECT } from './attempt-status.js';
 import { isValidBin } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -195,7 +196,7 @@ export class AdataScheduler {
         userId: accountId,
         organizationId,
         action: 'adata.read_requested',
-        objectType: 'external_check_attempt',
+        objectType: ADATA_ATTEMPT_AUDIT_OBJECT,
         objectId: attemptId,
         diff: { origin },
       },

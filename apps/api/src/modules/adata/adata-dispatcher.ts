@@ -1,3 +1,4 @@
+import { ADATA_ATTEMPT_AUDIT_OBJECT } from './attempt-status.js';
 import { isValidBin } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
@@ -182,7 +183,7 @@ export class AdataDispatcher {
     await this.audit.record({
       organizationId: scope.organizationId,
       action: 'adata.read_requested',
-      objectType: 'external_check_attempt',
+      objectType: ADATA_ATTEMPT_AUDIT_OBJECT,
       objectId: attemptId,
       diff: { origin: scope.trigger, requeued: scope.retryId !== null },
     }, tx);

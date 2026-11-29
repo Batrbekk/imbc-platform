@@ -1,3 +1,4 @@
+import { lastAdataObservation } from '../adata/attempt-status.js';
 import {readRuntimeSettings} from './runtime-settings.js';
 import {z} from 'zod';
 import {auditIp} from '../../common/audit-ip.js';
@@ -86,8 +87,7 @@ export class AdminPortalOverviewController{
       where ${adminAuditVisibility} and a.at<=(select t from observed)),critical as
     (select e.*,case when e.outcome='denied' then 'denied' when e.outcome<>'ok' then 'failed' when e.action='account.blocked' then 'accountBlocked' when e.action='pull_api.revoked' then 'apiKeyRevoked' else 'other' end as kind
       from visible_events e where e.outcome<>'ok' or e.action in ('account.blocked','pull_api.revoked') order by at desc,id desc limit 5),
-    adata as (select state,coalesce(completed_at,request_sent_at,requested_at) as at from external_check_attempt
-      where not is_test_data order by coalesce(completed_at,request_sent_at,requested_at) desc,id desc limit 1),
+    adata as (${lastAdataObservation}),
     eo as (select max(accepted_observed_at) as at from e_ondiris_sync_scope where provenance='provider')
     select jsonb_build_object('asOf',to_char(t at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
       'metrics',jsonb_build_object('activeUsers',(select count(*) from user_accounts where state='active'),
@@ -96,7 +96,7 @@ export class AdminPortalOverviewController{
       'organizations',(select count(*) from organizations where type in ('operator','observer')),
       'activeKeys',(select count(*) from api_access k join organizations o on o.id=k.organization_id and o.type='operator' where k.revoked_at is null and (k.expires_at is null or k.expires_at>t)),
       'events24h',(select count(*) from visible_events where at>=t-interval '24 hours')),
-      'integrations',jsonb_build_array(jsonb_build_object('provider','adata','state',coalesce((select case when state='received' then 'accepted' when state in ('polling','queued') then 'working' else 'unavailable' end from adata),'unobserved'),
+      'integrations',jsonb_build_array(jsonb_build_object('provider','adata','state',coalesce((select status from adata),'unobserved'),
         'observedAt',(select to_char(at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from adata)),
         jsonb_build_object('provider','e_ondiris','state',(select case when at is null then 'unobserved' else 'accepted' end from eo),
         'observedAt',(select to_char(at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from eo))),

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { registrationTermsReader } from './support/registration-terms-reader.js';
 import { Controller, Get, Module, Res } from '@nestjs/common';
 import { APP_FILTER, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -18,7 +19,6 @@ import { RegistrationController } from '../src/modules/registration/registration
 // IP клиента — персональные данные: строка журнала запроса не несёт ни адреса прокси-заголовков, ни сокета (FC-02).
 const lines: string[] = [];
 const sink = { write: (chunk: string) => void lines.push(chunk) };
-const ndaQuery = { from: () => ({ where: async () => [{ version: 1, body: 'NDA (тест)' }] }) };
 
 @Controller('auth')
 class LogCallbackController {
@@ -41,7 +41,7 @@ class LogCallbackController {
   imports: [LoggerModule.forRoot({ pinoHttp: [httpLoggerOptions({ LOG_LEVEL: 'info', NODE_ENV: 'test' }), sink] })],
   controllers: [RegistrationController, LogCallbackController],
   providers: [
-    { provide: DB, useValue: { select: () => ndaQuery } },
+    { provide: DB, useValue: registrationTermsReader(1) },
     { provide: QUEUE, useValue: {} },
     { provide: IdentityProvisioningService, useValue: {} },
     { provide: AuditService, useValue: { record: vi.fn() } },

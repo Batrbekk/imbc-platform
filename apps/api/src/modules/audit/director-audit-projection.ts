@@ -1,3 +1,4 @@
+import { ADATA_ATTEMPT_AUDIT_OBJECT } from '../adata/attempt-status.js';
 import type { DirectorAuditEvent, DirectorAuditDetail } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 
@@ -86,10 +87,10 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
 function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
-const objects =
-  'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription external_check_attempt file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization profile_section review_assignment review_decision route site_survey tech_spec_file'.split(
+const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
+  ...'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization profile_section review_assignment review_decision route site_survey tech_spec_file'.split(
     ' ',
-  );
+  )];
 const map = Object.fromEntries(
   Object.entries(actionsByCategory).flatMap(([c, codes]) => codes.map((code) => [code, c])),
 );

@@ -157,6 +157,9 @@ describe('OpenAPI 3.1: Operator Pull API', () => {
     const search = document.paths[pull]?.get;
     const parameters = search?.parameters?.filter((parameter): parameter is ParameterObject => !('$ref' in parameter));
     expect(parameters?.map(({ name }) => name).sort()).toEqual(Object.keys(catalogFilterSchema.shape).sort());
+    expect(parameters?.find(({ name }) => name === 'work')).toMatchObject({
+      in: 'query', description: expect.stringContaining('returns 403'), schema: { type: 'array', items: { enum: ['cooperation', 'visits', 'notes'] } },
+    });
     expect(parameters?.find(({ name }) => name === 'tier')).toMatchObject({
       in: 'query', style: 'form', explode: false, schema: { type: 'array', items: { enum: ['tier_1', 'tier_2'] } },
     });

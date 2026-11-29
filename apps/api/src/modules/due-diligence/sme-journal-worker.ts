@@ -1,3 +1,4 @@
+import { journalSourceSnapshot, runnableJournalIds } from './source-snapshot-store.js';
 import { Inject, Injectable } from '@nestjs/common';
 import type pg from 'pg';
 import { sql } from 'drizzle-orm';
@@ -65,10 +66,7 @@ export class SmeJournalWorker {
     const installed = (await this.pool.query("select to_regclass('public.sme_diligence_run') is not null ok")).rows[0]
       ?.ok;
     if (!installed) return { processed: 0 };
-    const { rows } = await this.pool.query<{ id: string }>(
-      `select j.id from sme_diligence_run j left join external_check_attempt a on a.id=j.attempt_id where j.state in ('queued','running') and (j.profile_id is null or a.state not in ('queued','polling')) order by j.started_at,j.id limit $1`,
-      [limit],
-    );
+    const rows = await runnableJournalIds(this.pool, limit);
     let processed = 0,
       failed = 0;
     // A database/provider error may contain private parameters. Never persist it as pg-boss job output or stall unrelated runs.
@@ -186,21 +184,7 @@ export class SmeJournalWorker {
   }
   private async known(tx: Database, q: QueueDb, c: Current) {
     const { run } = c;
-    const source = (
-      await tx.execute<{
-        state: string;
-        normalized: string | null;
-        at: string | null;
-        day: string | null;
-        risk: string | null;
-        pinned: boolean;
-        latest: boolean;
-        evidence: unknown;
-        evaluation: unknown;
-      }>(sql`select a.state,s.normalized_state normalized,to_char(s.completed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "at",(s.completed_at at time zone 'Asia/Almaty')::date::text as "day",d.result risk,d.source_snapshot_id=s.id pinned,ck.latest_attempt_id=a.id latest,s.evidence,s.evaluation from external_check_attempt a join external_check ck on ck.id=a.external_check_id and ck.profile_id=${run.profile_id} and ck.connector='adata'
-    left join diligence_source_snapshot s on s.attempt_id=a.id and s.profile_id=ck.profile_id and s.organization_id=ck.organization_id and s.completed_at=a.completed_at and s.terminal_state=a.state::text and not s.is_test_data
-    left join due_diligence_record d on d.profile_id=ck.profile_id and d.organization_id=ck.organization_id where a.id=${run.attempt_id} and a.bin=${run.bin} and not a.is_test_data and not ck.is_mock`)
-    ).rows[0];
+    const source = await journalSourceSnapshot(tx, run.profile_id, run.attempt_id, run.bin);
     if (!source || !source.latest) {
       await this.fail(tx, run.id, 'scope_changed');
       return;

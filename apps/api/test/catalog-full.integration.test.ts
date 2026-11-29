@@ -401,6 +401,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  });
  it('E03 separate authenticated org pull ignores UI cookie, returns wider7 and revoke removes access',async()=>{
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),key=String(credential.key),url=http.base+'/api/v1/pull/catalog';
+  // A Pull key can read the public catalog but never the portal's personal activity filter, even with a browser cookie.
+  const privateSelection=await fetch(url+'?work=notes',{headers:{authorization:'Bearer '+key,cookie:'imbc-session=operator'}});
+  expect(privateSelection.status).toBe(403);
   const response=await fetch(url,{headers:{authorization:'Bearer '+key,cookie:'imbc-session=administrator'}});expect(response.status).toBe(200);const body=catalogPullPageSchema.parse(await response.json());expect(body.total).toBe(1);expect(Object.keys(body.items[0]!.verifiedSections)).toHaveLength(7);expect(JSON.stringify(body)).not.toContain('selectedSections');
   await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));expect((await fetch(url,{headers:{authorization:'Bearer '+key}})).status).toBe(401);
  });

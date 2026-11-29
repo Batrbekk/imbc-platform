@@ -1,3 +1,4 @@
+import type pg from 'pg';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { evaluateReceivedDiligence } from './scoring.js';
@@ -71,4 +72,32 @@ export async function recordDiligenceSourceReceipt(tx: Database, input: Diligenc
       last_attempt_at=case when diligence_refresh_outbox.requested_snapshot_id=excluded.requested_snapshot_id
         then diligence_refresh_outbox.last_attempt_at else null end`);
   return id;
+}
+
+/** Worker wake-up only: never return provider or subject details to the queue. */
+export async function runnableJournalIds(pool: pg.Pool, limit: number) {
+  const { rows } = await pool.query<{ id: string }>(
+      `select j.id from sme_diligence_run j left join external_check_attempt a on a.id=j.attempt_id where j.state in ('queued','running') and (j.profile_id is null or a.state not in ('queued','polling')) order by j.started_at,j.id limit $1`,
+      [limit],
+    );
+  return rows;
+}
+
+/** Resolve the pinned, non-test snapshot only for the same profile, BIN and provider attempt. */
+export async function journalSourceSnapshot(tx: Database, profileId: string | null, attemptId: string | null, bin: string) {
+  return (
+      await tx.execute<{
+        state: string;
+        normalized: string | null;
+        at: string | null;
+        day: string | null;
+        risk: string | null;
+        pinned: boolean;
+        latest: boolean;
+        evidence: unknown;
+        evaluation: unknown;
+      }>(sql`select a.state,s.normalized_state normalized,to_char(s.completed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "at",(s.completed_at at time zone 'Asia/Almaty')::date::text as "day",d.result risk,d.source_snapshot_id=s.id pinned,ck.latest_attempt_id=a.id latest,s.evidence,s.evaluation from external_check_attempt a join external_check ck on ck.id=a.external_check_id and ck.profile_id=${profileId} and ck.connector='adata'
+    left join diligence_source_snapshot s on s.attempt_id=a.id and s.profile_id=ck.profile_id and s.organization_id=ck.organization_id and s.completed_at=a.completed_at and s.terminal_state=a.state::text and not s.is_test_data
+    left join due_diligence_record d on d.profile_id=ck.profile_id and d.organization_id=ck.organization_id where a.id=${attemptId} and a.bin=${bin} and not a.is_test_data and not ck.is_mock`)
+    ).rows[0];
 }

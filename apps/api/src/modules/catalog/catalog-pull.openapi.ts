@@ -44,8 +44,11 @@ export const pullOpenApiSchemas = {
 };
 
 const filters = jsonSchema(catalogFilterSchema, 'output').properties ?? {};
-export const pullSearchQuery = () => applyDecorators(...Object.entries(filters).filter(([name])=>name!=='work').map(([name, schema]) =>
-  'type' in schema && schema.type === 'array'
+export const pullSearchQuery = () => applyDecorators(...Object.entries(filters).map(([name, schema]) =>
+  name === 'work'
+    ? ApiQuery({ name, required: false, style: 'form', explode: false, schema,
+        description: 'Personal activity is available only to a signed-in operator in the portal. Supplying this filter with a Pull API key returns 403; it never exposes personal activity.' })
+    : 'type' in schema && schema.type === 'array'
     ? ApiQuery({ name, schema, required: false, style: 'form', explode: false,
         description: 'Comma-separated values; repeated parameters are also accepted. Values within this filter are ORed.' })
     : 'type' in schema && schema.type === 'boolean'

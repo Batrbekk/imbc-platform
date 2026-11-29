@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { registrationTermsReader } from './support/registration-terms-reader.js';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -45,8 +46,6 @@ const OPERATOR: AuthContext = {
 
 const resolve = vi.fn(async (token: string | undefined) => (token === 'valid' ? { ...OPERATOR } : null));
 
-/** Текущая версия NDA: `select … from nda_version where is_current` маршрута условий регистрации. */
-const ndaQuery = { from: () => ({ where: async () => [{ version: 3, body: 'NDA (тест)' }] }) };
 
 @Module({
   controllers: [CatalogController, AuthController, RegistrationController],
@@ -60,7 +59,7 @@ const ndaQuery = { from: () => ({ where: async () => [{ version: 3, body: 'NDA (
     { provide: ManufacturerOnboardingService, useValue: {} },
     { provide: IdentityProvisioningService, useValue: {} },
     { provide: KeycloakAdminService, useValue: {} },
-    { provide: DB, useValue: { select: () => ndaQuery } },
+    { provide: DB, useValue: registrationTermsReader(3) },
     { provide: QUEUE, useValue: {} },
     { provide: OidcService, useValue: { passwordResetUrl: () => new URL('https://id.example.test/reset') } },
     { provide: ENV, useValue: { SESSION_COOKIE_NAME: COOKIE, PUBLIC_URL: 'https://imbc.example.test' } },
@@ -124,6 +123,10 @@ describe('Cache-Control: no-store на ответах API и BFF (NFR-11)', () =
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ nda: { version: 3, body: 'NDA (тест)' } });
+    const kk = await fetch(`${base}/api/v1/registrations/terms?locale=kk`);
+    expect(kk.status).toBe(200);
+    expect(kk.headers.get('cache-control')).toBe('no-store');
+    expect(await kk.json()).toEqual({ nda: { version: 3, body: 'NDA (сынақ)' } });
   });
 
   it('302 входа в BFF — no-store', async () => {
