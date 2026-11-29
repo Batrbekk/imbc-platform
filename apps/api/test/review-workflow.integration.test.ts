@@ -710,7 +710,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     const path = (id: string) => `/api/v1/reviews/assignments/${id}/sections/contacts?preview=1`;
     const preview = await http.get(path(sent.assignmentId), 'expert');
     expect(preview.status).toBe(200);
-    const first = await preview.json();
+    const first = reviewSectionReadSchema.parse(await preview.json());
+    if (first.kind !== 'contacts') throw new Error('Expected contacts preview');
     expect(first.accepted).toBeNull();
     expect((await workbench.read(expert, sent.assignmentId)).profileStatus).toBe('submitted');
     expect(
@@ -727,7 +728,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     const second = await send(g);
     const res = await http.get(path(second.assignmentId), 'expert');
     expect(res.status).toBe(200);
-    const current = await res.json();
+    const current = reviewSectionReadSchema.parse(await res.json());
+    if (current.kind !== 'contacts') throw new Error('Expected submitted contacts');
     expect(current.revisionId).not.toBe(first.revisionId);
     expect(current.accepted).toEqual({
       revisionId: first.revisionId,
