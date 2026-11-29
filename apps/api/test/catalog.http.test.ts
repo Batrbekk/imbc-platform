@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { ENV } from '../src/config/env.js';
 import { type CanActivate, type ExecutionContext, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -22,6 +23,7 @@ class OperatorSession implements CanActivate {
 @Module({
   controllers: [CatalogController],
   providers: [
+    { provide: ENV, useValue: { SESSION_COOKIE_NAME: 'imbc-session' } },
     { provide: CatalogService, useValue: { search } },
     { provide: APP_GUARD, useClass: OperatorSession },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
@@ -34,7 +36,7 @@ describe('GET /api/v1/catalog/search', () => {
   let base: string;
 
   beforeAll(async () => {
-    app = await NestFactory.create<NestExpressApplication>(CatalogHttpModule, { logger: false });
+    app = await NestFactory.create<NestExpressApplication>(CatalogHttpModule, { logger: false, abortOnError: false });
     configureHttp(app);
     await app.listen(0, '127.0.0.1');
     base = await app.getUrl();

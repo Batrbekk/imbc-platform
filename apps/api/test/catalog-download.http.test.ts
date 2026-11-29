@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { ENV } from '../src/config/env.js';
 import { type CanActivate, type ExecutionContext, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -39,6 +40,7 @@ class FixtureSession implements CanActivate {
 @Module({
   controllers: [CatalogDeliveryController, CatalogController],
   providers: [
+    { provide: ENV, useValue: { SESSION_COOKIE_NAME: 'imbc-session' } },
     { provide: CatalogDeliveryService, useValue: { pdf, export: exportCatalog, preview: previewCatalog } },
     { provide: CatalogService, useValue: { search: readCatalog, dashboard: readCatalog, company: readCatalog } },
     { provide: APP_GUARD, useClass: FixtureSession },
@@ -51,7 +53,7 @@ describe('catalog binary delivery binds the browser identity', () => {
   let app: NestExpressApplication;
   let root: string;
   beforeAll(async () => {
-    app = await NestFactory.create<NestExpressApplication>(TestModule, { logger: false });
+    app = await NestFactory.create<NestExpressApplication>(TestModule, { logger: false, abortOnError: false });
     configureHttp(app);
     await app.listen(0, '127.0.0.1');
     root = (await app.getUrl()) + '/api/v1/catalog';
