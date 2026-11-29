@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { checkOperatorPanel, matchesLpsGet, searchAndSortProject } from './lps-portal-ui.mjs';
 
 if (!['lps-director-operator', 'lps-director'].includes(process.env.PORTAL_WRITE_CASE)) {
   console.error('Set PORTAL_WRITE_CASE=lps-director-operator to run this synthetic two-role write scenario.');
@@ -60,6 +61,7 @@ const receipt = {
   operatorProjections: 0,
   operatorStaffRead: 0,
   operatorPrivateChecks: 0,
+  operatorSearchAndSort: 0,
   commodityGroupExercised: 0,
 };
 let base, browser, session, operator, page, actorId, permit, t, complete;
@@ -143,7 +145,11 @@ const rowWith = (label) => page.getByRole('row').filter({ has: page.getByRole('c
 
 async function gotoFiltered(record) {
   const url = base + record.page + '?' + new URLSearchParams({ q: marker });
-  await page.goto(url);
+  const [response] = await Promise.all([
+    page.waitForResponse(r => matchesLpsGet(r, base, record.api, { q: marker, locale })),
+    page.goto(url),
+  ]);
+  assert.equal(response.status(), 200);
   await page.waitForURL(url);
 }
 
@@ -168,21 +174,12 @@ const publicRef = ({ id, code, names }) => ({
   code,
   names: { en: names.en ?? null, kk: names.kk ?? null, ru: names.ru ?? null },
 });
-const displayRef = ({ names, code }) => names.en || names.kk || names.ru || code;
 
 async function checkOperator(staff, counter, previousScope) {
   const op = operator.page;
   const url = base + '/lps/operator?' + new URLSearchParams({ q: marker });
   const [listFromBrowser] = await Promise.all([
-    op.waitForResponse((response) => {
-      const requestUrl = new URL(response.url());
-      return (
-        requestUrl.origin === base &&
-        requestUrl.pathname === operatorApis[0] &&
-        requestUrl.searchParams.get('q') === marker &&
-        response.request().method() === 'GET'
-      );
-    }),
+    op.waitForResponse(r => matchesLpsGet(r, base, operatorApis[0], { q: marker, locale })),
     op.goto(url),
   ]);
   assert.equal(listFromBrowser.status(),200);
@@ -222,33 +219,13 @@ async function checkOperator(staff, counter, previousScope) {
     receipt.operatorProjections++;
   }
 
-  const content = op.locator('#op04-data-container');
+  await checkOperatorPanel({ page: op, origin: base, project, privateMarker, previousScope, locale, t });
   if (project) {
-    const row = content.getByRole('row').filter({ has: op.getByText(project.scopeDescription, { exact: true }) });
-    await row.getByText(project.company.name, { exact: true }).waitFor();
-    await row.getByText(displayRef(project.status), { exact: true }).waitFor();
-    await row.getByText(t.lpsProjects.levels[project.potential], { exact: true }).waitFor();
-    await row.getByRole('cell', { name: project.plannedLaunch, exact: true }).waitFor();
-    const dateLabel = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'Asia/Almaty' }).format(
-      new Date(project.lastUpdatedOn),
-    );
-    await row.getByRole('cell', { name: dateLabel, exact: true }).waitFor();
-    for (const region of project.regions) await row.getByText(displayRef(region), { exact: true }).waitFor();
-    if (previousScope) assert.equal(await content.getByText(previousScope, { exact: true }).count(), 0);
-    assert(!(await content.innerText()).includes(privateMarker));
-
-    const open = t.lpsOperator.openDetails.replace('{company}', project.company.name);
-    await button(row, open).click();
-    const info = op.getByRole('dialog', { name: project.company.name, exact: true });
-    await info.getByText(project.scopeDescription, { exact: true }).waitFor();
-    await info.getByText(project.plannedLaunch, { exact: true }).waitFor();
-    assert(!(await info.innerText()).includes(privateMarker));
-    await button(info, t.lpsOperator.close).click();
-    await info.waitFor({ state: 'hidden' });
     receipt.operatorPrivateChecks++;
-  } else {
-    await content.getByText(t.lpsOperator.empty, { exact: true }).waitFor();
-    assert.equal(await content.getByRole('row').count(), 0);
+    if (counter === 'operatorAfterCreate') {
+      await searchAndSortProject({ page: op, origin: base, project, locale, t });
+      receipt.operatorSearchAndSort = 1;
+    }
   }
   receipt[counter] = 1;
 }
@@ -386,15 +363,7 @@ try {
   await gotoFiltered(entry);
   await button(page, t.lps.newEntry).click();
   const newEntry = dialog(t.lps.newEntry);
-  const available = page.waitForResponse((r) => {
-    const url = new URL(r.url());
-    return (
-      url.origin === base &&
-      url.pathname === company.api &&
-      url.searchParams.get('q') === marker &&
-      r.request().method() === 'GET'
-    );
-  });
+  const available = page.waitForResponse(r => matchesLpsGet(r, base, company.api, { q: marker, locale }));
   await field(newEntry, t.lps.companySearch).fill(marker);
   const choices = await available;
   assert.equal(choices.status(),200);
@@ -553,6 +522,7 @@ try {
   receipt.logout = 1;
   receipt.operatorLogout = 1;
   assert.equal(receipt.blockedWrites, 0);
+  assert.equal(receipt.operatorSearchAndSort, 1);
   receipt.passed = 1;
 } catch {
   receipt.failedStep = step;
