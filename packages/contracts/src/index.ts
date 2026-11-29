@@ -74,6 +74,7 @@ export * from './sme-agar-field.js';
 export * from './portal-inquiries.js';
 export * from './portal-news.js';
 export * from './portal-help.js';
+export * from './sme-diligence-journal.js';
 export * from './portal-diligence.js';
 
 export * from './operator-private-work.js';
