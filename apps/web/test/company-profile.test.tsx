@@ -14,6 +14,7 @@ import { OPERATOR_PROFILE_TABS as PROFILE_TABS, profileView } from "@/features/c
 import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
+import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
 import { problem, stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
@@ -710,6 +711,34 @@ describe("внутренняя карточка без публикации и �
     expect(notice.textContent).toContain(en.catalogVisibility.reason.no_diligence_result);
     // The director reads the reason; only an SME can set the result (imbc_records.edit).
     expect(notice.querySelector("a")).toBeNull();
+  });
+
+  it("IMBC-11, REV-07: карточка видимой компании подтверждает сотруднику IMBC, что операторы её видят; оператору блока нет", async () => {
+    const visibility = vi.fn(() =>
+      Response.json({ profileId: ID, visibleToOperators: true, hiddenReason: null, diligenceResult: "green" }),
+    );
+    stubApi({
+      ...privateFixtures,
+      "GET /api/auth/me": { body: me("expert") },
+      [`GET ${API}`]: { body: internalCard(operatorCard()) },
+      [`GET /api/v1/profiles/${ID}/due-diligence/visibility`]: visibility,
+    });
+    renderRoute(`/companies/${ID}`, { locale: "kk" });
+    const notice = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>('[data-catalog-visibility="visible"]');
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(notice.textContent).toBe(kk.catalogVisibility.visible);
+    expect(notice.closest('[data-profile-section="about"]')).not.toBeNull();
+    expect(notice.querySelector("a")).toBeNull();
+    cleanup();
+
+    visibility.mockClear();
+    open("operator", operatorCard());
+    await screen.findByRole("heading", { level: 1, name: "Synthetic Works LLP" });
+    expect(document.querySelector("[data-catalog-visibility]")).toBeNull();
+    expect(visibility).not.toHaveBeenCalled();
   });
 
   it("загрузка — скелет в шапке и четыре карточки; один заголовок вкладки", async () => {
