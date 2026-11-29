@@ -32,7 +32,7 @@ afterEach(() => { onlineManager.setOnline(true); vi.restoreAllMocks(); });
 
 function open(handlers: Record<string, ApiReply>, me: ApiReply = { body: admin }) {
   const fetch = stubApi({ "GET /api/auth/me": me, ...handlers });
-  const view = renderRoute("/admin/accounts", { locale: "en", routes: [
+  const view = renderRoute("/admin/accounts?tab=organizations", { locale: "en", routes: [
     { path: "/admin/accounts", element: <AdminPullAccess organizations={operators} /> },
   ] });
   return { ...view, fetch };

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { meKey, type Me } from "@/lib/session";
 import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
 import { renderRoute } from "./support/render";
 
 const page = "/admin/migration-invitations";
@@ -39,6 +40,20 @@ afterEach(() => {
 });
 
 describe("ADM-04 migration invitations", () => {
+  it("on a phone keeps eligible companies readable and cancels an existing desktop confirmation without sending mail", async () => {
+    const media = mockSmallScreen(false), posted = vi.fn(() => json(report));
+    stubApi({ ...reads, ["POST " + scoped]: posted });
+    const { user } = renderRoute(page, { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Review invitations" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    media.set(true);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review invitations" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Profile eligibility" })).getByText("Migration fixture B")).toBeTruthy();
+    media.set(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+  });
   it("reads only the accepted batch, gives profile-level issues, and posts only after explicit confirmation", async () => {
     const posted = vi.fn((_url: URL, init?: RequestInit) => {
       expect(new Headers(init?.headers).get(MIGRATION_INVITATION_ACCOUNT_HEADER)).toBe(admin.user.id);

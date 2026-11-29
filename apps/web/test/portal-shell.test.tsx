@@ -279,7 +279,7 @@ describe("оболочка портала", () => {
       "GET /api/v1/admin/accounts": { body: { organizations: [] } },
     });
     renderRoute("/admin/accounts", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.adminAccounts.title });
+    await screen.findByRole("heading", { level: 1, name: ru.adminUsers.title });
     const summary = byId("account-menu").querySelector(".shell-account-summary")!;
     // Имени нет — вместо него название роли.
     expect(Array.from(summary.children).map((c) => c.textContent)).toEqual([

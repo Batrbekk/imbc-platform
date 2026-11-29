@@ -231,7 +231,7 @@ const options = async (user: UserEvent, field: string) => {
 describe("организации и аккаунты администратора (ADM-02)", () => {
   it("организации по типам, роли и состояния переведены", async () => {
     stubAdmin();
-    renderRoute("/admin/accounts", { locale: "ru" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
 
     expect(await screen.findByRole("heading", { level: 1, name: ru.adminAccounts.title })).toBeTruthy();
     expect(document.title).toBe(`${ru.adminAccounts.title} · ${ru.common.appName}`);
@@ -308,7 +308,7 @@ describe("организации и аккаунты администратор�
 
   it("последний вход через useFormat, «Не входил» без даты", async () => {
     stubAdmin();
-    renderRoute("/admin/accounts", { locale: "kk" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "kk" });
 
     // Казахский — dd.MM.yyyy, HH:mm в часовом поясе Алматы.
     const at = (m: Messages, date: string) => fill(m.adminAccounts.lastSignInAt, { date });
@@ -320,14 +320,14 @@ describe("организации и аккаунты администратор�
     cleanup();
 
     stubAdmin();
-    renderRoute("/admin/accounts", { locale: "ru" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     expect(await screen.findByText(at(ru, "12.11.2026, 13:30"))).toBeTruthy();
     expect(screen.getAllByText(at(ru, ru.adminAccounts.never))).toHaveLength(3);
   });
 
   it("организация IMBC, оператора или наблюдателя без аккаунтов — «Аккаунтов пока нет» и приглашение; производитель без аккаунта карточки не получает (ADM-06)", async () => {
     stubAdmin({}, withOrganizations([EMPTY_OBSERVER]));
-    renderRoute("/admin/accounts", { locale: "en" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
 
     await screen.findByText(EMPTY_OBSERVER.name);
     const view = within(cardOf(EMPTY_OBSERVER.name));
@@ -344,7 +344,7 @@ describe("организации и аккаунты администратор�
     let release!: (response: Response) => void;
     const pending = new Promise<Response>(resolve => { release = resolve; });
     const api = stubAdmin({ [`GET ${ACCOUNTS_PATH}`]: () => pending });
-    renderRoute("/admin/accounts", { locale: "en" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     await waitFor(() => expect(api.mock.calls.some(([url]) => String(url).includes(ACCOUNTS_PATH))).toBe(true));
     expect(document.querySelector('[data-cabinet-result="admin-accounts"]')).toBeNull();
     release(Response.json({ organizations: [], imbcMailbox: null }));
@@ -354,7 +354,7 @@ describe("организации и аккаунты администратор�
 
   it("пусто и сбой различаются", async () => {
     stubAdmin({}, { organizations: [], imbcMailbox: null });
-    renderRoute("/admin/accounts", { locale: "kk" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "kk" });
 
     expect(await screen.findByText(kk.adminAccounts.empty)).toBeTruthy();
     expect(screen.queryByText(kk.adminAccounts.loadError)).toBeNull();
@@ -363,7 +363,7 @@ describe("организации и аккаунты администратор�
     let fail = true;
     const unavailable = problem(503, "unavailable") as (url: URL) => Response;
     const api = stubAdmin({ [`GET ${ACCOUNTS_PATH}`]: (url) => (fail ? unavailable(url) : Response.json(ACCOUNTS)) });
-    const { user } = renderRoute("/admin/accounts", { locale: "kk" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "kk" });
 
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(kk.adminAccounts.loadError)).toBeTruthy();
@@ -382,7 +382,7 @@ describe("кабинет администратора: действия (ADM-01,
   it("ящик IMBC: показан, меняется, пустое значение отправляет null, неверный адрес — ошибка поля", async () => {
     const path = "/api/v1/admin/imbc-mailbox";
     let api = stubAdmin({ [`PUT ${path}`]: { body: { imbcMailbox: "imbc-mail@demo.local" } } });
-    let { user } = renderRoute("/admin/accounts", { locale: "en" });
+    let { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
 
     await screen.findByText("Оператор (демо)");
@@ -417,7 +417,7 @@ describe("кабинет администратора: действия (ADM-01,
       { [`PUT ${path}`]: { body: { imbcMailbox: null } } },
       { ...ACCOUNTS, imbcMailbox: "imbc-mail@demo.local" },
     );
-    ({ user } = renderRoute("/admin/accounts", { locale: "en" }));
+    ({ user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" }));
     expect(await screen.findByText("imbc-mail@demo.local")).toBeTruthy();
     expect(within(cardOf(t.imbcMailbox)).getByText("imbc-mail@demo.local")).toBeTruthy();
     await user.click(within(cardOf(t.imbcMailbox)).getByRole("button", { name: t.change }));
@@ -449,7 +449,7 @@ describe("кабинет администратора: действия (ADM-01,
               { status: 201 },
             ),
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "ru" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     const t = ru.adminAccounts;
 
     await user.click(await screen.findByRole("button", { name: t.createOrganization }));
@@ -532,7 +532,7 @@ describe("кабинет администратора: действия (ADM-01,
         [`PUT ${promotionPath}`]: problem(409, "major_operator_not_canonical"),
       });
       const t = { en, ru, kk }[locale].adminAccounts;
-      const { user } = renderRoute("/admin/accounts", { locale });
+      const { user } = renderRoute("/admin/accounts?tab=organizations", { locale });
       await screen.findByRole("heading", { level: 2, name: `${t.typeGroup.operator} 3` });
       await user.click(screen.getByRole("button", { name: t.createOrganization }));
       const dialog = within(await screen.findByRole("dialog", { name: t.createOrganization }));
@@ -570,7 +570,7 @@ describe("кабинет администратора: действия (ADM-01,
       expect(within(cardOf(name)).queryByText(t.majorOperator)).toBeNull();
       expect(accounts.organizations.filter((organization) => organization.isMajorOperator)).toHaveLength(2);
       expect([...new Set(api.mock.calls.map(([url]) => String(url)))].sort()).toEqual(
-        ["/api/auth/me", ACCOUNTS_PATH, path, promotionPath].sort(),
+        ["/api/auth/me", "/api/v1/notifications?limit=5&offset=0", ACCOUNTS_PATH, path, promotionPath].sort(),
       );
     },
   );
@@ -588,7 +588,7 @@ describe("кабинет администратора: действия (ADM-01,
         );
       },
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
 
     await user.click(await screen.findByRole("button", { name: t.inviteUser }));
@@ -656,7 +656,7 @@ describe("кабинет администратора: действия (ADM-01,
         body: { account: { ...accountOf(OPERATOR_ACCOUNT_ID), state: "inactive" } },
       },
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -714,7 +714,7 @@ describe("кабинет администратора: действия (ADM-01,
       [`PUT ${rolePath}`]: { body: { account: { ...accountOf(EXPERT_ID), role: "director" } } },
       [`PUT ${emailPath}`]: { body: { account: { ...accountOf(MAKER_ID), email: "maker2@maker.local" } } },
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "ru" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     const t = ru.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -768,7 +768,7 @@ describe("кабинет администратора: действия (ADM-01,
         return Response.json({ organization: { ...organization, isMajorOperator: major } });
       },
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "kk" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "kk" });
     const t = kk.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -796,7 +796,7 @@ describe("кабинет администратора: действия (ADM-01,
       [`POST ${ACCOUNTS_PATH}/${OPERATOR_ACCOUNT_ID}/unblock`]: problem(503, "busy"),
       [`PUT ${ACCOUNTS_PATH}/${EXPERT_ID}/role`]: problem(502, "http_502"),
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "ru" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     const t = ru.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -839,7 +839,7 @@ describe("кабинет администратора: действия (ADM-01,
 
   it("сеанс закончился посреди действия: /me перечитан, итог можно скрыть", async () => {
     const api = stubAdmin({ [`POST ${ACCOUNTS_PATH}/${EXPERT_ID}/invitation`]: problem(401, "unauthenticated") });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
     const meCalls = () => api.mock.calls.filter(([url]) => String(url) === "/api/auth/me").length;
@@ -876,15 +876,15 @@ describe("кабинет администратора: действия (ADM-01,
       })),
     };
     const api = stubAdmin({}, leaky);
-    const { user } = renderRoute("/admin/accounts", { locale: "ru" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     await screen.findByText("ТОО «Станок»");
 
     // ADM-07 повторно проверяет /me при открытии чувствительной панели. Данные страницы по-прежнему
     // приходят единственным запросом списка организаций с ящиком IMBC;
     // запросов профилей, каталога и компаний нет ни при открытии, ни при открытии диалога приглашения.
     const requests = () => api.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`);
-    expect([...new Set(requests())].sort()).toEqual(["GET /api/auth/me", `GET ${ACCOUNTS_PATH}`].sort());
-    expect(requests().filter(request => request !== "GET /api/auth/me")).toEqual([`GET ${ACCOUNTS_PATH}`]);
+    expect([...new Set(requests())].sort()).toEqual(["GET /api/auth/me", "GET /api/v1/notifications?limit=5&offset=0", `GET ${ACCOUNTS_PATH}`].sort());
+    expect(requests().filter(request => request !== "GET /api/auth/me").sort()).toEqual([`GET ${ACCOUNTS_PATH}`, "GET /api/v1/notifications?limit=5&offset=0"].sort());
 
     const text = () => document.body.textContent ?? "";
     for (const forbidden of [
@@ -900,7 +900,7 @@ describe("кабинет администратора: действия (ADM-01,
     await user.click(screen.getByRole("button", { name: ru.adminAccounts.inviteUser }));
     const dialog = await screen.findByRole("dialog");
     expect(requests().filter((request) => /profile|catalog|compan/i.test(request))).toEqual([]);
-    expect(requests().filter(request => request !== "GET /api/auth/me")).toEqual([`GET ${ACCOUNTS_PATH}`]);
+    expect(requests().filter(request => request !== "GET /api/auth/me").sort()).toEqual([`GET ${ACCOUNTS_PATH}`, "GET /api/v1/notifications?limit=5&offset=0"].sort());
     expect(within(dialog).queryByText(ru.register.bin)).toBeNull();
     expect(
       within(dialog)
@@ -917,7 +917,7 @@ describe("кабинет администратора: действия (ADM-01,
     const api = stubAdmin({
       [`PUT ${emailPath}`]: { body: { account: { ...accountOf(MAKER_ID), email: "maker2@maker.local" } } },
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "kk" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "kk" });
     const t = kk.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -974,7 +974,7 @@ describe("кабинет администратора: действия (ADM-01,
       ["en", en],
     ] as const) {
       stubAdmin();
-      const { user } = renderRoute("/admin/accounts", { locale });
+      const { user } = renderRoute("/admin/accounts?tab=organizations", { locale });
       const t = m.adminAccounts;
       await screen.findByText("Оператор (демо)");
 
@@ -1017,7 +1017,7 @@ describe("кабинет администратора: разделы и сос�
       organizations: [...withOrganizations(MORE).organizations].reverse(),
     };
     stubAdmin({}, reversed);
-    renderRoute("/admin/accounts", { locale: "ru" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     await screen.findByText("Оператор (демо)");
     const t = ru.adminAccounts;
 
@@ -1039,13 +1039,13 @@ describe("кабинет администратора: разделы и сос�
   it("пустой раздел не выводится: без наблюдателей нет заголовка «Наблюдатели», без производителей — ни заголовка, ни строки о них", async () => {
     const t = en.adminAccounts;
     stubAdmin({}, { ...ACCOUNTS, organizations: ACCOUNTS.organizations.filter((o) => o.type !== "observer") });
-    renderRoute("/admin/accounts", { locale: "en" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     await screen.findByText("Оператор (демо)");
     expect(headings()).toEqual([`${t.typeGroup.imbc} 1`, `${t.typeGroup.operator} 1`, `${t.typeGroup.manufacturer} 1`]);
     cleanup();
 
     stubAdmin({}, { ...ACCOUNTS, organizations: ACCOUNTS.organizations.filter((o) => o.type !== "manufacturer") });
-    renderRoute("/admin/accounts", { locale: "en" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     await screen.findByText("Оператор (демо)");
     expect(headings()).toEqual([`${t.typeGroup.imbc} 1`, `${t.typeGroup.operator} 1`, `${t.typeGroup.observer} 1`]);
     expect(screen.queryByText(/appears at registration/)).toBeNull();
@@ -1066,7 +1066,7 @@ describe("кабинет администратора: разделы и сос�
     ] as const;
     for (const [locale, m, hidden, line] of cases) {
       stubAdmin({}, { ...ACCOUNTS, organizations: [maker, ...empties(hidden)] });
-      renderRoute("/admin/accounts", { locale });
+      renderRoute("/admin/accounts?tab=organizations", { locale });
       await screen.findByText("ТОО «Станок»");
       expect(screen.getByText(line), `${locale}: ${hidden}`).toBeTruthy();
       // Карточки пустых производителей нет, пригласить в них нельзя.
@@ -1089,7 +1089,7 @@ describe("кабинет администратора: разделы и сос�
 
   it("состояние — бейдж: «Активен» спокойный, приглашён и неактивен — контурные, заблокирован — красный", async () => {
     stubAdmin();
-    renderRoute("/admin/accounts", { locale: "ru" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     await screen.findByText("Оператор (демо)");
     const state = ru.adminAccounts.stateValue;
     const variant = (email: string, label: string) => row(email).getByText(label).getAttribute("data-variant");
@@ -1110,7 +1110,7 @@ describe("кабинет администратора: разделы и сос�
       })),
     };
     stubAdmin({}, accounts);
-    renderRoute("/admin/accounts", { locale: "ru" });
+    renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
     await screen.findByText("Оператор (демо)");
     const description = (email: string) => rowOf(email).querySelector('[data-slot="item-description"]')?.textContent;
     expect(description("expert@imbc.local")).toBe(ru.roles.expert);
@@ -1140,7 +1140,7 @@ describe("кабинет администратора: разделы и сос�
         body: { account: { ...accountOf(OPERATOR_ACCOUNT_ID), state: "invited" } },
       },
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
     await openMenu(user, en, "operator@operator.local");
@@ -1169,7 +1169,7 @@ describe("кабинет администратора: разделы и сос�
           })),
         },
       );
-      const { user } = renderRoute("/admin/accounts", { locale: "ru" });
+      const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
       await screen.findByText("Оператор (демо)");
       await openMenu(user, ru, "maker@maker.local");
       await user.click(screen.getByRole("menuitem", { name: t.changeEmail }));
@@ -1195,7 +1195,7 @@ describe("кабинет администратора: диалоги и стр�
       },
       { ...ACCOUNTS, imbcMailbox: "imbc-mail@demo.local" },
     );
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -1242,7 +1242,7 @@ describe("кабинет администратора: диалоги и стр�
           finish = resolve;
         }),
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -1273,7 +1273,7 @@ describe("кабинет администратора: диалоги и стр�
           finish = resolve;
         }),
     });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
 
@@ -1296,7 +1296,7 @@ describe("кабинет администратора: диалоги и стр�
   it("одинаковый итог дважды подряд объявляется заново: строка состояния — новый элемент", async () => {
     const path = `${ACCOUNTS_PATH}/${EXPERT_ID}/invitation`;
     const api = stubAdmin({ [`POST ${path}`]: { status: 202, body: { status: "password_email_queued" } } });
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText("Оператор (демо)");
     const status = () => document.querySelector('[aria-live="polite"]')!;
@@ -1343,7 +1343,7 @@ describe("кабинет администратора: диалоги и стр�
       },
       before,
     );
-    const { user } = renderRoute("/admin/accounts", { locale: "en" });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
     const t = en.adminAccounts;
     await screen.findByText(EMPTY_OBSERVER.name);
     const trigger = () => within(cardOf(EMPTY_OBSERVER.name)).getByRole("button", { name: t.inviteUser });

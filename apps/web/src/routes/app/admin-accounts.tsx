@@ -1,3 +1,9 @@
+import { can } from "@imbc/contracts";
+import { Navigate, useSearchParams } from "react-router";
+import { AccountDirectory } from "@/features/admin-users/directory";
+import { AdminUserTabs } from "@/features/admin-users/tabs";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+
 import type { AccountState, AdminAccount, AdminAccounts, AdminOrganization, OrganizationType } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
@@ -26,7 +32,7 @@ import { useMe } from "@/lib/session";
 
 import { AccountActions, MajorOperatorToggle } from "./admin-account-actions";
 import { ActionStatus } from "./action-status";
-import { ADMIN_ACCOUNTS_KEY, AnnounceContext, useActionStatus } from "./admin-actions";
+import { ADMIN_ACCOUNTS_KEY, AccountSurface, AnnounceContext, useActionStatus } from "./admin-actions";
 import { CreateOrganizationDialog, ImbcMailboxDialog, InviteDialog } from "./admin-dialogs";
 
 /**
@@ -63,6 +69,24 @@ function groupOrganizations(organizations: readonly AdminOrganization[]) {
  * (GEN-08); интерфейс только не предлагает недоступное.
  */
 export function AdminAccountsPage() {
+  const [params] = useSearchParams(), session = useMe(), a = useTranslations("adminAccounts");
+  if (!session.isSuccess || session.data.user.role !== "administrator" || session.data.user.organizationType !== "imbc" ||
+      !can(session.data.user.role, "accounts.manage")) {
+    return <><PageTitle title={a("title")}/><p role={session.isPending ? "status" : "alert"}>{session.isPending ? a("title") : a("errors.forbidden")}</p></>;
+  }
+  const user = session.data.user;
+  if (params.get("tab") === "assignment") return <Navigate replace to="/admin/reviews" />;
+  if (params.get("tab") === "invitations") return <Navigate replace to="/admin/migration-invitations" />;
+  return <AccountSurface.Provider value>
+    {params.get("tab") === "organizations" ? <OrganizationsPage/> :
+      <AccountDirectory key={[user.id, user.organizationId, params.get("state"), params.get("role")].join(":")}
+        actorId={user.id} orgId={user.organizationId} initialState={params.get("state")} initialRole={params.get("role")}/>}
+  </AccountSurface.Provider>;
+}
+
+/** Previous organization management and the associated API access remain at the Organizations tab. */
+function OrganizationsPage() {
+  const mobile = useSmallScreen();
   const t = useTranslations("adminAccounts");
   const common = useTranslations("common");
   const { status, announce, dismiss } = useActionStatus();
@@ -81,7 +105,7 @@ export function AdminAccountsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
           {/* На узком экране кнопки — столбцом во всю ширину, как кнопки диалогов; с `sm` — в ряд справа. */}
-          {result.data && (
+          {result.data && !mobile && (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
               <CreateOrganizationDialog />
               <InviteDialog organizations={organizations} />
@@ -89,6 +113,7 @@ export function AdminAccountsPage() {
           )}
         </div>
 
+        <AdminUserTabs current="organizations" />
         <ActionStatus status={status} onDismiss={dismiss} dismissLabel={t("dismiss")} />
 
         {result.isError ? (
@@ -107,7 +132,7 @@ export function AdminAccountsPage() {
         ) : (
           <>
             <MailboxCard mailbox={result.data.imbcMailbox} />
-            <AdminPullAccess organizations={organizations} />
+            {!mobile && <AdminPullAccess organizations={organizations} />}
             {organizations.length === 0 ? (
               <Empty className="border">
                 <EmptyHeader>
@@ -130,6 +155,7 @@ export function AdminAccountsPage() {
 
 /** Ящик IMBC для писем платформы (раздел 8.2): адрес или «не задан». */
 function MailboxCard({ mailbox }: { mailbox: string | null }) {
+  const mobile = useSmallScreen();
   const t = useTranslations("adminAccounts");
   return (
     <Card size="sm" data-cabinet-result="admin-accounts">
@@ -137,7 +163,7 @@ function MailboxCard({ mailbox }: { mailbox: string | null }) {
         <CardTitle>{t("imbcMailbox")}</CardTitle>
         <CardDescription>{t("imbcMailboxHint")}</CardDescription>
         <CardAction>
-          <ImbcMailboxDialog mailbox={mailbox} />
+          {!mobile && <ImbcMailboxDialog mailbox={mailbox} />}
         </CardAction>
       </CardHeader>
       <CardContent>
@@ -195,6 +221,7 @@ function OrganizationCard({
   organization: AdminOrganization;
   organizations: readonly AdminOrganization[];
 }) {
+  const mobile = useSmallScreen();
   const t = useTranslations("adminAccounts");
   const format = useFormat();
   const me = useMe();
@@ -231,7 +258,7 @@ function OrganizationCard({
             {/* Пустая карточка бывает только у IMBC, оператора и наблюдателя: производитель без аккаунта
                 карточки не получает (`groupOrganizations`), а приглашать в его организацию нельзя (ADM-06). */}
             <p className="text-muted-foreground">{t("noAccountsInvite")}</p>
-            <InviteDialog
+            {!mobile && <InviteDialog
               organizations={organizations}
               organizationId={organization.id}
               invitedFocus={title}
@@ -240,7 +267,7 @@ function OrganizationCard({
                   {t("inviteUser")}
                 </Button>
               }
-            />
+            />}
           </div>
         ) : (
           <ItemGroup className="gap-2">
@@ -255,7 +282,7 @@ function OrganizationCard({
           </ItemGroup>
         )}
       </CardContent>
-      {organization.type === "operator" && (
+      {!mobile && organization.type === "operator" && (
         <CardFooter>
           <MajorOperatorToggle organization={organization} />
         </CardFooter>
@@ -278,6 +305,7 @@ function AccountRow({
   organization: AdminOrganization;
   isSelf: boolean;
 }) {
+  const mobile = useSmallScreen();
   const t = useTranslations("adminAccounts");
   const roles = useTranslations("roles");
   const format = useFormat();
@@ -311,7 +339,7 @@ function AccountRow({
         </ItemDescription>
       </ItemContent>
       <ItemActions className="col-start-2 row-start-1 justify-end md:col-start-4">
-        <AccountActions account={account} organizationType={organization.type} isSelf={isSelf} />
+        {!mobile && <AccountActions account={account} organizationType={organization.type} isSelf={isSelf} />}
       </ItemActions>
       {/* Состояние и последний вход: под почтой на узком экране, отдельными колонками с md. */}
       <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:col-span-1 md:col-start-2 md:row-start-1 md:flex-col md:items-start">

@@ -1347,6 +1347,30 @@
     "lastUsedAt": "Last recorded use",
     "actions": "Actions"
   },
+  "adminUsers": {
+    "title": "Users",
+    "subtitle": "Portal accounts and access",
+    "total": "Total users",
+    "active": "Active",
+    "invited": "Invited",
+    "blocked": "Blocked",
+    "pending": "Awaiting first sign-in",
+    "search": "Name, email or organization",
+    "status": "Status",
+    "lastLogin": "Last sign-in",
+    "user": "User",
+    "sort": "Sort",
+    "recent": "Recent activity",
+    "name": "Name",
+    "role": "Role",
+    "accounts": "Accounts",
+    "organizations": "Organizations",
+    "assignment": "Task assignment",
+    "invitations": "Invitations",
+    "loading": "Loading users…",
+    "reset": "Clear filters",
+    "noMatches": "No users found"
+  },
   "adminAccounts": {
     "title": "Organisations and accounts",
     "typeValue": {

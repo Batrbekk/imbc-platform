@@ -157,11 +157,14 @@ try {
     return route.abort();
   });
   phase = 'admin invitation';
+  await admin.page.goto(base + '/admin/accounts');
   await admin.page.getByRole('button', { name: copy.inviteUser, exact: true }).first().click();
   const invite = admin.page.getByRole('dialog');
   await invite.getByRole('textbox', { name: copy.email, exact: true }).fill(email);
   await invite.getByRole('textbox', { name: copy.name, exact: true }).fill(fullName);
-  await invite.getByRole('combobox', { name: copy.organization, exact: true }).click();
+  await invite.getByRole('button', { name: copy.role, exact: true }).click();
+  await admin.page.getByRole('option', { name: dictionary(locale).roles.observer, exact: true }).click();
+  await invite.getByRole('button', { name: copy.organization, exact: true }).click();
   await admin.page.getByRole('option', { name: demoOrg, exact: true }).click();
   const inviteResponse = admin.page.waitForResponse(r => new URL(r.url()).pathname === accounts && r.request().method() === 'POST');
   attempted = true;
@@ -278,7 +281,8 @@ try {
 
   phase = 'admin blocks the owned account';
   await admin.page.reload();
-  const row = admin.page.locator('[data-account="' + email + '"]');
+  await admin.page.getByRole('searchbox', { name: dictionary(locale).adminUsers.search, exact: true }).fill(email);
+  const row = admin.page.getByRole('row').filter({ has: admin.page.locator('[data-account="' + email + '"]') });
   await row.getByRole('button', { name: copy.actions.replace('{email}', email), exact: true }).click();
   await admin.page.getByRole('menuitem', { name: copy.block, exact: true }).click();
   const blockResponse = admin.page.waitForResponse(r =>

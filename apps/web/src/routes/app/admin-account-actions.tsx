@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { Icon } from "@/portal/ui/icon";
 import { api } from "@/lib/api";
 
 import { useAdminAction, useAnnounce, useProblemMessage } from "./admin-actions";
@@ -61,10 +62,12 @@ export function AccountActions({
   account,
   organizationType,
   isSelf,
+  portal = false,
 }: {
   account: AdminAccount;
   organizationType: OrganizationType;
   isSelf: boolean;
+  portal?: boolean;
 }) {
   const t = useTranslations("adminAccounts");
   const problem = useProblemMessage();
@@ -114,16 +117,17 @@ export function AccountActions({
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={trigger}
-          render={
+          render={portal ? <button type="button" className="button button--ghost row-menu-trigger" data-row-menu=""
+              aria-label={t("actions", { email: account.email })} aria-busy={pending || undefined} /> : (
             <Button
               variant="ghost"
               size="icon-sm"
               aria-label={t("actions", { email: account.email })}
               aria-busy={pending || undefined}
             />
-          }
+          )}
         >
-          {pending ? <Spinner aria-hidden="true" /> : <MoreHorizontalIcon aria-hidden="true" />}
+          {pending ? <Spinner aria-hidden="true" /> : portal ? <Icon name="dots-three"/> : <MoreHorizontalIcon aria-hidden="true" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56 max-w-[calc(100vw-2rem)]">
           <DropdownMenuGroup>

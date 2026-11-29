@@ -80,6 +80,7 @@ export function useActionStatus() {
 }
 
 /** Страница показывает итог действия в строке состояния (aria-live polite) над списком. */
+export const AccountSurface = createContext(false);
 export const AnnounceContext = createContext<(result: ActionResult) => void>(() => {});
 export const useAnnounce = () => useContext(AnnounceContext);
 
@@ -103,6 +104,7 @@ export function useAdminAction<TVariables, TResult>({
 }) {
   const client = useQueryClient();
   const announce = useAnnounce();
+  const accountSurface = useContext(AccountSurface);
   const inFlight = useRef(false);
   const mutation = useMutation({
     mutationFn: request,
@@ -121,7 +123,7 @@ export function useAdminAction<TVariables, TResult>({
     },
   });
   const run = (variables: TVariables, options?: RunOptions) => {
-    if (inFlight.current) return;
+    if (inFlight.current || (accountSurface && window.matchMedia("(max-width: 768px)").matches)) return;
     inFlight.current = true;
     mutation.mutate(variables, {
       onSuccess: () => options?.onSuccess?.(),

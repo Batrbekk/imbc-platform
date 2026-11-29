@@ -155,6 +155,7 @@ const NAV: Record<Role, Entry[]> = {
       labelKey: "portal.shell.users",
       icon: "users",
       to: "/admin/accounts",
+      active: ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews"],
       show: (role) => !!can(role, "accounts.manage"),
     },
     {

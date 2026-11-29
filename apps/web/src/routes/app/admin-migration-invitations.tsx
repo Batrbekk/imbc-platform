@@ -6,6 +6,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
+import { AdminUserTabs } from "@/features/admin-users/tabs";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -36,12 +40,10 @@ export function Component() {
   const checking = me.fetchStatus !== "idle" || me.isPending;
   const account = me.isSuccess && !checking ? me.data.user : undefined;
   return (
-    <section className="mx-auto w-full max-w-6xl space-y-6">
+    <section className="admin-page space-y-5" data-screen="ADM-02">
       <PageTitle title={t("title")} />
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">{t("title")}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">{t("intro")}</p>
-      </header>
+      <PortalPageTitle title={t("title")} subtitle={t("intro")} />
+      {account && allowed(account) && <AdminUserTabs current="invitations"/>}
       {checking ? <p role="status">{t("loading")}</p> :
         account && allowed(account) ? (
           <InvitationReport key={account.id + ":" + account.organizationId} account={account} />
@@ -62,6 +64,8 @@ function InvitationReport({ account }: { account: Me["user"] }) {
   const [proposal, setProposal] = useState<MigrationInvitationReport>();
   const [submitting, setSubmitting] = useState(false);
   const write = useRef<AbortController | undefined>(undefined);
+  const mobile = useSmallScreen();
+  useEffect(() => { if (mobile) setProposal(undefined); }, [mobile]);
   const { id, organizationId } = account;
   const stillAllowed = () => {
     const state = client.getQueryState<Me>(meKey);
@@ -101,7 +105,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
   useEffect(() => () => write.current?.abort(), []);
 
   async function start() {
-    if (!proposal || !stillAllowed() || write.current) return;
+    if (!proposal || !stillAllowed() || write.current || window.matchMedia("(max-width: 768px)").matches) return;
     const operation = new AbortController();
     write.current = operation;
     setSubmitting(true);
@@ -175,9 +179,9 @@ function InvitationReport({ account }: { account: Me["user"] }) {
           </Alert>}
           {submitting && <p role="status">{t("submitting")}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={submitting || ready === 0} onClick={() => setProposal(report)}>
+            {!mobile && <Button disabled={submitting || ready === 0} onClick={() => setProposal(report)}>
               {t(message === "unknownOutcome" ? "retryPlan" : "reviewAction")}
-            </Button>
+            </Button>}
             <Button variant="outline" disabled={submitting} onClick={refresh}>{t("refresh")}</Button>
           </div>
         </CardContent>
@@ -185,7 +189,13 @@ function InvitationReport({ account }: { account: Me["user"] }) {
       <Card>
         <CardHeader><CardTitle>{t("profiles")}</CardTitle></CardHeader>
         <CardContent>
-          {report.companies.length === 0 ? <p className="text-sm text-muted-foreground">{t("noProfiles")}</p> :
+          {report.companies.length === 0 ? <p className="text-sm text-muted-foreground">{t("noProfiles")}</p> : mobile ? (
+            <MobileCardList label={t("profiles")}>{report.companies.map(company => (
+              <MobileRowCard key={company.profileId} title={company.companyName ?? t("unnamed")}
+                fields={[{ label: t("bin"), value: company.bin }, { label: t("status"), value: t(company.status) },
+                  ...(company.status === "excluded" ? [{ label: t("issue"), value: t(`reasons.${company.reason}`) }] : [])]} />
+            ))}</MobileCardList>
+          ) :
             <Table>
               <TableHeader>
                 <TableRow>
@@ -212,7 +222,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
             </Table>}
         </CardContent>
       </Card>
-      <AlertDialog open={proposal !== undefined} onOpenChange={open => { if (!open) setProposal(undefined); }}>
+      <AlertDialog open={!mobile && proposal !== undefined} onOpenChange={open => { if (!open) setProposal(undefined); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
