@@ -127,9 +127,9 @@ const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: [OWN_PROFILE, OWN_SECTIONS, "/api/v1/profiles/own/submission", "/api/v1/inquiries/badge"],
   expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts", SME_AGAR_INBOX],
   administrator: [ADMIN_ACCOUNTS],
-  director: ["/api/v1/dashboard"],
+  director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
   operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
-  observer: ["/api/v1/dashboard"],
+  observer: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
   await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role]].sort()));
@@ -166,6 +166,8 @@ function stubWorkspace(user: Me) {
     "GET /api/v1/catalog/search": { body: EMPTY_PAGE },
     "GET /api/v1/dashboard": { body: DASHBOARD },
     "GET /api/v1/dashboard/overview": { body: OVERVIEW },
+    "GET /api/v1/dashboard/director-summary": {body:{verification:{total:0,verified:0,unverified:0},inquiries:{total:0,waiting:0,replied:0},surveys:{current:0,previous:0},generatedAt:DASHBOARD.generatedAt}},
+    "GET /api/v1/dictionaries/commodity_type/choices": {body:{items:[],total:0,page:1,pageSize:100}},
     [`GET ${OWN_PROFILE}`]: { body: OWN_PROFILE_BODY },
     [`GET ${OWN_SECTIONS}`]: { body: overview({ profileId: OWN_PROFILE_BODY.profileId, profileStatus: "draft", completenessPct: 0 }) },
     "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
@@ -344,7 +346,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const { router } = renderRoute("/reviews?status=submitted");
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
-    expect(await screen.findByRole("heading", { name: kk.dashboard.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: kk.portal.overview.title })).toBeTruthy();
     await expectStartRequestsOnly(api, "director");
     expect(menuHrefs()).not.toContain("/reviews");
   });
@@ -605,8 +607,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await user.click(screen.getByRole("link", { name: en.portal.shell.overview }));
     expect(router.state.location.pathname).toBe("/dashboard");
-    expect(await screen.findByRole("heading", { name: en.dashboard.title })).toBeTruthy();
-    expect(document.title).toBe(`${en.dashboard.title} · ${en.common.appName}`);
+    expect(await screen.findByRole("heading", { name: en.portal.overview.title })).toBeTruthy();
+    expect(document.title).toBe(`${en.portal.overview.title} · ${en.common.appName}`);
     expect(activeHrefs()).toEqual(["/dashboard"]);
   });
 

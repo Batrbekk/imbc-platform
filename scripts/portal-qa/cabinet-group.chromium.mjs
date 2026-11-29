@@ -27,10 +27,25 @@ const numbers = {
   'group=B': 1,
 };
 async function fixture(role, run) {
+  const source = {
+    ...d,
+    ...(role === 'director' ? { tier3Manufacturers: 0 } : {}),
+    agar: {
+      year: 2026,
+      total: 2,
+      counts: { under_assessment: 0, recommendations_issued: 2, in_implementation: 0, ceased: 0 },
+    },
+  };
+  const scopedNumbers = {
+    ...numbers,
+    ...(role === 'director' ? { 'productTier3=true': 0 } : {}),
+    'agarYear=2026': 2,
+    'agarStatus=recommendations_issued&agarYear=2026': 2,
+  };
   const nav = expectedRoleMenu(role),
     scope = role === 'director' ? 'register=published' : '';
   const totals = new Map(
-    Object.entries(numbers).map(([k, v]) => {
+    Object.entries(scopedNumbers).map(([k, v]) => {
       const u = new URLSearchParams([k, scope].filter(Boolean).join('&'));
       u.sort();
       return [u.toString(), v];
@@ -49,38 +64,84 @@ async function fixture(role, run) {
       res.writeHead(405).end();
       return;
     }
-    if (url.pathname === '/api/v1/dashboard')
-      return json(state.drift && String(req.headers.referer).includes('/catalog') ? { ...d, total: 13 } : d);
+    if (url.pathname === '/api/v1/dashboard/overview') {
+      assert.equal(req.headers['x-imbc-catalog-context'], role);
+      const field = ['region', 'group'].find((key) => url.searchParams.has(key));
+      return json(
+        field
+          ? { ...source, total: numbers[field + '=' + url.searchParams.get(field)] }
+          : state.drift && String(req.headers.referer).includes('/catalog')
+            ? { ...source, total: 13 }
+            : source,
+      );
+    }
     if (url.pathname === '/api/v1/catalog/search') {
+      assert.equal(req.headers['x-imbc-catalog-context'], role);
+      url.searchParams.delete('pageSize');
       url.searchParams.sort();
       const k = url.searchParams.toString();
       counted.push(k);
       return json({ total: state.badTotal ? -1 : totals.get(k) });
     }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    const fetcher =
+      'function read(url){return fetch(url,{headers:{"x-imbc-catalog-context":' +
+      JSON.stringify(role) +
+      '}}).then(r=>r.json())}';
     if (url.pathname === '/catalog')
-      return res.end('<script>fetch("/api/v1/catalog/search"+location.search).then(r=>r.json())</script>');
+      return res.end(
+        '<section data-screen="OP-02"><header class="page-header"><p class="section-subtitle"></p></header></section><script>' +
+          fetcher +
+          ';read("/api/v1/catalog/search"+location.search+(location.search?"&":"?")+"pageSize=20").then(d=>document.querySelector("p").textContent=d.total+" companies in the selection")</script>',
+      );
     if (url.pathname !== '/dashboard') {
       res.writeHead(404).end();
       return;
     }
     res.setHeader('content-type', 'text/html');
+    const item = (n) => (state.badFigure ? -1 : n);
+    const href = (k) => '/catalog' + (k ? '?' + k : '');
+    const scoped = (k) => new URLSearchParams([k, scope].filter(Boolean).join('&')).toString();
+    const registry = Object.entries(numbers)
+      .filter(([k]) => /^(tier=|unifiedRegister|updateStatus)/.test(k))
+      .map(([k, count]) => '<a href="' + href(scoped(k)) + '"><strong>' + item(count) + '</strong></a>')
+      .join('');
     res.end(
       '<nav id="desktop-role-nav">' +
         nav
           .map((p) => '<a href="' + p + '" ' + (p === '/dashboard' ? 'aria-current="page"' : '') + '>' + p + '</a>')
           .join(' ') +
-        '</nav><main id="main-content">' +
-        [...totals.keys()]
-          .map(
-            (k) =>
-              '<a href="/catalog' +
-              (k ? '?' + k.replaceAll('&', '&amp;') : '') +
-              '">Catalog <span class="tabular-nums">' +
-              (state.badFigure ? -1 : totals.get(k)) +
-              '</span></a>',
-          )
-          .join(' ') +
-        '</main><script>fetch("/api/v1/dashboard").then(r=>r.json())</script>',
+        '</nav><main id="main-content"><section id="view-op01"><div id="kpi-manufacturers"><a href="' +
+        href(scoped('')) +
+        '">' +
+        item(d.total) +
+        '</a></div><a id="op01-audited-card" href="' +
+        href(scoped('surveyed=true')) +
+        '">' +
+        item(d.siteSurveyed) +
+        '</a>' +
+        (role === 'director'
+          ? '<a id="kpi-tier3-badge" href="' + href(scoped('productTier3=true')) + '">Tier 3: ' + item(0) + '</a>'
+          : '') +
+        '<a data-agar-kpi="all" href="' +
+        href(scoped('agarYear=2026')) +
+        '"><strong>' +
+        item(2) +
+        '</strong></a>' +
+        '<a data-agar-kpi="recommendations_issued" href="' +
+        href(scoped('agarStatus=recommendations_issued&agarYear=2026')) +
+        '"><strong>' +
+        item(2) +
+        '</strong></a>' +
+        '<details><summary>Registry</summary>' +
+        registry +
+        '</details><button data-bar-region="R1" onclick="choose(&quot;region&quot;,&quot;R1&quot;)">R1</button><button data-overview-group="B" onclick="choose(&quot;group&quot;,&quot;B&quot;)">B</button></section></main><script>' +
+        fetcher +
+        ';read("/api/v1/dashboard/overview?lang=en");function choose(k,v){const query=k+"="+v;read("/api/v1/dashboard/overview?"+query+"&lang=en").then(r=>{const a=document.querySelector("#kpi-manufacturers a");a.textContent=' +
+        (state.badFigure ? '-1' : 'r.total') +
+        ';a.href="/catalog?"+query+' +
+        JSON.stringify(scope ? '&' + scope : '') +
+        '})}</script>',
     );
   });
   server.listen(0, '127.0.0.1');

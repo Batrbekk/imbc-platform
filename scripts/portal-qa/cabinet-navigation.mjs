@@ -137,6 +137,19 @@ export function dashboardManifest(role, d) {
   }
   list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   assert.equal(new Set(list.map((v) => v.key)).size, list.length, 'Repeated dashboard destination');
+  if (role === 'observer')
+    assert.equal(d.tier3Manufacturers, undefined, 'Observer response includes restricted product qualification');
+  if (role === 'director' && d.tier3Manufacturers !== undefined) add({ productTier3: 'true' }, d.tier3Manufacturers);
+  if (d.agar?.total > 0) {
+    assert(Number.isInteger(d.agar.year) && d.agar.year >= 2000 && d.agar.year <= 9999);
+    const year = String(d.agar.year);
+    add({ agarYear: year }, d.agar.total);
+    for (const status of ['under_assessment', 'recommendations_issued', 'in_implementation', 'ceased']) {
+      const count = d.agar.counts[status];
+      assert(Number.isSafeInteger(count) && count >= 0);
+      if (count) add({ agarYear: year, agarStatus: status }, count);
+    }
+  }
   const digest = sha([role, ...list.map((v) => v.key + ':' + v.count)].join('\n'));
   return { digest, records: list };
 }
@@ -148,95 +161,174 @@ export function dashboardSlice(manifest, index, expectedDigest) {
 }
 
 export async function checkDashboardLinks(s, group, base, nav) {
-  const { page, role } = s;
-  const [r] = await Promise.all([
-    page.waitForResponse(
-      (r) =>
-        r.request().method() === 'GET' &&
-        new URL(r.url()).origin === base &&
-        new URL(r.url()).pathname === '/api/v1/dashboard',
-    ),
-    page.goto(base + '/dashboard'),
-  ]);
-  assert.equal(r.status(), 200);
-  const d = await r.json();
+  const { page, role } = s,
+    url = '/api/v1/dashboard/overview',
+    context = 'x-imbc-catalog-context';
+  const matches = (r, path) =>
+    r.request().method() === 'GET' && new URL(r.url()).origin === base && new URL(r.url()).pathname === path;
+  const normal = (p) => {
+    const u = new URLSearchParams(p);
+    u.sort();
+    return u.toString();
+  };
+  const open = async () => {
+    const [r] = await Promise.all([
+      page.waitForResponse(
+        (r) => matches(r, url) && ![...new URL(r.url()).searchParams.keys()].some((k) => k !== 'lang'),
+      ),
+      page.goto(base + '/dashboard'),
+    ]);
+    assert.equal(r.status(), 200);
+    return r;
+  };
+  const first = await open(),
+    proof = await first.request().headerValue(context);
+  assert(typeof proof === 'string' && proof.length > 0, 'A scoped dashboard request is required');
+  const source = new URL(first.url()),
+    data = await first.json(),
+    m = dashboardManifest(role, data);
+  const cases = group ? dashboardSlice(m, group.index, group.digest) : m.records,
+    checked = [];
+  const pageRoot = page.locator('#view-op01');
   if (group) await assertRoleMenu(page, nav, '/dashboard');
-  const m = dashboardManifest(role, d);
-  const cases = group ? dashboardSlice(m, group.index, group.digest) : m.records;
-  const checked = [];
+  const norm = (x) => x.trim().replaceAll(/[\u00a0\u202f]/gu, ' ');
+  const formatted = (n) =>
+    page.evaluate((v) => new Intl.NumberFormat(document.documentElement.lang || navigator.language).format(v), n);
   for (const { key, query, count } of cases) {
-    if (checked.length) await page.goBack();
-    await page.locator("#main-content a[href^='/catalog']").first().waitFor();
+    if (checked.length) {
+      const current = await open();
+      assert((await current.request().headerValue(context)) === proof, 'Dashboard scope changed');
+      assert.equal(
+        dashboardManifest(role, await current.json()).digest,
+        m.digest,
+        'Dashboard data changed during a run',
+      );
+    }
+    await pageRoot.locator('#kpi-manufacturers a').waitFor();
     const wanted = new URLSearchParams(query);
-    const hrefs = await page
-      .locator("#main-content a[href^='/catalog']")
-      .filter({ visible: true })
-      .evaluateAll((ns) => ns.map((n) => n.getAttribute('href')));
-    const observed = hrefs.map((h) => {
-      const u = new URL(h, base);
-      assert.equal(u.origin, base);
-      assert.equal(u.pathname, '/catalog');
-      u.searchParams.sort();
-      return u.searchParams.toString();
+    const field = ['region', 'group'].find((k) => wanted.has(k));
+    // The register is collapsed in the source design. Its actual links still cover every live register population.
+    const register = pageRoot.locator('details').filter({ has: page.locator('a[href*="unifiedRegister="]') });
+    await register.locator('summary').click();
+    const destinations = await pageRoot
+      .locator('a[href^="/catalog"]')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+    const observed = new Set(
+      destinations.map((h) => {
+        const u = new URL(h, base);
+        assert.equal(u.origin, base);
+        assert.equal(u.pathname, '/catalog');
+        return normal(u.searchParams);
+      }),
+    );
+    const direct = m.records.filter((v) => {
+      const q = new URLSearchParams(v.query);
+      return !q.has('region') && !q.has('group');
     });
     assert.deepEqual(
-      observed.sort(),
-      m.records.map((v) => v.query).sort(),
-      'Rendered dashboard links differ from the complete snapshot',
+      [...observed].sort(),
+      direct.map((x) => x.query).sort(),
+      'Rendered dashboard destinations differ from the complete snapshot',
     );
-    const href = hrefs.find((h) => {
-      const u = new URL(h, base);
-      u.searchParams.sort();
-      return u.pathname === '/catalog' && u.searchParams.toString() === wanted.toString();
-    });
-    assert(href, 'Dashboard figure must have an exact, scoped drilldown');
-    const link = page
-      .locator('#main-content a')
-      .filter({ visible: true })
-      .and(page.locator('a[href=' + JSON.stringify(href) + ']'))
-      .first();
-    const label = link.locator('.tabular-nums');
-    assert.equal(await label.count(), 1);
-    const formatted = await page.evaluate(
-      (n) => new Intl.NumberFormat(document.documentElement.lang || navigator.language).format(n),
-      count,
-    );
-    const normalized = (x) => x.trim().replaceAll(/[\u00a0\u202f]/gu, ' ');
+    let link, label;
+    if (field) {
+      const value = wanted.get(field),
+        css = field === 'region' ? 'data-bar-region' : 'data-overview-group';
+      const control = pageRoot.locator('button[' + css + '=' + JSON.stringify(value) + ']');
+      if (field === 'region' && !(await control.isVisible()))
+        await pageRoot.locator('[aria-controls="region-bars-list"]').click();
+      const [filtered] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            matches(r, url) &&
+            normal([...new URL(r.url()).searchParams].filter(([k]) => k !== 'lang')) === normal([[field, value]]),
+        ),
+        control.click(),
+      ]);
+      assert((await filtered.request().headerValue(context)) === proof, 'Dashboard filter scope changed');
+      assert.equal(filtered.status(), 200);
+      assert.equal((await filtered.json()).total, count, 'Filtered dashboard population differs');
+      await page.waitForFunction((expected) => {
+        const href = document.querySelector('#kpi-manufacturers a')?.getAttribute('href');
+        if (!href) return false;
+        const params = new URL(href, location.origin).searchParams;
+        params.sort();
+        return params.toString() === expected;
+      }, query);
+      link = pageRoot.locator('#kpi-manufacturers a');
+      label = link;
+    } else if (wanted.has('productTier3')) {
+      link = pageRoot.locator('#kpi-tier3-badge');
+      label = link;
+    } else if (wanted.has('agarYear')) {
+      link = pageRoot.locator('a[data-agar-kpi=' + JSON.stringify(wanted.get('agarStatus') || 'all') + ']');
+      label = link.locator('strong');
+    } else if (wanted.has('surveyed')) {
+      link = pageRoot.locator('#op01-audited-card');
+      label = link;
+    } else if (['tier', 'unifiedRegister', 'updateStatus'].some((k) => wanted.has(k))) {
+      const exact = destinations.find((h) => normal(new URL(h, base).searchParams) === query);
+      link = register.locator('a[href=' + JSON.stringify(exact) + ']');
+      label = link.locator('strong');
+    } else {
+      link = pageRoot.locator('#kpi-manufacturers a');
+      label = link;
+    }
+    await link.waitFor();
+    const allowedHref = await link.getAttribute('href');
     assert.equal(
-      normalized(await label.innerText()),
-      normalized(formatted),
+      normal(new URL(allowedHref, base).searchParams),
+      query,
+      'Dashboard figure destination has different filters',
+    );
+    const actual = norm(await label.innerText()),
+      target = norm(await formatted(count));
+    assert.equal(
+      wanted.has('productTier3') ? actual.split(':').at(-1).trim() : actual,
+      target,
       'Rendered figure differs from its snapshot',
     );
     const [search] = await Promise.all([
       page.waitForResponse((r) => {
-        const u = new URL(r.url());
-        return (
-          r.request().method() === 'GET' &&
-          u.origin === base &&
-          u.pathname === '/api/v1/catalog/search' &&
-          ['surveyed', 'unifiedRegister', 'updateStatus', 'tier', 'region', 'group', 'register'].every(
-            (k) => u.searchParams.getAll(k).length === wanted.getAll(k).length,
-          ) &&
-          [...wanted].every(([k, v]) => u.searchParams.get(k) === v)
-        );
+        if (!matches(r, '/api/v1/catalog/search')) return false;
+        const p = new URL(r.url()).searchParams;
+        p.delete('pageSize');
+        return normal(p) === query;
       }),
       link.click(),
     ]);
     assert.equal(search.status(), 200);
-    assert.equal((await search.json()).total, count);
+    const catalog = await search.json();
+    assert.equal(catalog.total, count, 'Catalogue query differs from the dashboard');
+    const where = new URL(page.url());
+    assert.equal(where.pathname, '/catalog');
+    assert.equal(normal(where.searchParams), query);
+    const subtitle = page.locator('[data-screen="OP-02"] .page-header .section-subtitle');
+    await subtitle.waitFor();
+    const shown = norm(await subtitle.innerText()).match(/^[\d]+(?:[ ,.][\d]{3})*/u)?.[0];
+    assert.equal(shown, target, 'Rendered catalogue total differs from its API response');
+    assert((await search.request().headerValue(context)) === proof, 'Catalogue scope changed');
     checked.push(key);
   }
   if (group) {
-    const response = await page.evaluate(async () => {
-      const r = await fetch('/api/v1/dashboard', { cache: 'no-store', redirect: 'error' });
-      return { status: r.status, data: await r.json() };
-    });
-    assert.equal(response.status, 200);
-    assert.equal(dashboardManifest(role, response.data).digest, m.digest, 'Dashboard data changed during the group');
+    const last = await page.evaluate(
+      async ({ url, context, proof }) => {
+        const r = await fetch(url, {
+          cache: 'no-store',
+          redirect: 'error',
+          credentials: 'same-origin',
+          headers: { [context]: proof },
+        });
+        return { status: r.status, data: await r.json() };
+      },
+      { url: source.pathname + source.search, context, proof },
+    );
+    assert.equal(last.status, 200);
+    assert.equal(dashboardManifest(role, last.data).digest, m.digest, 'Dashboard data changed during the group');
   }
   return {
     verified: checked.length,
-    published: d.total,
+    published: data.total,
     ...(group ? { digest: m.digest, manifest: m.records.map(({ key, count }) => ({ key, count })), checked } : {}),
   };
 }
