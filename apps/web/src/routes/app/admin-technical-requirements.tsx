@@ -160,7 +160,7 @@ function Workspace({ reviewer }: { reviewer: Reviewer }) {
   ];
 
   return (
-    <div className="space-y-4">
+    <div data-cabinet-result={groups.isSuccess && !products.isError ? "admin-technical-requirements" : undefined} className="space-y-4">
       {saved && (
         <Alert role="status">
           <AlertDescription>{t("saved")}</AlertDescription>

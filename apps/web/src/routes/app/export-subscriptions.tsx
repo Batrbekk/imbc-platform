@@ -33,9 +33,9 @@ type HistoryCursors = (string | null)[];
 const FIRST_PAGE: HistoryCursors = [null];
 const blockKey = (scope: Scope) => ["personal-export-subscriptions", ...ownerKey(scope)] as const;
 
-function Status({ message, retry }: { message: string; retry?: () => void }) {
+function Status({ message, retry, loaded }: { message: string; retry?: () => void; loaded?: boolean }) {
   const common = useTranslations("common");
-  return <Alert><AlertDescription className="flex flex-wrap items-center gap-2">
+  return <Alert data-cabinet-result={loaded ? "catalog-subscriptions" : undefined}><AlertDescription className="flex flex-wrap items-center gap-2">
     <span>{message}</span>
     {retry && <Button variant="outline" size="sm" onClick={retry}>{common("retry")}</Button>}
   </AlertDescription></Alert>;
@@ -132,8 +132,8 @@ function Subscriptions({ scope, refresh, identity }: {
     {mutation.isError && <Status message={t("changeFailed")} />}
     {checkingList ? <p role="status">{t("loading")}</p> :
       read.isError ? <Status message={t("error")} retry={() => void read.refetch()} /> :
-      items.length === 0 ? <Status message={t(archive ? "archiveEmpty" : "currentEmpty")} /> :
-      <div className="space-y-3">{items.map(item => {
+      items.length === 0 ? <Status loaded={!!read.data} message={t(archive ? "archiveEmpty" : "currentEmpty")} /> :
+      <div data-cabinet-result="catalog-subscriptions" className="space-y-3">{items.map(item => {
         const opened = selected === item.id;
         const disabled = mutation.isPending;
         return <Card key={item.id}>

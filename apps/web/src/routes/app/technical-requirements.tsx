@@ -164,9 +164,9 @@ function Catalog({ scope, reader, onAccountChanged }: {
     </Alert>;
   }
   const groups = combineGroups(catalog.data.pages);
-  if (!groups.length) return <Alert><BookOpenIcon /><AlertTitle>{t("emptyCatalog")}</AlertTitle></Alert>;
+  if (!groups.length) return <Alert data-cabinet-result={`technical-requirements-${reader}`}><BookOpenIcon /><AlertTitle>{t("emptyCatalog")}</AlertTitle></Alert>;
 
-  return <div className="space-y-4">
+  return <div data-cabinet-result={`technical-requirements-${reader}`} className="space-y-4">
     {groups.map((group) => <Card key={group.id}>
       <CardHeader><CardTitle className="text-base">{group.label}</CardTitle></CardHeader>
       <CardContent>

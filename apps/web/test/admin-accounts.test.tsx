@@ -340,6 +340,18 @@ describe("организации и аккаунты администратор�
     expect(screen.getAllByText(en.adminAccounts.noAccounts)).toHaveLength(1);
   });
 
+  it("exposes a cabinet result only after a successful accounts response, including a verified empty list", async () => {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    const api = stubAdmin({ [`GET ${ACCOUNTS_PATH}`]: () => pending });
+    renderRoute("/admin/accounts", { locale: "en" });
+    await waitFor(() => expect(api.mock.calls.some(([url]) => String(url).includes(ACCOUNTS_PATH))).toBe(true));
+    expect(document.querySelector('[data-cabinet-result="admin-accounts"]')).toBeNull();
+    release(Response.json({ organizations: [], imbcMailbox: null }));
+    await screen.findByText(en.adminAccounts.empty);
+    expect(document.querySelector('[data-cabinet-result="admin-accounts"]')).not.toBeNull();
+  });
+
   it("пусто и сбой различаются", async () => {
     stubAdmin({}, { organizations: [], imbcMailbox: null });
     renderRoute("/admin/accounts", { locale: "kk" });

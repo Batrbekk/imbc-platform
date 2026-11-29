@@ -412,7 +412,7 @@ function RequestWorkbench({
       ) : (
         list.data && (
           <>
-            <div className="flex flex-wrap items-end gap-3">
+            <div data-cabinet-result={`requests-${audience}-${family}`} className="flex flex-wrap items-end gap-3">
               <label className="min-w-0 space-y-1">
                 {t("status")}
                 <Select

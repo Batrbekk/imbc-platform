@@ -140,7 +140,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
 
   if (screen.kind === "loading") return <p role="status">{t("loading")}</p>;
   if (screen.kind !== "report") return (
-    <Alert variant={screen.kind === "failed" || screen.kind === "denied" ? "destructive" : "default"}>
+    <Alert data-cabinet-result={screen.kind === "empty" ? "admin-migration-invitations" : undefined} variant={screen.kind === "failed" || screen.kind === "denied" ? "destructive" : "default"}>
       <AlertDescription>
         <p>{t(screen.kind === "denied" ? "notAllowed" : screen.kind)}</p>
         {screen.kind !== "denied" && <Button variant="outline" onClick={refresh}>{t("refresh")}</Button>}
@@ -153,7 +153,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
   const requested = report.companies.filter(c => c.status === "requested").length;
   return (
     <>
-      <Card>
+      <Card data-cabinet-result="admin-migration-invitations">
         <CardHeader>
           <CardTitle>{t("summary")}</CardTitle>
           <p className="break-all text-sm text-muted-foreground">{t("batch", { batch: report.batchId })}</p>

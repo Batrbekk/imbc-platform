@@ -199,10 +199,10 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
   );
   if (forecast.isError) return <Status message={t("error")} retry={() => void forecast.refetch()} />;
 
-  if (!result?.edition) return <p role="status">{t("unpublished")}</p>;
+  if (!result?.edition) return <p data-cabinet-result={result ? `forecast-${reader}` : undefined} role="status">{t("unpublished")}</p>;
   return (
     <>
-      <p className="text-sm" aria-live="polite">{t("horizon", { year: String(result.edition.horizonEndYear) })}</p>
+      <p data-cabinet-result={`forecast-${reader}`} className="text-sm" aria-live="polite">{t("horizon", { year: String(result.edition.horizonEndYear) })}</p>
       {changed && <p role="status">{t("changed")}</p>}
       <form aria-label={t("filters")} className="space-y-3" onSubmit={apply}
         onReset={(event) => {

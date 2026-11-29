@@ -305,7 +305,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
           : unauthorized ? <Status>{t("forbidden")}</Status>
           : versions.isError || !versions.data ? <Status>{t("failed")} <Button variant="outline" onClick={() => void versions.refetch()}>{t("retry")}</Button></Status>
           : <>
-            {versions.data.rows.length ? <Table aria-label={t("savedEditions")}>
+            {versions.data.rows.length ? <Table data-cabinet-result="admin-forecast-versions" aria-label={t("savedEditions")}>
               <TableHeader><TableRow>
                 {(["horizon", "editionState", "importedAt", "sourceRows", "editionActions"] as const)
                   .map(key => <TableHead scope="col" key={key}>{t(key)}</TableHead>)}
@@ -318,7 +318,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
                     aria-label={t("viewEdition", { year: String(entry.horizonEndYear), date: format.dateTime(entry.importedAt) })}>{t("openEdition")}</Link></TableCell>
                 </TableRow>
               ))}</TableBody>
-            </Table> : <p role="status">{t("noEditions")}</p>}
+            </Table> : <p data-cabinet-result="admin-forecast-versions" role="status">{t("noEditions")}</p>}
             {(before || versions.data.nextBefore) && <nav aria-label={t("savedEditionPages")} className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={!before} onClick={() => setPages(previous => previous.slice(0, -1))}>{t("previous")}</Button>
               <Button variant="outline" disabled={!versions.data.nextBefore} onClick={() => {

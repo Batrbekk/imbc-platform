@@ -132,7 +132,7 @@ export function AdminAccountsPage() {
 function MailboxCard({ mailbox }: { mailbox: string | null }) {
   const t = useTranslations("adminAccounts");
   return (
-    <Card size="sm">
+    <Card size="sm" data-cabinet-result="admin-accounts">
       <CardHeader>
         <CardTitle>{t("imbcMailbox")}</CardTitle>
         <CardDescription>{t("imbcMailboxHint")}</CardDescription>

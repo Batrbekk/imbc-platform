@@ -185,7 +185,7 @@ function Reconciliation({ actor }: { actor: Me["user"] }) {
               ))}
             </ul>
             {data.items.length === 0 && <p>{t("empty")}</p>}
-            <div className="flex flex-wrap gap-3">
+            <div data-cabinet-result="requests-reconciliation" className="flex flex-wrap gap-3">
               <Button
                 variant="outline"
                 disabled={offset === 0}
