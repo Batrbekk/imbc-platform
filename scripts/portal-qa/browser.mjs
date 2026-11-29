@@ -1,5 +1,6 @@
 // Run only against a local demo or an existing loopback tunnel to isolated staging.
 import assert from 'node:assert/strict';
+import { challengeKind, readFixedRoster } from './otp-challenge.mjs';
 import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson,stageAnonymousDocumentHead,qaLoginPolicy,closeStageBrowser} from './qa-target.mjs';
 
 // Do not load credentials, Playwright, or issue even an auth GET until the runtime is identified.
@@ -40,6 +41,7 @@ const homes = {
   observer: ['observer@observer.local', '/dashboard'],
 };
 export const roles = Object.keys(homes);
+const fixedRoster = readFixedRoster(process.env.PORTAL_QA_OTP_ROSTER);
 const module = await import(process.env.PORTAL_PLAYWRIGHT_MODULE || 'playwright');
 // NFR-11: only staging uses a private fixed-upstream intermediary and one HTTP request per attestation.
 const stage=process.env.PORTAL_QA_SCOPE==='isolated-staging';if(stage)assert(base==='http://127.0.0.1:18080'&&typeof authority.request==='function');
@@ -116,7 +118,8 @@ async function signInOne(role, locale, { existingOnly = false, noOtpResend = fal
   const synthetic = qaObserver ?? qaManufacturer;
   const email = synthetic?.email ?? demoEmail;
   assert(email.endsWith('.local'));
-  const before = new Set((await getMail(email)).map((m) => m.ID));
+  const account = fixedRoster.get(email);
+  const before = account ? null : new Set((await getMail(email)).map((m) => m.ID));
   const signInProof = { otpDispatches: 0, responsibilityAccepted: false, initialNdaAccepted: false };
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, serviceWorkers: 'block' });
   try {
@@ -165,7 +168,25 @@ async function signInOne(role, locale, { existingOnly = false, noOtpResend = fal
       assert.equal(resp.status(), 202);
       state = await resp.json();
     }
-    assert(state.sent, 'OTP delivery did not succeed');
+    const pending = await page.evaluate(async () => {
+      const r = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (!r.ok) throw new Error('Missing signed-in password session');
+      return r.json();
+    });
+    const kind = challengeKind({account, role, email, session: pending, dispatch: state});
+    let code;
+    if (kind === 'fixed') {
+      const button = page.locator('form:has(input[name=code]) button[type=submit]');
+      await input.fill('000001');
+      const wrong = page.waitForResponse(r => new URL(r.url()).origin === base &&
+        new URL(r.url()).pathname === '/api/auth/otp/verify' && r.request().method() === 'POST');
+      await button.click();
+      assert.equal((await wrong).status(), 400, 'Incorrect test code must be rejected');
+      const pendingAfterError = await page.evaluate(async () => (await fetch('/api/auth/me', {cache:'no-store'})).json());
+      assert.equal(pendingAfterError.gates.mfa, false);
+      assert.equal(pendingAfterError.user.id, account.id);
+      code = '000000';
+    } else {
     let message;
     for (let i = 0; i < 45 && !message; i++) {
       const fresh = (await getMail(email)).filter((m) => !before.has(m.ID));
@@ -176,7 +197,10 @@ async function signInOne(role, locale, { existingOnly = false, noOtpResend = fal
     assert(message, 'New Mailpit message not found');
     const codes = [...new Set(String(message.Subject).match(/\b\d{6}\b/g) ?? [])];
     assert.equal(codes.length, 1);
-    await input.fill(codes[0]);
+    code = codes[0];
+    }
+    signInProof.challenge = kind;
+    await input.fill(code);
     await page.locator('form:has(input[name=code]) button[type=submit]').click();
     const on = (...paths) => page.waitForURL((u) => u.origin === base && paths.includes(u.pathname));
     await on(home, '/auth/responsibility', '/auth/nda');
@@ -202,9 +226,9 @@ async function signInOne(role, locale, { existingOnly = false, noOtpResend = fal
     const me = await page.evaluate(async () => {
       const r = await fetch('/api/auth/me', { cache: 'no-store' }),
         x = await r.json();
-      return [r.status, x.user.role, x.gates.mfa, x.gates.responsibility, x.gates.initialNdaRequired === true];
+      return [r.status, x.user.id, x.user.role, x.gates.mfa, x.gates.responsibility, x.gates.initialNdaRequired === true];
     });
-    assert.deepEqual(me, [200, role, true, true, false]);
+    assert.deepEqual(me, [200, pending.user.id, role, true, true, false]);
     const actualLocale = await page.locator('html').getAttribute('lang');
     assert.equal(actualLocale, locale);
     return { role, context, page, home, locale, signInProof };

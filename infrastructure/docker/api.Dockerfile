@@ -28,6 +28,12 @@ COPY infrastructure/docker/prune-api-exceljs-browser.cjs /tmp/prune-api-exceljs-
 RUN node /tmp/prune-api-exceljs-browser.cjs /out
 
 FROM ${NODE_IMAGE} AS runtime
+ARG RELEASE_REVISION
+# An unversioned local image does not claim a release. The value is public Git metadata.
+RUN if [ -n "$RELEASE_REVISION" ]; then \
+      [ "${#RELEASE_REVISION}" = 40 ] && ! echo "$RELEASE_REVISION" | grep -q '[^0-9a-f]' && \
+      mkdir -p /app && echo "$RELEASE_REVISION" > /app/RELEASE_REVISION; \
+    fi
 ENV NODE_ENV=production
 WORKDIR /app
 # Runtime starts with Node directly. npm and npx are only needed in the build stage.

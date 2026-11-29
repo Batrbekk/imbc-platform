@@ -1,4 +1,5 @@
 import { HeadBucketCommand, type S3Client } from '@aws-sdk/client-s3';
+import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { Controller, Get, Header, HttpCode, Inject, NotFoundException, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -32,6 +33,19 @@ export class HealthController {
   @HttpCode(200)
   live() {
     return { status: 'ok' };
+  }
+
+  @Get('release')
+  @Header('Cache-Control', 'no-store')
+  release() {
+    let revision: string;
+    try {
+      revision = readFileSync('/app/RELEASE_REVISION', 'utf8').trim();
+    } catch {
+      throw new NotFoundException();
+    }
+    if (!/^[0-9a-f]{40}$/.test(revision)) throw new NotFoundException();
+    return { revision };
   }
 
   @Get('qa-instance')
