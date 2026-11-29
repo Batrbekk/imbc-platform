@@ -1,11 +1,11 @@
 import {
   manufacturerPortalSchema,
-  ownAgarCdpStatusListSchema,
+  AGAR_ASSESSMENT_STATUS_HEADER, ownAgarAssessmentStatusListSchema,
   profileFreshnessHistorySchema,
   SECTION_KINDS,
   type AgarVerifiedProductChoice,
   type ManufacturerPortal,
-  type OwnAgarCdpStatus,
+  type OwnAgarAssessmentStatus as OwnAgarCdpStatus,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -107,8 +107,8 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
   const records = useQuery({
     queryKey: [...key(v), "records", offset],
     queryFn: async ({ signal }) => {
-      const result = ownAgarCdpStatusListSchema.parse(
-        await api("/v1/profiles/own/agar-cdp-statuses?offset=" + offset + "&limit=25", { signal, passive: true }),
+      const result = ownAgarAssessmentStatusListSchema.parse(
+        await api("/v1/profiles/own/agar-cdp-statuses?offset=" + offset + "&limit=25", { signal, passive: true, headers:{[AGAR_ASSESSMENT_STATUS_HEADER]:"1"} }),
       );
       if (result.profileId !== v.profileId || result.offset !== offset) throw new ApiError(403, "forbidden", "");
       return result;
@@ -279,7 +279,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
                 <dl className="mobile-card-fields">
                   {[
                     ["programme", r.kind.toUpperCase()],
-                    ["state", states(r.status)],
+                    ["state", (r.assessmentStatus?roster(r.assessmentStatus):states(r.status))],
                     ["date", "—"],
                   ].map(([label, value]) => (
                     <div key={label} className="mobile-card-field">
@@ -301,7 +301,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
               {
                 id: "state",
                 header: t("development.state"),
-                cell: (r) => <Badge tone="info" label={states(r.status)} />,
+                cell: (r) => <Badge tone="info" label={(r.assessmentStatus?roster(r.assessmentStatus):states(r.status))} />,
               },
               {
                 id: "date",
@@ -345,7 +345,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             <dt>{t("development.programme")}</dt>
             <dd>{showRecord.kind.toUpperCase()}</dd>
             <dt>{t("development.state")}</dt>
-            <dd>{states(showRecord.status)}</dd>
+            <dd>{(showRecord.assessmentStatus?roster(showRecord.assessmentStatus):states(showRecord.status))}</dd>
           </dl>
         )}
       </Panel>
@@ -369,6 +369,7 @@ function Product({
 }) {
   const t = useTranslations("manufacturerPortal"),
     agar = useTranslations("agarRequests"),
+    roster=useTranslations("portal.overview.agar.status"),
     states = useTranslations("agarCdp.statuses"),
     locale = useLocale(),
     client = useQueryClient(),
@@ -416,7 +417,7 @@ function Product({
         </span>
       </div>
       {record ? (
-        <Badge label={states(record.status)} tone="info" />
+        <Badge label={(record.assessmentStatus?roster(record.assessmentStatus):states(record.status))} tone="info" />
       ) : (
         <div className="mfr-dev-agar-unavailable">
           <Button

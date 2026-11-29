@@ -167,7 +167,7 @@ function Catalog({ scope, reader, onAccountChanged }: {
   return <StandardsGrid groups={groups} reader={reader} hasNext={!!catalog.hasNextPage} loading={catalog.isFetchingNextPage} more={()=>catalog.fetchNextPage({cancelRefetch:false})}
     renderViewer={(p,d,close)=><DocumentViewer key={d.id} close={close} product={p} document={d} scope={scope} reader={reader} onAuthorityLoss={authorityLost}/>}/>;
 }
-function DocumentViewer({product,document,scope,reader,onAuthorityLoss,close}:{product:Product;document:Document;scope:RequirementsScope;reader:RequirementsReader;onAuthorityLoss(error:unknown):void;close:()=>void}){
+export function DocumentViewer({product,document,scope,reader,onAuthorityLoss,close}:{product:Pick<Product,"id"|"label">;document:Document;scope:RequirementsScope;reader:RequirementsReader;onAuthorityLoss(error:unknown):void;close:()=>void}){
   const t=useTranslations("technicalRequirements");
   return <Dialog open onOpenChange={open=>{if(!open)close()}}>
     <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-5xl print:hidden">

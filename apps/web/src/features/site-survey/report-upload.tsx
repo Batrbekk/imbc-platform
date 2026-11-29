@@ -32,8 +32,10 @@ export function SurveyReportUpload({
   authorityLost,
   pdfOnly = false,
   context,
+  domain = "survey",
 }: {
   context?: string;
+  domain?: "survey" | "agar";
   pdfOnly?: boolean;
   profileId: string;
   actorId: string;
@@ -96,7 +98,7 @@ export function SurveyReportUpload({
       const body = new FormData();
       body.append("file", selected);
       const response = profileUploadSchema.parse(
-        await api(`${surveyPath(profileId)}/files`, {
+        await api(domain === "survey" ? `${surveyPath(profileId)}/files` : `/v1/profiles/${profileId}/agar-cdp/files`, {
           method: "POST",
           body,
           headers: context ? { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: context } : undefined,

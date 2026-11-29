@@ -5,5 +5,5 @@ export const entry = (row: SmeTaskItem) =>
     : row.kind === "site_inspection"
       ? "/reviews/site-inspection/" + row.profileId + "/" + row.id
       : row.kind === "agar_assessment"
-        ? "/imbc/profiles/" + row.profileId + "/agar-cdp?product=" + row.productId
+        ? "/reviews/agar-assessment/" + row.profileId + "/" + row.id
         : "/imbc/due-diligence/tasks?task=" + row.id + (row.closedAt ? "&status=completed" : "");

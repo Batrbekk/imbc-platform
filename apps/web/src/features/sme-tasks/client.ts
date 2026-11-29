@@ -5,6 +5,8 @@ import {
   smeTaskPageSchema,
   smeOverviewSchema,
   smeSurveyFieldViewSchema,
+  smeAgarFieldSchema,
+  type SmeAgarDecisionInput,
   siteSurveyRecordViewSchema,
   type SmeSurveyFieldInput,
   type SmeTaskKind,
@@ -58,8 +60,39 @@ export function useSmeClient(m: Me, manager = false) {
       check();
       return res;
     }
+    async function checkpoint(mutation = false) {
+      check();
+      if (mutation && (manager || window.matchMedia(SMALL_SCREEN_QUERY).matches)) throw Error("Read-only view");
+      const fresh = await api<Me>("/auth/me", { signal: life.signal, passive: true });
+      if (
+        catalogDownloadContext(fresh.user) !== identity ||
+        !fresh.gates.mfa ||
+        !fresh.gates.responsibility ||
+        fresh.gates.initialNdaRequired
+      )
+        throw Error("Session changed");
+      check();
+      if (mutation && window.matchMedia(SMALL_SCREEN_QUERY).matches) throw Error("Read-only view");
+    }
     return {
       authority,
+      checkpoint,
+      current: () => !!(life.active() && catalogSessionProof(cache, identity, proof)?.current()),
+      async agarField(profile: string, id: string, signal: AbortSignal) {
+        return smeAgarFieldSchema.parse(
+          await read("/v1/profiles/" + profile + "/agar-cdp/" + id + "/assessment", signal),
+        );
+      },
+      async assess(profile: string, id: string, body: SmeAgarDecisionInput, key: string) {
+        await checkpoint(true);
+        return smeAgarFieldSchema.parse(
+          await read("/v1/profiles/" + profile + "/agar-cdp/" + id + "/assessment", life.signal, {
+            method: "POST",
+            json: body,
+            headers: { "Idempotency-Key": key },
+          }),
+        );
+      },
       id: m.user.id,
       key: ["sme-workspace", identity, proof],
       manager,

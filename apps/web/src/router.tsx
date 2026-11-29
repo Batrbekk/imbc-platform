@@ -110,6 +110,8 @@ export const routes: RouteObject[] = [
             handle: { title: "siteSurvey.requestsTitle" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/site-survey-requests"), (m) => m.Component),
           },
+          {path:"reviews/agar-assessment/:profileId/:recordId",handle:{title:"smeAgarField.title"} satisfies AppRouteHandle,
+            lazy:lazyPage(()=>import("@/features/sme-tasks/agar-field"),m=>m.AgarFieldPage)},
           {path:"reviews/site-inspection/:profileId/:requestId",handle:{title:"smeField.title"} satisfies AppRouteHandle,
             lazy:lazyPage(()=>import("@/features/sme-tasks/survey-field"),m=>m.SurveyFieldPage)},
           {

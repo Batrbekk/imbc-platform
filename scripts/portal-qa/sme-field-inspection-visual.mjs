@@ -2,15 +2,18 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-const [out, dist] = process.argv.slice(2),
+const [out, dist, mode = 'inspection'] = process.argv.slice(2),
   ref = path.resolve('design-reference/imbc-portal');
 if (!out || !dist || !path.isAbsolute(out) || !path.isAbsolute(dist) || (await fs.readdir(out)).length)
   throw Error('Pass an empty absolute output directory and a built web directory');
+if (!['inspection', 'agar'].includes(mode)) throw Error('Select inspection or agar');
+const isAgar = mode === 'agar',
+  type = isAgar ? 'agar_assessment' : 'site_inspection';
 const R = 'http://127.0.0.1:48331',
   C = 'http://127.0.0.1:48332',
   uid = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const referenceJS =
-  'window.drawField=()=>{const F=window.FinalUI;F.role="sme";RBAC.activate("sme");F.state.view="review";document.getElementById("view-final").innerHTML=SmeFieldReview.render(F,{type:"site_inspection",companyId:"x",task:window.fixtureTask});I18N.localize(document.body);};';
+  'window.drawField=()=>{const F=window.FinalUI;F.role="sme";RBAC.activate("sme");F.state.view="review";document.getElementById("view-final").innerHTML=SmeFieldReview.render(F,{type:window.fixtureTask.type,companyId:"x",task:window.fixtureTask});I18N.localize(document.body);};';
 const scripts = ['js/rbac.js', 'js/i18n.js', 'js/ui.js', 'js/sme-field-review.js', 'render-reference.js'];
 const css = [...(await fs.readFile(ref + '/index.html', 'utf8')).matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)]
   .map((m) => m[0])
@@ -37,7 +40,7 @@ async function send(r, p) {
 
 const profileId = uid(3),
   requestId = uid(4),
-  route = '/reviews/site-inspection/' + profileId + '/' + requestId;
+  route = (isAgar ? '/reviews/agar-assessment/' : '/reviews/site-inspection/') + profileId + '/' + requestId;
 const site = { siteId: uid(5), revisionId: uid(6), address: 'North workshop', city: null },
   company = 'Factory Z',
   bin = '000000000000',
@@ -45,7 +48,7 @@ const site = { siteId: uid(5), revisionId: uid(6), address: 'North workshop', ci
 const task = {
   id: requestId,
   profileId,
-  kind: 'site_inspection',
+  kind: type,
   company,
   bin,
   createdAt: at,
@@ -53,7 +56,7 @@ const task = {
   status: 'in_progress',
   revision: '1',
   threadId: null,
-  productId: null,
+  productId: isAgar ? uid(10) : null,
   closedAt: null,
 };
 const results = [],
@@ -72,18 +75,25 @@ try {
       await ctx.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: C }]);
       const apiCalls = [];
       await ctx.addInitScript(
-        ({ R, locale, site, company, bin, at }) => {
+        ({ R, locale, site, company, bin, at, type, productId }) => {
           if (location.origin !== R) return;
           localStorage.setItem('imbc-portal-language', locale);
           window.fixtureTask = {
             id: 't',
-            type: 'site_inspection',
+            type,
+            productId,
             companyId: 'x',
             sourceCreatedAt: at,
             createdAt: at,
             siteId: site.siteId,
           };
-          window.IMBC_DATA = { reference: { ALL_REGIONS: [] }, context: {}, companies: [] };
+          window.IMBC_DATA = {
+            reference: { ALL_REGIONS: [] },
+            context: {},
+            companies: [],
+            agarProjects: [],
+            manufacturer: { standards: [{ id: productId, group: 'G', files: { STR: { name: 'Synthetic STR' } } }] },
+          };
           window.AppShell = {
             get activeUI() {
               return window.FinalUI;
@@ -94,12 +104,19 @@ try {
             get: () => ({ approved: { general: { sites: [{ id: site.siteId, address: site.address }] } } }),
           };
           window.SmeRecords = {
-            company: () => ({ id: 'x', name: company, bin, products: [] }),
+            company: () => ({
+              id: 'x',
+              name: company,
+              bin,
+              products: [
+                { id: productId, group: 'G', name: 'Pump 15', tnved: '001230', kpved: '28.13', siteId: site.siteId },
+              ],
+            }),
             state: { reviewEvents: [] },
           };
           window.SmeTasks = { canWork: () => true };
         },
-        { R, locale, site, company, bin, at },
+        { R, locale, site, company, bin, at, type, productId: task.productId },
       );
       await ctx.route('**/*', async (r) => {
         const u = new URL(r.request().url()),
@@ -129,6 +146,27 @@ try {
         if (p.startsWith('api/')) {
           const method = r.request().method();
           apiCalls.push({ p, method });
+          if (
+            isAgar &&
+            method === 'POST' &&
+            p === 'api/v1/staff/technical-requirements/' + uid(12) + '/documents/' + uid(13) + '/page'
+          ) {
+            const req = r.request().postDataJSON();
+            if (req.expectedAccountId !== uid(1) || req.expectedOrganizationId !== uid(2) || req.page !== 1)
+              throw Error('Unbound STR read');
+            const bytes = Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKZkAAAAASUVORK5CYII=',
+              'base64',
+            );
+            return r.fulfill({
+              headers: {
+                'Content-type': 'image/png',
+                'Content-Length': String(bytes.length),
+                'x-imbc-page-count': '1',
+              },
+              body: bytes,
+            });
+          }
           if (method !== 'GET') throw Error('Unexpected mutation');
           const role = 'expert',
             me = {
@@ -147,11 +185,29 @@ try {
           const val =
             p === 'api/auth/me'
               ? me
-              : p === 'api/v1/sme/tasks/site_inspection/' + requestId
+              : p === 'api/v1/sme/tasks/' + type + '/' + requestId
                 ? { task, history: [], surveyResults: [] }
-                : p === 'api/v1/profiles/' + profileId + '/site-surveys/requests/' + requestId + '/field'
-                  ? { profileId, requestId, sites: [site], requestedSite: site, resultSite: null, result: null }
-                  : { items: [], total: 0, offset: 0, limit: 10 };
+                : isAgar && p === 'api/v1/profiles/' + profileId + '/agar-cdp/' + requestId + '/assessment'
+                  ? {
+                      profileId,
+                      recordId: requestId,
+                      expectedUpdatedAt: '2026-11-01T12:00:00.000000Z',
+                      product: {
+                        id: uid(10),
+                        productLineId: uid(11),
+                        nameEn: 'Pump 15',
+                        nameRu: 'Pump 15',
+                        tnVed: '001230',
+                        kpved: ['28.13'],
+                        site: site.address,
+                        current: true,
+                      },
+                      str: { productId: uid(12), documentId: uid(13), label: 'Synthetic STR' },
+                      decision: null,
+                    }
+                  : p === 'api/v1/profiles/' + profileId + '/site-surveys/requests/' + requestId + '/field'
+                    ? { profileId, requestId, sites: [site], requestedSite: site, resultSite: null, result: null }
+                    : { items: [], total: 0, offset: 0, limit: 10 };
           return r.fulfill({ json: val });
         }
         return p.startsWith('assets/') || p.startsWith('fonts/') || /\.(woff2?|svg)$/.test(p)
@@ -166,7 +222,9 @@ try {
         page.setDefaultTimeout(8000);
         await page.goto(side === 'reference' ? R + '/index.html' : C + route);
         if (side === 'reference') await page.evaluate(() => window.drawField());
-        const root = page.locator('[data-screen="SME-SITE-INSPECTION"]');
+        const root = page.locator(
+          isAgar ? '[data-screen="SME-AGAR-ASSESSMENT"]' : '[data-screen="SME-SITE-INSPECTION"]',
+        );
         await root.getByText(site.address, { exact: true }).first().waitFor();
         await page.evaluate(() => document.fonts.ready);
         const geometry = await root.evaluate((f) => {
@@ -180,6 +238,7 @@ try {
             parts: Object.fromEntries(
               [
                 '.field-review-nav',
+                '.field-review-str',
                 '.page-header',
                 '.field-review-card-head',
                 '.field-review-request',
@@ -211,22 +270,45 @@ try {
           await form.waitFor();
           if ((await fileInput.getAttribute('accept')) !== '.pdf,application/pdf')
             throw Error('wrong attachment types');
-          await root.locator('#fr-visit').fill('2026-11-22');
-          await root.locator('#fr-result').click();
-          await page.locator('[role=option][data-fv*="no"]').click();
-          const submit = root.getByRole('button', { name: await root.locator('footer [type=submit]').innerText() });
-          if (!(await submit.isEnabled())) throw Error('No negative result without PDF');
-          await root.locator('#fr-result').click();
-          await page.locator('[role=option][data-fv*="yes"]').click();
-          await submit.click();
-          await root.getByRole('alert').waitFor();
-          if (apiCalls.some((x) => x.method !== 'GET')) throw Error('Unsigned result was sent');
+          if (isAgar) {
+            await root.locator('#fr-plan').fill('Synthetic action plan');
+            await root.locator('#fr-status').click();
+            await page.locator('[role=option][data-fv*="recommendations_issued"]').click();
+            await root.locator('footer [type=submit]').click();
+            await root.getByRole('alert').waitFor();
+            await root.locator('.field-review-str button').click();
+            await page.getByRole('dialog').waitFor();
+            await page.getByRole('dialog').locator('img').first().waitFor();
+            if (
+              !apiCalls.some(
+                (x) => x.p === 'api/v1/staff/technical-requirements/' + uid(12) + '/documents/' + uid(13) + '/page',
+              )
+            )
+              throw Error('Wrong STR document');
+            await page.keyboard.press('Escape');
+            await page.getByRole('dialog').waitFor({ state: 'hidden' });
+          } else {
+            await root.locator('#fr-visit').fill('2026-11-22');
+            await root.locator('#fr-result').click();
+            await page.locator('[role=option][data-fv*="no"]').click();
+            const submit = root.getByRole('button', { name: await root.locator('footer [type=submit]').innerText() });
+            if (!(await submit.isEnabled())) throw Error('No negative result without PDF');
+            await root.locator('#fr-result').click();
+            await page.locator('[role=option][data-fv*="yes"]').click();
+            await submit.click();
+            await root.getByRole('alert').waitFor();
+            if (apiCalls.some((x) => x.method !== 'GET')) throw Error('Unsigned result was sent');
+          }
           await page.setViewportSize({ width: 375, height: 830 });
           await form.waitFor({ state: 'detached' });
           if (await fileInput.count()) throw Error('rotation left upload mounted');
           await page.setViewportSize({ width: 1200, height: 850 });
           await form.waitFor();
-          if ((await root.locator('#fr-visit').inputValue()) !== '2026-11-22') throw Error('rotation lost draft');
+          if (
+            (await root.locator(isAgar ? '#fr-plan' : '#fr-visit').inputValue()) !==
+            (isAgar ? 'Synthetic action plan' : '2026-11-22')
+          )
+            throw Error('rotation lost draft');
           const back = root.locator('.field-review-nav a');
           if ((await back.getAttribute('href')) !== '/reviews?tab=mine') throw Error('queue scope lost');
         }
