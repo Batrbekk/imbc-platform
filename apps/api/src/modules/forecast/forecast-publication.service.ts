@@ -95,6 +95,13 @@ export class ForecastPublicationService {
         // Older installations use this endpoint. Modern publication additionally pins the
         // edition revision and each registered commodity PDF under the same database lock.
         if (action === 'publish' && (await tx.execute<{installed:boolean}>(sql`select to_regclass('public.portal_forecast_release') is not null installed`)).rows[0]?.installed) {
+          // The legacy SQL writer is revoked after 0090. Its active-account check must
+          // still run before returning the new publication requirement to a stale session.
+          const active = await tx.execute(sql`select a.id from public.user_accounts a
+            join public.organizations o on o.id=a.organization_id
+            where a.id=${actor.id} and a.organization_id=${actor.organizationId}
+              and a.state='active' and a.role='administrator' and o.type='imbc' for share of a,o`);
+          if (!active.rows.length) throw denial();
           throw new ProblemException(409, 'forecast_documents_required', 'Публикация требует проверки привязанных PDF.');
         }
         // Building the exact scope hashes a large edition, while lock acquisition remains bounded.

@@ -61,7 +61,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
         legacyBucket: 'forecast-http-fixture-legacy',
         drain,
       });
-      await applyMigrations(owner, folder);
+      // This writer was authoritative up to the addition of file-bound editions in 0090.
+      await applyMigrations(owner, folder, undefined, {untilTag: '0089_sme_agar_decision'});
       const organizationId = (await owner.query<{ id: string }>("select id from organizations where type='imbc'"))
         .rows[0]!.id;
       async function actor(role: 'administrator' | 'director'): Promise<AuthUser> {
@@ -507,6 +508,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       await expectHttp(await api.send('POST', publishUrl, 'administrator', {
         ...body, operationKey: randomUUID(), expectedCurrentVersionId: nextDraft.versionId,
       }), 409, 'forecast_draft_unavailable');
+      const beforeUpgrade = await counts();
+      await applyMigrations(owner, folder);
+      await applyAppRoleGrants(owner, role);
+      // The old URL is closed after 0090. Stale credentials never learn the new
+      // publication precondition and no legacy replay can mutate the previous edition.
+      await expectHttp(await api.send('POST', publishUrl, 'administrator', body), 409, 'forecast_documents_required');
+      await owner.query("update user_accounts set state='inactive' where id=$1", [admin.id]);
+      await expectAllDenied();
+      await owner.query("update user_accounts set state='active' where id=$1", [admin.id]);
+      expect((await owner.query(policySql, ['deny'])).rowCount).toBe(1);
+      await expectAllDenied();
+      expect((await owner.query(policySql, ['allow'])).rowCount).toBe(1);
+      expect(await counts()).toEqual(beforeUpgrade);
       writeNativeArtifact(
         'forecast-administration-mounted.json',
         JSON.stringify(
