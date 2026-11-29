@@ -736,7 +736,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
       data: first.data,
       selectedContactRoles: first.selectedContactRoles,
     });
-    expect(current.data.contacts[0].fullName).toBe('Updated submitted name');
+    expect(current.data.contacts[0]?.fullName).toBe('Updated submitted name');
     await expect(workbench.section(other, second.assignmentId, 'contacts')).rejects.toMatchObject({
       code: 'forbidden',
     });
