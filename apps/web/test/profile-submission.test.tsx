@@ -381,7 +381,7 @@ describe("manufacturer Send and Unlock", () => {
     );
   });
 
-  it("MAN-41/MAN-42: lists the missing fields by section before confirmation and after a refusal", async () => {
+  it("MAN-41: lists the missing fields by section before confirmation and holds the confirmation until 100 %", async () => {
     const missing: Partial<Record<(typeof SECTION_KINDS)[number], { path: string; code: string }[]>> = {
       main_information: [{ path: "companyPhone", code: "required" }],
       contacts: [
@@ -413,16 +413,6 @@ describe("manufacturer Send and Unlock", () => {
           ],
         },
       },
-      "POST /api/v1/profiles/own/submit": () =>
-        Response.json(
-          {
-            code: "profile_incomplete",
-            title: "private",
-            missing: [{ kind: "personnel", path: "organisationChartIds", code: "organisation_chart_required" }],
-            requirements: [],
-          },
-          { status: 400 },
-        ),
     });
     const { user } = renderRoute("/profile", { locale: "en" });
     const dialog = await openSend(user);
@@ -439,6 +429,28 @@ describe("manufacturer Send and Unlock", () => {
     expect(within(list).getByText("Contact 1 — Phone")).toBeTruthy();
     expect(within(list).getByText(`Product 1 — ${en.profileProducts.type}`)).toBeTruthy();
     expect(await within(list).findByText("Required document: Company charter")).toBeTruthy();
+    await user.click(dialog.getByRole("checkbox"));
+    expect((dialog.getByRole("button", { name: s.confirmSend }) as HTMLButtonElement).disabled).toBe(true);
+    expect(postBodies(api.requests)).toHaveLength(0);
+  });
+
+  it("MAN-42: a refusal names the missing fields, not only the section", async () => {
+    const api = fixture({
+      "POST /api/v1/profiles/own/submit": () =>
+        Response.json(
+          {
+            code: "profile_incomplete",
+            title: "private",
+            missing: [{ kind: "personnel", path: "organisationChartIds", code: "organisation_chart_required" }],
+            requirements: [],
+          },
+          { status: 400 },
+        ),
+    });
+    const { user } = renderRoute("/profile", { locale: "en" });
+    const dialog = await openSend(user);
+    const s = en.profileSubmission;
+    expect(dialog.queryByText(s.missingBefore)).toBeNull();
     await user.click(dialog.getByRole("checkbox"));
     await user.click(dialog.getByRole("button", { name: s.confirmSend }));
     const refused = await dialog.findByRole("list", { name: s.missingTitle });

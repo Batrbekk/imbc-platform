@@ -89,7 +89,8 @@ export function SubmissionWorkflow({
   const retryable = failure !== null && (!(failure instanceof ApiError) || failure.status >= 500);
   const needsReload = requiresReread;
   // MAN-41, MAN-42: what the saved sections still lack, shown before the confirmation instead of
-  // only after a refusal. Production does not block sending, as on the server.
+  // only after a refusal. "Send" is available only at 100 %, so the confirmation waits for these.
+  // Production does not block sending, as on the server, which still decides (GEN-08).
   const knownMissing: MissingItem[] = overview.sections.flatMap((section) =>
     section.kind === "production" || !section.available
       ? []
@@ -149,7 +150,7 @@ export function SubmissionWorkflow({
       pendingEdits || window.matchMedia(SMALL_SCREEN_QUERY).matches ||
       busyRef.current ||
       requiresReread ||
-      (action.kind === "send" && !accurate) ||
+      (action.kind === "send" && (!accurate || knownMissing.length > 0)) ||
       (failure && !retryable)
     )
       return;
@@ -287,7 +288,10 @@ export function SubmissionWorkflow({
             </Button>
             <Button
               disabled={
-                busy || requiresReread || (action?.kind === "send" && !accurate) || Boolean(failure && !retryable)
+                busy ||
+                requiresReread ||
+                (action?.kind === "send" && (!accurate || knownMissing.length > 0)) ||
+                Boolean(failure && !retryable)
               }
               onClick={() => void confirm()}
             >
