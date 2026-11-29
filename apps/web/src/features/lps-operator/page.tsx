@@ -18,6 +18,8 @@ import { OperatorLpsFilters } from "./filters";
 import { changeOperatorLpsParams,operatorLpsRequest,readOperatorLpsParams } from "./params";
 import { OperatorLpsTable } from "./table";
 import { OperatorLpsValue } from "./values";
+import { ErrorState } from "@/portal/ui/error-state";
+import { Button as PortalButton } from "@/portal/ui/button";
 import { LocalizationProjects,ProjectDetails } from "./projects";
 const isProject=(value:LpsOperatorEntry|LpsProject):value is LpsProject=>'potential' in value;
 const isProjectOverview=(value:LpsOperatorDashboard|LpsProjectOverview):value is LpsProjectOverview=>'potentialByStatus' in value;
@@ -98,10 +100,12 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
     }catch(error){if(active()){if(terminal(error))refuse(error,heldDetail);else setRecoveryError(error);}}
     finally{if(alive.current&&sequence===recoverySequence.current)setRecovering(false);}
   };
-  const failure=(error:unknown)=>{const key=error instanceof ApiError?(terminal(error)?'forbidden':error.status===503?'busy':error.status===400?'invalidFilters':'unexpected'):'unexpected';return <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t(key)}<Button variant="outline" disabled={recovering} onClick={()=>void retry()}>{recovering?t('loading'):t('retry')}</Button></AlertDescription></Alert>;};
+  const failure=(error:unknown)=>{const key=error instanceof ApiError?(terminal(error)?'forbidden':error.status===503?'busy':error.status===400?'invalidFilters':'unexpected'):'unexpected';if(projectMode)return <ErrorState title={t(key)} onRetry={()=>{if(!recovering)void retry();}}/>;return <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t(key)}<Button variant="outline" disabled={recovering} onClick={()=>void retry()}>{recovering?t('loading'):t('retry')}</Button></AlertDescription></Alert>;};
   if(!me.data||me.isError||me.isFetching)return <>{title}<SessionStatus error={me.isError} retry={()=>void me.refetch()}/></>;
+  if(!allowed&&projectMode)return <>{title}<p className="error-retry" role="alert">{t('forbidden')}</p></>;
   if(!allowed)return <>{title}<Alert variant="destructive"><AlertDescription>{t('forbidden')}</AlertDescription></Alert></>;
   if(refusal||failed)return <>{title}{failure(refusal?.error??failed!.error)}</>;
+  if(!query&&projectMode)return <>{title}<h1 className="page-title">{p('title')}</h1><div role="alert" className="error-retry">{t('invalidFilters')} <PortalButton label={t('clear')} onClick={()=>setSearch({})}/></div></>;
   if(!query)return <>{title}<h1 className="text-2xl font-semibold">{t('title')}</h1><Alert variant="destructive"><AlertDescription>{t('invalidFilters')}</AlertDescription></Alert><Button onClick={()=>setSearch({})}>{t('clear')}</Button></>;
   if(projectMode&&'potentials' in query) {
     const terminalDetail=details.data&&isProject(details.data)?details.data:null;

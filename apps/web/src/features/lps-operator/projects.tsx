@@ -1,14 +1,17 @@
 import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
-import { type ReactNode, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
-import { Link } from "react-router";
+import { type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
+import { Panel } from "@/portal/ui/panel";
+import { Button, buttonClass } from "@/portal/ui/button";
+import { RowMenu } from "@/portal/ui/row-menu";
 import { useFormat } from "@/i18n/format";
 import { Choice } from "@/portal/ui/choice";
-import { CompanyLogo } from "@/portal/ui/logo";
+import { initials } from "@/portal/ui/format";
+import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { SortGlyph } from "@/portal/ui/data-table";
@@ -19,6 +22,11 @@ const stages = [
   ["planning", "calendar-blank"], ["in_process", "gear"], ["localized", "check-circle"], ["on_hold", "pause-circle"],
 ] as const;
 const columns = ["company", "scopeDescription", "regions", "status", "potential", "plannedLaunch", "lastUpdatedOn"] as const;
+const tableCell = {
+  company:"py-3.5 px-4 whitespace-nowrap", scopeDescription:"py-3.5 px-3.5 text-slate-900 font-medium max-w-[250px]",
+  regions:"py-3.5 px-3.5 max-w-[260px]",status:"py-3.5 px-3.5 whitespace-nowrap",potential:"py-3.5 px-3.5 whitespace-nowrap",
+  plannedLaunch:"py-3.5 px-3.5 text-slate-800 font-medium tabular-nums whitespace-nowrap",lastUpdatedOn:"py-3.5 px-3.5 text-right text-slate-500 tabular-nums whitespace-nowrap text-[12.5px]",
+};
 const pageButtons = ["table", "cards"] as const;
 type Facet = "commodityTypeIds" | "regionIds" | "statusIds" | "potentials";
 const snapshot = (query: LpsProjectQuery): Record<Facet, string[]> => ({
@@ -29,22 +37,24 @@ type Patch = Record<string, string | string[] | null>;
 function PotentialBadge({ value }: { value: LpsPotential | null }) {
   const t = useTranslations("lpsProjects");
   return value
-    ? <span className={`project-potential-badge project-potential-${value}`}><span className="project-potential-dot"/>{t(`levels.${value}`)}</span>
+    ? <span className={`project-potential-badge project-potential-${value}`}><span className="project-potential-dot" aria-hidden="true"/>{t(`levels.${value}`)}</span>
     : <span className="text-slate-500">{t("levels.none")}</span>;
 }
 
-function StageBadge({ status }: { status: LpsOperatorReference }) {
+function StageBadge({ status, detail=false }: { status: LpsOperatorReference; detail?:boolean }) {
   const locale = useLocale();
-  const tone = status.code==="localized" ? "border-green-200 bg-green-50 text-green-700"
-    : status.code==="in_process" ? "border-blue-200 bg-blue-50 text-blue-700"
-    : status.code==="on_hold" ? "border-slate-200 bg-slate-100 text-slate-700"
-    : "border-slate-200 bg-slate-50 text-slate-600";
-  return <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11.5px] font-medium ${tone}`}>{operatorLpsName(status, locale)}</span>;
+  const tone = status.code==="localized" ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+    : status.code==="in_process" ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-slate-100 text-slate-700 border-slate-200";
+  const name=operatorLpsName(status,locale);
+  return <span className={`inline-flex items-center px-2.5 ${detail?"py-1 text-xs":"py-0.5 text-[11.5px]"} rounded-full border font-medium whitespace-nowrap ${tone}`} title={name}>{name}</span>;
+}
+function Monogram({name,card=false}:{name:string;card?:boolean}) {
+  return <span aria-hidden="true" className={`${card?"w-9 h-9 text-xs":"w-8 h-8 text-[11px]"} rounded-[8px] border font-semibold flex items-center justify-center shrink-0 bg-slate-50 text-slate-700 border-border`}>{initials(name)}</span>;
 }
 
 function CompanyName({ row }: { row: LpsProject }) {
   return row.manufacturerProfileId
-    ? <Link className="project-company-link" to={`/companies/${row.manufacturerProfileId}`}>{row.company.name}</Link>
+    ? <Link className="project-company-link" data-fa="lps-open-profile" data-fv={row.id} to={`/companies/${row.manufacturerProfileId}`}>{row.company.name}</Link>
     : <span>{row.company.name}</span>;
 }
 
@@ -93,7 +103,7 @@ function ProjectOverview({ overview, facets, query, change, clear }: {
               </span>)}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums">{format.number(count)}</span>
             {status&&<div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>potential?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
-              <span className="project-potential-dot"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
+              <span className="project-potential-dot" aria-hidden="true"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
             </button>]:[])}</div>}
           </div>;
         })}</div>
@@ -190,15 +200,27 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
-  const isMobile=useSmallScreen();
+  const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
   const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ")||"—";
-  const openButton=(row:LpsProject)=><Button variant="outline" size="sm" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{legacy("details")}</Button>;
+  const scopeButton=(row:LpsProject)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{row.scopeDescription}</button>;
+  const onRowClick=(event:MouseEvent<HTMLElement>,row:LpsProject)=>{
+    if(!(event.target instanceof Element)||event.target.closest("a,button,[role=menu]"))return;
+    const trigger=event.currentTarget.querySelector<HTMLButtonElement>("[id^='project-open-']");
+    if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
+  };
+  const menu=(row:LpsProject)=><RowMenu fa="project-menu" fv={row.id} name={row.company.name} items={[
+    {id:"project-detail",label:actionLabel("project"),icon:"file-text",onSelect:()=>{
+      const trigger=document.getElementById("project-open-"+row.id)??document.querySelector<HTMLElement>(`[data-card-key="lps:${row.id}"]`);
+      if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
+    }},
+    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[])
+  ]}/>;
   const sort=(column:string)=>change({sort:column,direction:query.sort===column&&query.direction==="asc"?"desc":"asc"});
   const field=(row:LpsProject,column:typeof columns[number])=>{
     switch(column){
-      case "company": return <div className="flex items-center gap-3"><CompanyLogo name={row.company.name}/><CompanyName row={row}/></div>;
-      case "scopeDescription": return <><span className="text-slate-900 font-medium">{row.scopeDescription}</span><div className="text-xs text-slate-500">{references(row.commodityTypes)}</div></>;
-      case "regions": return references(row.regions);
+      case "company": return <div className="flex items-center gap-3"><Monogram name={row.company.name}/><CompanyName row={row}/></div>;
+      case "scopeDescription": return scopeButton(row);
+      case "regions": return <><div className="text-slate-800 font-medium">{references(row.regions)}</div><div className="text-xs text-slate-500 mt-0.5 leading-snug">{references(row.commodityTypes)}</div></>;
       case "status": return <StageBadge status={row.status}/>;
       case "potential": return <PotentialBadge value={row.potential}/>;
       case "plannedLaunch": return row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—";
@@ -212,20 +234,23 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile}/>
     <div className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&<p className="p-4 text-sm text-slate-600" role="status">{legacy("loading")}</p>}
-      {!pending&&!error&&!items.length&&<p className="p-4 text-sm text-slate-600">{legacy("empty")}</p>}
-      {!!items.length&&(cards||isMobile?<div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-3 p-3">
-        {items.map(row=><article key={row.id} className="lps-row-trigger bg-white border border-border rounded-[10px] p-4 shadow-xs flex flex-col justify-between gap-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div>{field(row,"company")}<p className="text-xs text-slate-500">{field(row,"regions")}</p></div>{openButton(row)}</div>
-          <div>{field(row,"scopeDescription")}</div>
+      {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}
+      {!!items.length&&(isMobile?<MobileCardList label={t("title")}>{items.map(row=><MobileRowCard key={row.id}
+        title={row.scopeDescription} open={{fa:"lps",fv:row.id,onClick:()=>{const trigger=document.querySelector<HTMLButtonElement>(`[data-card-key="lps:${row.id}"]`);if(trigger)open(row.id,trigger);}}}
+        badges={[<StageBadge key="stage" status={row.status}/>,<PotentialBadge key="potential" value={row.potential}/>]} menu={menu(row)}
+        fields={[{label:t("company"),value:<CompanyName row={row}/>},{label:t("regions"),value:field(row,"regions")},{label:t("plannedLaunch"),value:field(row,"plannedLaunch")}]}/>)}</MobileCardList>:cards?<div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 bg-slate-50/40">
+        {items.map(row=><article key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger bg-white border border-border hover:border-slate-300 hover:shadow-cardHover rounded-[10px] p-4 shadow-xs transition-all flex flex-col justify-between gap-3.5 cursor-pointer">
+          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5 min-w-0"><Monogram name={row.company.name} card/><div className="min-w-0"><div className="text-[14px] font-semibold"><CompanyName row={row}/></div><div className="text-xs text-slate-500 truncate">{references(row.regions)}</div></div></div>{menu(row)}</div>
+          <div><div className="text-[13px] font-medium text-slate-900">{field(row,"scopeDescription")}</div><div className="text-xs text-slate-500 mt-0.5">{references(row.commodityTypes)}</div></div>
           <div className="flex flex-wrap items-center gap-1.5">{field(row,"status")}{field(row,"potential")}</div>
           <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500 tabular-nums"><span>{t("plannedLaunch")}: {field(row,"plannedLaunch")}</span><span>{t("lastUpdatedOn")}: {field(row,"lastUpdatedOn")}</span></div>
         </article>)}</div>:<div className="w-full overflow-x-auto"><table className="lps-table w-full border-collapse text-left">
-        <colgroup>{[15,18,16,13,11,10,10,7].map((width,index)=><col key={index} style={{width:`${width}%`}}/>)}</colgroup>
+        <colgroup>{[15,18,16,13,11,10,10,7].map((width,index)=><col key={index} style={{width:index===7?"max(7%, 84px)":`${width}%`}}/>)}</colgroup>
         <thead><tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
           {columns.map(column=><th key={column} scope="col" className="py-3 px-4" aria-sort={query.sort===column?(query.direction==="asc"?"ascending":"descending"):"none"}><button className="inline-flex items-center gap-1.5 text-left" type="button" onClick={()=>sort(column)}>{t(column)}<SortGlyph direction={query.sort===column?query.direction:null}/></button></th>)}
           <th scope="col" className="py-3 px-4"><span className="sr-only">{legacy("details")}</span></th>
-        </tr></thead><tbody className="divide-y divide-slate-100 text-[13px]">{items.map(row=><tr key={row.id} className="lps-row-trigger group hover:bg-slate-50/90 transition-colors">
-          {columns.map(column=><td className="py-3.5 px-4 align-top break-words" key={column}>{field(row,column)}</td>)}<td className="py-3.5 px-4 text-right align-top">{openButton(row)}</td>
+        </tr></thead><tbody className="divide-y divide-slate-100 text-[13px]">{items.map(row=><tr key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger group hover:bg-slate-50/90 transition-colors cursor-pointer">
+          {columns.map(column=><td className={tableCell[column]} key={column}>{field(row,column)}</td>)}<td className="row-actions-cell">{menu(row)}</td>
         </tr>)}</tbody></table></div>)}
       </div>{total!==undefined&&total>0&&<ProjectPagination query={query} total={total} change={change}/>}
     </div>
@@ -252,18 +277,20 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
 export function ProjectDetails({ row, close, status }: { row:LpsProject|null; close:()=>void; status:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
-  return <Sheet open onOpenChange={value=>{if(!value)close();}}>
-    <SheetContent showCloseButton={false} className="w-full overflow-y-auto sm:max-w-xl">
-      <SheetHeader className="border-b border-border"><SheetTitle>{row?.company.name??legacy("details")}</SheetTitle><SheetDescription>{t("title")}</SheetDescription></SheetHeader>
-      {status??(row?<dl className="grid grid-cols-2 gap-4 px-4 py-2">
-        {([
-          ["company",row.manufacturerProfileId?<CompanyName row={row}/>:<>{row.company.name}<p className="text-xs text-slate-500">{t("noProfile")}</p></>],
-          ["scopeDescription",row.scopeDescription],["regions",refs(row.regions)],["commodityTypes",refs(row.commodityTypes)],
-          ["status",<StageBadge status={row.status}/>],["potential",<PotentialBadge value={row.potential}/>],
-          ["plannedLaunch",row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—"],["lastUpdatedOn",format.date(row.lastUpdatedOn)],
-        ] as const).map(([label,value])=><div key={label} className="min-w-0"><dt className="mb-1 text-xs text-slate-500">{t(label)}</dt><dd className="break-words">{value}</dd></div>)}
-      </dl>:<p className="px-4" role="status">{legacy("loading")}</p>)}
-      <div className="px-4"><SheetClose render={<Button variant="outline"/>}>{legacy("close")}</SheetClose></div>
-    </SheetContent>
-  </Sheet>;
+  return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
+    footer={<><Button label={legacy("close")} data-fa="close-panel"/>{row&&(row.manufacturerProfileId
+      ?<Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>
+      :<span className="text-xs text-slate-500">{t("noProfile")}</span>)}</>}>
+    {status??(row?<div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2"><StageBadge status={row.status} detail/><PotentialBadge value={row.potential}/></div>
+      <div className="rounded-[10px] border border-border bg-slate-50/70 p-4 space-y-3">
+        <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{row.scopeDescription}</div></div>
+        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
+          <div><div className="text-xs text-slate-500">{t("regions")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5">{row.regions.length?refs(row.regions):t("notSpecified")}</div></div>
+          <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—"}</div></div>
+        </div>
+      </div>
+      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],["lastUpdatedOn",format.date(row.lastUpdatedOn)]].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className="font-medium text-slate-900 text-right">{value}</dd></div>)}</dl>
+    </div>:<p role="status">{legacy("loading")}</p>)}
+  </Panel>;
 }

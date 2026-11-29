@@ -28,6 +28,8 @@ export interface LpsAuthority {
   recover: (proof: (signal: AbortSignal) => Promise<void>) => Promise<void>;
 }
 
+export const mayLinkProfile = (authority:LpsAuthority) => Boolean(authority.visible && authority.me && can(authority.me.user.role,"catalog.search") && can(authority.me.user.role,"profile.read"));
+
 export const LpsAuthorityContext = createContext<LpsAuthority | null>(null);
 
 export function useLpsAuthority() {

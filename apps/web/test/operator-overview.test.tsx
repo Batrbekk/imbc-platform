@@ -74,6 +74,21 @@ describe("operator overview OP-01", () => {
     expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50%");
   });
 
+  it("shows an unloaded year rather than zero KPI values; catalogue distinguishes this from no matches", async () => {
+    const counts = { under_assessment: 0, recommendations_issued: 0, in_implementation: 0, ceased: 0 };
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/dashboard/overview": { body: { ...OVERVIEW, agar: { year: 2026, total: 0, counts } } },
+      "GET /api/v1/catalog/search": { body: { contractVersion: 2, view: "public", items: [], total: 0, page: 1, pageSize: 20, agarRoster: { year: 2025, loaded: false } } },
+    });
+    const { router } = renderRoute("/dashboard", { locale: "en" });
+    const region = await screen.findByRole("region", { name: en.portal.overview.agar.title });
+    expect(within(region).getByText("The 2026 programme participant list has not been loaded.")).toBeTruthy();
+    expect(region.querySelector("[data-agar-kpi]")).toBeNull();
+    await router.navigate("/catalog?agarYear=2025");
+    expect(await screen.findByText("The 2025 programme participant list has not been loaded.")).toBeTruthy();
+  });
+
   it("drills into a roster status and shows the year/status crumb with a reset", async () => {
     const api = stubApi({
       "GET /api/auth/me": { body: OPERATOR },

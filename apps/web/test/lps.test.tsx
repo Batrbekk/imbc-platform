@@ -190,6 +190,28 @@ describe("LPS producer-independent register", () => {
     await screen.findByText(en.lps.errors.companyInUse);
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
+  it("links only a selected published profile found by name or BIN, with no UUID field", async () => {
+    const profile = {id:lpsId(94),name:"Fixture pump manufacturer",bin:"000000000000"};
+    const calls = stubLps("expert",{"GET /api/v1/lps/manufacturer-profiles":{body:{items:[profile]}},
+      [`PUT /api/v1/lps/entries/${LPS_ENTRY.id}`]:{body:{...LPS_ENTRY,manufacturerProfileId:profile.id}}});
+    const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
+    const dialog=await screen.findByRole("dialog");
+    const search=within(dialog).getByRole("searchbox",{name:"Search manufacturers by name or BIN"});
+    await user.type(search,"pump");await user.click(await within(dialog).findByRole("button",{name:/Fixture pump manufacturer/}));
+    expect(within(dialog).queryByDisplayValue(profile.id)).toBeNull();
+    await user.click(within(dialog).getByRole("button",{name:en.lps.save}));
+    await waitFor(()=>expect(JSON.parse(String(responses(calls,"PUT","entries")[0]?.[1]?.body??"{}")).manufacturerProfileId).toBe(profile.id));
+  });
+  it("administrators preserve a bound profile without receiving lookup choices or sending its identifier",async()=>{
+    const entry={...LPS_ENTRY,manufacturerProfileId:lpsId(94)};
+    const calls=stubLps("administrator",{"GET /api/v1/lps/entries":{body:lpsList([entry])},[`GET /api/v1/lps/entries/${entry.id}`]:{body:entry},[`PUT /api/v1/lps/entries/${entry.id}`]:{body:entry}});
+    const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
+    const dialog=await screen.findByRole("dialog");expect(within(dialog).queryByDisplayValue(entry.manufacturerProfileId)).toBeNull();
+    await user.click(within(dialog).getByRole("button",{name:en.lps.save}));
+    await waitFor(()=>expect(responses(calls,"PUT","entries")).toHaveLength(1));
+    expect(JSON.parse(String(responses(calls,"PUT","entries")[0][1]?.body))).not.toHaveProperty("manufacturerProfileId");
+    expect(calls.mock.calls.some(([url])=>String(url).includes("manufacturer-profiles"))).toBe(false);
+  });
   it("a new entry reuses the chosen company, uses the LPS default and preserves unknown values", async () => {
     const calls = stubLps("expert", { "POST /api/v1/lps/entries": (_url, init) => {
       const input = JSON.parse(String(init?.body));

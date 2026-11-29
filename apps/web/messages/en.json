@@ -167,7 +167,11 @@
     "importedAt": "Imported at",
     "openEdition": "Open",
     "viewEdition": "Open forecast through {year}, imported {date}",
-    "versionStates": { "draft": "Draft", "current": "Current publication", "superseded": "Previous publication" },
+    "versionStates": {
+      "draft": "Draft",
+      "current": "Current publication",
+      "superseded": "Previous publication"
+    },
     "sourceTitle": "Forecast workbook",
     "sourceHelp": "Choose the XLSX workbook and the approved mapping file that accompanies it.",
     "book": "Forecast workbook (.xlsx)",
@@ -2423,7 +2427,7 @@
     "lastDeleted": "Last deleted note — original history retained"
   },
   "lpsProjects": {
-    "title": "Localization projects",
+    "title": "Localization Projects",
     "subtitle": "Portfolio of localization projects",
     "count": "{count, plural, one {{total} project} other {{total} projects}}",
     "total": "Total projects",
@@ -2436,11 +2440,11 @@
     "status": "Stage",
     "potential": "Potential",
     "company": "Company",
-    "scopeDescription": "Localization object",
+    "scopeDescription": "Localization Scope",
     "regions": "Region",
     "commodityTypes": "Product type",
-    "plannedLaunch": "Launch plan",
-    "lastUpdatedOn": "Updated",
+    "plannedLaunch": "Planned Launch",
+    "lastUpdatedOn": "Date Updated",
     "view": "Register view",
     "table": "Table",
     "cards": "Cards",
@@ -2450,8 +2454,6 @@
     "searchFor": "Search: {term}",
     "segment": "{stage}, {potential}, {count}",
     "noProfile": "The company has no catalog profile.",
-    "profileId": "Catalog profile ID",
-    "profileHint": "Optional. Paste the profile ID from its catalog address. Links appear to operators only while the profile is visible.",
     "levels": {
       "high": "High",
       "medium": "Medium",
@@ -2468,7 +2470,20 @@
       "high": "High potential for localization.",
       "medium": "Moderate potential for localization.",
       "low": "Limited potential for localization."
-    }
+    },
+    "profileLookup": {
+      "label": "Catalog manufacturer",
+      "search": "Search manufacturers by name or BIN",
+      "hint": "Optional. Select a published profile from the search results.",
+      "unlink": "Remove link",
+      "loading": "Loading…",
+      "empty": "No published profiles found",
+      "unavailable": "Profile no longer available",
+      "open": "Open manufacturer profile"
+    },
+    "projectDetail": "Localization Project",
+    "classification": "Product Classification",
+    "notSpecified": "Not Specified"
   },
   "lpsOperator": {
     "title": "LPS register",
@@ -2910,7 +2925,6 @@
       "multiselect": "Multi-select",
       "selected": "Selected",
       "mapStats": "{count, plural, one {{total} manufacturer} other {{total} manufacturers}} ({share} of Kazakhstan)",
-      "mapSource": "© UNHCR / HDX; © OpenStreetMap contributors; Natural Earth",
       "groupName": "Group {group}",
       "groupsTitle": "Commodity groups (A–E)",
       "groupsHint": "Select a group or segment to filter",
@@ -2918,7 +2932,7 @@
       "topTypes": "Top commodity types",
       "topTypesHint": "Select a product type to filter the overview",
       "allTypes": "All types ({total})",
-      "findType": "Find a commodity type",
+      "findType": "Search by product type name",
       "emptyTypes": "No commodity types in the selection",
       "regions": {
         "abai": "Abai Region",
@@ -2950,6 +2964,7 @@
         "E": "Safety and other supplies"
       },
       "agar": {
+        "notLoaded": "The {year} programme participant list has not been loaded.",
         "title": "AGAR Development Programme",
         "subtitle": "Published programme participants for {year}. All entered at Tier 3.",
         "total": "Total participants",
@@ -2969,6 +2984,27 @@
           "in_implementation": "The manufacturer is implementing the recommendations.",
           "ceased": "Work in the programme is on hold."
         }
+      },
+      "mapOsm": "OpenStreetMap contributors",
+      "mapSourceLabel": "Map sources",
+      "publicDomain": "public domain",
+      "mapToggleHint": "Select to add or remove a region",
+      "typePanel": {
+        "all": "All ({n})",
+        "companies": "Companies",
+        "found": "Found: {n} of {total}",
+        "selected": "Selected: {n}",
+        "apply": "Apply in Overview",
+        "open": "Open in Manufacturers",
+        "empty": "No commodity types found",
+        "emptyHint": "Change the search or select another group",
+        "title": "All Product Types ({n})",
+        "placeholder": "Search by product type"
+      },
+      "mobileRanking": {
+        "expand": "All Regions and Cities ({count})",
+        "collapse": "Show Fewer Regions",
+        "hint": "Select regions and cities to compare manufacturers"
       }
     },
     "catalogue": {

@@ -101,6 +101,37 @@ describe('Human-approved LPS7 operator route',()=>{
     const detail=await screen.findByRole('dialog',{name:row.company.name});
     expect(within(detail).getByText(i18n.lps.tbd)).toBeTruthy();
   });
+  it("opens a project from the scope cell in the prototype detail panel and restores focus on Escape",async()=>{
+    stub("operator",projectEndpoints);const {user}=renderRoute("/lps/operator",{locale:"en"});
+    const table=await screen.findByRole("table");
+    await user.click(within(table).getByText(/Full permitted product description/));
+    const panel=await screen.findByRole("dialog",{name:row.company.name});
+    expect(panel.getAttribute("data-panel-kind")).toBe("lps-detail");
+    await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("keeps the accessible profile action in the project menu for a visible linked manufacturer",async()=>{
+    stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[{...project,manufacturerProfileId:id}]}}});
+    const {user,router}=renderRoute("/lps/operator",{locale:"en"});const table=await screen.findByRole("table");
+    await user.click(within(table).getByRole("button",{name:en.portal.ui.rowActions.forRow.replace("{name}",row.company.name)}));
+    await user.click(await screen.findByRole("menuitem",{name:en.portal.ui.rowActions.companyProfile}));
+    await waitFor(()=>expect(router.state.location.pathname).toBe("/companies/"+id));
+  });
+  it("can reset a filtered empty project portfolio from its empty state",async()=>{
+    stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[],total:0}}});
+    const {user,router}=renderRoute("/lps/operator?q=Nothing",{locale:"en"});
+    await user.click(await screen.findByRole("button",{name:en.portal.ui.resetFilters}));
+    await waitFor(()=>expect(router.state.location.search).toBe(""));
+  });
+  it("uses the localization object to open a phone card while keeping company navigation independent",async()=>{
+    mockSmallScreen(true);
+    const linked={...project,manufacturerProfileId:id};
+    stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[linked]}}});
+    const {user}=renderRoute("/lps/operator",{locale:"en"});
+    const name=await screen.findByRole("link",{name:row.company.name});expect(name.getAttribute("href")).toBe("/companies/"+id);
+    const card=name.closest("li.mobile-row-card");expect(card).toBeTruthy();
+    const open=within(card as HTMLElement).getByRole("button",{name:/Full permitted product description/});
+    await user.click(open);expect((await screen.findByRole("dialog")).dataset.panelKind).toBe("lps-detail");
+  });
   it('OP-04 mobile shows cards and applies stage or potential filters only on confirmation',async()=>{
     mockSmallScreen(true);
     stub('operator',projectEndpoints);const {user,router}=renderRoute('/lps/operator',{locale:'en'});

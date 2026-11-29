@@ -1,3 +1,4 @@
+import { ManufacturerProfilePicker } from "./manufacturer-profile-picker";
 import { LPS_POTENTIALS, lpsPotentialSchema } from "@imbc/contracts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { lpsEntryWriteSchema, type LpsCompanyRead, type LpsEntryRead } from "@imbc/contracts";
@@ -8,7 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { lpsApi } from "./api";
-import { useLpsAuthority } from "./authority";
+import { useLpsAuthority, mayLinkProfile } from "./authority";
 import { LpsCompanyEditor, LpsCompanyPicker } from "./company-editor";
 import { LpsField, LpsReferenceList, LpsReferencePicker } from "./controls";
 import { lpsDraftInput, lpsEntryDraft, reorderLps } from "./data";
@@ -24,7 +25,9 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
   const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial));
   useEffect(() => { onDirtyChange(dirty || companyDirty); }, [dirty, companyDirty, onDirtyChange]);
   const save = useMutation({ mutationFn: async () => {
-    const parsed = lpsEntryWriteSchema.safeParse(lpsDraftInput(draft, initial));
+    const input = lpsDraftInput(draft, initial);
+    if (!mayLinkProfile(authority)) delete input.manufacturerProfileId;
+    const parsed = lpsEntryWriteSchema.safeParse(input);
     if (!parsed.success) { setIssues(new Set(parsed.error.issues.map((issue) => issue.path.join(".")))); return null; }
     setIssues(new Set()); return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
@@ -54,7 +57,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
             <SelectContent>{(["none", ...LPS_POTENTIALS] as const).map(value=><SelectItem key={value} value={value}>{p(`levels.${value}`)}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <LpsField label={p("profileId")} hint={p("profileHint")} value={draft.manufacturerProfileId} error={error("manufacturerProfileId")} disabled={disabled} onChange={manufacturerProfileId=>patch({manufacturerProfileId})}/>
+        {mayLinkProfile(authority)&&<ManufacturerProfilePicker value={draft.manufacturerProfileId} disabled={disabled} onChange={manufacturerProfileId=>patch({manufacturerProfileId})}/>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2"><LpsField label={t("columns.plannedLaunch")} error={error("plannedLaunch")} value={draft.plannedLaunch} hint={t("launchHint")} disabled={disabled} onChange={(value) => patch({ plannedLaunch: value })} />
         <LpsField label={t("columns.lastUpdatedOn")} error={error("lastUpdatedOn")} type="date" value={draft.lastUpdatedOn} hint={t("businessDateHint")} disabled={disabled} onChange={(value) => patch({ lastUpdatedOn: value })} />
@@ -84,5 +87,5 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
       {issues.size > 0 && <Alert variant="destructive"><AlertDescription>{t("errors.validation")}</AlertDescription></Alert>}{save.isError && <LpsError error={save.error} />}
       <Button type="submit" disabled={disabled}>{t(disabled ? "saving" : "save")}</Button>
     </form>}
-  </LpsDialog>{companyEditor && <LpsCompanyEditor retry={retry} initial={null} onDirtyChange={setCompanyDirty} onPendingChange={setCompanyPending} onClose={() => { setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} onSaved={(value) => { setCompany(value); patch({ companyId: value.id }); setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} />}</>;
+  </LpsDialog>{companyEditor && <LpsCompanyEditor retry={retry} initial={null} onDirtyChange={setCompanyDirty} onPendingChange={setCompanyPending} onClose={() => { setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} onSaved={(value) => { setCompany(value); patch({ companyId: value.id, manufacturerProfileId: "" }); setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} />}</>;
 }

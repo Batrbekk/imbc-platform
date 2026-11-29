@@ -1,8 +1,7 @@
 // Only geographic paths and marker positions are copied from the approved design — no companies or counts.
-import type { KeyboardEvent, ReactElement } from "react";
+import { useState, type KeyboardEvent, type FocusEvent, type PointerEvent } from "react";
 import { useTranslations } from "use-intl";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFormat } from "@/i18n/format";
 import { Icon } from "@/portal/ui/icon";
 
@@ -18,6 +17,15 @@ type MapProps = { rows: RegionCount[]; selected: string[]; toggle: (code: string
 export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & { total: number }) {
   const t = useTranslations("portal.overview");
   const format = useFormat();
+  const [hint,setHint]=useState<{id:string;name:string;count:number;x:number;y:number}|null>(null);
+  const show=(event:FocusEvent<SVGElement>|PointerEvent<SVGElement>,id:string,name:string,count:number)=>{
+    const container=event.currentTarget.ownerSVGElement?.parentElement; if(!container)return;
+    const bounds=container.getBoundingClientRect(),tooltip=container.querySelector<HTMLElement>("#map-tooltip");
+    const target=event.currentTarget.getBoundingClientRect();
+    const x=("clientX" in event?event.clientX:target.x+target.width/2)-bounds.x;
+    const y=("clientY" in event?event.clientY:target.y+target.height/2)-bounds.y;
+    setHint({id,name,count,x:Math.max(0,Math.min(x+12,bounds.width-(tooltip?.offsetWidth||240))),y:Math.max(0,Math.min(y+10,bounds.height-(tooltip?.offsetHeight||82)))});
+  };
   const byCode = new Map(rows.map((row) => [row.code, row]));
   const shape = (id: string) => {
     const aliases = REGIONS[id] ?? [];
@@ -31,6 +39,7 @@ export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & {
     const name = t(`regions.${id}`);
     const activate = () => { if (code) toggle(code); };
     const keyboard = (event: KeyboardEvent<SVGElement>) => {
+      if(event.key==="Escape"){setHint(null);return;}
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       activate();
@@ -38,27 +47,17 @@ export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & {
     return {
       count, active, name,
       props: mobile ? {} : { role: "button", tabIndex: 0, "aria-pressed": active,
-        "aria-label": `${name}: ${format.number(count)}`, onClick: activate, onKeyDown: keyboard },
+        "aria-label": `${name}: ${format.number(count)}`, onClick: activate, onKeyDown: keyboard,
+        "aria-describedby":hint?.id===id?"map-tooltip":undefined,
+        onPointerMove:(e:PointerEvent<SVGElement>)=>show(e,id,name,count),onPointerEnter:(e:PointerEvent<SVGElement>)=>show(e,id,name,count),onPointerLeave:()=>setHint(null),
+        onFocus:(e:FocusEvent<SVGElement>)=>show(e,id,name,count),onBlur:()=>setHint(null) },
       opacity: selected.length && !active ? 0.5 : 1,
     };
   };
-  const regionHint = (key: string, marker: ReactElement, name: string, count: number) => mobile ? marker : (
-    <Tooltip key={key}>
-      <TooltipTrigger render={marker} />
-      <TooltipContent role="tooltip" className="flex flex-col items-start gap-0 text-left">
-        <strong>{name}</strong>
-        <span className="text-blue-200 tabular-nums">
-          {t("mapStats", { count, total: format.number(count), share: t("percent", {
-            value: format.number(total ? Math.round(1000 * count / total) / 10 : 0),
-          }) })}
-        </span>
-      </TooltipContent>
-    </Tooltip>
-  );
   return (
-    <div id="kz-map-container" className={`relative w-full flex-1 flex items-center justify-center my-1 min-h-[295px]${mobile ? " mobile-region-map" : ""}`}>
+    <div inert={mobile} id="kz-map-container" className={`relative w-full flex-1 flex items-center justify-center my-1 min-h-[295px]${mobile ? " mobile-region-map" : ""}`}>
       <svg id="kz-svg-map" viewBox="0 0 680 370" className="w-full h-auto max-h-[330px] select-none overflow-visible"
-        role={mobile ? "img" : "group"} aria-label={t("map")}>
+        role={mobile ? "presentation" : "group"} aria-hidden={mobile||undefined} aria-label={mobile?undefined:t("map")}>
         <defs>
           <filter id="kzCountryShadow" x="-5%" y="-5%" width="110%" height="115%">
             <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="var(--foreground)" floodOpacity="0.22" />
@@ -70,26 +69,30 @@ export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & {
         <g id="kz-regions-layer" filter="url(#kzCountryShadow)">
           {geometry.regions.map(({ id, d }) => {
             const { count, active, name, opacity, props } = shape(id);
-            return regionHint(id, <path key={id} d={d} data-map-id={id} fillRule="evenodd" {...props}
+            return <path key={id} d={d} data-map-id={id} fillRule="evenodd" {...props}
               fill={active ? "var(--map-selected)" : `var(--map-density-${density(count)})`}
               fillOpacity={opacity} stroke="var(--card)" strokeWidth={active ? 2.5 : 1.8} strokeLinejoin="round"
               className={`kz-region${active ? " is-selected" : ""}`}>
               {mobile && <title>{name}: {format.number(count)}</title>}
-            </path>, name, count);
+            </path>;
           })}
         </g>
         <g id="kz-cities-layer">
           {geometry.cities.map(({ id, cx, cy, r }) => {
             const { count, active, name, opacity, props } = shape(id);
-            return regionHint(id, <g key={id} data-map-id={id} {...props} opacity={opacity} className={`kz-city${active ? " is-selected" : ""}`}>
+            return <g key={id} data-map-id={id} {...props} opacity={opacity} className={`kz-city-marker${active ? " is-selected" : ""}`}>
               {mobile && <title>{name}: {format.number(count)}</title>}
               {active && <circle cx={cx} cy={cy} r={r + 4.5} fill="none" stroke="var(--map-selected)" strokeWidth={2} strokeOpacity={0.7} />}
               <circle cx={cx} cy={cy} r={r} fill={active ? "var(--map-selected)" : "var(--foreground)"} stroke="var(--card)" strokeWidth={active ? 2.5 : 2} />
-              <text x={cx} y={cy + 4} textAnchor="middle" fill="var(--card)" fontFamily="Roboto, Inter, sans-serif" fontSize={10} fontWeight={700}>{format.number(count)}</text>
-            </g>, name, count);
+              <text x={cx} y={cy + 4} textAnchor="middle" fill="var(--card)" fontFamily="Roboto, Inter, sans-serif" fontSize={11} fontWeight={700}>{format.number(count)}</text>
+              <text x={cx} y={cy-r-6} textAnchor="middle" fill="var(--foreground)" fontFamily="Inter, sans-serif" fontSize={11} fontWeight={600} stroke="var(--card)" strokeWidth={3.5} paintOrder="stroke">{name}</text>
+            </g>;
           })}
         </g>
       </svg>
+      {!mobile&&<div id="map-tooltip" role="tooltip" hidden={!hint} className={(hint?"":"hidden ")+"pointer-events-none absolute z-30 px-3 py-2 rounded-[8px] bg-slate-900/95 text-white text-xs shadow-popover whitespace-nowrap"} style={{left:hint?.x,top:hint?.y}}>
+        {hint&&<><div id="map-tooltip-name" className="font-semibold text-[12.5px]">{hint.name}</div><div id="map-tooltip-stats" className="text-blue-200 tabular-nums mt-0.5 font-medium">{t("mapStats",{count:hint.count,total:format.number(hint.count),share:t("percent",{value:format.number(total?Math.round(1000*hint.count/total)/10:0)})})}</div><div className="text-[10.5px] text-slate-400 mt-1">{t("mapToggleHint")}</div></>}
+      </div>}
     </div>
   );
 }
@@ -107,20 +110,20 @@ export function MapLegend({ mobile }: { mobile: boolean }) {
         ))}
         <span className="inline-flex items-center gap-1"><span className="w-3.5 h-2.5 rounded-[2px] map-swatch-selected" />{t("selected")}</span>
       </div>
-      <small className="text-slate-400">{t("mapSource")}</small>
+      <small className="text-slate-400">{t("mapSourceLabel")}: <a className="underline" href="https://data.humdata.org/dataset/cod-ab-kaz">UNHCR / HDX (CC BY-IGO)</a> · <a className="underline" href="https://www.openstreetmap.org/copyright">© {t("mapOsm")} (ODbL)</a> · <a className="underline" href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth ({t("publicDomain")})</a></small>
     </div>
   );
 }
 
-export function RegionsList({ rows, selected, toggle }: Omit<MapProps, "mobile">) {
+export function RegionsList({ rows, selected, toggle, collapsed = false }: Omit<MapProps, "mobile"> & {collapsed?:boolean}) {
   const format = useFormat();
   const max = Math.max(1, ...rows.map((row) => row.count));
   return (
     <div id="region-bars-list" className="flex-1 space-y-1 overflow-y-auto max-h-[388px] pr-1 thin-scroll">
-      {rows.map(({ code, label, count }) => {
+      {rows.map(({ code, label, count }, index) => {
         const active = selected.includes(code);
         return (
-          <button key={code} type="button" data-bar-region={code} aria-pressed={active}
+          <button key={code} type="button" hidden={collapsed && index>=5 && !active} data-bar-region={code} aria-pressed={active}
             className={`region-bar-row w-full text-left px-2 py-1.5 rounded-[7px] transition-all cursor-pointer flex items-center gap-2 ${active ? "bg-primary-soft ring-1 ring-primary-border" : "hover:bg-slate-50"}${selected.length && !active ? " opacity-45 hover:opacity-95" : ""}`}
             onClick={() => toggle(code)}>
             <span className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "border-slate-300 bg-white"}`}>

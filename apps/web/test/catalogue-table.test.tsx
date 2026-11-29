@@ -165,6 +165,8 @@ describe("ячейки по прототипу (OPR-06)", () => {
     const { router, user: actor } = renderRoute("/catalog?region=KZ-ATY", { locale: "ru" });
     await rowOf(ITEM.nameRu);
     const toggle = screen.getByRole("group", { name: ru.portal.catalogue.view.label });
+    expect(toggle.getAttribute("data-slot")).toBeNull(); // OP-02 styles target the native two-button view toggle.
+    expect(toggle.querySelector(":scope > button[data-fv='cards'] i.ph-squares-four")).toBeTruthy();
     expect(within(toggle).getByRole("button", { name: ru.portal.catalogue.view.table }).getAttribute("aria-pressed")).toBe("true");
     await actor.click(within(toggle).getByRole("button", { name: ru.portal.catalogue.view.cards }));
     const card = await screen.findByRole("article");

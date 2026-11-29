@@ -1,3 +1,4 @@
+import { LinkedProfile } from "./manufacturer-profile-picker";
 import { entryDisplayName, type LpsReferenceBase } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject } from "react";
@@ -6,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useFormat } from "@/i18n/format";
 import { lpsApi } from "./api";
-import { useLpsAuthority } from "./authority";
+import { useLpsAuthority, mayLinkProfile } from "./authority";
 import { LpsError } from "./feedback";
 import { LpsSourceEvidenceDisclosure } from "./source-evidence";
 
@@ -39,7 +40,7 @@ export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose
           <Fact label={t("columns.scopeDescription")}>{row.scopeDescription}</Fact>
           <Fact label={t("columns.status")}>{reference(row.status)}</Fact>
           <Fact label={project("potential")}>{project(`levels.${row.potential ?? "none"}`)}</Fact>
-          {row.manufacturerProfileId && <Fact label={project("profileId")}>{row.manufacturerProfileId}</Fact>}
+          {row.manufacturerProfileId && mayLinkProfile(authority) && <Fact label={project("profileLookup.label")}><LinkedProfile value={row.manufacturerProfileId}/></Fact>}
           <Fact label={t("columns.plannedLaunch")}>{row.plannedLaunch === "TBD" ? t("tbd") : row.plannedLaunch ?? "—"}</Fact>
           <Fact label={t("columns.comment")}>{row.comment ?? "—"}</Fact>
           <Fact label={t("columns.investmentUsd")}>{format.decimal(row.investmentUsd)}</Fact>

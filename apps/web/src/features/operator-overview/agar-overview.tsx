@@ -16,8 +16,14 @@ export function AgarOverview({ data }: { data: Roster }) {
   const t = useTranslations("portal.overview.agar");
   const format = useFormat();
   const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status })}`;
-  const pct = (count: number) => t("percent", { value: format.number(data.total ? Math.round(100 * count / data.total) : 0) });
+  const pct = (count: number) => t("percent", { value: format.number(Math.round(100 * count / data.total)) });
   const active = ORDER.filter((status) => data.counts[status] > 0);
+  if (data.total === 0) return (
+    <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
+      <header><h2 className="section-title" id="op01-agar-title">{t("title")}</h2></header>
+      <p className="section-subtitle" role="status">{t("notLoaded", { year: String(data.year) })}</p>
+    </section>
+  );
   return (
     <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
       <header>
@@ -42,7 +48,6 @@ export function AgarOverview({ data }: { data: Roster }) {
       <div className="agar-details">
         <section className="agar-distribution" aria-labelledby="agar-distribution-title">
           <h3 id="agar-distribution-title">{t("distribution")}</h3>
-          {data.total ? <>
             <div className="agar-stack" role="group" aria-labelledby="agar-distribution-title">
               {active.map((status) => (
                 <span key={status} className={`agar-slice agar-tone-${TONE[status]}`} style={{ flex: data.counts[status] }}>
@@ -62,7 +67,6 @@ export function AgarOverview({ data }: { data: Roster }) {
                 </Link>
               ))}
             </div>
-          </> : <p className="section-subtitle">{t("empty")}</p>}
         </section>
         <section id="agar-status-guide">
           <h3>{t("guide")}</h3>

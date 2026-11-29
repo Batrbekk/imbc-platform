@@ -57,6 +57,7 @@ export function CatalogueTable({
   const card = `imbc-card overflow-hidden${busy ? " opacity-70 transition-opacity" : ""}`;
   const t = useTranslations("portal.catalogue");
   const ui = useTranslations("portal.ui");
+  const agar = useTranslations("portal.overview.agar");
   const small = useSmallScreen();
 
   if (error)
@@ -78,7 +79,7 @@ export function CatalogueTable({
     />
   );
   const empty = (
-    <EmptyFiltered scope="catalogue" title={t("emptyTitle")} subtitle={t("emptyHint")} onReset={onReset} />
+    <EmptyFiltered scope="catalogue" title={data.agarRoster?.loaded === false ? agar("notLoaded", { year: String(data.agarRoster.year) }) : t("emptyTitle")} subtitle={t("emptyHint")} onReset={onReset} />
   );
 
   if (small)
