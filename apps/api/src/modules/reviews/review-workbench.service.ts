@@ -1,5 +1,6 @@
 import {
   SECTION_KINDS,
+  manufacturerPreviewSchema,
   reviewWorkbenchSchema,
   reviewSectionReadSchema,
   reviewSectionDecisionInputSchema,
@@ -25,6 +26,7 @@ import {
   type LockedProfileReview,
   type ReviewEvidence,
 } from '../profiles/profile-review.service.js';
+import { readCatalogSection } from '../catalog/catalog-company-projector.js';
 import { PROFILE_SECTION_HANDLERS, type SectionHandler } from '../profiles/section-handler.js';
 
 const decisionDto = (item: ReviewEvidence | undefined) =>
@@ -157,6 +159,47 @@ export class ReviewWorkbenchService {
         );
       },
       { authorizationAction: 'profile.read', route: 'v1/reviews/assignments/:id/sections/:kind', ip },
+    );
+  }
+  operatorPreview(actor: AuthUser, assignmentId: string, ip: string | null = null) {
+    return this.review.inspect(
+      actor,
+      assignmentId,
+      async (tx, graph) => {
+        const [org] = (
+          await tx.execute<{ name: string; bin: string | null }>(
+            sql`select name,bin from organizations where id=${graph.profile.organizationId}`,
+          )
+        ).rows;
+        const sections: Record<string, unknown> = {};
+        for (const s of graph.map) {
+          sections[s.kind] = await readCatalogSection(
+            tx,
+            {
+              profileId: graph.profile.id,
+              organizationId: graph.profile.organizationId,
+              sectionId: s.sectionId,
+              revisionId: s.revisionId,
+            },
+            s.kind,
+            true,
+          );
+        }
+        return parseResponse(
+          manufacturerPreviewSchema,
+          {
+            accountId: actor.id,
+            organizationId: graph.profile.organizationId,
+            profileId: graph.profile.id,
+            organizationName: org!.name,
+            bin: org!.bin,
+            published: false,
+            sections,
+          },
+          'предпросмотр поданного профиля',
+        );
+      },
+      { authorizationAction: 'profile.read', route: 'v1/reviews/assignments/:id/operator-preview', ip },
     );
   }
   async decideSection(

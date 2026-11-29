@@ -49,6 +49,11 @@ export class ReviewActionsController {
   ) {
     return this.workbench.section(auth.user, id, kind, auditIp(req), preview === '1');
   }
+  @Get('operator-preview')
+  @Can('profile.read')
+  operatorPreview(@Auth() auth: AuthContext, @Param('id') id: string, @Req() req: Request) {
+    return this.workbench.operatorPreview(auth.user, id, auditIp(req));
+  }
   @Post('section-decision')
   @Can('profile.verify')
   decideSection(@Auth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {

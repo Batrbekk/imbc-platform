@@ -688,6 +688,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     await decideAll(second.assignmentId);
     expect(await workbench.submitResult(expert, second.assignmentId)).toMatchObject({ profileStatus: 'verified' });
   });
+  it('projects the exact submission as an operator preview for the assigned expert without publishing or exposing workflow data', async () => {
+    const { g, sent } = await ready(false);
+    const path = `/api/v1/reviews/assignments/${sent.assignmentId}/operator-preview`;
+    const response = await http.get(path, 'expert');
+    expect(response.status).toBe(200);
+    const view = await response.json();
+    expect(view).toMatchObject({
+      accountId: expert.id,
+      organizationId: g.org,
+      profileId: g.profile,
+      published: false,
+      sections: { contacts: { contacts: expect.any(Array) } },
+    });
+    expect(JSON.stringify(view)).not.toMatch(/expertId|loginEmail|storageKey|reviewRequired|assignedAt/);
+    expect((await workbench.read(expert, sent.assignmentId)).profileStatus).toBe('submitted');
+    await expect(workbench.operatorPreview(other, sent.assignmentId)).rejects.toMatchObject({ code: 'forbidden' });
+  });
   it('reads an assigned mobile preview without opening it and compares only the published contact revision against the frozen submission', async () => {
     const { g, sent } = await ready(false);
     const path = (id: string) => `/api/v1/reviews/assignments/${id}/sections/contacts?preview=1`;
