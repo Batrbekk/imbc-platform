@@ -15,6 +15,8 @@ export interface AppFormat {
   date(value: DateInput): string;
   /** Дата цифрами, как `formatDate` прототипа: «15.10.2026» на kk, ru и en; «чистая» YYYY-MM-DD — тот же день; неверная — «—». */
   dateNumeric(value: DateInput): string;
+  /** Время по часам Алматы в полях даты OP-06. */
+  time(value: DateInput): string;
   /** Дата и время: «15.10.2026, 14:30» (kk, ru), «10/15/26, 2:30 PM» (en); неверная — «—». */
   dateTime(value: DateInput): string;
   /** Число: «1 234 567,5» (kk, ru), «1,234,567.5» (en). */
@@ -42,6 +44,7 @@ export function useFormat(): AppFormat {
   return {
     date: (value) => withDate(value, (date) => format.dateTime(date, { dateStyle: "medium" })),
     dateNumeric,
+    time: (value) => withDate(value, (date) => almatyFields(date).time),
     dateTime: (value) => withDate(value, (date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" })),
     number: (value) => format.number(value),
     percent: (fraction) => format.number(fraction, { style: "percent", maximumFractionDigits: 0 }),
@@ -166,6 +169,7 @@ const kazakhPercent = new Intl.NumberFormat(kazakhPercentLocale, { style: "perce
 
 const KAZAKH: AppFormat = {
   dateNumeric,
+  time: (value) => withDate(value, (date) => almatyFields(date).time),
   date: (value) => withDate(value, (date) => almatyFields(date).date),
   dateTime: (value) =>
     withDate(value, (instant) => {

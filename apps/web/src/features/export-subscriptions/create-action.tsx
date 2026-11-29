@@ -33,7 +33,7 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   const navigate = useNavigate();
   const nameId = useId();
   const draft = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(currentSearch)));
-  const unsupported = draft.success && (draft.data.productTier3 !== undefined || draft.data.agarYear !== undefined);
+  const unsupported = draft.success && (draft.data.productTier3 !== undefined || draft.data.agarYear !== undefined || draft.data.agarStatus !== undefined);
   const [snapshot, setSnapshot] = useState<{ url: string; operationId: string } | null>(null);
   const [name, setName] = useState("");
   const [format, setFormat] = useState<ExportSubscription["format"]>("xlsx");

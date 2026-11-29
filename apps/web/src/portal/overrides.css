@@ -86,3 +86,9 @@
 [data-screen="OP-01"] a.agar-kpi:hover { background: var(--surface-muted); }
 [data-screen="OP-01"] .agar-dashboard a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 [data-screen="OP-01"] a.agar-segment { display: block; }
+
+/* OP-06: fit the page-size selector and navigation on one row at 360 px.
+ * The measured React control is 3 px wider than the prototype choice. */
+@media (max-width: 360px) {
+  [data-screen="OP-06"] .pagination > div { column-gap: 8px; }
+}
