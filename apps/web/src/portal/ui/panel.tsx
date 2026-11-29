@@ -33,7 +33,8 @@ export type PanelProps = {
   kind?: string;
   alert?: boolean;
   icon?: string;
-  eyebrow?: string;
+  eyebrow?: ReactNode;
+  conversationId?: string;
 };
 
 /**
@@ -59,6 +60,7 @@ function PanelDialog({
   alert,
   icon,
   eyebrow,
+  conversationId,
 }: Omit<PanelProps, "open">) {
   const t = useTranslations("portal.ui");
   const [root] = useState(overlayRoot);
@@ -158,8 +160,9 @@ function PanelDialog({
         {/* Закрытие по data-fa — делегирование, как в прототипе. */}
         <section
           ref={dialog}
-          className={`dialog final-dialog ${catalogue ? "final-dialog-catalogue" : ""} ${subscription ? "final-dialog-subscription" : ""} ${profile ? "profile-dialog" : ""}`}
+          className={`dialog final-dialog ${catalogue ? "final-dialog-catalogue" : ""} ${subscription ? "final-dialog-subscription" : ""} ${profile ? "profile-dialog" : ""} ${conversationId ? "conversation-panel" : ""}`}
           data-panel-kind={kind}
+          data-conversation-id={conversationId}
           role={alert ? "alertdialog" : "dialog"}
           aria-modal="true"
           aria-labelledby={titleId}
@@ -172,7 +175,7 @@ function PanelDialog({
                   <Icon name={icon} />
                 </span>
               ) : null}
-              <div className="min-w-0">
+              <div className={conversationId ? "min-w-0 conversation-title" : "min-w-0"}>
                 {eyebrow ? <p className="text-xs text-slate-500 mb-1">{eyebrow}</p> : null}
                 <h2 id={titleId} className="font-heading text-[20px] font-bold text-slate-900 break-words">
                   {title}

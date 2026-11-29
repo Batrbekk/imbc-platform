@@ -138,7 +138,9 @@ describe("manufacturer Send and Unlock", () => {
       const idleReads = api.requests.mock.calls.filter(([url, init]) =>
         String(url).startsWith("/api/v1/") && new Headers(init?.headers).get("x-imbc-passive-read") === "1",
       ).map(([url]) => String(url));
-      expect(idleReads).toEqual([
+      // The mailbox header reads a separate count; no inbox rows or messages are fetched.
+      expect(idleReads.filter(path=>path==="/api/v1/inquiries/badge").length).toBeGreaterThan(0);
+      expect(idleReads.filter(path=>path!=="/api/v1/inquiries/badge")).toEqual([
         "/api/v1/profiles/own/submission", "/api/v1/profiles/own", "/api/v1/profiles/own/sections",
       ]);
       expect(api.sent).toHaveLength(0);

@@ -124,11 +124,11 @@ const apiCalls = (api: ReturnType<typeof stubApi>) =>
 
 /** Запросы стартовой страницы роли: после перехода с закрытой страницы других запросов к /api/v1 нет. */
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
-  manufacturer: [OWN_PROFILE, OWN_SECTIONS, "/api/v1/profiles/own/submission"],
+  manufacturer: [OWN_PROFILE, OWN_SECTIONS, "/api/v1/profiles/own/submission", "/api/v1/inquiries/badge"],
   expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts", SME_AGAR_INBOX],
   administrator: [ADMIN_ACCOUNTS],
   director: ["/api/v1/dashboard"],
-  operator: ["/api/v1/dashboard/overview?lang=kk"],
+  operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
   observer: ["/api/v1/dashboard"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
@@ -411,7 +411,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(await screen.findByRole("heading", { name: "company" })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/catalog/123");
     expect(router.state.location.search).toBe("?tab=docs");
-    expect(apiCalls(api)).toEqual(["/api/v1/catalog/123"]);
+    expect(apiCalls(api).sort()).toEqual(["/api/v1/catalog/123","/api/v1/inquiries/badge"]);
   });
 
   it("закодированный путь /%63atalog не открывает каталог производителю", async () => {
@@ -547,7 +547,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     published = false;
     await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
     await waitFor(() => expect(menuHrefs()).toEqual(["/profile", "/manufacturer/requests"]));
-    expect(apiCalls(api)).toEqual([]);
+    expect(apiCalls(api)).toEqual(["/api/v1/inquiries/badge"]);
   });
 
   it("шапка оболочки по-русски: кнопки меню, языка, аккаунта и бренда переведены, знак декоративный (LANG-02)", async () => {

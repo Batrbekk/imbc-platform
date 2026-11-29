@@ -20,6 +20,8 @@ export type MobileCardOpen =
 export type MobileRowCardProps = {
   title: string;
   identifier?: string;
+  unreadMarker?: ReactNode;
+  requestId?: string;
   avatar?: ReactNode;
   open?: MobileCardOpen;
   /** Не больше двух плашек выводится (`appendBadges`). */
@@ -32,9 +34,10 @@ const isEmpty = (value: ReactNode) =>
   value === null || value === undefined || typeof value === "boolean" || (typeof value === "string" && !value.trim());
 
 /** `renderCard` (js/mobile-cards.js): карточка строки списка. Пустое значение поля не выводится (`field`). */
-export function MobileRowCard({ title, identifier, avatar, open, badges = [], menu, fields }: MobileRowCardProps) {
+export function MobileRowCard({ title, identifier, unreadMarker, requestId, avatar, open, badges = [], menu, fields }: MobileRowCardProps) {
   const text = (
     <span className="mobile-card-title">
+      {unreadMarker}
       {identifier ? <span className="mobile-card-identifier">{identifier}</span> : null}
       <span>{title || "—"}</span>
     </span>
@@ -61,7 +64,7 @@ export function MobileRowCard({ title, identifier, avatar, open, badges = [], me
   const shownBadges = badges.filter(Boolean).slice(0, 2);
   const shownFields = fields.filter((field) => field.label && !isEmpty(field.value));
   return (
-    <li className="mobile-row-card card">
+    <li className="mobile-row-card card" data-request-row={requestId}>
       <header className="mobile-card-header">
         <h3 className="mobile-card-heading">{heading}</h3>
         {shownBadges.length || menu ? (

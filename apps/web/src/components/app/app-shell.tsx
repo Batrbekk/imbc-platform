@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import { signInDestination } from "@/lib/auth-navigation";
 import { useLogout, useMe } from "@/lib/session";
 import { portalNav } from "@/portal/shell/portal-nav";
+import { useInquiryNavCount } from "@/features/portal-inquiries/nav-badge";
 import { PortalShell } from "@/portal/shell/portal-shell";
 
 /** `handle` рабочего маршрута: ключ заголовка вкладки, пока страница ещё не показана. */
@@ -30,6 +31,10 @@ export function AppShell() {
   const logout = useLogout();
 
   const next = me.data ? signInDestination(me.data, here) : null;
+  const params = new URLSearchParams(search);
+  const onMailbox = params.get("archive") !== "1" && (pathname === "/operator/requests" || pathname === "/operator/requests/manufacturer" ||
+    pathname === "/manufacturer/requests/inbox" || pathname === "/manufacturer/requests" && params.get("inbox") === "1");
+  const inquiryCount = useInquiryNavCount(me.data,onMailbox,!me.isError && next === here);
   useEffect(() => {
     if (me.error instanceof ApiError) {
       if (me.error.status === 401) {
@@ -78,7 +83,7 @@ export function AppShell() {
   });
 
   return (
-    <PortalShell me={me.data} logout={logout} items={items}>
+    <PortalShell me={me.data} logout={logout} items={items} counts={{requests:inquiryCount}}>
       <Outlet />
     </PortalShell>
   );

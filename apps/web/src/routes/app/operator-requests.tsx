@@ -1,17 +1,56 @@
+import { Link, useLocation, useSearchParams } from "react-router";
+import { useTranslations } from "use-intl";
 import { RequestsPage } from "@/features/operator-requests/page";
+import { InboxPage } from "@/features/portal-inquiries/page";
+import { useMe } from "@/lib/session";
+function MailboxRoute({
+  family,
+  audience,
+}: {
+  family: "imbc" | "manufacturer";
+  audience: "operator" | "staff" | "manufacturer";
+}) {
+  const [params] = useSearchParams(),
+    location = useLocation(),
+    me = useMe(),
+    t = useTranslations("portalInquiries");
+  const role = audience === "staff" ? "expert" : audience;
+  const alias = location.pathname.endsWith("/inbox");
+  if (params.get("archive") !== "1" && (audience === "operator" || alias || params.get("inbox") === "1"))
+    return <InboxPage audience={role} initialKind={family} />;
+  return (
+    <>
+      {me.data?.user.role === role ? (
+        <Link
+          className="font-medium text-primary hover:underline"
+          to={
+            role === "operator"
+              ? "/operator/requests"
+              : role === "manufacturer"
+                ? "/manufacturer/requests/inbox"
+                : "/imbc/requests/inbox"
+          }
+        >
+          {t("inbox")}
+        </Link>
+      ) : null}
+      <RequestsPage family={family} audience={audience} />
+    </>
+  );
+}
 export function OperatorImbcRequestsPage() {
-  return <RequestsPage family="imbc" audience="operator" />;
+  return <MailboxRoute family="imbc" audience="operator" />;
 }
 export function OperatorManufacturerRequestsPage() {
-  return <RequestsPage family="manufacturer" audience="operator" />;
+  return <MailboxRoute family="manufacturer" audience="operator" />;
 }
 export function StaffImbcRequestsPage() {
-  return <RequestsPage family="imbc" audience="staff" />;
+  return <MailboxRoute family="imbc" audience="staff" />;
 }
 export function StaffManufacturerRequestsPage() {
-  return <RequestsPage family="manufacturer" audience="staff" />;
+  return <MailboxRoute family="manufacturer" audience="staff" />;
 }
 export function ManufacturerRequestsPage() {
-  return <RequestsPage family="manufacturer" audience="manufacturer" />;
+  return <MailboxRoute family="manufacturer" audience="manufacturer" />;
 }
 export { RequestReconciliationPage } from "@/features/operator-requests/reconciliation";

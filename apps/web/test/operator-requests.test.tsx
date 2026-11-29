@@ -109,7 +109,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
     vi.spyOn(document,"visibilityState","get").mockReturnValue("visible");
     let replied=false;
     const mock=fixture("operator",{[`GET ${I}/${R}`]:()=>Response.json(replied ? own({status:"closed",reply:"Live SME answer",repliedAt:T}) : own())});
-    const {user}=renderRoute("/operator/requests",{locale:"en"});
+    const {user}=renderRoute("/operator/requests?archive=1",{locale:"en"});
     const dialog=await detail(user);
     expect(dialog.queryByText("Live SME answer")).toBeNull();
     replied=true;
@@ -128,7 +128,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
       }
       return Response.json(page([own()]));
     } });
-    const { queryClient } = renderRoute("/operator/requests", {locale:"en"});
+    const { queryClient } = renderRoute("/operator/requests?archive=1", {locale:"en"});
     await screen.findByText("Original subject");
     vi.useFakeTimers();
     try {
@@ -158,7 +158,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
   });
   it.each(["en", "ru", "kk"] as const)("operator reads own immutable body/date/status in %s", async (locale) => {
     const mock = fixture();
-    renderRoute("/operator/requests", { locale });
+    renderRoute("/operator/requests?archive=1", { locale });
     await screen.findByText("Original request message");
     expect(screen.getByText(texts[locale].open)).toBeTruthy();
     expect(mock.mock.calls.every(([, i]) => i?.cache === "no-store")).toBe(true);
@@ -168,7 +168,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
     const mock = fixture(role);
     const path =
       role === "operator"
-        ? "/operator/requests"
+        ? "/operator/requests?archive=1"
         : role === "manufacturer"
           ? "/manufacturer/requests"
           : "/imbc/requests";
@@ -284,7 +284,7 @@ describe("requests ClassB/C/D mounted workflow", () => {
   });
   it("wrong-owner fresh200 list cannot render sender-org data or open editor", async () => {
     fixture("operator", { [`GET ${I}`]: { body: page([own({ operatorOrganizationId: id(9999) })]) } });
-    renderRoute("/operator/requests", { locale: "en" });
+    renderRoute("/operator/requests?archive=1", { locale: "en" });
     await screen.findByText(en.operatorRequests.errors.forbidden);
     expect(screen.queryByText("Original request message")).toBeNull();
     expect(screen.queryByRole("button", { name: en.operatorRequests.create })).toBeNull();
@@ -345,13 +345,13 @@ describe("requests ClassB/C/D mounted workflow", () => {
           setTimeout(() => resolve(Response.json(page([own()], Number(u.searchParams.get("offset") ?? 0)))), 15);
         }),
     });
-    const { router } = renderRoute("/operator/requests", {
+    const { router } = renderRoute("/operator/requests?archive=1", {
       locale: "en",
       routes: routes.map((r) => ({ ...r, element: <StrictMode>{r.element}</StrictMode> })),
     });
     await screen.findByText("Original request message");
     await act(async () => {
-      await router.navigate("/operator/requests?status=closed&offset=25");
+      await router.navigate("/operator/requests?archive=1&status=closed&offset=25");
     });
     await screen.findByText("Original request message");
     expect(screen.queryByText(en.operatorRequests.errors.forbidden)).toBeNull();
@@ -374,8 +374,8 @@ it('a confirmed CAS409 reload adopts the closed current record without pretendin
 });
 
 it('retains the validated Company return origin when status filters change',async()=>{
-  fixture('operator');const{user,router}=renderRoute('/operator/requests?profile='+P,{locale:'en'});
-  await act(async()=>{await router.navigate('/operator/requests?profile='+P,{state:{from:'/companies/'+P}});});
+  fixture('operator');const{user,router}=renderRoute('/operator/requests?archive=1&profile='+P,{locale:'en'});
+  await act(async()=>{await router.navigate('/operator/requests?archive=1&profile='+P,{state:{from:'/companies/'+P}});});
   await screen.findByText('Original request message');expect(screen.getByRole('link',{name:en.operatorRequests.backCompany}).getAttribute('href')).toBe('/companies/'+P);
   await user.click(screen.getByRole('combobox'));await user.click(await screen.findByRole('option',{name:en.operatorRequests.closed}));
   await waitFor(()=>expect(router.state.location.search).toContain('status=closed'));

@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import type { PortalInquiryAttachment } from "@imbc/contracts";
+import { useFormat } from "@/i18n/format";
+import { Icon } from "@/portal/ui/icon";
+import { Panel } from "@/portal/ui/panel";
+import type { Transport } from "./client";
+
+function useFileSize() {
+  const locale = useLocale(),
+    format = useFormat();
+  return (bytes: number) =>
+    format.number(Math.max(0.1, Math.round((bytes / 1024) * 10) / 10)) + " " + (locale === "en" ? "KB" : "КБ");
+}
+export function Uploads({
+  client,
+  files,
+  change,
+  busy,
+  onBusy,
+  id,
+  locked,
+}: {
+  client: Transport;
+  files: PortalInquiryAttachment[];
+  change: (files: PortalInquiryAttachment[]) => void;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
+  id: string;
+  locked: boolean;
+}) {
+  const t = useTranslations("portalInquiries"),
+    size = useFileSize(),
+    input = useRef<HTMLInputElement>(null),
+    alive = useRef<AbortController | null>(null),
+    [err, setErr] = useState(false);
+  useEffect(
+    () => () => {
+      alive.current?.abort();
+    },
+    [],
+  );
+  async function upload(selected: FileList | null) {
+    if (!selected?.length || alive.current || locked) return;
+    const batch = Array.from(selected);
+    if (files.length + batch.length > 12 || batch.some((f) => !f.size || f.size > 25 * 1024 * 1024)) {
+      setErr(true);
+      return;
+    }
+    const op = new AbortController();
+    alive.current = op;
+    setErr(false);
+    onBusy(true);
+    const next = [...files];
+    try {
+      for (const f of batch) {
+        const item = await client.upload(f, op.signal);
+        if (op.signal.aborted) return;
+        next.push(item);
+      }
+      change(next);
+    } catch {
+      if (!op.signal.aborted) {
+        change(next);
+        setErr(true);
+      }
+    } finally {
+      if (!op.signal.aborted) {
+        onBusy(false);
+        alive.current = null;
+      }
+      if (input.current) input.current.value = "";
+    }
+  }
+  return (
+    <>
+      <div className="conversation-upload">
+        <input
+          id={id}
+          ref={input}
+          hidden
+          type="file"
+          multiple
+          accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx"
+          onChange={(e) => void upload(e.target.files)}
+        />
+        <button
+          type="button"
+          className="button button--secondary"
+          data-add-file=""
+          disabled={busy || locked}
+          onClick={() => input.current?.click()}
+        >
+          <Icon name="plus" />
+          {t("attach")}
+        </button>
+        <small>{t(busy ? "uploading" : "chooseFileHint")}</small>
+      </div>
+      <p className="conversation-error" role="alert" data-upload-error="">
+        {err ? t("fileError") : ""}
+      </p>
+      <div className="conversation-drafts" data-drafts="">
+        {files.map((f) => (
+          <div className="conversation-file" key={f.id}>
+            <Icon name="file" />
+            <span className="conversation-file-name">
+              <span translate="no">{f.name}</span>
+              <small>{size(f.sizeBytes)}</small>
+            </span>
+            <button
+              type="button"
+              data-remove-file={f.id}
+              className="conversation-file-action"
+              aria-label={t("removeFile", { name: f.name })}
+              disabled={busy || locked}
+              onClick={() => change(files.filter((x) => x.id !== f.id))}
+            >
+              <Icon name="x" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+export function ThreadFile({ client, id, file }: { client: Transport; id: string; file: PortalInquiryAttachment }) {
+  const t = useTranslations("portalInquiries"),
+    size = useFileSize(),
+    [preview, setPreview] = useState(""),
+    [error, setError] = useState(false),
+    [busy, setBusy] = useState(false),
+    controller = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+    },
+    [],
+  );
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
+  async function run(view: boolean) {
+    if (controller.current) return;
+    const op = new AbortController();
+    controller.current = op;
+    setBusy(true);
+    setError(false);
+    try {
+      const blob = await client.file(id, file.id, op.signal);
+      if (op.signal.aborted) return;
+      const canPreview = ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.mimeType);
+      const url = URL.createObjectURL(
+        new Blob([blob], { type: canPreview ? file.mimeType : "application/octet-stream" }),
+      );
+      if (view && canPreview) {
+        setPreview(url);
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    } catch {
+      if (!op.signal.aborted) setError(true);
+    } finally {
+      controller.current = null;
+      if (!op.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="conversation-file">
+        <Icon name="file" />
+        <button
+          type="button"
+          className="conversation-file-name"
+          data-file-preview=""
+          title={t("viewFile")}
+          onClick={() => void run(true)}
+          disabled={busy}
+        >
+          <span translate="no">{file.name}</span>
+          <small>{size(file.sizeBytes)}</small>
+        </button>
+        <button
+          type="button"
+          data-file-download=""
+          className="conversation-file-action"
+          aria-label={t("download", { name: file.name })}
+          onClick={() => void run(false)}
+          disabled={busy}
+        >
+          <Icon name="download-simple" />
+        </button>
+      </div>
+      {error ? (
+        <p className="conversation-error" role="alert">
+          {t("unavailable")}
+        </p>
+      ) : null}
+      {preview ? (
+        <Panel open title={file.name} onClose={() => setPreview("")} dirty={false}>
+          {file.mimeType === "application/pdf" ? (
+            <iframe title={file.name} sandbox="" src={preview} className="w-full min-h-96" />
+          ) : (
+            <img src={preview} alt={file.name} className="max-w-full" />
+          )}
+        </Panel>
+      ) : null}
+    </>
+  );
+}
