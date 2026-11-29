@@ -124,7 +124,7 @@ def main():
             phase='application_fixture';fixture('apply')
             phase='annual_roster';owners(True,False)
         phase='verification';owners(True,True);result=fixture('verify')
-        require(result.get('companies')==2 and result.get('verifiedPrivateFiles')==8,'incomplete fixture')
+        require(result.get('companies')==2 and result.get('verifiedPrivateFiles')==8 and result.get('publishedNames')==2,'incomplete fixture')
         print(json.dumps({'mode':mode,**result,'groupMappedTypes':2,'annualRoster':2,'privateCheckpointChecked':mode=='apply'}))
 if __name__=='__main__':
     try:main()

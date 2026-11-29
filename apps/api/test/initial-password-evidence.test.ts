@@ -65,6 +65,23 @@ describe('MAN-02 strict initial-password evidence', () => {
       await expect(fixture([], representation).service.awaitingInitialPasswordSetup(subject, email)).rejects.toThrow();
     },
   );
+  it('does not repeat an unauthorized invitation and fetches a fresh service token on the next action', async () => {
+    let issued = 0, invitations = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
+      if (new URL(input).pathname.endsWith('/token'))
+        return Response.json({ access_token: 'synthetic-test-' + ++issued, expires_in: 300 });
+      if (new URL(input).pathname.endsWith('/execute-actions-email') && init.method === 'PUT') {
+        invitations++;
+        return new Response(null, { status: new Headers(init.headers).get('authorization') === 'Bearer synthetic-test-1' ? 401 : 204 });
+      }
+      throw new Error('Unexpected test request');
+    }));
+    const client = new KeycloakAdminService({ ...env, PUBLIC_URL: 'https://portal.local', OIDC_CLIENT_ID: 'imbc-bff' });
+    await expect(client.sendPasswordEmail(subject)).rejects.toThrow('401');
+    expect([issued, invitations]).toEqual([1, 1]);
+    await client.sendPasswordEmail(subject);
+    expect([issued, invitations]).toEqual([2, 2]);
+  });
   it.each(['credentials', 'user'] as const)('IdP %s transport failure is not password absence', async (failure) => {
     await expect(fixture([], user, failure).service.awaitingInitialPasswordSetup(subject, email)).rejects.toThrow();
   });

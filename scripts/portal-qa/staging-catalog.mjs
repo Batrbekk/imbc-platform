@@ -61,9 +61,9 @@ async function download(p,f,ref){
   }
 }
 async function run(){
-  const host=v=>{const u=new URL(v);assert(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash);return u;};
+  const host=(v,path)=>{const u=new URL(v);assert(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)&&!u.username&&!u.password&&path.test(u.pathname)&&!u.search&&!u.hash);return u;};
   assert.equal(process.env.PORTAL_QA_PROJECT,'imbc-staging-e8f1692');
-  const app=host(process.env.PORTAL_BASE),mail=host(process.env.PORTAL_MAIL);
+  const app=host(process.env.PORTAL_BASE,/^\/$/),mail=host(process.env.PORTAL_MAIL,/^\/dev-mail\/?$/);
   assert(app.hostname===mail.hostname&&app.port==='18080'&&mail.port==='18025');
   const env=lstatSync(process.env.PORTAL_ENV_FILE);assert(env.isFile()&&!(env.mode&0o077));
   assert(!process.env.DEBUG&&!process.env.PWDEBUG);process.umask(0o077);
@@ -113,7 +113,12 @@ async function run(){
   }
   step='logout';await helper.signOut(session);session=null;proof.logout=true;proof.passed=true;
 }
-try{await run();}catch{proof.failedAt=step;process.exitCode=1;}
+try{await run();}catch(err){
+  proof.failedAt=step;
+  const boundary=String(err?.stack??'').match(/\/(staging-catalog|browser)\.mjs:(\d+):\d+/);
+  if(boundary)proof.check=boundary[1]+':'+boundary[2];
+  process.exitCode=1;
+}
 finally{
   if(session){
     try{await session.page.keyboard.press('Escape');await helper.signOut(session);proof.logout=true;}

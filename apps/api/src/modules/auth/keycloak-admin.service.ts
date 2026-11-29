@@ -61,15 +61,19 @@ export class KeycloakAdminService {
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<Response> {
+    const token = await this.accessToken();
     const response = await fetch(`${this.base}/admin/realms/${this.env.KEYCLOAK_REALM}${path}`, {
       ...init,
       signal: init.signal ?? AbortSignal.timeout(10000),
       headers: {
-        authorization: `Bearer ${await this.accessToken()}`,
+        authorization: `Bearer ${token}`,
         'content-type': 'application/json',
         ...init.headers,
       },
     });
+    // An invalidated token can outlive a realm change. Let the next operation obtain a new one;
+    // never replay a write or discard a different token issued to a concurrent request.
+    if (response.status === 401 && this.token?.value === token) this.token = undefined;
     return response;
   }
 

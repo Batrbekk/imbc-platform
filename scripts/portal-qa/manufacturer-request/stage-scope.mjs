@@ -1,0 +1,93 @@
+// Exclusive QA browser writes only. This adapter performs named, read-only staging attestations.
+import {createHash} from 'node:crypto';
+import {spawn,spawnSync} from 'node:child_process';
+import {lstatSync,realpathSync,readFileSync,accessSync,constants} from 'node:fs';
+import {dirname,isAbsolute,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createInterface} from 'node:readline';
+import {get} from 'node:http';
+
+const project='imbc-staging-e8f1692',host='imbc@imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com';
+const app='http://127.0.0.1:18080',mail='http://127.0.0.1:18025/dev-mail';
+const relative='scripts/portal-qa/manufacturer-request/stage-scope.py';
+const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const runUuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const check=ok=>{if(!ok)throw Error('Staging manufacturer scope refused');};
+function privateFile(path){
+  check(isAbsolute(path)&&realpathSync(path)===path);const st=lstatSync(path);
+  check(st.isFile()&&st.uid===process.getuid()&&st.nlink===1&&!(st.mode&0o077));return path;
+}
+function readLoopback(url){
+  check(url.startsWith(app+'/kc/')||url.startsWith(mail+'/api/v1/search?'));
+  return new Promise((resolve,reject)=>{
+    const req=get(url,{agent:false,timeout:5000},res=>{
+      const chunks=[];let size=0;
+      res.on('data',part=>{size+=part.length;if(size>100000)res.destroy(new Error('Oversized proof'));else chunks.push(part);});
+      res.on('error',()=>reject(new Error('Loopback proof refused')));
+      res.on('end',()=>res.statusCode===200?resolve(Buffer.concat(chunks)):reject(new Error('Loopback proof refused')));
+    });req.on('timeout',()=>req.destroy());req.on('error',()=>reject(new Error('Loopback proof unavailable')));
+  });
+}
+function command(path,args){
+  const r=spawnSync(path,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:8000,maxBuffer:65000});
+  check(r.status===0);return [r.stdout,r.stderr];
+}
+function localScope(e){
+  check(e.PORTAL_WRITE_CASE==='manufacturer-request'&&e.PORTAL_QA_SCOPE==='isolated-staging'&&e.PORTAL_QA_PROJECT===project);
+  const rev=e.PORTAL_STAGE_REVISION,cp=e.PORTAL_STAGE_CHECKPOINT;
+  check(/^[a-f0-9]{40}$/.test(rev)&&!rev.startsWith('7db4d11')&&!rev.startsWith('f0e9eced')&&/^checkpoint\.[A-Za-z0-9]{8}$/.test(cp));
+  check(e.PORTAL_BASE===app&&e.PORTAL_MAIL?.replace(/\/$/,'')===mail&&!e.DEBUG&&!e.PWDEBUG);
+  privateFile(e.PORTAL_ENV_FILE);check(isAbsolute(e.PORTAL_CHROME)&&lstatSync(e.PORTAL_CHROME).isFile());accessSync(e.PORTAL_CHROME,constants.X_OK);
+  const names=[relative,relative.replace(/\.py$/,'.mjs'),'scripts/portal-qa/manufacturer-request/run.mjs','scripts/portal-qa/manufacturer-request/profile.mjs','scripts/portal-qa/browser.mjs'];
+  check(command('/usr/bin/git',['-C',repo,'rev-parse','HEAD'])[0].trim()===rev);
+  check(!command('/usr/bin/git',['-C',repo,'status','--porcelain','--',...names])[0].trim());
+  check(command('/usr/bin/git',['-C',repo,'ls-files','--',...names])[0].trim().split('\n').length===names.length);
+  const ptr=privateFile(e.PORTAL_STAGE_SSH_SOCKET_FILE);const socket=readFileSync(ptr,'utf8').trim();check(isAbsolute(socket)&&socket.length<105);
+  const st=lstatSync(socket);check(st.isSocket()&&st.uid===process.getuid()&&!(st.mode&0o077));
+  const opts=['-T','-S',socket,'-o','BatchMode=yes','-o','PasswordAuthentication=no','-o','ProxyCommand=/usr/bin/false','-o','StrictHostKeyChecking=yes','-o','LogLevel=ERROR'];
+  const ctl=command('/usr/bin/ssh',[...opts,'-O','check',host]),pid=ctl.join('').match(/^Master running \(pid=(\d+)\)/m)?.[1];check(pid);
+  const namesOfPorts=command('/usr/sbin/lsof',['-nP','-a','-p',pid,'-iTCP:18080,18025','-sTCP:LISTEN','-Fn'])[0].split('\n').filter(x=>x.startsWith('n')).map(x=>x.slice(1));
+  check(['127.0.0.1:18080','127.0.0.1:18025'].every(a=>namesOfPorts.includes(a))&&namesOfPorts.every(s=> /^(127\.0\.0\.1|\[::1\]):(18080|18025)$/.test(s)));
+  return {rev,cp,opts};
+}
+function own(x){
+  const id=x.email?.match(/^qa-manufacturer-([a-f0-9-]{36})@cabinet-qa\.local$/)?.[1];
+  check(runUuid.test(id)&&x.company==='Portal QA SYNTHETIC Manufacturer '+id&&(!x.runId||x.runId===id)&&/^9999999\d{5}$/.test(x.bin));
+  return {run:id,bin:x.bin};
+}
+export async function attestStage(){
+  const {rev,cp,opts}=localScope(process.env);
+  const [jwks,listing]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),
+    readLoopback(mail+'/api/v1/search?query=to%3Aoperator%40operator.local&start=0&limit=1')]);
+  const last=JSON.parse(listing).messages?.[0];
+  check(JSON.parse(jwks).keys?.length&&typeof last?.ID==='string'&&last.To?.some(x=>x.Address.toLowerCase()==='operator@operator.local'));
+  const child=spawn('/usr/bin/ssh',[...opts,host,'sudo','-n','/usr/bin/python3','-IB','/var/lib/'+project+'/releases/'+rev+'/src/'+relative,rev,cp],{stdio:['pipe','pipe','ignore']});
+  child.stdin.on('error',()=>{});const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  let closed=false,closing=false,live=true,pending=false,ident,subjectChecked=false;const controller=new AbortController();
+  const terminate=()=>{child.stdin.end();if(child.exitCode===null)child.kill();};
+  const exited=new Promise(resolve=>{const ended=()=>{live=false;if(!closing&&!closed)controller.abort(new Error('Staging attestation lost'));resolve();};child.once('exit',ended);child.once('error',ended);});
+  const whileLive=()=>{if(!closed)terminate();};process.once('exit',whileLive);
+  async function ask(data){
+    check(!closed&&live&&!pending);pending=true;let timer;
+    try{
+      child.stdin.write(JSON.stringify(data)+'\n');
+      const r=await Promise.race([lines.next(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Staging scope timed out')),35000);})]);
+      check(!r.done&&r.value.length<500);const result=JSON.parse(r.value);check(result?.refused!==true);return result;
+    }catch{terminate();throw Error('Staging scope refused the named check');}
+    finally{clearTimeout(timer);pending=false;}
+  }
+  try{const ready=await ask({op:'hello',web:sha(jwks),mail:sha(last.ID)});check(ready.ready===true);}
+  catch(err){process.removeListener('exit',whileLive);terminate();throw err;}
+  return {revision:rev,signal:controller.signal,commodityCode:'qa_synthetic_alpha_v1',
+    async checkAbsent(x){check(!ident);const target=own(x);const ok=(await ask({op:'absent',...target})).ok===true;if(ok)ident=target;return ok;},
+    async checkActionSubject(x){const f=own(x);check(ident&&ident.run===f.run&&ident.bin===f.bin&&uuid.test(x.subject)&&!subjectChecked);
+      subjectChecked=(await ask({op:'subject',hash:sha(x.subject)})).ok===true;return subjectChecked;},
+    async requestNoticeCounts(x){check(ident&&subjectChecked&&uuid.test(x.requestId)&&x.manufacturerEmail==='qa-manufacturer-'+ident.run+'@cabinet-qa.local'&&
+      x.operatorEmail==='operator@operator.local'&&x.outsiderEmail==='manufacturer@demo.local');
+      const r=await ask({op:'counts',request:x.requestId});check(r.manufacturerMessages===3&&r.operatorMessages===1&&r.otherManufacturerMessages===0);return r;},
+    async close(){if(closed)return;closing=true;try{if(live){check((await ask({op:'close'})).closed===true);child.stdin.end();}}
+      finally{closed=true;process.removeListener('exit',whileLive);terminate();await exited;}},
+  };
+}

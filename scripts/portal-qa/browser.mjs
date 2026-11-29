@@ -47,15 +47,24 @@ export const browser = await module.chromium.launch({
 });
 export const dictionary = (locale) =>
   JSON.parse(readFileSync(new URL('../../apps/web/messages/' + locale + '.json', import.meta.url), 'utf8'));
-const getMail = async (email) => {
+export const getMail = async (email) => {
+  assert(typeof email === "string" && /^[a-z0-9-]+@[a-z0-9.-]+\.local$/.test(email), "Mailpit search requires a synthetic recipient");
   const query = new URL(mail.pathname.replace(/\/$/, '') + '/api/v1/search', mail.origin);
   query.search = new URLSearchParams({ query: 'to:' + email, start: '0', limit: '10' }).toString();
   const r = await fetch(query, { redirect: 'error', signal: AbortSignal.timeout(7000) });
   assert.equal(r.status, 200);
-  return (await r.json()).messages.filter((m) => m.To?.some((a) => a.Address.toLowerCase() === email));
+  const body = await r.json();
+  return (body.messages ?? []).filter((m) => m.To?.some((a) => a.Address.toLowerCase() === email));
 };
-export async function signIn(role, locale, { existingOnly = false } = {}) {
-  const [email, home] = homes[role];
+export async function signIn(role, locale, { existingOnly = false, qaObserver, qaManufacturer } = {}) {
+  const [demoEmail, home] = homes[role];
+  if (qaObserver) assert(role === 'observer' && /^qa-observer-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}@auth-qa\.local$/.test(qaObserver.email) &&
+    typeof qaObserver.password === 'string' && qaObserver.password.length >= 16, 'Expected owned QA observer credentials');
+  if (qaManufacturer) assert(!qaObserver && role === 'manufacturer' &&
+    /^qa-manufacturer-[a-f0-9-]{36}@cabinet-qa\.local$/.test(qaManufacturer.email) &&
+    typeof qaManufacturer.password === 'string' && qaManufacturer.password.length >= 16, 'Expected owned QA manufacturer credentials');
+  const synthetic = qaObserver ?? qaManufacturer;
+  const email = synthetic?.email ?? demoEmail;
   assert(email.endsWith('.local'));
   const before = new Set((await getMail(email)).map((m) => m.ID));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, serviceWorkers: 'block' });
@@ -79,7 +88,7 @@ export async function signIn(role, locale, { existingOnly = false } = {}) {
     await pkce;
     const form = page.locator('#kc-form-login');
     await form.locator('input[name=username]').fill(email);
-    await form.locator('input[name=password]').fill(password);
+    await form.locator('input[name=password]').fill(synthetic?.password ?? password);
     const dispatch = () =>
       page.waitForResponse(
         (r) => new URL(r.url()).pathname === '/api/auth/otp/send' && r.request().method() === 'POST',

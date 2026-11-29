@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import {eq} from 'drizzle-orm';
-import {COMPANY_ISO_CODES} from '@imbc/contracts';
+import {COMPANY_ISO_CODES,normalizeCompanyName} from '@imbc/contracts';
 import {GetObjectCommand, HeadBucketCommand, HeadObjectCommand, PutObjectCommand} from '@aws-sdk/client-s3';
 import * as schema from './dist/database/schema/index.js';
 import {AuditService} from './dist/common/audit.service.js';
@@ -14,6 +14,7 @@ import {catalogManufacturerFileDecision} from './dist/modules/files/file-access.
 import {createS3Client, S3ObjectStorage} from './dist/modules/files/object-storage.js';
 import {profileCandidateRevisions,profileSubmissionRevisions} from './dist/modules/profiles/profile-candidate.js';
 import {defineSectionHandler} from './dist/modules/profiles/section-handler.js';
+import {copyRevisionContent} from './dist/modules/profiles/revision-copy.js';
 import {ProfileReviewService,profileReviewEvidence} from './dist/modules/profiles/profile-review.service.js';
 import {ProfileSubmitService} from './dist/modules/profiles/profile-submit.service.js';
 import {DiligenceService} from './dist/modules/due-diligence/diligence.service.js';
@@ -23,7 +24,7 @@ const id=n=>'bd88b183-a11c-4ec7-9dd0-'+String(n).padStart(12,'0');
 const configs=[
   {start:100,key:'alpha',label:'Alpha',region:'KZ-ALA',type:'qa_synthetic_alpha_v1',tn:'7308909809',bin:'999999990101'},
   {start:200,key:'beta',label:'Beta',region:'KZ-ATY',type:'qa_synthetic_beta_v1',tn:'8481805190',bin:'999999990201'},
-].map(c=>({...c,org:id(c.start+1),profile:id(c.start+2),owner:id(c.start+3),operation:id(c.start+4),
+].map(c=>({...c,org:id(c.start+1),profile:id(c.start+2),owner:id(c.start+3),operation:id(c.start+4),nameOperation:id(c.start+5),nameRevision:id(c.start+6),
   name:'Portal QA SYNTHETIC '+c.label,email:c.key+'@portal-qa.local'}));
 const expertId=id(1), expertEmail='reviewer@portal-qa.local';
 const filePlan=[['registration','document_file'],['charter','document_file'],['chart','organisation_chart'],['photo','production_photo']];
@@ -80,7 +81,7 @@ async function addDraft(c,db){
       [f.version,f.object,f.name,f.body.length,f.mime,f.hash,f.key,c.owner]);
   }
   const [registration,charter,chart,photo]=filesFor(c);
-  const {id:main}=await row('update main_information set company_phone=$3,contact_email=$4 where section_revision_id=$1 and organization_id=$2 returning id',[sections.main_information,c.org,'+7 000 000 0101',c.email]);
+  const {id:main}=await row('update main_information set company_phone=$3,contact_email=$4,legal_name=$5,name_en=$5 where section_revision_id=$1 and organization_id=$2 returning id',[sections.main_information,c.org,'+7 000 000 0101',c.email,c.name]);
   const {id:site}=await row('insert into production_site_identity(profile_id,organization_id) values($1,$2) returning id',[c.profile,c.org]);
   await rows('insert into production_site(main_information_id,organization_id,identity_id,address,city,region_id) values($1,$2,$3,$4,$5,$6)',[main,c.org,site,'QA synthetic street','QA '+c.label,refs.region]);
   for(let i=1;i<=3;i++) await rows('insert into contact(section_revision_id,organization_id,full_name,position,email,phone,role_id,is_focal_point,position_in_list) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
@@ -109,6 +110,76 @@ async function ensureRegistered(c) {
   ensure(versions.length===4,'unexpected_fixture_file_count');
   for(const f of filesFor(c)){const v=one(versions.filter(v=>v.object===f.object),'file_owner_mismatch');
     ensure(v.version===f.version&&v.purpose===f.purpose&&v.data_class==='b_manufacturer'&&v.storage_key===f.key&&v.checksum===f.hash&&Number(v.byte_size)===f.body.length&&v.detected_media_type===f.mime&&v.declared_media_type===f.mime&&v.original_name===f.name&&v.uploaded_by===c.owner&&v.version_number===1&&v.verified,'file_registration_mismatch');}
+}
+async function ownedReviews(c,client=pool){
+  const rows=await query('select id,profile_id,organization_id,operation_key,submitted_by,expert_id,closed_at,submission_mode,close_reason from review_assignment where profile_id=$1 or operation_key=any($2::uuid[])',[c.profile,[c.operation,c.nameOperation]],client);
+  ensure(rows.length<=2&&rows.every(a=>a.profile_id===c.profile&&a.organization_id===c.org&&a.submitted_by===c.owner&&
+    (!a.expert_id||a.expert_id===expertId)&&(!a.closed_at||a.close_reason==='review_result')&&
+    ((a.operation_key===c.operation&&a.submission_mode==='initial')||(a.operation_key===c.nameOperation&&a.submission_mode==='verified_changes'))),'foreign_review');
+  return rows;
+}
+async function submitAndReview(c,owner,operation,a,{db,submit,review,expert,mayCreate}){
+  if(!a){
+    ensure(mayCreate,'submission_missing');
+    const map=await profileCandidateRevisions(db,{profileId:c.profile,organizationId:c.org});
+    const revisions=await db.select().from(schema.sectionRevision).where(eq(schema.sectionRevision.organizationId,c.org));
+    const sent=await submit.submit(owner,{operationKey:operation,accuracyConfirmed:true,expectedSections:map.map(r=>({kind:r.kind,revisionId:r.revisionId,editVersion:one(revisions.filter(v=>v.id===r.revisionId),'bad_revision').editVersion}))});
+    ensure(sent.mode===(operation===c.nameOperation?'verified_changes':'initial'),'unexpected_submission_mode');
+    a=one((await ownedReviews(c)).filter(x=>x.id===sent.assignmentId),'submission_identity');
+  }
+  if(a.closed_at)return;
+  ensure(mayCreate,'review_unfinished');
+  if(!a.expert_id)await review.take(expert,a.id);
+  const profile=one(await db.select().from(schema.manufacturerProfile).where(eq(schema.manufacturerProfile.id,c.profile)),'profile_missing');
+  const map=await profileSubmissionRevisions(db,{assignmentId:a.id,profileId:c.profile,organizationId:c.org});
+  const required=new Set(map.filter(r=>r.reviewRequired).map(r=>r.revisionId)),facts=await profileReviewEvidence(db,{profile,map});
+  if(operation===c.nameOperation)ensure(required.size===1&&required.has(c.nameRevision),'unexpected_review_scope');
+  ensure(facts.every(f=>!f.outcome||f.outcome==='verified'),'unexpected_review_outcome');
+  const pending=facts.filter(f=>required.has(f.revisionId)&&f.subject.kind!=='file'&&!f.outcome);
+  for(const f of [...pending.filter(f=>f.subject.kind!=='section'),...pending.filter(f=>f.subject.kind==='section')])
+    await review.decide(expert,a.id,{subject:f.subject,outcome:'verified',comment:null});
+  await review.submitResult(expert,a.id);
+}
+// Only the first immutable fixture publication, its exact repair, and no human drafts are admissible.
+async function nameState(c,client=pool){
+  const history=await ownedReviews(c,client),initial=history.find(a=>a.operation_key===c.operation),repair=history.find(a=>a.operation_key===c.nameOperation);
+  const reserved=await query('select r.id,r.organization_id,r.author_id,r.origin,r.state,s.profile_id,s.kind,m.legal_name,m.name_en from section_revision r join profile_section s on s.id=r.profile_section_id left join main_information m on m.section_revision_id=r.id where r.id=$1',[c.nameRevision],client);
+  ensure(reserved.length===0||reserved.length===1&&reserved.every(r=>r.organization_id===c.org&&r.author_id===c.owner&&r.origin==='migration'&&r.profile_id===c.profile&&r.kind==='main_information'&&['working','submitted','verified'].includes(r.state)&&r.legal_name===c.name&&r.name_en===c.name),'reserved_name_revision_collision');
+  if(!initial?.closed_at){ensure(!repair&&!reserved.length,'partial_unrecognized_upgrade');return {mode:'unpublished'};}
+  const projections=await query('select name_ru,name_en,bin,catalog_projection_current(profile_id) good,position($3 in name_normalized)>0 searchable from catalog_visible where profile_id=$1 and organization_id=$2',[c.profile,c.org,normalizeCompanyName(c.name)],client);
+  if(!projections.length){ensure(!repair&&!reserved.length,'partial_unrecognized_upgrade');return {mode:'unpublished'};}
+  const card=one(projections,'projection_collision');ensure(card.good&&card.bin===c.bin,'projection_collision');
+  const graph=await query(`select s.id,s.kind,s.working_revision_id work,s.pending_revision_id pending,s.verified_revision_id verified,m.section_revision_id baseline
+    from profile_section s join review_assignment_section m on m.profile_section_id=s.id and m.profile_id=s.profile_id and m.organization_id=s.organization_id
+    where s.profile_id=$1 and s.organization_id=$2 and m.review_assignment_id=$3`,[c.profile,c.org,initial.id],client);
+  ensure(graph.length===7&&graph.every(s=>s.kind==='main_information'||(!s.work&&!s.pending&&s.verified===s.baseline)),'foreign_profile_change');
+  const s=one(graph.filter(s=>s.kind==='main_information'),'main_missing'), old=await justOne('select legal_name,name_en from main_information where section_revision_id=$1 and organization_id=$2',[s.baseline,c.org],client);
+  ensure((!s.work||s.work===c.nameRevision)&&(!s.pending||s.pending===c.nameRevision)&&[s.baseline,c.nameRevision].includes(s.verified),'foreign_main_change');
+  if(old.legal_name===c.name&&old.name_en===c.name){
+    ensure(!repair&&!reserved.length&&s.verified===s.baseline&&!s.work&&!s.pending&&card.name_ru===c.name&&card.name_en===c.name&&card.searchable,'unexpected_named_baseline');return {mode:'named'};
+  }
+  ensure(old.legal_name===null&&old.name_en===null,'unexpected_original_name');
+  if(s.verified===c.nameRevision){
+    ensure(repair?.closed_at&&reserved[0]?.state==='verified'&&!s.work&&!s.pending&&card.name_ru===c.name&&card.name_en===c.name&&card.searchable,'unverified_name_repair');return {mode:'named'};
+  }
+  ensure(card.name_ru===c.bin&&card.name_en===c.bin&&(!repair||!repair.closed_at),'legacy_projection_not_owned');
+  ensure((!reserved.length&&!s.work&&!s.pending&&!repair)||(reserved[0]?.state==='working'&&s.work===c.nameRevision&&!s.pending&&!repair)||
+    (reserved[0]?.state==='submitted'&&s.pending===c.nameRevision&&!s.work&&repair),'unknown_upgrade_phase');
+  return {mode:'legacy',s,repair,hasCopy:!!reserved.length};
+}
+async function copyOwnedMain(c){
+  await lease.query('BEGIN');try{
+    await query('select id from manufacturer_profile where id=$1 and organization_id=$2 for update',[c.profile,c.org],lease);
+    await query('select id from profile_section where profile_id=$1 and organization_id=$2 for update',[c.profile,c.org],lease);
+    const state=await nameState(c,lease);ensure(state.mode==='legacy'&&!state.hasCopy,'name_graph_changed');const s=state.s;
+    await justOne(`insert into section_revision(id,profile_section_id,organization_id,revision_number,origin,author_id,edit_version,completeness_percent,saved_at)
+      select $1,profile_section_id,organization_id,revision_number+1,'migration',$2,edit_version+1,completeness_percent,now() from section_revision
+      where id=$3 and profile_section_id=$4 and organization_id=$5 and state='verified' returning id`,[c.nameRevision,c.owner,s.baseline,s.id,c.org],lease);
+    await copyRevisionContent(drizzle(lease,{schema,casing:'snake_case'}),'main_information',s.baseline,c.nameRevision,c.org);
+    await justOne('update main_information set legal_name=$3,name_en=$3 where section_revision_id=$1 and organization_id=$2 and legal_name is null and name_en is null returning id',[c.nameRevision,c.org,c.name],lease);
+    await justOne('update profile_section set working_revision_id=$1 where id=$2 and organization_id=$3 and working_revision_id is null and pending_revision_id is null and verified_revision_id=$4 returning id',[c.nameRevision,s.id,c.org,s.baseline],lease);
+    await lease.query('COMMIT');
+  }catch(e){await lease.query('ROLLBACK');throw e;}
 }
 async function run(){
   const local=env.QA_SCOPE==='isolated-local'&&/^portalqa_[0-9a-f]{12}$/.test(env.QA_PROJECT??'');
@@ -148,7 +219,8 @@ async function run(){
   await browse.body?.cancel();ensure(browse.status===403,'bucket_is_listable');
   // Inspect every reserved key before the first write. Conditional puts also close races between inspection and creation.
   for(const c of configs)for(const f of filesFor(c))await stored(c,f,false,!existing);
-  if(probe)return {preflight:true,existingCompanies:existing,privateBucket:true,externalMessages:0};
+  const states=new Map();for(const c of configs)states.set(c.profile,await nameState(c));
+  if(probe)return {preflight:true,existingCompanies:existing,nameUpgradesNeeded:[...states.values()].filter(s=>s.mode==='legacy').length,privateBucket:true,externalMessages:0};
   if(!existing)for(const c of configs)for(const f of filesFor(c))await stored(c,f,mayCreate,false);
   if(!existing){
     phase='drafts';await lease.query('BEGIN');try{
@@ -166,27 +238,8 @@ async function run(){
   for (const c of configs){
     phase='canonical_publication_'+c.key;
     const owner=actor(c.owner,c.org,c.email,'manufacturer','manufacturer');
-    const as=await query('select id,operation_key,expert_id,closed_at from review_assignment where profile_id=$1 and organization_id=$2',[c.profile,c.org]);
-    ensure(as.length<=1&&as.every(a=>a.operation_key===c.operation&&(!a.expert_id||a.expert_id===expertId)),'foreign_review');
-    let a=as[0];if(!a){
-      ensure(mayCreate,'submission_missing');
-      const map=await profileCandidateRevisions(db,{profileId:c.profile,organizationId:c.org});
-      const revisions=await db.select().from(schema.sectionRevision).where(eq(schema.sectionRevision.organizationId,c.org));
-      const sent=await submit.submit(owner,{operationKey:c.operation,accuracyConfirmed:true,expectedSections:map.map(r=>({kind:r.kind,revisionId:r.revisionId,editVersion:one(revisions.filter(v=>v.id===r.revisionId),'bad_revision').editVersion}))});
-      a={id:sent.assignmentId,expert_id:null,closed_at:null};
-    }
-    if(!a.closed_at){
-      ensure(mayCreate,'review_unfinished');
-      if(!a.expert_id)await review.take(expert,a.id);
-      const profile=one(await db.select().from(schema.manufacturerProfile).where(eq(schema.manufacturerProfile.id,c.profile)),'profile_missing');
-      const map=await profileSubmissionRevisions(db,{assignmentId:a.id,profileId:c.profile,organizationId:c.org});
-      const required=new Set(map.filter(r=>r.reviewRequired).map(r=>r.revisionId)),facts=await profileReviewEvidence(db,{profile,map});
-      ensure(facts.every(f=>!f.outcome||f.outcome==='verified'),'unexpected_review_outcome');
-      const pending=facts.filter(f=>required.has(f.revisionId)&&f.subject.kind!=='file'&&!f.outcome);
-      for(const fact of [...pending.filter(f=>f.subject.kind!=='section'),...pending.filter(f=>f.subject.kind==='section')])
-        await review.decide(expert,a.id,{subject:fact.subject,outcome:'verified',comment:null});
-      await review.submitResult(expert,a.id);
-    }
+    const history=await ownedReviews(c);
+    await submitAndReview(c,owner,c.operation,history.find(a=>a.operation_key===c.operation),{db,submit,review,expert,mayCreate});
     let published=(await justOne('select catalog_projection_current($1) good',[c.profile])).good;
     if(!published){ensure(mayCreate,'projection_missing');const current=await dd.read({actor:expert},c.profile);
       ensure(!current.record||!current.record.result,'unrecognized_due_diligence');
@@ -217,7 +270,24 @@ async function run(){
     const inactive=await query("update user_accounts set state='inactive' where id=any($1::uuid[]) and state='active' and idp_subject is null returning id",[allAccounts.map(x=>x.id)]);
     ensure(inactive.length===3,'retirement_failed');
   }
-  return {companies:2,currentProjections:2,verifiedPrivateFiles:8,anonymousDenied:8,inactiveSyntheticActors:3,externalMessages:0};
+  phase='verified_name_upgrade';
+  const pending=[];for(const c of configs){const state=await nameState(c);if(state.mode!=='named'){ensure(state.mode==='legacy'&&mayCreate,'fixture_names_need_review');pending.push(c);}}
+  if(pending.length){
+    // No IdP subjects, credentials or external queues; canonical actor transactions require active DB principals.
+    const ids=allAccounts.map(a=>a.id);
+    try{
+      const active=await query("update user_accounts set state='active' where id=any($1::uuid[]) and state='inactive' and idp_subject is null returning id",[ids]);
+      ensure(active.length===3,'unexpected_upgrade_actor_state');
+      for(const c of pending){
+        const state=await nameState(c);ensure(state.mode==='legacy','name_graph_changed');if(!state.hasCopy)await copyOwnedMain(c);
+        const owner=actor(c.owner,c.org,c.email,'manufacturer','manufacturer');
+        await submitAndReview(c,owner,c.nameOperation,state.repair,{db,submit,review,expert,mayCreate});
+        ensure((await nameState(c)).mode==='named','name_not_published');
+      }
+    }finally{await query("update user_accounts set state='inactive' where id=any($1::uuid[]) and state='active' and idp_subject is null",[ids]);}
+  }
+  ensure((await query("select id from user_accounts where id=any($1::uuid[]) and state='inactive' and idp_subject is null",[allAccounts.map(a=>a.id)])).length===3,'not_retired');
+  return {companies:2,currentProjections:2,publishedNames:2,verifiedPrivateFiles:8,anonymousDenied:8,inactiveSyntheticActors:3,externalMessages:0};
 }
 try{console.log(JSON.stringify(await run()));}catch(e){const safe=v=>typeof v==='string'&&/^[a-zA-Z0-9_]{1,70}$/.test(v)?v:undefined;
   console.error(JSON.stringify({failed:phase,reason:safe(e.qaCode)||safe(e.code)||safe(e.cause?.code)||safe(e.name),constraint:safe(e.constraint)||safe(e.cause?.constraint),
