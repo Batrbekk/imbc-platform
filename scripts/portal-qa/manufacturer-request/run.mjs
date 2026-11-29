@@ -45,6 +45,7 @@ async function waitFor(check, timeout = 45000) {
 }
 async function api(session, path, { method = 'GET', status = 200, ...data } = {}) {
   assert(path.startsWith('/api/'));
+  if (!['GET','HEAD'].includes(method.toUpperCase())) await (await import('../browser.mjs')).assertQaWrite();
   const response = await session.page.request.fetch(base + path, {
     method, headers: { origin: base, 'cache-control': 'no-cache' },
     timeout: 12000, maxRedirects: 0, ...data,
@@ -79,7 +80,7 @@ function hasMailLink(message, route) {
 async function browserContext() {
   const context = await browser.newContext({ locale, serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
   await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
-  await context.route('**/*', (route) => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  await context.route('**/*', (route) => new URL(route.request().url()).origin === base ? route.fallback() : route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(14000);
   return { context, page };
@@ -450,7 +451,7 @@ try {
   if (stage && registrationStarted && administrator && !receipt.blocked) {
     try { await blockRegisteredAccount(); } catch { receipt.cleanupFailed = 1; receipt.passed = 0; process.exitCode = 1; }
   }
-  await browser?.close().catch(() => {});
+  await browser?.close().catch(() => { receipt.scopeCloseFailed = 1; receipt.passed = 0; process.exitCode = 1; });
   if (stage?.close) {
     try { await stage.close(); } catch { receipt.scopeCloseFailed = 1; receipt.passed = 0; process.exitCode = 1; }
   }

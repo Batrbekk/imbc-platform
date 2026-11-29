@@ -74,7 +74,7 @@ python3 scripts/portal-qa/manufacturer-request/rehearse.py
 внутренняя сеть, loopback порты, Mailpit и отсутствие внешних
 интеграций. Не меняйте учётки других людей или инфраструктуру.
 
-Координатор выпуска указывает ревизию и checkpoint. В
+Координатор выпуска указывает ревизию, checkpoint и приватную `PORTAL_STAGE_SSH_TARGET`. Обязателен установленный [помощник аттестации](../../../docs/deployment/portal-qa-scope.md). В
 `PORTAL_STAGE_SSH_SOCKET_FILE` передаётся приватный файл со строкой
 абсолютного пути к уже открытому сокету ControlMaster:
 

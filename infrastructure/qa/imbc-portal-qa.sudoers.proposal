@@ -1,0 +1,3 @@
+# Proposal only; not installed by image builds, deployment or browser QA.
+User_Alias IMBC_PORTAL_QA = %imbc-portal-qa
+IMBC_PORTAL_QA ALL=(root) NOPASSWD: NOSETENV: /usr/local/libexec/imbc-qa-attest ""

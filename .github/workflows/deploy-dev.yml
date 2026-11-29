@@ -29,7 +29,6 @@ concurrency:
 env:
   AZURE_RESOURCE_GROUP: imbc-dev-rg
   AZURE_VM_NAME: imbc-dev
-  DEV_HOST: imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com
 
 jobs:
   # Выбор коммита без доступа к Azure.
@@ -126,12 +125,12 @@ jobs:
     timeout-minutes: 100
     environment:
       name: dev
-      url: https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com
     permissions:
       contents: read
       id-token: write
     env:
       SHA: ${{ needs.resolve.outputs.sha }}
+      DEV_HOST: ${{ vars.AZURE_DEV_HOST }}
     steps:
       # Скрипт для VM берётся из развёртываемого коммита.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,6 +139,8 @@ jobs:
           persist-credentials: false
       - name: Check deployment script
         run: |
+          [[ "$DEV_HOST" == *.* && "$DEV_HOST" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ ]] || { echo "::error::Set AZURE_DEV_HOST in the dev environment"; exit 1; }
+          echo "::add-mask::$DEV_HOST"
           [[ "$(git rev-parse HEAD)" == "$SHA" ]] || { echo "::error::Checkout не совпадает с $SHA"; exit 1; }
           for file in infrastructure/azure/vm-deploy.sh infrastructure/azure/check-deploy-result.sh; do
             [[ -f "$file" ]] || { echo "::error::В коммите $SHA нет $file"; exit 1; }
@@ -175,9 +176,8 @@ jobs:
         run: |
           code="$(curl --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --fail \
             --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "https://$DEV_HOST/api/health/ready")"
-          echo "https://$DEV_HOST/api/health/ready → HTTP $code"
+          echo "API readiness → HTTP $code"
           {
             echo "### Dev-стенд обновлён"
             echo "- Коммит: \`$SHA\`"
-            echo "- Адрес: https://$DEV_HOST"
           } >> "$GITHUB_STEP_SUMMARY"

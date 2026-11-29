@@ -26,7 +26,7 @@ Read-only Azure CLI: `az account show`, `az resource list`, `az vm show/get-inst
 | VM | `imbc-dev`, Running, `Standard_D4as_v5` — 4 vCPU / 16 GiB |
 | ОС | Canonical Ubuntu 24.04 LTS, exact image `24.04.202610250` |
 | Диск | Один OS disk 128 GB `StandardSSD_LRS`; data disks отсутствуют |
-| Public IP | Standard, static; `imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com` |
+| Public IP | Standard, static; `DNS указан в закрытом инвентаре` |
 | NSG | 80/443 доступны из Internet; 22 ограничен адресом владельца |
 | VNet | `imbc-devVNET`, `10.0.0.0/16`; `imbc-devSubnet`, `10.0.0.0/24` |
 | Kubernetes | AKS в текущей подписке отсутствует; `Microsoft.ContainerService` — NotRegistered |

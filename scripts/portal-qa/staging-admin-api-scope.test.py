@@ -61,6 +61,16 @@ class ActivationGuards(unittest.TestCase):
 
 
 class Credentials(unittest.TestCase):
+    def test_only_fixed_missing_scope_guidance_reaches_deployment_receipt(self):
+        sync = tool.load(SOURCE.parents[2] / "infrastructure/azure/sync-realm.py", "test_scope_sync")
+        problem = sync.MissingAdminApiScope()
+        problem.args = ("untrusted-detail",)
+        with patch.object(sync, "reconcile_admin_api_scope", side_effect=problem):
+            with self.assertRaises(tool.Refused) as result:
+                tool.assign_scope(sync, None, None)
+        self.assertIn("kc-admin-api is missing", str(result.exception))
+        self.assertNotIn("untrusted-detail", str(result.exception))
+
     def test_probe_requires_success_and_never_puts_credentials_in_argv(self):
         username, password, bearer = "fixture-user-private", "fixture-pass-private", "private.token.value"
         env = {"KC_HTTP_RELATIVE_PATH": "/kc", "KC_DB_URL": "jdbc:postgresql://postgres:5432/keycloak",

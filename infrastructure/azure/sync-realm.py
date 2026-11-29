@@ -58,6 +58,14 @@ class SyncError(Exception):
     """A safe, operation-only error, never command output or credentials."""
 
 
+class MissingAdminApiScope(SyncError):
+    GUIDANCE = ("Keycloak built-in scope kc-admin-api is missing. Verify the pinned Keycloak 26.8.2 "
+                "image and realm initialization before continuing; no changes to service-client scopes.")
+
+    def __init__(self):
+        super().__init__(self.GUIDANCE)
+
+
 def read_env(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     for number, source in enumerate(path.read_text().splitlines(), 1):
@@ -221,7 +229,11 @@ def reconcile_admin_api_scope(get: Callable[..., Any], put_membership: Callable[
     if not isinstance(current, dict) or any(current.get(key) != value for key, value in required.items()):
         raise SyncError("Expected a dedicated confidential IMBC Admin API service client")
 
-    scope = matching_id(get("client-scopes", "Find built-in Admin API scope", "--fields", "id,name"),
+    available = get("client-scopes", "Find built-in Admin API scope", "--fields", "id,name")
+    if isinstance(available, list) and all(isinstance(row, dict) for row in available) and not any(
+            row.get("name") == ADMIN_API_SCOPE for row in available):
+        raise MissingAdminApiScope()
+    scope = matching_id(available,
                         "name", ADMIN_API_SCOPE, "Keycloak Admin API scope")
     def assigned() -> bool:
         scopes = get(path + "/default-client-scopes", "Read Admin API service client scopes", "--fields", "id,name")

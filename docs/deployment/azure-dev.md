@@ -13,19 +13,19 @@
 | ОС | Ubuntu 24.04 LTS |
 | Диск | Standard SSD LRS, 128 ГБ |
 | Статический публичный IP | `20.215.209.224` |
-| DNS | `imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com` |
+| DNS | `${DEV_HOST}` |
 | SSH-пользователь | `imbc` |
 | SSH-ключ на локальной машине | `~/.ssh/imbc-dev-azure` |
 | Исходники и серверная конфигурация | `/home/imbc/imbc-platform` |
 
-Платформа: [https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com](https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com).
+Платформа: `https://${DEV_HOST}`. Уполномоченный оператор задаёт DNS в переменной среды GitHub **dev → AZURE_DEV_HOST** (без схемы или пути). Публичного значения по умолчанию нет.
 
 | Сервис | Ссылка |
 |---|---|
-| OpenAPI | [API docs](https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/api/docs) |
-| API readiness | [Health ready](https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/api/health/ready) |
-| Mailpit | [Письма и коды входа](https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/dev-mail/) |
-| Keycloak admin | [Консоль Keycloak](https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/kc/admin/) |
+| OpenAPI | `/api/docs` от корня выбранной среды |
+| API readiness | `/api/health/ready` от корня выбранной среды |
+| Mailpit | `/dev-mail/` от корня выбранной среды |
+| Keycloak admin | `/kc/admin/` от корня выбранной среды |
 
 ## Доступ и секреты
 
@@ -112,7 +112,7 @@ Workflow [`.github/workflows/deploy-dev.yml`](../../.github/workflows/deploy-dev
 3. **Вход в Azure** (задание в окружении GitHub `dev`, которое принимает только ветку `main`). `azure/login` получает OIDC-токен GitHub для окружения `dev` и входит как управляемая идентичность `imbc-dev-github-deploy`, которая доверяет ровно одному subject — тому, который GitHub выдаёт этому репозиторию (см. «Настройка»). Её роль «IMBC dev deploy» назначена только на VM `imbc-dev` и разрешает три действия: чтение VM, чтение её состояния и `runCommand`. NSG, другие ресурсы и другие проекты подписки ей недоступны.
 4. **Проверка VM.** Если VM освобождена (`deallocated`) или не запущена, задание завершается с подсказкой `az vm start`.
 5. **Развёртывание.** `az vm run-command invoke` выполняет от root `infrastructure/azure/vm-deploy.sh` из развёртываемого коммита с аргументами `pipeline <sha> Batrbekk/imbc-platform <хост>`. Скрипт проверяет аргументы, берёт блокировку, скачивает архив коммита `https://api.github.com/repos/Batrbekk/imbc-platform/tarball/<sha>`, сверяет SHA в заголовке архива и безопасно распаковывает его от имени `imbc`. Архив с путями `..`, абсолютными путями, ссылками за пределы каталога, жёсткими ссылками или устройствами отклоняется; коммит без `compose.yaml`, `compose.azure.yaml`, `.env.example`, `Caddyfile` или `sync-realm.py` — тоже, до любых изменений. Коммит без `vm-deploy.sh` и `check-deploy-result.sh` отклоняет ещё workflow. Далее — те же шаги, что у `deploy.sh redeploy`: проверка серверной `.env`, синхронизация в `/home/imbc/imbc-platform`, `docker compose -f compose.yaml -f compose.azure.yaml config` и `up -d --build --remove-orphans --wait`, reload Caddy, `sync-realm.py --theme imbc`, готовность HTTPS/API и отказ закрытых маршрутов.
-6. **Результат.** run-command не передаёт код выхода и возвращает только около 4 КБ вывода, поэтому скрипт печатает краткую сводку и последнюю строку `IMBC_DEPLOY_RESULT=ok revision=<sha>` или `IMBC_DEPLOY_RESULT=failed step=<шаг>`. Строку разбирает `infrastructure/azure/check-deploy-result.sh` (команды workflow `::…::` в выводе VM при печати отключаются). Задание успешно только при `ok` с ожидаемым SHA и ответе `https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/api/health/ready` с runner GitHub.
+6. **Результат.** run-command не передаёт код выхода и возвращает только около 4 КБ вывода, поэтому скрипт печатает краткую сводку и последнюю строку `IMBC_DEPLOY_RESULT=ok revision=<sha>` или `IMBC_DEPLOY_RESULT=failed step=<шаг>`. Строку разбирает `infrastructure/azure/check-deploy-result.sh` (команды workflow `::…::` в выводе VM при печати отключаются). Задание успешно только при `ok` с ожидаемым SHA и ответе `https://${DEV_HOST}/api/health/ready` с runner GitHub.
 
 Синхронизация конвейера приводит каталог приложения к коммиту: файлы, удалённые из репозитория, удаляются и на сервере. Правила те же, что у `deploy.sh`: не передаются и не удаляются `.env*` (кроме `.env.example`), `infrastructure/mailpit/.env.smtp-relay.yaml`, `.git`, `node_modules`, результаты сборки, `*.pem`, `*.key`, `*.log`. Docker volumes с данными и TLS-данные Caddy находятся вне каталога и не затрагиваются. Владелец файлов — `imbc`. Маркеры в `/home/imbc/imbc-platform`: `.synced-revision` — какой коммит синхронизирован на диск (`<sha> pipeline|local`, пишется сразу после синхронизации); `.deployed-revision` — коммит, развёрнутый конвейером, пишется **только после успешной** проверки состояния (после сбоя Compose там остаётся прежнее значение); после успешного `deploy.sh redeploy` вместо него — `.deployed-source-commit`. Миграции применяет сервис `migrate` стека, как и при ручном развёртывании (expand → migrate → contract, NFR-06); своей логики миграций у конвейера нет.
 
@@ -378,7 +378,7 @@ sudo docker compose -f compose.yaml -f compose.azure.yaml exec -T postgres psql 
 
    ```bash
    for path in account account/ .well-known/openid-configuration; do
-     curl -sS -o /dev/null -w "%{http_code} /kc/realms/imbc/$path\n" "https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/kc/realms/imbc/$path"
+     curl -sS -o /dev/null -w "%{http_code} /kc/realms/imbc/$path\n" "https://${DEV_HOST}/kc/realms/imbc/$path"
    done
    ```
 
@@ -786,7 +786,7 @@ free -h
     ```bash
     for path in api/health/ready '' kc/realms/imbc/.well-known/openid-configuration; do
       printf '/%s: ' "$path"
-      curl -sI "https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/$path" | grep -ci '^x-content-type-options'
+      curl -sI "https://${DEV_HOST}/$path" | grep -ci '^x-content-type-options'
     done
     ```
 
@@ -1330,7 +1330,7 @@ df -h /
 Проверка публичного API из любой сети:
 
 ```bash
-curl --fail --show-error https://imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com/api/health/ready
+curl --fail --show-error https://${DEV_HOST}/api/health/ready
 ```
 
 ### Задание `identity-sync`

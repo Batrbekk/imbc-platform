@@ -286,6 +286,7 @@ async function cleanup(record) {
   if (response.status() !== 404) {
     assert.equal(response.status(), 200);
     assert(owned(record, await response.json()));
+    await (await import('./browser.mjs')).assertQaWrite();
     const removed = await page.request.delete(base + path, {
       headers: { origin: base },
       maxRedirects: 0,
@@ -336,14 +337,14 @@ try {
       const url = new URL(request.url());
       if (url.origin !== base) return route.abort();
       const method = request.method();
-      if (method === 'GET' || method === 'HEAD') return route.continue();
+      if (method === 'GET' || method === 'HEAD') return route.fallback();
       const allowed = permit;
       if (allowed && !allowed.used && method === allowed.method && url.pathname === allowed.path && !url.search) {
         try {
           if (!allowed.checkBody || allowed.checkBody(request.postDataJSON())) {
             allowed.used = true;
             allowed.onSend?.();
-            return route.continue();
+            return route.fallback();
           }
         } catch {
           // Malformed or unexpected writes must never reach the test stack.
@@ -567,7 +568,7 @@ try {
     }
   }
 } finally {
-  await browser?.close().catch(() => {});
+  await browser?.close().catch(() => { receipt.scopeCloseFailed = 1; receipt.passed = 0; process.exitCode = 1; });
 }
 
 if (process.env.PORTAL_RECEIPT) {

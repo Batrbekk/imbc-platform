@@ -85,7 +85,7 @@ async function run(){
       ? (!u.pathname.startsWith('/api/v1/files/')||allowedFiles.has(u.pathname+u.search))&&
         (!u.pathname.startsWith('/api/v1/catalog/companies/')||rows.some(c=>u.pathname==='/api/v1/catalog/companies/'+c.id))
       : method==='POST'&&u.pathname==='/api/auth/logout');
-    return allowed?route.continue():route.abort();
+    return allowed?route.fallback():route.abort();
   });
   step='overview';const all=await dashboard(p);
   assert(all.agar?.year===2026&&all.total>=2&&all.production.products>=2);
@@ -130,7 +130,7 @@ finally{
     try{await session.page.keyboard.press('Escape');await leaveCard(session);proof.logout=true;}
     catch{await session.context.close().catch(()=>{});}
   }
-  if(helper)await helper.browser.close().catch(()=>{});
+  if(helper)await helper.browser.close().catch(()=>{proof.failedAt='scope close';proof.passed=false;process.exitCode=1;});
   const json=JSON.stringify(proof)+'\n';console.log(json.trim());
   if(process.env.PORTAL_RECEIPT)try{writeFileSync(process.env.PORTAL_RECEIPT,json,{mode:0o600,flag:'wx'});}
     catch{console.error('Could not create a new private receipt');process.exitCode=1;}

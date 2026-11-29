@@ -1,6 +1,11 @@
 // Run only against a local demo or an existing loopback tunnel to isolated staging.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import {browserAuthority,gateBrowserRoute} from './qa-target.mjs';
+
+// Do not load credentials, Playwright, or issue even an auth GET until the runtime is identified.
+const authority=await browserAuthority();
+export const assertQaWrite=()=>authority.ensure();
+import { lstatSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const loopback = (value) => {
@@ -16,12 +21,14 @@ const loopback = (value) => {
   );
   return url;
 };
-const app = loopback(process.env.PORTAL_BASE ?? 'http://localhost:8786');
+const app = loopback(process.env.PORTAL_BASE);
 assert.equal(app.pathname, '/');
 export const base = app.origin;
-const mail = loopback(process.env.PORTAL_MAIL ?? 'http://localhost:8787');
+const mail = loopback(process.env.PORTAL_MAIL);
 const file = process.env.PORTAL_ENV_FILE;
 assert(file, 'Set PORTAL_ENV_FILE to the private demo environment file');
+const envStat=lstatSync(file);
+assert(envStat.isFile() && envStat.uid===process.getuid() && !(envStat.mode&0o077), 'Expected private environment file');
 const password = readFileSync(file, 'utf8').match(/^KEYCLOAK_DEV_USER_PASSWORD=([^\r\n]+)$/m)?.[1];
 assert(password, 'Missing demo password');
 const homes = {
@@ -34,7 +41,7 @@ const homes = {
 };
 export const roles = Object.keys(homes);
 const module = await import(process.env.PORTAL_PLAYWRIGHT_MODULE || 'playwright');
-export const browser = await module.chromium.launch({
+const chrome = await module.chromium.launch({
   headless: true,
   executablePath: process.env.PORTAL_CHROME || undefined,
   args: [
@@ -42,9 +49,22 @@ export const browser = await module.chromium.launch({
     '--no-first-run',
     '--no-default-browser-check',
     '--no-proxy-server',
-    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+    '--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   ],
 });
+authority.signal.addEventListener('abort',()=>void chrome.close().catch(()=>{}),{once:true});
+authority.signal.throwIfAborted();
+export const browser={
+  async newContext(options) {
+    await assertQaWrite();
+    const context=await chrome.newContext({...options,serviceWorkers:'block'});
+    await context.route('**/*',route=>gateBrowserRoute(route,base,assertQaWrite));
+    return context;
+  },
+  async close() {
+    try{await chrome.close();}finally{await authority.close();}
+  }
+};
 export const dictionary = (locale) =>
   JSON.parse(readFileSync(new URL('../../apps/web/messages/' + locale + '.json', import.meta.url), 'utf8'));
 export const getMail = async (email) => {
@@ -71,9 +91,6 @@ export async function signIn(role, locale, { existingOnly = false, noOtpResend =
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, serviceWorkers: 'block' });
   try {
     await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
-    await context.route('**/*', (route) =>
-      new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
-    );
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
     const pkce = page.waitForRequest((req) => {

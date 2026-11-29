@@ -161,6 +161,14 @@ def owned_image(guard, cid: str, service: str, src: Path, revision: str) -> dict
     return row
 
 
+def assign_scope(scope_sync, get, put) -> bool:
+    try:
+        return scope_sync.reconcile_admin_api_scope(get, put)
+    except scope_sync.MissingAdminApiScope:
+        # Only a fixed public diagnostic is suitable for the release receipt.
+        raise Refused(scope_sync.MissingAdminApiScope.GUIDANCE) from None
+
+
 def reconcile(scope_sync, api: str, keycloak: dict) -> bool:
     actual_env = dict(line.split("=", 1) for line in keycloak["Config"]["Env"])
     check(actual_env.get("KC_HTTP_RELATIVE_PATH") == "/kc"
@@ -191,9 +199,9 @@ def reconcile(scope_sync, api: str, keycloak: dict) -> bool:
     def put(path: str) -> None:
         node(op="assign", path=path, bearer=bearer)
 
-    added = scope_sync.reconcile_admin_api_scope(get, put)
+    added = assign_scope(scope_sync, get, put)
     if added:
-        check(not scope_sync.reconcile_admin_api_scope(get, put), "second application should be a no-op")
+        check(not assign_scope(scope_sync, get, put), "second application should be a no-op")
     # Do not print user counts, user lists, tokens, or usernames.
     check(node(op="probe") == {"read": True}, "service-client read was not verified")
     return added

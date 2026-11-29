@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { browserAuthority } from './qa-target.mjs';
 import { fileURLToPath } from 'node:url';
 
 const uuidSource = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
@@ -11,8 +11,6 @@ const observerPrefix = new RegExp('^qa-observer-(' + uuidSource + ')@auth-qa\\.l
 const manufacturerPrefix = new RegExp('^qa-manufacturer-(' + uuidSource + ')@cabinet-qa\\.local$');
 const localOrigin = 'http://localhost:8786';
 const stagingOrigin = 'http://127.0.0.1:18080';
-const stageProject = 'imbc-staging-e8f1692';
-const stageHost = 'imbc@imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com';
 const localProject = 'imbc-portal-verification';
 const actions = ['VERIFY_EMAIL', 'UPDATE_PASSWORD'];
 const options = { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 20000, maxBuffer: 1024 * 1024 };
@@ -71,90 +69,27 @@ function localRead(query) {
     { ...options, input: query }).trim();
 }
 
-// Executed over the established pinned IMBC development SSH host. No relative paths, secret
-// arguments, host changes, or production Compose operations. Only the existing guard and SELECT.
-const stagingReadCode = String.raw`
-import base64, fcntl, importlib.util, json, os, platform, re, socket, stat, subprocess, sys
-from pathlib import Path
-
-def require(ok):
-    if not ok: raise ValueError()
-
-def read(args, data=None):
-    rtn = subprocess.run(args, env={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","HOME":"/root","LC_ALL":"C","DOCKER_HOST":"unix:///run/docker.sock"},
-                         input=data, text=True, capture_output=True, check=True, timeout=18)
-    return rtn.stdout.strip()
-
-try:
-    sys.dont_write_bytecode = True
-    data = json.loads(base64.b64decode(INPUT, validate=True))
-    rev = data["revision"]
-    require(re.fullmatch('[a-f0-9]{40}', rev) and not rev.startswith('7db4d11'))
-    require(platform.system() == 'Linux' and socket.gethostname().split('.')[0] == 'imbc-dev' and os.geteuid() == 0)
-    project = 'imbc-staging-e8f1692'
-    root = Path('/var/lib') / project
-    run_lock = root / 'run.lock'
-    active = root / 'portal-active'
-    src = root / 'releases' / rev / 'src'
-    git = ['/usr/bin/git', '-C', str(src)]
-    relative = 'scripts/portal-qa/synthetic-catalog/staging.py'
-    guard = src / relative
-    sock = Path('/run/docker.sock')
-    require(stat.S_ISSOCK(sock.lstat().st_mode) and sock.lstat().st_uid == 0)
-    for p in (root, run_lock, active, src, guard):
-        require(p.resolve() == p and p.lstat().st_uid == 0 and not (p.lstat().st_mode & 0o022))
-    require(all(p.is_file() for p in (run_lock, active, guard)))
-    with run_lock.open('rb') as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
-        require(active.read_text().strip() == rev and read(git + ['rev-parse', 'HEAD']) == rev)
-        require(read(git + ['ls-files', '--', relative]) == relative and not read(git + ['status', '--porcelain', '--', relative]))
-        spec = importlib.util.spec_from_file_location('scoped_catalog_guard', guard)
-        checker = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checker)
-        require(checker.PROJECT == project)
-        pg = checker.containers(src, rev)['postgres']
-        require(re.fullmatch('[a-f0-9]{64}', pg))
-        require(read(['/usr/bin/docker', 'exec', '-i', pg, 'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'imbc', '-d', 'imbc'], data["query"]) == 't')
-    print('t')
-except Exception:
-    sys.exit(1)
-`;
-
-function readObserverScope({ base, revision }, query) {
-  if (base === localOrigin) {
-    assert(!revision);
-    return localRead(query);
-  }
-  assert(base === stagingOrigin && /^[a-f0-9]{40}$/.test(revision ?? '') && !revision.startsWith('7db4d11'));
-  assert.equal(process.env.PORTAL_STAGE_PROJECT, stageProject);
-  const provided = process.env.PORTAL_STAGE_SSH_CONTROL;
-  assert(typeof provided === 'string' && isAbsolute(provided));
-  const own = process.getuid();
-  const info = lstatSync(provided);
-  const control = realpathSync(provided);
-  const directory = lstatSync(dirname(control));
-  assert(info.isSocket() && info.uid === own && (info.mode & 0o077) === 0 &&
-    directory.isDirectory() && directory.uid === own && (directory.mode & 0o077) === 0);
-  const ssh = ['-S', control, '-o', 'ControlMaster=no', '-o', 'ProxyCommand=false', '-o', 'BatchMode=yes'];
-  // Require the same already authenticated, private control session as the loopback tunnel.
-  // If it goes away, refuse instead of opening another connection.
-  execFileSync('/usr/bin/ssh', [...ssh, '-O', 'check', stageHost], options);
-  const request = Buffer.from(JSON.stringify({ revision, query })).toString('base64');
-  return execFileSync('/usr/bin/ssh', [...ssh, '-T', stageHost, 'sudo -n /usr/bin/python3 -'],
-    { ...options, timeout: 30000, input: 'INPUT = "' + request + '"\n' + stagingReadCode }).trim();
+export async function attestObserverQaScope({base,revision}) {
+  const scope=await browserAuthority();
+  assert([localOrigin,stagingOrigin].includes(base)&&scope.revision===revision);
+  await scope.ensure();
 }
 
-/** Confirm the actual isolated project is active before a browser can invite anyone. */
-export function attestObserverQaScope(scope) {
-  assert(readObserverScope(scope, 'begin read only; select true; commit;') === 't', 'Unable to attest the isolated QA database');
-}
-
-export function verifyOwnedObserverActivation(url, { base, revision, accountId, organizationId, email }) {
+export async function verifyOwnedObserverActivation(url, { base, revision, accountId, organizationId, email }) {
   assert(typeof accountId === 'string' && typeof organizationId === 'string' && uuid.test(accountId) && uuid.test(organizationId));
   const synthetic = observerPrefix.exec(email);
   assert(synthetic);
   const subject = ownedActionSubject(url, { base, email, role: 'observer' });
   const digest = createHash('sha256').update(subject).digest('hex');
+  const authority=await browserAuthority();
+  assert(authority.revision===revision);
+  await authority.ensure();
+  if(base===stagingOrigin) {
+    assert(await authority.checkObserver({account:accountId,organization:organizationId,run:synthetic[1],hash:digest}),
+      'Activation must match the exact invited synthetic account');
+    return;
+  }
+  assert(base===localOrigin&&!revision);
   // All interpolated fields are fixed-domain strings validated above. Only the boolean leaves PG.
   const query = `begin read only;
     select count(*) = 1 from user_accounts u join organizations o on o.id = u.organization_id
@@ -163,5 +98,5 @@ export function verifyOwnedObserverActivation(url, { base, revision, accountId, 
       and o.type = 'observer' and o.name = 'Наблюдатель (демо)' and u.state = 'invited' and u.last_sign_in_at is null
       and encode(sha256(convert_to(u.idp_subject, 'UTF8')), 'hex') = '${digest}';
     commit;`;
-  assert(readObserverScope({ base, revision }, query) === 't', 'Activation must match the exact invited synthetic account');
+  assert(localRead(query) === 't', 'Activation must match the exact invited synthetic account');
 }

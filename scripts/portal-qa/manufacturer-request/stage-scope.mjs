@@ -1,5 +1,6 @@
 // Exclusive QA browser writes only. This adapter performs named, read-only staging attestations.
 import {createHash} from 'node:crypto';
+import {stagingTarget} from '../qa-target.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {lstatSync,realpathSync,readFileSync,accessSync,constants} from 'node:fs';
 import {dirname,isAbsolute,resolve} from 'node:path';
@@ -7,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
 import {get} from 'node:http';
 
-const project='imbc-staging-e8f1692',host='imbc@imbc-dev-e1cde8dd.polandcentral.cloudapp.azure.com';
+const project='imbc-staging-e8f1692';
 const app='http://127.0.0.1:18080',mail='http://127.0.0.1:18025/dev-mail';
 const relative='scripts/portal-qa/manufacturer-request/stage-scope.py';
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
@@ -35,14 +36,15 @@ function command(path,args){
   check(r.status===0);return [r.stdout,r.stderr];
 }
 function localScope(e){
-  check(e.PORTAL_WRITE_CASE==='manufacturer-request'&&e.PORTAL_QA_SCOPE==='isolated-staging'&&e.PORTAL_QA_PROJECT===project);
+  const host=stagingTarget(e.PORTAL_STAGE_SSH_TARGET);
+  check(e.PORTAL_QA_SCOPE==='isolated-staging'&&e.PORTAL_QA_PROJECT===project);
   const rev=e.PORTAL_STAGE_REVISION,cp=e.PORTAL_STAGE_CHECKPOINT;
   check(/^[a-f0-9]{40}$/.test(rev)&&!rev.startsWith('7db4d11')&&!rev.startsWith('f0e9eced')&&/^checkpoint\.[A-Za-z0-9]{8}$/.test(cp));
   check(e.PORTAL_BASE===app&&e.PORTAL_MAIL?.replace(/\/$/,'')===mail&&!e.DEBUG&&!e.PWDEBUG);
   privateFile(e.PORTAL_ENV_FILE);check(isAbsolute(e.PORTAL_CHROME)&&lstatSync(e.PORTAL_CHROME).isFile());accessSync(e.PORTAL_CHROME,constants.X_OK);
-  const names=[relative,relative.replace(/\.py$/,'.mjs'),'scripts/portal-qa/manufacturer-request/run.mjs','scripts/portal-qa/manufacturer-request/profile.mjs','scripts/portal-qa/browser.mjs'];
+  const names=[relative,relative.replace(/\.py$/,'.mjs'),'scripts/portal-qa/manufacturer-request/run.mjs','scripts/portal-qa/manufacturer-request/profile.mjs','scripts/portal-qa/browser.mjs','scripts/portal-qa/qa-target.mjs','scripts/portal-qa/owned-activation.mjs'];
   check(command('/usr/bin/git',['-C',repo,'rev-parse','HEAD'])[0].trim()===rev);
-  check(!command('/usr/bin/git',['-C',repo,'status','--porcelain','--',...names])[0].trim());
+  check(!command('/usr/bin/git',['-C',repo,'status','--porcelain','--','scripts/portal-qa'])[0].trim());
   check(command('/usr/bin/git',['-C',repo,'ls-files','--',...names])[0].trim().split('\n').length===names.length);
   const ptr=privateFile(e.PORTAL_STAGE_SSH_SOCKET_FILE);const socket=readFileSync(ptr,'utf8').trim();check(isAbsolute(socket)&&socket.length<105);
   const st=lstatSync(socket);check(st.isSocket()&&st.uid===process.getuid()&&!(st.mode&0o077));
@@ -50,22 +52,25 @@ function localScope(e){
   const ctl=command('/usr/bin/ssh',[...opts,'-O','check',host]),pid=ctl.join('').match(/^Master running \(pid=(\d+)\)/m)?.[1];check(pid);
   const namesOfPorts=command('/usr/sbin/lsof',['-nP','-a','-p',pid,'-iTCP:18080,18025','-sTCP:LISTEN','-Fn'])[0].split('\n').filter(x=>x.startsWith('n')).map(x=>x.slice(1));
   check(['127.0.0.1:18080','127.0.0.1:18025'].every(a=>namesOfPorts.includes(a))&&namesOfPorts.every(s=> /^(127\.0\.0\.1|\[::1\]):(18080|18025)$/.test(s)));
-  return {rev,cp,opts};
+  return {rev,cp,opts,host,pid};
 }
 function own(x){
   const id=x.email?.match(/^qa-manufacturer-([a-f0-9-]{36})@cabinet-qa\.local$/)?.[1];
   check(runUuid.test(id)&&x.company==='Portal QA SYNTHETIC Manufacturer '+id&&(!x.runId||x.runId===id)&&/^9999999\d{5}$/.test(x.bin));
   return {run:id,bin:x.bin};
 }
-export async function attestStage(){
-  const {rev,cp,opts}=localScope(process.env);
+let pendingScope;
+export function attestStage(){return pendingScope??=openStage();}
+async function openStage(){
+  const {rev,cp,opts,host,pid}=localScope(process.env);
+  const mode=process.env.PORTAL_WRITE_CASE==='manufacturer-request'?'manufacturer':process.env.PORTAL_WRITE_CASE==='observer-invitation'?'observer':'browser';
   const [jwks,listing]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),
     readLoopback(mail+'/api/v1/search?query=to%3Aoperator%40operator.local&start=0&limit=1')]);
   const last=JSON.parse(listing).messages?.[0];
   check(JSON.parse(jwks).keys?.length&&typeof last?.ID==='string'&&last.To?.some(x=>x.Address.toLowerCase()==='operator@operator.local'));
-  const child=spawn('/usr/bin/ssh',[...opts,host,'sudo','-n','/usr/bin/python3','-IB','/var/lib/'+project+'/releases/'+rev+'/src/'+relative,rev,cp],{stdio:['pipe','pipe','ignore']});
+  const child=spawn('/usr/bin/ssh',[...opts,host,'sudo','-n','--','/usr/local/libexec/imbc-qa-attest'],{stdio:['pipe','pipe','ignore']});
   child.stdin.on('error',()=>{});const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
-  let closed=false,closing=false,live=true,pending=false,ident,subjectChecked=false;const controller=new AbortController();
+  let closed=false,closing=false,live=true,pending=false,ident,subjectChecked=false,closePromise;const controller=new AbortController();
   const terminate=()=>{child.stdin.end();if(child.exitCode===null)child.kill();};
   const exited=new Promise(resolve=>{const ended=()=>{live=false;if(!closing&&!closed)controller.abort(new Error('Staging attestation lost'));resolve();};child.once('exit',ended);child.once('error',ended);});
   const whileLive=()=>{if(!closed)terminate();};process.once('exit',whileLive);
@@ -79,17 +84,31 @@ export async function attestStage(){
     finally{clearTimeout(timer);pending=false;}
   }
   let imbcMailbox;
-  try{const ready=await ask({op:'hello',web:sha(jwks),mail:sha(last.ID)});check(ready.ready===true&&typeof ready.imbcMailbox==='boolean');
+  try{child.stdin.write(JSON.stringify({revision:rev,checkpoint:cp})+'\n');
+  const ready=await ask({op:'hello',case:mode,web:sha(jwks),mail:sha(last.ID)});check(ready.ready===true&&typeof ready.imbcMailbox==='boolean');
     imbcMailbox=ready.imbcMailbox;}
   catch(err){process.removeListener('exit',whileLive);terminate();throw err;}
   return {revision:rev,signal:controller.signal,imbcMailbox,commodityCode:'qa_synthetic_alpha_v1',
+    async ensure(){
+      try {
+      check(live&&!closing&&!closed&&!controller.signal.aborted);
+      const name=command('/usr/sbin/lsof',['-nP','-a','-p',pid,'-iTCP:18080,18025','-sTCP:LISTEN','-Fn'])[0].split('\n');
+      check(name.includes('n127.0.0.1:18080')&&name.includes('n127.0.0.1:18025'));
+      const keyBytes=await readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs');
+      check(live&&!closing&&!closed&&sha(keyBytes)===sha(jwks));
+      } catch { controller.abort();terminate();throw Error('Staging identity lost'); }
+    },
+    async checkObserver({account,organization,run,hash}){
+      check(mode==='observer'&&uuid.test(account)&&uuid.test(organization)&&runUuid.test(run)&&/^[a-f0-9]{64}$/.test(hash));
+      return (await ask({op:'observer',account,organization,run,hash})).ok===true;
+    },
     async checkAbsent(x){check(!ident);const target=own(x);const ok=(await ask({op:'absent',...target})).ok===true;if(ok)ident=target;return ok;},
     async checkActionSubject(x){const f=own(x);check(ident&&ident.run===f.run&&ident.bin===f.bin&&uuid.test(x.subject)&&!subjectChecked);
       subjectChecked=(await ask({op:'subject',hash:sha(x.subject)})).ok===true;return subjectChecked;},
     async requestNoticeCounts(x){check(ident&&subjectChecked&&uuid.test(x.requestId)&&x.manufacturerEmail==='qa-manufacturer-'+ident.run+'@cabinet-qa.local'&&
       x.operatorEmail==='operator@operator.local'&&x.outsiderEmail==='manufacturer@demo.local');
       const r=await ask({op:'counts',request:x.requestId});check(r.manufacturerMessages===3&&r.operatorMessages===1&&r.otherManufacturerMessages===0&&r.imbcMailboxMessages===Number(imbcMailbox));return r;},
-    async close(){if(closed)return;closing=true;try{check(live);check((await ask({op:'close'})).closed===true);child.stdin.end();}
-      finally{closed=true;process.removeListener('exit',whileLive);terminate();await exited;}},
+    close(){return closePromise??=(async()=>{closing=true;try{check(live);check((await ask({op:'close'})).closed===true);child.stdin.end();}
+      finally{closed=true;process.removeListener('exit',whileLive);terminate();await exited;}})();},
   };
 }

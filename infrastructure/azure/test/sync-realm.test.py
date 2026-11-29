@@ -256,6 +256,13 @@ class AdminApiScope(unittest.TestCase):
                     sync_realm.ensure_admin_api_scope(cli, "/tmp/fixture", "imbc", ROOT)
                 self.assertEqual(mutations, [])
 
+    def test_missing_builtin_scope_identifies_supported_version_and_does_not_assign_anything(self):
+        cli, run, _, mutations = self.fake_kcadm(available=[])
+        with patch.object(sync_realm, "run", side_effect=run), self.assertRaisesRegex(
+                sync_realm.SyncError, r"kc-admin-api.*26\.8\.2.*no changes"):
+            sync_realm.ensure_admin_api_scope(cli, "/tmp/fixture", "imbc", ROOT)
+        self.assertEqual(mutations, [])
+
     def test_requires_readback_confirmation(self):
         cli, run, _, _ = self.fake_kcadm(refuse_assignment=True)
         with patch.object(sync_realm, "run", side_effect=run), self.assertRaisesRegex(sync_realm.SyncError, "not confirmed"):

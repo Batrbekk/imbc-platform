@@ -96,7 +96,7 @@ try {
   assert(!process.env.DEBUG && !process.env.PWDEBUG, 'Debug output may contain email link or OTP');
   assert.equal(process.env.PORTAL_WRITE_CASE, 'observer-invitation', 'An explicit synthetic write case is required');
   assert(!process.env.PORTAL_RESUME_RECEIPT, 'Each check requires a new synthetic observer');
-  assert(['local', 'isolated-staging'].includes(process.env.PORTAL_QA_SCOPE ?? 'local'));
+  assert(['local', 'isolated-staging'].includes(process.env.PORTAL_QA_SCOPE));
   const isStaging = process.env.PORTAL_QA_SCOPE === 'isolated-staging';
   const fixtureName = isStaging ? stagingAlpha.name : 'Portal QA synthetic North';
   // Bind the staging assertion to fixture identity even when name mapping changes separately.
@@ -105,14 +105,12 @@ try {
   const documentPath = '/api/v1/files/' + stagingAlpha.registration.fileId + '/content?version=1';
   const wantApp = isStaging ? 'http://127.0.0.1:18080' : 'http://localhost:8786';
   const wantMail = isStaging ? 'http://127.0.0.1:18025/dev-mail' : 'http://localhost:8787';
-  assert.equal(process.env.PORTAL_BASE ?? wantApp, wantApp);
-  assert.equal((process.env.PORTAL_MAIL ?? wantMail).replace(/\/$/, ''), wantMail);
-  process.env.PORTAL_BASE = wantApp;
-  process.env.PORTAL_MAIL = wantMail;
+  assert.equal(process.env.PORTAL_BASE, wantApp);
+  assert.equal(process.env.PORTAL_MAIL?.replace(/\/$/, ''), wantMail);
   const env = lstatSync(process.env.PORTAL_ENV_FILE);
   assert(env.isFile() && !(env.mode & 0o077), 'The private demo env file is required');
   if (isStaging) {
-    assert.equal(process.env.PORTAL_STAGE_PROJECT, 'imbc-staging-e8f1692');
+    assert.equal(process.env.PORTAL_QA_PROJECT, 'imbc-staging-e8f1692');
     const rev = process.env.PORTAL_STAGE_REVISION;
     assert(/^[a-f0-9]{40}$/.test(rev ?? '') && !rev.startsWith('7db4d11'), 'An updated isolated release revision is required');
     const proof = process.env.PORTAL_STAGE_RELEASE_PROOF;
@@ -123,7 +121,7 @@ try {
     'Receipt must attest the active isolated release, Admin API readiness and unchanged public service');
     receipt.stagingRevision = rev;
   }
-  attestObserverQaScope({ base: wantApp, revision: receipt.stagingRevision });
+  await attestObserverQaScope({ base: wantApp, revision: receipt.stagingRevision });
   receipt.scopedRevisionVerified = true;
   const { base, browser: running, dictionary, getMail, signIn } = await import('./browser.mjs');
   browser = running;
@@ -146,14 +144,14 @@ try {
     const req = route.request(), url = new URL(req.url()), method = req.method();
     if (url.origin !== base) return route.abort();
     if (['GET', 'HEAD'].includes(method) || (method === 'POST' && url.pathname === '/api/auth/logout'))
-      return route.continue();
+      return route.fallback();
     if (method === 'POST' && url.pathname === accounts) {
       let body;
       try { body = req.postDataJSON(); } catch { return route.abort(); }
       if (body?.email === email && body?.fullName === fullName && body?.organizationId === orgId && body?.role === 'observer')
-        return route.continue();
+        return route.fallback();
     }
-    if (method === 'POST' && accountId && url.pathname === accounts + '/' + accountId + '/block') return route.continue();
+    if (method === 'POST' && accountId && url.pathname === accounts + '/' + accountId + '/block') return route.fallback();
     return route.abort();
   });
   phase = 'admin invitation';
@@ -200,11 +198,11 @@ try {
   assert.equal(actions.length, 1, 'Expected one exact loopback Keycloak action link for the new user');
   receipt.mailpit = true;
   phase = 'exact activation subject';
-  verifyOwnedObserverActivation(actions[0], { base, revision: receipt.stagingRevision, accountId, organizationId: orgId, email });
+  await verifyOwnedObserverActivation(actions[0], { base, revision: receipt.stagingRevision, accountId, organizationId: orgId, email });
   receipt.actionSubjectVerified = true;
   phase = 'password setup';
   inviteContext = await browser.newContext({ locale, serviceWorkers: 'block' });
-  await inviteContext.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  await inviteContext.route('**/*', route => new URL(route.request().url()).origin === base ? route.fallback() : route.abort());
   const activation = await inviteContext.newPage();
   await activation.goto(actions[0].href);
   const form = activation.locator('#kc-passwd-update-form');
@@ -240,7 +238,7 @@ try {
     const allowed = url.origin === base && ['GET', 'HEAD'].includes(request.method()) &&
       (!url.pathname.startsWith('/api/v1/catalog/companies/') || url.pathname === selectedCompany) &&
       (!url.pathname.startsWith('/api/v1/files/') || url.pathname + url.search === documentPath);
-    return allowed ? route.continue() : route.abort();
+    return allowed ? route.fallback() : route.abort();
   });
   await observer.page.goto(base + '/catalog?' + new URLSearchParams({ q: searchTerm }));
   await observer.page.locator('#main-content h1').first().waitFor();
@@ -348,7 +346,7 @@ try {
   await observer?.context.close().catch(() => {});
   await inviteContext?.close().catch(() => {});
   await admin?.context.close().catch(() => {});
-  await browser?.close().catch(() => {});
+  await browser?.close().catch(() => { receipt.scopeCloseFailed = true; receipt.passed = false; process.exitCode = 1; });
   if (process.env.PORTAL_RECEIPT) writeFileSync(process.env.PORTAL_RECEIPT, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   console.log(JSON.stringify(receipt));
 }

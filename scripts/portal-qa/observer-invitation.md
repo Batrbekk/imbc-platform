@@ -27,7 +27,7 @@ The local catalog fixture `Portal QA synthetic North` must already be published.
 
 For isolated staging, use only the approved loopback tunnel to web port
 18080 and Mailpit port 18025. Set `PORTAL_QA_SCOPE=isolated-staging`,
-`PORTAL_STAGE_PROJECT=imbc-staging-e8f1692`, and the exact
+`PORTAL_QA_PROJECT=imbc-staging-e8f1692`, and the exact
 `PORTAL_STAGE_REVISION` and private `PORTAL_STAGE_RELEASE_PROOF` supplied by
 the release owner. The browser defaults to `http://127.0.0.1:18080` and uses
 Mailpit's `http://127.0.0.1:18025/dev-mail` base. The pre-existing
@@ -36,12 +36,7 @@ test identifies it by its exact synthetic BIN and profile ID. It downloads
 the pinned synthetic registration PDF, checks the bytes against the fixture
 checksum, and verifies 401 for anonymous and blocked sessions. Text search
 by company name is covered by the separate staging catalog scenario.
-Coordinate a sole demo administrator login window before starting to avoid
-concurrent OTP attempts. Point `PORTAL_STAGE_SSH_CONTROL` to the private
-socket of the existing approved SSH tunnel. The scenario uses this
-connection to verify the active release before invitation and read only
-the exact invitation match before activation. No reset or resend is part
-of the scenario.
+Reserve one demo administrator login window before starting. Configure the scope and authenticated SSH connection using the [QA scope runbook](../../docs/deployment/portal-qa-scope.md). No reset or resend is part of the scenario.
 
 The final account is kept blocked; that is also the safe, repeatable cleanup
 if a later check fails. The normal audit trail remains. Failed cleanup is

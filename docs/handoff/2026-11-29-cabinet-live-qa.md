@@ -19,6 +19,8 @@
 
 ```sh
 umask 077
+export PORTAL_QA_SCOPE=isolated-staging PORTAL_QA_PROJECT=imbc-staging-e8f1692
+# Задайте закрытый target, сокет, ревизию и checkpoint по docs/deployment/portal-qa-scope.md.
 export PORTAL_BASE=http://127.0.0.1:18080 PORTAL_MAIL=http://127.0.0.1:18025/dev-mail
 # PORTAL_ENV_FILE — абсолютный путь к закрытому файлу тестового окружения.
 node scripts/portal-qa/cabinets.mjs
@@ -28,7 +30,7 @@ PORTAL_WRITE_CASE=lps-director-operator node scripts/portal-qa/lps-director.mjs
 
 Каждый запуск принимает свой путь `PORTAL_RECEIPT` для сохранения JSON. Для проверки файлов и фильтров опубликованной синтетической пары на Azure см. [точную команду](../../scripts/portal-qa/synthetic-catalog/README.md). Фикстура использует проверенные юридические названия из раздела Main, которые действительно публикует API каталога.
 
-Для локальной версии: `PORTAL_BASE=http://localhost:8786` и `PORTAL_MAIL=http://localhost:8787`. Набор для графиков с тремя производителями проверяется отдельно командой `node scripts/portal-qa/catalog-overview.mjs` на локальной фикстуре из [протокола обзора](2026-11-29-portal-operator-overview.md).
+Для локальной версии: `PORTAL_QA_SCOPE=local`, `PORTAL_QA_PROJECT=imbc-portal-verification`, `PORTAL_BASE=http://localhost:8786` и `PORTAL_MAIL=http://localhost:8787`. Набор для графиков с тремя производителями проверяется отдельно командой `node scripts/portal-qa/catalog-overview.mjs` на локальной фикстуре из [протокола обзора](2026-11-29-portal-operator-overview.md).
 
 Проверка UI не заменяет матрицу API. `node scripts/run-api-native.mjs` проверяет в отдельных БД права, назначения, подачу и возврат, переписку с производителем, вложения, уведомления, публикацию, фильтры и выгрузки; тесты с письмами используют Mailpit. Доказательства браузера и сервера следует указывать отдельно. К примеру, вход производителя с черновиком не подтверждает ответ из кабинета уже опубликованной организации.
 
