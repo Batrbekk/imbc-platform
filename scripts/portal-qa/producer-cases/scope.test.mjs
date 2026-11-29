@@ -55,3 +55,83 @@ test('the action must be opted in; runtime target is verified before accepting a
     assert.equal(checks, 1);
   }
 });
+
+test('a workflow failure releases its owned fixture; no cleanup is called for a different run', async () => {
+  const { runOwnedManufacturerCases } = await import('./index.mjs');
+  let closes = 0,
+    checks = 0;
+  const ctx = {
+    base: 'https://fixture.invalid',
+    runId,
+    writeCases: new Set(['manufacturer-profile-review']),
+    verifyTarget: async () => {
+      checks++;
+    },
+  };
+  const lifecycle = {
+    open: async () => make(),
+    close: async (_ctx, f) => {
+      assert.equal(f.email, make().email);
+      closes++;
+    },
+  };
+  // Deliberately missing its approved commodity classification; no session or browser request can start.
+  await assert.rejects(() => runOwnedManufacturerCases(ctx, lifecycle));
+  assert.equal(closes, 1);
+  await assert.rejects(() =>
+    runOwnedManufacturerCases(ctx, { ...lifecycle, open: async () => ({ ...make(), runId: profileId }) }),
+  );
+  assert.equal(closes, 1);
+  assert(checks >= 2);
+});
+test('a non-loopback cleartext origin is refused before acquiring a participant', async () => {
+  let checked = false;
+  await assert.rejects(() =>
+    ownedFixture(
+      {
+        base: 'http://public.fixture.invalid',
+        runId,
+        writeCases: new Set([caseNames[0]]),
+        verifyTarget: () => {
+          checked = true;
+        },
+      },
+      caseNames[0],
+      make(),
+    ),
+  );
+  assert.equal(checked, false);
+});
+
+test('only the explicitly approved active synthetic member of a genuine major organization qualifies for N/3', async () => {
+  const { eligibleMajorMember, inspectApprovedMajorOperator } = await import('./major-membership.mjs');
+  const a = { id: runId, organizationId: profileId, email: 'operator@fixture.local' };
+  const o = {
+    id: profileId,
+    type: 'operator',
+    name: 'NCOC',
+    isMajorOperator: true,
+    accounts: [{ id: runId, email: a.email, role: 'operator', state: 'active' }],
+  };
+  assert.equal(eligibleMajorMember([o], a), true);
+  for (const org of [
+    { ...o, name: 'QA operator' },
+    { ...o, isMajorOperator: false },
+    { ...o, accounts: [] },
+    { ...o, accounts: [{ ...o.accounts[0], state: 'blocked' }] },
+  ])
+    assert.equal(eligibleMajorMember([org], a), false);
+  let contacted = false;
+  assert.deepEqual(
+    await inspectApprovedMajorOperator(
+      {
+        verifyTarget: () => {
+          contacted = true;
+        },
+      },
+      {},
+    ),
+    { eligible: false, reason: 'missing_explicit_synthetic_membership' },
+  );
+  assert.equal(contacted, false);
+});

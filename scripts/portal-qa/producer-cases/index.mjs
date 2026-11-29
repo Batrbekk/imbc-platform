@@ -1,3 +1,4 @@
+export { inspectApprovedMajorOperator } from './major-membership.mjs';
 export { manufacturerProfileReview } from './profile.mjs';
 export { anonymousManufacturerInquiry, confirmedCooperation, manufacturerSurvey } from './interactions.mjs';
 export { caseNames } from './common.mjs';

@@ -23,6 +23,7 @@ async function enter(ctx, p, kind) {
 }
 async function upload(ctx, p, kind, purpose, where, name, buffer, mimeType) {
   ctx.mark?.('upload-' + purpose);
+  await ctx.verifyTarget();
   const input = field(p, where).locator('input[type=file]');
   const r = await got(
     ctx,
@@ -43,6 +44,7 @@ async function upload(ctx, p, kind, purpose, where, name, buffer, mimeType) {
 }
 async function save(ctx, p, k, prev) {
   ctx.mark?.('save-' + k);
+  await ctx.verifyTarget();
   const r = await got(ctx, p, section(k), 'PUT', () => button(p, en.profileEditor.save).click());
   assert.equal(r.kind, k);
   assert.equal(r.editVersion, prev.editVersion + 1);
@@ -194,14 +196,28 @@ async function submit(ctx, p, f) {
 }
 async function review(ctx, p, f, id, returnIt) {
   const route = '/api/v1/reviews/assignments/' + id;
-  await p.goto(ctx.base + '/reviews?tab=free&q=' + f.bin);
+  const queue = await got(ctx, p, '/api/v1/sme/tasks', 'GET', () => p.goto(ctx.base + '/reviews?tab=all&q=' + f.bin));
+  const row = queue.items.find((x) => x.id === id && x.profileId === f.profileId && x.bin === f.bin);
+  assert(row && ['initial_profile', 'profile_changes'].includes(row.kind) && !row.closedAt);
+  const user = (await read(ctx, p, '/api/auth/me')).user;
   const elem = p.locator('[data-task-id="' + id + '"]');
-  await elem.locator('[data-fa="task-menu"]').click();
-  const claim = '/api/v1/sme/tasks/initial_profile/' + id + '/claim';
+  if (!row.owner) {
+    await ctx.verifyTarget();
+    const claimed = await got(
+      ctx,
+      p,
+      '/api/v1/sme/tasks/' + row.kind + '/' + id + '/claim',
+      'POST',
+      () => elem.locator('button[data-fa="task-claim"]').click(),
+      201,
+    );
+    assert.equal(claimed.task.id, id);
+    assert.equal(claimed.task.owner?.id, user.id);
+  } else {
+    assert.equal(row.owner.id, user.id, 'do not take another expert assignment');
+  }
   await ctx.verifyTarget();
-  const claimed = await got(ctx, p, claim, 'POST', () => p.locator('[data-fa="task-claim"]').click(), 201);
-  assert.equal((claimed.task ?? claimed).id, id);
-  const work = await got(ctx, p, route + '/open', 'POST', () => p.goto(ctx.base + '/reviews/assignments/' + id), 201);
+  const work = await got(ctx, p, route + '/open', 'POST', () => elem.locator('a[data-fa="task-open"]').click(), 201);
   assert.equal(work.profileId, f.profileId);
   assert.equal(work.organizationName, f.company);
   const note = marker(f, 'please correct description');
@@ -221,6 +237,7 @@ async function review(ctx, p, f, id, returnIt) {
       await choose(p, pick, en.reviewWorkflow.outcome.verified);
     }
     if (returnIt && k === 'main_information') await form.locator('textarea').fill(note);
+    await ctx.verifyTarget();
     const decision = await got(
       ctx,
       p,

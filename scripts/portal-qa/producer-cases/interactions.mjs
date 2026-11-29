@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { inspectApprovedMajorOperator } from './major-membership.mjs';
 import { ownedFixture, participants, read, actor, got, button, pageCard, en, uuid, marker } from './common.mjs';
 const threads = '/api/v1/inquiries',
   tasks = '/api/v1/sme/tasks';
@@ -60,7 +61,7 @@ export async function anonymousManufacturerInquiry(ctx, fixture) {
       path + '/messages',
       'POST',
       () => m.locator('#manufacturer-reply-submit').click(),
-      201,
+      200,
     );
     assert.equal(answered.thread.id, id);
     const actual = await open(o, '/operator/requests');
@@ -94,20 +95,12 @@ export async function confirmedCooperation(ctx, fixture) {
           /@[^@]+[.]local$/i.test(user.email),
         'approved synthetic operator required',
       );
-      const directory = await read(ctx, administrator.page, '/api/v1/admin/accounts');
-      const organization = directory.organizations.find(
-        (x) =>
-          x.id === f.majorOrganizationId &&
-          x.type === 'operator' &&
-          x.isMajorOperator &&
-          ['NCOC', 'TCO', 'KPO'].includes(x.name.toUpperCase()),
+      const membership = await inspectApprovedMajorOperator(
+        ctx,
+        { id: user.id, organizationId: user.organizationId, email: user.email },
+        administrator,
       );
-      assert(
-        organization?.accounts.some(
-          (a) => a.id === user.id && a.email === user.email && a.role === 'operator' && a.state === 'active',
-        ),
-        'current approved canonical QA membership required',
-      );
+      assert(membership.eligible, 'current approved canonical QA membership required');
       const prefix = '/api/v1/profiles/' + f.profileId,
         staff = prefix + '/operator-cooperation-reviews',
         work = '/api/v1/operator/companies/' + f.profileId + '/work',

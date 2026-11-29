@@ -95,7 +95,17 @@ export async function participants(ctx, f, roles, work) {
       if (role !== 'owner') await actor(ctx, sessions[role], role === 'majorOperator' ? 'operator' : role);
     return await work(sessions);
   } finally {
-    for (const s of made.reverse()) await ctx.signOut(s);
+    let failed = false;
+    for (const s of made.reverse()) {
+      try {
+        await s.page.keyboard.press('Escape');
+        await ctx.signOut(s);
+      } catch {
+        failed = true;
+        await s.context.close().catch(() => {});
+      }
+    }
+    if (failed) throw Error('participant_signout_incomplete');
   }
 }
 export async function choose(p, trigger, label) {

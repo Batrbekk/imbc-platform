@@ -69,6 +69,9 @@ def main():
     revision = os.environ.get('PORTAL_MFR_MATRIX_REVISION', '')
     if revision and not re.fullmatch(r'[a-f0-9]{40}', revision):
         raise RuntimeError('Expected the full immutable local candidate revision')
+    storage = os.environ.get('PORTAL_MFR_EPHEMERAL_STORAGE', 'disk')
+    if storage not in ('disk', 'memory'):
+        raise RuntimeError('Choose disk or memory for private rehearsal volumes')
     copy = os.environ.get('PORTAL_QA_TEST_IMBC_COPY', '0')
     if copy not in ('0', '1'):
         raise RuntimeError('PORTAL_QA_TEST_IMBC_COPY must be 0 or 1')
@@ -125,6 +128,12 @@ def main():
                     raise RuntimeError('Immutable local image identity mismatch')
             candidate = ''.join(f'  {service}:\n    image: imbc/{image}:mfr-ui-{revision[:12]}\n' for service,image in
                                 (('api','api'),('worker','api'),('migrate','api'),('web','web')))
+        memory_volumes = ''
+        if storage == 'memory':
+            # Three private Linux filesystems. No shared volume, host path, daemon option or network is changed.
+            memory_volumes = 'volumes:\n' + ''.join(
+                f'  {name}: {{ driver: local, driver_opts: {{ type: tmpfs, device: tmpfs, o: "size={size},nodev,nosuid" }} }}\n'
+                for name,size in [('postgres-data','768m'),('rustfs-data','2g'),('mailpit-data','64m')])
         private_file(config, f'''services:
 {candidate}  ingress:
     image: nginx:1.29-alpine
@@ -144,12 +153,18 @@ networks:
   default:
     internal: true
   ingress: {{}}
-''')
+{memory_volumes}''')
         compose = ['docker', 'compose', '--project-directory', str(REPO), '--project-name', project,
                    '--env-file', str(env_file), '-f', 'compose.yaml', '-f', str(config)]
         try:
             print('Starting clean PostgreSQL, Keycloak and Mailpit on an internal Docker network.', flush=True)
-            command([*compose, 'up', '-d', '--no-build', '--pull', 'never'], environment, timeout=180)
+            started = command([*compose, 'up', '-d', '--no-build', '--pull', 'never'], environment, check=False, timeout=180)
+            if started.returncode:
+                status = command([*compose, 'ps', '--all', '--format', '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}'], environment, check=False)
+                safe = [line for line in status.stdout.splitlines() if re.fullmatch(r'[a-z0-9_-]{2,48}\|[a-z]{2,12}\|[a-z]{0,12}\|[0-9]{1,3}',line)]
+                # A compose failure must be diagnosable without dumping container logs, connection strings or form data.
+                infra = [name for name,needle in [('disk_full','no space left'),('port_busy','port is already allocated'),('image_missing','No such image'),('unhealthy','unhealthy'),('exited','didn\'t complete successfully')] if needle.lower() in started.stderr.lower()]
+                raise RuntimeError('Disposable services failed: ' + ','.join(infra+safe))
             wait_ready(app, mail, project, environment)
             print('Running the two-cabinet scenario in Chrome.', flush=True)
             playground = {
