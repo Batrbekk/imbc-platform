@@ -5,17 +5,19 @@ import {
   type TechnicalRequirementsKind,
 } from "@imbc/contracts";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Icon } from "@/portal/ui/icon";
+import { StandardsGrid } from "@/features/technical-requirements/standards-grid";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { CurrentRequirementsAgreement } from "@/features/technical-requirements/current-agreement";
 import {
@@ -60,6 +62,7 @@ function accountKey(account: Me["user"]) {
 
 export function Component() {
   const t = useTranslations("technicalRequirements");
+  const design=useTranslations("portalStandards");
   const client = useQueryClient();
   const user = useMe({ revalidateSensitiveView: true });
   const { refetch } = user;
@@ -91,12 +94,9 @@ export function Component() {
   const accountChanged = useCallback(() => {
     if (currentKey) void recoverAccount(currentKey);
   }, [currentKey, recoverAccount]);
-  return <section className="mx-auto w-full max-w-5xl space-y-6 print:hidden">
-    <PageTitle title={t("title")} />
-    <header className="space-y-1.5">
-      <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">{t("title")}</h1>
-      <p className="max-w-2xl text-sm text-muted-foreground">{t("introduction")}</p>
-    </header>
+  return <section data-screen={reader==="staff"?"IMBC-STANDARDS":"MFR-STANDARDS"} className="mfr-dev-page space-y-4 print:hidden">
+    <PageTitle title={t("title")}/><PortalPageTitle title={design("standards")}/>
+    <div className="mfr-dev-note" role="note"><Icon name="info"/><p>{design("standardsInfo")}</p></div>
     {checking && <p className="flex items-center gap-2 text-sm" role="status"><Spinner />{t("loading")}</p>}
     {blocked && <Alert variant="destructive">
       <AlertTitle>{t("accountChanged")}</AlertTitle>
@@ -164,46 +164,17 @@ function Catalog({ scope, reader, onAccountChanged }: {
     </Alert>;
   }
   const groups = combineGroups(catalog.data.pages);
-  if (!groups.length) return <Alert data-cabinet-result={`technical-requirements-${reader}`}><BookOpenIcon /><AlertTitle>{t("emptyCatalog")}</AlertTitle></Alert>;
-
-  return <div data-cabinet-result={`technical-requirements-${reader}`} className="space-y-4">
-    {groups.map((group) => <Card key={group.id}>
-      <CardHeader><CardTitle className="text-base">{group.label}</CardTitle></CardHeader>
-      <CardContent>
-        <ul className="divide-y">
-          {group.products.map((product) => <li className="flex flex-wrap items-center justify-between gap-3 py-3" key={product.id}>
-            <span className="font-medium [overflow-wrap:anywhere]">{product.label}</span>
-            {product.files.length ? <div className="flex flex-wrap gap-2">
-              {product.files.map((document) => <DocumentViewer key={document.id} product={product} document={document} scope={scope} reader={reader} onAuthorityLoss={authorityLost} />)}
-            </div> : <Badge variant="secondary">{t("noDocuments")}</Badge>}
-          </li>)}
-        </ul>
-      </CardContent>
-    </Card>)}
-    {catalog.hasNextPage && <Button variant="outline" disabled={catalog.isFetching} onClick={() => void catalog.fetchNextPage()}>
-      {catalog.isFetchingNextPage ? t("loading") : t("loadMore")}
-    </Button>}
-  </div>;
+  return <StandardsGrid groups={groups} reader={reader} hasNext={!!catalog.hasNextPage} loading={catalog.isFetchingNextPage} more={()=>catalog.fetchNextPage({cancelRefetch:false})}
+    renderViewer={(p,d,close)=><DocumentViewer key={d.id} close={close} product={p} document={d} scope={scope} reader={reader} onAuthorityLoss={authorityLost}/>}/>;
 }
-
-function DocumentViewer({ product, document, scope, reader, onAuthorityLoss }: {
-  product: Product; document: Document; scope: RequirementsScope; reader: RequirementsReader; onAuthorityLoss(error: unknown): void;
-}) {
-  const t = useTranslations("technicalRequirements");
-  const [open, setOpen] = useState(false);
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button variant="outline" aria-label={t("openDocument", { type: t(document.kind), product: product.label })} />}>
-      <FileTextIcon />{t(document.kind)}
-    </DialogTrigger>
+function DocumentViewer({product,document,scope,reader,onAuthorityLoss,close}:{product:Product;document:Document;scope:RequirementsScope;reader:RequirementsReader;onAuthorityLoss(error:unknown):void;close:()=>void}){
+  const t=useTranslations("technicalRequirements");
+  return <Dialog open onOpenChange={open=>{if(!open)close()}}>
     <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-5xl print:hidden">
-      <DialogHeader className="pr-10">
-        <DialogTitle className="[overflow-wrap:anywhere]">{t(document.kind)} · {product.label}</DialogTitle>
-        <DialogDescription>{t("viewerDescription")}</DialogDescription>
-      </DialogHeader>
-      <DialogClose render={<Button variant="ghost" size="icon" className="absolute right-2 top-2" aria-label={t("close")} />}><XIcon /></DialogClose>
-      {open && <PageReader scope={scope} reader={reader} product={product.id} document={document.id} kind={document.kind} onAuthorityLoss={onAuthorityLoss} />}
-    </DialogContent>
-  </Dialog>;
+      <DialogHeader className="pr-10"><DialogTitle>{t(document.kind)} · {product.label}</DialogTitle><DialogDescription>{t("viewerDescription")}</DialogDescription></DialogHeader>
+      <DialogClose render={<Button variant="ghost" size="icon" className="absolute right-2 top-2" aria-label={t("close")} />}><XIcon/></DialogClose>
+      <PageReader scope={scope} reader={reader} product={product.id} document={document.id} kind={document.kind} onAuthorityLoss={onAuthorityLoss}/>
+    </DialogContent></Dialog>
 }
 
 function PageReader({ scope, reader, product, document, kind, onAuthorityLoss }: {

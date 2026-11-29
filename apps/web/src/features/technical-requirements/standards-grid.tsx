@@ -1,0 +1,37 @@
+import type {ManufacturerTechnicalRequirementsPage,TechnicalRequirementsKind} from "@imbc/contracts";
+import {useEffect,useState,type ReactNode} from "react";
+import {useSearchParams} from "react-router";
+import {useTranslations} from "use-intl";
+import {DataTable} from "@/portal/ui/data-table";
+import {RowMenu} from "@/portal/ui/row-menu";
+import {Badge} from "@/portal/ui/badge";
+import {Button} from "@/portal/ui/button";
+import {EmptyState} from "@/portal/ui/empty-state";
+import {Filter} from "@/portal/ui/filter";
+import {ResetButton} from "@/portal/ui/filter-chips";
+import {Icon} from "@/portal/ui/icon";
+import {useSmallScreen} from "@/portal/ui/use-small-screen";
+type Group=ManufacturerTechnicalRequirementsPage['groups'][number];type Product=Group['products'][number];type Doc=Product['files'][number];
+const kinds:TechnicalRequirementsKind[]=["str","ktre"];
+const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export function StandardsGrid({groups,reader,hasNext,loading,more,renderViewer}:{groups:Group[];reader:string;hasNext:boolean;loading:boolean;more:()=>Promise<unknown>;renderViewer:(p:Product,d:Doc,close:()=>void)=>ReactNode}){
+ const t=useTranslations("portalStandards"),old=useTranslations("technicalRequirements"),small=useSmallScreen(),[params,setParams]=useSearchParams(),
+ [loadIndex,I]=useState(false),[view,V]=useState<{product:string;doc:string}|null>(null);
+ const selected=[...new Set(params.getAll("groupId").filter(v=>uuid.test(v)))],wantsIndex=loadIndex||selected.length>0;
+ useEffect(()=>{if(wantsIndex&&hasNext&&!loading)void more()},[wantsIndex,hasNext,loading,more]);
+ const set=(items:string[])=>setParams(prev=>{const n=new URLSearchParams(prev);n.delete("groupId");for(const id of items)n.append("groupId",id);return n});
+ const file=(p:Product,k:TechnicalRequirementsKind)=>p.files.find(f=>f.kind===k);
+ const open=(p:Product,d:Doc)=>V({product:p.id,doc:d.id});
+ const status=(p:Product,k:TechnicalRequirementsKind)=>{const doc=file(p,k);return doc?<button type="button" className="cursor-pointer" aria-label={old("openDocument",{type:old(k),product:p.label})} onClick={()=>open(p,doc)}><Badge tone="success" label={t("published")}/></button>:<span className="text-slate-500">{t("noFile")}</span>};
+ const menu=(p:Product)=><RowMenu name={p.label} fa="mfr-standard-menu" fv={p.id} items={kinds.map(k=>({id:"mfr-standard-open",label:t("openFile",{kind:old(k)}),icon:"file-pdf",disabledReason:file(p,k)?undefined:t("noFile"),onSelect:()=>{const doc=file(p,k);if(doc)open(p,doc)}}))}/>;
+ const visible=groups.filter(g=>!selected.length||selected.includes(g.id)),product=view&&visible.flatMap(g=>g.products).find(p=>p.id===view.product),doc=product&&product.files.find(d=>d.id===view?.doc);
+ return <div className="space-y-4 contents" data-cabinet-result={"technical-requirements-"+reader}>
+ <div className="filter-panel"><div className="mfr-dev-standards-filter" onFocusCapture={()=>I(true)} onClickCapture={()=>I(true)}><Filter id="mfr-standards-group" label={t("group")} options={groups.map(g=>({value:g.id,label:g.label}))} value={selected} onChange={v=>set(v.map(String))}/>
+ {!!selected.length&&<ResetButton scope="mfr-standards" label={t("reset")} onReset={()=>set([])}/>}</div>
+ {!!selected.length&&<div className="mfr-dev-chips">{selected.map(id=><button key={id} type="button" className="selected-chip" aria-label={t("remove",{name:groups.find(g=>g.id===id)?.label??t("group")})} onClick={()=>set(selected.filter(v=>v!==id))}>{groups.find(g=>g.id===id)?.label??t("group")} <Icon name="x"/></button>)}</div>}</div>
+ {!visible.length&&(!hasNext||!wantsIndex)&&<EmptyState title={old("emptyCatalog")}/>}
+ {visible.map(g=><section key={g.id} className="imbc-card mfr-dev-table-card"><header className="mfr-dev-table-head"><h2 className="section-title">{g.label}</h2></header>{small?<ul className="mobile-card-list mfr-dev-cards">{g.products.map(p=><li key={p.id} className="mobile-row-card card"><header className="mobile-card-header"><h3 className="mobile-card-heading">{p.label}</h3>{menu(p)}</header><dl className="mobile-card-fields">{kinds.map(k=><div key={k} className="mobile-card-field"><dt className="mobile-card-label">{old(k)}</dt><dd className="mobile-card-value">{status(p,k)}</dd></div>)}</dl></li>)}</ul>:
+ <DataTable rows={g.products} columns={[{id:"product",header:t("product"),cell:p=>p.label},...kinds.map(k=>({id:k,header:old(k),cell:(p:Product)=>status(p,k)}))]} rowKey={p=>p.id} columnWidths={[45,21,21,13]} rowActions={menu} empty={<EmptyState title={old("emptyCatalog")}/>}/>}</section>)}
+ {hasNext&&<Button disabled={loading} label={old(loading?"loading":"loadMore")} onClick={()=>void more()}/>}
+ {product&&doc&&renderViewer(product,doc,()=>V(null))}</div>
+}

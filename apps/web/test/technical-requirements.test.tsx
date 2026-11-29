@@ -36,6 +36,14 @@ afterEach(() => {
 });
 
 describe("manufacturer technical requirements", () => {
+  it("opens a linked group from a later catalogue page and resets the full group filter without fetching document bytes",async()=>{
+    const next="listed."+"x".repeat(43),other={id:id(15),label:"Second group",products:[{id:id(16),label:"Second pump",files:[]}]};
+    const calls=stubApi({"GET /api/auth/me":{body:me},["GET "+api]:(url)=>Response.json(url.searchParams.has("cursor")?{groups:[other],nextCursor:null}:{groups,nextCursor:next})});
+    const {user}=renderRoute(route+"?groupId="+other.id,{locale:"en"});
+    expect(await screen.findByRole("heading",{name:other.label})).toBeTruthy();expect(screen.queryByText("Synthetic valve")).toBeNull();
+    await user.click(screen.getByRole("button",{name:en.portalStandards.reset}));expect(await screen.findByText("Synthetic valve")).toBeTruthy();
+    expect(calls.mock.calls.some(([url])=>String(url).includes("/documents/"))).toBe(false);
+  });
   it("opens only page images and clears a previous image while a page request is cancelled", async () => {
     const requests: unknown[] = [];
     let nextSignal: AbortSignal | undefined;
@@ -57,7 +65,7 @@ describe("manufacturer technical requirements", () => {
     });
     const { user } = renderRoute(route, { locale: "en" });
     await screen.findByText("Synthetic empty product");
-    expect(screen.getByText(en.technicalRequirements.noDocuments)).toBeTruthy();
+    expect(screen.getAllByText(en.portalStandards.noFile).length).toBeGreaterThan(0);
     expect(requests).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Open STR for Synthetic valve" }));
     const dialog = await screen.findByRole("dialog");
