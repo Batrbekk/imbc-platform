@@ -1,7 +1,12 @@
 import {
-  can, currentNdaStateSchema, isStaffForecastReader, LOCALES, manufacturerForecastOptionsQuerySchema, manufacturerForecastOptionsSchema,
-  manufacturerForecastPageSchema, manufacturerForecastQuerySchema, type CurrentNdaState,
-  type ManufacturerForecastOptions, type ManufacturerForecastPage,
+  can,
+  currentNdaStateSchema,
+  isStaffForecastReader,
+  LOCALES,
+  forecastWorkspacePageSchema,
+  manufacturerForecastQuerySchema,
+  type CurrentNdaState,
+  type ForecastWorkspacePage,
 } from "@imbc/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -9,6 +14,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
+import { PortalPageTitle } from "@/portal/ui/page-title";
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -16,32 +22,47 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { InlineReset } from "@/portal/ui/filter-chips";
+import { SearchInput } from "@/portal/ui/search-input";
+import { FilterControl } from "@/portal/ui/filter-control";
+import {
+  dimensions,
+  wireField,
+  literal,
+  type Dimension,
+  type Choices,
+  type ForecastChoice,
+} from "@/features/forecast/facet-params";
+import { ForecastFacet } from "@/features/forecast/facets";
+import { ForecastGrid, ForecastOrder, type GridSort } from "@/features/forecast/grid";
+import { Icon } from "@/portal/ui/icon";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe, type Me } from "@/lib/session";
 
 const forecastPaths = { manufacturer: "/v1/forecast", staff: "/v1/imbc/forecast" } as const;
 type ForecastReader = keyof typeof forecastPaths;
-type ForecastPath = (typeof forecastPaths)[ForecastReader];
 const ndaPath = "/v1/nda/current";
-const pageSize = 50;
-const code = (error: unknown) => error instanceof ApiError ? error.code : undefined;
-const authorityError = (error: unknown) => error instanceof ApiError && (
-  error.status === 401 || (error.status === 403 && !["profile_verification_required", "nda_acceptance_required"].includes(error.code ?? ""))
-  || error.code === "forecast_account_changed" || error.code === "nda_account_changed"
-);
+
+const code = (error: unknown) => (error instanceof ApiError ? error.code : undefined);
+const authorityError = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.status === 401 ||
+    (error.status === 403 &&
+      !["profile_verification_required", "nda_acceptance_required"].includes(error.code ?? "")) ||
+    error.code === "forecast_account_changed" ||
+    error.code === "nda_account_changed");
 const privateRead = {
-  gcTime: 0, retry: false, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
+  gcTime: 0,
+  retry: false,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+  refetchOnReconnect: "always",
 } as const;
 type Expectation = { expectedAccountId: string; expectedOrganizationId: string };
 type TextFilters = { q: string; tnVedPrefix: string; kpvedPrefix: string };
 const emptyFilters: TextFilters = { q: "", tnVedPrefix: "", kpvedPrefix: "" };
-const dimensions = ["commodity", "subcommodity", "unit", "group", "type"] as const;
-type Dimension = typeof dimensions[number];
-type Choice = ManufacturerForecastOptions["items"][number];
-type Choices = Partial<Record<Dimension, Choice>>;
 type BoundChoices = { editionId: string; items: Choices };
 const emptyChoices: Choices = {};
 
@@ -59,63 +80,121 @@ function ForecastPage({ reader }: { reader: ForecastReader }) {
   const me = useMe({ revalidateSensitiveView: staff });
   const user = me.isError ? undefined : me.data?.user;
   const checking = staff && me.fetchStatus !== "idle";
-  const authorized = user && (staff ? isStaffForecastReader(user.role) && user.organizationType === "imbc"
-    : user.role === "manufacturer" && user.organizationType === "manufacturer")
-    && can(user.role, "forecast.read", "f_forecast");
+  const authorized =
+    user &&
+    (staff
+      ? isStaffForecastReader(user.role) && user.organizationType === "imbc"
+      : user.role === "manufacturer" && user.organizationType === "manufacturer") &&
+    can(user.role, "forecast.read", "f_forecast");
 
   return (
-    <section className="min-w-0 space-y-5 print:hidden">
+    <section
+      data-screen={
+        staff
+          ? user?.role === "expert"
+            ? "SME-FORECAST"
+            : user?.role === "director"
+              ? "DIR-FORECAST"
+              : "ADM-FORECAST"
+          : "MFR-FORECAST"
+      }
+      className="space-y-4 forecast-page print:hidden"
+    >
       <PageTitle title={t("title")} />
-      <header className="space-y-1">
-        <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t(staff ? "staffDescription" : "description")}</p>
-      </header>
       {authorized ? (
-        <ForecastContent key={JSON.stringify([reader, user.id, user.organizationId, user.role])} reader={reader} role={user.role} checking={checking}
-          expected={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }} refreshIdentity={me.refetch} />
-      ) : (me.isPending || checking) ? <p role="status">{t("loading")}</p>
-        : <Status message={t("forbidden")} />}
+        <ForecastContent
+          key={JSON.stringify([reader, user.id, user.organizationId, user.role])}
+          reader={reader}
+          role={user.role}
+          checking={checking}
+          expected={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
+          refreshIdentity={me.refetch}
+        />
+      ) : me.isPending || checking ? (
+        <p role="status">{t("loading")}</p>
+      ) : (
+        <Status message={t("forbidden")} />
+      )}
     </section>
   );
 }
 
-function ForecastContent({ reader, role, checking, expected, refreshIdentity }: {
-  reader: ForecastReader; role: Me["user"]["role"]; checking: boolean; expected: Expectation; refreshIdentity: () => Promise<unknown>;
+function ForecastContent({
+  reader,
+  role,
+  checking,
+  expected,
+  refreshIdentity,
+}: {
+  reader: ForecastReader;
+  role: Me["user"]["role"];
+  checking: boolean;
+  expected: Expectation;
+  refreshIdentity: () => Promise<unknown>;
 }) {
   const t = useTranslations("manufacturerForecast");
   const forecastPath = forecastPaths[reader];
   const manufacturer = reader === "manufacturer";
   const formatter = useFormat();
   const rawLocale = useLocale();
-  const locale = LOCALES.find(item => item === rawLocale) ?? "kk";
+  const locale = LOCALES.find((item) => item === rawLocale) ?? "kk";
   const [filters, setFilters] = useState<TextFilters>(emptyFilters);
   const [textDraft, setTextDraft] = useState<TextFilters>(emptyFilters);
   const [classification, setClassification] = useState<BoundChoices | null>(null);
-  const [choiceDraft, setChoiceDraft] = useState<BoundChoices | null>(null);
   const [activeFacet, setActiveFacet] = useState<Dimension | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [facetBlocked, setFacetBlocked] = useState(false);
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const gridT = useTranslations("forecastGrid"),
+    small = useSmallScreen();
+  const [window, setWindow] = useState({ offset: 0, size: 10, editionId: "" }),
+    [sort, setSort] = useState<{ key: GridSort; dir: "asc" | "desc" }>({ key: "row", dir: "asc" }),
+    [more, setMore] = useState(false);
+  const resetPage = () => setWindow((x) => ({ ...x, offset: 0, editionId: "" }));
+  const selectSort = (key: GridSort, dir: "asc" | "desc") => {
+    setSort({ key, dir });
+    resetPage();
+  };
+
   const [invalid, setInvalid] = useState(false);
   const [changed, setChanged] = useState(false);
   const [staffAccess, setStaffAccess] = useState<{ denied: "list" | "options" | null; attempt: number }>({
-    denied: null, attempt: 0,
+    denied: null,
+    attempt: 0,
   });
-  const page = cursors.length;
-  const request = new URLSearchParams({ ...expected, locale, size: String(pageSize) });
+  const page = Math.floor(window.offset / window.size) + 1;
+  const request = new URLSearchParams({
+    ...expected,
+    locale,
+    layout: "workspace",
+    size: String(window.size),
+    offset: String(window.offset),
+    sort: sort.key,
+    direction: sort.dir,
+  });
+  if (window.editionId || classification?.editionId)
+    request.set("editionId", window.editionId || classification!.editionId);
   for (const name of Object.keys(filters) as (keyof TextFilters)[]) if (filters[name]) request.set(name, filters[name]);
   for (const dimension of dimensions) {
-    const item = classification?.items[dimension];
-    if (item) request.set(`${dimension}Id`, item.id);
+    const selected = classification?.items[dimension] ?? [];
+    if (literal(dimension)) selected.forEach((item) => request.append(wireField[dimension], item.id));
+    else if (selected.length) request.set(wireField[dimension], selected.map((item) => item.id).join(","));
   }
-  const cursor = cursors.at(-1);
-  if (cursor) request.set("cursor", cursor);
   const query = request.toString();
-  const forecast = useQuery<ManufacturerForecastPage>({
+  const forecast = useQuery<ForecastWorkspacePage>({
     ...privateRead,
     // Disable this key as soon as staff access is rejected, even before React renders.
-    enabled: current => !checking && !staffAccess.denied && (manufacturer || !authorityError(current.state.error)),
-    queryKey: ["published-forecast", forecastPath, role, expected.expectedAccountId, expected.expectedOrganizationId, query, staffAccess.attempt],
-    queryFn: async ({ signal }) => manufacturerForecastPageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
+    enabled: (current) => !checking && !staffAccess.denied && (manufacturer || !authorityError(current.state.error)),
+    queryKey: [
+      "published-forecast",
+      forecastPath,
+      role,
+      expected.expectedAccountId,
+      expected.expectedOrganizationId,
+      query,
+      staffAccess.attempt,
+    ],
+    queryFn: async ({ signal }) =>
+      forecastWorkspacePageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
   });
   const failure = code(forecast.error);
   const invalidScope = authorityError(forecast.error);
@@ -125,18 +204,14 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
   }
   const result = forecast.data;
   const editionId = result?.edition?.id;
-  const obsoleteChoices = forecast.isSuccess && (
-    (classification !== null && classification.editionId !== editionId)
-    || (choiceDraft !== null && choiceDraft.editionId !== editionId)
-  );
+  const obsoleteChoices = forecast.isSuccess && classification !== null && classification.editionId !== editionId;
   useEffect(() => {
     if (invalidScope && staffAccess.denied !== "options") void refreshIdentity();
   }, [invalidScope, staffAccess.denied, refreshIdentity]);
   function resetClassification() {
     setActiveFacet(null);
     setClassification(null);
-    setChoiceDraft(null);
-    setCursors([null]);
+    resetPage();
   }
 
   function rejectChoices(error: unknown) {
@@ -146,7 +221,7 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     setChanged(code(error) === "forecast_page_changed" || code(error) === "forecast_filter_parent_invalid");
     if (authorityError(error)) {
       if (!manufacturer) {
-        setStaffAccess(access => ({ ...access, denied: "options" }));
+        setStaffAccess((access) => ({ ...access, denied: "options" }));
         void refreshIdentity();
         return;
       }
@@ -154,7 +229,22 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     }
     void forecast.refetch();
   }
-  const draftChoices = choiceDraft?.editionId === editionId ? choiceDraft?.items ?? emptyChoices : emptyChoices;
+  const selected = classification?.editionId === editionId ? (classification?.items ?? emptyChoices) : emptyChoices;
+  function choose(key: Dimension, values: ForecastChoice[]) {
+    if (!editionId) return;
+    const items = { ...selected, [key]: values };
+    if (
+      key === "commodity" &&
+      (selected.commodity ?? []).map((i) => i.id).join(",") !== values.map((i) => i.id).join(",")
+    )
+      delete items.subcommodity;
+    if (key === "group" && (selected.group ?? []).map((i) => i.id).join(",") !== values.map((i) => i.id).join(","))
+      delete items.type;
+    setClassification(Object.values(items).some((v) => v.length) ? { editionId, items } : null);
+    setActiveFacet(null);
+    resetPage();
+    setChanged(false);
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -170,229 +260,282 @@ function ForecastContent({ reader, role, checking, expected, refreshIdentity }: 
     if (parsed.success) {
       setFilters(values);
       setTextDraft(values);
-      setClassification(choiceDraft);
       setActiveFacet(null);
-      setCursors([null]);
+      resetPage();
       setChanged(false);
     }
   }
 
   if (checking || forecast.isFetching) return <p role="status">{t("loading")}</p>;
-  if (manufacturer && failure === "profile_verification_required") return (
-    <Status message={t("verification")}>
-      <Link className={cn(buttonVariants({ variant: "outline" }))} to="/profile">{t("profile")}</Link>
-    </Status>
+  if (manufacturer && failure === "profile_verification_required")
+    return (
+      <Status message={t("verification")}>
+        <Link className={cn(buttonVariants({ variant: "outline" }))} to="/profile">
+          {t("profile")}
+        </Link>
+      </Status>
+    );
+  if (manufacturer && failure === "nda_acceptance_required")
+    return <ForecastNda expected={expected} onComplete={forecast.refetch} refreshIdentity={refreshIdentity} />;
+  if (invalidScope || staffAccess.denied)
+    return (
+      <Status
+        message={t("forbidden")}
+        retry={
+          manufacturer ? undefined : () => setStaffAccess((access) => ({ denied: null, attempt: access.attempt + 1 }))
+        }
+      />
+    );
+  if (manufacturer && failure === "nda_unavailable")
+    return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
+  const heading = (
+    <PortalPageTitle title={t("title")} subtitle={t(manufacturer ? "description" : "staffDescription")} />
   );
-  if (manufacturer && failure === "nda_acceptance_required") return (
-    <ForecastNda expected={expected} onComplete={forecast.refetch} refreshIdentity={refreshIdentity} />
-  );
-  if (invalidScope || staffAccess.denied) return <Status message={t("forbidden")}
-    retry={manufacturer ? undefined : () => setStaffAccess(access => ({ denied: null, attempt: access.attempt + 1 }))} />;
-  if (manufacturer && failure === "nda_unavailable") return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
-  const lostPage = forecast.isError && page > 1 && (
-    failure === "forecast_page_changed" || failure === "forecast_cursor_invalid" || forecast.error instanceof ApiError && forecast.error.status === 409
-  );
-  if (lostPage || obsoleteChoices) return (
-    <Status message={t("changed")}>
-      <Button onClick={() => { resetClassification(); setChanged(false); }}>{t("firstPage")}</Button>
-    </Status>
-  );
+  const lostPage =
+    forecast.isError &&
+    (page > 1 || classification) &&
+    (failure === "forecast_page_changed" ||
+      failure === "forecast_cursor_invalid" ||
+      (forecast.error instanceof ApiError && forecast.error.status === 409));
+  if (lostPage || obsoleteChoices)
+    return (
+      <Status message={t("changed")}>
+        <Button
+          onClick={() => {
+            resetClassification();
+            setChanged(false);
+          }}
+        >
+          {t("firstPage")}
+        </Button>
+      </Status>
+    );
   if (forecast.isError) return <Status message={t("error")} retry={() => void forecast.refetch()} />;
 
-  if (!result?.edition) return <p data-cabinet-result={result ? `forecast-${reader}` : undefined} role="status">{t("unpublished")}</p>;
+  if (!result?.edition)
+    return (
+      <>
+        {heading}
+        <p data-cabinet-result={result ? `forecast-${reader}` : undefined} role="status">
+          {t("unpublished")}
+        </p>
+      </>
+    );
+  const label = (d: Dimension) =>
+    d === "source"
+      ? gridT("declared")
+      : d === "kpvedCode"
+        ? gridT("KPVED_code")
+        : d === "tnVedCode"
+          ? gridT("TNVED_code")
+          : d === "group"
+            ? gridT("classified")
+            : t(d);
+  const facetButton = (d: Dimension) => (
+    <FilterControl
+      key={d}
+      label={label(d)}
+      labels={(selected[d] ?? []).map((i) => i.name)}
+      fa="forecast-filter"
+      fv={d}
+      clearFa="forecast-clear"
+      onClear={() => choose(d, [])}
+      trigger={{
+        "aria-expanded": activeFacet === d,
+        onClick: (e) => {
+          setAnchor(e.currentTarget);
+          setActiveFacet(activeFacet === d ? null : d);
+          setFacetBlocked(false);
+        },
+      }}
+    />
+  );
   return (
     <>
-      <p data-cabinet-result={`forecast-${reader}`} className="text-sm" aria-live="polite">{t("horizon", { year: String(result.edition.horizonEndYear) })}</p>
+      <div data-cabinet-result={`forecast-${reader}`}>
+        <PortalPageTitle
+          title={t("title")}
+          subtitle={gridT("published", { date: formatter.date(result.edition.publishedAt) })}
+        />
+      </div>
       {changed && <p role="status">{t("changed")}</p>}
-      <form aria-label={t("filters")} className="space-y-3" onSubmit={apply}
-        onReset={(event) => {
-          event.preventDefault();
-          setTextDraft(emptyFilters);
-          setFilters(emptyFilters);
-          resetClassification();
-          setFacetBlocked(false);
-          setInvalid(false);
-          setChanged(false);
-        }}>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <TextFilter name="q" label={t("search")} value={textDraft.q}
-            onChange={q => setTextDraft(values => ({ ...values, q }))} maxLength={160} />
-          <TextFilter name="tnVedPrefix" label={t("tnVedPrefix")} value={textDraft.tnVedPrefix}
-            onChange={tnVedPrefix => setTextDraft(values => ({ ...values, tnVedPrefix }))} maxLength={10} digits />
-          <TextFilter name="kpvedPrefix" label={t("kpvedPrefix")} value={textDraft.kpvedPrefix}
-            onChange={kpvedPrefix => setTextDraft(values => ({ ...values, kpvedPrefix }))} maxLength={64} />
-        </div>
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-medium">{t("classification")}</legend>
-          <div className="flex flex-wrap gap-2">
-            {dimensions.map(dimension => (
-              <Button key={dimension} type="button" variant={activeFacet === dimension ? "secondary" : "outline"}
-                className="h-auto min-h-8 max-w-full whitespace-normal text-left"
-                aria-expanded={activeFacet === dimension}
-                onClick={() => { setFacetBlocked(false); setActiveFacet(value => value === dimension ? null : dimension); }}>
-                {t(dimension)}{draftChoices[dimension] ? `: ${draftChoices[dimension].name}` : ""}
-              </Button>
-            ))}
-          </div>
-          {facetBlocked && <p role="status" className="text-sm text-muted-foreground">{t("optionsUnavailable")}</p>}
-          {activeFacet && (
-            <ForecastFacet key={JSON.stringify([result.edition.id, locale, activeFacet])}
-              dimension={activeFacet} editionId={result.edition.id} locale={locale} expected={expected} forecastPath={forecastPath} role={role}
-              choices={draftChoices} reject={rejectChoices}
-              select={item => {
-                const next = { ...draftChoices, [activeFacet]: item ?? undefined };
-                if (activeFacet === "commodity" && item?.id !== draftChoices.commodity?.id) delete next.subcommodity;
-                if (activeFacet === "group" && item?.id !== draftChoices.group?.id) delete next.type;
-                setChoiceDraft({ editionId: result.edition!.id, items: next });
-              }} />
+      <form
+        aria-label={t("filters")}
+        data-filter-scope="forecast"
+        className="filter-panel forecast-filters"
+        onSubmit={apply}
+        id="forecast-filters"
+      >
+        <div className="forecast-filter-bar">
+          <SearchInput
+            value={textDraft.q}
+            placeholder={gridT("search")}
+            onChange={(q) => setTextDraft({ ...textDraft, q: q.slice(0, 160) })}
+          />
+          {facetButton("source")}
+          {facetButton("commodity")}
+          {!small && (
+            <button
+              className="filter-btn forecast-more"
+              type="button"
+              aria-expanded={more}
+              aria-controls="forecast-extra"
+              onClick={() => {
+                setMore(!more);
+                setActiveFacet(null);
+              }}
+            >
+              <Icon name="funnel" />
+              {gridT("more")}
+            </button>
           )}
-        </fieldset>
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit">{t("apply")}</Button>
-          <Button variant="outline" type="reset">{t("reset")}</Button>
+          <InlineReset
+            scope="forecast"
+            active={Object.values(textDraft).some(Boolean) || Object.values(filters).some(Boolean) || !!classification}
+            onReset={() => {
+              setTextDraft(emptyFilters);
+              setFilters(emptyFilters);
+              resetClassification();
+              setFacetBlocked(false);
+              setInvalid(false);
+              setChanged(false);
+            }}
+          />
+          {!small && (
+            <div className="forecast-order">
+              <ForecastOrder sort={sort.key} direction={sort.dir} onSort={selectSort} />
+            </div>
+          )}
         </div>
+        <div id="forecast-extra" className="forecast-extra" hidden={!small && !more}>
+          {dimensions.slice(2, 6).map(facetButton)}
+        </div>
+        {dimensions.some((d) => selected[d]?.length) ? (
+          <div className="mfr-dev-chips">
+            {dimensions.flatMap((d) =>
+              (selected[d] ?? []).map((i) => (
+                <button
+                  type="button"
+                  className="selected-chip"
+                  key={d + i.id}
+                  onClick={() =>
+                    choose(
+                      d,
+                      selected[d]!.filter((o) => o.id !== i.id),
+                    )
+                  }
+                >
+                  {i.name}
+                  <Icon name="x" />
+                </button>
+              )),
+            )}
+          </div>
+        ) : null}
+        {facetBlocked && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("optionsUnavailable")}
+          </p>
+        )}
+        {activeFacet && (
+          <ForecastFacet
+            key={JSON.stringify([result.edition.id, locale, activeFacet])}
+            dimension={activeFacet}
+            label={label(activeFacet)}
+            anchor={anchor}
+            editionId={result.edition.id}
+            locale={locale}
+            expected={expected}
+            forecastPath={forecastPath}
+            role={role}
+            choices={selected}
+            reject={rejectChoices}
+            close={() => setActiveFacet(null)}
+            save={(items) => choose(activeFacet, items)}
+          />
+        )}
+        {Object.keys(filters).some(
+          (key) => filters[key as keyof TextFilters] !== textDraft[key as keyof TextFilters],
+        ) && <Button type="submit">{t("apply")}</Button>}
         {invalid && <Status message={t("invalidFilters")} />}
       </form>
-      {result.items.length > 0 ? <ForecastTable rows={result.items} /> : <p role="status">{t("empty")}</p>}
-      {(result.nextCursor || page > 1) && (
-        <nav aria-label={t("pagination")} className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" disabled={page === 1} onClick={() => setCursors(values => values.slice(0, -1))}>{t("previous")}</Button>
-          <span aria-live="polite">{t("page", { page: formatter.number(page) })}</span>
-          <Button variant="outline" disabled={!result.nextCursor} onClick={() => setCursors(values => [...values, result.nextCursor])}>{t("next")}</Button>
-        </nav>
-      )}
+      <ForecastGrid
+        page={result}
+        sort={sort.key}
+        direction={sort.dir}
+        onSort={selectSort}
+        onPage={(p) =>
+          setWindow((x) => ({ ...x, offset: (p - 1) * x.size, editionId: p > 1 ? result.edition!.id : "" }))
+        }
+        onSize={(size) => setWindow({ size, offset: 0, editionId: "" })}
+      />
+      <details className="forecast-detail-filters">
+        <summary className="sme-link">{gridT("advanced")}</summary>
+        <div className="filter-panel forecast-extra">
+          {" "}
+          {dimensions.slice(6).map(facetButton)}
+          <TextFilter
+            name="tnVedPrefix"
+            label={t("tnVedPrefix")}
+            value={textDraft.tnVedPrefix}
+            onChange={(value) => setTextDraft({ ...textDraft, tnVedPrefix: value })}
+            maxLength={10}
+            digits
+          />
+          <TextFilter
+            name="kpvedPrefix"
+            label={t("kpvedPrefix")}
+            value={textDraft.kpvedPrefix}
+            onChange={(value) => setTextDraft({ ...textDraft, kpvedPrefix: value })}
+            maxLength={64}
+          />
+        </div>
+      </details>
     </>
   );
 }
 
-function TextFilter({ name, label, value, onChange, maxLength, digits }: {
-  name: string; label: string; value: string; onChange: (value: string) => void; maxLength: number; digits?: boolean;
+function TextFilter({
+  name,
+  label,
+  value,
+  onChange,
+  maxLength,
+  digits,
+}: {
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  maxLength: number;
+  digits?: boolean;
 }) {
   const id = useId();
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={name} value={value} onChange={event => onChange(event.target.value)} maxLength={maxLength} autoComplete="off"
-        inputMode={digits ? "numeric" : undefined} pattern={digits ? "[0-9]{1,10}" : undefined} />
+      <Input
+        id={id}
+        name={name}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        maxLength={maxLength}
+        autoComplete="off"
+        inputMode={digits ? "numeric" : undefined}
+        pattern={digits ? "[0-9]{1,10}" : undefined}
+      />
     </div>
   );
 }
 
-function ForecastFacet({ dimension, editionId, locale, expected, forecastPath, role, choices, reject, select }: {
-  dimension: Dimension; editionId: string; locale: typeof LOCALES[number]; expected: Expectation;
-  forecastPath: ForecastPath; role: Me["user"]["role"];
-  choices: Choices; reject: (error: unknown) => void; select: (item: Choice | null) => void;
-}) {
-  const t = useTranslations("manufacturerForecast");
-  const labelId = useId();
-  const [search, setSearch] = useState("");
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const request = new URLSearchParams({ ...expected, editionId, locale, dimension });
-  const cursor = cursors.at(-1);
-  if (cursor) request.set("cursor", cursor);
-  if (search.trim()) request.set("q", search.trim());
-  if (dimension === "subcommodity" && choices.commodity) request.set("commodityId", choices.commodity.id);
-  if (dimension === "type" && choices.group) request.set("groupId", choices.group.id);
-  const query = request.toString();
-  const valid = manufacturerForecastOptionsQuerySchema.safeParse(Object.fromEntries(request)).success;
-  const options = useQuery({
-    ...privateRead,
-    enabled: valid,
-    queryKey: ["forecast-filter-options", forecastPath, role, expected.expectedAccountId, expected.expectedOrganizationId, query],
-    queryFn: async ({ signal }) => manufacturerForecastOptionsSchema.parse(await api<unknown>(`${forecastPath}/options?${query}`, { signal })),
-  });
-  const failure = code(options.error);
-  const invalidScope = options.error instanceof ApiError && (
-    options.error.status === 401 || options.error.status === 403
-    || failure === "forecast_account_changed" || failure === "forecast_page_changed" || failure === "forecast_filter_parent_invalid"
-  );
-  useEffect(() => {
-    if (invalidScope) reject(options.error);
-  }, [invalidScope, options.error, reject]);
-
-  const chosen = choices[dimension];
-  const available = !options.isFetching && !options.isError ? options.data?.items ?? [] : [];
-  const visible = chosen && !available.some(item => item.id === chosen.id) ? [chosen, ...available] : available;
-
-  return (
-    <div className="grid gap-2 rounded-lg border p-3 sm:grid-cols-2">
-      <TextFilter name="optionSearch" label={t("findOption")} value={search}
-        onChange={value => { setSearch(value); setCursors([null]); }} maxLength={160} />
-      <div className="space-y-2">
-        <Label id={labelId}>{t(dimension)}</Label>
-        <Select items={[{ value: null, label: t("any") }, ...visible.map(item => ({ value: item.id, label: item.name }))]}
-          value={chosen?.id ?? null}
-          onValueChange={value => {
-            if (value === null) select(null);
-            else {
-              const item = visible.find(option => option.id === value);
-              if (item) select(item);
-            }
-          }}>
-          <SelectTrigger disabled={!valid || options.isFetching || options.isError} className="w-full" aria-labelledby={labelId}>
-            <SelectValue placeholder={t("any")} />
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
-            <SelectItem value={null}>{t("any")}</SelectItem>
-            {visible.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      {!valid ? <p role="status" className="text-sm">{t("invalidFilters")}</p> : options.isFetching ? (
-        <p role="status" className="text-sm">{t("loading")}</p>
-      ) : options.isError ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <p role="status" className="text-sm">{t("optionsUnavailable")}</p>
-          {!invalidScope && <Button type="button" size="sm" variant="outline" onClick={() => void options.refetch()}>{t("retry")}</Button>}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          {available.length === 0 && <p role="status" className="text-sm">{t("noChoices")}</p>}
-          {cursors.length > 1 && (
-            <Button type="button" size="sm" variant="outline" onClick={() => setCursors(values => values.slice(0, -1))}>{t("previousChoices")}</Button>
-          )}
-          {options.data?.nextCursor && (
-            <Button type="button" size="sm" variant="outline" onClick={() => {
-              const next = options.data.nextCursor;
-              if (next) setCursors(values => [...values, next]);
-            }}>{t("nextChoices")}</Button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ForecastTable({ rows }: { rows: ManufacturerForecastPage["items"] }) {
-  const t = useTranslations("manufacturerForecast");
-  const formatter = useFormat();
-  const columns = ["itemDescription", "commodity", "subcommodity", "tnVed", "kpved", "unit", "quantity"] as const;
-  return (
-    <Table aria-label={t("title")}>
-      <TableHeader><TableRow>
-        {columns.map(key => <TableHead key={key} scope="col" className={key === "quantity" ? "text-right" : undefined}>{t(key)}</TableHead>)}
-      </TableRow></TableHeader>
-      <TableBody>
-        {rows.map(row => (
-          <TableRow key={row.id}>
-            <TableCell className="min-w-48 max-w-96 whitespace-normal break-words">{row.description}</TableCell>
-            <TableCell>{row.commodity.name}</TableCell>
-            <TableCell>{row.subcommodity.name}</TableCell>
-            <TableCell>{row.tnVedCode}</TableCell>
-            <TableCell className="max-w-64 whitespace-normal">
-              {row.kpvedCode ?? "—"}{row.kpvedName && <span className="block text-muted-foreground">{row.kpvedName}</span>}
-            </TableCell>
-            <TableCell>{row.unit.name}</TableCell>
-            <TableCell className="text-right tabular-nums">{formatter.decimal(row.totalQuantity)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-function ForecastNda({ expected, onComplete, refreshIdentity }: {
-  expected: Expectation; onComplete: () => Promise<unknown>; refreshIdentity: () => Promise<unknown>;
+function ForecastNda({
+  expected,
+  onComplete,
+  refreshIdentity,
+}: {
+  expected: Expectation;
+  onComplete: () => Promise<unknown>;
+  refreshIdentity: () => Promise<unknown>;
 }) {
   const t = useTranslations("manufacturerForecast");
   const format = useFormat();
@@ -407,11 +550,16 @@ function ForecastNda({ expected, onComplete, refreshIdentity }: {
   });
   const accept = useMutation({
     mutationFn: async (versionNumber: number) => {
-      const saved = currentNdaStateSchema.parse(await api<unknown>(ndaPath, { method: "POST", json: { ...expected, versionNumber, accepted: true } }));
-      if (!saved.accepted || !saved.profileLinked || saved.nda.version !== versionNumber) throw new Error("nda_not_linked");
+      const saved = currentNdaStateSchema.parse(
+        await api<unknown>(ndaPath, { method: "POST", json: { ...expected, versionNumber, accepted: true } }),
+      );
+      if (!saved.accepted || !saved.profileLinked || saved.nda.version !== versionNumber)
+        throw new Error("nda_not_linked");
     },
-    onSuccess: async () => { await onComplete(); },
-    onError: async error => {
+    onSuccess: async () => {
+      await onComplete();
+    },
+    onError: async (error) => {
       if (code(error) === "nda_version_changed") {
         setTick(null);
         setChanged(true);
@@ -426,25 +574,37 @@ function ForecastNda({ expected, onComplete, refreshIdentity }: {
 
   if (invalidScope) return <Status message={t("forbidden")} />;
   if (agreement.isFetching) return <p role="status">{t("loading")}</p>;
-  if (agreement.isError || !agreement.data) return <Status message={t("ndaUnavailable")} retry={() => void agreement.refetch()} />;
+  if (agreement.isError || !agreement.data)
+    return <Status message={t("ndaUnavailable")} retry={() => void agreement.refetch()} />;
 
   const current = agreement.data;
   const checked = tick?.version === current.nda.version && tick.body === current.nda.body;
   return (
     <Card>
-      <CardHeader><CardTitle>{t("ndaTitle", { version: format.number(current.nda.version) })}</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle>{t("ndaTitle", { version: format.number(current.nda.version) })}</CardTitle>
+      </CardHeader>
       <CardContent>
-        <form className="space-y-4" onSubmit={(event) => {
-          event.preventDefault();
-          if (!accept.isPending && (current.accepted || checked)) accept.mutate(current.nda.version);
-        }}>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!accept.isPending && (current.accepted || checked)) accept.mutate(current.nda.version);
+          }}
+        >
           {changed && <p role="status">{t("ndaChanged")}</p>}
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{current.nda.body}</p>
           {!current.accepted && (
             <div className="flex items-start gap-2">
-              <Checkbox id={checkboxId} checked={checked} disabled={accept.isPending}
-                onCheckedChange={value => setTick(value ? current.nda : null)} />
-              <Label className="leading-normal" htmlFor={checkboxId}>{t("ndaCheck")}</Label>
+              <Checkbox
+                id={checkboxId}
+                checked={checked}
+                disabled={accept.isPending}
+                onCheckedChange={(value) => setTick(value ? current.nda : null)}
+              />
+              <Label className="leading-normal" htmlFor={checkboxId}>
+                {t("ndaCheck")}
+              </Label>
             </div>
           )}
           <Button type="submit" disabled={accept.isPending || (!current.accepted && !checked)}>
@@ -459,9 +619,17 @@ function ForecastNda({ expected, onComplete, refreshIdentity }: {
 
 function Status({ message, retry, children }: { message: string; retry?: () => void; children?: React.ReactNode }) {
   const t = useTranslations("manufacturerForecast");
-  return <Alert><AlertDescription className="space-y-2">
-    <p>{message}</p>
-    {retry && <Button variant="outline" onClick={retry}>{t("retry")}</Button>}
-    {children}
-  </AlertDescription></Alert>;
+  return (
+    <Alert>
+      <AlertDescription className="space-y-2">
+        <p>{message}</p>
+        {retry && (
+          <Button variant="outline" onClick={retry}>
+            {t("retry")}
+          </Button>
+        )}
+        {children}
+      </AlertDescription>
+    </Alert>
+  );
 }

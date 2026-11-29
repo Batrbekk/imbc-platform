@@ -12,28 +12,56 @@ import { renderRoute } from "./support/render";
 
 const uuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
 const session: Me = {
-  user: { id: uuid(1), role: "manufacturer", email: "manufacturer@forecast.local", organizationId: uuid(2),
-    organizationType: "manufacturer", fullName: null, locale: "en" },
+  user: {
+    id: uuid(1),
+    role: "manufacturer",
+    email: "manufacturer@forecast.local",
+    organizationId: uuid(2),
+    organizationType: "manufacturer",
+    fullName: null,
+    locale: "en",
+  },
   gates: { mfa: true, responsibility: true },
   homePath: "/profile",
 };
 const scope = { expectedAccountId: uuid(1), expectedOrganizationId: uuid(2) };
 const edition = { id: uuid(3), horizonEndYear: 2031 };
-const item = { id: uuid(4), description: "Synthetic export pump", tnVedCode: "0012345678",
-  kpvedCode: "20.15", kpvedName: "Pump components", totalQuantity: "123456789012345678.0001",
-  commodity: { id: uuid(5), name: "Synthetic category" }, subcommodity: { id: uuid(6), name: "Synthetic subcategory" },
-  unit: { id: uuid(7), name: "Unit pieces" }, hasApprovedManufacturerClassification: true };
+const item = {
+  id: uuid(4),
+  description: "Synthetic export pump",
+  tnVedCode: "0012345678",
+  kpvedCode: "20.15",
+  kpvedName: "Pump components",
+  totalQuantity: "123456789012345678.0001",
+  commodity: { id: uuid(5), name: "Synthetic category" },
+  subcommodity: { id: uuid(6), name: "Synthetic subcategory" },
+  unit: { id: uuid(7), name: "Unit pieces" },
+  hasApprovedManufacturerClassification: true,
+};
 const route = "/manufacturer/forecast";
 const forecast = "/api/v1/forecast";
 const nda = "/api/v1/nda/current";
 const label = en.manufacturerForecast;
-const setFocused = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+const setFocused = () =>
+  act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
 const agreement = (version: number, accepted = false) => ({
   nda: { version, body: `Synthetic legal version ${version}.\nRead this text: <a>example</a>` },
-  accepted, profileLinked: accepted, acceptedAt: accepted ? "2026-11-18T00:00:00.000Z" : null,
+  accepted,
+  profileLinked: accepted,
+  acceptedAt: accepted ? "2026-11-18T00:00:00.000Z" : null,
 });
-const published = { edition, items: [item], nextCursor: null };
-const seenScope = (url: URL) => Object.fromEntries([...url.searchParams].filter(([name]) => name.startsWith("expected")));
+const published = {
+  edition: { ...edition, publishedAt: "2026-11-25T09:00:00Z" },
+  items: [{ ...item, groups: [], sourceGroup: null }],
+  total: 1,
+  offset: 0,
+  limit: 10,
+};
+const seenScope = (url: URL) =>
+  Object.fromEntries([...url.searchParams].filter(([name]) => name.startsWith("expected")));
 const director: Me = {
   ...session,
   user: { ...session.user, id: uuid(60), role: "director", organizationType: "imbc", email: "director@forecast.local" },
@@ -45,12 +73,83 @@ const directorForecast = "/api/v1/imbc/forecast";
 afterEach(() => focusManager.setFocused(undefined));
 
 describe("read-only director forecast", () => {
+  it("requests the full sorted selection and opens a published line with distinct source and classified groups", async () => {
+    const requests: URL[] = [];
+    const data = {
+      ...item,
+      sourceGroup: "Original workbook group",
+      groups: [{ id: uuid(71), name: "Approved IMBC group" }],
+    };
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: (url) => {
+        requests.push(url);
+        return Response.json({
+          edition: { ...edition, publishedAt: "2026-11-25T09:00:00Z" },
+          items: [data],
+          total: 63,
+          offset: Number(url.searchParams.get("offset") || 0),
+          limit: 10,
+        });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText(item.description);
+    expect(document.querySelector('[data-screen="MFR-FORECAST"] .forecast-table')).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: item.subcommodity.name }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel.textContent).toContain(data.sourceGroup);
+    expect(panel.textContent).toContain(data.groups[0]!.name);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /total through 2031/i }));
+    await waitFor(() => expect(requests.some((q) => q.searchParams.get("sort") === "quantity")).toBe(true));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.nextPage }));
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get("offset")).toBe("10"));
+    expect(requests.at(-1)?.searchParams.get("editionId")).toBe(edition.id);
+  });
+  it("selects more than one source group and requests the published values for that group and account only", async () => {
+    const calls: URL[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: (u) => {
+        calls.push(u);
+        return Response.json(published);
+      },
+      [`GET ${forecast}/workspace-values`]: (u) => {
+        calls.push(u);
+        return Response.json({ items: ["Alpha", "Beta"], total: 2, offset: 0, limit: 30 });
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: en.forecastGrid.declared }));
+    await user.click(await screen.findByRole("checkbox", { name: "Alpha" }));
+    await user.click(screen.getByRole("checkbox", { name: "Beta" }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() =>
+      expect(calls.some((u) => JSON.stringify(u.searchParams.getAll("sourceGroups")) === '["Alpha","Beta"]')).toBe(
+        true,
+      ),
+    );
+    expect(
+      calls
+        .filter((u) => u.pathname.endsWith("/workspace-values"))
+        .every(
+          (u) =>
+            u.searchParams.get("editionId") === edition.id &&
+            u.searchParams.get("expectedAccountId") === scope.expectedAccountId,
+        ),
+    ).toBe(true);
+  });
   it("uses the scoped director endpoints for published rows and choices without an NDA prompt or edits", async () => {
     const requests: URL[] = [];
     const api = stubApi({
       "GET /api/auth/me": { body: director },
-      [`GET ${directorForecast}`]: url => { requests.push(url); return Response.json(published); },
-      [`GET ${directorForecast}/options`]: url => {
+      [`GET ${directorForecast}`]: (url) => {
+        requests.push(url);
+        return Response.json(published);
+      },
+      [`GET ${directorForecast}/options`]: (url) => {
         requests.push(url);
         return Response.json({ items: [item.commodity], nextCursor: null });
       },
@@ -60,21 +159,25 @@ describe("read-only director forecast", () => {
     expect(table.closest("section")?.classList.contains("print:hidden")).toBe(true);
     expect(screen.getByText(item.description)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: label.commodity }));
-    await waitFor(() => expect(requests.some(url => url.pathname.endsWith("/options"))).toBe(true));
+    await waitFor(() => expect(requests.some((url) => url.pathname.endsWith("/options"))).toBe(true));
     expect(requests.at(-1)?.searchParams.get("editionId")).toBe(edition.id);
-    expect(requests.every(url => seenScope(url).expectedAccountId === director.user.id)).toBe(true);
-    expect(requests.every(url => seenScope(url).expectedOrganizationId === director.user.organizationId)).toBe(true);
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(requests.every((url) => seenScope(url).expectedAccountId === director.user.id)).toBe(true);
+    expect(requests.every((url) => seenScope(url).expectedOrganizationId === director.user.organizationId)).toBe(true);
+    expect(screen.queryByRole("checkbox", { name: label.ndaCheck })).toBeNull();
     expect(screen.queryByRole("link", { name: en.forecastAdmin.title })).toBeNull();
-    expect(api.mock.calls.some(([url, options]) => String(url).endsWith(nda) || options?.method === "POST")).toBe(false);
+    expect(api.mock.calls.some(([url, options]) => String(url).endsWith(nda) || options?.method === "POST")).toBe(
+      false,
+    );
   });
 
   it("hides the reviewed forecast during session recheck and after an IMBC account changes role", async () => {
     let rechecking = false;
     let complete!: (response: Response) => void;
-    const pending = new Promise<Response>((resolve) => { complete = resolve; });
+    const pending = new Promise<Response>((resolve) => {
+      complete = resolve;
+    });
     stubApi({
-      "GET /api/auth/me": () => rechecking ? pending : Response.json(director),
+      "GET /api/auth/me": () => (rechecking ? pending : Response.json(director)),
       [`GET ${directorForecast}`]: { body: published },
     });
     const { router } = renderRoute(directorRoute, { locale: "en" });
@@ -82,7 +185,14 @@ describe("read-only director forecast", () => {
     rechecking = true;
     await setFocused();
     await waitFor(() => expect(screen.queryByText(item.description)).toBeNull());
-    await act(async () => complete(Response.json({ ...director, user: { ...director.user, role: "operator", organizationType: "operator", organizationId: uuid(64) } })));
+    await act(async () =>
+      complete(
+        Response.json({
+          ...director,
+          user: { ...director.user, role: "operator", organizationType: "operator", organizationId: uuid(64) },
+        }),
+      ),
+    );
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
     expect(screen.queryByText(item.description)).toBeNull();
   });
@@ -91,7 +201,8 @@ describe("read-only director forecast", () => {
     let allowed = false;
     const api = stubApi({
       "GET /api/auth/me": { body: director },
-      [`GET ${directorForecast}`]: () => allowed ? Response.json(published) : Response.json({ code: "forbidden" }, { status: 403 }),
+      [`GET ${directorForecast}`]: () =>
+        allowed ? Response.json(published) : Response.json({ code: "forbidden" }, { status: 403 }),
     });
     const { user } = renderRoute(directorRoute, { locale: "en" });
     await screen.findByText(label.forbidden);
@@ -132,7 +243,8 @@ describe("read-only director forecast", () => {
   it("offers the session retry when a transient identity outage hides the forecast", async () => {
     let unavailable = false;
     stubApi({
-      "GET /api/auth/me": () => unavailable ? Response.json({ code: "unavailable" }, { status: 503 }) : Response.json(director),
+      "GET /api/auth/me": () =>
+        unavailable ? Response.json({ code: "unavailable" }, { status: 503 }) : Response.json(director),
       [`GET ${directorForecast}`]: { body: published },
     });
     const { user } = renderRoute(directorRoute, { locale: "en" });
@@ -147,18 +259,26 @@ describe("read-only director forecast", () => {
     await screen.findByText(item.description);
   });
 
-  it.each(["expert", "administrator"] as const)("shows the published-only forecast for IMBC %s", async role => {
+  it.each(["expert", "administrator"] as const)("shows the published-only forecast for IMBC %s", async (role) => {
     const user = { ...director.user, id: uuid(62), role, email: `${role}@forecast.local` };
     const requests: URL[] = [];
     const api = stubApi({
       "GET /api/auth/me": { body: { ...director, user } },
-      [`GET ${directorForecast}`]: url => { requests.push(url); return Response.json(published); },
+      [`GET ${directorForecast}`]: (url) => {
+        requests.push(url);
+        return Response.json(published);
+      },
     });
     renderRoute(directorRoute, { locale: "en" });
     await screen.findByRole("table", { name: label.title });
-    expect(seenScope(requests[0]!)).toEqual({ expectedAccountId: user.id, expectedOrganizationId: user.organizationId });
+    expect(seenScope(requests[0]!)).toEqual({
+      expectedAccountId: user.id,
+      expectedOrganizationId: user.organizationId,
+    });
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(api.mock.calls.some(([url, options]) => String(url).endsWith(nda) || options?.method === "POST")).toBe(false);
+    expect(api.mock.calls.some(([url, options]) => String(url).endsWith(nda) || options?.method === "POST")).toBe(
+      false,
+    );
   });
 });
 
@@ -167,9 +287,9 @@ describe("manufacturer forecast workspace", () => {
     const requests: URL[] = [];
     const api = stubApi({
       "GET /api/auth/me": { body: session },
-      [`GET ${forecast}`]: url => {
+      [`GET ${forecast}`]: (url) => {
         requests.push(url);
-        return Response.json(url.searchParams.has("q") ? { ...published, items: [] } : published);
+        return Response.json(url.searchParams.has("q") ? { ...published, items: [], total: 0 } : published);
       },
     });
     const { user } = renderRoute(route, { locale: "en" });
@@ -181,14 +301,16 @@ describe("manufacturer forecast workspace", () => {
     expect(api.mock.calls.some(([url]) => String(url).includes(nda))).toBe(false);
     expect(api.mock.calls.some(([url]) => String(url).includes("/options"))).toBe(false);
 
-    await user.type(screen.getByLabelText(label.search), " nothing matches ");
+    await user.type(screen.getByLabelText(en.forecastGrid.search), " nothing matches ");
+    await user.click(screen.getByRole("button", { name: en.forecastGrid.more }));
+    await user.click(screen.getByText(en.forecastGrid.advanced));
     await user.type(screen.getByLabelText(label.tnVedPrefix), "001");
     await user.click(screen.getByRole("button", { name: label.apply }));
-    await screen.findByText(label.empty);
+    await screen.findByText(en.forecastGrid.empty);
     expect(requests.at(-1)?.searchParams.get("q")).toBe("nothing matches");
     expect(requests.at(-1)?.searchParams.get("tnVedPrefix")).toBe("001");
     expect(seenScope(requests.at(-1)!)).toEqual(scope);
-    await user.click(screen.getByRole("button", { name: label.reset }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.reset }));
     await screen.findByRole("table", { name: label.title });
     expect((screen.getByLabelText(label.tnVedPrefix) as HTMLInputElement).value).toBe("");
     expect(requests.at(-1)?.searchParams.has("q")).toBe(false);
@@ -201,8 +323,9 @@ describe("manufacturer forecast workspace", () => {
     const writes: unknown[] = [];
     stubApi({
       "GET /api/auth/me": { body: session },
-      [`GET ${forecast}`]: () => accepted ? Response.json(published) : Response.json({ code: "nda_acceptance_required" }, { status: 403 }),
-      [`GET ${nda}`]: url => {
+      [`GET ${forecast}`]: () =>
+        accepted ? Response.json(published) : Response.json({ code: "nda_acceptance_required" }, { status: 403 }),
+      [`GET ${nda}`]: (url) => {
         readScopes.push(seenScope(url));
         return Response.json(agreement(version));
       },
@@ -234,7 +357,7 @@ describe("manufacturer forecast workspace", () => {
     await user.click(accept());
     await screen.findByRole("table", { name: messages.title });
     expect(readScopes).toEqual([scope, scope]);
-    expect(writes).toEqual([43, 44].map(versionNumber => ({ ...scope, versionNumber, accepted: true })));
+    expect(writes).toEqual([43, 44].map((versionNumber) => ({ ...scope, versionNumber, accepted: true })));
   });
 
   it("removes protected rows when the browser's account changes and binds reads for the next account", async () => {
@@ -243,7 +366,7 @@ describe("manufacturer forecast workspace", () => {
     const newSession = { ...session, user: { ...session.user, id: uuid(11), organizationId: uuid(12) } };
     stubApi({
       "GET /api/auth/me": () => Response.json(switched ? newSession : session),
-      [`GET ${forecast}`]: url => {
+      [`GET ${forecast}`]: (url) => {
         currentScopes.push(seenScope(url));
         if (!switched) return Response.json(published);
         return url.searchParams.get("expectedAccountId") === newSession.user.id
@@ -267,11 +390,11 @@ describe("manufacturer forecast workspace", () => {
     const optionRequests: URL[] = [];
     stubApi({
       "GET /api/auth/me": { body: session },
-      [`GET ${forecast}`]: url => {
+      [`GET ${forecast}`]: (url) => {
         requests.push(url);
         return Response.json(published);
       },
-      [`GET ${forecast}/options`]: url => {
+      [`GET ${forecast}/options`]: (url) => {
         optionRequests.push(url);
         return Response.json({ items: [item.commodity], nextCursor: null });
       },
@@ -279,15 +402,15 @@ describe("manufacturer forecast workspace", () => {
     const { user } = renderRoute(route, { locale: "en" });
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: label.commodity }));
-    const combo = await screen.findByRole("combobox", { name: label.commodity });
-    await waitFor(() => expect((combo as HTMLButtonElement).disabled).toBe(false));
-    await user.click(combo);
-    await user.click(await screen.findByRole("option", { name: item.commodity.name }));
-    await user.click(screen.getByRole("button", { name: label.apply }));
-    await waitFor(() => expect(requests.at(-1)?.searchParams.get("commodityId")).toBe(item.commodity.id));
+    await user.click(await screen.findByRole("checkbox", { name: item.commodity.name }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get("commodityIds")).toBe(item.commodity.id));
     expect(optionRequests).toHaveLength(1);
     expect(Object.fromEntries(optionRequests[0]!.searchParams)).toMatchObject({
-      ...scope, editionId: edition.id, dimension: "commodity", locale: "en",
+      ...scope,
+      editionId: edition.id,
+      dimension: "commodity",
+      locale: "en",
     });
   });
 });

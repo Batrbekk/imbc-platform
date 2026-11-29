@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "./button";
@@ -18,6 +18,8 @@ export function FacetPanel({
   anchor,
   query: external,
   status,
+  paging,
+  onDone,
 }: {
   id: string;
   label: string;
@@ -31,6 +33,8 @@ export function FacetPanel({
   query?: { value: string; onChange: (query: string) => void };
   /** Состояние поиска (загрузка, ошибка, «введите название…»): вместо «Ничего не найдено» и строкой под списком. */
   status?: string;
+  paging?: ReactNode;
+  onDone?: () => void;
 }) {
   const t = useTranslations("portal.ui");
   const locale = useLocale();
@@ -93,9 +97,10 @@ export function FacetPanel({
           </p>
         ) : null}
       </div>
+      {paging}
       <div className="px-2.5 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between">
         <Button label={t("reset")} small data-fa="clear-facet" data-fv={id} onClick={() => onChange([])} />
-        <Button label={t("done")} small primary data-fa="close-menu" data-fv="" onClick={onClose} />
+        <Button label={t("done")} small primary data-fa="close-menu" data-fv="" onClick={onDone ?? onClose} />
       </div>
     </PopoverPanel>
   );
