@@ -2,5 +2,7 @@
   "name": "@imbc/contracts",
   "private": true,
   "type": "module",
-  "exports": { ".": { "types": "./contracts.d.ts", "default": "./contracts.mjs" } }
+  "exports": {
+    ".": "./contracts-pre-stage7/src/index.ts"
+  }
 }

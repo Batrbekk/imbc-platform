@@ -12,7 +12,7 @@ import {getTableConfig} from 'drizzle-orm/pg-core';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
-import {RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
+import {catalogOverviewSchema,RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
 import type {AuthUser} from '../src/modules/auth/auth.types.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -151,7 +151,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const ok=await request('operator',actors.operator);expect(ok.status).toBe(200);expect(await ok.json()).toHaveProperty('agar');
   const wrong=await request('operator',actors.observer);expect(wrong.status).toBe(409);expect(await wrong.json()).not.toHaveProperty('total');
   const restricted=await request('observer',actors.observer);expect(restricted.status).toBe(200);
-  const publicResult=await restricted.json();expect(publicResult.agar).toEqual({year:expect.any(Number),total:0,counts:{under_assessment:0,recommendations_issued:0,in_implementation:0,ceased:0}});expect(publicResult).not.toHaveProperty('tier3Manufacturers');
+  const publicResult=catalogOverviewSchema.parse(await restricted.json());expect(publicResult.agar).toEqual({year:expect.any(Number),total:0,counts:{under_assessment:0,recommendations_issued:0,in_implementation:0,ceased:0}});expect(publicResult).not.toHaveProperty('tier3Manufacturers');
  });
  it('G01 all Main sites include the unused R2 and duplicate R1 does not multiply profiles',async()=>{
   expect(ids(await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator))).toEqual([g.profile]);

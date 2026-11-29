@@ -1,0 +1,20 @@
+import { z } from 'zod';
+const uuid=z.uuid(),clock=z.iso.datetime({precision:6,offset:false});
+export const cooperationRequestSchema=z.strictObject({requested:z.boolean(),expectedRequestId:uuid.nullable(),expectedUpdatedAt:clock.nullable()}).superRefine((v,c)=>{if((v.expectedRequestId===null)!==(v.expectedUpdatedAt===null))c.addIssue({code:'custom',message:'cursor_mismatch'});});
+export const cooperationDecisionSchema=z.strictObject({requestId:uuid,decision:z.enum(['validated','rejected']),expectedDecision:z.enum(['waiting','validated','rejected']),expectedDecidedAt:clock.nullable()}).superRefine((v,c)=>{if((v.expectedDecision==='waiting')!==(v.expectedDecidedAt===null))c.addIssue({code:'custom',message:'decision_cursor_mismatch'});});
+const fields={id:uuid,profileId:uuid,operatorOrganizationId:uuid,requestId:uuid,requested:z.boolean(),confirmed:z.boolean().nullable(),pending:z.boolean(),requestedBy:uuid,requestedByName:z.string().nullable(),requestedAt:clock,updatedAt:clock};
+/** Operator gets only own value and waiting indicator, never a foreign name or SME verdict. */
+export const cooperationOwnMarkSchema=z.strictObject(fields);
+export const cooperationReviewMarkSchema=z.strictObject({...fields,operatorOrganizationName:z.string(),decision:z.enum(['waiting','validated','rejected']),decidedBy:uuid.nullable(),decidedByName:z.string().nullable(),decidedAt:clock.nullable()}).superRefine((v,c)=>{if(v.pending!==(v.decision==='waiting')||(v.decision==='waiting')!==(v.decidedAt===null&&v.decidedBy===null)|| (v.decision!=='waiting'&&(v.decidedAt===null||v.decidedBy===null)) || (v.decision==='validated'&&v.confirmed!==v.requested))c.addIssue({code:'custom',message:'decision_provenance_mismatch'});});
+export const cooperationOwnReadSchema=z.strictObject({profileId:uuid,organizationName:z.string(),confirmedMajorCount:z.number().int().min(0).max(3),mark:cooperationOwnMarkSchema.nullable()});
+export const cooperationQuerySchema=z.strictObject({offset:z.coerce.number().int().min(0).max(2147483647).default(0),limit:z.coerce.number().int().min(1).max(100).default(25)});
+export const cooperationReviewsSchema=z.strictObject({profileId:uuid,organizationName:z.string(),confirmedMajorCount:z.number().int().min(0).max(3),canDecide:z.boolean(),items:z.array(cooperationReviewMarkSchema).max(100),total:z.number().int().nonnegative(),offset:z.number().int().nonnegative(),limit:z.number().int().min(1).max(100)});
+export const cooperationHistoryQuerySchema=z.strictObject({beforeId:uuid.optional(),limit:z.coerce.number().int().min(1).max(100).default(25)});
+export const cooperationHistorySchema=z.strictObject({items:z.array(z.strictObject({id:uuid,at:clock,action:z.enum(['works_with.requested','works_with.decided']),actorName:z.string().nullable(),before:cooperationReviewMarkSchema.nullable(),after:cooperationReviewMarkSchema})).max(100),nextCursor:uuid.nullable()});
+export type CooperationRequest=z.infer<typeof cooperationRequestSchema>;
+export type CooperationDecision=z.infer<typeof cooperationDecisionSchema>;
+export type CooperationOwnMark=z.infer<typeof cooperationOwnMarkSchema>;
+export type CooperationReviewMark=z.infer<typeof cooperationReviewMarkSchema>;
+export type CooperationOwnRead=z.infer<typeof cooperationOwnReadSchema>;
+export type CooperationReviews=z.infer<typeof cooperationReviewsSchema>;
+export type CooperationHistory=z.infer<typeof cooperationHistorySchema>;
