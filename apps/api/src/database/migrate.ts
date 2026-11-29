@@ -32,11 +32,11 @@ async function main(): Promise<void> {
   try {
     // Расширения и миграции — на одном соединении с lock_timeout сеанса (MIGRATION_LOCK_TIMEOUT, migrator.ts):
     // чужая открытая транзакция записи даёт отказ выката, а не зависание.
-    await applyMigrations(pool, migrationsFolder, undefined, bound);
+    const appRole = process.env.DB_APP_ROLE;
+    await applyMigrations(pool, migrationsFolder, undefined, bound, appRole);
 
     // Права роли приложения, одной транзакцией; журналы аудита и писем, принятия NDA — только добавление,
     // правила писем и справочники — только чтение (app-role.ts).
-    const appRole = process.env.DB_APP_ROLE;
     if (appRole) await applyAppRoleGrants(pool, appRole);
     console.log('Миграции применены');
 

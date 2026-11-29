@@ -7,6 +7,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  foreignKey,
   text,
   timestamp,
   unique,
@@ -62,7 +63,7 @@ export const lpsEntry = pgTable(
       .notNull()
       .references(() => dictionaryEntry.id),
     localizationPotential: text('localization_potential'),
-    manufacturerProfileId: uuid('manufacturer_profile_id').references(() => manufacturerProfile.id, { onDelete: 'set null' }),
+    manufacturerProfileId: uuid('manufacturer_profile_id'),
     plannedLaunch: text('planned_launch'),
     comment: text('comment'),
     investmentUsd: numeric('investment_usd'),
@@ -78,6 +79,7 @@ export const lpsEntry = pgTable(
     index('lps_entry_status_idx').on(t.statusId),
     index('lps_entry_last_updated_idx').on(t.lastUpdatedOn),
     index('lps_entry_localization_potential_idx').on(t.statusId, t.localizationPotential).where(sql`${t.deletedAt} is null`),
+    foreignKey({ name: 'lps_entry_manufacturer_profile_fk', columns: [t.manufacturerProfileId], foreignColumns: [manufacturerProfile.id] }).onDelete('set null'),
     index('lps_entry_manufacturer_profile_idx').on(t.manufacturerProfileId).where(sql`${t.manufacturerProfileId} is not null`),
     check('lps_entry_potential_ck', sql`${t.localizationPotential} in ('high', 'medium', 'low')`),
     check(

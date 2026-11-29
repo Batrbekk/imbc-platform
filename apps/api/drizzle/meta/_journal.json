@@ -442,6 +442,13 @@
       "when": 1795932010000,
       "tag": "0062_agar_program_participant",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795932020000,
+      "tag": "0063_agar_roster_owner",
+      "breakpoints": true
     }
   ]
 }

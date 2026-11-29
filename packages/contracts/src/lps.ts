@@ -18,6 +18,16 @@ export * from './lps-evidence.js';
 export * from './lps-operator.js';
 export * from './lps-projects.js';
 
+/** A bounded lookup for the staff editor; this is not a general catalogue export. */
+export const lpsManufacturerLookupQuerySchema = z.strictObject({
+  q: z.string().trim().min(2).max(120).optional(),
+  profileId: lpsUuidSchema.optional(),
+  locale: z.enum(LOCALES).default('kk'),
+}).refine(({ q, profileId }) => (q === undefined) !== (profileId === undefined), { message: 'one_lookup_key_required' });
+const lpsManufacturerLookupItemSchema = z.strictObject({ id: lpsUuidSchema, name: z.string(), bin: z.string().nullable() });
+export type LpsManufacturerLookupItem = z.infer<typeof lpsManufacturerLookupItemSchema>;
+export const lpsManufacturerLookupResponseSchema = z.strictObject({ items: z.array(lpsManufacturerLookupItemSchema).max(20) });
+
 const uuidList = z.array(lpsUuidSchema).superRefine((values, ctx) => {
   const seen = new Set<string>();
   values.forEach((id, index) => {

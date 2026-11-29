@@ -17,6 +17,15 @@ export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
     where t.profile_id=${profile}
   ))`;
 
+/** Presence uses only published profiles; additional catalogue filters must not turn a loaded year into a missing one. */
+export async function requestedAgarRoster(tx: Database, year: number) {
+  const { rows } = await tx.execute<{loaded: boolean}>(sql`
+    select exists (select 1 from agar_program_participant a
+      join catalog_visible c on c.profile_id=a.profile_id and catalog_projection_current(c.profile_id)
+      where a.program_year=${year}) as loaded`);
+  return { year, loaded: rows[0]!.loaded };
+}
+
 export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean) {
   const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number }>(sql`
     with matched as materialized (
@@ -54,9 +63,10 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
     with visible as materialized (
       select a.program_year,a.status from agar_program_participant a
       join catalog_visible c on c.profile_id=a.profile_id and catalog_projection_current(c.profile_id)
-      where a.program_year<=extract(year from current_timestamp at time zone 'Asia/Almaty')::integer
+      where ${f.agarYear !== undefined ? sql`a.program_year=${f.agarYear}`
+        : sql`a.program_year<=extract(year from current_timestamp at time zone 'Asia/Almaty')::integer`}
     ), cohort as (
-      select coalesce(max(program_year),extract(year from current_timestamp at time zone 'Asia/Almaty')::integer) as year
+      select coalesce(${f.agarYear ?? null}::int,max(program_year),extract(year from current_timestamp at time zone 'Asia/Almaty')::integer) as year
       from visible
     )
     select y.year,count(v.status)::int as total,

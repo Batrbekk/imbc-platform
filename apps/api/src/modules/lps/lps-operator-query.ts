@@ -11,7 +11,7 @@ const label = (entry: SQL, locale: string) => sql`coalesce(
   (select name from dictionary_entry_translation where dictionary_entry_id=${entry} and language='en'))`;
 const key = (entry: SQL, locale: string) => sql`row(${entry}.sort_order,coalesce(${label(sql`${entry}.id`, locale)},${entry}.code),${entry}.code,${entry}.id)`;
 
-/** Search and every predicate use exclusively the seven approved fields. */
+/** Legacy entries expose the seven LPS-09 fields. The projects projection also filters by potential and commodity type (28.11 design). */
 export function lpsOperatorWhere(filters: LpsOperatorFilters & Partial<LpsProjectOverviewQuery>) {
   const values = [sql`e.deleted_at is null`, sql`c.deleted_at is null`];
   if (filters.q) {

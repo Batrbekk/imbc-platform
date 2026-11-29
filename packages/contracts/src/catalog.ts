@@ -121,7 +121,9 @@ export const catalogItemSchema = z.object({
 });
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
 
+const agarRoster = z.strictObject({ year: z.number().int().min(2000).max(9999), loaded: z.boolean() }).optional();
 export const catalogPageSchema = z.object({
+  agarRoster,
   items: z.array(catalogItemSchema),
   total: z.number().int(),
   page: z.number().int(),
@@ -130,7 +132,7 @@ export const catalogPageSchema = z.object({
 export type CatalogPage = z.infer<typeof catalogPageSchema>;
 export const internalCatalogItemSchema = catalogItemSchema.extend({view:z.literal('internal'),profileStatus:z.string(),regions:z.array(z.string()),
   tier:z.enum(PROFILE_TIERS).nullable(),siteSurveyed:z.boolean().nullable(),nameEn:z.string().nullable(),updateStatus:z.enum(UPDATE_STATUSES).nullable(),verifiedAt:z.iso.datetime().nullable(),published:z.boolean()}).strict();
-export const internalCatalogPageSchema=z.strictObject({contractVersion:z.literal(2),view:z.literal('internal'),items:z.array(internalCatalogItemSchema),total:z.number().int().nonnegative(),
+export const internalCatalogPageSchema=z.strictObject({agarRoster,contractVersion:z.literal(2),view:z.literal('internal'),items:z.array(internalCatalogItemSchema),total:z.number().int().nonnegative(),
   page:z.number().int().positive(),pageSize:z.number().int().positive()});
 export type InternalCatalogPage=z.infer<typeof internalCatalogPageSchema>;
 /** Сводка продукции в строке публичной выдачи (OPR-06): первая верифицированная линия, её тип товара и число линий. Читается из проекции. */
@@ -147,10 +149,10 @@ export const catalogProductSummarySchema = z.strictObject({
 });
 export type CatalogProductSummary = z.infer<typeof catalogProductSummarySchema>;
 export const catalogPublicItemSchema=catalogItemSchema.extend({view:z.literal('public'),regions:z.array(z.string()),verifiedAt:z.iso.datetime(),productSummary:catalogProductSummarySchema.optional()}).strict();
-export const catalogPublicPageSchema=z.strictObject({contractVersion:z.literal(2),view:z.literal('public'),items:z.array(catalogPublicItemSchema),total:z.number().int().nonnegative(),page:z.number().int().positive(),pageSize:z.number().int().positive()});
+export const catalogPublicPageSchema=z.strictObject({agarRoster,contractVersion:z.literal(2),view:z.literal('public'),items:z.array(catalogPublicItemSchema),total:z.number().int().nonnegative(),page:z.number().int().positive(),pageSize:z.number().int().positive()});
 /** Current responses are discriminated before parsing historical fixtures; old reads cannot infer internal capability. */
 export const catalogSearchReadSchema=z.discriminatedUnion('view',[catalogPublicPageSchema,internalCatalogPageSchema]);
-export const catalogLegacyFixtureSchema=catalogPageSchema.strict();
+export const catalogLegacyFixtureSchema=catalogPageSchema.omit({agarRoster:true}).strict();
 
 
 const count = z.number().int().min(0);

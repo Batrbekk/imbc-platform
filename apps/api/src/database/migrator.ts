@@ -51,12 +51,14 @@ export async function applyMigrations(
   migrationsFolder: string,
   lockTimeout: string = MIGRATION_LOCK_TIMEOUT,
   bound?: MigrationBound,
+  appRole?: string,
 ): Promise<void> {
   const selected = boundedFolder(migrationsFolder, bound);
   let client: pg.PoolClient | undefined;
   try {
     client = await pool.connect();
     await client.query("select set_config('lock_timeout', $1, false)", [lockTimeout]);
+    if (appRole) await client.query("select set_config('imbc.release_app_role', $1, false)", [appRole]);
     // Расширения создаются до миграций: pg_trgm нужен индексам каталога.
     await client.query('CREATE EXTENSION IF NOT EXISTS pg_trgm');
     if (selected.until !== null) {

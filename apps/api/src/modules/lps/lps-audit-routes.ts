@@ -1,5 +1,6 @@
 /** Audit records use registered route templates, never an individual request's path or query. */
 export const LPS_AUDIT_ROUTES = {
+  manufacturerProfiles: '/api/v1/lps/manufacturer-profiles',
   companies: '/api/v1/lps/companies',
   company: '/api/v1/lps/companies/:id',
   entries: '/api/v1/lps/entries',
@@ -34,7 +35,7 @@ const legacyRead = [
 const legacyEdit = [route.companies, route.company, route.entries, route.entry, route.sourceResolutions] as const;
 const legacyDashboard = [route.dashboard, route.operatorDashboard] as const;
 export const LPS_AUDIT_ROUTES_BY_ACTION = {
-  'lps.read': { current: [...legacyRead, route.audit, route.operatorProjects, route.operatorProject], legacy: legacyRead },
+  'lps.read': { current: [...legacyRead, route.manufacturerProfiles, route.audit, route.operatorProjects, route.operatorProject], legacy: legacyRead },
   'lps.edit': { current: legacyEdit, legacy: legacyEdit },
   'lps.dashboard': { current: [...legacyDashboard, route.operatorProjectOverview], legacy: legacyDashboard },
 } as const satisfies Record<LpsAuditAction, { current: readonly LpsAuditRoute[]; legacy: readonly LpsAuditRoute[] }>;

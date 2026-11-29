@@ -96,13 +96,14 @@ export const catalogTier3Product = pgTable('catalog_tier3_product', {
 /** Annual programme roster: the qualification at admission can differ from today's catalogue. */
 export const agarProgramParticipant = pgTable('agar_program_participant', {
   programYear: smallint('program_year').notNull(),
-  profileId: uuid('profile_id').notNull().references(() => manufacturerProfile.id, { onDelete: 'restrict' }),
+  profileId: uuid('profile_id').notNull(),
   tierAtEntry: smallint('tier_at_entry').notNull().default(3),
   status: text('status').notNull(),
   sourceReference: text('source_reference'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ name: 'agar_program_participant_pk', columns: [t.programYear, t.profileId] }),
+  foreignKey({ name: 'agar_program_participant_profile_id_fkey', columns: [t.profileId], foreignColumns: [manufacturerProfile.id] }).onDelete('restrict'),
   check('agar_program_year_ck', sql`${t.programYear} between 2000 and 9999`),
   check('agar_program_entry_tier_ck', sql`${t.tierAtEntry} = 3`),
   check('agar_program_status_ck', sql`${t.status} in ('under_assessment','recommendations_issued','in_implementation','ceased')`),

@@ -132,16 +132,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
       http = await startHttp({ controllers: [ExportSubscriptionDownloadsController],
         providers: [{ provide: ExportSubscriptionDownloadService, useValue: download }],
         actors: { operator: subscriber }, actorsBySession: { 'operator-colleague': colleague } });
-      const due = async (format: 'csv' | 'xlsx', name: string, actor = subscriber) => {
+      const due = async (format: 'csv' | 'xlsx', name: string, actor = subscriber, filters: { group?: string[]; type?: string[] } = {}) => {
         const item = await manage.create(actor, {
-          ...expected(actor), operationId: randomUUID(), name, format, period: 'daily', filters: {},
+          ...expected(actor), operationId: randomUUID(), name, format, period: 'daily', filters,
         }, null);
         await owner.query(`with t as (select clock_timestamp()-interval '10 seconds' as slot)
           update export_subscriptions set next_due_at=t.slot,created_at=t.slot-interval '24 hours' from t where id=$1`, [item.id]);
         return item;
       };
       const prepareWithLimit = (rows: number, factBytes: number) => catalogSnapshot(db, audit, subscriber,
-        'catalog.export', 'subscription_fixture', tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({}), 'visible', { rows, factBytes }));
+        'catalog.export', 'subscription_fixture', tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({}), 'visible', 'subscription', { rows, factBytes }));
       await expect(prepareWithLimit(0, 1024 * 1024)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
       await expect(prepareWithLimit(1, 1)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
       expect((await prepareWithLimit(1, 1024 * 1024)).rows).toHaveLength(1);
@@ -313,6 +313,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
         .toMatchObject({ status: 'pending', deferred: true });
       expect((await owner.query(`select n.status from export_subscription_notice n
         join export_files f on f.id=n.file_id where f.subscription_id=$1`, [newest.id])).rows[0]?.status).toBe('sent');
+
+      // Legacy saved filters select companies by independent group and type facets. Unlike the portal,
+      // a subscription must retain a company where these two facets belong to different products.
+      const mixed = await seedSubmissionProfile(owner);
+      const mixedBin = (await owner.query<{ bin: string }>('select bin from organizations where id=$1', [mixed.org])).rows[0]!.bin;
+      const secondType = 'subscription_test_type_b';
+      await owner.query("insert into dictionary_entry(dictionary_id,code) select id,'B' from dictionary where code='commodity_group' on conflict do nothing");
+      const typeId = (await owner.query<{ id: string }>(`insert into dictionary_entry(dictionary_id,code,parent_entry_id)
+        select types.id,$1,parent.id from dictionary types cross join dictionary groups
+        join dictionary_entry parent on parent.dictionary_id=groups.id and parent.code='B'
+        where types.code='commodity_type' and groups.code='commodity_group' returning id`, [secondType])).rows[0]!.id;
+      const identity = (await owner.query<{ id: string }>('insert into product_line_identity(profile_id,organization_id) values($1,$2) returning id',
+        [mixed.profile, mixed.org])).rows[0]!.id;
+      await owner.query(`insert into product_line(section_revision_id,organization_id,identity_id,name_en,name_ru,
+        commodity_type_id,tn_ved_entry_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list)
+        select section_revision_id,organization_id,$1,'Second subscription product','Второй тестовый товар',$2,
+          tn_ved_entry_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,1
+        from product_line where id=$3`, [identity, typeId, mixed.rows.product_line!.id]);
+      await workflow.verify(mixed);
+      await workflow.green(mixed);
+      const saved = await due('csv', 'Independent product facets', subscriber, { group: ['A'], type: [secondType] });
+      expect(await worker.runDue()).toEqual({ published: 1, failed: 0 });
+      const savedRun = (await manage.runs(subscriber, saved.id, expected(subscriber), null)).items[0]!;
+      expect(savedRun).toMatchObject({ outcome: 'success', rowCount: 2 });
+      const savedDownload = await http.get(fileRoute(savedRun.file!.id), 'operator');
+      expect(savedDownload.status).toBe(200);
+      const dataRows = (await savedDownload.text()).trim().split('\r\n').slice(1);
+      // The original one-product company matches group A only and must not leak into this file.
+      expect(dataRows.map(row => row.split(';', 1)[0])).toEqual(['"' + mixedBin + '"', '"' + mixedBin + '"']);
 
       writeNativeArtifact('subscription-execution.json', JSON.stringify({
         previousJournalCount: prefix.length, exclusiveSuccessSlot: true, standardExports: ['csv', 'xlsx'],

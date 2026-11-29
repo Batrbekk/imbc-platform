@@ -17,7 +17,7 @@ const worker = project + '-worker-1';
 const fixturePrefix = 'Portal QA synthetic ';
 const rows = [
   { key: 'north', bin: '991129990001', name: 'North', region: 'KZ-ALA', types: ['qa_fasteners', 'qa_fasteners', 'qa_motors'] },
-  { key: 'west', bin: '991129990002', name: 'West', region: 'KZ-ATY', types: ['qa_motors', 'qa_motors'] },
+  { key: 'west', bin: '991129990005', name: 'West', region: 'KZ-ATY', types: ['qa_motors', 'qa_motors'] },
   { key: 'sleeping', bin: '991129990003', name: 'Sleeping', region: 'KZ-PAV', types: ['qa_fasteners'] },
   { key: 'draft', bin: '991129990004', name: 'Draft', region: 'KZ-PAV', types: ['qa_fasteners'] },
 ] as const;

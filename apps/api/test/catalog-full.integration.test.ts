@@ -1,16 +1,22 @@
 import{purgeLegacyCatalogExports}from'../src/modules/catalog/catalog-export-purge.js';
 import 'reflect-metadata';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {randomUUID,createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {getTableConfig} from 'drizzle-orm/pg-core';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
-import {catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
+import {catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
 import type {AuthUser} from '../src/modules/auth/auth.types.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
+import {applyMigrations} from '../src/database/migrator.js';
 import {CatalogService} from '../src/modules/catalog/catalog.service.js';
 import {CatalogDeliveryService} from '../src/modules/catalog/catalog-delivery.service.js';
 import {CatalogPullService} from '../src/modules/catalog/catalog-pull.service.js';
@@ -47,6 +53,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  const actors={} as Record<'operator'|'observer'|'director'|'expert'|'administrator',AuthUser>,storage=new Map<string,Buffer>();
  let storageBarrier:(()=>Promise<void>)|undefined;
  let wireQueries=0;
+ let migratedRosterAccess:Record<string,boolean>;
  const batchBins:string[]=[];
  async function seedBatch(){if(batchBins.length)return;for(let i=1;i<=16;i++){const graph=await seedSubmissionProfile(pool);const bin='98111811'+String(i).padStart(4,'0');await pool.query('update organizations set bin=$1 where id=$2',[bin,graph.org]);await w.verify(graph);await w.green(graph);batchBins.push(bin);}}
  async function measureQueries<T>(run:()=>Promise<T>){wireQueries=0;const started=performance.now();const value=await run();return{value,queries:wireQueries,milliseconds:performance.now()-started};}
@@ -96,7 +103,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const sourceBefore=(await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows,
     policyBefore=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows,
     journalBefore=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
-  await migrateThrough(pool);
+  await migrateThrough(pool,'0062_agar_program_participant');
+  await pool.query(`create role ${pg.escapeIdentifier(role)} login password '${password}'`);
+  await pool.query('grant select,insert,update,delete,truncate on agar_program_participant to '+pg.escapeIdentifier(role));
+  await pool.query('grant select(source_reference) on agar_program_participant to public');
+  await pool.query('create role '+pg.escapeIdentifier(role+'_reader'));
+  await pool.query('grant select(source_reference) on agar_program_participant to '+pg.escapeIdentifier(role+'_reader'));
+  await applyMigrations(pool,fileURLToPath(new URL('../drizzle',import.meta.url)),undefined,undefined,role);
+  migratedRosterAccess=(await pool.query(`select
+    has_column_privilege($1,'agar_program_participant','status','SELECT') as readable,
+    has_column_privilege($2,'agar_program_participant','source_reference','SELECT') as "approvedReader",
+    has_column_privilege($1,'agar_program_participant','source_reference','SELECT') as provenance,
+    (has_table_privilege($1,'agar_program_participant','INSERT') or has_table_privilege($1,'agar_program_participant','UPDATE') or
+     has_table_privilege($1,'agar_program_participant','DELETE') or has_table_privilege($1,'agar_program_participant','TRUNCATE')) as writable`,[role,role+'_reader'])).rows[0];
   const journalAfter=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
   const releaseJournal=JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json',import.meta.url),'utf8')).entries as {tag:string;when:number}[];
   expect((await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows).toEqual(sourceBefore);
@@ -111,7 +130,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   writeNativeArtifact('migration40-boundary.json',JSON.stringify({boundary:'actual joined PostgreSQL journal',sourceBefore:sha(sourceBefore),policyBefore:sha(policyBefore),journalBefore:sha(journalBefore),journalAfter:sha(journalAfter)}));
   w=await createVerifiedFixtureWorkflow(pool);await w.verify(g);await w.green(g);
   for(const kind of ['operator','observer','director','expert','administrator']as const)await actor(kind);
-  await pool.query(`create role ${pg.escapeIdentifier(role)} login password '${password}'`);await applyAppRoleGrants(pool,role);
+  await applyAppRoleGrants(pool,role);
   const url=new URL(nativeContext().connectionString);url.username=role;url.password=password;app=new pg.Pool({connectionString:url.href,max:5});app.on('connect',client=>{const originalQuery=client.query.bind(client);client.query=((...args:unknown[])=>{wireQueries++;return (originalQuery as (...args:unknown[])=>unknown)(...args);}) as typeof client.query;});db=drizzle(app,{schema,casing:'snake_case'}) as Database;
   const audit=new AuditService(db);catalog=new CatalogService(db,{} as never,audit);
   const objectStorage={put:async(_bucket:string,key:string,body:Buffer)=>{storageCalls.put++;storage.set(key,body);},get:async(_bucket:string,key:string)=>{storageCalls.get++;if(storageBarrier)await storageBarrier();return Readable.from(storage.get(key)!);},remove:async(_bucket:string,key:string)=>{storageCalls.remove++;storage.delete(key);},copy:async()=>{}};
@@ -119,10 +138,116 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   http=await startHttp({controllers:[FilesController,CatalogController,CatalogDeliveryController,CatalogPullController,CatalogPullAdminController],actors,providers:[{provide:FilesService,useValue:files},{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
  });
  afterAll(async()=>{await http?.close();await w?.close();await app?.end();await pool?.end();});
+ it('OP-01 overview HTTP requires the dashboard grant and checks browser identity before showing totals',async()=>{
+  const path='/api/v1/dashboard/overview';
+  expect((await http.get(path)).status).toBe(401);
+  expect((await http.get(path,'administrator')).status).toBe(403);
+  const request=(role:'operator'|'observer',bound:AuthUser)=>fetch(http.base+path,{headers:{
+    cookie:'imbc-session='+role,[CATALOG_DOWNLOAD_CONTEXT_HEADER]:catalogDownloadContext(bound)}});
+  const ok=await request('operator',actors.operator);expect(ok.status).toBe(200);expect(await ok.json()).toHaveProperty('agar');
+  const wrong=await request('operator',actors.observer);expect(wrong.status).toBe(409);expect(await wrong.json()).not.toHaveProperty('total');
+  const restricted=await request('observer',actors.observer);expect(restricted.status).toBe(200);
+  const publicResult=await restricted.json();expect(publicResult).not.toHaveProperty('agar');expect(publicResult).not.toHaveProperty('tier3Manufacturers');
+ });
  it('G01 all Main sites include the unused R2 and duplicate R1 does not multiply profiles',async()=>{
   expect(ids(await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator))).toEqual([g.profile]);
   const page=await catalog.search(filter(),'visible',actors.operator);expect(page.total).toBe(1);expect(page.items[0]!.regions).toEqual(['catalog_R2','submit_region']);
   const dash=await catalog.dashboard(filter(),actors.operator);expect(dash.total).toBe(1);expect(dash.byRegion).toEqual([{region:'catalog_R2',count:1},{region:'submit_region',count:1}]);
+ });
+ it('keeps roster and LPS foreign key names aligned with the database used for the next generated migration',async()=>{
+  for(const [table,column,expected] of [[schema.agarProgramParticipant,'profile_id','agar_program_participant_profile_id_fkey'],[schema.lpsEntry,'manufacturer_profile_id','lps_entry_manufacturer_profile_fk']] as const){
+   const config=getTableConfig(table);
+   expect(config.foreignKeys.find(fk=>fk.reference().columns.some(c=>c.name===column))?.getName()).toBe(expected);
+   const sqlFk=await pool.query("select conname from pg_constraint where conrelid=$1::regclass and contype='f' and conname=$2",[config.name,expected]);
+   expect(sqlFk.rowCount).toBe(1);
+  }
+ });
+
+ it('refuses a historical broad DML grant at execution even when the old migrator runs after the roster migration',async()=>{
+  expect(migratedRosterAccess).toEqual({readable:true,approvedReader:true,provenance:false,writable:false});
+  const client=await pool.connect();
+  try{
+   for(const verb of ['insert','update','delete','truncate'] as const){
+    await client.query('begin');
+    await client.query(`grant select,insert,update,delete,truncate on all tables in schema public to ${pg.escapeIdentifier(role)}`);
+    await client.query('set local role '+pg.escapeIdentifier(role));
+    const query={
+     insert:"insert into agar_program_participant(program_year,profile_id,status) select 2012,id,'ceased' from manufacturer_profile where false",
+     update:"update agar_program_participant set status='ceased' where false",delete:'delete from agar_program_participant where false',truncate:'truncate agar_program_participant',
+    }[verb];
+    await expect(client.query(query)).rejects.toMatchObject({code:'42501'});
+    await client.query('rollback');
+   }
+  }finally{await client.query('rollback');client.release();}
+  // A previous owner's explicit table-level SELECT can temporarily reveal provenance; the
+  // supported rollback always reapplies today's ACLs before restarting the old runtime.
+  try{
+   await pool.query('grant select,insert,update,delete on agar_program_participant to '+pg.escapeIdentifier(role));
+   expect((await pool.query("select has_column_privilege($1,'agar_program_participant','source_reference','SELECT') as exposed",[role])).rows[0].exposed).toBe(true);
+  }finally{await applyAppRoleGrants(pool,role);}
+  await expect(app.query('select source_reference from agar_program_participant')).rejects.toMatchObject({code:'42501'});
+  await expect(app.query('select program_year,profile_id,status from agar_program_participant')).resolves.toBeDefined();
+ });
+
+ it('loads a CSV roster as database owner only: dry-run, unmatched/draft rows, atomic apply, corrections, no duplicate audit',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'agar-roster-')),input=join(dir,'roster.csv'),year=2004;
+  const url=new URL(nativeContext().connectionString),database=decodeURIComponent(url.pathname.slice(1));
+  const testPgEnv={...process.env,PGHOST:url.hostname,PGPORT:url.port,PGUSER:decodeURIComponent(url.username),PGPASSWORD:decodeURIComponent(url.password)};
+  const tool=fileURLToPath(new URL('../src/database/agar-roster-import.ts',import.meta.url));
+  function run(mode:'--check'|'--apply',expectedCode=0,asApp=false){
+   const child=spawnSync(process.execPath,[tool,mode,'--database',database,input],{encoding:'utf8',env:{...testPgEnv,...(asApp?{PGUSER:role,PGPASSWORD:password}:{})}});
+   expect(child.status).toBe(expectedCode);
+   return JSON.parse(child.stdout);
+  }
+  const bins=(await pool.query<{id:string;bin:string}>('select id,bin from organizations where id=any($1::uuid[])',[[g.org,draft.org]])).rows;
+  const bin=bins.find(v=>v.id===g.org)!.bin, draftBin=bins.find(v=>v.id===draft.org)!.bin;
+  const header='bin,year,status,source\n';
+  const line=(bin:string,status='under_assessment')=>`${bin},${year},${status},"Decision, 42"\n`;
+  const records=async()=>Number((await pool.query('select count(*) n from agar_program_participant where program_year=$1',[year])).rows[0].n);
+  const audit=async()=>Number((await pool.query("select count(*) n from audit_entries where action='agar.program_roster.imported' and object_id=$1",[year+':'+g.profile])).rows[0].n);
+  try{
+   for(const [csv,error] of [
+    ['"bin,year,status,source"\n'+line(bin),'invalid_header'], [header,'no_rows'],
+    [header+line(bin)+line(bin),'duplicate_bin_year'],[header+line(bin,'unknown'),'invalid_row'],
+    [header+line('123'),'invalid_row'],[header+line(bin).replace(String(year),'1999'),'invalid_row'],
+    [header+bin+','+year+',ceased,\n','invalid_row'],
+   ] as const){
+    writeFileSync(input,csv);expect(run('--apply',2)).toMatchObject({applied:false,error});
+   }
+   writeFileSync(input,'\uFEFFБИН,год,статус,источник\r\n'+line(bin));
+   expect(run('--check')).toMatchObject({applied:false,inserted:1});
+   writeFileSync(input,header+line(bin)+line(draftBin));
+   for(const mode of ['--check','--apply'] as const){const result=run(mode,2);expect(result).toMatchObject({applied:false,unmatched:[{row:3,bin:draftBin,year}]});}
+   expect(await records()).toBe(0);expect(await audit()).toBe(0);
+   writeFileSync(input,header+line(bin));
+   expect(run('--check')).toMatchObject({applied:false,inserted:1,updated:0,unchanged:0});
+   expect(await records()).toBe(0);expect(await audit()).toBe(0);
+   expect(run('--apply',2,true)).toMatchObject({applied:false});
+   expect(run('--apply')).toMatchObject({applied:true,inserted:1,updated:0,unchanged:0});
+   const first=(await pool.query('select updated_at,source_reference from agar_program_participant where program_year=$1 and profile_id=$2',[year,g.profile])).rows[0];
+   expect(first.source_reference).toBe('Decision, 42');expect(await audit()).toBe(1);
+   expect(run('--apply')).toMatchObject({applied:true,inserted:0,updated:0,unchanged:1});
+   expect((await pool.query('select updated_at from agar_program_participant where program_year=$1 and profile_id=$2',[year,g.profile])).rows[0].updated_at).toEqual(first.updated_at);
+   expect(await audit()).toBe(1);
+   writeFileSync(input,header+line(bin,'in_implementation'));expect(run('--apply')).toMatchObject({inserted:0,updated:1});
+   expect(await records()).toBe(1);expect(await audit()).toBe(2);
+   const diff=(await pool.query("select diff from audit_entries where action='agar.program_roster.imported' and object_id=$1 and diff->>'operation'='updated'",[year+':'+g.profile])).rows[0].diff;
+   expect(JSON.stringify(diff)).not.toContain('Decision, 42');
+   const sourceSha256=createHash('sha256').update('Decision, 42').digest('hex');
+   expect(diff).toMatchObject({before:{status:'under_assessment',sourceSha256},after:{status:'in_implementation',sourceSha256},
+    inputSha256:createHash('sha256').update(readFileSync(input)).digest('hex'),databaseRole:decodeURIComponent(url.username),sessionRole:decodeURIComponent(url.username)});
+  }finally{await pool.query('delete from agar_program_participant where program_year=$1 and profile_id=$2',[year,g.profile]);rmSync(dir,{recursive:true,force:true});}
+ });
+ it('distinguishes an unloaded requested AGAR year from an empty filter on a published roster',async()=>{
+  const year=2006;
+  await pool.query("insert into agar_program_participant(program_year,profile_id,status) values ($1::int,$2,'under_assessment'),($1::integer+1,$3,'ceased')",[year,g.profile,draft.profile]);
+  try{
+   expect((await catalog.overview(filter({agarYear:year-1}),actors.operator)).agar).toMatchObject({year:year-1,total:0});
+   expect((await catalog.overview(filter({agarYear:year}),actors.operator)).agar).toMatchObject({year,total:1});
+   expect(await catalog.search(filter({agarYear:year+1}),'visible',actors.operator)).toMatchObject({total:0,agarRoster:{year:year+1,loaded:false}});
+   expect(await catalog.search(filter({agarYear:year,agarStatus:'ceased'}),'all',actors.director)).toMatchObject({total:0,agarRoster:{year,loaded:true}});
+   expect(await catalog.search(filter(),'visible',actors.observer)).not.toHaveProperty('agarRoster');
+  }finally{await pool.query('delete from agar_program_participant where program_year in ($1::int,$1::int+1) and profile_id in ($2,$3)',[year,g.profile,draft.profile]);}
  });
  it('OP-01 annual AGAR roster counts only current published profiles and drills into the same protected catalogue',async()=>{
   const year=(await pool.query("select extract(year from current_timestamp at time zone 'Asia/Almaty')::int as year")).rows[0].year;
@@ -140,6 +265,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    expect(ids(await catalog.search(filter({agarYear:year,agarStatus:'ceased'}),'visible',actors.operator))).toEqual([]);
    expect(ids(await catalog.search(filter({productTier3:true}),'visible',actors.operator))).toEqual([]);
    expect(ids(await catalog.search(filter({productTier3:false}),'visible',actors.operator))).toEqual([g.profile]);
+   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null);
+   try {
+    const get=async(query:string)=>{const response=await fetch(http.base+'/api/v1/pull/catalog?'+query,{headers:{authorization:'Bearer '+credential.key}});
+     expect(response.status).toBe(200);return catalogPullPageSchema.parse(await response.json());};
+    expect((await get('register=published&agarYear='+year+'&agarStatus=under_assessment&productTier3=false')).items.map(x=>x.profileId)).toEqual([g.profile]);
+    expect((await get('agarYear='+year+'&agarStatus=ceased')).items).toEqual([]);
+    expect((await get('productTier3=true')).items).toEqual([]);
+   } finally {await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
    const observer=await catalog.overview(filter(),actors.observer);
    expect(observer).not.toHaveProperty('agar');
    expect(observer).not.toHaveProperty('tier3Manufacturers');
@@ -198,7 +331,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const receipt=await delivery.export(actors.operator,filter(),'csv'),csv=(await readStream(receipt.stream)).toString('utf8');await receipt.settled;
   expect(receipt.rowCount).toBe(2);expect(CATALOG_EXPORT_COLUMNS).toHaveLength(35);expect(csv.charCodeAt(0)).toBe(0xfeff);expect(csv.split('\r\n')).toHaveLength(4);expect(csv).toContain('9007199254740993');expect(csv).toContain("'=formula");
   const prepared=await delivery.preview(actors.director,filter());expect(prepared.rowCount).toBe(2);expect(prepared.selectionBasis).toBe('internal_matched_profiles_verified_products');
-  const facts=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,filter(),'visible'));
+  const facts=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,filter(),'visible','portal'));
   expect(facts.rows).toHaveLength(2);expect(facts.rows.map(r=>r[6]).sort()).toEqual(['Factory street','catalog_R1dup'].sort());
   for(const row of facts.rows){for(const code of ['catalog_kpved_001','catalog_kpved_002','catalog_kpved_003'])expect(row[20]).toContain(code);expect(String(row[25])).toContain('2030-01-01');expect(String(row[25])).toContain('2029-01-01');expect(String(row[25])).not.toContain('2026-01-02');}
  });
@@ -549,6 +682,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
       $2,tn_ved_entry_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,1
     from product_line where id=$3`,[identity.id,type.id,producer.rows.product_line!.id]);
   await w.verify(producer); await w.green(producer);
+  const mixed=filter({q:bin,group:['A'],type:[secondType]});
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null);
+  try{
+   const response=await fetch(http.base+'/api/v1/pull/catalog?'+new URLSearchParams({q:bin,group:'A',type:secondType}),{headers:{authorization:'Bearer '+credential.key}});
+   expect(response.status).toBe(200);
+   expect(catalogPullPageSchema.parse(await response.json()).items.map(x=>x.profileId)).toEqual([producer.profile]);
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+  const scheduled=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,mixed,'visible','subscription',{rows:100,factBytes:1_000_000}));
+  expect(scheduled.eligibleIds).toEqual([producer.profile]);
+  expect((await catalog.overview(mixed,actors.operator)).total).toBe(0);
   for(const register of [undefined,'published'] as const) {
    for(const [group,expected] of [['A',false],['B',true]] as const) {
     const selected = filter({q:bin,group:[group],type:[secondType],register});

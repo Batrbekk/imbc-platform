@@ -29,6 +29,9 @@ importers:
       '@e965/xlsx':
         specifier: 0.20.3
         version: 0.20.3
+      '@fast-csv/parse':
+        specifier: 4.3.6
+        version: 4.3.6
       '@imbc/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

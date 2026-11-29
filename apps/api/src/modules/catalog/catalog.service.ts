@@ -35,7 +35,7 @@ import { catalogInternalCte } from './catalog-internal-query.js';
 import { catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { assertOverviewFiltersAllowed, hasCurrentTier3, overviewFacts } from './catalog-overview.js';
+import { assertOverviewFiltersAllowed, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
 
 const t = catalogVisible;
 const DASHBOARD_TTL_S = 60;
@@ -111,7 +111,7 @@ export class CatalogService {
   }
 
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
-  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy'): SQL[] {
+  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: 'same-product'|'independent'='same-product'): SQL[] {
     const where: SQL[] = [];
     if (f.q) {
       const digits = f.q.replace(/\s+/g, '');
@@ -127,7 +127,7 @@ export class CatalogService {
       sql`exists(select 1 from catalog_profile_facet facet where facet.profile_id=${t.profileId} and facet.facet='region' and facet.code=any(${sql.param(f.region)}::text[]))`);
     if (f.group?.length) where.push(arrayOverlaps(t.commodityGroups, f.group));
     if (f.type?.length) where.push(arrayOverlaps(t.commodityTypes, f.type));
-    if (mode !== 'legacy' && f.group?.length && f.type?.length) {
+    if (mode !== 'legacy' && groupAndType === 'same-product' && f.group?.length && f.type?.length) {
       // Both registers select a company once; a single product type must belong to a selected group.
       where.push(sql`exists (
         select 1 from dictionary_entry kind
@@ -184,6 +184,7 @@ export class CatalogService {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       assertOverviewFiltersAllowed(f,!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register')));
+      const roster=f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){
         if(!auth?.policy.can(actor!.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
         const conditions=this.buildConditions(f,'internal'),where=conditions.length?and(...conditions)!:sql`true`,cte=catalogInternalCte();
@@ -193,7 +194,7 @@ export class CatalogService {
           verified_at as "verifiedAt",update_status as "updateStatus",pending_changes as "pendingChanges",works_with_major_count(profile_id) as "worksWithCount",
           profile_status as "profileStatus",published from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort),sql`, `)}
           limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
-        return internalCatalogPageSchema.parse({contractVersion:2,view:'internal',items:rows.map(row=>({...row,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null})),total,page:f.page,pageSize:f.pageSize});
+        return internalCatalogPageSchema.parse({...roster,contractVersion:2,view:'internal',items:rows.map(row=>({...row,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null})),total,page:f.page,pageSize:f.pageSize});
       }
       const conditions=this.buildConditions(f,v2?'public':'legacy');
       if(v2)conditions.push(sql`catalog_projection_current(${t.profileId})`);
@@ -208,7 +209,7 @@ export class CatalogService {
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?sql<'tier_1'|'tier_2'>`${publicTier()}`:t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
         .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
-      const page={...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
+      const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
       return v2?catalogPublicPageSchema.parse(page):page;
     });
   }

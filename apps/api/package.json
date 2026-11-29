@@ -20,6 +20,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1164.0",
     "@e965/xlsx": "0.20.3",
+    "@fast-csv/parse": "4.3.6",
     "@imbc/contracts": "workspace:*",
     "@nestjs/common": "^12.4.2",
     "@nestjs/core": "^12.4.2",

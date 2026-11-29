@@ -15,7 +15,7 @@ const labelCount = (p, selector, num) =>
   p.waitForFunction(([sel, n]) => document.querySelector(sel)?.textContent?.trim() === n, [selector, String(num)]);
 const bins = (items) => items.map((i) => i.bin).sort();
 const north = '991129990001',
-  west = '991129990002',
+  west = '991129990005',
   sleeping = '991129990003';
 const read = (page, path) =>
   page.evaluate(async (target) => {
@@ -131,7 +131,7 @@ async function operator({ page, context }, record) {
     assert.equal(hidden.body.total, 0);
     const noTier3 = await search(page, 'productTier3=false');
     assert.equal(noTier3.status, 200);
-    assert.deepEqual(bins(noTier3.body.items), [west, sleeping]);
+    assert.deepEqual(bins(noTier3.body.items), [sleeping, west]);
     await page.goto(base + '/dashboard');
     await labelCount(page, '#kpi-manufacturers', 3);
     const agarPromise = waitSearch(page);

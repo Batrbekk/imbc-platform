@@ -148,7 +148,7 @@ export class ExportSubscriptionExecutionService {
       `);
       const policySha = z.string().regex(/^[a-f0-9]{64}$/).parse(rows[0]?.sha);
       if (policySha !== claim.authoritySha) return null;
-      const prepared = await this.catalog.prepareExport(tx, actor, catalogFilterSchema.parse(claim.filters), 'visible',
+      const prepared = await this.catalog.prepareExport(tx, actor, catalogFilterSchema.parse(claim.filters), 'visible', 'subscription',
         SUBSCRIPTION_RENDER_BUDGET);
       return { prepared, policySha,
         focal: !!auth.policy.can('operator', 'focal_point.read', 'b_manufacturer'),

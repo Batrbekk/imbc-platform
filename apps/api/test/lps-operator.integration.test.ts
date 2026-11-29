@@ -1,9 +1,11 @@
 import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
-import { ROLES,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsProjectSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
+import { ROLES,lpsManufacturerLookupResponseSchema,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsProjectSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsListSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll,afterEach,beforeAll,beforeEach,describe,expect,it } from 'vitest';
+import { ActivityAuditController, LpsAuditController } from '../src/modules/audit/activity-audit.controller.js';
+import { ActivityAuditService } from '../src/modules/audit/activity-audit.service.js';
 import { AuditService } from '../src/common/audit.service.js';
 import * as schema from '../src/database/schema/index.js';
 import { LpsService } from '../src/modules/lps/lps.service.js';
@@ -39,7 +41,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     for(const code of ['R1','R2'])await reference('region',code);await reference('country','KZ');
     const audit=new AuditService(db);service=new LpsOperatorService(pool,audit);
     op=await startHttp({controllers:[LpsOperatorController,LpsController],providers:[{provide:LpsOperatorService,useValue:service},{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:org,accountIds:accounts});
-    staff=await startHttp({controllers:[LpsController],providers:[{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:imbc,accountIds:accounts});
+    staff=await startHttp({controllers:[LpsController,ActivityAuditController,LpsAuditController],providers:[{provide:ActivityAuditService,useValue:new ActivityAuditService(pool,audit)},{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:imbc,accountIds:accounts});
   },60000);
   beforeEach(async()=>{
     await archiveLpsFixtureRows(pool,accounts.expert,Object.values(accounts));
@@ -135,6 +137,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect((await projects('potentials=high')).total).toBe(1);
     await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),potential:null}));
     expect((await projects('potentials=high')).total).toBe(0);
+  });
+  it('M-6 denies a catalogue-free LPS editor both lookup and profile assignment, including create; staff can search by BIN',async()=>{
+    // Profiles own immutable sections; give this case its own organisation in the disposable database.
+    const manufacturer=(await pool.query("insert into organizations(type,name,bin) values('manufacturer','M6 lookup fixture','991129990075') returning id")).rows[0].id;
+    const profile=(await pool.query("insert into manufacturer_profile(organization_id) values($1) returning id",[manufacturer])).rows[0].id;
+    const {name,bin}= (await pool.query("select name,bin from organizations where id=$1",[manufacturer])).rows[0];
+    const base='/api/v1/lps/manufacturer-profiles',exact=base+'?profileId='+profile;
+    expect((await staff.get(exact,'administrator')).status).toBe(403);
+    expect((await staff.get(exact,'operator')).status).toBe(403);
+    for(const role of ['expert','director'] as const){
+      expect(await body(await staff.get(exact,role))).toEqual({items:[{id:profile,name,bin}]});
+      expect(lpsManufacturerLookupResponseSchema.parse(await body(await staff.get(base+'?q='+encodeURIComponent(bin)+'&locale=en',role))).items).toContainEqual({id:profile,name,bin});
+    }
+    expect(await body(await staff.get(base+'?q=NoSuchManufacturerM6','expert'))).toEqual({items:[]});
+    expect((await staff.get(base+'?q=x','expert')).status).toBe(400);
+    expect((await staff.get(base+'?q=test&profileId='+profile,'expert')).status).toBe(400);
+    const forbidden=await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(first),manufacturerProfileId:profile});
+    expect(forbidden.status).toBe(403);
+    expect((await staff.send('POST','/api/v1/lps/entries','administrator',{companyId:first.company.id,statusId:refs.planning,scopeDescription:'Rejected link',manufacturerProfileId:profile})).status).toBe(403);
+    expect((await pool.query('select manufacturer_profile_id from lps_entry where id=$1',[first.id])).rows[0].manufacturer_profile_id).toBeNull();
+    const linked=lpsEntryReadSchema.parse(await body(await staff.send('PUT','/api/v1/lps/entries/'+first.id,'expert',{...write(first),manufacturerProfileId:profile})));
+    expect((await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(linked),manufacturerProfileId:null})).status).toBe(403);
+    expect((await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(linked),companyId:unknown.company.id})).status).toBe(403);
+    const ordinary=await body(await staff.send('PUT','/api/v1/lps/entries/'+first.id,'administrator',{...write(linked),comment:'ordinary staff edit'}));
+    for (const route of ['/api/v1/audit','/api/v1/lps/audit']) {
+      const path=route+'?objectType=lps_entry&objectId='+first.id;
+      const privileged=await body(await staff.get(path,'director'));
+      const limited=await body(await staff.get(path,'administrator'));
+      expect(JSON.stringify(privileged)).toContain(profile);
+      expect(JSON.stringify(limited)).not.toContain(profile);
+    }
+    expect(lpsEntryReadSchema.parse(ordinary)).not.toHaveProperty('manufacturerProfileId');
+    const adminDetail=await body(await staff.get('/api/v1/lps/entries/'+first.id,'administrator'));
+    expect(lpsEntryReadSchema.parse(adminDetail)).not.toHaveProperty('manufacturerProfileId');
+    const adminList=lpsListSchema.parse(await body(await staff.get('/api/v1/lps/entries','administrator')));
+    expect(adminList.items.find(item=>item.id===first.id)).toMatchObject({id:first.id});
+    expect(adminList.items.find(item=>item.id===first.id)).not.toHaveProperty('manufacturerProfileId');
+    const expertDetail=await body(await staff.get('/api/v1/lps/entries/'+first.id,'expert'));
+    expect(lpsEntryReadSchema.parse(expertDetail).manufacturerProfileId).toBe(profile);
+    expect((await pool.query('select manufacturer_profile_id from lps_entry where id=$1',[first.id])).rows[0].manufacturer_profile_id).toBe(profile);
   });
   it('does not reveal the linked draft profile ID to an operator',async()=>{
     const manufacturer=(await pool.query("select organization_id from user_accounts where id=$1",[accounts.manufacturer])).rows[0].organization_id;

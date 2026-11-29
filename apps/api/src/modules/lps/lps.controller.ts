@@ -15,6 +15,12 @@ const dashboardQuery = lpsFiltersSchema.safeExtend({ locale: z.enum(LOCALES).def
 @Controller('v1/lps')
 export class LpsController {
   constructor(private readonly lps: LpsService) {}
+  @Get('manufacturer-profiles')
+  @Header('Cache-Control', 'no-store')
+  @Can('lps.read')
+  manufacturerProfiles(@Auth() auth: AuthContext, @Req() req: Request, @Query() query: unknown) {
+    return this.lps.manufacturerProfiles({ actor: auth.user, ip: auditIp(req) }, query);
+  }
   @Get('companies')
   @Can('lps.read')
   companies(@Auth() auth: AuthContext, @Req() req: Request, @Query() query: unknown) {

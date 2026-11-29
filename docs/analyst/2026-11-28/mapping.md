@@ -57,10 +57,10 @@
 | `site_inspections` | — | уточняется в фазе 4 |
 | `agar_requests` | — | уточняется в фазе 3 |
 | `agar_cdp_records` | — | уточняется в фазе 3 |
-| `agar_program_participants` | `agar_program_participant` | Миграция 0062; `company_id` → `profile_id` производителя. Год, Tier при вступлении, статус и метка источника. [Рабочая DBML](portal-agar.dbml). |
+| `agar_program_participants` | `agar_program_participant` | Миграция 0062; `company_id` → `profile_id` производителя. Год, Tier при вступлении, статус и метка источника. [Рабочая DBML](../../architecture/dbml/portal-agar.dbml). |
 | `sme_tasks` | — | уточняется в фазе 4 |
 | `sme_task_revisions` | — | уточняется в фазе 4 |
-| `localization_projects` | `lps_entry`, `lps_company` | Стадия из текущего `lps_status`, потенциал и необязательная связь с производителем — миграция 0061. [Рабочая DBML](portal-lps.dbml). |
+| `localization_projects` | `lps_entry`, `lps_company` | Стадия из текущего `lps_status`, потенциал и необязательная связь с производителем — миграция 0061. [Рабочая DBML](../../architecture/dbml/portal-lps.dbml). |
 | `localization_project_regions` | `lps_location` | Регионы уже входят в действующую операторскую проекцию. |
 | `localization_project_products` | `lps_entry_commodity` | Действующие товарные группы и типы; связь с производителем отдельно в `lps_entry.manufacturer_profile_id`. |
 | `localization_project_internal` | — | уточняется в фазе 1 |

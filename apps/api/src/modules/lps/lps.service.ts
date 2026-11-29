@@ -10,6 +10,9 @@ import {
   lpsEvidenceQuerySchema,
   lpsFiltersSchema,
   lpsListSchema,
+  lpsManufacturerLookupQuerySchema,
+  lpsManufacturerLookupResponseSchema,
+  type LpsManufacturerLookupItem,
   lpsQuerySchema,
   lpsSourceResolutionWriteSchema,
   lpsUuidSchema,
@@ -21,11 +24,13 @@ import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { actorTransaction, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
-import { policyForTransaction } from '../../common/policy.js';
+import { policyForTransaction, type PolicyEngine } from '../../common/policy.js';
 import { ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { auditEntries } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { catalogInternalCte } from '../catalog/catalog-internal-query.js';
+import { canReadInternalProfileLink, projectLpsStaffEntry } from './lps-profile-visibility.js';
 import { LPS_AUDIT_ROUTES, type LpsAuditAction, type LpsAuditRoute } from './lps-audit-routes.js';
 import { appendLpsResolution, listLpsEvidence, listLpsResolutions } from './lps-evidence.js';
 import { escapeLpsLike, lpsDashboardCounts, lpsPageIds } from './lps-query.js';
@@ -57,7 +62,7 @@ export class LpsService {
     context: Context,
     action: LpsAuditAction,
     route: LpsAuditRoute,
-    run: (tx: Database) => Promise<T>,
+    run: (tx: Database, policy: PolicyEngine) => Promise<T>,
   ) {
     try {
       return await actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip }, async (tx) => {
@@ -79,7 +84,7 @@ export class LpsService {
           ? sql`select pg_advisory_xact_lock(2146711110,0)`
           : sql`select pg_advisory_xact_lock_shared(2146711110,0)`,
       );
-      return run(tx);
+      return run(tx, policy);
       });
     } catch (error) {
       if (error instanceof LpsScopeDenied) {
@@ -89,6 +94,26 @@ export class LpsService {
       }
       throw error;
     }
+  }
+  private requireProfileSelection(policy: PolicyEngine, role: AuthUser['role']) {
+    if (policy.can(role, 'lps.edit', 'g_lps') !== 'all' ||
+        !canReadInternalProfileLink(policy, role)) throw new LpsScopeDenied();
+  }
+  manufacturerProfiles(context: Context, raw: unknown) {
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.manufacturerProfiles, async (tx, policy) => {
+      this.requireProfileSelection(policy, context.actor.role);
+      const { q, profileId, locale } = lpsManufacturerLookupQuerySchema.parse(raw);
+      const like = q === undefined ? null : `%${escapeLpsLike(q)}%`;
+      // Use the internal catalogue's current names, including the editable producer drafts visible to these staff.
+      const name = locale === 'en' ? sql`coalesce(nullif(name_en,''),name_ru)` : sql`name_ru`;
+      const matches = profileId ? sql`profile_id=${profileId}::uuid`
+        : sql`(name_ru ilike ${like} or name_en ilike ${like} or bin ilike ${like})`;
+      const { rows } = await tx.execute<LpsManufacturerLookupItem>(sql`
+        ${catalogInternalCte()} select v.profile_id as id,${name} as name,bin from catalog_visible v
+        where ${matches} and exists (select 1 from organizations o where o.id=v.organization_id and o.type='manufacturer')
+        order by name, v.profile_id limit 20`);
+      return lpsManufacturerLookupResponseSchema.parse({ items: rows });
+    });
   }
   private async record(
     tx: Database,
@@ -162,20 +187,22 @@ export class LpsService {
   }
   list(context: Context, rawQuery: unknown) {
     const query = lpsQuerySchema.parse(rawQuery);
-    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entries, async (tx) => {
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entries, async (tx, policy) => {
+      const canReadLink = canReadInternalProfileLink(policy, context.actor.role);
       const page = await lpsPageIds(tx, query);
       const graph = await readLpsEntries(tx, page.ids, query.locale);
       return lpsListSchema.parse({
         total: page.total,
         offset: query.offset,
         limit: query.limit,
-        items: page.ids.map((id, index) => ({ ...graph.get(id), rowNumber: query.offset + index + 1 })),
+        items: page.ids.map((id, index) => ({ ...projectLpsStaffEntry(graph.get(id)!, canReadLink), rowNumber: query.offset + index + 1 })),
       });
     });
   }
   readEntry(context: Context, rawId: unknown, locale = 'kk') {
     const id = lpsUuidSchema.parse(rawId);
-    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entry, (tx) => this.entry(tx, id, locale));
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entry, async (tx, policy) =>
+      projectLpsStaffEntry(await this.entry(tx, id, locale), canReadInternalProfileLink(policy, context.actor.role)));
   }
   sourceEvidence(context: Context, rawId: unknown, rawQuery: unknown) {
     const id = lpsUuidSchema.parse(rawId);
@@ -372,7 +399,7 @@ export class LpsService {
   }
   createEntry(context: Context, raw: unknown) {
     const input = lpsEntryWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entries, async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entries, async (tx, policy) => {
       await tx.execute(sql`select id from lps_company where id=${input.companyId} for update`);
       await this.company(tx, input.companyId);
       let sourceTypeId = input.sourceTypeId;
@@ -383,7 +410,7 @@ export class LpsService {
         sourceTypeId = defaultType.rows[0]?.id;
         if (!sourceTypeId) throw new ProblemException(503, 'lps_default_unavailable', 'Справочник LPS ещё не настроен');
       }
-      await this.entryChoices(tx, input, sourceTypeId, null);
+      await this.entryChoices(tx, policy, context.actor.role, input, sourceTypeId, null);
       if (input.locations.some((value) => value.id) || input.contacts.some((value) => value.id)) throw childScope();
       const result = await tx.execute<{
         id: string;
@@ -393,13 +420,13 @@ export class LpsService {
       await this.saveChildren(tx, id, input);
       const after = await this.entry(tx, id);
       await this.record(tx, context, 'lps_entry', id, null, after, 'create');
-      return after;
+      return projectLpsStaffEntry(after, canReadInternalProfileLink(policy, context.actor.role));
     });
   }
   updateEntry(context: Context, rawId: unknown, raw: unknown) {
     const id = lpsUuidSchema.parse(rawId),
       input = lpsEntryWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx) => {
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx, policy) => {
       // Advisory serialization makes the initial company-ID lookup stable; parent locks precede entry locks.
       const old = await tx.execute<{ companyId: string }>(
         sql`select lps_company_id "companyId" from lps_entry where id=${id} and deleted_at is null`,
@@ -415,7 +442,7 @@ export class LpsService {
       const profileId = input.manufacturerProfileId === undefined
         ? before.company.id === input.companyId ? before.manufacturerProfileId ?? null : null
         : input.manufacturerProfileId;
-      await this.entryChoices(tx, input, sourceTypeId, before);
+      await this.entryChoices(tx, policy, context.actor.role, input, sourceTypeId, before);
       const ownedLocations = new Set(before.locations.map((value) => value.id)),
         ownedContacts = new Set(before.contacts.map((value) => value.id));
       if (
@@ -429,16 +456,24 @@ export class LpsService {
       await this.saveChildren(tx, id, input);
       const after = await this.entry(tx, id);
       await this.record(tx, context, 'lps_entry', id, before, after, 'update');
-      return after;
+      return projectLpsStaffEntry(after, canReadInternalProfileLink(policy, context.actor.role));
     });
   }
   private async entryChoices(
     tx: Database,
+    policy: PolicyEngine,
+    role: AuthUser['role'],
     input: LpsEntryWrite,
     sourceTypeId: string,
     before: Awaited<ReturnType<LpsService['entry']>> | null,
   ) {
-    if (input.manufacturerProfileId && !(await tx.execute(sql`select id from manufacturer_profile where id=${input.manufacturerProfileId} for key share`)).rows.length)
+    // Moving companies drops the old association too; it requires the same permission as an explicit unlink.
+    const dropsLink = before?.manufacturerProfileId && (input.manufacturerProfileId === null || before.company.id !== input.companyId);
+    if (input.manufacturerProfileId || dropsLink)
+      this.requireProfileSelection(policy, role);
+    if (input.manufacturerProfileId && !(await tx.execute(sql`
+      select p.id from manufacturer_profile p join organizations o on o.id=p.organization_id
+      where p.id=${input.manufacturerProfileId} and o.type='manufacturer' for key share of p, o`)).rows.length)
       throw new ProblemException(400, 'validation', 'Профиль производителя не найден');
     const choices = [
       { id: sourceTypeId, dictionary: 'programme', prior: sourceTypeId === before?.sourceType.id },
