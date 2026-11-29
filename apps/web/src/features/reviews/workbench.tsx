@@ -125,6 +125,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
       setClosed(data);
       setConfirm(null);
       void client.invalidateQueries({ queryKey: reviewKeys.queues });
+      void client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId), refetchType: "none" });
     },
     onError: (error) => {
       if (reviewAuthorityLost(error)) authorityLost(error);
@@ -247,7 +248,17 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                     {msg("profile.bin")} <b className="tabular-nums">{bin}</b>
                   </span>
                 )}
-                <Badge tone="info" label={diff ? t("pendingChanges") : profile(`statusValue.${exact.profileStatus}`)} />
+                {/* REV-07, REV-08: after the result is sent the header shows the status it produced. */}
+                <Badge
+                  tone={closed ? (closed.profileStatus === "verified" ? "success" : "warning") : "info"}
+                  label={
+                    closed
+                      ? profile(`statusValue.${closed.profileStatus}`)
+                      : diff
+                        ? t("pendingChanges")
+                        : profile(`statusValue.${exact.profileStatus}`)
+                  }
+                />
                 {actor?.fullName && <Badge label={actor.fullName} />}
               </div>
             )}

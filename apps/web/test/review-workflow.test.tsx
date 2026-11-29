@@ -851,7 +851,10 @@ describe("exact submitted SME workbench REV05–09", () => {
       within(await screen.findByRole("dialog")).getByRole("button", { name: en.reviewWorkflow.confirmResult }),
     );
     await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
-    expect(screen.getByText(en.profile.statusValue.returned)).toBeTruthy();
+    // The result card and, since REV-08 header refresh, the header badge both show the new status.
+    expect(
+      within(screen.getByRole("region", { name: en.reviewWorkflow.resultSaved })).getByText(en.profile.statusValue.returned),
+    ).toBeTruthy();
     const writes = api.mock.calls.filter(([, init]) => init?.method === "POST");
     expect(writes.map(([url]) => String(url))).toEqual([`${REVIEW_API}/open`, `${REVIEW_API}/submit-result`]);
     expect(
@@ -943,6 +946,51 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(dialog.getByRole("heading", { name: w.confirmTitle.changes_approve })).toBeTruthy();
     expect(dialog.getByText(w.confirmText.changes_approve)).toBeTruthy();
     expect(dialog.queryByText(w.submitResult)).toBeNull();
+  });
+  it("REV-08: after the result is sent the header no longer says 'verified with pending changes'", async () => {
+    const fixture = reviewFixture();
+    fixture.workbench.canSubmitResult = true;
+    fixture.workbench.hasPendingChanges = true;
+    fixture.workbench.profileStatus = "verified";
+    fixture.workbench.sections.forEach((section, index) => {
+      section.decision = { id: uuid(1700 + index), outcome: "verified", comment: null, decidedAt: REVIEW_NEW_TIME };
+      section.items.forEach((item) => {
+        item.decision = section.decision;
+      });
+    });
+    stubReview(
+      "expert",
+      {
+        [`POST ${REVIEW_API}/submit-result`]: {
+          body: {
+            profileId: REVIEW_PROFILE,
+            assignmentId: REVIEW_ID,
+            profileStatus: "verified",
+            closedAt: REVIEW_NEW_TIME,
+            publishKinds: ["main_information"],
+            retainKinds: [],
+          },
+        },
+      },
+      fixture,
+    );
+    const { user } = mount();
+    const header = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>(".review-meta");
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(within(header).getByText(en.reviewWorkflow.pendingChanges)).toBeTruthy();
+    const approve = await screen.findByRole("button", { name: en.smeReview.approve });
+    await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
+    await user.click(approve);
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: en.reviewWorkflow.confirmResult }),
+    );
+    await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
+    const after = document.querySelector<HTMLElement>(".review-meta")!;
+    expect(within(after).queryByText(en.reviewWorkflow.pendingChanges)).toBeNull();
+    expect(within(after).getByText(en.profile.statusValue.verified)).toBeTruthy();
   });
   it("subject keys use exact row/version identity rather than a stable identity or display name", () => {
     expect(reviewSubjectKey({ kind: "document", documentId: uuid(1) })).not.toBe(
