@@ -1,6 +1,6 @@
 // Run only against a local demo or an existing loopback tunnel to isolated staging.
 import assert from 'node:assert/strict';
-import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson,stageAnonymousDocumentHead} from './qa-target.mjs';
+import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson,stageAnonymousDocumentHead,qaLoginPolicy} from './qa-target.mjs';
 
 // Do not load credentials, Playwright, or issue even an auth GET until the runtime is identified.
 const authority=await browserAuthority();
@@ -43,6 +43,7 @@ export const roles = Object.keys(homes);
 const module = await import(process.env.PORTAL_PLAYWRIGHT_MODULE || 'playwright');
 // NFR-11: only staging uses a private fixed-upstream intermediary and one HTTP request per attestation.
 const stage=process.env.PORTAL_QA_SCOPE==='isolated-staging';if(stage)assert(base==='http://127.0.0.1:18080'&&typeof authority.request==='function');
+const loginPolicy=qaLoginPolicy(stage);
 const transport=stage?await createStageBrowserTransport(base,authority):undefined;
 const chrome = await module.chromium.launch({
   headless: true,
@@ -64,7 +65,11 @@ export const browser={
     if(stage)assert(!options?.storageState&&!options?.httpCredentials&&!options?.extraHTTPHeaders&&!options?.proxy);
     const context=await chrome.newContext({...options,serviceWorkers:'block',...(transport?{proxy:transport.proxy}:{})});
     try {
-      if(transport)await verifyStageBrowserTransport(context,transport);
+      if(transport){
+        context.setDefaultTimeout(loginPolicy.actionTimeout);context.setDefaultNavigationTimeout(loginPolicy.navigationTimeout);
+        context.on('page',page=>page.setDefaultNavigationTimeout(loginPolicy.navigationTimeout));
+        await verifyStageBrowserTransport(context,transport);
+      }
       await context.route('**/*',route=>gateBrowserRoute(route,base,transport?async()=>{}:assertQaWrite));
       return context;
     }catch(error){await context.close();throw error;}
@@ -94,7 +99,8 @@ export const getMail = async (email) => {
   const body = await readMail(query);
   return (body.messages ?? []).filter((m) => m.To?.some((a) => a.Address.toLowerCase() === email));
 };
-export async function signIn(role, locale, { existingOnly = false, noOtpResend = false, qaObserver, qaManufacturer } = {}) {
+export function signIn(role,locale,options){return loginPolicy.run(()=>signInOne(role,locale,options));}
+async function signInOne(role, locale, { existingOnly = false, noOtpResend = false, qaObserver, qaManufacturer } = {}) {
   const [demoEmail, home] = homes[role];
   if (qaObserver) assert(role === 'observer' && /^qa-observer-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}@auth-qa\.local$/.test(qaObserver.email) &&
     typeof qaObserver.password === 'string' && qaObserver.password.length >= 16, 'Expected owned QA observer credentials');
@@ -110,7 +116,7 @@ export async function signIn(role, locale, { existingOnly = false, noOtpResend =
   try {
     await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
     const page = await context.newPage();
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(loginPolicy.actionTimeout);
     const pkce = page.waitForRequest((req) => {
       const u = new URL(req.url());
       return (
@@ -128,7 +134,7 @@ export async function signIn(role, locale, { existingOnly = false, noOtpResend =
     const dispatch = () =>
       page.waitForResponse(
         (r) => new URL(r.url()).pathname === '/api/auth/otp/send' && r.request().method() === 'POST',
-        { timeout: 25000 },
+        { timeout: loginPolicy.responseTimeout },
       );
     signInProof.otpDispatches++;
     const first = dispatch();

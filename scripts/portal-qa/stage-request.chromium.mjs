@@ -170,3 +170,157 @@ test('NFR-11: a real standalone APIRequestContext cannot retry a POST whose resp
     await new Promise((r) => server.close(r));
   }
 });
+
+test('NFR-11: cancelling a passive catalog search in Chromium drains its response under pin and permits the next query', async () => {
+  const started = Promise.withResolvers(),
+    release = Promise.withResolvers(),
+    events = [],
+    seen = [];
+  let active = false;
+  const srv = createServer(async (req, res) => {
+    if (req.url === '/page') {
+      res.setHeader('content-type', 'text/html');
+      res.end('<link rel="icon" href="data:,">');
+      return;
+    }
+    if (req.url?.startsWith('/api/v1/catalog/search?')) {
+      seen.push(req.url);
+      assert(active);
+      if (req.url.endsWith('first')) {
+        started.resolve();
+        await release.promise;
+      }
+      res.end('read');
+    } else res.end();
+  });
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  const origin = 'http://127.0.0.1:' + srv.address().port;
+  const authority = createStageRequestSupervisor({
+    instance: 'c'.repeat(64),
+    signal: new AbortController().signal,
+    ensureCurrent: async () => {},
+    exchange: async (x) => {
+      events.push(x.op);
+      if (x.op === 'pin') {
+        active = true;
+        return { pinned: x.nonce };
+      }
+      active = false;
+      return { released: true };
+    },
+    fail: () => {},
+  });
+  const transport = await createStageBrowserTransport(origin, authority);
+  let browser, context;
+  try {
+    browser = await chromium.launch({
+      executablePath: process.env.PORTAL_CHROME,
+      headless: true,
+      args: ['--disable-background-networking'],
+    });
+    context = await browser.newContext({ proxy: transport.proxy, serviceWorkers: 'block' });
+    await verifyStageBrowserTransport(context, transport);
+    const page = await context.newPage();
+    await page.route('**/favicon.ico', (r) => r.abort());
+    await page.goto(origin + '/page');
+    await page.evaluate(() => {
+      window.cancelSearch = new AbortController();
+      window.firstSearch = fetch('/api/v1/catalog/search?q=first', { signal: window.cancelSearch.signal }).then(
+        () => false,
+        () => true,
+      );
+    });
+    await started.promise;
+    assert(
+      await page.evaluate(() => {
+        window.cancelSearch.abort();
+        return window.firstSearch;
+      }),
+    );
+    const second = page.evaluate(async () => {
+      const r = await fetch('/api/v1/catalog/search?q=second');
+      return r.status;
+    });
+    await new Promise((r) => setTimeout(r, 70));
+    release.resolve();
+    assert.equal(await second, 200);
+    assert.deepEqual(seen, ['/api/v1/catalog/search?q=first', '/api/v1/catalog/search?q=second']);
+    assert.equal(events.filter((v) => v === 'pin').length, events.filter((v) => v === 'done').length);
+  } finally {
+    release.resolve();
+    await context?.close();
+    await browser?.close();
+    await transport.close();
+    srv.closeAllConnections();
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+test('NFR-11: four concurrent synthetic role logins finish serially in Chromium under delayed per-hop attestation', async () => {
+  const { qaLoginPolicy } = await import('./qa-target.mjs');
+  const policy = qaLoginPolicy(true),
+    webPaths = [],
+    order = [];
+  const server = createServer((req, res) => {
+    if (req.url !== '/favicon.ico') webPaths.push(req.url);
+    res.setHeader('content-type', 'text/html');
+    res.end('<link rel="icon" href="data:,">');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const authority = createStageRequestSupervisor({
+    instance: 'a'.repeat(64),
+    signal: new AbortController().signal,
+    ensureCurrent: () => new Promise((r) => setTimeout(r, 50)),
+    exchange: async (x) => (x.op === 'pin' ? { pinned: x.nonce } : { released: true }),
+    fail: () => {},
+  });
+  const transport = await createStageBrowserTransport(origin, authority);
+  let chrome;
+  try {
+    chrome = await chromium.launch({
+      executablePath: process.env.PORTAL_CHROME,
+      headless: true,
+      args: ['--disable-background-networking'],
+    });
+    const roles = ['manufacturer', 'expert', 'director', 'operator'];
+    await Promise.all(
+      roles.map((role) =>
+        policy.run(async () => {
+          order.push(role + ':open');
+          const context = await chrome.newContext({ proxy: transport.proxy, serviceWorkers: 'block' });
+          try {
+            context.setDefaultTimeout(policy.actionTimeout);
+            context.setDefaultNavigationTimeout(policy.navigationTimeout);
+            await verifyStageBrowserTransport(context, transport);
+            const page = await context.newPage();
+            await page.route('**/favicon.ico', (r) => r.abort());
+            await page.goto(origin + '/login/' + role);
+            const statuses = await page.evaluate(async (role) => {
+              const codes = [];
+              for (let i = 0; i < 15; i++)
+                codes.push((await fetch('/api/auth/step/' + role + '/' + i, { cache: 'no-store' })).status);
+              return codes;
+            }, role);
+            assert(statuses.every((s) => s === 200));
+            order.push(role + ':done');
+          } finally {
+            await context.close();
+          }
+        }),
+      ),
+    );
+    assert.deepEqual(
+      order,
+      roles.flatMap((role) => [role + ':open', role + ':done']),
+    );
+    assert.equal(webPaths.length, 64);
+  } finally {
+    await chrome?.close();
+    await transport.close();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});

@@ -430,6 +430,19 @@ function singleOriginHop(target, method, headers, body, signal) {
   });
 }
 
+// NFR-11: only these audited non-mutating resources may finish after the browser abandons them.
+// GET auth actions, documents and other application routes do not qualify.
+export function passiveStageRead(method, target) {
+  if (method !== 'GET') return false;
+  return (
+    target.pathname === '/api/v1/catalog/search' ||
+    target.pathname === '/favicon.ico' ||
+    target.pathname === '/favicon.png' ||
+    /^\/assets\/(?:[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}-)?[a-zA-Z0-9_-]{8,64}\.(?:js|css|woff2)$/.test(target.pathname) ||
+    /^\/_next\/static\/[a-zA-Z0-9_.@()\[\]/-]+$/.test(target.pathname)
+  );
+}
+
 // NFR-11: Chromium does not reroute network redirects through browserContext.route. Its HTTP
 // transport must therefore guard the actual hop, including authenticated GETs and 307 POST replays.
 export async function createStageBrowserTransport(origin, authority) {
@@ -450,7 +463,12 @@ export async function createStageBrowserTransport(origin, authority) {
   const active = new AbortController();
   const server = createServer(async (incoming, out) => {
     const disconnect = new AbortController();
-    out.once('close', () => disconnect.abort());
+    let drainPassive = false;
+    const downstreamGone = () => {
+      if (!drainPassive) disconnect.abort();
+    };
+    out.once('close', downstreamGone);
+    out.once('error', downstreamGone);
     const refuseHttp = (status, headers = {}) => {
       if (!out.destroyed && !out.headersSent) {
         out.writeHead(status, { ...headers, 'cache-control': 'no-store', 'content-length': '0' });
@@ -487,11 +505,12 @@ export async function createStageBrowserTransport(origin, authority) {
         headers = endToEnd(incoming.headers);
       headers.host = upstream.host;
       const signal = AbortSignal.any([active.signal, disconnect.signal]);
-      const result = await authority.request(
-        ({ signal: pin }) => singleOriginHop(target, incoming.method, headers, body, AbortSignal.any([pin, signal])),
-        signal,
-      );
+      const result = await authority.request(({ signal: pin }) => {
+        drainPassive = passiveStageRead(incoming.method, target);
+        return singleOriginHop(target, incoming.method, headers, body, AbortSignal.any([pin, signal]));
+      }, signal);
       signal.throwIfAborted();
+      if (out.destroyed || out.writableEnded) return;
       out.writeHead(result.status, result.headers);
       out.end(result.body);
     } catch {
@@ -636,4 +655,21 @@ export async function stageAnonymousDocumentHead(authority, origin, path) {
   const { status } = await authority.request(({ signal }) => singleOriginHop(target, 'HEAD', {}, undefined, signal));
   check(status < 300 || status >= 400);
   return status;
+}
+
+// NFR-11: staging attests every hop; login contains many hops and must not compete with other
+// roles' authentication. Only the outer browser budget grows, never the individual HTTP pin.
+export function qaLoginPolicy(staging) {
+  let queue = Promise.resolve();
+  return {
+    actionTimeout: staging ? 60000 : 12000,
+    responseTimeout: staging ? 60000 : 25000,
+    navigationTimeout: staging ? 90000 : 30000,
+    run(work) {
+      if (!staging) return work();
+      const next = queue.then(work);
+      queue = next.catch(() => {});
+      return next;
+    },
+  };
 }

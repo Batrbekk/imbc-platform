@@ -383,3 +383,44 @@ test('NFR-11: a request cancelled while awaiting pin was never dispatched and ca
   await assert.rejects(scope.request(async()=>{sent++;},cancelled.signal),e=>e.name==='AbortError');
   await scope.request(async()=>{sent++;});assert.equal(sent,1);assert.deepEqual(messages,['pin','done','pin','done']);
 });
+
+test('NFR-11: a passive search that actually times out upstream still stops the authority',async()=>{
+  const operations=[],seen=[];
+  const originServer=createServer((req,_res)=>{seen.push(req.url);});
+  originServer.listen(0,'127.0.0.1');await once(originServer,'listening');
+  const origin='http://127.0.0.1:'+originServer.address().port;
+  let clock=0;
+  const scope=createStageRequestSupervisor({instance:'d'.repeat(64),signal:new AbortController().signal,now:()=>clock,ensureCurrent:async()=>{},exchange:async x=>{
+    operations.push(x.op);if(x.op==='pin'){clock+=5460;return{pinned:x.nonce};}return{released:true};},fail:()=>{}});
+  const t=await createStageBrowserTransport(origin,scope),at=new URL(t.proxy.server);
+  const search=()=>new Promise((resolve,reject)=>{
+    const q=request({host:at.hostname,port:at.port,path:origin+'/api/v1/catalog/search?q=slow',method:'GET',agent:false,
+      headers:{host:new URL(origin).host,'proxy-authorization':'Basic '+Buffer.from(t.proxy.username+':'+t.proxy.password).toString('base64')}});
+    q.on('error',reject);q.on('response',r=>{r.resume();r.on('end',()=>resolve(r.statusCode));});q.end();});
+  try{assert.equal(await search(),502);assert.equal(await search(),502);assert.equal(seen.length,1);assert.deepEqual(operations,['pin']);}
+  finally{await t.close();originServer.closeAllConnections();await new Promise(r=>originServer.close(r));}
+});
+
+test('NFR-11: passive classification is limited to read-only searches, known favicons and static artifact paths',async()=>{
+  const {passiveStageRead}=await import('./qa-target.mjs');
+  const url=p=>new URL(p,'http://127.0.0.1');
+  for(const path of ['/api/v1/catalog/search?q=a','/_next/static/chunks/root-a.js','/assets/index-DX8jrmE2.js','/assets/CxUXH555.css','/assets/Inter-roman-DBqbk4Kw.woff2','/favicon.png','/favicon.ico']){
+    assert(passiveStageRead('GET',url(path)),path);assert(!passiveStageRead('POST',url(path)));
+  }
+  for(const path of ['/api/auth/login','/kc/realms/imbc/login-actions/required-action','/api/v1/catalog/exports','/api/v1/files/id/content','/assets/unsafe.html','/assets/alias/js','/assets/%2fsecret-secret.js','/assets/a.js'])assert(!passiveStageRead('GET',url(path)),path);
+});
+
+test('NFR-11: parallel callers serialize staging logins under slow per-hop checks without altering local QA behavior',async()=>{
+  const {qaLoginPolicy}=await import('./qa-target.mjs');
+  for(const staging of [true,false]){
+    const policy=qaLoginPolicy(staging),events=[];let inflight=0,peak=0;
+    await Promise.all(['manufacturer','expert','director','operator'].map(role=>policy.run(async()=>{
+      peak=Math.max(peak,++inflight);events.push('start '+role);
+      for(let hop=0;hop<3;hop++)await new Promise(r=>setTimeout(r,10));
+      events.push('finish '+role);inflight--;
+    })));
+    assert.equal(peak,staging?1:4);
+    if(staging){assert.equal(events[1],'finish manufacturer');assert(policy.navigationTimeout>=60000&&policy.navigationTimeout<=90000);assert(policy.actionTimeout>=60000);}
+    else {assert.equal(policy.actionTimeout,12000);assert.equal(policy.responseTimeout,25000);}
+  }
+});
