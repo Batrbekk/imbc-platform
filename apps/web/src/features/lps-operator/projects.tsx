@@ -1,5 +1,5 @@
 import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
-import { type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
+import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { Panel } from "@/portal/ui/panel";
@@ -72,20 +72,20 @@ function ProjectOverview({ overview, facets, query, change, clear }: {
   const choose = (id: string, value?: LpsPotential) => change({statusIds:[id],potentials:value?[value]:null});
   const active = (id: string | undefined, level?: LpsPotential) => query.statusIds.length===1&&query.statusIds[0]===id
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
-  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><div key={level} className="contents"><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></div>)}</dl>;
-  return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="portfolio">
+  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}</dl>;
+  return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
     <div id="op04-kpi-strip" className="lps-kpi-grid">
-      <button type="button" className="lps-kpi-tile project-kpi" onClick={clear}>
+      <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
         <span className="project-kpi-label"><span>{t("total")}</span><Icon name="stack"/></span><span className="kpi-number">{format.number(facets.totalEntries)}</span>
       </button>
-      {groups.map(({code, icon, status, count})=><button key={code} type="button" className="lps-kpi-tile project-kpi" disabled={!status||!count} aria-pressed={active(status?.id)} onClick={()=>status&&choose(status.id)}>
+      {groups.map(({code, icon, status, count})=><button key={code} type="button" data-interactive="true" className="lps-kpi-tile project-kpi" disabled={!status||!count} aria-pressed={active(status?.id)} onClick={()=>status&&choose(status.id)}>
         <span className="project-kpi-label"><span>{status?operatorLpsName(status, locale):t(`stages.${code}`)}</span><Icon name={icon}/></span>
         <span className="kpi-number">{format.number(count)}</span>
       </button>)}
-      <button type="button" className="lps-kpi-tile project-kpi" data-op04-metric="investmentUsd" onClick={clear}>
+      <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="investmentUsd" title={t("showAll")} onClick={clear}>
         <span className="project-kpi-label"><span>{t("investment")}</span><Icon name="currency-dollar"/></span><span className="kpi-number">{t("investmentValue")}</span>
       </button>
-      <button type="button" className="lps-kpi-tile project-kpi" data-op04-metric="newJobs" onClick={clear}>
+      <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="newJobs" title={t("showAll")} onClick={clear}>
         <span className="project-kpi-label"><span>{t("jobs")}</span><Icon name="users"/></span><span className="kpi-number">{t("jobsValue")}</span>
       </button>
     </div>
@@ -102,19 +102,17 @@ function ProjectOverview({ overview, facets, query, change, clear }: {
                 {!mobile&&potential&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
               </span>)}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums">{format.number(count)}</span>
-            {status&&<div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>potential?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
+            <div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>potential&&status?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
               <span className="project-potential-dot" aria-hidden="true"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
-            </button>]:[])}</div>}
+            </button>]:[])}</div>
           </div>;
         })}</div>
       </div>
-      <div className="lps-dashboard-side">
-        {mobile?<details className="mobile-lps-status-disclosure"><summary>{t("guide")} <Icon name="caret-down"/></summary>
+      {mobile?<details className="mobile-lps-status-disclosure"><summary className="section-nav-btn"><span>{t("guide")}</span><Icon name="caret-down"/></summary>
           <div className="lps-status-definitions rounded-[9px] border border-border bg-slate-50/55 p-4">{definitions}</div>
         </details>:<div className="lps-status-definitions rounded-[9px] border border-border bg-slate-50/55 p-4">
           <h3 className="font-heading text-[14.5px] font-bold text-slate-900 mb-3">{t("guide")}</h3>{definitions}
         </div>}
-      </div>
     </div>
   </div></div>;
 }
@@ -151,7 +149,7 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile }: {
     const value={sort:column,direction:currentSort.sort===column&&currentSort.direction==="asc"?"desc":"asc"};
     if(mobile&&facetDraft)setSortDraft(value);else change(value);
   };
-  const searching=<form className="relative w-[220px] min-w-0 max-w-full" onSubmit={event=>{event.preventDefault();change({q:draft.trim()||null});}}>
+  const searching=<form className="relative w-[220px] shrink-0" onSubmit={event=>{event.preventDefault();change({q:draft.trim()||null});}}>
     <Icon name="magnifying-glass" className="text-[15px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"/>
     <input id="op04-search-input" type="search" maxLength={200} value={draft} aria-label={t("search")} placeholder={t("placeholder")}
       className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 shadow-xs"
@@ -167,7 +165,7 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile }: {
     onReset={()=>{setFacetDraft({commodityTypeIds:[],regionIds:[],statusIds:[],potentials:[]});setSortDraft({sort:"company",direction:"asc"});}}
   >{field=><>
     <div id="op04-filter-toolbar" className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-1 min-w-0 flex-wrap items-center gap-2">
+      <div className="flex flex-1 min-w-0 items-center gap-2">
         {field}
         {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label} options={filter.options}
           value={(mobile&&facetDraft?facetDraft:query)[filter.key]} onChange={values=>{
@@ -201,7 +199,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
-  const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ")||"—";
+  const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ");
   const scopeButton=(row:LpsProject)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{row.scopeDescription}</button>;
   const onRowClick=(event:MouseEvent<HTMLElement>,row:LpsProject)=>{
     if(!(event.target instanceof Element)||event.target.closest("a,button,[role=menu]"))return;
@@ -220,11 +218,11 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     switch(column){
       case "company": return <div className="flex items-center gap-3"><Monogram name={row.company.name}/><CompanyName row={row}/></div>;
       case "scopeDescription": return scopeButton(row);
-      case "regions": return <><div className="text-slate-800 font-medium">{references(row.regions)}</div><div className="text-xs text-slate-500 mt-0.5 leading-snug">{references(row.commodityTypes)}</div></>;
+      case "regions": return <><div className="text-slate-800 font-medium">{references(row.regions)||t("notSpecified")}</div><div className="text-xs text-slate-500 mt-0.5 leading-snug">{references(row.commodityTypes)}</div></>;
       case "status": return <StageBadge status={row.status}/>;
       case "potential": return <PotentialBadge value={row.potential}/>;
       case "plannedLaunch": return row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—";
-      case "lastUpdatedOn": return format.date(row.lastUpdatedOn);
+      case "lastUpdatedOn": return format.dateNumeric(row.lastUpdatedOn);
     }
   };
   return <section data-screen="OP-04" id="view-op04" className="space-y-5">
@@ -235,20 +233,25 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     <div className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&<p className="p-4 text-sm text-slate-600" role="status">{legacy("loading")}</p>}
       {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}
-      {!!items.length&&(isMobile?<MobileCardList label={t("title")}>{items.map(row=><MobileRowCard key={row.id}
+      {!!items.length&&(isMobile?<div className="w-full overflow-x-auto" data-mobile-cards-viewport=""><MobileCardList label={t("title")}>{items.map(row=><MobileRowCard key={row.id}
         title={row.scopeDescription} open={{fa:"lps",fv:row.id,onClick:()=>{const trigger=document.querySelector<HTMLButtonElement>(`[data-card-key="lps:${row.id}"]`);if(trigger)open(row.id,trigger);}}}
         badges={[<StageBadge key="stage" status={row.status}/>,<PotentialBadge key="potential" value={row.potential}/>]} menu={menu(row)}
-        fields={[{label:t("company"),value:<CompanyName row={row}/>},{label:t("regions"),value:field(row,"regions")},{label:t("plannedLaunch"),value:field(row,"plannedLaunch")}]}/>)}</MobileCardList>:cards?<div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 bg-slate-50/40">
+        fields={[{label:t("company"),value:<CompanyName row={row}/>},{label:t("regions"),value:field(row,"regions")},{label:t("plannedLaunch"),value:field(row,"plannedLaunch")}]}/>)}</MobileCardList></div>:cards?<div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 bg-slate-50/40">
         {items.map(row=><article key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger bg-white border border-border hover:border-slate-300 hover:shadow-cardHover rounded-[10px] p-4 shadow-xs transition-all flex flex-col justify-between gap-3.5 cursor-pointer">
-          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5 min-w-0"><Monogram name={row.company.name} card/><div className="min-w-0"><div className="text-[14px] font-semibold"><CompanyName row={row}/></div><div className="text-xs text-slate-500 truncate">{references(row.regions)}</div></div></div>{menu(row)}</div>
+          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5 min-w-0"><Monogram name={row.company.name} card/><div className="min-w-0"><div className="text-[14px] font-semibold"><CompanyName row={row}/></div><div className="text-xs text-slate-500 truncate">{references(row.regions)||t("notSpecified")}</div></div></div>{menu(row)}</div>
           <div><div className="text-[13px] font-medium text-slate-900">{field(row,"scopeDescription")}</div><div className="text-xs text-slate-500 mt-0.5">{references(row.commodityTypes)}</div></div>
           <div className="flex flex-wrap items-center gap-1.5">{field(row,"status")}{field(row,"potential")}</div>
           <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500 tabular-nums"><span>{t("plannedLaunch")}: {field(row,"plannedLaunch")}</span><span>{t("lastUpdatedOn")}: {field(row,"lastUpdatedOn")}</span></div>
         </article>)}</div>:<div className="w-full overflow-x-auto"><table className="lps-table w-full border-collapse text-left">
         <colgroup>{[15,18,16,13,11,10,10,7].map((width,index)=><col key={index} style={{width:index===7?"max(7%, 84px)":`${width}%`}}/>)}</colgroup>
         <thead><tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
-          {columns.map(column=><th key={column} scope="col" className="py-3 px-4" aria-sort={query.sort===column?(query.direction==="asc"?"ascending":"descending"):"none"}><button className="inline-flex items-center gap-1.5 text-left" type="button" onClick={()=>sort(column)}>{t(column)}<SortGlyph direction={query.sort===column?query.direction:null}/></button></th>)}
-          <th scope="col" className="py-3 px-4"><span className="sr-only">{legacy("details")}</span></th>
+          {columns.map((column,index)=>{
+            const active=query.sort===column,label=t(column==="status"?"stageHeading":column==="lastUpdatedOn"?"updated":column);
+            return <th key={column} scope="col" className={`${index?"py-3 px-3.5":"py-3 px-4"} font-medium`} aria-sort={active?(query.direction==="asc"?"ascending":"descending"):"none"}>
+              <button className="sort-header-button" type="button" data-op04-sort={["company","item","region","stage","potential","launch","updated"][index]} data-sort-active={active} aria-label={`${label}: ${t(!active?"sortAsc":query.direction==="asc"?"ascNext":"descNext")}`} onClick={()=>sort(column)}>
+                <span className="min-w-0 truncate" title={label}>{label}</span><SortGlyph direction={active?query.direction:null}/></button></th>;
+          })}
+          <th scope="col" className="row-actions-cell">{actionLabel("heading")}</th>
         </tr></thead><tbody className="divide-y divide-slate-100 text-[13px]">{items.map(row=><tr key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger group hover:bg-slate-50/90 transition-colors cursor-pointer">
           {columns.map(column=><td className={tableCell[column]} key={column}>{field(row,column)}</td>)}<td className="row-actions-cell">{menu(row)}</td>
         </tr>)}</tbody></table></div>)}
@@ -258,18 +261,19 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
 }
 
 function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:number;change:(patch:Patch,reset?:boolean)=>void}) {
-  const t=useTranslations("portal.ui"),format=useFormat();
+  const t=useTranslations("portal.ui"),p=useTranslations("lpsProjects"),format=useFormat();
   const page=Math.floor(query.offset/query.limit)+1,pages=Math.max(1,Math.ceil(total/query.limit));
-  const range=query.offset<total?`${format.number(query.offset+1)}–${format.number(Math.min(query.offset+query.limit,total))}`:format.number(0);
-  return <div id="op04-pagination" className="pagination px-4 py-3 border-t border-border bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-    <div id="op04-count-summary" className="tabular-nums" role="status">{t("recordsRange",{range,total:format.number(total)})}</div>
+  const start=query.offset<total?query.offset+1:0,end=query.offset<total?Math.min(query.offset+query.limit,total):0;
+  const pageClass="w-8 h-8 inline-flex items-center justify-center rounded-[8px] border border-border bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed";
+  return <div id="op04-pagination" className="px-4 py-3 border-t border-border bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+    <div id="op04-count-summary" className="tabular-nums" role="status">{p("shown",{start:format.number(start),end:format.number(end),total:format.number(total)})}</div>
     <div className="flex items-center gap-3"><div className="inline-flex items-center gap-1.5"><span>{t("perPage")}</span>
       <Choice id="op04-page-size" value={query.limit} options={[...new Set([...PAGE_SIZES,query.limit])].map(value=>({value,label:format.number(value)}))}
         onChange={value=>change({limit:value})}/>
     </div><div className="inline-flex items-center gap-1">
-      <button className="filter-btn" type="button" disabled={page<=1} aria-label={t("previousPage")} onClick={()=>change({offset:String(Math.max(0,query.offset-query.limit))},false)}><Icon name="caret-left"/></button>
+      <button id="op04-page-prev" className={pageClass} type="button" disabled={page<=1} aria-label={t("previousPage")} onClick={()=>change({offset:String(Math.max(0,query.offset-query.limit)),limit:String(query.limit)},false)}><Icon name="caret-left"/></button>
       <span id="op04-page-position" className="px-2 font-medium text-slate-800 tabular-nums">{format.number(page)} / {format.number(pages)}</span>
-      <button className="filter-btn" type="button" disabled={page>=pages} aria-label={t("nextPage")} onClick={()=>change({offset:String(query.offset+query.limit)},false)}><Icon name="caret-right"/></button>
+      <button id="op04-page-next" className={pageClass} type="button" disabled={page>=pages} aria-label={t("nextPage")} onClick={()=>change({offset:String(query.offset+query.limit),limit:String(query.limit)},false)}><Icon name="caret-right"/></button>
     </div></div>
   </div>;
 }
@@ -290,7 +294,11 @@ export function ProjectDetails({ row, close, status }: { row:LpsProject|null; cl
           <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—"}</div></div>
         </div>
       </div>
-      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],["lastUpdatedOn",format.date(row.lastUpdatedOn)]].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className="font-medium text-slate-900 text-right">{value}</dd></div>)}</dl>
+      {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
+      <dl className="space-y-3.5 text-[13px]">{[["classification",row.commodityTypes.length?refs(row.commodityTypes):""],["site",t("siteUnavailable")],["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn)]].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
+      <section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
+        <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><p className="p-4 text-xs text-slate-500">{t("filesUnavailable")}</p></div>
+      </section>
     </div>:<p role="status">{legacy("loading")}</p>)}
   </Panel>;
 }

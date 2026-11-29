@@ -16,6 +16,7 @@ import { lpsOperatorApi,lpsProjectsApi } from "./api";
 import { OperatorLpsDashboard } from "./dashboard";
 import { OperatorLpsFilters } from "./filters";
 import { changeOperatorLpsParams,operatorLpsRequest,readOperatorLpsParams } from "./params";
+import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import { OperatorLpsTable } from "./table";
 import { OperatorLpsValue } from "./values";
 import { ErrorState } from "@/portal/ui/error-state";
@@ -25,6 +26,7 @@ const isProject=(value:LpsOperatorEntry|LpsProject):value is LpsProject=>'potent
 const isProjectOverview=(value:LpsOperatorDashboard|LpsProjectOverview):value is LpsProjectOverview=>'potentialByStatus' in value;
 const terminal=(error:unknown)=>error instanceof ApiError&&[401,403,404].includes(error.status);
 export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
+  const [initialPhonePage]=useState(()=>typeof window!=="undefined"&&window.matchMedia(SMALL_SCREEN_QUERY).matches);
   const api=projectMode?lpsProjectsApi:lpsOperatorApi;
   const me=useMe(),client=useQueryClient(),t=useTranslations('lpsOperator'),p=useTranslations('lpsProjects'),locale=useLocale(),format=useFormat(),[search,setSearch]=useSearchParams();
   const [epoch,setEpoch]=useState(0),[lifetime]=useState(()=>crypto.randomUUID()),[selected,setSelected]=useState<string|null>(null),trigger=useRef<HTMLElement|null>(null);
@@ -47,7 +49,7 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
     if(actualError&&terminal(event.query.state.error))refuse(event.query.state.error,event.query.queryKey[2]==='detail'?String(event.query.queryKey[3]):null);
   }),[client,lifetime,advance,refuse]);
   const allowed=!!user&&user.role==='operator'&&user.organizationType==='operator'&&me.data!.gates.mfa&&me.data!.gates.responsibility&&!!can(user.role,'lps.read');
-  const proof=`${scope}:${lifetime}:${epoch}`,parsed=readOperatorLpsParams(search,locale,projectMode),query=parsed.success?parsed.data:null;
+  const proof=`${scope}:${lifetime}:${epoch}`,parsed=readOperatorLpsParams(search,locale,projectMode,initialPhonePage),query=parsed.success?parsed.data:null;
   const enabled=allowed&&!me.isError&&!me.isFetching&&!!query,view=!projectMode&&search.get('view')==='dashboard'?'dashboard':'table';
   const table=useQuery({queryKey:['lps-operator',proof,'entries',query],enabled:enabled&&view==='table',retry:false,gcTime:0,queryFn:({signal})=>api.entries(operatorLpsRequest(query!),signal)});
   const dashboard=useQuery({queryKey:['lps-operator',proof,'dashboard',query&&operatorLpsRequest(query,true)],enabled:enabled&&(projectMode||view==='dashboard'),retry:false,gcTime:0,queryFn:({signal})=>api.dashboard(operatorLpsRequest(query!,true),signal)});

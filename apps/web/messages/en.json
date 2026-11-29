@@ -2431,13 +2431,13 @@
     "title": "Localization Projects",
     "subtitle": "Portfolio of localization projects",
     "count": "{count, plural, one {{total} project} other {{total} projects}}",
-    "total": "Total projects",
-    "investment": "Investments",
+    "total": "Total Projects",
+    "investment": "Investments, USD",
     "investmentValue": "$59M+",
     "jobs": "New jobs",
     "jobsValue": "350+",
-    "progress": "Projects by stage and potential",
-    "guide": "Potential ratings",
+    "progress": "Progress by Stage",
+    "guide": "Project Potential",
     "status": "Stage",
     "potential": "Potential",
     "company": "Company",
@@ -2454,7 +2454,7 @@
     "placeholder": "Company or object…",
     "searchFor": "Search: {term}",
     "segment": "{stage}, {potential}, {count}",
-    "noProfile": "The company has no catalog profile.",
+    "noProfile": "This company has no profile in the catalogue",
     "levels": {
       "high": "High",
       "medium": "Medium",
@@ -2463,14 +2463,14 @@
     },
     "stages": {
       "planning": "Planning",
-      "in_process": "In process",
+      "in_process": "In Progress",
       "localized": "Localized",
-      "on_hold": "On hold"
+      "on_hold": "Stopped"
     },
     "definitions": {
-      "high": "High potential for localization.",
-      "medium": "Moderate potential for localization.",
-      "low": "Limited potential for localization."
+      "high": "Strong prospects for localization",
+      "medium": "Prospects depend on meeting project conditions",
+      "low": "Limited scope for localization"
     },
     "profileLookup": {
       "label": "Catalog manufacturer",
@@ -2484,7 +2484,18 @@
     },
     "projectDetail": "Localization Project",
     "classification": "Product Classification",
-    "notSpecified": "Not Specified"
+    "notSpecified": "Not Specified",
+    "stageHeading": "Project Stage",
+    "updated": "Updated",
+    "shown": "Showing {start}–{end} of {total}",
+    "sortAsc": "sort ascending",
+    "ascNext": "ascending, sort descending",
+    "descNext": "descending, sort ascending",
+    "showAll": "Show All Projects",
+    "attachments": "Attachments",
+    "site": "Production site",
+    "siteUnavailable": "Not provided",
+    "filesUnavailable": "Attachment information is not available in this view."
   },
   "lpsOperator": {
     "title": "LPS register",

@@ -4,11 +4,12 @@ const arrays=["statusIds","commodityGroupIds","regionIds"] as const;
 const projectArrays=["potentials","commodityTypeIds"] as const;
 const singles=["q","lastUpdatedFrom","lastUpdatedTo","sort","direction","offset","limit"] as const;
 
-export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode: true): ReturnType<typeof lpsProjectQuerySchema.safeParse>;
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode: true, initialPhonePage?: boolean): ReturnType<typeof lpsProjectQuerySchema.safeParse>;
 export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode?: false): ReturnType<typeof lpsOperatorQuerySchema.safeParse>;
-export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode: boolean): ReturnType<typeof lpsProjectQuerySchema.safeParse> | ReturnType<typeof lpsOperatorQuerySchema.safeParse>;
-export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode=false) {
-  const raw:Record<string,unknown>={locale};
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode: boolean, initialPhonePage?: boolean): ReturnType<typeof lpsProjectQuerySchema.safeParse> | ReturnType<typeof lpsOperatorQuerySchema.safeParse>;
+export function readOperatorLpsParams(search: URLSearchParams, locale: string, projectMode=false,initialPhonePage=false) {
+  // OP-04: the original phone opens ten projects; existing offset links retain their API page size.
+  const raw:Record<string,unknown>={locale,...(projectMode&&initialPhonePage&&!search.has("offset")?{limit:10}:{})};
   const keys=projectMode?[...arrays,...projectArrays]:arrays;
   for(const [key] of search)if(![...keys,...singles,"view"].some(allowed=>allowed===key))raw[key]=search.get(key);
   for(const key of keys)if(search.has(key))raw[key]=search.getAll(key);

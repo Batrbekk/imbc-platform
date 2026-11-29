@@ -107,6 +107,12 @@ describe('Human-approved LPS7 operator route',()=>{
     await user.click(within(table).getByText(/Full permitted product description/));
     const panel=await screen.findByRole("dialog",{name:row.company.name});
     expect(panel.getAttribute("data-panel-kind")).toBe("lps-detail");
+    // OP-04/LPS-09: keep the prototype's sections without implying the internal data is empty.
+    expect(within(panel).getByRole("heading",{name:"Attachments"})).toBeTruthy();
+    expect(within(panel).getByText("Attachment information is not available in this view.")).toBeTruthy();
+    expect(within(panel).getByText("Production site")).toBeTruthy();
+    expect(within(panel).getByText("01.11.2026")).toBeTruthy();
+    expect(table.querySelector('th [data-op04-sort="updated"]')?.textContent).toBe("Updated");
     await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
   });
   it("keeps the accessible profile action in the project menu for a visible linked manufacturer",async()=>{
@@ -127,8 +133,10 @@ describe('Human-approved LPS7 operator route',()=>{
     const linked={...project,manufacturerProfileId:id};
     stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[linked]}}});
     const {user}=renderRoute("/lps/operator",{locale:"en"});
+    await waitFor(()=>expect(document.getElementById("op04-page-size")?.textContent).toContain("10"));
+    expect(document.querySelector(".mobile-lps-status-disclosure > summary.section-nav-btn")).toBeTruthy();
     const name=await screen.findByRole("link",{name:row.company.name});expect(name.getAttribute("href")).toBe("/companies/"+id);
-    const card=name.closest("li.mobile-row-card");expect(card).toBeTruthy();
+    const card=name.closest("li.mobile-row-card");expect(card?.closest("[data-mobile-cards-viewport]")).toBeTruthy();
     const open=within(card as HTMLElement).getByRole("button",{name:/Full permitted product description/});
     await user.click(open);expect((await screen.findByRole("dialog")).dataset.panelKind).toBe("lps-detail");
   });
