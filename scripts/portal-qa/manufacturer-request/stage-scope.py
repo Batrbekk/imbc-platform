@@ -4,6 +4,7 @@ from pathlib import Path
 from contextlib import contextmanager
 import fcntl, hashlib, importlib.util, json, os, platform, re, select, signal, stat, sys, time, urllib.request
 
+REQUEST_TTL=7.0
 PROJECT='imbc-staging-e8f1692'
 BASE=Path('/var/lib')/PROJECT
 TOOL='scripts/portal-qa/manufacturer-request/stage-scope.py'
@@ -56,6 +57,12 @@ def current_window(locked,receipt,baseline):
         yield
         with locked():check(receipt()==baseline)
     return current
+@contextmanager
+def teardown_after_window():
+    # NFR-11: a normal SSH disconnect (HUP/TERM) must not cut a request window short.
+    old=signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGHUP,signal.SIGTERM})
+    try:yield
+    finally:signal.pthread_sigmask(signal.SIG_SETMASK,old)
 def runtime(rev,cp):
     check(os.geteuid()==0 and platform.system()=='Linux' and platform.machine()=='x86_64')
     check(not any(k in os.environ for k in ['DOCKER_CONTEXT','DOCKER_HOST','COMPOSE_FILE','DATABASE_URL','S3_ENDPOINT']))
@@ -225,10 +232,16 @@ def protocol(sql,ask,send,current,instance,load=read_web,*,pin=None):
                   isinstance(data['nonce'],str) and re.fullmatch('[a-f0-9]{32}',data['nonce']))
             # Confirm the Docker identity outside the lock. The root release receipt is checked atomically on pin.
             with current():check(instance()==hello['instance'])
-            until=time.monotonic()+7
-            with pin():
-                send({'pinned':data['nonce']})
-                done=ask(until);check(time.monotonic()<until and done=={'op':'done','nonce':data['nonce']})
+            until=time.monotonic()+REQUEST_TTL
+            with teardown_after_window(),pin():
+                try:
+                    send({'pinned':data['nonce']})
+                    done=ask(until);check(time.monotonic()<until and done=={'op':'done','nonce':data['nonce']})
+                except Exception:
+                    # An interrupted POST may already be executing. Keep the bounded window; never claim completion.
+                    remaining=until-time.monotonic()
+                    if remaining>0:time.sleep(remaining)
+                    raise
             send({'released':True});continue
         with current():
             if op=='verify' and set(data)=={'op','instance'}:
@@ -265,7 +278,11 @@ def main():
         # The SSH peer cannot hold a request pin by ceasing to read its stdout.
         check(len(data)<500 and select.select([],[outgoing],[],0.25)[1] and os.write(outgoing,data)==len(data))
     rev,cp=scope_header(ask());current,sql,instance,pin=runtime(rev,cp)
-    protocol(sql,ask,send,current,instance,pin=pin)
+    @contextmanager
+    def within_alarm():
+        check(end-time.monotonic()>REQUEST_TTL+1)
+        with pin():yield
+    protocol(sql,ask,send,current,instance,pin=within_alarm)
 if __name__=='__main__':
     try:main()
     except Exception:print('{"refused":true}',flush=True);sys.exit(1)

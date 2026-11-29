@@ -1,4 +1,4 @@
-import hashlib, importlib.util, json, pathlib, unittest, tempfile, contextlib, os, fcntl
+import hashlib, importlib.util, json, pathlib, unittest, tempfile, contextlib, os, fcntl, time
 from unittest.mock import patch
 p=pathlib.Path(__file__).resolve().parent/'manufacturer-request/stage-scope.py'
 spec=importlib.util.spec_from_file_location('stage_lease',p)
@@ -79,6 +79,7 @@ class Lease(unittest.TestCase):
             hello={'op':'hello','case':'browser','web':guard.digest(jwks),'mail':guard.digest(mid.encode()),'instance':'a'*64}
             mails=json.dumps({'messages':[{'ID':mid,'To':[{'Address':'operator@operator.local'}]}]}).encode()
             for timedout in (True,False):
+                loss_time=[]
                 steps=iter([hello,{'op':'pin','nonce':n,'instance':'a'*64},{'op':'close'}]);answers=[]
                 def ask(deadline=None):
                     with p.open('rb') as other:
@@ -86,16 +87,17 @@ class Lease(unittest.TestCase):
                             self.assertGreater(deadline,guard.time.monotonic())
                             self.assertLessEqual(deadline-guard.time.monotonic(),7)
                             with self.assertRaises(BlockingIOError):fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                            if timedout:raise TimeoutError('request deadline')
+                            if timedout:loss_time.append(time.monotonic());raise EOFError('peer disconnected after dispatch')
                             return {'op':'done','nonce':n}
                         fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
                         return next(steps)
                 def exercise():
-                    with patch.object(guard,'main_facts',return_value=None):
+                    with patch.object(guard,'main_facts',return_value=None),patch.object(guard,'REQUEST_TTL',0.15,create=True):
                         guard.protocol(None,ask,answers.append,lambda:contextlib.nullcontext(),lambda:'a'*64,
                             lambda url:jwks if url.endswith('/certs') else mails,pin=lambda:guard.short_lock(p))
                 if timedout:
-                    with self.assertRaises(TimeoutError):exercise()
+                    with self.assertRaises(EOFError):exercise()
+                    self.assertGreaterEqual(time.monotonic()-loss_time[0],0.13)
                 else:
                     exercise();self.assertIn({'released':True},answers)
                 self.assertIn({'pinned':n},answers)
