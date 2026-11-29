@@ -102,6 +102,7 @@ export class ReviewWorkbenchService {
     assignmentId: string,
     rawKind: string,
     ip: string | null = null,
+    preview = false,
   ): Promise<ReviewSectionRead> {
     if (!isUuid(assignmentId) || !SECTION_KINDS.includes(rawKind as SectionKind)) throw notFound();
     const kind = rawKind as SectionKind;
@@ -109,38 +110,49 @@ export class ReviewWorkbenchService {
       actor,
       assignmentId,
       async (tx, graph) => {
-        requireOpened(graph);
+        if (!preview) requireOpened(graph);
         const workbench = await this.workbench(tx, graph);
         const mapped = graph.map.find((section) => section.kind === kind)!;
         const handler = this.handlers.get(kind)!;
-        const data = parseResponse(
-          handler.readSchema,
-          await handler.read(tx, {
-            profileId: graph.profile.id,
-            organizationId: graph.profile.organizationId,
-            sectionId: mapped.sectionId,
-            revisionId: mapped.revisionId,
-          }),
-          'раздел рассмотрения',
-        );
-        const references =
-          kind === 'contacts'
-            ? {
-                selectedContactRoles: (
-                  await tx.execute(sql`
+        const version = async (revisionId: string) => {
+          const data = parseResponse(
+            handler.readSchema,
+            await handler.read(tx, {
+              profileId: graph.profile.id,
+              organizationId: graph.profile.organizationId,
+              sectionId: mapped.sectionId,
+              revisionId,
+            }),
+            'раздел рассмотрения',
+          );
+          const references =
+            kind === 'contacts'
+              ? {
+                  selectedContactRoles: (
+                    await tx.execute(sql`
         select e.id,e.code,jsonb_build_object('en',names.value->>'en','ru',names.value->>'ru','kk',names.value->>'kk') as names,
           e.retired_at is not null as retired
         from dictionary_entry e join dictionary d on d.id=e.dictionary_id and d.code='contact_role'
         left join lateral (select jsonb_object_agg(language,name) as value from dictionary_entry_translation
           where dictionary_entry_id=e.id) names on true
-        where e.id in (select role_id from contact where section_revision_id=${mapped.revisionId} and organization_id=${graph.profile.organizationId})
+        where e.id in (select role_id from contact where section_revision_id=${revisionId} and organization_id=${graph.profile.organizationId})
         order by e.code,e.id`)
-                ).rows,
-              }
-            : {};
+                  ).rows,
+                }
+              : {};
+          return { revisionId, data, ...references };
+        };
+        // The open review owns the locked profile and its exact submitted map. A working draft
+        // or a previous rejection is never a publication baseline.
+        const approved = graph.sections.find((s) => s.id === mapped.sectionId)?.verifiedRevisionId;
+        const accepted =
+          graph.assignment.submissionMode === 'verified_changes' && approved && approved !== mapped.revisionId
+            ? await version(approved)
+            : null;
+        const candidate = await version(mapped.revisionId);
         return parseResponse(
           reviewSectionReadSchema,
-          { ...workbench.sections.find((section) => section.kind === kind)!, data, ...references },
+          { ...workbench.sections.find((section) => section.kind === kind)!, ...candidate, accepted },
           'раздел рассмотрения',
         );
       },

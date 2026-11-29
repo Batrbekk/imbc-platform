@@ -1,5 +1,5 @@
 import { reviewTakeInputSchema, reviewSubmitResultInputSchema } from '@imbc/contracts';
-import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { auditIp } from '../../common/audit-ip.js';
@@ -40,8 +40,14 @@ export class ReviewActionsController {
   }
   @Get('sections/:kind')
   @Can('profile.read')
-  section(@Auth() auth: AuthContext, @Param('id') id: string, @Param('kind') kind: string, @Req() req: Request) {
-    return this.workbench.section(auth.user, id, kind, auditIp(req));
+  section(
+    @Auth() auth: AuthContext,
+    @Param('id') id: string,
+    @Param('kind') kind: string,
+    @Req() req: Request,
+    @Query('preview') preview?: string,
+  ) {
+    return this.workbench.section(auth.user, id, kind, auditIp(req), preview === '1');
   }
   @Post('section-decision')
   @Can('profile.verify')

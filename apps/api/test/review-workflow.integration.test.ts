@@ -474,9 +474,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     )!;
     const file = docs.items.find((item) => item.subject.kind === 'file')!;
     if (file.subject.kind !== 'file') throw new Error('Missing captured file');
-    await pool.query("update file_version set storage_verified_at=null where id=$1", [
-      file.subject.fileVersionId,
-    ]);
+    await pool.query('update file_version set storage_verified_at=null where id=$1', [file.subject.fileVersionId]);
     const before = await snapshot(sent.assignmentId);
     const read = await workbench.section(expert, sent.assignmentId, 'documents');
     expect(JSON.stringify(read.data)).toContain('"canDownload":false');
@@ -689,6 +687,40 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     });
     await decideAll(second.assignmentId);
     expect(await workbench.submitResult(expert, second.assignmentId)).toMatchObject({ profileStatus: 'verified' });
+  });
+  it('reads an assigned mobile preview without opening it and compares only the published contact revision against the frozen submission', async () => {
+    const { g, sent } = await ready(false);
+    const path = (id: string) => `/api/v1/reviews/assignments/${id}/sections/contacts?preview=1`;
+    const preview = await http.get(path(sent.assignmentId), 'expert');
+    expect(preview.status).toBe(200);
+    const first = await preview.json();
+    expect(first.accepted).toBeNull();
+    expect((await workbench.read(expert, sent.assignmentId)).profileStatus).toBe('submitted');
+    expect(
+      (
+        await pool.query("select count(*)::int n from audit_entries where action='review.open' and object_id=$1", [
+          sent.assignmentId,
+        ])
+      ).rows[0].n,
+    ).toBe(0);
+    await workbench.open(expert, sent.assignmentId);
+    await decideAll(sent.assignmentId);
+    await workbench.submitResult(expert, sent.assignmentId);
+    await editContact(g, 'Updated submitted name');
+    const second = await send(g);
+    const res = await http.get(path(second.assignmentId), 'expert');
+    expect(res.status).toBe(200);
+    const current = await res.json();
+    expect(current.revisionId).not.toBe(first.revisionId);
+    expect(current.accepted).toEqual({
+      revisionId: first.revisionId,
+      data: first.data,
+      selectedContactRoles: first.selectedContactRoles,
+    });
+    expect(current.data.contacts[0].fullName).toBe('Updated submitted name');
+    await expect(workbench.section(other, second.assignmentId, 'contacts')).rejects.toMatchObject({
+      code: 'forbidden',
+    });
   });
   it('keeps Verified and old published section during pending-change rejection, then accepts only the changed section', async () => {
     const { g, sent } = await ready();
@@ -1090,9 +1122,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     const context = await resultContext(job);
     const file = doc.items.find((item) => item.subject.kind === 'file')!.subject;
     if (file.kind !== 'file') throw new Error('Missing file');
-    await pool.query("update file_version set storage_verified_at=null where id=$1", [
-      file.fileVersionId,
-    ]);
+    await pool.query('update file_version set storage_verified_at=null where id=$1', [file.fileVersionId]);
     expect(await resultContext(job)).toEqual(context);
     expect(await resultContext({ ...job, params: {} })).toEqual(context);
   });
@@ -1135,7 +1165,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     const { g, sent } = await ready();
     await decideAll(sent.assignmentId);
     await workbench.submitResult(expert, sent.assignmentId);
-    await setFreshnessFixtureState(pool,g.profile,{anchorOn:'2025-01-01'});
+    await setFreshnessFixtureState(pool, g.profile, { anchorOn: '2025-01-01' });
     await editPersonnel(g);
     const pending = await send(g);
     await workbench.open(expert, pending.assignmentId);

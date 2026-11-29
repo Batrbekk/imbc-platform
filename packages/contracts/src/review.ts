@@ -167,10 +167,25 @@ export const reviewWorkbenchSchema = z
   });
 export type ReviewWorkbench = z.infer<typeof reviewWorkbenchSchema>;
 const dataBranch = <K extends (typeof SECTION_KINDS)[number], S extends z.ZodType>(kind: K, data: S) =>
-  z.strictObject({ ...sectionMetadata, kind: z.literal(kind), data });
+  z.strictObject({
+    ...sectionMetadata,
+    kind: z.literal(kind),
+    data,
+    accepted: z.strictObject({ revisionId: uuid, data }).nullable().optional(),
+  });
 export const reviewSectionReadSchema = z.discriminatedUnion('kind', [
   dataBranch('main_information', mainInformationReadSchema),
-  dataBranch('contacts', contactsReadSchema).extend({ selectedContactRoles: z.array(productReferenceSchema) }),
+  dataBranch('contacts', contactsReadSchema).extend({
+    selectedContactRoles: z.array(productReferenceSchema),
+    accepted: z
+      .strictObject({
+        revisionId: uuid,
+        data: contactsReadSchema,
+        selectedContactRoles: z.array(productReferenceSchema),
+      })
+      .nullable()
+      .optional(),
+  }),
   dataBranch('personnel', personnelReadSchema),
   dataBranch('products', productsReadSchema),
   dataBranch('production', productionReadSchema),
