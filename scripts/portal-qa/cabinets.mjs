@@ -141,7 +141,9 @@ async function checkPage(s, path, nav) {
       ? 'v1/staff/technical-requirements'
       : ['operator', 'observer', 'director'].includes(role) && path === '/dashboard'
         ? 'v1/dashboard/overview'
-        : path === '/lps' && ['observer', 'director'].includes(role)
+        : path === '/admin/audit' && role === 'director'
+          ? 'v1/audit/director/events'
+          : path === '/lps' && ['observer', 'director'].includes(role)
           ? 'v1/lps/' + role + '/projects'
           : role === 'expert' && ['/imbc/requests', '/imbc/requests/operator'].includes(path)
           ? 'v1/inquiries'

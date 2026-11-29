@@ -1,0 +1,157 @@
+// AUD-01/03/04, GEN-08: verify UI list, immutable detail, and same-filter CSV as independent operations.
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext } from "@imbc/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { renderRoute } from "./support/render";
+import { stubApi } from "./support/api";
+import { lpsId, lpsMe } from "./support/lps";
+import { mockSmallScreen } from "./support/media";
+const base = "/api/v1/audit/director/events",
+  id = lpsId(50);
+const actor = lpsMe("director"),
+  entry = {
+    id,
+    at: "2026-10-31T20:45:00Z",
+    action: "lps.edit",
+    category: "localization",
+    result: "success",
+    actor: {
+      userId: lpsId(2),
+      organizationId: lpsId(3),
+      name: null,
+      organizationName: null,
+      role: null,
+      identitySource: "identifiers",
+    },
+    object: { type: "lps_entry", id: lpsId(4) },
+  };
+const summary = { entries: 125, success: 100, denied: 5, failed: 2, users: 17, organizations: 10 };
+const response = {
+  total: 125,
+  limit: 20,
+  offset: 0,
+  items: [entry],
+  summary,
+  facets: {
+    roles: ["director"],
+    actions: ["lps.edit"],
+    categories: ["localization"],
+    results: ["success", "denied", "failed"],
+  },
+};
+const routes = {
+  "GET /api/auth/me": { body: actor },
+  ["GET " + base]: { body: response },
+  ["GET " + base + "/" + id]: {
+    body: { ...entry, changes: [{ field: "status", before: "pending", after: "completed" }] },
+  },
+};
+describe("Scoped director audit", () => {
+  it("shows server counts, the recorded identity and the approved detail with no IP, raw JSON or session fields", async () => {
+    const api = stubApi(routes),
+      { user } = renderRoute("/admin/audit", { locale: "en" });
+    await waitFor(() =>
+      expect(document.querySelector('[data-audit-kpi="entries"] .kpi-value')?.textContent).toBe("125"),
+    );
+    expect(document.querySelector('[data-audit-kpi="users"] .kpi-value')?.textContent).toBe("17");
+    expect(api.mock.calls.some(([url]) => String(url).startsWith(base + "/" + id))).toBe(false);
+    await user.click(document.querySelector('[data-fa="director-audit-detail"]')!);
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(entry.actor.userId)).toBeTruthy();
+    expect(within(sheet).queryByText(/IP Address|Session/i)).toBeNull();
+    expect(sheet.querySelector("pre")).toBeNull();
+    expect(sheet.textContent).toContain("Completed");
+    expect(
+      api.mock.calls
+        .filter(([url]) => String(url).startsWith(base))
+        .every(
+          ([, init]) =>
+            new Headers(init?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER) === catalogDownloadContext(actor.user),
+        ),
+    ).toBe(true);
+  });
+  it("forwards the same period and result to CSV, dropping pagination and preserving account proof", async () => {
+    const csv = "time,action\r\n2026-10-31,lps.edit\r\n";
+    const api = stubApi({
+      ...routes,
+      ["GET " + base + "/export"]: () =>
+        new Response(csv, {
+          headers: {
+            "content-type": "text/csv;charset=utf-8",
+            "content-disposition": 'attachment; filename="audit.csv"',
+          },
+        }),
+    });
+    const make = vi.fn(() => "blob:fixture"),
+      revoke = vi.fn();
+    Object.defineProperties(URL, {
+      createObjectURL: { configurable: true, value: make },
+      revokeObjectURL: { configurable: true, value: revoke },
+    });
+    const link = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      const { user } = renderRoute("/admin/audit?results=success&from=2026-10-01&to=2026-11-01&offset=20&limit=20", {
+        locale: "en",
+      });
+      await waitFor(() => expect(document.querySelector('[data-audit-kpi="entries"]')).toBeTruthy());
+      await user.click(screen.getByRole("button", { name: /export/i }));
+      await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+      const call = api.mock.calls.find(([url]) => String(url).startsWith(base + "/export?"))!;
+      const query = new URL(String(call[0]), "http://localhost").searchParams;
+      expect(query.getAll("results")).toEqual(["success"]);
+      expect(query.get("from")).toBe("2026-10-01");
+      expect(query.get("to")).toBe("2026-11-01");
+      expect(query.has("offset") || query.has("limit")).toBe(false);
+      expect(new Headers(call[1]?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(
+        catalogDownloadContext(actor.user),
+      );
+      expect(link).toHaveBeenCalledOnce();
+    } finally {
+      link.mockRestore();
+      Reflect.deleteProperty(URL, "createObjectURL");
+      Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
+  });
+  it("mobile detail uses the same permitted event and a refused event cannot leave prior content visible", async () => {
+    mockSmallScreen(true);
+    const api = stubApi({ ...routes, ["GET " + base + "/" + id]: { status: 404, body: { code: "not_found" } } });
+    const { user } = renderRoute("/admin/audit", { locale: "ru" });
+    await waitFor(() => expect(document.querySelector("[data-card-key]")).toBeTruthy());
+    await user.click(document.querySelector("[data-card-key]")!);
+    await waitFor(() => expect(api.mock.calls.some(([url]) => String(url).startsWith(base + "/" + id))).toBe(true));
+    await waitFor(() => expect(document.querySelector("[data-audit-metadata]")).toBeNull());
+  });
+  it("an old director bookmark never requests the unscoped legacy event collection", async () => {
+    const api = stubApi(routes);
+    renderRoute("/admin/audit?archive=1&results=success", { locale: "en" });
+    await waitFor(() => expect(document.querySelector('[data-audit-kpi="entries"]')).toBeTruthy());
+    expect(api.mock.calls.some(([u]) => /^\/api\/v1\/audit(?:\?|$)/.test(String(u)))).toBe(false);
+    expect(api.mock.calls.some(([u]) => String(u).startsWith(base + "?results=success"))).toBe(true);
+    expect(document.querySelector('a[href*="archive=1"]')).toBeNull();
+  });
+  it("filters by the recorded person in the detail, preserving the active selection", async () => {
+    const api = stubApi(routes);
+    const { user, router } = renderRoute("/admin/audit?results=success&offset=20", { locale: "en" });
+    await waitFor(() => expect(document.querySelector('[data-fa="director-audit-detail"]')).toBeTruthy());
+    await user.click(document.querySelector('[data-fa="director-audit-detail"]')!);
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Events by this person" }),
+    );
+    await waitFor(() => expect(router.state.location.search).toContain("userId=" + entry.actor.userId));
+    expect(router.state.location.search).toContain("results=success");
+    expect(router.state.location.search).not.toContain("offset");
+    expect(
+      api.mock.calls.some(
+        ([u]) => String(u).startsWith(base + "?") && String(u).includes("userId=" + entry.actor.userId),
+      ),
+    ).toBe(true);
+  });
+  it("keeps observer outside both the director endpoint and the legacy audit list", async () => {
+    const u = lpsMe("observer");
+    u.user.organizationType = "observer";
+    const api = stubApi({ "GET /api/auth/me": { body: u } });
+    renderRoute("/admin/audit", { locale: "en" });
+    await screen.findByRole("heading", { name: "Overview" });
+    expect(api.mock.calls.some(([url]) => String(url).includes("/v1/audit"))).toBe(false);
+  });
+});

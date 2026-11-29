@@ -1,4 +1,140 @@
 {
+  "directorAudit": {
+    "auditTitle": "Audit Log",
+    "auditSubtitle": "Platform activity and its outcomes",
+    "close": "Close",
+    "filter": {
+      "search": "User, organization or object",
+      "role": "Role",
+      "action": "Event Type",
+      "result": "Status",
+      "sort": "Sort",
+      "reset": "Reset Filters",
+      "category": "Category"
+    },
+    "sort": {
+      "recent": "Newest First",
+      "oldest": "Oldest First",
+      "person": "By User",
+      "object": "By Object"
+    },
+    "column": {
+      "time": "Time",
+      "person": "User and Role",
+      "action": "Action",
+      "object": "Object",
+      "result": "Result",
+      "details": "Details"
+    },
+    "metric": {
+      "entries": "Events",
+      "success": "Successful",
+      "denied": "Denied",
+      "failed": "Errors",
+      "users": "Users",
+      "organizations": "Organizations"
+    },
+    "result": {
+      "success": "Succeeded",
+      "denied": "Denied",
+      "failed": "Failed",
+      "other": "Other result"
+    },
+    "empty": {
+      "title": "No Events Found",
+      "body": "Change your search or reset the filters"
+    },
+    "action": {
+      "lpsStatusChanged": "Localization project status changed",
+      "recordViewed": "Portfolio Data Viewed",
+      "surveyCompleted": "Inspection Completed",
+      "inquirySent": "Inquiry Sent",
+      "referenceUpdated": "Reference List Updated",
+      "profileViewed": "Company Profile Viewed",
+      "signIn": "Sign In",
+      "revisionSubmitted": "Revision Submitted for Review",
+      "catalogueExported": "Catalogue Export",
+      "profileVerified": "Profile Verified",
+      "accountInvited": "Account Invitation Sent",
+      "accessDenied": "Access Denied",
+      "documentDownloaded": "Document Downloaded",
+      "inquiryReplyReceived": "Inquiry reply received",
+      "signOut": "Sign Out",
+      "lpsEdit": "Localization project change",
+      "lpsRead": "Localization project viewed",
+      "catalogSearch": "Catalogue search",
+      "directorSummary": "Executive summary viewed",
+      "auditRead": "Event log viewed",
+      "auditExport": "Event log exported",
+      "lpsDashboard": "Localization summary viewed"
+    },
+    "detail": {
+      "open": "Open Event {id}",
+      "title": "Audit Event Details",
+      "time": "Time, Almaty",
+      "action": "Action",
+      "actor": "User",
+      "role": "Role",
+      "organization": "Organization",
+      "target": "Object",
+      "targetId": "Object ID",
+      "result": "Result",
+      "changes": "Available changes",
+      "noChanges": "No changes are available for this event.",
+      "before": "Before",
+      "after": "After",
+      "field": "Field",
+      "identifiers": "Only identifiers were recorded for this event.",
+      "personEvents": "Events by this person",
+      "organizationEvents": "Events from this organization",
+      "objectEvents": "Events for this object"
+    },
+    "export": "Export CSV",
+    "exportError": "Could not download the CSV file.",
+    "exporting": "Preparing CSV…",
+    "unknown": "Unknown",
+    "recorded": "Recorded action: {value}",
+    "type": {
+      "lpsEntry": "Localization project"
+    },
+    "field": {
+      "status": "Status",
+      "state": "State",
+      "role": "Role",
+      "potential": "Potential",
+      "localization_potential": "Localization potential"
+    },
+    "unknownRole": "Unknown role",
+    "values": {
+      "pending": "Pending",
+      "completed": "Completed",
+      "true": "Yes",
+      "false": "No",
+      "active": "Active",
+      "blocked": "Blocked",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "category": {
+      "access": "Access",
+      "profiles": "Profiles",
+      "inquiries": "Inquiries",
+      "localization": "Localization",
+      "documents": "Documents",
+      "exports": "Exports",
+      "integration": "Integration",
+      "administration": "Administration",
+      "forecast": "Forecast",
+      "diligence": "Due diligence",
+      "surveys": "Inspections",
+      "catalog": "Catalogue",
+      "other": "Other"
+    },
+    "exportTooLarge": "This selection is too large. Narrow the date range or filters to download the CSV.",
+    "unknownAction": "Unclassified action",
+    "recordedObject": "Recorded object: {value}"
+  },
   "directorOverview": {
     "heading": "Platform Activity",
     "subtitle": "Profile verification, organization inquiries and inspections",

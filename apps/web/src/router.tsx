@@ -203,7 +203,7 @@ export const routes: RouteObject[] = [
           {
             path: "admin/audit",
             handle: { title: "audit.title" } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/audit"), (m) => m.AuditPage),
+            lazy: lazyPage(() => import("@/features/director-audit/page"), (m) => m.PortalAuditPage),
           },
           {
             path: "admin/audit/snapshots",
