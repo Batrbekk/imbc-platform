@@ -6,3 +6,12 @@ export const ProfileChangesContext = createContext<(pending: boolean) => void>((
 export const ProfileReturnedContext = createContext(false);
 
 export const ProfileReviewLockContext = createContext(false);
+
+/**
+ * Режим правки опубликованного профиля (MAN-45) — общий для всех разделов, как в прототипе
+ * (`js/roles/manufacturer.js`, `beginEdit`): «Редактировать профиль» в боковой панели включает правку,
+ * и она остаётся включённой при переходе между разделами и после «Сохранить черновик».
+ * `null` — раздел показан вне рабочей области профиля: решение о правке остаётся у раздела.
+ */
+export type ProfileEditMode = { editing: boolean; setEditing: (editing: boolean) => void };
+export const ProfileEditModeContext = createContext<ProfileEditMode | null>(null);

@@ -9,7 +9,7 @@ import {
   type ProfileUnlockInput,
 } from "@imbc/contracts";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { api, ApiError } from "@/lib/api";
 import { CurrentSubmissionRequirements } from "./current-requirements";
 import { type MissingItem } from "./missing-label";
 import { MissingBySection } from "./missing-list";
+import { ProfileEditModeContext } from "./workspace-state";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 
 type Action = { kind: "send"; request: ProfileSubmitInput } | { kind: "unlock"; request: ProfileUnlockInput };
@@ -63,6 +64,7 @@ export function SubmissionWorkflow({
   const t = useTranslations("profileSubmission");
   const workspace = useTranslations("manufacturerProfileWorkspace");
   const client = useQueryClient();
+  const editMode = useContext(ProfileEditModeContext);
   // Keep the stale barrier through dialog dismissal and route remounts within this session.
   const reloadBarrierKey = ["profile", "submission-reload-required", overview.profileId] as const;
   const reloadBarrier = useQuery<boolean>({
@@ -174,6 +176,8 @@ export function SubmissionWorkflow({
           await api<unknown>("/v1/profiles/own/unlock", { method: "POST", json: action.request }),
         );
         setSuccess("unlocked");
+        // Unlocking is the request to change the profile: the published profile opens in edit mode (MAN-45).
+        editMode?.setEditing(true);
       }
       setAction(null);
       setAccurate(false);

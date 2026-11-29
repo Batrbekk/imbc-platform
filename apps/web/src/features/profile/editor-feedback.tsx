@@ -1,6 +1,7 @@
 import { displayCompleteness, type SectionKind, type SectionOverview } from "@imbc/contracts";
 import { useContext, type ReactNode } from "react";
-import { ProfileReviewLockContext, ProfileReturnedContext } from "./workspace-state";
+import { ProfileEditModeContext, ProfileReviewLockContext, ProfileReturnedContext } from "./workspace-state";
+import { Icon } from "@/portal/ui/icon";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
 
@@ -31,7 +32,19 @@ export function EditorState({
 }: Pick<SectionOverview, "readOnly" | "profileStatus" | "hasWorkingChanges"> & { editing?: boolean }) {
   const t = useTranslations("profileEditor");
   const returned = useContext(ProfileReturnedContext),
-    locked = useContext(ProfileReviewLockContext);
+    locked = useContext(ProfileReviewLockContext),
+    // Inside the workspace «Редактировать профиль» stands in the sidebar (prototype, PP:577) and the
+    // workspace shows the review notices; the section adds only the "saved but not sent" status (MAN-46).
+    workspace = useContext(ProfileEditModeContext) !== null;
+  if (workspace) {
+    const label = readOnly || locked ? "locked" : profileStatus === "verified" && !returned && hasWorkingChanges ? "workingChanges" : null;
+    return label ? (
+      <div className="mfr-notice" role="status">
+        <Icon name="info" />
+        <span>{t(label)}</span>
+      </div>
+    ) : null;
+  }
   return readOnly || locked ? (
     <Alert>
       <AlertDescription>{t("locked")}</AlertDescription>
@@ -98,12 +111,14 @@ export function EditorSaveBar({
   dirty: boolean;
   save: () => void;
   cancel: () => void;
-  edit: () => void;
+  /** Only outside the workspace: there «Редактировать профиль» is in the sidebar. */
+  edit?: () => void;
 }) {
   const t = useTranslations("profileEditor");
   const mobile = useSmallScreen(),
-    locked = useContext(ProfileReviewLockContext);
-  if (mobile || readOnly || locked) return null;
+    locked = useContext(ProfileReviewLockContext),
+    workspace = useContext(ProfileEditModeContext) !== null;
+  if (mobile || readOnly || locked || (!editing && (workspace || !edit))) return null;
   return (
     <footer className="mfr-form-footer">
       {editing ? (

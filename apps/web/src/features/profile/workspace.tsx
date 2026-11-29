@@ -1,5 +1,5 @@
 import { COMPLETENESS_SECTIONS, displayCompleteness, type OwnProfile, type SectionKind } from "@imbc/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
@@ -11,7 +11,7 @@ import { useManufacturerPortal } from "@/features/manufacturer-portal/data";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useRefreshOrigin } from "@/lib/live-refresh";
-import { buttonClass } from "@/portal/ui/button";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -19,7 +19,12 @@ import { FreshnessPanel } from "./freshness-panel";
 import { sectionPath, useOwnSections, useSubmissionState } from "./profile-data";
 import { useOwnProfileAuthority } from "./scope";
 import { SubmissionWorkflow } from "./submission-workflow";
-import { ProfileChangesContext, ProfileReturnedContext, ProfileReviewLockContext } from "./workspace-state";
+import {
+  ProfileChangesContext,
+  ProfileEditModeContext,
+  ProfileReturnedContext,
+  ProfileReviewLockContext,
+} from "./workspace-state";
 import { ProfileView } from "./workspace-summary";
 import "./workspace.css";
 
@@ -95,6 +100,23 @@ export function ProfileWorkspace({
       {t(published ? "previewLive" : "previewDraft")}
     </Link>
   );
+  const state = submission.data?.profileId === summary?.profileId ? submission.data : undefined;
+  // MAN-45: one edit mode for the whole published profile, kept in the query cache so that it survives
+  // moving between sections (each section route remounts the workspace), as `beginEdit` in the prototype.
+  const client = useQueryClient();
+  const editKey = ["profile", "edit-mode", summary?.profileId ?? "none"] as const;
+  const editFlag = useQuery<boolean>({ queryKey: editKey, queryFn: skipToken, initialData: false, gcTime: Infinity }).data;
+  const locked = Boolean(summary?.readOnly || reviewInProgress || pendingReview || state?.activeAssignmentId);
+  const canBeginEdit = (state?.profileStatus ?? summary?.profileStatus) === "verified" && !privateReturn && !locked;
+  // As in the prototype, the sidebar offers «Отправить изменения» only in edit mode; saved, unsent changes
+  // are announced in the section (MAN-46) and sent after «Редактировать профиль».
+  const editing = canBeginEdit && editFlag;
+  const setEditing = (value: boolean) => client.setQueryData(editKey, value);
+  useEffect(() => {
+    if (summary && state && !canBeginEdit && editFlag) client.setQueryData(editKey, false);
+  });
+  // Without the sections summary there is no sidebar: the section keeps its own Edit button.
+  const editMode = summary && !mobile ? { editing, setEditing } : null;
   const percent = summary ? displayCompleteness(summary.completenessPct) : null;
   const done = summary?.sections.filter(
     (s) =>
@@ -153,7 +175,6 @@ export function ProfileWorkspace({
     ]);
     for (const res of results) if (res.status === "rejected") throw res.reason;
   }
-  const state = submission.data?.profileId === summary?.profileId ? submission.data : undefined;
   const error = denied || ((profile.isError || overview.isError) && !summary);
   const navRail = (
     <nav
@@ -201,6 +222,7 @@ export function ProfileWorkspace({
   );
   return (
     <ProfileChangesContext.Provider value={setPending}>
+     <ProfileEditModeContext.Provider value={editMode}>
       <section data-screen="MFR-02" data-manufacturer-profile="" className="space-y-4 min-w-0">
         <PageTitle title={home ? t("title") : e(`sections.${kind}`)} />
         <PortalPageTitle title={t("title")} actions={mobile && preview} />
@@ -252,7 +274,14 @@ export function ProfileWorkspace({
                     )}
                     <div className="grid gap-2">
                       {preview}
-                      {summary && (
+                      {summary && canBeginEdit && !editing ? (
+                        <PortalButton
+                          primary
+                          icon="pencil-simple"
+                          label={e("edit")}
+                          onClick={() => setEditing(true)}
+                        />
+                      ) : summary && (
                         <SubmissionWorkflow
                           overview={summary}
                           state={state}
@@ -284,9 +313,7 @@ export function ProfileWorkspace({
                 notice(e(kind === "production" ? "optionalSoon" : "requiredSoon"))
               ) : (
                 <ProfileReturnedContext.Provider value={privateReturn}>
-                  <ProfileReviewLockContext.Provider
-                    value={Boolean(summary?.readOnly || reviewInProgress || pendingReview || state?.activeAssignmentId)}
-                  >
+                  <ProfileReviewLockContext.Provider value={locked}>
                     {children}
                   </ProfileReviewLockContext.Provider>
                 </ProfileReturnedContext.Provider>
@@ -310,6 +337,7 @@ export function ProfileWorkspace({
           </div>
         )}
       </section>
+     </ProfileEditModeContext.Provider>
     </ProfileChangesContext.Provider>
   );
 }
