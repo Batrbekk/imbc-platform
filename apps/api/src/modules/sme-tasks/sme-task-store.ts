@@ -27,6 +27,11 @@ const person = (alias: string) => {
   return sql`case when ${t}.id is not null then jsonb_build_object('id',${t}.id,'name',nullif(${t}.full_name,'')) else null end`;
 };
 const predicate = (parts: SQL[]) => (parts.length ? sql.join(parts, sql` and `) : sql`true`);
+/** A completed assessment ends this request, not subsequent independent work on the same programme record. */
+export function assessmentFinished(operation: string, requestedAt: SQL) {
+  const op = sql.identifier(operation);
+  return sql`${op}.action='agar_cdp.updated' and (${op}.after_record->>'updated_at')::timestamptz>=${requestedAt} and ${op}.after_record->>'status' in ('technical_assessment_done','report_issued','recommendations_in_progress','recommendation_issued','discontinued')`;
+}
 /** The canonical submission/request is itself the task. Events only supply non-profile ownership, history and survey receipts. */
 function sources(a: AuthUser) {
   return sql`src as (
@@ -44,7 +49,7 @@ function sources(a: AuthUser) {
     from sme_task_agar_sources(${a.id},${a.organizationId}) proof join agar_cdp_record r on r.id=proof.record_id and r.kind='agar'
     left join lateral(select * from sme_task_event e where e.agar_record_id=r.id order by revision desc limit 1) ev on true
     left join lateral(select (op.after_record->>'updated_at')::timestamptz at, op.after_record->>'status' status,op.actor_id actor from agar_cdp_operation op
-     where op.record_id=r.id and op.action='agar_cdp.updated' and op.after_record->>'status' in ('technical_assessment_done','report_issued','recommendations_in_progress','recommendation_issued','discontinued')
+     where op.record_id=r.id and ${assessmentFinished('op', sql`proof.requested_at`)}
      order by (op.after_record->>'updated_at')::timestamptz,op.id limit 1) done on true
   union all
   select d.id,'due_diligence',d.profile_id,d.requested_at,d.completed_at,case when d.completed_at is not null then 'completed' end,d.thread_id,null,coalesce(d.resolved_by,ev.owner_id),ev.revision

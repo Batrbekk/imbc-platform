@@ -449,4 +449,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('IMBC-25 AGAR requests on the re
     expect((await chooser()).mainRevisionId).not.toBe(after.mainRevisionId);
     expect(await check(await submit(m, fresh.eligibilityToken!, key), 200)).toEqual(receipt);
   });
+  it('protects an active requested assessment on transfer and retains independent SME programme maintenance after its first real outcome',async()=>{
+    const sme=new SmeTasksService(runtime,new AuditService(workflow.db)),cdp=new AgarCdpService(runtime,new AuditService(workflow.db),new AgarCdpPublicationService());
+    const other={...expert,id:randomUUID(),email:randomUUID()+'@agar.local'};
+    await owner.query("insert into user_accounts(id,organization_id,role,state,email)values($1,$2,'expert','active',$3)",[other.id,other.organizationId,other.email]);
+    const requested=(await sme.list(expert,'expert',{kind:'agar_assessment'},null)).items.find(t=>t.profileId===a.fixture.profile)!;
+    const transferred=await sme.change(admin,'agar_assessment',requested.id,'assign',{expectedRevision:requested.revision,expertId:other.id,comment:'Product assessment'},null);
+    const native=await cdp.read(other,a.fixture.profile,requested.id);
+    const input={expectedUpdatedAt:native.updatedAt,status:'technical_assessment_done',executionPercent:null,reportFileId:null,comment:null};
+    await expect(cdp.update(expert,a.fixture.profile,requested.id,input,randomUUID())).rejects.toMatchObject({status:403});
+    const done=await cdp.update(other,a.fixture.profile,requested.id,input,randomUUID());
+    expect((await sme.detail(other,'expert','agar_assessment',requested.id,null)).task).toMatchObject({status:'completed',owner:{id:other.id},productId:a.stable});
+    await expect(sme.change(other,'agar_assessment',requested.id,'release',{expectedRevision:transferred.task.revision},null)).rejects.toMatchObject({status:409});
+    expect((await cdp.update(expert,a.fixture.profile,requested.id,{...input,expectedUpdatedAt:done.updatedAt,status:'paused'},randomUUID())).status).toBe('paused');
+  });
+
 });
