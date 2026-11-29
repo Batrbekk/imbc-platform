@@ -1,5 +1,5 @@
 import {
-  type CatalogFilter, type CatalogProductMatch,
+  directorSummarySchema, type CatalogFilter, type CatalogProductMatch,
   type CatalogPage,
   type CompanyCardData,
   type CompanyPage,
@@ -36,7 +36,8 @@ import { catalogInternalCte } from './catalog-internal-query.js';
 import { catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { assertOverviewFiltersAllowed, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
+import type { AuthContext } from '../auth/auth.types.js';
+import { lacksPublishedRegion, assertOverviewFiltersAllowed, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
 
 const t = catalogVisible;
 const DASHBOARD_TTL_S = 60;
@@ -185,7 +186,9 @@ export class CatalogService {
   async search(f: CatalogFilter, scope: Scope, actor?: AuthUser, rosterMetadata=false): Promise<CatalogPage|InternalCatalogPage> {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
-      assertOverviewFiltersAllowed(f,!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register')));
+      const productScope=!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register'));
+      const observerAgar=v2 && actor?.role==='observer' && actual==='visible' && auth?.policy.can(actor.role,'dashboard.read','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible';
+      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar);
       const workOwner=privateWorkTenant(f,actor,auth?.policy);
       const roster=rosterMetadata && f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){
@@ -368,10 +371,13 @@ export class CatalogService {
     if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
     return catalogSnapshot(this.db,this.audit,actor,'dashboard.read',overview?'/v1/dashboard/overview':'/v1/dashboard',async(tx,auth)=>{
       const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
-      assertOverviewFiltersAllowed(f,canReadProducts);
+      const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
+      assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar);
       const conditions=[...this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy)),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
       const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${where})
-        select count(*)::int as total,count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
+        select count(*)::int as total,
+        ${overview?sql`count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",`:sql`` }
+        count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
         jsonb_build_object('active',count(*) filter(where update_status='active'),'outdated',count(*) filter(where update_status='outdated'),'unresponsive',count(*) filter(where update_status='unresponsive')) as "updateStatus",
         jsonb_build_object('tier_1',count(*) filter(where tier='tier_1'),'tier_2',count(*) filter(where tier='tier_2')) as tier,
         (select coalesce(jsonb_agg(r order by r.region),'[]'::jsonb) from(select f.code as region,count(distinct m.profile_id)::int as count from matched m
@@ -380,7 +386,7 @@ export class CatalogService {
         from matched`)).rows[0]!;
       const base={...result,generatedAt:new Date().toISOString()};
       return overview
-        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,where,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts)})
+        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,where,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts,canReadAgar)})
         : dashboardSchema.parse(base);
     });
   }
@@ -390,6 +396,19 @@ export class CatalogService {
    * unresponsive остаётся на карте и в счётчиках по статусу (OPR-33), счётчики по тиру — OPR-32.
    * Кеш Valkey на 60 секунд; запись не той формы или не JSON не отдаётся и перезаписывается.
    */
+  async directorSummary(auth:AuthContext,cookie:string|undefined) {
+    if (auth.user.role!=='director'||auth.user.organizationType!=='imbc'||!auth.mfaPassed||!auth.responsibilityAccepted||!cookie)
+      throw new ProblemException(403,'forbidden','Нет прав на это действие');
+    return catalogSnapshot(this.db,this.audit,auth.user,'dashboard.director_summary','/v1/dashboard/director-summary',async(tx,grant)=>{
+      if(grant?.scope!=='all'||grant.policy.can('director','dashboard.read','a_register')!=='all')
+        throw new ProblemException(403,'forbidden','Нет прав на это действие');
+      // Drizzle errors can include bound parameters. Never log/retain a failed query containing the BFF cookie.
+      const projection=await tx.execute<{v:unknown}>(sql`select public.portal_director_overview(${auth.user.id}::uuid,${auth.user.organizationId}::uuid,${auth.sessionId}::uuid,${cookie}::text) v`)
+        .then(r=>r.rows[0]?.v).catch(()=>{throw new ProblemException(503,'busy','Сводка временно недоступна');});
+      if(!projection)throw new ProblemException(403,'forbidden','Нет прав на это действие');
+      return directorSummarySchema.parse(projection);
+    });
+  }
   async overview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {
     if(!await catalogV2Available(this.db))
       throw new ProblemException(503,'busy','Обзор временно недоступен');

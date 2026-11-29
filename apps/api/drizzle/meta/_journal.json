@@ -505,6 +505,13 @@
       "when": 1795961648864,
       "tag": "0071_catalog_operator_work_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795963280361,
+      "tag": "0072_director_overview",
+      "breakpoints": true
     }
   ]
 }

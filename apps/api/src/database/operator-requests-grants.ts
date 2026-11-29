@@ -37,6 +37,9 @@ export async function applyOperatorRequestsGrants(
     "request_notification_guard()",
   ])
     await client.query(`GRANT EXECUTE ON FUNCTION ${f} TO ${q}`);
+  if ((await client.query("select to_regprocedure('public.portal_director_overview(uuid,uuid,uuid,text)') is not null installed")).rows[0]?.installed) {
+    await client.query(`GRANT EXECUTE ON FUNCTION public.portal_director_overview(uuid,uuid,uuid,text) TO ${q}`);
+  }
   if ((await client.query("select to_regclass('public.portal_inquiry') is not null installed")).rows[0]?.installed) {
     await client.query(`REVOKE ALL ON portal_inquiry,portal_inquiry_message,portal_inquiry_read,portal_inquiry_attachment,portal_inquiry_command,portal_inquiry_list_snapshot FROM ${q}`);
     for (const fn of [

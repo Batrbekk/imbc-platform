@@ -1,7 +1,9 @@
 import { CATALOG_AGAR_ROSTER_HEADER, CATALOG_DOWNLOAD_CONTEXT_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
-import { Controller, Get, Header, Headers, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Headers, Inject, Param, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import type {Request} from 'express';
+import {ENV,type Env} from '../../config/env.js';
 import { parseOrThrow } from '../../common/problem.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, Can } from '../auth/guards.js';
@@ -11,7 +13,7 @@ import { requireCatalogContext } from './catalog-context.js';
 @ApiTags('catalog')
 @Controller('v1')
 export class CatalogController {
-  constructor(private readonly catalog: CatalogService) {}
+  constructor(private readonly catalog: CatalogService,@Inject(ENV) private readonly env:Env) {}
 
   /** Поиск по видимым верифицированным профилям; фильтры — те же, что в адресе страницы (OPR-01…08). */
   // NFR-11 / OPR-04: preserve the common no-store response; Vary describes only the negotiated representation.
@@ -37,6 +39,14 @@ export class CatalogController {
     @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
     requireCatalogContext(auth, expected);
     return this.catalog.company(parseOrThrow(z.uuid(), profileId), auth.user.role, auth.user);
+  }
+
+  @Get('dashboard/director-summary')
+  @Can('dashboard.director_summary')
+  directorSummary(@Auth() auth:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?:string){
+    requireCatalogContext(auth,expected);
+    const cookie:unknown=req.cookies?.[this.env.SESSION_COOKIE_NAME];
+    return this.catalog.directorSummary(auth,typeof cookie==='string'?cookie:undefined);
   }
 
   @Get('dashboard/overview')

@@ -4,10 +4,13 @@ import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
-export function assertOverviewFiltersAllowed(f: CatalogFilter, allowed: boolean) {
-  if (!allowed && (f.productTier3 !== undefined || f.agarYear !== undefined))
+export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products) {
+  if ((!products && f.productTier3 !== undefined) || (!publicAgar && f.agarYear !== undefined))
     throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
 }
+
+/** A company with multiple published regions contributes zero to the unknown group. */
+export const lacksPublishedRegion=(profile:SQLWrapper)=>sql`not exists(select from catalog_profile_facet rf where rf.profile_id=${profile} and rf.facet='region')`;
 
 /** Current qualification is both in the public projection and in the exact verified producer graph. */
 export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
@@ -26,7 +29,7 @@ export async function requestedAgarRoster(tx: Database, year: number) {
   return { year, loaded: rows[0]!.loaded };
 }
 
-export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean) {
+export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts) {
   const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number }>(sql`
     with matched as materialized (
       select profile_id, organization_id from catalog_visible where ${where}
@@ -56,7 +59,7 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
     `)).rows;
   if (!production) throw new Error('Missing overview aggregate');
   const { tier3Manufacturers, ...facts } = production;
-  if (!canReadProducts) return { production: facts };
+  if (!canReadAgar) return { production: facts, ...(canReadProducts ? {tier3Manufacturers} : {}) };
   // This denominator is the visible annual roster, independent of the temporary dashboard filters.
   // Draft/withdrawn profiles must not affect the year, the public aggregate or the catalogue drill-down.
   const [agar] = (await tx.execute(sql`
@@ -76,5 +79,5 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
         'ceased',count(*) filter (where v.status='ceased')) as counts
     from cohort y left join visible v on v.program_year=y.year group by y.year
   `)).rows;
-  return { production: facts, tier3Manufacturers, agar };
+  return { production: facts, ...(canReadProducts ? {tier3Manufacturers} : {}), agar };
 }
