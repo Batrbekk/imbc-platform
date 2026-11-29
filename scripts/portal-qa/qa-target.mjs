@@ -1,6 +1,9 @@
 // Each browser session is tied to a specific locally owned test stack or a live SSH attestation.
 // A URL, synthetic email, environment flag or old release receipt is never sufficient.
 import { execFileSync } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createServer, request as httpRequest } from 'node:http';
+import { once } from 'node:events';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -243,4 +246,341 @@ async function createAuthority(e) {
       closed = true;
     },
   };
+}
+
+// NFR-11: the pin, a single HTTP exchange and its release occupy one SSH protocol slot.
+// Coalesce overlapping identity checks, not completed checks or request leases.
+export function createStageRequestSupervisor({
+  instance,
+  signal,
+  ensureCurrent,
+  exchange,
+  fail,
+  now = () => performance.now(),
+  wall = () => Date.now(),
+}) {
+  let queue = Promise.resolve(),
+    checking;
+  function enqueue(work) {
+    const result = queue.then(work);
+    queue = result.catch(() => {});
+    return result;
+  }
+  function ensure() {
+    return (checking ??= enqueue(async () => {
+      signal.throwIfAborted();
+      await ensureCurrent();
+      signal.throwIfAborted();
+    })
+      .catch(() => {
+        fail();
+        refuse();
+      })
+      .finally(() => {
+        checking = undefined;
+      }));
+  }
+  return {
+    ensure,
+    ask: (data) => enqueue(() => exchange(data)),
+    async request(send, callerSignal) {
+      signal.throwIfAborted();
+      callerSignal?.throwIfAborted();
+      await ensure();
+      return enqueue(async () => {
+        signal.throwIfAborted();
+        callerSignal?.throwIfAborted();
+        const nonce = randomBytes(16).toString('hex'),
+          start = now(),
+          startWall = wall(),
+          left = () => 6000 - Math.max(now() - start, wall() - startWall);
+        let timeout, during, operationError, value;
+        try {
+          const reply = await exchange({ op: 'pin', instance, nonce }, 6000);
+          check(reply?.pinned === nonce && Object.keys(reply).length === 1);
+          signal.throwIfAborted();
+          timeout = Math.min(4000, Math.floor(left() - 300));
+          check(timeout > 0);
+          during = AbortSignal.any([signal, AbortSignal.timeout(timeout), ...(callerSignal ? [callerSignal] : [])]);
+        } catch {
+          fail();
+          refuse();
+        }
+        try {
+          during.throwIfAborted();
+          value = await send({ signal: during, timeout });
+          during.throwIfAborted();
+        } catch (error) {
+          operationError = error;
+        }
+        try {
+          signal.throwIfAborted();
+          const budget = Math.floor(left());
+          check(budget > 0);
+          const result = await exchange({ op: 'done', nonce }, budget);
+          check(left() > 0 && result?.released === true && Object.keys(result).length === 1);
+        } catch {
+          fail();
+          refuse();
+        }
+        if (operationError) throw operationError;
+        return value;
+      });
+    },
+  };
+}
+
+const hopHeaders = [
+  'connection',
+  'proxy-connection',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'keep-alive',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+];
+function endToEnd(headers) {
+  const result = { ...headers };
+  const named = String(result.connection ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase());
+  for (const h of [
+    ...hopHeaders,
+    ...named,
+    'forwarded',
+    'x-forwarded-host',
+    'x-forwarded-proto',
+    'x-forwarded-for',
+    'x-original-url',
+    'x-rewrite-url',
+  ])
+    delete result[h];
+  return result;
+}
+async function readBounded(stream, limit) {
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of stream) {
+    length += chunk.length;
+    check(length <= limit);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, length);
+}
+function singleOriginHop(target, method, headers, body, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const req = httpRequest(target, { method, headers, agent: false, signal }, async (res) => {
+      try {
+        const outgoing = endToEnd(res.headers),
+          status = res.statusCode;
+        if (status >= 300 && status < 400 && outgoing.location) {
+          const targetLocation = new URL(outgoing.location, target);
+          check(targetLocation.origin === target.origin && !targetLocation.username && !targetLocation.password);
+        }
+        const bytes = await readBounded(res, 32 * 1024 * 1024);
+        signal.throwIfAborted();
+        resolve({ status, headers: outgoing, body: bytes });
+      } catch (error) {
+        res.destroy();
+        reject(error);
+      }
+    });
+    req.once('error', reject);
+    req.end(body);
+  });
+}
+
+// NFR-11: Chromium does not reroute network redirects through browserContext.route. Its HTTP
+// transport must therefore guard the actual hop, including authenticated GETs and 307 POST replays.
+export async function createStageBrowserTransport(origin, authority) {
+  const upstream = new URL(origin);
+  check(
+    upstream.origin === origin &&
+      upstream.protocol === 'http:' &&
+      upstream.hostname === '127.0.0.1' &&
+      upstream.port &&
+      !upstream.username &&
+      !upstream.password,
+  );
+  const username = 'qa',
+    password = randomBytes(24).toString('hex'),
+    token = Buffer.from('Basic ' + Buffer.from(username + ':' + password).toString('base64'));
+  const probePath = '/__qa_transport_' + randomBytes(16).toString('hex'),
+    proof = randomBytes(24).toString('hex');
+  const active = new AbortController();
+  const server = createServer(async (incoming, out) => {
+    const disconnect = new AbortController();
+    out.once('close', () => disconnect.abort());
+    const refuseHttp = (status, headers = {}) => {
+      if (!out.destroyed && !out.headersSent) {
+        out.writeHead(status, { ...headers, 'cache-control': 'no-store', 'content-length': '0' });
+        out.end();
+      }
+    };
+    try {
+      let target;
+      try {
+        target = new URL(incoming.url);
+      } catch {
+        return refuseHttp(403);
+      }
+      if (
+        target.origin !== origin ||
+        target.username ||
+        target.password ||
+        target.hash ||
+        incoming.headers.host !== upstream.host ||
+        !['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(incoming.method)
+      )
+        return refuseHttp(403);
+      const auth = Buffer.from(incoming.headers['proxy-authorization'] ?? '');
+      if (auth.length !== token.length || !timingSafeEqual(auth, token))
+        return refuseHttp(407, { 'proxy-authenticate': 'Basic realm="local-portal-qa"' });
+      if (target.pathname === probePath && !target.search && incoming.method === 'GET')
+        return refuseHttp(200, { 'x-imbc-qa-transport': proof });
+      const body = await readBounded(incoming, 20 * 1024 * 1024),
+        headers = endToEnd(incoming.headers);
+      headers.host = upstream.host;
+      const signal = AbortSignal.any([active.signal, disconnect.signal]);
+      const result = await authority.request(
+        ({ signal: pin }) => singleOriginHop(target, incoming.method, headers, body, AbortSignal.any([pin, signal])),
+        signal,
+      );
+      signal.throwIfAborted();
+      out.writeHead(result.status, result.headers);
+      out.end(result.body);
+    } catch {
+      refuseHttp(502);
+    }
+  });
+  const denyTunnel = (_req, socket) =>
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  server.on('connect', denyTunnel);
+  server.on('upgrade', denyTunnel);
+  server.requestTimeout = 15000;
+  server.headersTimeout = 10000;
+  server.keepAliveTimeout = 5000;
+  server.maxConnections = 128;
+  server.listen({ host: '127.0.0.1', port: 0, exclusive: true });
+  await once(server, 'listening');
+  let closing;
+  return {
+    proxy: { server: 'http://127.0.0.1:' + server.address().port, username, password },
+    probeUrl: origin + probePath,
+    matches: (value) => value === proof,
+    close() {
+      return (closing ??= (async () => {
+        active.abort();
+        const done = once(server, 'close');
+        server.close();
+        server.closeAllConnections();
+        await done;
+      })());
+    },
+  };
+}
+
+// NFR-11: prove Chromium uses the authenticated intermediary before the context receives
+// credentials. The random response proof exists only inside this process; no upstream request is needed.
+export async function verifyStageBrowserTransport(context, transport) {
+  const page = await context.newPage();
+  try {
+    const browserResponse = await page.goto(transport.probeUrl, { waitUntil: 'commit', timeout: 8000 });
+    check(
+      browserResponse?.status() === 200 && transport.matches(await browserResponse.headerValue('x-imbc-qa-transport')),
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+// NFR-11: Playwright's APIRequestContext can use CONNECT even for HTTP. Do not open a tunnel.
+// Send a single request to the exact authorized origin in a separate client inside the request pin.
+export async function stageApiRequest(factory, authority, page, origin, target, options = {}) {
+  const url = new URL(target);
+  check(url.origin === origin && url.pathname.startsWith('/api/') && !url.username && !url.password && !url.hash);
+  check(
+    Object.keys(options).every((k) =>
+      ['method', 'headers', 'timeout', 'maxRedirects', 'maxRetries', 'data', 'multipart'].includes(k),
+    ),
+  );
+  const headers = options.headers ?? {};
+  check(
+    Object.entries(headers).every(
+      ([k, v]) => k.toLowerCase() === 'cache-control' || (k.toLowerCase() === 'origin' && v === origin),
+    ),
+  );
+  const method = (options.method ?? 'GET').toUpperCase();
+  check(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method));
+  const context = page.context(),
+    cookies = await context.cookies(url.href);
+  const client = await factory.newContext({ storageState: { cookies, origins: [] }, ignoreHTTPSErrors: false });
+  let disposed = false;
+  const dispose = async () => {
+    if (!disposed) {
+      disposed = true;
+      await client.dispose();
+    }
+  };
+  try {
+    const result = await authority.request(async ({ signal, timeout }) => {
+      const cancel = () => void dispose().catch(() => {});
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        signal.throwIfAborted();
+        const r = await client.fetch(url.href, {
+          ...options,
+          method,
+          headers,
+          maxRedirects: 0,
+          maxRetries: 0,
+          timeout,
+        });
+        signal.throwIfAborted();
+        const status = r.status(),
+          body = await r.body(),
+          withCookies = r.headersArray().some((h) => h.name.toLowerCase() === 'set-cookie');
+        return { status, body, withCookies };
+      } finally {
+        signal.removeEventListener('abort', cancel);
+      }
+    });
+    if (result.withCookies) {
+      const after = (await client.storageState()).cookies;
+      const key = (c) => JSON.stringify([c.name, c.domain, c.path, c.partitionKey ?? null]);
+      const before = new Map(cookies.map((c) => [key(c), c])),
+        now = new Map(after.map((c) => [key(c), c]));
+      const changed = after.filter((c) => JSON.stringify(c) !== JSON.stringify(before.get(key(c))));
+      const dropped = cookies.filter((c) => !now.has(key(c)));
+      for (const c of dropped) await context.clearCookies({ name: c.name, domain: c.domain, path: c.path });
+      if (changed.length) await context.addCookies(changed);
+    }
+    return { status: () => result.status, json: async () => JSON.parse(result.body.toString('utf8')) };
+  } finally {
+    await dispose();
+  }
+}
+
+// NFR-11: only the calling QA helper may construct these two Mailpit GET paths; no headers,
+// credentials, retry or redirect are forwarded. Finish reading the body before releasing the pin.
+export async function stageMailJson(authority, target) {
+  const url = new URL(target);
+  check(
+    url.origin === 'http://127.0.0.1:18025' &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      ((url.pathname === '/dev-mail/api/v1/search' &&
+        [...url.searchParams.keys()].sort().join(',') === 'limit,query,start' &&
+        /^to:[a-z0-9-]+@[a-z0-9.-]+\.local$/.test(url.searchParams.get('query')) &&
+        url.searchParams.get('start') === '0' &&
+        url.searchParams.get('limit') === '10') ||
+        (/^\/dev-mail\/api\/v1\/message\/[a-zA-Z0-9_-]{1,160}$/.test(url.pathname) && !url.search)),
+  );
+  const result = await authority.request(({ signal }) => singleOriginHop(url, 'GET', {}, undefined, signal));
+  check(result.status === 200);
+  return JSON.parse(result.body.toString('utf8'));
 }

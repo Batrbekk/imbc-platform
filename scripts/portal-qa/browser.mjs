@@ -1,6 +1,6 @@
 // Run only against a local demo or an existing loopback tunnel to isolated staging.
 import assert from 'node:assert/strict';
-import {browserAuthority,gateBrowserRoute} from './qa-target.mjs';
+import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson} from './qa-target.mjs';
 
 // Do not load credentials, Playwright, or issue even an auth GET until the runtime is identified.
 const authority=await browserAuthority();
@@ -41,6 +41,9 @@ const homes = {
 };
 export const roles = Object.keys(homes);
 const module = await import(process.env.PORTAL_PLAYWRIGHT_MODULE || 'playwright');
+// NFR-11: only staging uses a private fixed-upstream intermediary and one HTTP request per attestation.
+const stage=process.env.PORTAL_QA_SCOPE==='isolated-staging';if(stage)assert(base==='http://127.0.0.1:18080'&&typeof authority.request==='function');
+const transport=stage?await createStageBrowserTransport(base,authority):undefined;
 const chrome = await module.chromium.launch({
   headless: true,
   executablePath: process.env.PORTAL_CHROME || undefined,
@@ -48,32 +51,46 @@ const chrome = await module.chromium.launch({
     '--disable-background-networking',
     '--no-first-run',
     '--no-default-browser-check',
-    '--no-proxy-server',
+    ...(stage?[]:['--no-proxy-server']),
     '--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   ],
-});
-authority.signal.addEventListener('abort',()=>void chrome.close().catch(()=>{}),{once:true});
-authority.signal.throwIfAborted();
+}).catch(async error=>{try{await transport?.close();}finally{await authority.close();}throw error;});
+const stopOnLoss=()=>Promise.allSettled([chrome.close(),transport?.close()]);
+authority.signal.addEventListener('abort',()=>{void stopOnLoss();},{once:true});
+if(authority.signal.aborted){await stopOnLoss();authority.signal.throwIfAborted();}
 export const browser={
   async newContext(options) {
     await assertQaWrite();
-    const context=await chrome.newContext({...options,serviceWorkers:'block'});
-    await context.route('**/*',route=>gateBrowserRoute(route,base,assertQaWrite));
-    return context;
+    if(stage)assert(!options?.storageState&&!options?.httpCredentials&&!options?.extraHTTPHeaders&&!options?.proxy);
+    const context=await chrome.newContext({...options,serviceWorkers:'block',...(transport?{proxy:transport.proxy}:{})});
+    try {
+      if(transport)await verifyStageBrowserTransport(context,transport);
+      await context.route('**/*',route=>gateBrowserRoute(route,base,transport?async()=>{}:assertQaWrite));
+      return context;
+    }catch(error){await context.close();throw error;}
   },
   async close() {
-    try{await chrome.close();}finally{await authority.close();}
+    try{await chrome.close();}finally{try{await transport?.close();}finally{await authority.close();}}
   }
 };
+export const scopedApiRequest=(page,target,options)=>stage
+  ? stageApiRequest(module.request,authority,page,base,target,options)
+  : page.request.fetch(target,options);
+async function readMail(url){
+  if(stage)return stageMailJson(authority,url);
+  const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(7000)});assert.equal(r.status,200);return r.json();
+}
+export function getMailMessage(id){
+  assert(typeof id==='string'&&/^[a-zA-Z0-9_-]{1,160}$/.test(id));
+  return readMail(new URL(mail.pathname.replace(/\/$/,'')+'/api/v1/message/'+encodeURIComponent(id),mail.origin));
+}
 export const dictionary = (locale) =>
   JSON.parse(readFileSync(new URL('../../apps/web/messages/' + locale + '.json', import.meta.url), 'utf8'));
 export const getMail = async (email) => {
   assert(typeof email === "string" && /^[a-z0-9-]+@[a-z0-9.-]+\.local$/.test(email), "Mailpit search requires a synthetic recipient");
   const query = new URL(mail.pathname.replace(/\/$/, '') + '/api/v1/search', mail.origin);
   query.search = new URLSearchParams({ query: 'to:' + email, start: '0', limit: '10' }).toString();
-  const r = await fetch(query, { redirect: 'error', signal: AbortSignal.timeout(7000) });
-  assert.equal(r.status, 200);
-  const body = await r.json();
+  const body = await readMail(query);
   return (body.messages ?? []).filter((m) => m.To?.some((a) => a.Address.toLowerCase() === email));
 };
 export async function signIn(role, locale, { existingOnly = false, noOtpResend = false, qaObserver, qaManufacturer } = {}) {

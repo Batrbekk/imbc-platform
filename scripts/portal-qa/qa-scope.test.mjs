@@ -4,6 +4,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createServer, request } from 'node:http';
+import { once } from 'node:events';
+import { createStageRequestSupervisor, createStageBrowserTransport } from './qa-target.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const dir = fileURLToPath(new URL('.', import.meta.url));
 test('an ordinary loopback URL does not start Chromium or open a test session without verified scope', () => {
@@ -123,4 +126,194 @@ test('the no-forwarding QA broker and the loopback tunnel are pinned independent
   }
   const single={PORTAL_STAGE_SSH_TARGET:env.PORTAL_STAGE_SSH_TARGET,PORTAL_STAGE_SSH_SOCKET_FILE:env.PORTAL_STAGE_SSH_SOCKET_FILE};
   const singleProof=bindStageTransports(single,probe,pid=>assert.equal(pid,'101'));singleProof.ensure();
+});
+
+test('NFR-11: pin/network/done exclude other protocol messages and use a fresh nonce', async () => {
+  const events = [];
+  let inflight;
+  const entered = Promise.withResolvers(),
+    finish = Promise.withResolvers();
+  const lease = createStageRequestSupervisor({
+    instance: 'a'.repeat(64),
+    signal: new AbortController().signal,
+    ensureCurrent: async () => {
+      events.push('verify');
+    },
+    exchange: async (x) => {
+      events.push(x.op);
+      if (x.op === 'pin') {
+        assert.equal(x.instance, 'a'.repeat(64));
+        assert.match(x.nonce, /^[a-f0-9]{32}$/);
+        assert.equal(inflight, undefined);
+        inflight = x.nonce;
+        return { pinned: x.nonce };
+      }
+      if (x.op === 'done') {
+        assert.equal(inflight, x.nonce);
+        inflight = undefined;
+        return { released: true };
+      }
+      return { ok: true };
+    },
+    fail: () => {},
+  });
+  const first = lease.request(async ({ signal, timeout }) => {
+    assert(!signal.aborted && timeout <= 4000);
+    entered.resolve();
+    await finish.promise;
+    return 13;
+  });
+  await entered.promise;
+  const queued = lease.ask({ op: 'other' });
+  assert.deepEqual(events, ['verify', 'pin']);
+  finish.resolve();
+  assert.equal(await first, 13);
+  await queued;
+  assert.deepEqual(events, ['verify', 'pin', 'done', 'other']);
+});
+test('NFR-11: stale pin, mismatched receipt and lost authority never dispatch a sensitive request', async () => {
+  for (const cause of ['late', 'mismatch', 'lost']) {
+    let clock = 10,
+      sent = 0,
+      failed = 0;
+    const ctl = new AbortController(),
+      events = [];
+    const lease = createStageRequestSupervisor({
+      instance: 'b'.repeat(64),
+      signal: ctl.signal,
+      now: () => clock,
+      ensureCurrent: async () => {},
+      exchange: async (x) => {
+        events.push(x.op);
+        if (x.op === 'pin') {
+          if (cause === 'late') clock += 6001;
+          if (cause === 'lost') ctl.abort();
+          return { pinned: cause === 'mismatch' ? 'wrong' : x.nonce };
+        }
+        return { released: true };
+      },
+      fail: () => {
+        failed++;
+      },
+    });
+    await assert.rejects(
+      lease.request(async () => {
+        sent++;
+      }),
+    );
+    assert.equal(sent, 0);
+    assert(failed > 0);
+  }
+});
+test('NFR-11: a fixed-origin transport refuses foreign destination, forged Host, missing authorization, CONNECT and external redirects', async () => {
+  const hits = [],
+    events = [],
+    up = createServer((req, res) => {
+      hits.push(req.url);
+      assert.equal(req.headers['proxy-authorization'], undefined);
+      if (req.url === '/redirect') res.setHeader('location', 'http://external.invalid/forbidden');
+      res.statusCode = req.url === '/redirect' ? 302 : 200;
+      res.end('fixture');
+    });
+  up.listen(0, '127.0.0.1');
+  await once(up, 'listening');
+  const origin = 'http://127.0.0.1:' + up.address().port;
+  const transport = await createStageBrowserTransport(origin, {
+    request: async (f) => {
+      events.push('pin');
+      try {
+        return await f({ signal: AbortSignal.timeout(4000), timeout: 4000 });
+      } finally {
+        events.push('done');
+      }
+    },
+  });
+  try {
+    const at = new URL(transport.proxy.server);
+    const send = (url, method = 'GET', host = new URL(origin).host, auth = true) =>
+      new Promise((resolve, reject) => {
+        const hdr = { host };
+        if (auth)
+          hdr['proxy-authorization'] =
+            'Basic ' + Buffer.from(transport.proxy.username + ':' + transport.proxy.password).toString('base64');
+        const q = request({ host: at.hostname, port: at.port, method, path: url, headers: hdr, agent: false });
+        q.on('response', (r) => {
+          r.resume();
+          r.once('end', () => resolve(r.statusCode));
+        });
+        q.on('connect', (r, socket) => {
+          socket.destroy();
+          resolve(r.statusCode);
+        });
+        q.on('error', reject);
+        q.end();
+      });
+    assert.equal(await send(origin + '/public', 'GET', new URL(origin).host, false), 407);
+    assert.equal(await send('http://external.invalid/'), 403);
+    assert.equal(await send(origin + '/public', 'GET', 'external.invalid'), 403);
+    assert.equal(await send('external.invalid:443', 'CONNECT'), 403);
+    assert.equal(await send(origin + '/redirect'), 502);
+    assert.equal(await send(origin + '/public'), 200);
+    assert.deepEqual(hits, ['/redirect', '/public']);
+    assert.deepEqual(events, ['pin', 'done', 'pin', 'done']);
+  } finally {
+    await transport.close();
+    up.closeAllConnections();
+    await new Promise((r) => up.close(r));
+  }
+});
+
+test('NFR-11: authority loss cancels the in-flight operation and forbids subsequent requests', async () => {
+  const ctl = new AbortController(),
+    entered = Promise.withResolvers();
+  let refused = 0,
+    nextSent = false;
+  const lease = createStageRequestSupervisor({
+    instance: 'f'.repeat(64),
+    signal: ctl.signal,
+    ensureCurrent: async () => {},
+    exchange: async (x) => ({ pinned: x.nonce }),
+    fail: () => {
+      refused++;
+    },
+  });
+  const response = lease.request(async ({ signal }) => {
+    entered.resolve();
+    await new Promise((_, reject) =>
+      signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true }),
+    );
+  });
+  await entered.promise;
+  ctl.abort();
+  await assert.rejects(response);
+  await assert.rejects(
+    lease.request(() => {
+      nextSent = true;
+    }),
+  );
+  assert.equal(nextSent, false);
+  assert.equal(refused, 1);
+});
+
+test('NFR-11: even a suspended monotonic clock cannot reuse a pin received after six seconds of wall time', async () => {
+  let wall = 1,
+    dispatched = false;
+  const guard = createStageRequestSupervisor({
+    instance: 'f'.repeat(64),
+    signal: new AbortController().signal,
+    now: () => 1,
+    wall: () => wall,
+    ensureCurrent: async () => {},
+    exchange: async (x) => {
+      wall = 6005;
+      return { pinned: x.nonce };
+    },
+    fail: () => {},
+  });
+  await assert.rejects(
+    guard.request(async () => {
+      dispatched = true;
+    }),
+  );
+  assert.equal(dispatched, false);
 });

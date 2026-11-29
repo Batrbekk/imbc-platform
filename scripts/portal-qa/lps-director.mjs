@@ -93,7 +93,7 @@ function owned(record, row) {
 }
 
 async function get(path, client = page) {
-  return client.request.get(base + path, { maxRedirects: 0, timeout: 7000, headers: { 'cache-control': 'no-cache' } });
+  return (await import('./browser.mjs')).scopedApiRequest(client,base + path, { maxRedirects: 0, timeout: 7000, headers: { 'cache-control': 'no-cache' } });
 }
 
 async function list(record) {
@@ -287,7 +287,7 @@ async function cleanup(record) {
     assert.equal(response.status(), 200);
     assert(owned(record, await response.json()));
     await (await import('./browser.mjs')).assertQaWrite();
-    const removed = await page.request.delete(base + path, {
+    const removed = await (await import('./browser.mjs')).scopedApiRequest(page,base + path, {method:'DELETE',
       headers: { origin: base },
       maxRedirects: 0,
       timeout: 7000,

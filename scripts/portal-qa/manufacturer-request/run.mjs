@@ -46,7 +46,7 @@ async function waitFor(check, timeout = 45000) {
 async function api(session, path, { method = 'GET', status = 200, ...data } = {}) {
   assert(path.startsWith('/api/'));
   if (!['GET','HEAD'].includes(method.toUpperCase())) await (await import('../browser.mjs')).assertQaWrite();
-  const response = await session.page.request.fetch(base + path, {
+  const response = await (await import('../browser.mjs')).scopedApiRequest(session.page,base + path, {
     method, headers: { origin: base, 'cache-control': 'no-cache' },
     timeout: 12000, maxRedirects: 0, ...data,
   });
@@ -63,11 +63,7 @@ async function api(session, path, { method = 'GET', status = 200, ...data } = {}
 const gone = (before, messages) => messages.filter((message) => !before.has(message.ID));
 const ids = (messages) => new Set(messages.map((message) => message.ID));
 async function fullMessage(message) {
-  const mail = new URL(process.env.PORTAL_MAIL);
-  mail.pathname = mail.pathname.replace(/\/$/, '') + '/api/v1/message/' + encodeURIComponent(message.ID);
-  const response = await fetch(mail, { redirect: 'error', signal: AbortSignal.timeout(6000) });
-  assert.equal(response.status, 200);
-  return response.json();
+  return (await import('../browser.mjs')).getMailMessage(message.ID);
 }
 function hasMailLink(message, route) {
   return (String(message.Text).match(/http:\/\/[^\s<>"']+/g) ?? []).some((value) => {
@@ -119,7 +115,7 @@ async function blockRegisteredAccount() {
   assert.equal(account.state, 'blocked');
   receipt.blocked = 1;
   if (owner) {
-    assert.equal((await owner.page.request.get(base + '/api/auth/me')).status(), 401);
+    assert.equal((await (await import('../browser.mjs')).scopedApiRequest(owner.page,base + '/api/auth/me',{maxRedirects:0})).status(), 401);
     receipt.blockedSession = 401;
   }
 }

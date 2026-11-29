@@ -1,6 +1,6 @@
 // Exclusive QA browser writes only. This adapter performs named, read-only staging attestations.
 import {createHash} from 'node:crypto';
-import {stagingTarget} from '../qa-target.mjs';
+import {createStageRequestSupervisor,stagingTarget} from '../qa-target.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {lstatSync,realpathSync,readFileSync,accessSync,constants} from 'node:fs';
 import {dirname,isAbsolute,resolve} from 'node:path';
@@ -104,33 +104,31 @@ async function openStage(){
   const terminate=()=>{child.stdin.end();if(child.exitCode===null)child.kill();};
   const exited=new Promise(resolve=>{const ended=()=>{live=false;if(!closing&&!closed)controller.abort(new Error('Staging attestation lost'));resolve();};child.once('exit',ended);child.once('error',ended);});
   const whileLive=()=>{if(!closed)terminate();};process.once('exit',whileLive);
-  // NFR-11: concurrent browser routes share one ordered request/reply stream.
-  let queue=Promise.resolve();
-  function ask(data){const next=queue.then(()=>exchange(data));queue=next.catch(()=>{});return next;}
-  async function exchange(data){
+  async function exchange(data,timeout=35000){
     check(!closed&&live);let timer;
     try{
       child.stdin.write(JSON.stringify(data)+'\n');
-      const r=await Promise.race([lines.next(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Staging scope timed out')),35000);})]);
+      const r=await Promise.race([lines.next(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Staging scope timed out')),timeout);})]);
       check(!r.done&&r.value.length<500);const result=JSON.parse(r.value);check(result?.refused!==true);return result;
     }catch{terminate();throw Error('Staging scope refused the named check');}
     finally{clearTimeout(timer);}
   }
+  const fail=()=>{controller.abort();terminate();};
+  const supervisor=createStageRequestSupervisor({instance,signal:controller.signal,exchange,fail,ensureCurrent:async()=>{
+    check(live&&!closing&&!closed&&!controller.signal.aborted);
+    transport.ensure();
+    const [keyBytes,stamp]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),readLoopback(receiptUrl)]);
+    check(sha(keyBytes)===sha(jwks)&&JSON.parse(stamp).instance===instance);
+    check((await exchange({op:'verify',instance})).ok===true&&live&&!closing&&!closed);
+  }});
+  const {ask}=supervisor;
   let imbcMailbox;
   try{child.stdin.write(JSON.stringify({revision:rev,checkpoint:cp})+'\n');
   const ready=await ask({op:'hello',case:mode,web:sha(jwks),mail:sha(last.ID),instance});check(ready.ready===true&&typeof ready.imbcMailbox==='boolean');
     imbcMailbox=ready.imbcMailbox;}
   catch(err){process.removeListener('exit',whileLive);terminate();throw err;}
   return {revision:rev,signal:controller.signal,imbcMailbox,commodityCode:'qa_synthetic_alpha_v1',
-    async ensure(){
-      try {
-      check(live&&!closing&&!closed&&!controller.signal.aborted);
-      transport.ensure();
-      const [keyBytes,stamp]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),readLoopback(receiptUrl)]);
-      check(sha(keyBytes)===sha(jwks)&&JSON.parse(stamp).instance===instance);
-      check((await ask({op:'verify',instance})).ok===true&&live&&!closing&&!closed);
-      } catch { controller.abort();terminate();throw Error('Staging identity lost'); }
-    },
+    ensure:supervisor.ensure,request:supervisor.request,
     async checkObserver({account,organization,run,hash}){
       check(mode==='observer'&&uuid.test(account)&&uuid.test(organization)&&runUuid.test(run)&&/^[a-f0-9]{64}$/.test(hash));
       return (await ask({op:'observer',account,organization,run,hash})).ok===true;

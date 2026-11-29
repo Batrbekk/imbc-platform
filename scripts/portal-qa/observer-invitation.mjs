@@ -185,11 +185,7 @@ try {
     assert(messages.length <= 1);
     return messages[0];
   }, isStaging ? 120000 : 45000);
-  const mail = new URL(wantMail);
-  mail.pathname = mail.pathname.replace(/\/$/, '') + '/api/v1/message/' + encodeURIComponent(message.ID);
-  const delivered = await fetch(mail, { redirect: 'error', signal: AbortSignal.timeout(8000) });
-  assert.equal(delivered.status, 200);
-  const { Text: text, To: recipients } = await delivered.json();
+  const { Text: text, To: recipients } = await (await import('./browser.mjs')).getMailMessage(message.ID);
   assert(recipients?.length === 1 && recipients[0]?.Address === email);
   assert(typeof text === 'string');
   const actions = (text.match(/http:\/\/[^\s<>"']+/g) ?? []).map(value => new URL(value))
