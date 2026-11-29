@@ -47,7 +47,13 @@ const base = {
   sourceSha256: digest,
   horizonEndYear: horizon,
 };
+const previewCell = z.string().max(32767).nullable();
+export const forecastIntakePreviewSchema = z.strictObject({
+  hasGroup: z.boolean(),
+  rows: z.array(z.strictObject({group: previewCell, code: previewCell, commodity: previewCell, subcategory: previewCell, unit: previewCell, total: previewCell})).max(4),
+});
 export const forecastIntakeReviewSchema = z.strictObject({
+  preview: forecastIntakePreviewSchema.optional(),
   ...base,
   ...totals,
   referenceSha256: digest,

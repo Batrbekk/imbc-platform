@@ -92,6 +92,11 @@ export class ForecastPublicationService {
           (await policyForTransaction(tx)).can('administrator', 'forecast.manage', 'f_forecast') !== 'all'
         )
           throw denial();
+        // Older installations use this endpoint. Modern publication additionally pins the
+        // edition revision and each registered commodity PDF under the same database lock.
+        if (action === 'publish' && (await tx.execute<{installed:boolean}>(sql`select to_regclass('public.portal_forecast_release') is not null installed`)).rows[0]?.installed) {
+          throw new ProblemException(409, 'forecast_documents_required', 'Публикация требует проверки привязанных PDF.');
+        }
         // Building the exact scope hashes a large edition, while lock acquisition remains bounded.
         if (extended) await tx.execute(sql`set local statement_timeout = '60s'`);
         return (await tx.execute<{ value: unknown }>(statement)).rows[0]?.value;

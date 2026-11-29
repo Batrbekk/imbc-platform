@@ -294,6 +294,7 @@ export class ForecastIntakeService {
         horizonEndYear,
         referenceSha256: reference.reference_sha256,
         classificationLabels: reference.classification_labels,
+        preview: parsed.preview,
         approvedAliases: aliases,
         sourceRows: parsed.sourceRows,
         draftRows: parsed.acceptedLines.length,

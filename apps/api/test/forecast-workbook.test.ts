@@ -89,6 +89,14 @@ function editConsolidatedXml(bytes: Buffer, edit: (xml: string) => string) {
 }
 
 describe('signed-off forecast workbook staging', () => {
+  it('ADM-12: previews at most four entered rows, the real horizon and optional group without returning source IDs, FPAL or other columns',async()=>{
+    const hs=header(2044);hs[10]='Commodity_group';const entry=row('0.003');entry[0]='do-not-project-id';entry[4]='do-not-project-fpal';entry[10]='Test grouping';
+    const parsed=await stageForecastWorkbook(await workbook(Array.from({length:5},()=>entry),hs),2044,approved);
+    expect(parsed.preview.hasGroup).toBe(true); expect(parsed.preview.rows).toHaveLength(4);
+    expect(parsed.preview.rows[0]).toEqual({group:'Test grouping',code:null,commodity:'Valves',subcategory:'Fittings',unit:'Piece',total:'0.003'});
+    expect(JSON.stringify(parsed.preview)).not.toContain('do-not-project');
+    const prior=await stageForecastWorkbook(await workbook([entry]),2031,approved);expect(prior.preview.hasGroup).toBe(false);expect(prior.preview.rows[0]?.group).toBeNull();
+  });
   it('retains the optional consolidated K Commodity_group only by its explicit title, including withheld rows; unrelated K/FPAL are never used',async()=>{
     const a=row(),b=row();a[10]='Source grouping';b[3]='unknown';b[10]='Awaiting classified row';
     const h=header();h[10]='Commodity_group';

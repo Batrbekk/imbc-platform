@@ -1,5 +1,21 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { startHttp, type HttpStand } from './support/http.js';
+import { startRequirementsRenderer } from './support/requirements-renderer.js';
+import { MemoryObjectStorage } from './support/memory-storage.js';
+import { FilesService } from '../src/modules/files/files.service.js';
+import { PortalForecastService } from '../src/modules/forecast/portal-forecast.service.js';
+import {
+  ForecastPdfUploadGuard,
+  PortalForecastAdminController,
+  PortalForecastDocumentsController,
+} from '../src/modules/forecast/portal-forecast.controller.js';
+import { TechnicalRequirementsViewerService } from '../src/modules/technical-requirements/technical-requirements-viewer.service.js';
+import type { AuthContext } from '../src/modules/auth/auth.types.js';
+import type { SessionService } from '../src/modules/auth/session.service.js';
+import type { Env } from '../src/config/env.js';
+
 import ExcelJS from 'exceljs';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -16,6 +32,8 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
   const owner = openTestPool(),
     name = 'fcdocs_' + randomUUID().replaceAll('-', '');
   let runtime: pg.Pool | undefined;
+  let http: HttpStand | undefined;
+  let renderer: Awaited<ReturnType<typeof startRequirementsRenderer>> | undefined;
   try {
     await resetDatabase(owner);
     await migrateThrough(owner, '0089_sme_agar_decision');
@@ -167,10 +185,103 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
     await expect(bind(first, await file(admin.id, true, 'technical_requirements'))).rejects.toMatchObject({
       code: 'PFD01',
     });
-    await bind(first, await file(admin.id, true));
+    // Real multipart BFF and private registration. The object adapter and Unix renderer are synthetic;
+    // role policy, workbook, object/version, SHA, data-class pin and final handoff locks are PostgreSQL.
+    const pdf = await readFile(new URL('./fixtures/files/sample.pdf', import.meta.url));
+    let rendered = 0,
+      revoked = false;
+    renderer = await startRequirementsRenderer((_path, bytes) => {
+      expect(bytes.equals(pdf)).toBe(true);
+      rendered++;
+    });
+    const env = { S3_BUCKET_FILES: 'qa-private', TECHNICAL_REQUIREMENTS_RENDERER_SOCKET: renderer.socket } as Env,
+      store = new MemoryObjectStorage();
+    const files = new FilesService(db, null as never, store, env, audit),
+      srv = new PortalForecastService(db, run, files),
+      viewer = new TechnicalRequirementsViewerService(null as never, db, store, env);
+    const resolve = async (k: string | undefined): Promise<AuthContext | null> => {
+      const user = k === 'admin-fixture' ? admin : k === 'sme-fixture' ? sme : null;
+      return user ? { user, sessionId: user.id, mfaPassed: true, responsibilityAccepted: true } : null;
+    };
+    const sessions: Pick<SessionService, 'resolve' | 'withCurrentSession'> = {
+      resolve,
+      async withCurrentSession(token, _before, use) {
+        const current = await resolve(token);
+        return current ? db.transaction((t) => use(current, t, () => !revoked)) : null;
+      },
+    };
+    http = await startHttp({
+      controllers: [PortalForecastAdminController, PortalForecastDocumentsController],
+      providers: [
+        { provide: PortalForecastService, useValue: srv },
+        { provide: TechnicalRequirementsViewerService, useValue: viewer },
+        ForecastPdfUploadGuard,
+      ],
+      sessions,
+    });
+    const hb = (a: AuthUser) => ({
+      origin: 'https://imbc.example.kz',
+      cookie: 'imbc-session=' + (a.id === admin.id ? 'admin-fixture' : 'sme-fixture'),
+      'x-imbc-forecast-account': a.id,
+      'x-imbc-forecast-organization': org,
+    });
+    const base = http.base + '/api/v1/';
+    expect((await fetch(base + 'admin/forecast/editions', { headers: hb(sme) })).status).toBe(403);
+    expect(
+      (await fetch(base + 'admin/forecast/editions', { headers: { ...hb(admin), 'x-imbc-forecast-account': sme.id } }))
+        .status,
+    ).toBe(409);
+    const form = new FormData();
+    form.set('file', new Blob([Uint8Array.from(pdf)], { type: 'application/pdf' }), 'qa-reference.pdf');
+    const url = base + 'admin/forecast/editions/' + first + '/commodities/' + c + '/pdf';
+    const uploaded = await fetch(url, {
+      method: 'POST',
+      headers: { ...hb(admin), 'x-imbc-forecast-revision': '1' },
+      body: form,
+    });
+    expect(uploaded.status, await uploaded.clone().text()).toBe(200);
+    expect(await uploaded.json()).toMatchObject({
+      versionId: first,
+      revision: 2,
+      items: [{ available: true, document: { name: 'qa-reference.pdf' } }],
+    });
+    expect(
+      (await fetch(url, { method: 'POST', headers: { ...hb(admin), 'x-imbc-forecast-revision': '1' }, body: form }))
+        .status,
+    ).toBe(409);
+
     await expect(pub(first, 1, old)).rejects.toMatchObject({ code: 'PFD02' });
     await pub(first, 2, old);
     const r1 = (await history()).current;
+    const page = (actor: AuthUser, path: string) =>
+      fetch(base + path, {
+        method: 'POST',
+        headers: { ...hb(actor), 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedAccountId: actor.id, expectedOrganizationId: org, page: 1, zoom: 'fit' }),
+      });
+    const visible = await fetch(base + 'forecast/commodity-documents', { headers: hb(sme) });
+    expect(visible.status).toBe(200);
+    expect(JSON.stringify(await visible.json())).not.toMatch(/fileVersionId|storageKey|checksum/);
+    const path = 'forecast/commodity-documents/' + r1.id + '/' + c + '/page';
+    const png = await page(sme, path);
+    expect(png.status, await png.clone().text()).toBe(200);
+    expect(png.headers.get('content-type')).toBe('image/png');
+    expect(png.headers.get('cache-control')).toContain('no-store');
+    expect(png.headers.get('x-imbc-page-count')).toBe('3');
+    const bytes = Buffer.from(await png.arrayBuffer());
+    expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    expect(bytes.includes(pdf)).toBe(false);
+    const staffPage = await page(admin, 'admin/forecast/editions/' + first + '/commodities/' + c + '/page');
+    expect(staffPage.status, await staffPage.clone().text()).toBe(200);
+    expect(staffPage.headers.get('content-type')).toBe('image/png');
+    await staffPage.arrayBuffer();
+    revoked = true;
+    const lost = await page(sme, path);
+    expect(lost.status).toBe(409);
+    expect(lost.headers.get('content-type')).not.toBe('image/png');
+    revoked = false;
+    expect(rendered).toBe(3);
+
     expect(r1).toMatchObject({ versionId: first, previousId: old, documents: 1 });
     await expect(save(first, 2)).rejects.toMatchObject({ code: 'PFP01' });
     const doc = () => q("select portal_forecast_documents('expert',$1,$2,'en',$3,null) v", [sme.id, org, r1.id]);
@@ -215,6 +326,8 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
       (await owner.query("select count(*)::int n from audit_entries where action='forecast.restored'")).rows[0].n,
     ).toBe(1);
   } finally {
+    await http?.close();
+    await renderer?.close();
     await runtime?.end();
     await owner.query('drop owned by ' + name).catch(() => {});
     await owner.query('drop role if exists ' + name);

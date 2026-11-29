@@ -72,7 +72,10 @@ export type ForecastStagingIssue = Readonly<{
   /** The issue cell, and server-produced correction evidence under an allowed field. */
   sourceValues: ForecastIssueSourceValues;
 }>;
+type ReviewCell = string | null;
+type ReviewRow = { group: ReviewCell; code: ReviewCell; commodity: ReviewCell; subcategory: ReviewCell; unit: ReviewCell; total: ReviewCell };
 export type ForecastStagingWorkbook = {
+  preview: {hasGroup:boolean;rows:ReviewRow[]};
   source: { sheet: 'consolidated'; sha256: string; byteLength: number };
   horizonEndYear: number;
   sourceRows: number;
@@ -165,6 +168,7 @@ export async function stageForecastWorkbook(
   ].sort();
   const sourceGroups: {rowNumber:number;label:string}[]=[];
   let groupColumn=false;
+  const preview:ReviewRow[]=[];
   let mapping: ReturnType<typeof headerMapping> | undefined;
   const acceptedLines: ForecastStagingLine[] = [];
   const withheldRows: number[] = [];
@@ -191,6 +195,12 @@ export async function stageForecastWorkbook(
       const label=group.value?.trim();
       if(group.kind!=='text'||!label||Array.from(label).length>500||/[\u0000-\u001f\u007f-\u009f]/u.test(label)) throw new InvalidForecastWorkbook();
       sourceGroups.push({rowNumber,label});
+    }
+    // The admin uploaded these cells. The preview has only the six reference columns;
+    // source IDs, FPAL, unrelated cells and evaluated formulas cannot be returned.
+    if (preview.length < 4) {
+      const value=(c:ForecastXmlCell|null|undefined)=>c&&(c.kind==='text'||c.kind==='number')?c.value:null;
+      preview.push({ group:value(group),code:value(cell('kpved_code')),commodity:value(cell('commodity')),subcategory:value(cell('subcommodity')),unit:value(cell('unit')),total:value(cell('total_quantity')) });
     }
     const start = issues.length;
     const issue = (
@@ -331,6 +341,7 @@ export async function stageForecastWorkbook(
     },
     horizonEndYear,
     sourceRows: acceptedLines.length + withheldRows.length,
+    preview:{hasGroup:groupColumn,rows:preview},
     sourceGroups,
     acceptedLines,
     withheldRows,

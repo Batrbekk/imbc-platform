@@ -25,6 +25,8 @@ import type { TechnicalRequirementsReader } from './technical-requirements-sessi
 const dimensions: Record<TechnicalRequirementsZoom, number> = { fit: 900, large: 1350, detail: 2048 };
 const readBudget = new FileReadBudget(MAX_FILE_BYTES * 2, 2, 1);
 
+export type RegisteredPdfBinding = Pick<TechnicalRequirementsRenderBinding, 'fileObjectId'|'fileVersionId'|'ownerId'|'byteSize'|'checksum'>;
+export type ProtectedPdfPurpose = 'technical_requirements'|'forecast_commodity_pdf';
 export interface RequirementsPageInput {
   expectedAccountId: string;
   expectedOrganizationId: string;
@@ -71,7 +73,7 @@ class RenderUnavailable extends Error {
   }
 }
 
-async function sendToRenderer(socketPath: string, pdf: Buffer, target: RequirementsPageInput, signal: AbortSignal) {
+async function sendToRenderer(socketPath: string, pdf: Buffer, target: Pick<RequirementsPageInput,'page'|'zoom'>, signal: AbortSignal) {
   const response = await new Promise<IncomingMessage>((accept, reject) => {
     const call = request(
       {
@@ -129,11 +131,11 @@ export class TechnicalRequirementsViewerService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  private async registeredObject(connection: Database, binding: TechnicalRequirementsRenderBinding, lock = false) {
+  async registeredObject(connection: Database, binding: RegisteredPdfBinding, lock = false, purpose: ProtectedPdfPurpose='technical_requirements') {
     const { rows: [file] } = await connection.execute<{ key: string }>(sql`
       select v.storage_key as key from file_object o join file_version v on v.file_object_id=o.id
       where v.id=${binding.fileVersionId} and o.id=${binding.fileObjectId} and o.organization_id=${binding.ownerId}
-        and o.purpose='technical_requirements' and o.data_class='f_forecast' and o.purge_requested_at is null
+        and o.purpose::text=${purpose} and o.data_class='f_forecast' and o.purge_requested_at is null
         and v.detected_media_type='application/pdf' and v.storage_verified_at is not null
         and v.byte_size=${binding.byteSize} and v.checksum=${binding.checksum}
       ${lock ? sql`for share of o,v` : sql.empty()}`);
@@ -146,6 +148,11 @@ export class TechnicalRequirementsViewerService {
   ) {
     const { page: _page, zoom: _zoom, ...target } = input;
     const binding = await this.authority.authorizeRender(actor, target, ip, undefined, reader);
+    return this.renderRegisteredPdf(actor,input,client,binding,'technical_requirements');
+  }
+
+  /** Only callers which have already pinned the exact protected registration may invoke the renderer. */
+  async renderRegisteredPdf<T extends RegisteredPdfBinding>(actor:AuthUser,input:Pick<RequirementsPageInput,'page'|'zoom'>,client:AbortSignal,binding:T,purpose:ProtectedPdfPurpose){
     const socket = this.env.TECHNICAL_REQUIREMENTS_RENDERER_SOCKET;
     const busy = () => requirementsViewerProblem(actor, 'technical_requirements_viewer_busy', 503);
     const unavailable = () => requirementsViewerProblem(actor, 'technical_requirements_page_unavailable', 422);
@@ -154,7 +161,7 @@ export class TechnicalRequirementsViewerService {
     let handedOff = false;
     try {
       release = readBudget.acquire(actor.id, binding.byteSize);
-      const storageKey = await this.registeredObject(this.db, binding);
+      const storageKey = await this.registeredObject(this.db, binding, false, purpose);
       if (!storageKey) throw unavailable();
       const inputPdf = await verifyStoredContent(this.storage, this.env.S3_BUCKET_FILES, storageKey, binding, true, {
         signal: client,

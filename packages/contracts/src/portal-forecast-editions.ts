@@ -30,6 +30,7 @@ export const portalForecastDeskSchema = z.strictObject({
   items: z.array(commodity.extend({ document: portalForecastDocSchema.nullable() })),
 });
 export const portalForecastReleaseSchema = z.strictObject({
+  author: z.string().max(500).nullable().optional(),
   id,
   versionId: id,
   previousId: id.nullable(),

@@ -129,6 +129,8 @@ import { ManufacturerForecastController, StaffForecastController } from './modul
 import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
 import { ForecastAdministrationModule } from './modules/forecast/forecast-administration.module.js';
 import { ForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
+import {PortalForecastAdminController,PortalForecastDocumentsController,ForecastPdfUploadGuard} from './modules/forecast/portal-forecast.controller.js';
+import {PortalForecastService} from './modules/forecast/portal-forecast.service.js';
 import { ForecastIntakeService } from './modules/forecast/forecast-intake.service.js';
 import { SmeTasksController, SmeTaskAssignmentsController } from './modules/sme-tasks/sme-tasks.controller.js';
 import { SmeTasksService } from './modules/sme-tasks/sme-tasks.service.js';
@@ -211,6 +213,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ManufacturerForecastController,
     StaffForecastController,
     ForecastIntakeController,
+    PortalForecastAdminController, PortalForecastDocumentsController,
     CatalogController,
     CatalogDeliveryController,
     PortalExportWorkspaceController,
@@ -293,6 +296,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     TechnicalRequirementsService,
     ManufacturerTechnicalRequirementsService,
     TechnicalRequirementsViewerService,
+    PortalForecastService,ForecastPdfUploadGuard,
     TechnicalRequirementsUploadGuard,
     DiligenceRunService,
     SiteSurveyService,

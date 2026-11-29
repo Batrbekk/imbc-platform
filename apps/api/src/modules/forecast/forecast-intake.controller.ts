@@ -76,10 +76,11 @@ export class ForecastIntakeController {
     const { expectedAccountId, expectedOrganizationId, ...input } = command(forecastIntakeReviewCommandSchema, body);
     bindReview(auth.user, expectedAccountId, expectedOrganizationId);
     const {
-      classificationLabels, sourceSha256, horizonEndYear, referenceSha256, sourceRows, draftRows, withheldRows, issueCount,
+      preview, classificationLabels, sourceSha256, horizonEndYear, referenceSha256, sourceRows, draftRows, withheldRows, issueCount,
     } = await this.intake.reviewPreparation(auth.user, await workbook(file), input, auditIp(request));
     return response(forecastIntakeReviewSchema, {
       reviewer: reviewer(auth.user), sourceSha256, horizonEndYear, referenceSha256, sourceRows, draftRows, withheldRows, issueCount,
+      ...(request.get('x-imbc-forecast-preview') === '1' ? {preview} : {}),
       classificationLabels: classificationLabels.map(({ names, ...label }) => ({
         ...label,
         names: Object.fromEntries(LOCALES.flatMap(locale => typeof names[locale] === 'string' ? [[locale, names[locale]]] : [])),

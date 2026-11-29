@@ -1,4 +1,4 @@
-import {editionInstalled,renewalRequired} from '../registration/portal-nda-store.js';
+import {renewalRequired} from '../registration/portal-nda-store.js';
 import {readRuntimeSettings,bindUploadPolicy} from '../admin/runtime-settings.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
@@ -41,6 +41,8 @@ type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean
 const ownOrganizationNames = new WeakMap<AuthContext,string>();
 export const currentOrganizationName = (auth:AuthContext)=>ownOrganizationNames.get(auth);
 const manufacturerStates = new WeakMap<AuthContext, ManufacturerPortalState>();
+const forecastEditors=new WeakSet<AuthContext>();
+export const hasForecastDocuments=(a:AuthContext)=>forecastEditors.has(a);
 const editors=new WeakSet<AuthContext>();
 export const hasPortalNdaEditor=(auth:AuthContext)=>editors.has(auth);
 const renewals = new WeakSet<AuthContext>();
@@ -312,9 +314,11 @@ export class SessionService {
       const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId);
       manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false, expanded:false });
     }
-    if (auth.mfaPassed && auth.responsibilityAccepted && await editionInstalled(db)){
-      if(row.role==='administrator'&&row.organizationType==='imbc')editors.add(auth);
-      if(await renewalRequired(db,row.userId,row.organizationId,row.role==='manufacturer')) renewals.add(auth);
+    if (auth.mfaPassed && auth.responsibilityAccepted){
+      const caps=(await db.execute<{nda:boolean;forecast:boolean}>(sql`select to_regclass('public.portal_nda_document') is not null as nda,to_regclass('public.portal_forecast_release') is not null as forecast`)).rows[0];
+      if(caps?.nda){if(row.role==='administrator'&&row.organizationType==='imbc')editors.add(auth);
+        if(await renewalRequired(db,row.userId,row.organizationId,row.role==='manufacturer')) renewals.add(auth);}
+      if(caps?.forecast && (row.role==='manufacturer'||row.role==='expert'||row.role==='administrator'||row.role==='director'))forecastEditors.add(auth);
     }
     if(!locked) bindUploadPolicy(auth,db);
     return { auth, validUntil: Math.min(row.expiresAt.getTime(), row.lastSeenAt.getTime() + idleMs) };
