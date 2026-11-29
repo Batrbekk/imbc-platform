@@ -55,6 +55,7 @@ async function fixture(fn, lag = 0) {
     if (url.pathname !== '/account') {
       const route = url.pathname,
         endpoint = {
+          '/reviews': '/api/v1/reviews/queue',
           '/dashboard': '/api/v1/dashboard/overview',
           '/catalog': '/api/v1/catalog/search',
           '/lps/operator': '/api/v1/lps/operator/projects',
@@ -77,6 +78,7 @@ async function fixture(fn, lag = 0) {
             : '<section id="view-op04"><div id="op04-kpi-strip">KPI</div><div id="op04-data-container">' +
               (mode === 'empty' || mode === 'wrong-empty' ? empty('op04') : rowLps) +
               '</div></section>';
+      if (route === '/reviews') fragment = '<p role="status" data-cabinet-result="reviews">1</p>';
       if (mode === 'stuck') fragment = '<p role="status">Loading</p>';
       if (mode === 'dto-rejected')
         fragment += '<div role="alert" class="error-retry"><div class="empty-state">Rejected DTO</div></div>';
@@ -134,6 +136,7 @@ async function fixture(fn, lag = 0) {
           path: route + '?mode=' + mode,
           api: {
             '/account': '/api/auth/me',
+            '/reviews': '/api/v1/reviews/queue',
             '/dashboard': '/api/v1/dashboard/overview',
             '/catalog': '/api/v1/catalog/search',
             '/lps/operator': '/api/v1/lps/operator/projects',
@@ -230,5 +233,16 @@ test('a responsive navigation check opens the mobile sheet, inspects its links a
       .evaluate((e) => e.remove());
     await assert.rejects(assertMobileAccountMenu(page, fixtureNav), { name: 'AssertionError' });
     assert.deepEqual(page.viewportSize(), viewport);
+  });
+});
+
+// GEN-08, NFR-11: a successful GET never certifies a legacy route stuck behind its loading heading.
+test('a staff queue with HTTP 200 still requires the visible query result or its genuine empty state', async () => {
+  await fixture(async (visit) => {
+    const row = await visit('stuck', 850, '/reviews');
+    assert.equal(row.dataStatus, 200);
+    assert.equal(row.passed, false);
+    assert.equal(row.failurePhase, 'render');
+    assert.equal((await visit('good', 1800, '/reviews')).passed, true);
   });
 });

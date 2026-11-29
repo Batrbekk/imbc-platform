@@ -193,9 +193,9 @@ function AuditContent({
           ) : results.isFetching ? (
             <p role="status">{t("loading")}</p>
           ) : !total || !results.data || results.data.items.length === 0 ? (
-            <p role="status">{t("empty")}</p>
+            <p data-cabinet-result={results.data ? "audit" : undefined} role="status">{t("empty")}</p>
           ) : (
-            <Table aria-label={t("title")}>
+            <Table data-cabinet-result="audit" aria-label={t("title")}>
               <TableHeader>
                 <TableRow>
                   {(["time", "userId", "organizationId", "action", "object", "outcome", "changes"] as const).map(

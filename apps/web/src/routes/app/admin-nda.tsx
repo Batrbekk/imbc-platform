@@ -331,7 +331,7 @@ function Workspace({
           ) : (
             <>
               {page.data?.items.length ? (
-                <Table>
+                <Table data-cabinet-result="nda-versions">
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("version")}</TableHead>
@@ -363,7 +363,7 @@ function Workspace({
                   </TableBody>
                 </Table>
               ) : (
-                <p className="text-sm text-muted-foreground">{t("empty")}</p>
+                <p data-cabinet-result={page.data ? "nda-versions" : undefined} className="text-sm text-muted-foreground">{t("empty")}</p>
               )}
               <div className="flex flex-wrap gap-2">
                 {before !== undefined && (

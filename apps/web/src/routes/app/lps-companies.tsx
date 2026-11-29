@@ -45,7 +45,7 @@ function ScopedCompaniesPage() {
     <div aria-live="polite">{notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}</div>
     <CompanySearch key={q} initial={q} search={(q) => setSearch(q ? { q } : {})} />
     {result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : result.isPending ? <p role="status">{t("loading")}</p> : result.data && <>
-      <p role="status" className="text-sm text-muted-foreground">{t("foundCompanies", { count: result.data.total, total: format.number(result.data.total) })}</p>
+      <p data-cabinet-result="lps-companies" role="status" className="text-sm text-muted-foreground">{t("foundCompanies", { count: result.data.total, total: format.number(result.data.total) })}</p>
       {result.data.items.length ? <div className="overflow-x-auto rounded-lg border"><Table><TableHeader><TableRow><TableHead>{t("columns.company")}</TableHead><TableHead>{t("columns.countries")}</TableHead><TableHead>{t("savedAt")}</TableHead>{editable && <TableHead>{t("actions")}</TableHead>}</TableRow></TableHeader><TableBody>{result.data.items.map((row) => <TableRow key={row.id}>
         <TableCell className="font-medium wrap-anywhere">{row.name}</TableCell><TableCell>{row.countries.length ? row.countries.map((item) => <div key={item.id}>{entryDisplayName(item.names, locale, item.code)}</div>) : t("unknown")}</TableCell><TableCell>{format.dateTime(row.updatedAt)}</TableCell>
         {editable && <TableCell><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setEditor(row); setDirty(false); }}>{t("edit")}</Button><Button size="sm" variant="outline" onClick={() => setDeleted(row)}>{t("delete")}</Button></div></TableCell>}

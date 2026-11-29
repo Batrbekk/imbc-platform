@@ -7,17 +7,60 @@ const cleanType = (e) => (e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name ||
 const timeoutError = () => Object.assign(new Error('Cabinet route deadline exceeded'), { name: 'TimeoutError' });
 const problemSelector =
   '[data-slot=alert][class*="text-destructive"], .error-retry[role=alert], [role=alert].text-destructive';
-const readySelector = {
-  '/profile': 'dl dd',
-  '/account': 'dl dd',
-  // The same filter is present both for an empty inbox and once real items have rendered.
-  '/manufacturer/requests': '[data-slot="select-trigger"]',
+// GEN-08, NFR-11: each legacy screen must render a node gated on its own query result.
+const resultNodes = {
+  'v1/reviews/queue': 'reviews',
+  'v1/reviews/assignment-queue': 'reviews',
+  'v1/lps/entries': 'lps-entries',
+  'v1/lps/dashboard': 'lps-dashboard',
+  'v1/lps/companies': 'lps-companies',
+  'v1/site-survey-requests': 'survey-count',
+  'v1/audit': 'audit',
+  'v1/lps/audit': 'audit',
+  'v1/admin/nda/versions': 'nda-versions',
+  'v1/imbc/nda/versions': 'nda-versions',
+  'v1/operator/imbc-requests': 'requests-operator-imbc',
+  'v1/operator/manufacturer-requests': 'requests-operator-manufacturer',
+  'v1/manufacturer/operator-requests': 'requests-manufacturer-manufacturer',
+  'v1/imbc/imbc-requests': 'requests-staff-imbc',
+  'v1/imbc/operator-requests': 'requests-staff-manufacturer',
+  'v1/imbc/request-reconciliation': 'requests-reconciliation',
+  'v1/admin/accounts': 'admin-accounts',
+  'v1/admin/forecast/versions': 'admin-forecast-versions',
+  'v1/admin/migration-invitations': 'admin-migration-invitations',
+  'v1/catalog/subscriptions': 'catalog-subscriptions',
+  'v1/imbc/forecast': 'forecast-staff',
+  'v1/forecast': 'forecast-manufacturer',
+  'v1/staff/technical-requirements': 'technical-requirements-staff',
+  'v1/technical-requirements': 'technical-requirements-manufacturer',
+  'v1/admin/technical-requirements/products': 'admin-technical-requirements',
 };
 
-// Match the visible screen to this response. A correct HTTP status and a page title do not prove rendering.
+// Compare the response to the visible page. Unknown routes have no default "ready" condition.
 async function screenMarkers(api, pathname, data) {
-  if (!['/api/v1/dashboard/overview', '/api/v1/lps/operator/projects', '/api/v1/catalog/search'].includes(api))
-    return { selectors: [readySelector[pathname] ?? 'h1'] };
+  const key = api.slice('/api/'.length);
+  if (Object.hasOwn(resultNodes, key)) return { selectors: ['[data-cabinet-result="' + resultNodes[key] + '"]'] };
+  if ((key === 'v1/profiles/own' && pathname === '/profile') || (key === 'auth/me' && pathname === '/account'))
+    return { selectors: ['dl dd'] };
+  if (key === 'v1/dashboard') {
+    const dto = await data.json();
+    assert(Number.isSafeInteger(dto?.total) && dto.total >= 0);
+    return { selectors: ['[data-cabinet-result="dashboard-total"]'], count: dto.total };
+  }
+  const dictionary = /^v1\/dictionaries\/(certificate_type|region)\/entries$/.exec(key);
+  if (dictionary) {
+    const dto = await data.json();
+    assert.equal(dto?.dictionary?.code, dictionary[1]);
+    assert(Array.isArray(dto.items));
+    if (!dto.items.length) return { selectors: ['[role=tabpanel] [data-slot="empty"]'] };
+    // Match without interpolating an arbitrary dictionary code into a CSS selector.
+    assert(typeof dto.items[0].code === 'string');
+    return { selectors: ['[role=tabpanel] [data-entry]'], entryCode: dto.items[0].code };
+  }
+  assert(
+    ['v1/dashboard/overview', 'v1/lps/operator/projects', 'v1/catalog/search'].includes(key),
+    'Unknown cabinet data contract',
+  );
   const dto = await data.json();
   assert(Number.isSafeInteger(dto?.total) && dto.total >= 0);
   if (api === '/api/v1/dashboard/overview')
@@ -136,13 +179,20 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     phase = 'render';
     // A polling page need not become globally idle. Wait for actual content or an explicit rendered error.
     await page.waitForFunction(
-      ([{ selectors, count }, problem]) => {
+      ([{ selectors, count, entryCode }, problem]) => {
         const main = document.querySelector('#main-content');
         const visible = (el) => !!el?.getClientRects().length;
         if (Array.from(main?.querySelectorAll(problem) ?? []).some(visible)) return true;
         if (
           !visible(main?.querySelector('h1')) ||
           !selectors.every((s) => Array.from(main.querySelectorAll(s)).some(visible))
+        )
+          return false;
+        if (
+          entryCode !== undefined &&
+          !Array.from(main.querySelectorAll('[role=tabpanel] [data-entry]')).some(
+            (el) => visible(el) && el.getAttribute('data-entry') === entryCode,
+          )
         )
           return false;
         if (count === undefined) return true;
@@ -155,7 +205,9 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     const main = page.locator('#main-content');
     assert.equal(await main.locator(problemSelector).count(), 0);
     assert((await main.innerText({ timeout: remaining() })).trim().length > 0);
-    assert.equal(new URL(page.url()).pathname, target.pathname);
+    const at = new URL(page.url());
+    assert.equal(at.pathname, target.pathname);
+    for (const [name, value] of target.searchParams) assert(at.searchParams.getAll(name).includes(value));
     phase = 'navigation-menu';
     await assertRoleMenu(page, nav, target.pathname, { timeout: remaining() });
     // Include the requests the screen has already started, without waiting on the next polling cycle.

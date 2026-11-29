@@ -97,7 +97,7 @@ function DashboardView({ publishedRegister }: { publishedRegister: boolean }) {
             <Card className="h-full transition-colors hover:border-primary/40">
               <CardHeader>
                 <CardDescription>{t(tile.label)}</CardDescription>
-                <CardTitle className="text-3xl tabular-nums">{format.number(value)}</CardTitle>
+                <CardTitle data-cabinet-result={tile.label === "total" ? "dashboard-total" : undefined} className="text-3xl tabular-nums">{format.number(value)}</CardTitle>
               </CardHeader>
             </Card>
           );

@@ -108,7 +108,7 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
       </CardContent></Card>
       {take.isError && <ReviewFailure error={take.error} retry={() => void result.refetch()} />}
       {result.isError ? <ReviewFailure error={result.error} retry={() => void result.refetch()} /> : parsed.valid && <>
-        {result.data && <p role="status" className="text-sm text-muted-foreground">{old("found", { count, total: format.number(count) })}</p>}
+        {result.data && <p data-cabinet-result="reviews" role="status" className="text-sm text-muted-foreground">{old("found", { count, total: format.number(count) })}</p>}
         <div className={cn("rounded-lg border", result.isFetching && "opacity-70")} aria-busy={result.isFetching}>
           <Table><TableHeader><TableRow><TableHead>{old("manufacturer")}</TableHead><TableHead>{old("status")}</TableHead>
             <TableHead>{old("assignee")}</TableHead>{!admin && <TableHead>{t("receivedAt")}</TableHead>}</TableRow></TableHeader>
