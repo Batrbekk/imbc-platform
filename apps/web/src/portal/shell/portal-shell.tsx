@@ -8,6 +8,7 @@ import brandMark from "@/portal/assets/brand.svg";
 import { Icon } from "@/portal/ui/icon";
 import { ToastStack } from "@/portal/ui/toast";
 
+import { AccountPanel } from "@/features/portal-account/profile";
 import { NoticeBell } from "@/features/portal-notices/view";
 import { catalogDownloadContext } from "@imbc/contracts";
 import { AccountMenu } from "./account-menu";
@@ -19,7 +20,7 @@ import { type PortalNavCounts, RoleNavItems } from "./role-nav";
 type ShellMenu = "lang" | "account" | "notice";
 const MENU_TRIGGER: Record<ShellMenu, string> = { lang: "lang-trigger-btn", account: "shell-account-btn", notice: "notification-bell-btn" };
 /** Щелчок внутри этих блоков не закрывает меню (`closeMenus` в js/app.js). */
-const MENU_AREAS = ".shell-language-control, .shell-account-control, .mobile-nav-settings, #notifications-anchor";
+const MENU_AREAS = ".shell-language-control, .shell-account-control, .mobile-nav-settings, #notifications-anchor, #notifications-popover";
 const COMPACT_QUERY = "(max-width: 768px)";
 
 /** Открыто не больше одного меню шапки; Escape возвращает фокус на его кнопку, щелчок вне — закрывает. */
@@ -145,6 +146,7 @@ export function PortalShell({
   const header = useRef<HTMLElement>(null);
   const sheet = useRef<HTMLDialogElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
+  const [profileContext, setProfileContext]=useState<string|null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const closeMobileNav = useCallback(() => {
@@ -211,6 +213,7 @@ export function PortalShell({
               me={me}
               logout={logout}
               open={menus.open === "account"}
+              onOpenProfile={()=>setProfileContext(catalogDownloadContext(me.user))}
               onToggle={() => menus.toggle("account")}
               onClose={menus.close}
             />
@@ -242,6 +245,7 @@ export function PortalShell({
           menus.close();
         }}
       />
+      {profileContext===catalogDownloadContext(me.user)&&<AccountPanel key={profileContext} me={me} close={()=>setProfileContext(null)}/>}
       <ToastStack />
     </div>
   );

@@ -109,7 +109,8 @@ async function screenMarkers(api, pathname, data) {
     return {selectors};
   }
   if (Object.hasOwn(resultNodes, key)) return { selectors: ['[data-cabinet-result="' + resultNodes[key] + '"]'] };
-  if ((key === 'v1/profiles/own' && pathname === '/profile') || (key === 'auth/me' && pathname === '/account'))
+  if (key==='auth/me' && pathname==='/account') {const dto=await data.json();assert(typeof dto.user?.email==='string' && typeof dto.user.role==='string');return {selectors:['[data-cabinet-result="personal-account"][data-account-role="'+dto.user.role+'"]']}}
+  if (key === 'v1/profiles/own' && pathname === '/profile')
     return { selectors: ['dl dd'] };
   if (key === 'v1/dashboard') {
     const dto = await data.json();

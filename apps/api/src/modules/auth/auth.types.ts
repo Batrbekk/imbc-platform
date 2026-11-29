@@ -13,6 +13,7 @@ export interface AuthUser {
 export interface AuthContext {
   sessionId: string;
   user: AuthUser;
+  organizationName?: string;
   mfaPassed: boolean;
   responsibilityAccepted: boolean;
   /** Условие доступа из PolicyMatrix для текущего действия (выставляет PolicyGuard). */

@@ -165,6 +165,7 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
       await db.update(schema.sessions).set({lastSeenAt:idleAt}).where(eq(schema.sessions.id,issued.id));
       const passive = () => fetch(base + '/api/auth/me', {headers:{cookie:env.SESSION_COOKIE_NAME+'='+issued.token,'x-imbc-passive-read':'1'}});
       const lastSeen = async () => (await db.query.sessions.findFirst({where:eq(schema.sessions.id,issued.id)}))?.lastSeenAt.getTime();
+      expect(await (await passive()).json()).not.toHaveProperty('organizationName');
       expect((await passive()).status).toBe(200);expect(await lastSeen()).toBe(idleAt.getTime());
       expect((await req('/auth/me')).status).toBe(200);expect((await lastSeen())!).toBeGreaterThan(idleAt.getTime());
       const current = '/v1/nda/initial';
@@ -180,6 +181,8 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
         gates: { mfa: true, responsibility: true, initialNdaRequired: true },
       });
       expect(pending).not.toHaveProperty('manufacturerProfilePublished');
+      const ownOrg=(await pool.query('select name from organizations where id=$1',[actor.organizationId])).rows[0].name;
+      expect(pending.organizationName).toBe(ownOrg);
       expect(await (await req('/v1/probe')).json()).toMatchObject({ code: 'initial_nda_required' });
       expect(await (await req('/v1/nda/current', { versionNumber: 1, accepted: true })).json())
         .toMatchObject({ code: 'initial_nda_required' });

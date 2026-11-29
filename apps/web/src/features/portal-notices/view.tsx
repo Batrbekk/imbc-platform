@@ -1,5 +1,6 @@
 import {type Role} from "@imbc/contracts";
 import {useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {Link,useLocation,useSearchParams} from "react-router";
 import {useTranslations} from "use-intl";
 import {Switch} from "@/components/ui/switch";
@@ -13,17 +14,19 @@ import {scope,useStream,useNoticeActions,useSettings} from "./stream";
 const code:Record<Role,string>={operator:"OP",expert:"SME",director:"GD",administrator:"ADM",observer:"OBS",manufacturer:"MFR"};
 export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onToggle:()=>void;onClose:()=>void}){
  const t=useTranslations("portalNotices"),f=useFormat(),feed=useStream(me,5,0,true),actions=useNoticeActions(me),panel=useRef<HTMLElement>(null),loc=useLocation();
- const data=feed.isError?undefined:feed.data;
- useEffect(()=>{if(open)panel.current?.querySelector<HTMLElement>("button,a")?.focus({preventScroll:true})},[open]);
+ const data=feed.isError?undefined:feed.data,small=useSmallScreen(),ts=useTranslations("portal.shell"),drawer=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const dialog=drawer.current;if(small&&dialog){if(open&&!dialog.open)dialog.showModal();else if(!open&&dialog.open)dialog.close()}if(open)panel.current?.querySelector<HTMLElement>("button,a")?.focus({preventScroll:true})},[open,small]);
+ const content=( <section id="notifications-popover" className="notification-popover" hidden={!open} ref={panel} role={small?undefined:"dialog"} aria-label={t("title")}>
+ <div className="notification-header"><div className="notification-header-line"><h2 id={small?"mobile-notification-title":undefined} className="notification-title">{t("title")}</h2>{small&&<button type="button" className="button button--ghost mobile-notification-close" aria-label={ts("close")} onClick={onClose}><Icon name="x"/></button>}</div></div>
+ <div className="notification-list thin-scroll" role="list">{data?.items.map(n=><div role="listitem" key={n.id}><button type="button" className="notification-row" data-read={String(n.read)} disabled={actions.busy} onClick={()=>void actions.mark(n.id,n.destination).then(ok=>{if(ok)onClose()})}><span className={n.read?"notification-dot-slot":"notification-dot"} aria-hidden="true"/><span><span className="notification-row-title">{t("events."+n.event)}</span><span className="notification-row-sub">{t("categories."+n.category)}</span><span className="notification-row-date">{f.dateNumeric(n.createdAt)} {n.emailDelivered&&t("sent")}</span></span></button></div>)}
+ {!data?.items.length&&<p className="notification-empty" role="status">{t(feed.isError?"error":!data?"loading":"empty")}</p>}</div>
+ {actions.failed&&<p role="alert">{t("openError")}</p>}
+ <div className="notification-footer"><Link className={buttonClass({small:true})} onClick={onClose} to="/notifications">{t("all")} <Icon name="arrow-right"/></Link></div></section>);
  return <div id="notifications-anchor" className="notifications-anchor">
  <button id="notification-bell-btn" className="shell-utility-button relative" type="button" aria-label={data?.unread?t("unread",{count:data.unread}):t("title")} aria-haspopup="dialog" aria-controls="notifications-popover" aria-expanded={open} aria-current={loc.pathname==="/notifications"?"page":undefined} onClick={onToggle}>
  <Icon name="bell"/><span id="notification-count" className={"shell-notification-badge"+(data?.unread?"":" hidden")} aria-hidden="true">{data?.unread??0}</span></button>
- <section id="notifications-popover" className="notification-popover" hidden={!open} ref={panel} role="dialog" aria-label={t("title")}>
- <div className="notification-header"><div className="notification-header-line"><h2 className="notification-title">{t("title")}</h2></div></div>
- <div className="notification-list thin-scroll" role="list">{data?.items.map(n=><div role="listitem" key={n.id}><button type="button" className="notification-row" data-read={String(n.read)} disabled={actions.busy} onClick={()=>void actions.mark(n.id,n.destination)}><span className={n.read?"notification-dot-slot":"notification-dot"} aria-hidden="true"/><span><span className="notification-row-title">{t("events."+n.event)}</span><span className="notification-row-sub">{t("categories."+n.category)}</span><span className="notification-row-date">{f.dateNumeric(n.createdAt)} {n.emailDelivered&&t("sent")}</span></span></button></div>)}
- {!data?.items.length&&<p className="notification-empty" role="status">{t(feed.isError?"error":!data?"loading":"empty")}</p>}</div>
- {actions.failed&&<p role="alert">{t("openError")}</p>}
- <div className="notification-footer"><Link className={buttonClass({small:true})} onClick={onClose} to="/notifications">{t("all")} <Icon name="arrow-right"/></Link></div></section></div>;
+ {small?createPortal(<dialog ref={drawer} className="mobile-notification-drawer" aria-labelledby="mobile-notification-title" onCancel={onClose}
+ onClick={e=>{if(e.target===e.currentTarget)onClose()}}>{content}</dialog>,document.body):content}</div>;
 }
 export function NoticesPage(){const me=useMe({revalidateSensitiveView:true}),t=useTranslations("portalNotices");return me.isError||!me.data?<p role="status">{t(me.isError?"error":"loading")}</p>:<Inbox key={scope(me.data)} me={me.data}/>}
 function Inbox({me}:{me:Me}){

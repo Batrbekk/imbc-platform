@@ -239,6 +239,7 @@ export class SessionService {
         idpLoggedOutAt: userAccounts.idpLoggedOutAt,
         organizationId: organizations.id,
         organizationType: organizations.type,
+        organizationName: organizations.name,
       })
       .from(sessions)
       .innerJoin(userAccounts, eq(userAccounts.id, sessions.userId))
@@ -285,6 +286,7 @@ export class SessionService {
       sessionId: row.sessionId,
       mfaPassed: row.mfaPassed,
       responsibilityAccepted: Boolean(accepted),
+      ...(row.mfaPassed && accepted ? {organizationName:row.organizationName} : {}),
       user: {
         id: row.userId,
         email: row.email,

@@ -201,6 +201,7 @@ export class AuthController {
     const published = manufacturerProfilePublished(auth);
     return {
       user: auth.user,
+      ...(auth.mfaPassed && auth.responsibilityAccepted && auth.organizationName ? {organizationName:auth.organizationName} : {}),
       ...(published === undefined ? {} : { manufacturerProfilePublished: published, manufacturerExtendedAccess: manufacturerExtendedAccess(auth) }),
       ...(auth.user.role === 'administrator' && auth.user.organizationType === 'imbc'
         ? { adminSessionScope: adminSessionScope(auth.sessionId) } : {}),

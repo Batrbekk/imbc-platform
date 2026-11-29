@@ -16,6 +16,16 @@ describe("personal notifications",()=>{
  const d=await screen.findByRole("dialog",{name:"Notifications"});expect(within(d).getByRole("button",{name:/News published/})).toBeTruthy();expect(marked).toBe(false);await user.keyboard("{Escape}");expect(document.activeElement).toBe(bell);
  await user.click(screen.getByRole("button",{name:"Mark all as read"}));await waitFor(()=>expect(bell.getAttribute("aria-label")).toBe("Notifications"));expect(fetch.mock.calls.filter(([,i])=>i?.method==="POST")).toHaveLength(1);
  });
+ it("shows a focus-trapped notification drawer on the phone and returns focus to the bell on Escape",async()=>{
+ mockSmallScreen(true);
+ stubApi({"GET /api/auth/me":{body:me},"GET /api/v1/notifications":{body:{items:[item],total:1,unread:1}}});
+ const old=HTMLDialogElement.prototype.showModal,close=HTMLDialogElement.prototype.close;
+ HTMLDialogElement.prototype.showModal=function(){this.setAttribute("open","")};HTMLDialogElement.prototype.close=function(){this.removeAttribute("open")};
+ try{const {user}=renderRoute("/notifications",{locale:"en"});const bell=await screen.findByRole("button",{name:"Notifications: 1 unread"});await user.click(bell);
+ const d=await screen.findByRole("dialog",{name:"Notifications"});expect(d.className).toBe("mobile-notification-drawer");expect(d.hasAttribute("open")).toBe(true);expect(within(d).getByRole("button",{name:"Close"})).toBe(document.activeElement);
+ await user.keyboard("{Escape}");await waitFor(()=>expect(d.hasAttribute("open")).toBe(false));expect(document.activeElement).toBe(bell);
+ }finally{HTMLDialogElement.prototype.showModal=old;HTMLDialogElement.prototype.close=close}
+ });
  it("limits email switches to supported categories and never offers to turn off required mail",async()=>{
  mockSmallScreen(false);let pref=true;const prefs=()=>({items:[{category:"inquiries",inApp:true,email:pref,emailConfigurable:true,version:pref?0:1},{category:"publications",inApp:true,email:true,emailConfigurable:false,version:0}]});
  const fetch=stubApi({"GET /api/auth/me":{body:me},"GET /api/v1/notifications":{body:{items:[],unread:0,total:0}},"GET /api/v1/notifications/settings":()=>Response.json(prefs()),"PUT /api/v1/notifications/settings/inquiries":(_url,i)=>{const p=JSON.parse(String(i?.body));expect(p).toEqual({inApp:true,email:false,expectedVersion:0});pref=false;return Response.json(prefs())}});

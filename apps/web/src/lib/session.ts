@@ -8,6 +8,7 @@ import { leaveApp } from "./leave-app";
 export { authDestination } from "./auth-navigation";
 
 export interface Me {
+  organizationName?: string;
   /** Confirmed publication of this manufacturer's own profile, after sign-in gates. */
   manufacturerProfilePublished?: boolean;
   manufacturerExtendedAccess?: boolean;

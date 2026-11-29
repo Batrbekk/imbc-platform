@@ -1226,6 +1226,10 @@
     "footer": "IMBC · Connecting with manufacturers"
   },
   "account": {
+    "organization": "Organization",
+    "copyEmail": "Copy email address",
+    "copied": "Copied",
+    "copyError": "Could not copy the email address.",
     "title": "My account",
     "description": "Your account details and sign-in security.",
     "details": "Account details",

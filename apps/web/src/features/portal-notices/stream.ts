@@ -23,7 +23,7 @@ export function useNoticeActions(me:Me) {
  if(lock.current)return;lock.current=true;B(true);F(false);
  try{await api(base+(id?"/"+id+"/read":"/read-all"),{method:"POST",headers:hdr(ctx)});if(!active.current)return;
  if(to)void navigate(destinationFor(me.user.role,to));
- await qc.invalidateQueries({queryKey:key(ctx)});
+ await qc.invalidateQueries({queryKey:key(ctx)});return true;
  }catch{if(active.current){F(true);void qc.invalidateQueries({queryKey:key(ctx)})}}finally{lock.current=false;if(active.current)B(false)}
  }
  return {mark,busy,failed};

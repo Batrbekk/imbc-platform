@@ -60,12 +60,14 @@ export function AccountMenu({
   logout,
   open,
   onToggle,
+  onOpenProfile,
   onClose,
 }: {
   me: Me;
   logout: Logout;
   open: boolean;
   onToggle: () => void;
+  onOpenProfile: () => void;
   onClose: () => void;
 }) {
   const t = useTranslations();
@@ -109,7 +111,7 @@ export function AccountMenu({
           {context && <span>{t(`portal.shell.${context}`)}</span>}
           <span translate="no">{email}</span>
         </div>
-        <button className="shell-menu-option" type="button" data-shell-action="profile" onClick={() => go("/account")}>
+        <button className="shell-menu-option" type="button" data-shell-action="profile" onClick={()=>{onClose();onOpenProfile()}}>
           <Icon name="user-circle" />
           <span>{t("portal.shell.myProfile")}</span>
         </button>

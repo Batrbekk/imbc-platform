@@ -265,7 +265,9 @@ describe("оболочка портала", () => {
     ]);
 
     await user.click(options[0]!);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
+    const identity=await screen.findByRole("dialog",{name:ru.portal.shell.myProfile});expect(within(identity).getByText("Айгерим Сапарова")).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/reviews");
+    await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog",{name:ru.portal.shell.myProfile})).toBeNull());
     expect(byId("account-menu").hidden).toBe(true);
 
     await user.click(byId("shell-account-btn"));
