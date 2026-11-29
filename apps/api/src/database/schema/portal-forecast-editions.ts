@@ -9,6 +9,7 @@ import {
   foreignKey,
   bigint,
   uniqueIndex,
+  index,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { id, createdAt } from './_shared.js';
@@ -52,6 +53,7 @@ export const portalForecastDocument = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.versionId, t.commodityId] }),
+    index('portal_forecast_document_file_object_idx').on(t.fileObjectId),
     foreignKey({
       columns: [t.fileVersionId, t.fileObjectId],
       foreignColumns: [fileVersion.id, fileVersion.fileObjectId],

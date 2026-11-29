@@ -12,8 +12,11 @@ Table portal_forecast_document {
   commodity_id uuid [not null, ref: > dictionary_entry.id]
   file_object_id uuid [not null, ref: > file_object.id]
   file_version_id uuid [not null]
-  indexes { (version_id, commodity_id) [pk] }
-  Note: 'One storage-verified PDF per actual commodity in the prepared rows. Approved before publication; immutable afterwards.'
+  indexes {
+    (version_id, commodity_id) [pk]
+    file_object_id [name: 'portal_forecast_document_file_object_idx']
+  }
+  Note: 'One storage-verified PDF per actual commodity in the prepared rows. Approved before publication; immutable afterwards. From 0093 file retention can test one file for a reference; the runtime cannot list this table or its file IDs.'
 }
 Ref: portal_forecast_document.(file_version_id,file_object_id) > file_version.(id,file_object_id)
 Table portal_forecast_release {

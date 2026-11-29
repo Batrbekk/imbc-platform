@@ -250,8 +250,20 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
         .status,
     ).toBe(409);
 
+    // Upgrade a real, privately registered draft in place. The cleanup role may ask if an
+    // object is retained, but has no direct access to draft or file IDs for enumeration.
+    const draftObject = (await owner.query('select file_object_id id from portal_forecast_document where version_id=$1 and commodity_id=$2', [first,c])).rows[0].id;
+    const orphanVersion = await file(admin.id,true);
+    const orphanObject = (await owner.query('select file_object_id id from file_version where id=$1',[orphanVersion])).rows[0].id;
+    await migrateThrough(owner, '0093_forecast_file_reference_check');
+    await applyAppRoleGrants(owner, name);
+    expect(await q('select public.file_has_references($1) v',[draftObject])).toBe(true);
+    expect(await q('select public.file_has_references($1) v',[orphanObject])).toBe(false);
+    await expect(q('select file_object_id from public.portal_forecast_document')).rejects.toMatchObject({code:'42501'});
+    await expect(q('select version_id from public.portal_forecast_document')).rejects.toMatchObject({code:'42501'});
     await expect(pub(first, 1, old)).rejects.toMatchObject({ code: 'PFD02' });
     await pub(first, 2, old);
+    expect(await q('select public.file_has_references($1) v', [draftObject])).toBe(true);
     const r1 = (await history()).current;
     const page = (actor: AuthUser, path: string) =>
       fetch(base + path, {
