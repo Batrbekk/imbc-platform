@@ -219,14 +219,14 @@ test('NFR-11: a fixed-origin transport refuses foreign destination, forged Host,
   await once(up, 'listening');
   const origin = 'http://127.0.0.1:' + up.address().port;
   const transport = await createStageBrowserTransport(origin, {
-    request: async (f) => {
+    withRequest: (work) => work(async (f) => {
       events.push('pin');
       try {
         return await f({ signal: AbortSignal.timeout(4000), timeout: 4000 });
       } finally {
         events.push('done');
       }
-    },
+    }),
   });
   try {
     const at = new URL(transport.proxy.server);
@@ -365,7 +365,7 @@ test('NFR-11: queued hops recheck their physical binding at the head of the queu
 test('NFR-11: the proxy passes a maximum 25 MiB synthetic file with multipart framing and bounds further bytes',async()=>{
   const sizes=[],server=createServer(async(req,res)=>{let size=0;for await(const chunk of req)size+=chunk.length;sizes.push(size);res.end();});
   server.listen(0,'127.0.0.1');await once(server,'listening');const origin='http://127.0.0.1:'+server.address().port;
-  const t=await createStageBrowserTransport(origin,{request:fn=>fn({signal:AbortSignal.timeout(4000)})}),at=new URL(t.proxy.server);
+  const t=await createStageBrowserTransport(origin,{withRequest:work=>work(fn=>fn({signal:AbortSignal.timeout(4000)}))}),at=new URL(t.proxy.server);
   const pre=Buffer.from('--fixture\r\nContent-Disposition: form-data; name="file"; filename="synthetic.bin"\r\n\r\n'),post=Buffer.from('\r\n--fixture--\r\n');
   const data=Buffer.alloc(25*1024*1024);const ok=pre.length+data.length+post.length;
   const send=(size,payload)=>new Promise((resolve,reject)=>{

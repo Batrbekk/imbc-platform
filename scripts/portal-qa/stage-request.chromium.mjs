@@ -324,3 +324,83 @@ test('NFR-11: four concurrent synthetic role logins finish serially in Chromium 
     await new Promise((r) => server.close(r));
   }
 });
+
+test('NFR-11: after a real logout control returns 401, graceful close drains the already admitted API cookie operation and broker ACK in order', async () => {
+  const { closeStageBrowser } = await import('./qa-target.mjs');
+  const protocol = [],
+    hits = [],
+    prep = Promise.withResolvers(),
+    release = Promise.withResolvers(),
+    cookieApplied = Promise.withResolvers();
+  const server = createServer((req, res) => {
+    hits.push(req.url);
+    if (req.url === '/api/auth/me') {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end('{}');
+    } else {
+      res.writeHead(200, { 'set-cookie': 'closedProof=yes; Path=/; HttpOnly', 'content-type': 'application/json' });
+      res.end('{}');
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const authority = createStageRequestSupervisor({
+    instance: 'a'.repeat(64),
+    signal: new AbortController().signal,
+    ensureCurrent: async () => {},
+    fail: () => {},
+    exchange: async (data) => {
+      protocol.push(data.op);
+      return data.op === 'pin' ? { pinned: data.nonce } : data.op === 'done' ? { released: true } : { closed: true };
+    },
+  });
+  const transport = await createStageBrowserTransport(origin, authority);
+  let chrome;
+  try {
+    chrome = await chromium.launch({
+      executablePath: process.env.PORTAL_CHROME,
+      headless: true,
+      args: ['--disable-background-networking'],
+    });
+    const context = await chrome.newContext({ proxy: transport.proxy, serviceWorkers: 'block' });
+    await verifyStageBrowserTransport(context, transport);
+    const page = await context.newPage();
+    assert.equal((await stageApiRequest(request, authority, page, origin, origin + '/api/auth/me')).status(), 401);
+    const held = {
+      context: () => ({
+        cookies: async (...args) => {
+          prep.resolve();
+          await release.promise;
+          return context.cookies(...args);
+        },
+        addCookies: async (...args) => {
+          await context.addCookies(...args);
+          cookieApplied.resolve();
+        },
+      }),
+    };
+    const accepted = stageApiRequest(request, authority, held, origin, origin + '/api/last');
+    await prep.promise;
+    const closing = closeStageBrowser(chrome, transport, authority);
+    await assert.rejects(stageApiRequest(request, authority, page, origin, origin + '/api/late'));
+    assert.deepEqual(protocol, ['pin', 'done']);
+    assert(chrome.isConnected());
+    release.resolve();
+    assert.equal((await accepted).status(), 200);
+    await cookieApplied.promise;
+    await closing;
+    assert.deepEqual(protocol, ['pin', 'done', 'pin', 'done', 'close']);
+    assert.deepEqual(hits, ['/api/auth/me', '/api/last']);
+    assert.equal(chrome.isConnected(), false);
+  } finally {
+    release.resolve();
+    try {
+      await transport.abort();
+    } finally {
+      await chrome?.close();
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
+  }
+});

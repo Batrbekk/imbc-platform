@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { finalizeCabinets } from './cabinet-finalization.mjs';
 import { base, browser, roles, signIn, signOut } from './browser.mjs';
 
 import { checkCabinetRoute } from './cabinet-route.mjs';
@@ -271,9 +271,5 @@ try {
     console.log(JSON.stringify({ role, passed: r.passed, failure: r.failure }));
   }
 } finally {
-  await browser.close();
-  receipt.finished = new Date().toISOString();
-  if (process.env.PORTAL_RECEIPT)
-    writeFileSync(process.env.PORTAL_RECEIPT, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
+  if (!await finalizeCabinets(receipt, () => browser.close(), process.env.PORTAL_RECEIPT)) process.exitCode = 1;
 }
-if (receipt.roles.some((r) => !r.passed)) process.exitCode = 1;

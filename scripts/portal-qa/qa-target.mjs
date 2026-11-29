@@ -257,12 +257,20 @@ export function createStageRequestSupervisor({
   exchange,
   fail,
   onUnknown = fail,
+  beforeClose = () => {},
   now = () => performance.now(),
   wall = () => Date.now(),
 }) {
   let queue = Promise.resolve(),
     terminal,
-    checking;
+    checking,
+    closing;
+  let sealed = false;
+  const admissions = new Set();
+  function accept() {
+    requireLive();
+    check(!sealed);
+  }
   function requireLive() {
     if (terminal) throw terminal;
     signal.throwIfAborted();
@@ -300,69 +308,117 @@ export function createStageRequestSupervisor({
       permanentlyRefuse();
     }
   }
-  function ensure() {
+  async function ensure() {
+    accept();
     return (checking ??= enqueue(verify).finally(() => {
       checking = undefined;
     }));
   }
-  return {
-    ensure,
-    ask: (data) => enqueue(() => exchange(data)),
-    async request(send, callerSignal) {
-      requireLive();
+  async function issueRequest(send, callerSignal) {
+    requireLive();
+    callerSignal?.throwIfAborted();
+    return enqueue(async () => {
       callerSignal?.throwIfAborted();
-      return enqueue(async () => {
-        callerSignal?.throwIfAborted();
-        await verify();
-        callerSignal?.throwIfAborted();
-        const nonce = randomBytes(16).toString('hex'),
-          start = now(),
-          startWall = wall(),
-          left = () => 6000 - Math.max(now() - start, wall() - startWall);
-        let timeout, during, value;
-        try {
-          const reply = await exchange({ op: 'pin', instance, nonce }, 6000);
-          check(reply?.pinned === nonce && Object.keys(reply).length === 1);
-          signal.throwIfAborted();
-          timeout = Math.min(4000, Math.floor(left() - 300));
-          check(timeout > 0);
-          during = AbortSignal.any([signal, AbortSignal.timeout(timeout), ...(callerSignal ? [callerSignal] : [])]);
-        } catch {
-          permanentlyRefuse();
-        }
-        async function release() {
-          signal.throwIfAborted();
-          const budget = Math.floor(left());
-          check(budget > 0);
-          const result = await exchange({ op: 'done', nonce }, budget);
-          check(left() > 0 && result?.released === true && Object.keys(result).length === 1);
-        }
-        // A browser navigation can cancel a queued resource before send() is ever entered.
-        // Only this provably unsent case can acknowledge release and keep the authority usable.
-        if (during.aborted) {
-          try {
-            await release();
-          } catch {
-            permanentlyRefuse();
-          }
-          during.throwIfAborted();
-        }
-        try {
-          during.throwIfAborted();
-          value = await send({ signal: during, timeout });
-          during.throwIfAborted();
-        } catch {
-          // NFR-11: timeout, cancellation or disconnect cannot prove the server did not commit.
-          // Never send done, attempt compensation or permit another request on this authority.
-          unknown();
-        }
+      await verify();
+      callerSignal?.throwIfAborted();
+      const nonce = randomBytes(16).toString('hex'),
+        start = now(),
+        startWall = wall(),
+        left = () => 6000 - Math.max(now() - start, wall() - startWall);
+      let timeout, during, value;
+      try {
+        const reply = await exchange({ op: 'pin', instance, nonce }, 6000);
+        check(reply?.pinned === nonce && Object.keys(reply).length === 1);
+        signal.throwIfAborted();
+        timeout = Math.min(4000, Math.floor(left() - 300));
+        check(timeout > 0);
+        during = AbortSignal.any([signal, AbortSignal.timeout(timeout), ...(callerSignal ? [callerSignal] : [])]);
+      } catch {
+        permanentlyRefuse();
+      }
+      async function release() {
+        signal.throwIfAborted();
+        const budget = Math.floor(left());
+        check(budget > 0);
+        const result = await exchange({ op: 'done', nonce }, budget);
+        check(left() > 0 && result?.released === true && Object.keys(result).length === 1);
+      }
+      // A browser navigation can cancel a queued resource before send() is ever entered.
+      // Only this provably unsent case can acknowledge release and keep the authority usable.
+      if (during.aborted) {
         try {
           await release();
         } catch {
-          unknown();
+          permanentlyRefuse();
         }
-        return value;
+        during.throwIfAborted();
+      }
+      try {
+        during.throwIfAborted();
+        value = await send({ signal: during, timeout });
+        during.throwIfAborted();
+      } catch {
+        // NFR-11: timeout, cancellation or disconnect cannot prove the server did not commit.
+        // Never send done, attempt compensation or permit another request on this authority.
+        unknown();
+      }
+      try {
+        await release();
+      } catch {
+        unknown();
+      }
+      return value;
+    });
+  }
+  // Reserve before reading an authenticated upload or preparing a cookie jar. A reservation
+  // admits exactly one future pin and expires when that preparation/request callback finishes.
+  async function withRequest(work) {
+    accept();
+    const ticket = Promise.withResolvers();
+    admissions.add(ticket.promise);
+    let open = true,
+      issued;
+    try {
+      return await work((send, signal) => {
+        check(open && !issued);
+        return (issued = issueRequest(send, signal));
       });
+    } finally {
+      open = false;
+      try {
+        await issued;
+      } catch {
+        /* The operation retains its error; terminal state is independently latched. */
+      }
+      admissions.delete(ticket.promise);
+      ticket.resolve();
+    }
+  }
+  return {
+    ensure,
+    withRequest,
+    async ask(data) {
+      accept();
+      check(data?.op !== 'close');
+      return enqueue(() => exchange(data));
+    },
+    async request(send, signal) {
+      accept();
+      return issueRequest(send, signal);
+    },
+    close() {
+      if (closing) return closing;
+      sealed = true;
+      return (closing = (async () => {
+        await Promise.all([...admissions]);
+        await queue;
+        requireLive();
+        await verify(); // Same physical binding and instance immediately before the final broker command.
+        beforeClose();
+        const response = await exchange({ op: 'close' });
+        check(response?.closed === true && Object.keys(response).length === 1);
+        requireLive();
+      })());
     },
   };
 }
@@ -460,8 +516,23 @@ export async function createStageBrowserTransport(origin, authority) {
     token = Buffer.from('Basic ' + Buffer.from(username + ':' + password).toString('base64'));
   const probePath = '/__qa_transport_' + randomBytes(16).toString('hex'),
     proof = randomBytes(24).toString('hex');
+  check(typeof authority.withRequest === 'function');
   const active = new AbortController();
+  let accepting = true,
+    closing;
+  const operations = new Set(),
+    sockets = new Map();
   const server = createServer(async (incoming, out) => {
+    const socket = incoming.socket;
+    sockets.set(socket, (sockets.get(socket) ?? 0) + 1);
+    let ended = false;
+    const finishResponse = () => {
+      if (ended) return;
+      ended = true;
+      if (sockets.has(socket)) sockets.set(socket, sockets.get(socket) - 1);
+    };
+    out.once('finish', finishResponse);
+    out.once('close', finishResponse);
     const disconnect = new AbortController();
     let drainPassive = false;
     const downstreamGone = () => {
@@ -475,6 +546,7 @@ export async function createStageBrowserTransport(origin, authority) {
         out.end();
       }
     };
+    if (!accepting) return refuseHttp(503);
     try {
       let target;
       try {
@@ -501,24 +573,43 @@ export async function createStageBrowserTransport(origin, authority) {
         ? maxFile + 1024 * 1024
         : maxFile;
       if (Number(incoming.headers['content-length'] ?? 0) > maxBody) return refuseHttp(413);
-      const body = await readBounded(incoming, maxBody),
-        headers = endToEnd(incoming.headers);
-      headers.host = upstream.host;
-      const signal = AbortSignal.any([active.signal, disconnect.signal]);
-      const result = await authority.request(({ signal: pin }) => {
-        drainPassive = passiveStageRead(incoming.method, target);
-        return singleOriginHop(target, incoming.method, headers, body, AbortSignal.any([pin, signal]));
-      }, signal);
-      signal.throwIfAborted();
-      if (out.destroyed || out.writableEnded) return;
-      out.writeHead(result.status, result.headers);
-      out.end(result.body);
+      // Admission happens before the first await; close cannot lose this upload between body and pin.
+      const operation = authority.withRequest(async (issue) => {
+        let body;
+        const bodyDeadline = setTimeout(() => incoming.destroy(), 15000);
+        try {
+          body = await readBounded(incoming, maxBody);
+        } finally {
+          clearTimeout(bodyDeadline);
+        }
+        const headers = endToEnd(incoming.headers);
+        headers.host = upstream.host;
+        const signal = AbortSignal.any([active.signal, disconnect.signal]);
+        const result = await issue(({ signal: pin }) => {
+          drainPassive = passiveStageRead(incoming.method, target);
+          return singleOriginHop(target, incoming.method, headers, body, AbortSignal.any([pin, signal]));
+        }, signal);
+        signal.throwIfAborted();
+        if (out.destroyed || out.writableEnded) return;
+        out.writeHead(result.status, result.headers);
+        out.end(result.body);
+      });
+      operations.add(operation);
+      try {
+        await operation;
+      } finally {
+        operations.delete(operation);
+      }
     } catch {
       refuseHttp(502);
     }
   });
   const denyTunnel = (_req, socket) =>
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  server.on('connection', (socket) => {
+    sockets.set(socket, 0);
+    socket.once('close', () => sockets.delete(socket));
+  });
   server.on('connect', denyTunnel);
   server.on('upgrade', denyTunnel);
   server.requestTimeout = 15000;
@@ -527,21 +618,41 @@ export async function createStageBrowserTransport(origin, authority) {
   server.maxConnections = 128;
   server.listen({ host: '127.0.0.1', port: 0, exclusive: true });
   await once(server, 'listening');
-  let closing;
+  function close() {
+    if (closing) return closing;
+    accepting = false;
+    // close() refuses new connections; already accepted handlers may still be running after
+    // their downstream socket went away (e.g. a passive read). Drain them separately.
+    const socketsClosed = new Promise((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+    // Chromium may speculatively open an idle connection without sending a request.
+    for (const [socket, count] of sockets) if (count === 0) socket.destroy();
+    return (closing = Promise.all([socketsClosed, Promise.allSettled([...operations])]).then(() => {}));
+  }
   return {
     proxy: { server: 'http://127.0.0.1:' + server.address().port, username, password },
     probeUrl: origin + probePath,
     matches: (value) => value === proof,
-    close() {
-      return (closing ??= (async () => {
-        active.abort();
-        const done = once(server, 'close');
-        server.close();
-        server.closeAllConnections();
-        await done;
-      })());
+    close,
+    abort() {
+      active.abort();
+      const stopped = close();
+      server.closeAllConnections();
+      return stopped;
     },
   };
+}
+
+// Stop admission on the same turn. Accepted uploads/direct cookie exchanges keep their own
+// single-use reservation and all pins; shutting Chromium first could turn an acknowledged run into an unknown write.
+export async function closeStageBrowser(chrome, transport, authority) {
+  const drains = await Promise.allSettled([transport.close(), authority.close()]);
+  try {
+    for (const result of drains) if (result.status === 'rejected') throw result.reason;
+  } finally {
+    await chrome.close();
+  }
 }
 
 // NFR-11: prove Chromium uses the authenticated intermediary before the context receives
@@ -576,53 +687,55 @@ export async function stageApiRequest(factory, authority, page, origin, target, 
   );
   const method = (options.method ?? 'GET').toUpperCase();
   check(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method));
-  const context = page.context(),
-    cookies = await context.cookies(url.href);
-  const client = await factory.newContext({ storageState: { cookies, origins: [] }, ignoreHTTPSErrors: false });
-  let disposed = false;
-  const dispose = async () => {
-    if (!disposed) {
-      disposed = true;
-      await client.dispose();
-    }
-  };
-  try {
-    const result = await authority.request(async ({ signal, timeout }) => {
-      const cancel = () => void dispose().catch(() => {});
-      signal.addEventListener('abort', cancel, { once: true });
-      try {
-        signal.throwIfAborted();
-        const r = await client.fetch(url.href, {
-          ...options,
-          method,
-          headers,
-          maxRedirects: 0,
-          maxRetries: 0,
-          timeout,
-        });
-        signal.throwIfAborted();
-        const status = r.status(),
-          body = await r.body(),
-          withCookies = r.headersArray().some((h) => h.name.toLowerCase() === 'set-cookie');
-        return { status, body, withCookies };
-      } finally {
-        signal.removeEventListener('abort', cancel);
+  return authority.withRequest(async (issue) => {
+    const context = page.context(),
+      cookies = await context.cookies(url.href);
+    const client = await factory.newContext({ storageState: { cookies, origins: [] }, ignoreHTTPSErrors: false });
+    let disposed = false;
+    const dispose = async () => {
+      if (!disposed) {
+        disposed = true;
+        await client.dispose();
       }
-    });
-    if (result.withCookies) {
-      const after = (await client.storageState()).cookies;
-      const key = (c) => JSON.stringify([c.name, c.domain, c.path, c.partitionKey ?? null]);
-      const before = new Map(cookies.map((c) => [key(c), c])),
-        now = new Map(after.map((c) => [key(c), c]));
-      const changed = after.filter((c) => JSON.stringify(c) !== JSON.stringify(before.get(key(c))));
-      const dropped = cookies.filter((c) => !now.has(key(c)));
-      for (const c of dropped) await context.clearCookies({ name: c.name, domain: c.domain, path: c.path });
-      if (changed.length) await context.addCookies(changed);
+    };
+    try {
+      const result = await issue(async ({ signal, timeout }) => {
+        const cancel = () => void dispose().catch(() => {});
+        signal.addEventListener('abort', cancel, { once: true });
+        try {
+          signal.throwIfAborted();
+          const r = await client.fetch(url.href, {
+            ...options,
+            method,
+            headers,
+            maxRedirects: 0,
+            maxRetries: 0,
+            timeout,
+          });
+          signal.throwIfAborted();
+          const status = r.status(),
+            body = await r.body(),
+            withCookies = r.headersArray().some((h) => h.name.toLowerCase() === 'set-cookie');
+          return { status, body, withCookies };
+        } finally {
+          signal.removeEventListener('abort', cancel);
+        }
+      });
+      if (result.withCookies) {
+        const after = (await client.storageState()).cookies;
+        const key = (c) => JSON.stringify([c.name, c.domain, c.path, c.partitionKey ?? null]);
+        const before = new Map(cookies.map((c) => [key(c), c])),
+          now = new Map(after.map((c) => [key(c), c]));
+        const changed = after.filter((c) => JSON.stringify(c) !== JSON.stringify(before.get(key(c))));
+        const dropped = cookies.filter((c) => !now.has(key(c)));
+        for (const c of dropped) await context.clearCookies({ name: c.name, domain: c.domain, path: c.path });
+        if (changed.length) await context.addCookies(changed);
+      }
+      return { status: () => result.status, json: async () => JSON.parse(result.body.toString('utf8')) };
+    } finally {
+      await dispose();
     }
-    return { status: () => result.status, json: async () => JSON.parse(result.body.toString('utf8')) };
-  } finally {
-    await dispose();
-  }
+  });
 }
 
 // NFR-11: only the calling QA helper may construct these two Mailpit GET paths; no headers,

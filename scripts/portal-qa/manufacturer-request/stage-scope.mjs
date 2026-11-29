@@ -123,7 +123,7 @@ async function openStage(){
     graceTimer=setTimeout(terminate,7500);
     void exited.then(()=>clearTimeout(graceTimer));
   };
-  const supervisor=createStageRequestSupervisor({instance,signal:controller.signal,exchange,fail,onUnknown,ensureCurrent:async()=>{
+  const supervisor=createStageRequestSupervisor({instance,signal:controller.signal,exchange,fail,onUnknown,beforeClose:()=>{closing=true;},ensureCurrent:async()=>{
     check(live&&!closing&&!closed&&!controller.signal.aborted);
     transport.ensure();
     const [keyBytes,stamp]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),readLoopback(receiptUrl)]);
@@ -138,7 +138,7 @@ async function openStage(){
     imbcMailbox=ready.imbcMailbox;}
   catch(err){process.removeListener('exit',whileLive);terminate();throw err;}
   return {revision:rev,signal:controller.signal,imbcMailbox,commodityCode:'qa_synthetic_alpha_v1',
-    ensure:supervisor.ensure,request:supervisor.request,
+    ensure:supervisor.ensure,request:supervisor.request,withRequest:supervisor.withRequest,
     async checkObserver({account,organization,run,hash}){
       check(mode==='observer'&&uuid.test(account)&&uuid.test(organization)&&runUuid.test(run)&&/^[a-f0-9]{64}$/.test(hash));
       return (await ask({op:'observer',account,organization,run,hash})).ok===true;
@@ -150,13 +150,17 @@ async function openStage(){
       x.operatorEmail==='operator@operator.local'&&x.outsiderEmail==='manufacturer@demo.local');
       const r=await ask({op:'counts',request:x.requestId});check(r.manufacturerMessages===3&&r.operatorMessages===1&&r.otherManufacturerMessages===0&&r.imbcMailboxMessages===Number(imbcMailbox));return r;},
     close(){return closePromise??=(async()=>{
-      closing=true;
+      let finished=false,exitTimer;
       try {
         if(unknownOutcome)throw unknownOutcome;
-        check(live);check((await ask({op:'close'})).closed===true);child.stdin.end();
+        await supervisor.close();
+        child.stdin.end();
+        await Promise.race([exited,new Promise((_,reject)=>{exitTimer=setTimeout(()=>reject(Error('QA broker did not exit after close')),5000);})]);
+        check(child.exitCode===0);finished=true;
       }finally{
+        clearTimeout(exitTimer);
         closed=true;process.removeListener('exit',whileLive);
-        if(!unknownOutcome)terminate();
+        if(!finished&&!unknownOutcome)terminate();
         await exited;
       }
     })();},

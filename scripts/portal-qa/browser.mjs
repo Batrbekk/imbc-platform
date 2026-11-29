@@ -1,6 +1,6 @@
 // Run only against a local demo or an existing loopback tunnel to isolated staging.
 import assert from 'node:assert/strict';
-import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson,stageAnonymousDocumentHead,qaLoginPolicy} from './qa-target.mjs';
+import {browserAuthority,gateBrowserRoute,createStageBrowserTransport,verifyStageBrowserTransport,stageApiRequest,stageMailJson,stageAnonymousDocumentHead,qaLoginPolicy,closeStageBrowser} from './qa-target.mjs';
 
 // Do not load credentials, Playwright, or issue even an auth GET until the runtime is identified.
 const authority=await browserAuthority();
@@ -56,12 +56,15 @@ const chrome = await module.chromium.launch({
     '--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   ],
 }).catch(async error=>{try{await transport?.close();}finally{await authority.close();}throw error;});
-const stopOnLoss=()=>Promise.allSettled([chrome.close(),transport?.close()]);
+const stopOnLoss=()=>Promise.allSettled([transport?.abort(),chrome.close()]);
 authority.signal.addEventListener('abort',()=>{void stopOnLoss();},{once:true});
 if(authority.signal.aborted){await stopOnLoss();authority.signal.throwIfAborted();}
+let browserClosing;
 export const browser={
   async newContext(options) {
+    assert(!browserClosing);
     await assertQaWrite();
+    assert(!browserClosing);
     if(stage)assert(!options?.storageState&&!options?.httpCredentials&&!options?.extraHTTPHeaders&&!options?.proxy);
     const context=await chrome.newContext({...options,serviceWorkers:'block',...(transport?{proxy:transport.proxy}:{})});
     try {
@@ -74,8 +77,11 @@ export const browser={
       return context;
     }catch(error){await context.close();throw error;}
   },
-  async close() {
-    try{await chrome.close();}finally{try{await transport?.close();}finally{await authority.close();}}
+  close() {
+    return browserClosing??=(async()=>{
+      if(!transport){try{await chrome.close();}finally{await authority.close();}return;}
+      await closeStageBrowser(chrome,transport,authority);
+    })();
   }
 };
 export function anonymousDocumentStatus(path){assert(stage);return stageAnonymousDocumentHead(authority,base,path);}
