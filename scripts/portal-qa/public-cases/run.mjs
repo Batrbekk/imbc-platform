@@ -10,6 +10,7 @@ import { publicCabinetPlan,publicRoles } from './cabinet-matrix.mjs';
 import { assertRoleMenu,expectedRoleMenu } from '../cabinet-navigation.mjs';
 import { helpPublication,subscriptionCsv } from './operator-admin.mjs';
 import { publicEnquiry } from './enquiry.mjs';
+import { publicManufacturerProvision } from './provision-manufacturer.mjs';
 import { publicObserverInvitation } from './invite-observer.mjs';
 import * as directorUi from '../lps-director.mjs';
 import { runDirectorOperator } from '../lps-director-flow.mjs';
@@ -80,10 +81,6 @@ export async function runPublic({revision,accounts,fixed,operator,writeCases,out
       }finally{await session?.context.close();save();}
     }
     if(identityReady){
-      for(const [name,fn] of Object.entries(cases))if(writeCases.has(name)){
-        try{const evidence=await fn(ctx);report.cases[name]=result('public',!!evidence.passed,evidence.passed?undefined:(evidence.phase??'Не выполнены требования сценария'));}
-        catch{report.cases[name]=result('public',false,'Проверка интерфейса, ответа сервера или прав не прошла');}save();
-      }
       for(const n of manufacturerCases)if(writeCases.has(n))report.cases[n]=result('public',null,'Нет зарегистрированной, принадлежащей этому прогону тестовой компании');
       ctx.recordProducerCase=async(k,status,detail)=>{
         assert(manufacturerCases.includes(k)&&['passed','failed','untested'].includes(status));
@@ -91,9 +88,18 @@ export async function runPublic({revision,accounts,fixed,operator,writeCases,out
         else report.cases[k]=result('public',status==='failed'?false:null,typeof detail==='string'&&/^[a-z_]{3,90}$/.test(detail)?detail:'Не подтверждено');
         save();
       };
-      if(provision && manufacturerCases.some(n=>writeCases.has(n))){
-        try{await runOwnedManufacturerCases(ctx,provision);}
+      if(manufacturerCases.some(n=>writeCases.has(n))){
+        try{
+          const lifecycle=provision??publicManufacturerProvision(ctx);
+          let own;
+          await runOwnedManufacturerCases(ctx,{open:async c=>own=await lifecycle.open(c),close:(c,f)=>lifecycle.close(c,f)});
+          if(own&&report.cases['manufacturer-profile-review']?.status===passed)ctx.fixtures={...ctx.fixtures,catalogExport:{bin:own.bin,companyName:own.company}};
+        }
         catch{report.fixtureError='Прогон производителя прерван; успешный результат не присвоен';}
+      }
+      for(const [name,fn] of Object.entries(cases))if(writeCases.has(name)){
+        try{const evidence=await fn(ctx);report.cases[name]=result('public',!!evidence.passed,evidence.passed?undefined:(evidence.phase??'Не выполнены требования сценария'));}
+        catch{report.cases[name]=result('public',false,'Проверка интерфейса, ответа сервера или прав не прошла');}save();
       }
     }else for(const n of Object.keys(report.cases))report.cases[n]=result('public',null,'Вход, права и выход шести ролей не подтверждены');
     await ctx.verifyTarget();report.finished=new Date().toISOString();save();return report;
