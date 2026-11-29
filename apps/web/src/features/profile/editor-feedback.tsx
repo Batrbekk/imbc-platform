@@ -27,7 +27,8 @@ export function EditorState({
   readOnly,
   profileStatus,
   hasWorkingChanges,
-}: Pick<SectionOverview, "readOnly" | "profileStatus" | "hasWorkingChanges">) {
+  editing = false,
+}: Pick<SectionOverview, "readOnly" | "profileStatus" | "hasWorkingChanges"> & { editing?: boolean }) {
   const t = useTranslations("profileEditor");
   const returned = useContext(ProfileReturnedContext),
     locked = useContext(ProfileReviewLockContext);
@@ -35,7 +36,9 @@ export function EditorState({
     <Alert>
       <AlertDescription>{t("locked")}</AlertDescription>
     </Alert>
-  ) : profileStatus === "verified" && !returned ? (
+  ) : profileStatus === "verified" && !returned && !(editing && !hasWorkingChanges) ? (
+    // MAN-45: the "press Edit" hint is for the read view only; in edit mode it would point at a
+    // button that is no longer there.
     <Alert>
       <AlertDescription>{hasWorkingChanges ? t("workingChanges") : t("verifiedHint")}</AlertDescription>
     </Alert>

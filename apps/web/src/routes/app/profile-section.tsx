@@ -252,7 +252,7 @@ function AdditionalEditor<Read, Write>({
   return (
     <>
       <EditorHeading kind={kind} section={editor.server} />
-      <EditorState {...editor.server} />
+      <EditorState {...editor.server} editing={editor.editing} />
       <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
@@ -295,7 +295,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
   return (
     <>
       <EditorHeading kind="main_information" section={initial} />
-      <EditorState {...initial} />
+      <EditorState {...initial} editing={editor.editing} />
       <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
@@ -331,7 +331,7 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
   return (
     <>
       <EditorHeading kind="contacts" section={initial} />
-      <EditorState {...initial} />
+      <EditorState {...initial} editing={editor.editing} />
       <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {

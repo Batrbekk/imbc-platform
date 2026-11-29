@@ -249,7 +249,10 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(address.classList.contains("field-sizing-content")).toBe(true);
     expect(address.disabled).toBe(false);
     expect(screen.queryByRole("button", { name: t.save })).toBeNull();
+    expect(screen.getByText(t.verifiedHint)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: t.edit }));
+    // MAN-45: the "press Edit" hint belongs to the read view only.
+    expect(screen.queryByText(t.verifiedHint)).toBeNull();
     const phone = screen.getByRole("textbox", { name: t.companyPhone });
     expect(disabled(phone)).toBe(false);
     await user.clear(phone);
