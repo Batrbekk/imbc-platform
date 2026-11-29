@@ -11,6 +11,8 @@ FILES=(
     'scripts/portal-qa/manufacturer-request/stage-scope.mjs','scripts/portal-qa/manufacturer-request/run.mjs',
     'scripts/portal-qa/manufacturer-request/profile.mjs','scripts/portal-qa/synthetic-catalog/staging.py',
     'scripts/portal-qa/synthetic-catalog/owner.sql','scripts/portal-qa/synthetic-catalog/fixture.mjs',
+    'scripts/portal-qa/observer-invitation.mjs', 'scripts/portal-qa/lps-director.mjs',
+    'apps/api/src/modules/health/health.controller.ts', 'apps/api/src/modules/health/qa-instance.ts',
 )
 def main(rev):
     if os.geteuid()==0 or not re.fullmatch('[a-f0-9]{40}',rev):raise ValueError('invalid local invocation')
