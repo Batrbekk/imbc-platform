@@ -674,7 +674,7 @@ describe("Due diligence business screen", () => {
       "GET /api/v1/reviews/queue/experts": { body: [] },
       [`GET ${DD_API}`]: { body: DD_DATA },
     });
-    const { user, router } = renderRoute("/reviews?status=submitted", { routes, locale: "en" });
+    const { user, router } = renderRoute("/reviews?archive=1&status=submitted", { routes, locale: "en" });
     if (role !== "expert") {
       await screen.findByText(en.reviewWorkflow.errors.forbidden);
       expect(screen.queryByRole("link", { name: en.reviewWorkflow.openDiligence })).toBeNull();
@@ -688,9 +688,9 @@ describe("Due diligence business screen", () => {
     expect(link.getAttribute("href")).toBe(DD_URL);
     await user.click(link);
     await screen.findByText(DD_DATA.record!.comment!);
-    expect(router.state.location.state).toEqual({ from: "/reviews?status=submitted" });
+    expect(router.state.location.state).toEqual({ from: "/reviews?archive=1&status=submitted" });
     expect(screen.getByRole("link", { name: en.diligence.back }).getAttribute("href")).toBe(
-      "/reviews?status=submitted",
+      "/reviews?archive=1&status=submitted",
     );
   });
 });

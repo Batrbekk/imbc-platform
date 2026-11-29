@@ -7,7 +7,7 @@ import {
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useRef, useLayoutEffect } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import type { Me } from "@/lib/session";
 import { useFormat } from "@/i18n/format";
@@ -55,6 +55,11 @@ export function TaskDrawer({
 }) {
   const t = useTranslations("smeTasks"),
     common = useTranslations("common"),
+    review = useTranslations("reviewWorkflow"),
+    visits = useTranslations("operatorVisits"),
+    survey = useTranslations("siteSurvey"),
+    cooperation = useTranslations("operatorCooperation"),
+    location = useLocation(),
     f = useFormat(),
     [choice, setChoice] = useState(""),
     [note, setNote] = useState("");
@@ -68,6 +73,7 @@ export function TaskDrawer({
   const data = q.isError ? undefined : q.data,
     r = data?.task;
   const own = r?.owner?.id === client.id;
+  const origin = {from: location.pathname + location.search};
   const props = r
     ? [
         [t("bin"), r.bin],
@@ -94,7 +100,7 @@ export function TaskDrawer({
           !client.manager &&
           own &&
           !r.closedAt ? (
-            <Link className={buttonClass({ primary: true })} state={{ from: "/reviews?tab=mine" }} to={entry(r)}>
+            <Link className={buttonClass({ primary: true })} state={origin} to={entry(r)}>
               {t("open")}
             </Link>
           ) : null}
@@ -228,9 +234,17 @@ export function TaskDrawer({
             ) : null
           ) : null}
           {!client.manager ? (
-            <Link className="sme-link" to={"/companies/" + r.profileId}>
-              {t("viewCompany")}
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <Link className="sme-link" state={origin} to={"/companies/" + r.profileId}>{t("viewCompany")}</Link>
+              {[
+                ...(client.canReadRecords ? [
+                  ["due-diligence", review("openDiligence")], ["site-surveys", survey("openSurveys")],
+                  ["operator-visits", visits("title")],
+                ] : []),
+                ...(client.canReadCooperation ? [["operator-cooperation", cooperation("title")]] : []),
+              ].map(([segment,label]) => <Link className="sme-link" key={segment} state={origin}
+                to={`/imbc/profiles/${r.profileId}/${segment}`}>{label}</Link>)}
+            </div>
           ) : null}
         </>
       )}

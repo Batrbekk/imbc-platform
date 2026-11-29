@@ -68,7 +68,7 @@ describe("Site Survey exact read projections", () => {
         "GET /api/v1/reviews/queue": { body: { items: [item], total: 1, offset: 0, limit: 25 } },
         [`GET ${PATH}`]: { body: list({ profileStatus: "submitted" }) },
       });
-      const origin = "/reviews?q=Survey&status=submitted&assignee=unassigned&offset=0&limit=25";
+      const origin = "/reviews?archive=1&q=Survey&status=submitted&assignee=unassigned&offset=0&limit=25";
       const { user, router } = renderRoute(origin, { locale });
       await screen.findByText(item.organizationName);
       const link = screen.getByRole("link", { name: messages[locale].openSurveys });
@@ -149,6 +149,9 @@ describe("Site Survey exact read projections", () => {
     "/reviews?next=https%3A%2F%2Foutside.invalid",
     "/reviews?q=A&q=B",
     "/reviews?offset=NaN",
+    "/reviews?tab=mine&source=due_diligence&task=not-a-task",
+    "/reviews?tab=mine&size=0",
+    "/reviews?archive=2",
     `/companies/${uuid(999)}`,
     `/companies/${PROFILE}?next=/companies/${uuid(999)}`,
     "/imbc/site-survey-requests?offset=NaN",
@@ -186,6 +189,19 @@ describe("Site Survey exact read projections", () => {
         ([url]) => String(url).includes("/catalog/companies/") || String(url).includes("outside.invalid"),
       ),
     ).toBe(false);
+  });
+  it("restores the current task, list page and sort when an expert returns from a company's survey", async () => {
+    const from = `/reviews?tab=mine&size=20&offset=20&sort=company&source=site_inspection&task=${uuid(715)}`;
+    stubSurvey("expert");
+    const {user,router} = renderRoute("/survey-origin", {locale:"en",routes:[
+      {path:"/survey-origin",element:<Link to={URL} state={{from}}>Company surveys</Link>},
+      {path:URL,element:<SurveyPage profileId={PROFILE}/>},{path:"/reviews",element:<h1>Saved task</h1>},
+    ]});
+    await user.click(screen.getByRole("link",{name:"Company surveys"}));
+    await screen.findByText(record().comment!);
+    await user.click(screen.getByRole("link",{name:messages.en.backToQueue}));
+    await screen.findByRole("heading",{name:"Saved task"});
+    expect(router.state.location.pathname+router.state.location.search).toBe(from);
   });
   it.each(["/reviews?q=Demo", "/imbc/site-survey-requests?name=Demo"])(
     "director does not return to the expert-only origin %s",
@@ -233,7 +249,7 @@ describe("Site Survey exact read projections", () => {
         },
       },
     });
-    renderRoute("/admin/reviews", { locale: "en" });
+    renderRoute("/admin/reviews?archive=1", { locale: "en" });
     await screen.findByText(item.organizationName);
     expect(screen.queryByRole("link", { name: messages.en.openSurveys })).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).includes("/site-surveys"))).toBe(false);

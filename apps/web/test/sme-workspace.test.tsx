@@ -91,6 +91,16 @@ function setup() {
   });
 }
 describe("REV-01/02: live SME workspaces", () => {
+  it("opens the company records of a task directly from the real SME drawer and keeps this exact queue as the return address",async()=>{
+    setup();const {user,router}=renderRoute("/reviews?tab=free",{locale:"en",routes:[{path:"/reviews",element:<SmeTasksPage/>},{path:"/imbc/profiles/:id/due-diligence",element:<p>Company record destination</p>}]});
+    await user.click(await screen.findByRole("button",{name:row.company}));
+    const detail=await screen.findByRole("dialog");
+    const links=Array.from(detail.querySelectorAll("a"));
+    for(const segment of ["due-diligence","site-surveys","operator-visits","operator-cooperation"]) expect(links.some(a=>a.getAttribute("href")==="/imbc/profiles/"+row.profileId+"/"+segment)).toBe(true);
+    const origin=router.state.location.pathname+router.state.location.search;
+    await user.click(links.find(a=>a.getAttribute("href")?.endsWith("/due-diligence"))!);
+    expect(router.state.location.state).toEqual({from:origin});
+  });
   it("claims at the displayed revision then enters the canonical submission", async () => {
     setup();
     const { user } = renderRoute("/reviews", {

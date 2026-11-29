@@ -557,13 +557,13 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
           body: { ...collection([reviewed({ profileId: p })]), profileId: p, canDecide: true },
         },
       });
-    const { user, router } = renderRoute("/reviews?q=Fixture&status=submitted", { locale: "en" });
+    const { user, router } = renderRoute("/reviews?archive=1&q=Fixture&status=submitted", { locale: "en" });
     await screen.findByText(REVIEW_NAME);
     await user.click(screen.getByRole("link", { name: en.operatorVisits.title }));
     await screen.findByText("Visit author", PAGE);
     expect(router.state.location.pathname).toBe(`/imbc/profiles/${p}/operator-visits`);
     expect(screen.getByRole("link", { name: en.operatorVisits.backReviews }).getAttribute("href")).toBe(
-      "/reviews?q=Fixture&status=submitted",
+      "/reviews?archive=1&q=Fixture&status=submitted",
     );
     expect(queue.mock.calls.some(([u]) => String(u).includes("/catalog/companies/"))).toBe(false);
   });

@@ -1,3 +1,4 @@
+import { isReviewQueueOrigin } from "@/features/reviews/params";
 import { can } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -69,7 +70,7 @@ function ScopedDiligencePage() {
   }, []);
   const back =
     typeof from === "string" &&
-    (from === "/reviews" || from.startsWith("/reviews?") || from === `/companies/${profileId}`)
+    ((role === "expert" && isReviewQueueOrigin(from)) || from === `/companies/${profileId}`)
       ? from
       : role === "expert"
         ? "/reviews"

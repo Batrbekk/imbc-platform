@@ -1,5 +1,5 @@
 import { siteSurveyListQuerySchema, siteSurveyRequestListQuerySchema } from "@imbc/contracts";
-import { REVIEW_FILTER_KEYS, reviewParams } from "@/features/reviews/params";
+import { isReviewQueueOrigin } from "@/features/reviews/params";
 
 /** A survey may be opened for a company that is not visible in the catalogue. */
 export function surveyReturn(from: unknown, profileId: string, expert: boolean) {
@@ -8,7 +8,7 @@ export function surveyReturn(from: unknown, profileId: string, expert: boolean) 
   const question = from.indexOf("?"), pathname = question < 0 ? from : from.slice(0, question);
   const query = new URLSearchParams(question < 0 ? "" : from.slice(question + 1));
   if (pathname === `/companies/${profileId}` && query.size === 0) return { to: pathname, label: "backToCompany" as const };
-  if (expert && pathname === "/reviews" && [...query.keys()].every(key => (REVIEW_FILTER_KEYS as readonly string[]).includes(key)) && reviewParams(query, false).valid)
+  if (expert && isReviewQueueOrigin(from))
     return { to: from, label: "backToQueue" as const };
   if (expert && pathname === "/imbc/site-survey-requests" && [...query.keys()].every(key => ["offset", "limit", "name", "profileId"].includes(key)) && surveyParams(query, true).valid)
     return { to: from, label: "backToRequests" as const };

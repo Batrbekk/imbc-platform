@@ -56,6 +56,8 @@ export function useSmeClient(m: Me, manager = false) {
       id: m.user.id,
       key: ["sme-workspace", identity, proof],
       manager,
+      canReadRecords: !manager && m.user.role === "expert" && can(m.user.role,"imbc_records.read") !== null,
+      canReadCooperation: !manager && m.user.role === "expert" && can(m.user.role,"works_with.read_who") !== null,
       async list(params: string, signal: AbortSignal) {
         return smeTaskPageSchema.parse(await read(base + "?" + params, signal));
       },
@@ -90,6 +92,6 @@ export function useSmeClient(m: Me, manager = false) {
         );
       },
     };
-  }, [cache, identity, proof, manager, m.user.id, life]);
+  }, [cache, identity, proof, manager, m.user.id, m.user.role, life]);
 }
 export type SmeClient = ReturnType<typeof useSmeClient>;
