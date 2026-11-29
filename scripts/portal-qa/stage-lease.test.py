@@ -62,6 +62,44 @@ class Lease(unittest.TestCase):
                 with self.assertRaises(RuntimeError):mod.source_receipt(src,'b'*40,['sample'])
                 (src/'sample').write_bytes(b'changed')
                 with self.assertRaises(RuntimeError):mod.source_receipt(src,rev,['sample'])
+    # NFR-11: test with real file locks. Slow facts release the writer, while a single on-wire request excludes it.
+    def test_slow_fact_never_holds_lock_and_detects_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d)/'lock';p.touch();state=['release-a']
+            checked=guard.current_window(lambda:guard.short_lock(p),lambda:state[0],'release-a')
+            with self.assertRaises(ValueError):
+                with checked():
+                    with p.open('rb') as other:
+                        fcntl.flock(other.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+                        state[0]='release-b'
+    def test_a_single_request_excludes_release_only_until_done_or_deadline(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d)/'lock';p.touch();n='1'*32
+            mid='qa-fixture-mail';jwks=b'{"keys":[{}]}'
+            hello={'op':'hello','case':'browser','web':guard.digest(jwks),'mail':guard.digest(mid.encode()),'instance':'a'*64}
+            mails=json.dumps({'messages':[{'ID':mid,'To':[{'Address':'operator@operator.local'}]}]}).encode()
+            for timedout in (True,False):
+                steps=iter([hello,{'op':'pin','nonce':n,'instance':'a'*64},{'op':'close'}]);answers=[]
+                def ask(deadline=None):
+                    with p.open('rb') as other:
+                        if deadline is not None:
+                            self.assertGreater(deadline,guard.time.monotonic())
+                            self.assertLessEqual(deadline-guard.time.monotonic(),7)
+                            with self.assertRaises(BlockingIOError):fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                            if timedout:raise TimeoutError('request deadline')
+                            return {'op':'done','nonce':n}
+                        fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                        return next(steps)
+                def exercise():
+                    with patch.object(guard,'main_facts',return_value=None):
+                        guard.protocol(None,ask,answers.append,lambda:contextlib.nullcontext(),lambda:'a'*64,
+                            lambda url:jwks if url.endswith('/certs') else mails,pin=lambda:guard.short_lock(p))
+                if timedout:
+                    with self.assertRaises(TimeoutError):exercise()
+                else:
+                    exercise();self.assertIn({'released':True},answers)
+                self.assertIn({'pinned':n},answers)
+                with p.open('rb') as other:fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
     def test_no_remote_program_path_or_argv_in_envelope(self):
         v='a'*40;c='checkpoint.12345678'
         self.assertEqual(guard.scope_header({'revision':v,'checkpoint':c}),(v,c))

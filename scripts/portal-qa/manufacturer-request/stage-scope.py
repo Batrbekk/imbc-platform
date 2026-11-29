@@ -48,6 +48,14 @@ def short_lock(path):
                 check(time.monotonic()<end);time.sleep(0.025)
         try:yield
         finally:fcntl.flock(handle.fileno(),fcntl.LOCK_UN)
+def current_window(locked,receipt,baseline):
+    # NFR-11: Docker/SQL may stall independently of their statement timeout. Never run them under the deployment lock.
+    @contextmanager
+    def current():
+        with locked():check(receipt()==baseline)
+        yield
+        with locked():check(receipt()==baseline)
+    return current
 def runtime(rev,cp):
     check(os.geteuid()==0 and platform.system()=='Linux' and platform.machine()=='x86_64')
     check(not any(k in os.environ for k in ['DOCKER_CONTEXT','DOCKER_HOST','COMPOSE_FILE','DATABASE_URL','S3_ENDPOINT']))
@@ -74,9 +82,11 @@ def runtime(rev,cp):
     def receipt():
         for p in (pointer,result,head):
             trusted_parents(p);trusted_file(p)
+        check(all(p.stat().st_size<8192 for p in (pointer,result,head)))
         check(pointer.read_text().strip()==rev and head.read_text().strip()==rev and
               result.read_text().startswith('IMBC_PORTAL_STAGING=ok revision='+rev+' '))
-    receipt()
+        return tuple((p.stat().st_ino,p.stat().st_ctime_ns) for p in (pointer,result,head))
+    baseline=receipt()
     spec=importlib.util.spec_from_file_location('catalog_scope',library);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
     mod.source_receipt(src,rev,sources);mod.check_checkpoint(work,cp);cids=mod.containers(src,rev)
     dc=[mod.DOCKER,'compose','--project-name',PROJECT,'--project-directory',str(src),'--env-file',str(BASE/'staging.env'),'-f',str(src/'compose.yaml'),'-f',str(src/'compose.azure.yaml'),'-f',str(BASE/'staging.yaml')]
@@ -106,10 +116,11 @@ def runtime(rev,cp):
         row=mod.inspect('container',api)
         check(row['Id']==api and row['State']['Running'] and not row['State']['Restarting'] and row['Config']['Hostname']==api[:12])
         return digest(('imbc-qa-instance-v1:'+api[:12]).encode('ascii'))
+    locked=lambda:short_lock(BASE/'run.lock')
     @contextmanager
-    def current():
-        with short_lock(BASE/'run.lock'):receipt();yield
-    return current,sql,instance
+    def pin():
+        with locked():check(receipt()==baseline);yield
+    return current_window(locked,receipt,baseline),sql,instance,pin
 def configured_mailbox(sql):
     row=json.loads(sql('imbc',"""select json_build_object('count',count(*),'value',min(notification_mailbox))
       from organizations where type='imbc'""",{}))
@@ -194,7 +205,7 @@ def scope_header(data):
     check(isinstance(cp,str) and re.fullmatch(r'checkpoint[.][a-zA-Z0-9]{8}',cp))
     return rev,cp
 
-def protocol(sql,ask,send,current,instance,load=read_web):
+def protocol(sql,ask,send,current,instance,load=read_web,*,pin=None):
     hello=ask()
     with current():
         check(set(hello)=={'op','case','web','mail','instance'} and hello['case'] in ('browser','observer','manufacturer') and hello['op']=='hello' and all(isinstance(hello[k],str) and re.fullmatch('[a-f0-9]{64}',hello[k]) for k in ['web','mail','instance']))
@@ -208,6 +219,16 @@ def protocol(sql,ask,send,current,instance,load=read_web):
     while True:
         data=ask();op=data.get('op')
         if op=='close' and set(data)=={'op'}:send({'closed':True});return
+        if op=='pin':
+            check(pin is not None and set(data)=={'op','instance','nonce'} and data['instance']==hello['instance'] and
+                  isinstance(data['nonce'],str) and re.fullmatch('[a-f0-9]{32}',data['nonce']))
+            # Confirm the Docker identity outside the lock. The root release receipt is checked atomically on pin.
+            with current():check(instance()==hello['instance'])
+            until=time.monotonic()+7
+            with pin():
+                send({'pinned':data['nonce']})
+                done=ask(until);check(time.monotonic()<until and done=={'op':'done','nonce':data['nonce']})
+            send({'released':True});continue
         with current():
             if op=='verify' and set(data)=={'op','instance'}:
                 check(data['instance']==hello['instance']==instance());reply={'ok':True}
@@ -228,11 +249,22 @@ def protocol(sql,ask,send,current,instance,load=read_web):
         send(reply)
 def main():
     check(len(sys.argv)==1);sys.dont_write_bytecode=True;signal.alarm(900);end=time.monotonic()+900
-    reader=os.fdopen(os.dup(sys.stdin.fileno()),'rb',buffering=0)
-    def ask():
-        left=end-time.monotonic();check(left>0 and select.select([reader],[],[],left)[0]);raw=reader.readline(600);check(raw.endswith(b'\n'));d=json.loads(raw);check(isinstance(d,dict));return d
-    rev,cp=scope_header(ask());current,sql,instance=runtime(rev,cp)
-    protocol(sql,ask,lambda x:print(json.dumps(x,separators=(',',':')),flush=True),current,instance)
+    incoming=sys.stdin.fileno();outgoing=sys.stdout.fileno();buf=bytearray()
+    os.set_blocking(incoming,False);os.set_blocking(outgoing,False)
+    def ask(until=None):
+        deadline=min(end,until if until is not None else end)
+        while b'\n' not in buf:
+            left=deadline-time.monotonic();check(left>0 and len(buf)<600 and select.select([incoming],[],[],left)[0])
+            chunk=os.read(incoming,600-len(buf));check(chunk);buf.extend(chunk)
+        check(time.monotonic()<deadline)
+        frame,_,remaining=buf.partition(b'\n');buf[:]=remaining
+        parsed=json.loads(frame);check(isinstance(parsed,dict));return parsed
+    def send(answer):
+        data=json.dumps(answer,separators=(',',':')).encode('ascii')+b'\n'
+        # The SSH peer cannot hold a request pin by ceasing to read its stdout.
+        check(len(data)<500 and select.select([],[outgoing],[],0.25)[1] and os.write(outgoing,data)==len(data))
+    rev,cp=scope_header(ask());current,sql,instance,pin=runtime(rev,cp)
+    protocol(sql,ask,send,current,instance,pin=pin)
 if __name__=='__main__':
     try:main()
     except Exception:print('{"refused":true}',flush=True);sys.exit(1)
