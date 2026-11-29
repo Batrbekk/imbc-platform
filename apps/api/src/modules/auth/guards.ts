@@ -79,7 +79,9 @@ export class SessionGuard implements CanActivate {
     if (!SAFE_METHODS.has(req.method) && !meta<boolean>(SIGNED_BACKCHANNEL)) this.checkOrigin(req);
     if (meta<boolean>(PUBLIC)) return true;
 
-    const auth = await this.sessions.resolve(req.cookies?.[this.env.SESSION_COOKIE_NAME]);
+    // A passive read still checks the very same cookie, gates, revocations and role.
+    const passive = (req.method === 'GET' || req.method === 'HEAD') && req.headers?.['x-imbc-passive-read'] === '1';
+    const auth = await this.sessions.resolve(req.cookies?.[this.env.SESSION_COOKIE_NAME], !passive);
     if (!auth) throw new ProblemException(401, 'unauthenticated', 'Требуется вход');
     req.auth = auth;
 

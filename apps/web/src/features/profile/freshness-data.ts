@@ -55,7 +55,8 @@ export function useFreshnessConfirmation(profileId: string) {
     staleTime: 0,
     queryFn: ({ signal }) =>
       authority.read(signal, async () => {
-        const state = profileFreshnessViewSchema.parse(await api<unknown>(FRESHNESS, { signal }));
+        // A newly verified profile may mount this summary after a passive review-state refresh.
+        const state = profileFreshnessViewSchema.parse(await api<unknown>(FRESHNESS, { signal, passive: true }));
         if (state.profileId !== profileId || state.organizationId !== user?.organizationId || state.accountId !== user?.id) {
           void client.invalidateQueries({ queryKey: meKey });
           void client.invalidateQueries({ queryKey: own.queryKey, exact: true });

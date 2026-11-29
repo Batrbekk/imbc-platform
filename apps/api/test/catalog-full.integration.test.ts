@@ -131,6 +131,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    const operator=await catalog.overview(filter(),actors.operator);
    expect(operator.total).toBe(1);
    expect(operator.production.products).toBe(2);
+   expect(operator.production.groups).toEqual([{group:'A',count:2}]);
+   expect(operator.production.types).toMatchObject([{code:'submit_type',group:'A',count:1}]);
    expect(operator.tier3Manufacturers).toBe(0);
    expect(operator.agar).toEqual({year,total:1,counts:{under_assessment:1,recommendations_issued:0,in_implementation:0,ceased:0}});
    expect((await catalog.overview(filter({region:'unknown'}),actors.operator)).agar).toEqual(operator.agar);
@@ -172,7 +174,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  });
  it('A01 staff all includes an incomplete draft, public roles do not, director dashboard stays public',async()=>{
   for(const actor of[actors.expert,actors.director]){const page=await catalog.search(filter(),'all',actor);expect(ids(page)).toContain(draft.profile);const c=catalogInternalCompanySchema.parse(await catalog.company(draft.profile,actor.role,actor));expect(c.published).toBeNull();expect(c.verifiedAt).toBeNull();expect(c.selectedSections.some(s=>s.basis==='working')).toBe(true);expect(c).not.toHaveProperty('tier');}
-  expect(ids(await catalog.search(filter(),'visible',actors.observer))).not.toContain(draft.profile);expect((await catalog.dashboard(filter(),actors.director)).total).toBe(1);
+  expect(ids(await catalog.search(filter(),'visible',actors.observer))).not.toContain(draft.profile);
+  const overview=await catalog.dashboard(filter(),actors.director);
+  expect(overview.total).toBe(1);
+  const selected=filter({register:'published'}), visible=await catalog.search(selected,'all',actors.director);
+  expect(visible.total).toBe(overview.total);expect(ids(visible)).toEqual([g.profile]);
+  for(const b of overview.byRegion) expect((await catalog.search(filter({register:'published',region:b.region}),'all',actors.director)).total).toBe(b.count);
+  const preview=await delivery.preview(actors.director,selected);
+  expect(preview.profileCount).toBe(visible.total);expect(preview.selectionBasis).toBe('visible_verified_products');
  });
  it('A02 stale blocked actor is denied before reads and storage IO',async()=>{
   const before={...storageCalls};await pool.query("update user_accounts set state='blocked' where id=$1",[actors.operator.id]);
@@ -523,5 +532,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  it('P03 internal staff search has no product summary',async()=>{
   const page=await catalog.search(filter(),'all',actors.expert);expect((page as {view?:string}).view).toBe('internal');expect(page.items.length).toBeGreaterThan(0);
   for(const item of page.items)expect(item).not.toHaveProperty('productSummary');
+ });
+ it('OP-02 group and type must identify one product in both director registers and their exports', async () => {
+  const producer = await seedSubmissionProfile(pool);
+  const bin = (await pool.query<{bin:string}>('select bin from organizations where id=$1',[producer.org])).rows[0]!.bin;
+  const secondType = 'catalog_same_product_test_b';
+  await pool.query("insert into dictionary_entry(dictionary_id,code) select id,'B' from dictionary where code='commodity_group' on conflict do nothing");
+  const type = (await pool.query<{id:string}>(`insert into dictionary_entry(dictionary_id,code,parent_entry_id)
+    select kind.id,$1,parent.id from dictionary kind cross join dictionary groups
+    join dictionary_entry parent on parent.dictionary_id=groups.id and parent.code='B'
+    where kind.code='commodity_type' and groups.code='commodity_group' returning id`,[secondType])).rows[0]!;
+  const identity = (await pool.query<{id:string}>('insert into product_line_identity(profile_id,organization_id) values($1,$2) returning id',[producer.profile,producer.org])).rows[0]!;
+  await pool.query(`insert into product_line(section_revision_id,organization_id,identity_id,name_en,name_ru,
+    commodity_type_id,tn_ved_entry_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list)
+    select section_revision_id,organization_id,$1,'Synthetic second product','Тестовый второй товар',
+      $2,tn_ved_entry_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,1
+    from product_line where id=$3`,[identity.id,type.id,producer.rows.product_line!.id]);
+  await w.verify(producer); await w.green(producer);
+  for(const register of [undefined,'published'] as const) {
+   for(const [group,expected] of [['A',false],['B',true]] as const) {
+    const selected = filter({q:bin,group:[group],type:[secondType],register});
+    const page = await catalog.search(selected,'all',actors.director);
+    expect(ids(page)).toEqual(expected ? [producer.profile] : []);
+    const preview = await delivery.preview(actors.director,selected);
+    expect(preview).toMatchObject({profileCount:expected ? 1 : 0,rowCount:expected ? 2 : 0,
+      selectionBasis:register ? 'visible_verified_products' : 'internal_matched_profiles_verified_products'});
+    const output = await delivery.export(actors.director,selected,'csv');
+    const body = await readStream(output.stream); await output.settled;
+    expect(body.toString('utf8').includes(bin)).toBe(expected);
+   }
+  }
  });
 });

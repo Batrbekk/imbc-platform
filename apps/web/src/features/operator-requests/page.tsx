@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { CancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CancelledError, isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 import { can, companyPageSchema, type RequestCapabilities } from "@imbc/contracts";
@@ -21,6 +21,7 @@ import {
   type RequestFamily,
 } from "./api";
 import { RequestsFailure } from "./feedback";
+import { discardIfCurrent, REQUEST_REFRESH_MS, useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import {requestTerminal} from "./authority";
 import { RequestRecord } from "./record";
 import { RequestEditor } from "./editor";
@@ -66,6 +67,8 @@ type Ticket = {
   dataCount: number | undefined;
   errorCount: number | undefined;
   recovery: boolean;
+  passive: boolean;
+  cancelPassiveRead?: () => void;
   refusal: unknown;
   controller: AbortController;
 };
@@ -170,12 +173,18 @@ function RequestWorkbench({
     const s = client.getQueryState(meKey);
     if (client.getQueryCache().find({ queryKey: meKey, exact: true }) !== tk.query || !same(client.getQueryData<Me>(meKey), actor))
       throw new ApiError(403, "forbidden", "");
-    if (s?.dataUpdateCount !== tk.dataCount || s?.errorUpdateCount !== tk.errorCount)
+    if (s?.dataUpdateCount !== tk.dataCount || s?.errorUpdateCount !== tk.errorCount) {
+      // A newer valid proof of this same actor won on focus. Discard the old passive read.
+      if(tk.passive && s?.status==="success" && s.errorUpdateCount===tk.errorCount) {
+        tk.cancelPassiveRead?.();
+        throw new CancelledError({silent:true,revert:false});
+      }
       throw new ApiError(503, "busy", "");
+    }
     if (refusal.current !== null && (!tk.recovery || tk.refusal !== refusal.current))
       throw new ApiError(503, "busy", "");
   }
-  async function guarded<T>(work: (tk: Ticket) => Promise<T>, recovery = false, signal?: AbortSignal): Promise<T> {
+  async function guarded<T>(work: (tk: Ticket) => Promise<T>, recovery = false, signal?: AbortSignal, passive=false, cancelPassiveRead?: () => void): Promise<T> {
     const s = client.getQueryState(meKey),
       tk: Ticket = {
         epoch: life.current.epoch,
@@ -183,7 +192,7 @@ function RequestWorkbench({
         query: client.getQueryCache().find({ queryKey: meKey, exact: true }),
         dataCount: s?.dataUpdateCount,
         errorCount: s?.errorUpdateCount,
-        recovery,
+        recovery, passive, cancelPassiveRead,
         refusal: refusal.current,
         controller: new AbortController(),
       },
@@ -197,7 +206,7 @@ function RequestWorkbench({
       return await work(tk);
     } catch (e) {
       if (
-        live(tk) &&
+        !isCancelledError(e) && live(tk) &&
         !tk.controller.signal.aborted &&
         (requestTerminal(e) || !(e instanceof ApiError) || e.status >= 500)
       )
@@ -222,13 +231,13 @@ function RequestWorkbench({
   }
   async function proof(tk: Ticket, id: string | null = null, writing = false, replay=false) {
     assert(tk);
-    const me = await readRequestActor(tk.controller.signal);
+    const me = await readRequestActor(tk.controller.signal, tk.passive);
     assert(tk);
     if (!same(me, actor)) throw new ApiError(403, "forbidden", "");
-    const page = await readRequests(family, audience, q, tk.controller.signal);
+    const page = await readRequests(family, audience, q, tk.controller.signal, tk.passive);
     assert(tk);
     checkList(page);
-    const detail = id ? await readRequest(family, audience, id, tk.controller.signal) : null;
+    const detail = id ? await readRequest(family, audience, id, tk.controller.signal, tk.passive) : null;
     assert(tk);
     const row=detail?.record??null,caps=detail?.capabilities??page.capabilities;
     if (row) checkRow(row, id!);
@@ -237,7 +246,7 @@ function RequestWorkbench({
     let name: string | null = null;
     if (!id && profileId && !replay) {
       const p = companyPageSchema.parse(
-        await api("/v1/catalog/companies/" + profileId, { signal: tk.controller.signal }),
+        await api("/v1/catalog/companies/" + profileId, { signal: tk.controller.signal, passive:tk.passive }),
       );
       assert(tk);
       if (p.profileId !== profileId) throw new ApiError(403, "forbidden", "");
@@ -245,24 +254,27 @@ function RequestWorkbench({
     }
     return { me, page, row, name, caps };
   }
+  const refreshOrigin = useRefreshOrigin();
   const tokens = useRef(new WeakMap<object, Ticket>()),
     list = useQuery({
       queryKey: [...key, q],
       enabled: barrier === null,
       staleTime: 0,
+      refetchOnWindowFocus: false, refetchOnReconnect: false,
       gcTime: 0,
       retry: false,
-      queryFn: ({ signal }) =>
+      queryFn: ({ queryKey, signal }) =>
         guarded(
           async (tk) => {
-            const p = await readRequests(family, audience, q, tk.controller.signal);
+            const p = await readRequests(family, audience, q, tk.controller.signal, refreshOrigin.passive.current);
             assert(tk);
             checkList(p);
             tokens.current.set(p, tk);
             return p;
           },
           false,
-          signal,
+          signal, refreshOrigin.passive.current,
+          refreshOrigin.passive.current ? discardIfCurrent(client, queryKey, signal) : undefined,
         ),
       structuralSharing: (_old, next) => {
         const tk = tokens.current.get(next as object);
@@ -270,7 +282,7 @@ function RequestWorkbench({
         return next;
       },
     });
-  async function reload(replaceBaseline=false,replay=false) {
+  async function reload(replaceBaseline=false,replay=false,passive=false) {
     return guarded(async (tk) => {
       const p = await proof(tk, selected?.id ?? null, editor && held.current!==null && !replaceBaseline,replay);
       assert(tk);
@@ -286,8 +298,9 @@ function RequestWorkbench({
       setSelectedCapabilities(p.caps);
       if(p.row)setSelected(p.row);
       if(replaceBaseline)held.current=null;
-    }, true);
+    }, true, undefined, passive);
   }
+  const detailChanged=useRef(false);
   function close() {
     life.current.intent++;
     for (const c of controllers.current) c.abort();
@@ -296,6 +309,7 @@ function RequestWorkbench({
     setCompany(null);
     setSelectedCapabilities(undefined);
     held.current=null;
+    if(detailChanged.current){detailChanged.current=false;void client.invalidateQueries({queryKey:key});}
   }
   async function open(row: RequestRow | null, button: HTMLButtonElement) {
     if (editor || opening || barrier !== null) return;
@@ -340,6 +354,24 @@ function RequestWorkbench({
       { value: "open", label: t("open") },
       { value: "closed", label: t("closed") },
     ];
+  // Keep a writing dialog and its optimistic-lock baseline frozen. Read-only detail can change
+  // even when its row has just left the filtered page (for example open → closed).
+  useLiveRefresh(!requestTerminal(barrier) && !opening && !editor && (list.isSuccess || barrier !== null), REQUEST_REFRESH_MS, async () => {
+    if (client.getQueryState(meKey)?.fetchStatus === "fetching") return;
+    if (barrier !== null) { await reload(false,false,true); return; }
+    if (!list.isFetching) await refreshOrigin.run(() => list.refetch({cancelRefetch:false, throwOnError:true}));
+  });
+  useLiveRefresh(!requestTerminal(barrier) && editor && !!selected && selected.status === "open" && !canWrite, REQUEST_REFRESH_MS, async () => {
+    if (!selected || client.getQueryState(meKey)?.fetchStatus === "fetching") return;
+    if (barrier !== null) { await reload(false,false,true); return; }
+    const id = selected.id;
+    await guarded(async tk => {
+      const fresh = await readRequest(family, audience, id, tk.controller.signal, true);
+      assert(tk); checkRow(fresh.record, id);
+      if(selected.updatedAt!==fresh.record.updatedAt) detailChanged.current=true;
+      setSelected(fresh.record); setSelectedCapabilities(fresh.capabilities);
+    }, false, undefined, true);
+  });
   return (
     <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4">
       <PageTitle title={t(family === "imbc" ? "titleImbc" : "titleManufacturer")} />

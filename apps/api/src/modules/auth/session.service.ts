@@ -35,8 +35,13 @@ export const RESPONSIBILITY_TEXT_VERSION = '1';
 export const REACTIVATION_CLOCK_SKEW_MS = 60_000;
 
 // This decision belongs to this resolved request, never to a cookie or cached session.
-const initialNdaPending = new WeakSet<AuthContext>();
-export const isInitialNdaPending = (auth: AuthContext): boolean => initialNdaPending.has(auth);
+type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean };
+const manufacturerStates = new WeakMap<AuthContext, ManufacturerPortalState>();
+export const isInitialNdaPending = (auth: AuthContext): boolean => manufacturerStates.get(auth)?.initialNdaRequired === true;
+export function manufacturerProfilePublished(auth: AuthContext): boolean | undefined {
+  const state = manufacturerStates.get(auth);
+  return state?.initialNdaRequired ? undefined : state?.published;
+}
 
 @Injectable()
 export class SessionService {
@@ -161,8 +166,8 @@ export class SessionService {
   }
 
   /** Загружает сеанс; учитывает бездействие, абсолютный срок, auth_version и состояние аккаунта. */
-  async resolve(token: string | undefined): Promise<AuthContext | null> {
-    return token ? (await this.resolveByHash(this.db, sha256(token)))?.auth ?? null : null;
+  async resolve(token: string | undefined, touchIdle = true): Promise<AuthContext | null> {
+    return token ? (await this.resolveByHash(this.db, sha256(token), undefined, touchIdle))?.auth ?? null : null;
   }
 
   /**
@@ -208,6 +213,7 @@ export class SessionService {
     db: Database,
     tokenHash: string,
     locked?: { id: string; user: string; sid: string },
+    touchIdle = true,
   ): Promise<{ auth: AuthContext; validUntil: number } | null> {
     const query = db
       .select({
@@ -260,7 +266,7 @@ export class SessionService {
       return null;
     }
     // Продлеваем бездействие не чаще раза в минуту, чтобы не писать на каждый запрос.
-    if (!locked && now.getTime() - row.lastSeenAt.getTime() > 60_000) {
+    if (!locked && touchIdle && now.getTime() - row.lastSeenAt.getTime() > 60_000) {
       await db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.sessionId));
     }
 
@@ -286,24 +292,28 @@ export class SessionService {
       },
     };
     if (auth.mfaPassed && auth.responsibilityAccepted && row.role === 'manufacturer' &&
-        row.organizationType === 'manufacturer' && await this.requiresInitialNda(db, row.userId, row.organizationId))
-      initialNdaPending.add(auth);
+        row.organizationType === 'manufacturer') {
+      const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId);
+      manufacturerStates.set(auth, profile ?? { initialNdaRequired: false, published: false });
+    }
     return { auth, validUntil: Math.min(row.expiresAt.getTime(), row.lastSeenAt.getTime() + IDLE_TIMEOUT_MS) };
   }
 
-  /** An older linked NDA satisfies first sign-in; later-version gates belong only to Forecast/STR. */
-  private async requiresInitialNda(db: Database, accountId: string, organizationId: string): Promise<boolean> {
-    const [fact] = (await db.execute<{ required: boolean }>(sql`
-      select exists(select 1 from manufacturer_profile p where p.organization_id=${organizationId} and p.migrated
-        and not exists(select 1 from account_nda_acceptance a
+  /** One lookup of the account's own profile: verified publication enables menu links.
+   * An older linked NDA satisfies first sign-in; the forecast and STR endpoints check the current version. */
+  private async manufacturerPortalState(db: Database, accountId: string, organizationId: string) {
+    const [profile] = (await db.execute<ManufacturerPortalState>(sql`
+      select p.status='verified' and p.verified_at is not null as published,
+        p.migrated and not exists(select 1 from account_nda_acceptance a
           where a.user_account_id=${accountId} and a.organization_id=p.organization_id and (
             exists(select 1 from nda_acceptance n where n.account_nda_acceptance_id=a.id
               and n.profile_id=p.id and n.organization_id=p.organization_id and n.nda_version_id=a.nda_version_id)
             or exists(select 1 from nda_acceptance_bridge b where b.account_nda_acceptance_id=a.id
               and b.profile_id=p.id and b.organization_id=p.organization_id and b.nda_version_id=a.nda_version_id)
-          ))) as required
+          )) as "initialNdaRequired"
+      from manufacturer_profile p where p.organization_id=${organizationId}
     `)).rows;
-    return fact!.required;
+    return profile;
   }
 
   async destroy(sessionId: string): Promise<string | null> {

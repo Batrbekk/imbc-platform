@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const pins = JSON.parse(readFileSync(new URL('./native-images.json', import.meta.url), 'utf8'));
+const migrationImage = "imbc/keycloak:migration-test-26.8.2";
 
 export function preflight(env, invoke) {
   const source = env.CI_COMMIT_SHA ?? '';
@@ -23,6 +24,9 @@ export function preflight(env, invoke) {
     if (!/^sha256:[0-9a-f]{64}$/.test(pinned) || invoke('docker', ['image', 'inspect', '--format', '{{.Id}}', alias]) !== pinned)
       throw new Error('Preloaded native image alias does not match its recorded digest');
   }
+  const identitySource = invoke('docker', ['image', 'inspect', '--format',
+    '{{index .Config.Labels "org.opencontainers.image.revision"}}', migrationImage]);
+  if (identitySource !== source) throw new Error('The prebuilt IMBC migration identity image must match the protected checkout');
 }
 
 function invoke(tool, args) {
@@ -53,10 +57,16 @@ export function summarizeNative(run, groups, sourceSha) {
       readJson(join(run, name, name + '-unhandled.json')).count === 0);
     const cleanup = name === 'unit_only' ? [] : readJson(join(run, name, 'cleanup.json'));
     const minimum = name === 'unit_only' ? 0 : phase.mode === 'smtp' ? 2 : 1;
-    requireReceipt(Array.isArray(cleanup) && cleanup.length >= minimum &&
+    requireReceipt(Array.isArray(cleanup) &&
       cleanup.every((entry) => entry && /^[0-9a-f]{64}$/.test(entry.capturedId) &&
+        (entry.kind === undefined || entry.kind === 'network') &&
         (entry.removed === true || entry.alreadyRemoved === true)) &&
       new Set(cleanup.map((entry) => entry.capturedId)).size === cleanup.length);
+    const networks = cleanup.filter((entry) => entry.kind === 'network');
+    const containers = cleanup.length - networks.length;
+    requireReceipt(name === 'migration_invites'
+      ? phase.mode === 'smtp' && networks.length === 1 && networks[0].removed === true && containers >= 3
+      : networks.length === 0 && containers >= minimum);
     return { name, files: phase.files.length, passed: phase.passed, cleanupCompleted: cleanup.length };
   });
   requireReceipt(result.testFiles === phases.reduce((sum, phase) => sum + phase.files, 0) &&

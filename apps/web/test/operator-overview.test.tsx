@@ -52,7 +52,26 @@ describe("operator overview OP-01", () => {
       String(url) === "/api/v1/dashboard/overview?region=KZ-ATY&lang=en" &&
       new Headers(request?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER) === catalogDownloadContext(OPERATOR.user),
     )).toBe(true));
+    expect(within(screen.getByRole("group", { name: en.portal.overview.map })).getByRole("button", { name: "Astana: 4" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("link", { name: "Tier 3: 1" }).getAttribute("href")).toBe("/catalog?region=KZ-ATY&productTier3=true");
+  });
+
+  it("computes the share relative to all companies allowed by the inactive toggle", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/dashboard/overview?lang=en": { body: OVERVIEW },
+      "GET /api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 6 } },
+      "GET /api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 3 } },
+    });
+    const { user } = renderRoute("/dashboard", { locale: "en" });
+    const toggle = await screen.findByRole("switch", { name: en.portal.overview.inactive });
+    await user.click(toggle);
+    await screen.findByRole("link", { name: "Show selection (6)" });
+    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("100%");
+    const map = screen.getByRole("group", { name: en.portal.overview.map });
+    await user.click(within(map).getByRole("button", { name: "Atyrau Region: 3" }));
+    await screen.findByRole("link", { name: "Show selection (3)" });
+    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50%");
   });
 
   it("drills into a roster status and shows the year/status crumb with a reset", async () => {

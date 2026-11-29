@@ -20,12 +20,17 @@ import { RecordHistory } from "./history";
 import { Report, type Authority } from "./report";
 import { SmeAgarApplicability } from "@/features/agar-requests/applicability";
 import type { AgarScope } from "@/features/agar-requests/api";
+import { useLiveRefresh } from "@/lib/live-refresh";
 export function AgarCdpPage({ profileId }: { profileId: string }) {
-  // While this protected workspace is mounted, refresh the shared actor evidence at a bounded interval.
-  // A background failure hides private values while the existing AppShell retains the dirty editor.
-  const me = useQuery({queryKey:meKey,queryFn:readActor,retry:false,staleTime:60_000,refetchInterval:60_000,refetchOnWindowFocus:"always",refetchOnReconnect:"always"}),
+  // Check authority even while an editor is open. A successful proof does not refresh its content.
+  const me = useQuery({queryKey:meKey,queryFn:({ signal }) => readActor({ signal, passive:true }),
+    retry:false,staleTime:60_000,refetchOnWindowFocus:"always",refetchOnReconnect:"always"}),
     t = useTranslations("agarCdp");
+  useLiveRefresh(staffAllowed(me.data) && !terminal(me.error), 60_000, () => {
+    if (me.fetchStatus === "idle") return me.refetch({ cancelRefetch: false, throwOnError: true });
+  });
   if (me.isPending) return <p role="status">{t("loading")}</p>;
+  if (terminal(me.error)) return <Failure error={me.error} />;
   if (!me.data || !staffAllowed(me.data)) return <Failure error={new ApiError(403, "forbidden", "")} />;
   return (
     <Workbench
@@ -34,7 +39,6 @@ export function AgarCdpPage({ profileId }: { profileId: string }) {
       actorIdentity={identity(me.data)}
       sessionError={me.error}
       sessionChecking={me.fetchStatus !== "idle"}
-      sessionStamp={me.dataUpdatedAt}
       smeScope={me.data.user.role === "expert" ? {
         expectedAccountId: me.data.user.id, expectedOrganizationId: me.data.user.organizationId,
       } : null}
@@ -46,14 +50,12 @@ function Workbench({
   actorIdentity,
   sessionError,
   sessionChecking,
-  sessionStamp,
   smeScope,
 }: {
   profileId: string;
   actorIdentity: string;
   sessionError: unknown;
   sessionChecking: boolean;
-  sessionStamp: number;
   smeScope: AgarScope | null;
 }) {
   const t = useTranslations("agarCdp"),
@@ -280,7 +282,7 @@ function Workbench({
   );
   const setup = (product: AgarCdpProductOption) => canEdit && smeScope && applicability === product.productLineIdentityId && (
     <SmeAgarApplicability key={product.productLineIdentityId} profileId={profileId} stable={product.productLineIdentityId}
-      scope={smeScope} active={!sessionChecking && sessionError === null} stamp={sessionStamp} close={() => setApplicability(null)} />
+      scope={smeScope} checking={sessionChecking} close={() => setApplicability(null)} />
   );
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">

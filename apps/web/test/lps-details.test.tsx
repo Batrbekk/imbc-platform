@@ -15,15 +15,18 @@ const detailPath = `GET /api/v1/lps/entries/${LPS_ENTRY.id}`;
 const cases = (["expert", "administrator", "director"] as const).flatMap((role) => (["en", "ru", "kk"] as const).map((locale) => ({ role, locale })));
 describe("LPS-03 full staff record reader; operator projection pending", () => {
   it.each(cases)("$role can open and close complete readonly details by keyboard in $locale", async ({ role, locale }) => {
-    const value = { ...entry(), scopeDescription: "Full current product description\n" + "Long business text. ".repeat(30), newJobs: null };
+    const profileId = "00000000-0000-4000-8000-000000000098";
+    const value = { ...entry(), scopeDescription: "Full current product description\n" + "Long business text. ".repeat(30), newJobs: null, potential: "high", manufacturerProfileId: profileId };
     const calls = stubLps(role, { [detailPath]: { body: value } });
     const { user, router } = renderRoute("/lps?countryIds=unknown&cities=Demo+city&cities=Other+demo+city&sort=investmentUsd&direction=desc&offset=50", { routes, locale });
-    const t = { en, ru, kk }[locale].lps;
+    const { lps: t, lpsProjects: project } = { en, ru, kk }[locale];
     const table = await screen.findByRole("table"), trigger = within(table).getByRole("button", { name: t.openDetails.replace("{company}", LPS_ENTRY.company.name) });
     trigger.focus(); await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: t.detailsTitle });
     await within(dialog).findByText(/Full current product description/);
     for (const column of LPS_TABLE_COLUMNS) expect(within(dialog).getAllByText(t.columns[column], { selector: "dt" }).length).toBeGreaterThan(0);
+    expect(within(dialog).getByText(project.potential, { selector: "dt" }).nextElementSibling?.textContent).toBe(project.levels.high);
+    expect(within(dialog).getByText(project.profileId, { selector: "dt" }).nextElementSibling?.textContent).toBe(profileId);
     expect(within(dialog).getByText(/Full current product description/).textContent).toBe(value.scopeDescription);
     const amount = within(dialog).getByText(t.columns.investmentUsd, { selector: "dt" }).nextElementSibling?.textContent;
     expect(amount).toBe(locale === "en" ? "9,007,199,254,740,993.12500" : "9\u00a0007\u00a0199\u00a0254\u00a0740\u00a0993,12500");

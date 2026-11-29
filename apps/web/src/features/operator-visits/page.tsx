@@ -1,7 +1,7 @@
 import { visitReturn } from "./return";
 import { useFormat } from "@/i18n/format";
 import { can, type ProfileFile, type OperatorVisitDecision } from "@imbc/contracts";
-import { CancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CancelledError, isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { useMe, meKey, type Me } from "@/lib/session";
 import { ApiError } from "@/lib/api";
+import { discardIfCurrent, useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { cn } from "@/lib/utils";
 import { sameVisitActor, visitTerminal } from "./authority";
 import {
@@ -67,6 +68,7 @@ type Ticket = {
   dataCount: number | undefined;
   errorCount: number | undefined;
   recovery: boolean;
+  cancelPassiveRead?: () => void;
   barrier: unknown;
   controller: AbortController;
 };
@@ -146,7 +148,7 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, mountId]);
   const blocked = barrier !== null;
-  function start(recovery = false): Ticket {
+  function start(recovery = false, cancelPassiveRead?: () => void): Ticket {
     const state = client.getQueryState(meKey),
       query = client.getQueryCache().find({ queryKey: meKey, exact: true });
     const ticket = {
@@ -156,6 +158,7 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
       dataCount: state?.dataUpdateCount,
       errorCount: state?.errorUpdateCount,
       recovery,
+      cancelPassiveRead,
       barrier: refusal.current,
       controller: new AbortController(),
     };
@@ -174,13 +177,17 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
   function assert(ticket: Ticket) {
     const state = client.getQueryState(meKey);
     if (!live(ticket) || ticket.controller.signal.aborted) throw new CancelledError({ silent: true, revert: false });
-    if (
-      client.getQueryCache().find({ queryKey: meKey, exact: true }) !== ticket.query ||
-      state?.dataUpdateCount !== ticket.dataCount ||
-      state?.errorUpdateCount !== ticket.errorCount ||
-      !sameVisitActor(client.getQueryData<Me>(meKey), actor)
-    )
+    if (client.getQueryCache().find({ queryKey: meKey, exact: true }) !== ticket.query ||
+        !sameVisitActor(client.getQueryData<Me>(meKey), actor))
       throw new ApiError(403, "forbidden", "");
+    if (state?.dataUpdateCount !== ticket.dataCount || state?.errorUpdateCount !== ticket.errorCount) {
+      // The same actor has a newer valid proof. Discard only the older passive list response.
+      if (ticket.cancelPassiveRead && state?.status === "success" && state.errorUpdateCount === ticket.errorCount) {
+        ticket.cancelPassiveRead();
+        throw new CancelledError({ silent: true, revert: false });
+      }
+      throw new ApiError(403, "forbidden", "");
+    }
     if (refusal.current !== null && (!ticket.recovery || refusal.current !== ticket.barrier))
       throw new ApiError(503, "busy", "");
   }
@@ -199,8 +206,8 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
       throw new ApiError(403, "forbidden", "");
     return { me, list, row };
   }
-  async function guarded<T>(work: (ticket: Ticket) => Promise<T>, recovery = false, signal?: AbortSignal): Promise<T> {
-    const ticket = start(recovery),
+  async function guarded<T>(work: (ticket: Ticket) => Promise<T>, recovery = false, signal?: AbortSignal, cancelPassiveRead?: () => void): Promise<T> {
+    const ticket = start(recovery, cancelPassiveRead),
       abort = () => ticket.controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
@@ -208,7 +215,7 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
       return await work(ticket);
     } catch (error) {
       if (
-        live(ticket) &&
+        !isCancelledError(error) && live(ticket) &&
         !ticket.controller.signal.aborted &&
         (visitTerminal(error) || !(error instanceof ApiError) || error.status >= 500)
       )
@@ -220,16 +227,20 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
     }
   }
   const tokens = useRef(new WeakMap<object, Ticket>());
+  const refreshOrigin = useRefreshOrigin();
   const list = useQuery({
     queryKey: [...key, offset],
     enabled: valid && !blocked,
     staleTime: 0,
     gcTime: 0,
     retry: false,
-    queryFn: async ({ signal }) =>
-      guarded(
+    refetchOnWindowFocus: !staff,
+    refetchOnReconnect: !staff,
+    queryFn: async ({ queryKey, signal }) => {
+      const passive = refreshOrigin.passive.current;
+      return guarded(
         async (ticket) => {
-          const next = await readVisits(profileId, staff, offset, ticket.controller.signal);
+          const next = await readVisits(profileId, staff, offset, ticket.controller.signal, passive);
           assert(ticket);
           if (next.profileId !== profileId) throw new ApiError(403, "forbidden", "");
           tokens.current.set(next, ticket);
@@ -237,13 +248,20 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
         },
         false,
         signal,
-      ),
+        passive ? discardIfCurrent(client, queryKey, signal) : undefined,
+      );
+    },
     structuralSharing: (_old, newData) => {
       const ticket = tokens.current.get(newData as object);
       if (ticket) assert(ticket);
       return newData;
     },
   });
+  const pendingDecision = list.data?.items.some((row) => "decision" in row && row.decision === "waiting");
+  useLiveRefresh(staff && valid && !blocked && !editing && !selected && !opening && Boolean(pendingDecision),
+    WORKFLOW_REFRESH_MS, () => {
+      if (!list.isFetching) return refreshOrigin.run(() => list.refetch({ cancelRefetch: false, throwOnError: true }));
+    });
   async function reload() {
     return guarded(async (ticket) => {
       const proof = await proved(

@@ -16,6 +16,7 @@ import { DiligenceHistory } from "@/features/diligence/history";
 import { DiligenceRecord } from "@/features/diligence/record";
 import { diligenceAuthorityLost } from "@/features/diligence/scope";
 import { profileScopeIdentity } from "@/features/profile/scope";
+import { useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import { useMe } from "@/lib/session";
 
 export function DiligencePage() {
@@ -42,17 +43,24 @@ function ScopedDiligencePage() {
     can(role, "imbc_records.read") !== null;
   const valid = z.uuid().safeParse(profileId).success;
   const queryKey = ["diligence", actorId, profileId, "current", identity];
+  const origin = useRefreshOrigin();
   const query = useQuery({
     queryKey,
-    queryFn: () => readDiligence(profileId),
+    queryFn: ({ signal }) => readDiligence(profileId, { signal, passive: origin.passive.current }),
     enabled: allowed && valid,
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: (state) => (state.state.data?.lastRun?.state === "waiting" ? 3000 : false),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const [authorityFailure, setAuthorityFailure] = useState<unknown>(null);
+  const [editing, setEditing] = useState(false);
   const [history, setHistory] = useState(false),
     historyRef = useRef<HTMLButtonElement>(null);
+  useLiveRefresh(allowed && valid && !history && !editing && authorityFailure === null &&
+    !diligenceAuthorityLost(query.error) && query.data?.lastRun?.state === "waiting", 3000, () => {
+      if (!query.isFetching) return origin.run(() => query.refetch({ cancelRefetch: false, throwOnError: true }));
+    });
   const authorityLost = useCallback((error: unknown) => {
     if (diligenceAuthorityLost(error)) {
       setAuthorityFailure(error);
@@ -84,7 +92,7 @@ function ScopedDiligencePage() {
         </p>
       ) : !valid ? (
         <p role="alert">{t("errors.notFound")}</p>
-      ) : query.isError ? (
+      ) : query.isError && (!query.data || diligenceAuthorityLost(query.error)) ? (
         <DiligenceFailure error={query.error} retry={() => void query.refetch()} />
       ) : query.isPending ? (
         <p role="status">{t("loading")}</p>
@@ -93,6 +101,7 @@ function ScopedDiligencePage() {
           <>
             {authorityFailure === null ? (
               <>
+                {query.isError && <DiligenceFailure error={query.error} retry={() => void query.refetch()} />}
                 <DiligenceRecord data={query.data} />
                 <div className="flex flex-wrap gap-3">
                   <Button ref={historyRef} type="button" variant="outline" onClick={() => setHistory(true)}>
@@ -111,6 +120,7 @@ function ScopedDiligencePage() {
                 canRun={can(role, "external_checks.run") !== null}
                 blocked={authorityFailure !== null}
                 authorityLost={authorityLost}
+                editorOpen={setEditing}
                 changed={(data) => {
                   cache.setQueryData(queryKey, data);
                   void cache.invalidateQueries({ queryKey: ["diligence", actorId, profileId, "history"] });

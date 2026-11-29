@@ -29,14 +29,14 @@ const scopedPage = (scope: ExportSubscriptionIdentity, after?: string | null) =>
   return query;
 };
 
-export async function listExports(scope: ExportSubscriptionIdentity, archived: boolean, after: string | null, signal: AbortSignal) {
+export async function listExports(scope: ExportSubscriptionIdentity, archived: boolean, after: string | null, signal: AbortSignal, passive = false) {
   const query = scopedPage(scope, after);
   query.set("archived", String(archived));
-  return exportSubscriptionPageSchema.parse(await api<unknown>(`${root}?${query}`, { signal }));
+  return exportSubscriptionPageSchema.parse(await api<unknown>(`${root}?${query}`, { signal, passive }));
 }
-export async function exportHistory(scope: ExportSubscriptionIdentity, id: string, after: string | null, signal: AbortSignal) {
+export async function exportHistory(scope: ExportSubscriptionIdentity, id: string, after: string | null, signal: AbortSignal, passive = false) {
   return exportSubscriptionRunsSchema.parse(await api<unknown>(
-    `${root}/${encodeURIComponent(id)}/runs?${scopedPage(scope, after)}`, { signal },
+    `${root}/${encodeURIComponent(id)}/runs?${scopedPage(scope, after)}`, { signal, passive },
   ));
 }
 export async function createExport(scope: ExportSubscriptionIdentity, request: {

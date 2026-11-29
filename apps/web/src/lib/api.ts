@@ -32,8 +32,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, headers, ...rest } = init;
+export async function api<T>(path: string, init: RequestInit & { json?: unknown; passive?: boolean } = {}): Promise<T> {
+  const { json, headers, passive, ...rest } = init;
   const res = await fetch(`/api${path}`, {
     credentials: "same-origin",
     ...rest,
@@ -42,6 +42,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     cache: "no-store",
     headers: {
       accept: "application/json",
+      ...(passive && ["GET", "HEAD"].includes(rest.method?.toUpperCase() ?? "GET") ? { "x-imbc-passive-read": "1" } : {}),
       ...(json !== undefined ? { "content-type": "application/json" } : {}),
       ...headers,
     },

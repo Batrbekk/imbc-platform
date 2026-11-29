@@ -24,10 +24,13 @@ import {
 } from "@/features/export-subscriptions/api";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
+import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { useMe } from "@/lib/session";
 
 type Scope = ExportSubscriptionIdentity;
 type Refresh = () => Promise<unknown>;
+type HistoryCursors = (string | null)[];
+const FIRST_PAGE: HistoryCursors = [null];
 const blockKey = (scope: Scope) => ["personal-export-subscriptions", ...ownerKey(scope)] as const;
 
 function Status({ message, retry }: { message: string; retry?: () => void }) {
@@ -51,7 +54,7 @@ export function ExportSubscriptionsPage() {
   const t = useTranslations("exportSubscriptions");
   const me = useMe({ revalidateSensitiveView: true });
   const checkingIdentity = me.fetchStatus !== "idle" || me.isPending;
-  const scope = ownerScope(me.isSuccess && !checkingIdentity ? me.data : undefined);
+  const scope = ownerScope(me.data);
   return <section className="mx-auto max-w-6xl space-y-5 print:hidden">
     <PageTitle title={t("title")} />
     <header className="flex flex-wrap items-start justify-between gap-3">
@@ -59,23 +62,29 @@ export function ExportSubscriptionsPage() {
         <p className="text-sm text-muted-foreground">{t("description")}</p></div>
       <Link className={cn(buttonVariants({ variant: "outline" }))} to="/catalog">{t("backCatalog")}</Link>
     </header>
-    {scope ? <Subscriptions key={JSON.stringify(ownerKey(scope))} scope={scope} refresh={me.refetch} />
+    {scope ? <Subscriptions key={JSON.stringify(ownerKey(scope))} scope={scope} refresh={me.refetch}
+      identity={checkingIdentity ? "checking" : me.isSuccess ? "confirmed" : "denied"} />
       : checkingIdentity ? <p role="status">{t("loading")}</p> : <Status message={t("forbidden")} />}
   </section>;
 }
 
-function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
+function Subscriptions({ scope, refresh, identity }: {
+  scope: Scope; refresh: Refresh; identity: "checking" | "confirmed" | "denied";
+}) {
   const t = useTranslations("exportSubscriptions");
   const format = useFormat();
   const client = useQueryClient();
   const [archive, setArchive] = useState(false);
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [historyCursors, setHistoryCursors] = useState(FIRST_PAGE);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [confirmedDenied, setConfirmedDenied] = useState(false);
+  const [refreshingSchedule, setRefreshingSchedule] = useState(false);
+  const listKey = [...blockKey(scope), "list", archive, cursors.at(-1)];
   const read = useQuery({
-    ...privateQuery, enabled: !confirmedDenied,
-    queryKey: [...blockKey(scope), "list", archive, cursors.at(-1)],
+    ...privateQuery, enabled: !confirmedDenied && identity === "confirmed",
+    queryKey: listKey,
     queryFn: ({ signal }) => listExports(scope, archive, cursors.at(-1) ?? null, signal),
   });
   const mutation = useMutation({
@@ -89,8 +98,9 @@ function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
     },
   });
   const readDenied = scopeDenied(read.error);
-  useEffect(() => { if (readDenied) void refresh(); }, [readDenied, refresh]);
   const denied = confirmedDenied || readDenied;
+  if (identity === "checking") return <p role="status">{t("loading")}</p>;
+  if (identity === "denied") return <Status message={t("forbidden")} />;
   if (denied) return <Status message={t("scopeChanged")} retry={() => {
     if (confirmedDenied) setConfirmedDenied(false);
     mutation.reset();
@@ -98,7 +108,18 @@ function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
     void read.refetch();
   }} />;
 
-  const checkingList = read.fetchStatus !== "idle" || read.isPending;
+  // This subtree is already hidden while the session is unconfirmed. A same-owner
+  // background refresh keeps the current page, open card, and delete confirmation intact.
+  const checkingList = read.isPending || read.fetchStatus === "paused" || read.isFetching && !refreshingSchedule;
+  const refreshSchedule = async () => {
+    setRefreshingSchedule(true);
+    try {
+      await client.fetchQuery({
+        queryKey: listKey, queryFn: ({ signal }) => listExports(scope, archive, cursors.at(-1) ?? null, signal, true),
+        staleTime: 0, retry: false, gcTime: 0,
+      });
+    } finally { setRefreshingSchedule(false); }
+  };
   const items = checkingList || read.isError ? [] : read.data?.items ?? [];
   return <>
     <Tabs value={archive ? "archive" : "current"} onValueChange={tab => {
@@ -130,7 +151,7 @@ function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" aria-expanded={opened}
-                onClick={() => setSelected(opened ? null : item.id)}>{t(opened ? "hideHistory" : "showHistory")}</Button>
+                onClick={() => { setSelected(opened ? null : item.id); setHistoryCursors(FIRST_PAGE); }}>{t(opened ? "hideHistory" : "showHistory")}</Button>
               {!archive && <>
                 <Button size="sm" variant="outline" disabled={disabled} onClick={() =>
                   mutation.mutate({ id: item.id, state: item.state === "active" ? "paused" : "active" })}>
@@ -152,9 +173,10 @@ function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
                 </AlertDialog>
               </>}
             </div>
-            {opened && <RunHistory scope={scope} id={item.id} onDenied={() => {
-              setConfirmedDenied(true); setSelected(null); void refresh();
-            }} />}
+            {opened && <RunHistory scope={scope} item={item} cursors={historyCursors} setCursors={setHistoryCursors}
+              refreshSchedule={refreshSchedule} onDenied={() => {
+                setConfirmedDenied(true); setSelected(null);
+              }} />}
           </CardContent>
         </Card>;
       })}</div>}
@@ -164,23 +186,58 @@ function Subscriptions({ scope, refresh }: { scope: Scope; refresh: Refresh }) {
   </>;
 }
 
-function RunHistory({ scope, id, onDenied }: { scope: Scope; id: string; onDenied: () => void }) {
+/** Arm one timer for the next scheduled slot; passive polling starts only when it is due. */
+function useDueSlot(at: number | undefined) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (at === undefined || at <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(2_147_483_647, Math.max(0, at - Date.now())));
+    return () => clearTimeout(timer);
+  }, [at, now]);
+  return at !== undefined && at <= now;
+}
+
+function RunHistory({ scope, item, cursors, setCursors, refreshSchedule, onDenied }: {
+  scope: Scope; item: ExportSubscription; cursors: HistoryCursors;
+  setCursors: (change: (old: HistoryCursors) => HistoryCursors) => void;
+  refreshSchedule: Refresh; onDenied: () => void;
+}) {
   const t = useTranslations("exportSubscriptions");
   const format = useFormat();
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const client = useQueryClient();
+  const [refreshingHistory, setRefreshingHistory] = useState(false);
+  const after = cursors.at(-1) ?? null;
+  const queryKey = [...blockKey(scope), "runs", item.id, after];
   const runs = useQuery({
     ...privateQuery,
-    queryKey: [...blockKey(scope), "runs", id, cursors.at(-1)],
-    queryFn: ({ signal }) => exportHistory(scope, id, cursors.at(-1) ?? null, signal),
+    queryKey,
+    queryFn: ({ signal }) => exportHistory(scope, item.id, after, signal),
   });
   const denied = scopeDenied(runs.error);
+  const unavailable = runs.error instanceof ApiError && (runs.error.status === 404 || runs.error.status === 410);
+  const at = item.state === "active" && !after && item.nextRunAt ? Date.parse(item.nextRunAt) : undefined;
+  const due = useDueSlot(at);
+  const completed = (data: typeof runs.data) => data?.items.some(run => Date.parse(run.scheduledFor) === at) ?? false;
+  const waiting = due && !completed(runs.data) && !denied && !unavailable;
+  useLiveRefresh(waiting && !runs.isPending, WORKFLOW_REFRESH_MS, async () => {
+    setRefreshingHistory(true);
+    try {
+      const refreshed = await client.fetchQuery({
+        queryKey, queryFn: ({ signal }) => exportHistory(scope, item.id, after, signal, true),
+        staleTime: 0, retry: false, gcTime: 0,
+      });
+      if (completed(refreshed)) await refreshSchedule();
+    } finally { setRefreshingHistory(false); }
+  });
   useEffect(() => { if (denied) onDenied(); }, [denied, onDenied]);
   if (denied) return <Status message={t("scopeChanged")} />;
-  if (runs.fetchStatus !== "idle" || runs.isPending) return <p role="status">{t("loading")}</p>;
+  if (runs.isPending || runs.fetchStatus === "paused" || runs.isFetching && !refreshingHistory) return <p role="status">{t("loading")}</p>;
   if (runs.isError) return <Status message={t("historyError")} retry={() => void runs.refetch()} />;
-  if (!runs.data?.items.length) return <Status message={t("historyEmpty")} />;
+  const pending = waiting ? <p role="status" className="text-sm text-muted-foreground">{t("runAwaitingResult")}</p> : null;
+  if (!runs.data?.items.length) return pending ?? <Status message={t("historyEmpty")} />;
 
   return <div className="space-y-3">
+    {pending}
     <Table>
       <TableHeader><TableRow><TableHead>{t("runTime")}</TableHead><TableHead>{t("result")}</TableHead>
         <TableHead>{t("rows")}</TableHead><TableHead>{t("file")}</TableHead></TableRow></TableHeader>

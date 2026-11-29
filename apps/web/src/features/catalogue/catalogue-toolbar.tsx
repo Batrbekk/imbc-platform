@@ -280,6 +280,13 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, view, onV
           </>
         )}
       </MobileFilterDrawer>
+      {filters.register === "published" && (
+        <div className="catalogue-selection-chips">
+          <button type="button" className="catalogue-extra-condition" aria-label={t("removeChip", { label: t("publishedRegister") })} onClick={() => write({ register: null })}>
+            {t("publishedRegister")}<Icon name="x" />
+          </button>
+        </div>
+      )}
       {canReadProductTier && filters.agarYear !== null && (
         <div className="catalogue-selection-chips" aria-label={t("agarChip", { year: String(filters.agarYear) })}>
           <button type="button" className="catalogue-extra-condition" onClick={() => write({ agarYear: null, agarStatus: null })}>

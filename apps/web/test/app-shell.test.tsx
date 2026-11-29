@@ -1,6 +1,6 @@
 // Оболочка рабочих страниц: интерфейс прячет недоступное, решает сервер (GEN-08, GEN-10).
 import { can, type Dashboard, type OwnProfile, ROLES, roleHome } from "@imbc/contracts";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import type { NonIndexRouteObject, RouteObject } from "react-router";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -482,7 +482,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["observer", ["/dashboard", "/catalog"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]],
-      ["manufacturer", ["/profile", "/manufacturer/forecast", "/technical-requirements", "/manufacturer/requests"]],
+      ["manufacturer", ["/profile", "/manufacturer/requests"]],
       ["administrator", ["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
@@ -491,7 +491,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       observer: ["overview", "manufacturers", "localization"],
       director: ["overview", "manufacturers", "localization", "audit"],
       expert: ["tasks", "manufacturers", "localization", "forecast", "requests"],
-      manufacturer: ["profile", "forecast", "standards", "requests"],
+      manufacturer: ["profile", "requests"],
       administrator: ["users", "content", "system", "audit"],
     };
     for (const [role, hrefs] of expected) {
@@ -530,6 +530,24 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       );
       cleanup();
     }
+  });
+
+  it("открывает и скрывает разделы после подтверждения публикации своего профиля", async () => {
+    const actor = me("manufacturer");
+    let published = false;
+    const api = stubApi({
+      "GET /api/auth/me": () => Response.json({ ...actor, manufacturerProfilePublished: published }),
+    });
+    const { queryClient } = renderRoute("/account", { locale: "ru" });
+    await screen.findByRole("heading", { name: ru.account.title });
+    expect(menuHrefs()).toEqual(["/profile", "/manufacturer/requests"]);
+    published = true;
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
+    await waitFor(() => expect(menuHrefs()).toEqual(["/profile", "/manufacturer/forecast", "/technical-requirements", "/manufacturer/requests"]));
+    published = false;
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
+    await waitFor(() => expect(menuHrefs()).toEqual(["/profile", "/manufacturer/requests"]));
+    expect(apiCalls(api)).toEqual([]);
   });
 
   it("шапка оболочки по-русски: кнопки меню, языка, аккаунта и бренда переведены, знак декоративный (LANG-02)", async () => {

@@ -541,12 +541,24 @@ describe("Panel: вложенные окна и возврат фокуса", ()
   it("ввод во вложенном окне не помечает изменённым внешнее", async () => {
     const outer = vi.fn();
     const inner = vi.fn();
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     render(intl(<Nested outer={outer} inner={inner} />));
-    await userEvent.type(screen.getByLabelText("Вложенное поле"), "а");
-    await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "Отменить изменения" }));
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Вложенное поле" });
+    await user.click(input);
+    // Отложенный первичный фокус выполняется после клика, но до ввода.
+    act(() => vi.advanceTimersToNextFrame());
+    expect(input).toHaveFocus();
+    await user.keyboard("а");
+    expect(input.value).toBe("а");
+    await user.keyboard("{Escape}");
+    const confirmation = screen.getByRole("alertdialog", { name: "Отменить изменения?" });
+    expect(inner).not.toHaveBeenCalled();
+    expect(outer).not.toHaveBeenCalled();
+    await user.click(within(confirmation).getByRole("button", { name: "Отменить изменения" }));
     expect(inner).toHaveBeenCalledTimes(1);
-    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Внешнее" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(outer).toHaveBeenCalledTimes(1);
   });

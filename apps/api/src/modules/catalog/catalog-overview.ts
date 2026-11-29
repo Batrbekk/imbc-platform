@@ -22,7 +22,7 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
     with matched as materialized (
       select profile_id, organization_id from catalog_visible where ${where}
     ), lines as materialized (
-      select l.id, e.code, g.code as "group", coalesce(primary_label.name, russian_label.name, e.code) as label
+      select m.profile_id, e.code, g.code as "group", coalesce(primary_label.name, russian_label.name, e.code) as label
       from matched m
       join profile_section s on s.profile_id=m.profile_id and s.organization_id=m.organization_id and s.kind='products'
       join section_revision r on r.id=s.verified_revision_id and r.profile_section_id=s.id
@@ -42,7 +42,7 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
       (select coalesce(jsonb_agg(g order by g."group"),'[]'::jsonb)
         from(select "group",count(*)::int as count from lines where "group" is not null group by "group") g) as groups,
       (select coalesce(jsonb_agg(t order by t.count desc,t.code),'[]'::jsonb)
-        from(select code,"group",label,count(*)::int as count from lines where code is not null group by code,"group",label) t) as types
+        from(select code,"group",label,count(distinct profile_id)::int as count from lines where code is not null group by code,"group",label) t) as types
       ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasCurrentTier3(sql`m.profile_id`)}) as "tier3Manufacturers"`:sql``}
     `)).rows;
   if (!production) throw new Error('Missing overview aggregate');

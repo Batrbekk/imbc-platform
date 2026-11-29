@@ -11,7 +11,7 @@ import { ActivitySnapshotsPage, AuditPage, LpsAuditPage } from "@/routes/app/aud
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
-import { problem, stubApi } from "./support/api";
+import { stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 
 const t = en.audit;
@@ -81,7 +81,7 @@ describe("AUD-03 / AUD-04 read-only audit", () => {
   });
 
   it.each([
-    ["administrator", "imbc", "/admin/audit/snapshots"],
+    ["operator", "operator", "/admin/audit/snapshots"],
     ["expert", "imbc", "/admin/audit"],
     ["operator", "operator", "/lps/audit"],
     ["director", "operator", "/admin/audit"],
@@ -186,47 +186,15 @@ describe("AUD-03 / AUD-04 read-only audit", () => {
     await screen.findByText(t.empty);
   });
 
-  it.each([["kk", kk], ["ru", ru]] as const)("localizes recorded snapshot statuses in %s", async (locale, messages) => {
-    stubApi({
-      "GET /api/auth/me": { body: actor("director") },
-      "GET /api/v1/audit/snapshots": { body: {
-        total: 1, items: [{
-          id: eventId, period: "week", periodStart: "2026-11-09", periodEnd: "2026-11-15",
-          newRegistrations: 7, takenAt: "2026-11-16T00:00:00Z",
-          counts: [
-            { dimension: "profile_status", dimensionKey: "under_review", manufacturerCount: 3 },
-            { dimension: "update_status", dimensionKey: "unresponsive", manufacturerCount: 2 },
-          ],
-        }],
-      } },
-    });
-    renderRoute("/admin/audit/snapshots", { routes, locale });
-    await screen.findByText(messages.profile.statusValue.under_review);
-    expect(screen.getByText(messages.catalog.status.unresponsive)).toBeTruthy();
-    expect(screen.queryByText("under_review")).toBeNull();
-    expect(screen.queryByText("unresponsive")).toBeNull();
-  });
-
-  it("switches to the monthly server snapshot and displays recorded manufacturer counts", async () => {
+  it.each([["kk", kk], ["ru", ru], ["en", en]] as const)("opens the current audit journal from an old snapshots bookmark in %s", async (locale, messages) => {
     const calls = stubApi({
       "GET /api/auth/me": { body: actor("director") },
-      "GET /api/v1/audit/snapshots": url => {
-        if (url.searchParams.get("period") !== "month") return Response.json({ total: 0, items: [] });
-        return Response.json({
-          total: 1, items: [ {
-            id: eventId, period: "month", periodStart: "2026-10-01", periodEnd: "2026-10-31", newRegistrations: 7,
-            takenAt: "2026-11-01T00:00:00Z", counts: [{ dimension: "region", dimensionKey: "KZ-ATY", manufacturerCount: 11 }],
-          } ],
-        });
-      },
-      "GET /api/v1/audit": problem(403, "forbidden"),
+      "GET /api/v1/audit": { body: { total: 1, items: [event] } },
     });
-    const { user } = renderRoute("/admin/audit/snapshots", { routes, locale: "en" });
-    await screen.findByText(t.empty);
-    await user.click(screen.getByRole("button", { name: t.month }));
-    await screen.findByText("New registrations: 7");
-    expect(screen.getByText("KZ-ATY")).toBeTruthy();
-    expect(screen.getByText("11")).toBeTruthy();
-    expect(calls.mock.calls.some(([url]) => String(url).includes("period=month"))).toBe(true);
+    renderRoute("/admin/audit/snapshots", { routes, locale });
+    await screen.findByText(event.objectId);
+    expect(screen.getByRole("heading", { name: messages.audit.title })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: messages.audit.snapshots })).toBeNull();
+    expect(calls.mock.calls.some(([url]) => String(url).includes("/api/v1/audit/snapshots"))).toBe(false);
   });
 });

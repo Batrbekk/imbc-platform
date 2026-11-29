@@ -25,6 +25,7 @@ import { ManufacturerAgarRequestCard } from "@/features/agar-requests/manufactur
 import { SurveyOwnRequestCard } from "@/features/site-survey/own-request";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import { useRefreshOrigin } from "@/lib/live-refresh";
 
 /** MAN-21 / MAN-41: seven saved sections and the manufacturer submission workflow. */
 export function ProfilePage() {
@@ -38,13 +39,19 @@ function ScopedProfilePage() {
   const common = useTranslations("common");
   const format = useFormat();
   const scope = useOwnProfileAuthority("own");
+  const summaryOrigin = useRefreshOrigin();
   const profile = useQuery({
     queryKey: scope.queryKey,
     enabled: scope.allowed,
-    queryFn: ({ signal }) => scope.read(signal, () => api<OwnProfile>("/v1/profiles/own", { signal })),
+    queryFn: ({ signal }) => scope.read(signal, () => api<OwnProfile>("/v1/profiles/own", {
+      signal, passive: summaryOrigin.passive.current,
+    })),
   });
-  const overview = useOwnSections();
-  const submission = useSubmissionState();
+  const overview = useOwnSections(summaryOrigin.passive);
+  const submission = useSubmissionState(() => summaryOrigin.run(() => Promise.allSettled([
+    profile.refetch({ cancelRefetch: false, throwOnError: true }),
+    overview.refetch({ cancelRefetch: false, throwOnError: true }),
+  ])));
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
       <PageTitle title={nav("profile")} />

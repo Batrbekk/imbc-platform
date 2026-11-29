@@ -19,6 +19,17 @@ The theme build requires Java 17+ and Maven. It produces `dist_keycloak/imbc-the
 docker build -t imbc/keycloak:dev infrastructure/keycloak/identity
 ```
 
+The native migration invitation tests use the same image so they can exercise the IMBC login and email templates in a disposable realm. To run only this phase from the repository root, with Node 26 and a local Docker daemon:
+
+```sh
+docker pull postgres:18-alpine
+docker pull axllent/mailpit:latest
+docker build -t imbc/keycloak:migration-test-26.8.2 infrastructure/keycloak/identity
+node scripts/run-api-native.mjs --phase migration_invites
+```
+
+Keycloak 26.8 requires its built-in `kc-admin-api` scope as well as the existing realm management roles for Admin REST calls. The fresh realm import assigns it only to `imbc-admin-api`. On Azure, the regular deployment runs `infrastructure/azure/sync-realm.py` before readiness and adds the missing scope to the same client in existing realms. `imbc-bff` still uses PKCE and does not receive this scope.
+
 Set both the realm `loginTheme` and any client-level `attributes.login_theme` to `imbc`. The `imbc-bff` client's former `keycloak.v2` override must be updated. The same JAR carries the email theme `imbc` (next section); the realm `emailTheme` is `imbc` too (`KEYCLOAK_EMAIL_THEME`: `compose.azure.yaml` sets `imbc`, `compose.yaml` defaults to the stock `keycloak` for an image without this JAR; `infrastructure/azure/sync-realm.py --email-theme`, default `imbc`, sets it on an existing realm at every rollout).
 
 ## Email theme `imbc`

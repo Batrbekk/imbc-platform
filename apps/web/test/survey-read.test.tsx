@@ -1,12 +1,13 @@
 import { can, ROLES, type SiteSurveyCurrentReport } from "@imbc/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { Link } from "react-router";
 import { SurveyPage } from "@/features/site-survey/collection";
 import { SurveyCompanyReport } from "@/features/site-survey/company-report";
 import { SurveyRequestsPage } from "@/features/site-survey/requests";
 import { SurveyReport } from "@/features/site-survey/report";
 import { CompanyPage } from "@/routes/app/company";
+import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { renderRoute } from "./support/render";
 import { REVIEW_QUEUE, stubReview } from "./support/review-workflow";
 import en from "../messages/en.json";
@@ -590,6 +591,52 @@ describe("Site Survey exact read projections", () => {
     const paths = api.mock.calls.map(([url]) => String(url));
     expect(paths).toContain(`/api/v1/site-survey-requests?offset=0&limit=50&name=Changed&profileId=${PROFILE}`);
     expect(paths.some((path) => path.includes("/site-surveys"))).toBe(false);
+  });
+  it("passively refreshes incoming surveys, preserving unsubmitted search text and stopping on refusal", async () => {
+    let count = 0;
+    const path = "/api/v1/site-survey-requests";
+    const api = stubSurvey("expert", { [`GET ${path}`]: (url) => {
+      count++;
+      expect(url.searchParams.get("name")).toBe("Saved");
+      if (count >= 3) return Response.json({ code: "forbidden" }, { status: 403 });
+      const items = count === 1 ? [] : [{ ...request(), organizationName: "New survey request" }];
+      return Response.json({ items, total: items.length, offset: 0, limit: 50 });
+    } });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    try {
+      const { router } = mount(<SurveyRequestsPage />, "en", "/imbc/site-survey-requests?name=Saved");
+      await screen.findByText(messages.en.noMatchingRequests);
+      const input = screen.getByRole<HTMLInputElement>("textbox", { name: messages.en.manufacturerName });
+      fireEvent.change(input, { target: { value: "Unsubmitted input" } });
+      vi.useFakeTimers();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2));
+      expect(count).toBe(1);
+      visible.mockReturnValue("visible");
+      online.mockReturnValue(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2);
+      });
+      expect(count).toBe(1);
+      online.mockReturnValue(true);
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByText("New survey request")).toBeTruthy();
+      expect(input.value).toBe("Unsubmitted input");
+      expect(router.state.location.search).toBe("?name=Saved");
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(screen.getByText(messages.en.errors.forbidden)).toBeTruthy();
+      expect(screen.queryByText("New survey request")).toBeNull();
+      expect(api.mock.calls.filter(([url]) => String(url).startsWith(path))
+        .map(([, init]) => new Headers(init?.headers).get("x-imbc-passive-read"))).toEqual([null, "1", "1"]);
+    } finally {
+      visible.mockRestore();
+      online.mockRestore();
+      vi.useRealTimers();
+    }
   });
   it("repeated known URL filters are invalid and not forwarded", async () => {
     const api = stubSurvey();

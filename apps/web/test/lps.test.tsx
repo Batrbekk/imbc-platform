@@ -79,6 +79,21 @@ describe("LPS producer-independent register", () => {
     expect(responses(calls,"GET","entries")).toHaveLength(0);expect(responses(calls,"GET","dashboard")).toHaveLength(0);
     expect(screen.queryByText(LPS_ENTRY.company.name)).toBeNull();expect(screen.queryByRole("button",{name:en.lps.newEntry})).toBeNull();
   });
+  it("new LPS project requests eligible commodity choices and explains an empty result", async () => {
+    const calls = stubLps("expert", {
+      "GET /api/v1/dictionaries/commodity_type/choices": { body: { total: 0, page: 1, pageSize: 100, items: [] } },
+    });
+    const { user } = renderRoute("/lps", { routes, locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    const dialog = screen.getByRole("dialog");
+    const types = within(dialog).getByRole("region", { name: en.lps.columns.commodityTypes });
+    await within(types).findByText(en.lps.referenceEmpty);
+    expect(within(types).getByRole("combobox").hasAttribute("disabled")).toBe(true);
+    expect(calls.mock.calls.some(([url]) => {
+      const query = new URL(String(url), "http://localhost");
+      return query.pathname === "/api/v1/dictionaries/commodity_type/choices" && query.searchParams.get("scope") === "lps";
+    })).toBe(true);
+  });
   it("a dashboard Unknown drilldown retains repeated type/city filters and resets only paging", async () => {
     const calls = stubLps("director");
     const { user, router } = renderRoute(`/lps?view=dashboard&offset=100&commodityTypeIds=${lpsId(23)}&commodityTypeIds=${lpsId(28)}&cities=Demo+city&cities=Other+demo+city`, { routes, locale: "en" });

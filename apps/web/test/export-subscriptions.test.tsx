@@ -1,8 +1,9 @@
 import { createExportSubscriptionSchema, type ExportSubscription } from "@imbc/contracts";
 import { focusManager, onlineManager } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { meKey, type Me } from "@/lib/session";
 import { routes } from "@/router";
 
@@ -142,6 +143,103 @@ describe("export subscription workspace", () => {
     expect(linkUrl.pathname).toBe(download);
     expect(scopes(linkUrl)).toEqual(expected);
     expect(calls).toEqual([{ ...expected, state: "paused" }, { ...expected, state: "active" }, expected]);
+  });
+
+  it("passively refreshes only a due, open history, preserving the workspace and stopping after a terminal receipt", async () => {
+    const scheduledFor = new Date(Date.now() + 120_000).toISOString();
+    const nextRunAt = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+    let complete = false;
+    let passiveRuns = 0;
+    let passiveSchedules = 0;
+    let finish: ((response: Response) => void) | undefined;
+    const isPassive = (init?: RequestInit) => new Headers(init?.headers).get("x-imbc-passive-read") === "1";
+    const calls = stubApi({
+      "GET /api/auth/me": { body: me },
+      [`GET ${root}`]: (url, init) => {
+        expect(scopes(url)).toEqual(expected);
+        if (isPassive(init)) passiveSchedules++;
+        return Response.json({ items: [{ ...item, nextRunAt: complete ? nextRunAt : scheduledFor }], next: null });
+      },
+      [`GET ${root}/${id}/runs`]: (url, init) => {
+        expect(scopes(url)).toEqual(expected);
+        if (isPassive(init)) {
+          passiveRuns++;
+          return new Promise<Response>(resolve => { finish = resolve; });
+        }
+        return Response.json({ items: [], next: null });
+      },
+    });
+    renderRoute(page, { locale: "en" });
+    const openHistory = await screen.findByRole("button", { name: label.showHistory });
+    const realTime = Date.now();
+    vi.useFakeTimers();
+    vi.setSystemTime(realTime);
+    try {
+      fireEvent.click(openHistory);
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(screen.getByText(label.historyEmpty)).toBeTruthy();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2));
+      expect(passiveRuns).toBe(0);
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2));
+      expect(screen.getByText(label.runAwaitingResult)).toBeTruthy();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2));
+      expect(passiveRuns).toBe(1);
+      expect(screen.getByRole("button", { name: label.hideHistory })).toBeTruthy();
+      expect(screen.getByText(label.runAwaitingResult)).toBeTruthy();
+      expect(finish).toBeDefined();
+      complete = true;
+      await act(async () => finish!(Response.json({ items: [
+        { id: fixtureId(18), scheduledFor, ranAt: new Date().toISOString(), outcome: "success",
+          rowCount: 17, file: { id: fileId, expiresAt: nextRunAt }, error: null },
+      ], next: null })));
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(screen.getByRole("link", { name: label.openFile }).getAttribute("href")).toBe(filePage);
+      expect(screen.getByRole("button", { name: label.hideHistory })).toBeTruthy();
+      expect(screen.queryByText(label.runAwaitingResult)).toBeNull();
+      expect(passiveRuns).toBe(1);
+      expect(passiveSchedules).toBe(1);
+      expect(calls.mock.calls.some(([input]) => String(input).includes("/files/"))).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not poll while hidden or keep reading a due run after an authority refusal", async () => {
+    let passiveRuns = 0;
+    const scheduledFor = new Date(Date.now() - 31_000).toISOString();
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      [`GET ${root}`]: { body: { items: [{ ...item, nextRunAt: scheduledFor }], next: null } },
+      [`GET ${root}/${id}/runs`]: (url, init) => {
+        expect(scopes(url)).toEqual(expected);
+        if (new Headers(init?.headers).get("x-imbc-passive-read") === "1") {
+          passiveRuns++;
+          return Response.json({ code: "forbidden" }, { status: 403 });
+        }
+        return Response.json({ items: [], next: null });
+      },
+    });
+    renderRoute(page, { locale: "en" });
+    const openHistory = await screen.findByRole("button", { name: label.showHistory });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(openHistory);
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(passiveRuns).toBe(0);
+      expect(screen.getByText(label.runAwaitingResult)).toBeTruthy();
+      visible.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      if (passiveRuns === 0) {
+        await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2));
+      }
+      expect(passiveRuns).toBe(1);
+      expect(screen.getByText(label.scopeChanged)).toBeTruthy();
+      expect(screen.queryByText(item.name)).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(passiveRuns).toBe(1);
+    } finally { visible.mockRestore(); vi.useRealTimers(); }
   });
 
   it("keeps the email continuation through sign-in without requesting file metadata for an anonymous visitor", async () => {

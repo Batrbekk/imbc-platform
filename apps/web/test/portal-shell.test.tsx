@@ -171,7 +171,7 @@ describe("оболочка портала", () => {
     await user.click(screen.getByRole("link", { name: ru.portal.shell.subscriptions }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/catalog/subscriptions"));
     // Каталог не подсвечен на подписках, хотя адрес начинается с /catalog.
-    expect(active()).toEqual(["subscriptions"]);
+    await waitFor(() => expect(active()).toEqual(["subscriptions"]));
     expect(current()).toEqual(["subscriptions"]);
 
     await router.navigate("/companies/00000000-0000-4000-8000-000000000010");

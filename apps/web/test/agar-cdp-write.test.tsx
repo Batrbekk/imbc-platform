@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, screen, waitFor, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { meKey } from "@/lib/session";
 import { leaveApp } from "@/lib/leave-app";
@@ -259,6 +259,50 @@ describe("AGAR / CDP writes", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     await user.click(screen.getByRole("button", { name: t.retry }));
     await waitFor(() => expect(comment().value).toBe("Demo dirty before outage"));
+  });
+  it("passively checks an open dirty editor, retries transient authority errors, and closes on terminal refusal", async () => {
+    let status = 200;
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { user, fetch } = setup({
+        overrides: { "GET /api/auth/me": () => status === 200 ? json(me("expert")) : json({ code: "forbidden" }, status) },
+      });
+      const passiveChecks = () => fetch.mock.calls.filter(([url, init]) =>
+        String(url) === "/api/auth/me" && new Headers(init?.headers).get("x-imbc-passive-read") === "1");
+      const contentReads = () => fetch.mock.calls.filter(([url]) => String(url).startsWith(BASE)).length;
+      const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms + 100); });
+      await open(user);
+      fireEvent.change(comment(), { target: { value: "Demo draft retained across authority checks" } });
+      const initialChecks = passiveChecks().length;
+      const initialContent = contentReads();
+      await advance(60_000);
+      expect(passiveChecks()).toHaveLength(initialChecks + 1);
+      expect(contentReads()).toBe(initialContent);
+      expect(comment().value).toBe("Demo draft retained across authority checks");
+
+      status = 503;
+      await advance(60_000);
+      expect(screen.getByText(t.draftPreserved)).toBeTruthy();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      status = 200;
+      await advance(120_000);
+      expect(passiveChecks()).toHaveLength(initialChecks + 3);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      await user.click(screen.getByRole("button", { name: t.retry }));
+      await waitFor(() => expect(comment().value).toBe("Demo draft retained across authority checks"));
+
+      status = 403;
+      await advance(60_000);
+      expect(screen.getByText(t.accessLost)).toBeTruthy();
+      expect(screen.queryByRole("region", { name: t.editor })).toBeNull();
+      await advance(120_000);
+      expect(passiveChecks()).toHaveLength(initialChecks + 4);
+      expect(fetch.mock.calls.some(([, init]) => (init?.method ?? "GET") !== "GET")).toBe(false);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
   });
   it("file HEAD403 hides full scope before any ordinary GET navigation", async () => {
     const f = file(1),

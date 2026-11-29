@@ -40,9 +40,9 @@ const actorEvidence = z.object({
   }),
   gates: z.object({ mfa: z.boolean(), responsibility: z.boolean() }),
 });
-export async function readRecordActor() {
+export async function readRecordActor(options: { signal?: AbortSignal; passive?: boolean } = {}) {
   // A temporary probe failure must not turn the shared session query into an error and unmount a dirty editor.
-  const evidence = await api<Me>("/auth/me");
+  const evidence = await api<Me>("/auth/me", options);
   if (!actorEvidence.safeParse(evidence).success) throw new ApiError(503, "internal", "");
   return evidence;
 }

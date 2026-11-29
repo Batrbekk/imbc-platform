@@ -18,10 +18,10 @@ import { currentAgarScope } from "./access";
 import { decideApplicability, freshAgar, lostAgarAuthority, readApplicability, setupAgarKey, type AgarScope } from "./api";
 
 type Candidate = AgarApplicabilityRead["candidates"][number];
-type Choice = Readonly<{ input: AgarApplicabilityDecision; stamp: number; label: string; group: string }>;
+type Choice = Readonly<{ input: AgarApplicabilityDecision; label: string; group: string }>;
 
-export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, close }: {
-  scope: AgarScope; profileId: string; stable: string; stamp: number; active: boolean; close: () => void;
+export function SmeAgarApplicability({ scope, profileId, stable, checking, close }: {
+  scope: AgarScope; profileId: string; stable: string; checking: boolean; close: () => void;
 }) {
   const t = useTranslations("agarRequests");
   const locale = useLocale();
@@ -38,32 +38,32 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
   const key = setupAgarKey(scope, profileId, stable);
   const after = cursors.at(-1) ?? null;
   const options = useQuery({
-    ...freshAgar, queryKey: [...key, search, after, stamp], enabled: active,
+    ...freshAgar, queryKey: [...key, search, after],
     queryFn: ({ signal }) => readApplicability(scope, profileId, stable, search, after, signal),
   });
-  const data = active && options.fetchStatus === "idle" && options.isSuccess ? options.data : undefined;
+  const data = options.fetchStatus === "idle" && options.isSuccess ? options.data : undefined;
   const verified = data?.verifiedProduct;
   function groupLabel({ commodityGroupCode: code, commodityGroupNames: names }: Candidate) {
     const name = (locale === "en" || locale === "ru" || locale === "kk" ? names[locale] : null) ?? names.kk ?? names.ru ?? names.en;
     return name ? t("commodityGroupDetail", { name, code }) : code;
   }
-  const currentChoice = active && verified && choice?.stamp === stamp &&
+  const currentChoice = verified && choice &&
     choice.input.expectedProductLineId === verified.id && data.candidates.some((candidate) =>
       candidate.technicalProductId === choice.input.technicalProductId &&
       (candidate.approval?.id ?? null) === choice.input.expectedApprovalId &&
       candidate.productLabel === choice.label && groupLabel(candidate) === choice.group) ? choice : null;
 
   function choose(entry: Candidate, decision: "approve" | "revoke") {
-    if (busy || !verified || !currentAgarScope(client, scope, "setup")) return;
+    if (busy || checking || !verified || !currentAgarScope(client, scope, "setup")) return;
     setNotice(null);
     setFailure(null);
-    setChoice({ stamp, label: entry.productLabel, group: groupLabel(entry), input: {
+    setChoice({ label: entry.productLabel, group: groupLabel(entry), input: {
       ...scope, decision, expectedProductLineId: verified.id, technicalProductId: entry.technicalProductId,
       expectedApprovalId: entry.approval?.id ?? null,
     } });
   }
   async function save() {
-    if (operation.current || !currentChoice || !currentAgarScope(client, scope, "setup")) return;
+    if (operation.current || checking || !currentChoice || !currentAgarScope(client, scope, "setup")) return;
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
@@ -88,7 +88,7 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
       <Button type="button" size="sm" disabled={busy} variant="ghost" onClick={close}>{t("close")}</Button>
     </CardHeader>
     <CardContent className="space-y-4">
-      {!active ? <p role="status">{t("checking")}</p> : options.isError ? <Alert variant="destructive">
+      {options.isError ? <Alert variant="destructive">
         <AlertDescription>{t(lostAgarAuthority(options.error) ? "setupForbidden" : "setupUnavailable")}</AlertDescription>
         <Button size="sm" variant="outline" onClick={() => void options.refetch()}>{t("retry")}</Button>
       </Alert> : !data ? <p role="status">{t("checking")}</p> : !verified ? <p>{t("notCurrent")}</p> : <>
@@ -126,10 +126,10 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {approved && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => choose(candidate, "revoke")}>
+                {approved && <Button type="button" size="sm" variant="outline" disabled={busy || checking} onClick={() => choose(candidate, "revoke")}>
                   {t("revoke")}
                 </Button>}
-                {!exact && !candidate.retired && <Button type="button" size="sm" disabled={busy} onClick={() => choose(candidate, "approve")}>
+                {!exact && !candidate.retired && <Button type="button" size="sm" disabled={busy || checking} onClick={() => choose(candidate, "approve")}>
                   {t(approved ? "reaffirm" : "approve")}
                 </Button>}
               </div>
@@ -150,7 +150,7 @@ export function SmeAgarApplicability({ scope, profileId, stable, stamp, active, 
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void save()}>{t("confirm")}</AlertDialogAction>
+              <AlertDialogAction disabled={checking} onClick={() => void save()}>{t("confirm")}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

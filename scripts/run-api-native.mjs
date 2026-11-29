@@ -622,7 +622,7 @@ export async function runNative(options = {}) {
         `POSTGRES_USER=${user}\nPOSTGRES_DB=${db}\nPOSTGRES_PASSWORD=${password}\n`,
         { mode: 0o600 },
       );
-      let id, mailpit;
+      let id, mailpit, migrationNetwork;
       const cleanup = [];
       try {
         const image = JSON.parse(
@@ -718,12 +718,22 @@ export async function runNative(options = {}) {
           const mi = JSON.parse(
             exec(["image", "inspect", "axllent/mailpit:latest"]),
           )[0].Id;
+          if (name === "migration_invites") {
+            migrationNetwork = exec([
+              "network", "create", "--driver", "bridge",
+              "--opt", "com.docker.network.bridge.enable_ip_masquerade=false",
+              "--label", "imbc.native.owner=" + label, label + "-mail-net",
+            ]).trim();
+          }
           mailpit = exec([
             "create",
             "--name",
             label + "-mail",
             "--label",
             "imbc.native.owner=" + label,
+            ...(migrationNetwork ? [
+              "--network", migrationNetwork, "--network-alias", "migration-mailpit",
+            ] : []),
             "-p",
             "127.0.0.1:" + (choice?.smtpPort ?? "") + ":1025",
             "-p",
@@ -742,15 +752,21 @@ export async function runNative(options = {}) {
             }
           }
           const m = JSON.parse(exec(["inspect", mailpit]))[0];
+          const smtpBinding = m.NetworkSettings.Ports["1025/tcp"];
+          const httpBinding = m.NetworkSettings.Ports["8025/tcp"];
+          if (smtpBinding?.length !== 1 || smtpBinding[0].HostIp !== "127.0.0.1" ||
+              httpBinding?.length !== 1 || httpBinding[0].HostIp !== "127.0.0.1")
+            throw safeError("Owned Mailpit loopback binding failed");
           c.mailpit = {
             containerId: mailpit,
             imageId: mi,
+            ...(migrationNetwork ? { migrationNetwork } : {}),
             smtpUrl:
               "smtp://127.0.0.1:" +
-              m.NetworkSettings.Ports["1025/tcp"][0].HostPort,
+              smtpBinding[0].HostPort,
             httpUrl:
               "http://127.0.0.1:" +
-              m.NetworkSettings.Ports["8025/tcp"][0].HostPort,
+              httpBinding[0].HostPort,
           };
           env = {
             ...env,
@@ -818,6 +834,19 @@ export async function runNative(options = {}) {
             throw safeError("Owned cleanup identity mismatch");
           exec(["rm", "--force", cid]);
           cleanup.push({ capturedId: cid, removed: true });
+        }
+        if (migrationNetwork) {
+          const row = JSON.parse(exec(["network", "inspect", migrationNetwork]))[0];
+          if (
+            row.Id !== migrationNetwork ||
+            row.Labels?.["imbc.native.owner"] !== label ||
+            row.Driver !== "bridge" ||
+            row.Options?.["com.docker.network.bridge.enable_ip_masquerade"] !== "false" ||
+            Object.keys(row.Containers ?? {}).length !== 0
+          )
+            throw safeError("Owned migration network cleanup identity mismatch");
+          exec(["network", "rm", migrationNetwork]);
+          cleanup.push({ capturedId: migrationNetwork, kind: "network", removed: true });
         }
         writeFileSync(join(dir, "cleanup.json"), JSON.stringify(cleanup), {
           mode: 0o600,

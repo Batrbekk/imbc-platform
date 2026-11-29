@@ -1,0 +1,166 @@
+// Run only against a local demo or an existing loopback tunnel to isolated staging.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const loopback = (value) => {
+  const url = new URL(value);
+  assert(
+    url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash,
+    'A loopback QA URL is required',
+  );
+  return url;
+};
+const app = loopback(process.env.PORTAL_BASE ?? 'http://localhost:8786');
+assert.equal(app.pathname, '/');
+export const base = app.origin;
+const mail = loopback(process.env.PORTAL_MAIL ?? 'http://localhost:8787');
+const file = process.env.PORTAL_ENV_FILE;
+assert(file, 'Set PORTAL_ENV_FILE to the private demo environment file');
+const password = readFileSync(file, 'utf8').match(/^KEYCLOAK_DEV_USER_PASSWORD=([^\r\n]+)$/m)?.[1];
+assert(password, 'Missing demo password');
+const homes = {
+  manufacturer: ['manufacturer@demo.local', '/profile'],
+  expert: ['expert@imbc.local', '/reviews'],
+  administrator: ['admin@imbc.local', '/admin/accounts'],
+  director: ['director@imbc.local', '/dashboard'],
+  operator: ['operator@operator.local', '/dashboard'],
+  observer: ['observer@observer.local', '/dashboard'],
+};
+export const roles = Object.keys(homes);
+const module = await import(process.env.PORTAL_PLAYWRIGHT_MODULE || 'playwright');
+export const browser = await module.chromium.launch({
+  headless: true,
+  executablePath: process.env.PORTAL_CHROME || undefined,
+  args: [
+    '--disable-background-networking',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--no-proxy-server',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+  ],
+});
+export const dictionary = (locale) =>
+  JSON.parse(readFileSync(new URL('../../apps/web/messages/' + locale + '.json', import.meta.url), 'utf8'));
+const getMail = async (email) => {
+  const query = new URL(mail.pathname.replace(/\/$/, '') + '/api/v1/search', mail.origin);
+  query.search = new URLSearchParams({ query: 'to:' + email, start: '0', limit: '10' }).toString();
+  const r = await fetch(query, { redirect: 'error', signal: AbortSignal.timeout(7000) });
+  assert.equal(r.status, 200);
+  return (await r.json()).messages.filter((m) => m.To?.some((a) => a.Address.toLowerCase() === email));
+};
+export async function signIn(role, locale, { existingOnly = false } = {}) {
+  const [email, home] = homes[role];
+  assert(email.endsWith('.local'));
+  const before = new Set((await getMail(email)).map((m) => m.ID));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, serviceWorkers: 'block' });
+  try {
+    await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
+    await context.route('**/*', (route) =>
+      new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
+    );
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    const pkce = page.waitForRequest((req) => {
+      const u = new URL(req.url());
+      return (
+        u.pathname.endsWith('/protocol/openid-connect/auth') &&
+        u.searchParams.get('code_challenge_method') === 'S256' &&
+        u.searchParams.get('redirect_uri') === base + '/api/auth/callback'
+      );
+    });
+    await page.goto(base + '/login?logged_out=1');
+    await page.locator('a[href^="/api/auth/login?"]').click();
+    await pkce;
+    const form = page.locator('#kc-form-login');
+    await form.locator('input[name=username]').fill(email);
+    await form.locator('input[name=password]').fill(password);
+    const dispatch = () =>
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/auth/otp/send' && r.request().method() === 'POST',
+        { timeout: 25000 },
+      );
+    const first = dispatch();
+    await form.locator('button[type="submit"]').click();
+    const input = page.locator('input[name=code]');
+    await input.waitFor();
+    let resp = await first;
+    assert.equal(resp.status(), 202);
+    let state = await resp.json();
+    if (!state.sent && state.reason === 'too_soon') {
+      assert(!existingOnly, 'Existing-account check will not resend an OTP');
+      const resend = page.locator('button.auth-submit[type=button]');
+      await page.waitForFunction(
+        () => !document.querySelector('button.auth-submit[type=button]')?.disabled,
+        undefined,
+        { timeout: 80000 },
+      );
+      const second = dispatch();
+      await resend.click();
+      resp = await second;
+      assert.equal(resp.status(), 202);
+      state = await resp.json();
+    }
+    assert(state.sent, 'OTP delivery did not succeed');
+    let message;
+    for (let i = 0; i < 45 && !message; i++) {
+      const fresh = (await getMail(email)).filter((m) => !before.has(m.ID));
+      assert(fresh.length <= 1, 'Concurrent OTP login for the same role');
+      message = fresh[0];
+      if (!message) await delay(250);
+    }
+    assert(message, 'New Mailpit message not found');
+    const codes = [...new Set(String(message.Subject).match(/\b\d{6}\b/g) ?? [])];
+    assert.equal(codes.length, 1);
+    await input.fill(codes[0]);
+    await page.locator('form:has(input[name=code]) button[type=submit]').click();
+    const on = (...paths) => page.waitForURL((u) => u.origin === base && paths.includes(u.pathname));
+    await on(home, '/auth/responsibility', '/auth/nda');
+    if (existingOnly) assert.equal(new URL(page.url()).pathname, home, 'Existing QA account has an incomplete gate');
+    if (new URL(page.url()).pathname === '/auth/responsibility') {
+      await page
+        .getByRole('button', {
+          name: dictionary(await page.locator('html').getAttribute('lang')).responsibility.accept,
+          exact: true,
+        })
+        .click();
+      await on(home, '/auth/nda');
+    }
+    if (new URL(page.url()).pathname === '/auth/nda') {
+      assert.equal(role, 'manufacturer');
+      await page.getByRole('checkbox').click();
+      await page.locator('form button[type=submit]').click();
+      await on(home);
+    }
+    await page.locator('#main-content h1').first().waitFor();
+    const me = await page.evaluate(async () => {
+      const r = await fetch('/api/auth/me', { cache: 'no-store' }),
+        x = await r.json();
+      return [r.status, x.user.role, x.gates.mfa, x.gates.responsibility, x.gates.initialNdaRequired === true];
+    });
+    assert.deepEqual(me, [200, role, true, true, false]);
+    const actualLocale = await page.locator('html').getAttribute('lang');
+    assert.equal(actualLocale, locale);
+    return { role, context, page, home, locale };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+export async function signOut({ page, context }) {
+  try {
+    await page.locator('#shell-account-btn').click();
+    await page.locator('#account-menu [data-shell-action=logout]').click();
+    await page.waitForURL(
+      (u) => u.origin === base && u.pathname === '/login' && u.searchParams.get('logged_out') === '1',
+    );
+    assert.equal(await page.evaluate(async () => (await fetch('/api/auth/me', { cache: 'no-store' })).status), 401);
+  } finally {
+    await context.close();
+  }
+}

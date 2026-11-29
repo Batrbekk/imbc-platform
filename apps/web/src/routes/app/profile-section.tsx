@@ -50,6 +50,7 @@ import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useSectionDraft } from "@/features/profile/section-draft";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
+import { useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import { useOwnProfileScope } from "@/features/profile/scope";
 import { NotFoundPage } from "@/routes/not-found";
 
@@ -63,25 +64,30 @@ export function ProfileSectionPage() {
 function ScopedProfileSectionPage() {
   const { section } = useParams();
   const kind = routeSection(section);
-  const submission = useSubmissionState();
   const t = useTranslations("profileEditor");
   const available = Boolean(kind);
   const scope = useOwnProfileScope("sections", kind);
+  const origin = useRefreshOrigin();
   const query = useQuery({
     queryKey: scope.queryKey,
-    queryFn: () => api<SectionRead<ImplementedRead>>(`/v1/profiles/own/sections/${kind}`),
+    queryFn: ({ signal }) => api<SectionRead<ImplementedRead>>(`/v1/profiles/own/sections/${kind}`, {
+      signal, passive: origin.passive.current,
+    }),
     enabled: available && scope.allowed,
     refetchOnWindowFocus: false,
-    refetchInterval: (state) =>
-      kind === "main_information" &&
-      (state.state.data?.data as MainInformationRead | undefined)?.source?.state === "waiting"
-        ? 5000
-        : false,
+    refetchOnReconnect: kind !== "main_information",
   });
+  const submission = useSubmissionState(() => kind
+    ? origin.run(() => query.refetch({ cancelRefetch: false, throwOnError: true }))
+    : Promise.resolve());
   const data =
     scope.allowed && !(query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))
       ? query.data
       : undefined;
+  useLiveRefresh(kind === "main_information" &&
+    (data?.data as MainInformationRead | undefined)?.source?.state === "waiting", 5000, () => {
+      if (!query.isFetching) return origin.run(() => query.refetch({ cancelRefetch: false, throwOnError: true }));
+    });
   if (!kind) return <NotFoundPage />;
   if (!available)
     return (

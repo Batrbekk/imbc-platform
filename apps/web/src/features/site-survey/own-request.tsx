@@ -27,13 +27,15 @@ function OwnRequest({ actorId, organizationId, currentProfile }: { actorId: stri
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const blocker = useBlocker(({ currentLocation, nextLocation }) => (pending || uncertain) && currentLocation.pathname !== nextLocation.pathname);
   const supplied = ownProfileSchema.safeParse(currentProfile);
-  const profile = useQuery({ queryKey: ['profile', 'own', actorId, 'survey-request'], queryFn: async () => ownProfileSchema.parse(await api('/v1/profiles/own')), enabled: !barrier,
-    initialData: supplied.success ? supplied.data : undefined, refetchOnMount: !supplied.success, staleTime: 0, gcTime: 0 });
+  const profile = useQuery({ queryKey: ['profile', 'own', actorId, 'survey-request', currentProfile?.profileId, currentProfile?.status],
+    queryFn: async ({ signal }) => ownProfileSchema.parse(await api('/v1/profiles/own', { signal, passive: true })), enabled: !barrier,
+    initialData: supplied.success ? supplied.data : undefined, refetchOnMount: !supplied.success,
+    staleTime: supplied.success ? Infinity : 0, gcTime: 0 });
   const profileId = profile.data?.profileId;
   const currentVerified = currentProfile === undefined || currentProfile.status === 'verified' && currentProfile.profileId === profileId;
   const requests = useQuery({ queryKey: surveyKeys.requests(actorId, `offset=${offset}&limit=50`, profileId), enabled: !!profileId && profile.data?.status === 'verified' && currentVerified && !profile.isError && !barrier,
     queryFn: async ({ signal }) => {
-      const rows = await readSurveyRequests(`offset=${offset}&limit=50`, profileId!, signal);
+      const rows = await readSurveyRequests(`offset=${offset}&limit=50`, profileId!, signal, true);
       if (rows.items.some(row => row.organizationId !== organizationId)) throw new Error('survey_request_tenant'); return rows;
     }, staleTime: 0, gcTime: 0 });
   const allowed = profile.data?.status === 'verified' && currentVerified

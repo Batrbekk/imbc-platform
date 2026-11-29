@@ -1,11 +1,12 @@
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ManufacturerAgarRequestCard } from "@/features/agar-requests/manufacturer";
 import { SmeAgarInbox } from "@/features/agar-requests/inbox";
 import type { AgarVerifiedProductChoice } from "@imbc/contracts";
 import { z } from "zod";
 import type { Me } from "@/lib/session";
+import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
 import kk from "../messages/kk.json";
@@ -239,6 +240,40 @@ describe("IMBC-25 manufacturer AGAR action and SME work queue", () => {
     expect(payloads).toHaveLength(1);
   });
 
+  it("keeps an approval in place across a passive proof and discards it when the role changes", async () => {
+    let role: Me["user"]["role"] = "expert";
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { user, fetch: calls } = setup({ overrides: {
+        "GET /api/auth/me": () => Response.json(me(role)),
+        [`GET ${mappingPath}`]: { body: { reviewer: scope(expert), profileId: PROFILE, productLineIdentityId: PRODUCT,
+          verifiedProduct: { id: exact, sectionRevisionId: REV, nameEn: verifiedLabel, nameRu: null, tnVedCode: null },
+          candidates: [currentCandidate(false)], nextAfter: null } },
+      } });
+      await user.click(await screen.findByRole("button", { name: en.agarRequests.setupTitle }));
+      await user.type(await screen.findByRole("textbox", { name: en.agarRequests.searchLabel }), "Unsubmitted draft");
+      await user.click(screen.getByRole("button", { name: en.agarRequests.approve }));
+      await screen.findByRole("alertdialog");
+      const reads = () => calls.mock.calls.filter(([url]) => String(url).startsWith(mappingPath)).length;
+      const before = reads();
+      await act(async () => vi.advanceTimersByTimeAsync(60_100));
+      expect(screen.getByRole("alertdialog")).toBeTruthy();
+      expect(reads()).toBe(before);
+      await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.agarRequests.cancel }));
+      expect((screen.getByRole("textbox", { name: en.agarRequests.searchLabel }) as HTMLInputElement).value).toBe("Unsubmitted draft");
+      await user.click(screen.getByRole("button", { name: en.agarRequests.approve }));
+      role = "director";
+      await act(async () => vi.advanceTimersByTimeAsync(60_100));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByText(technicalLabel)).toBeNull();
+      expect(calls.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("presents the scoped SME inbox in Kazakh with an exact link into existing AGAR", async () => {
     stubApi({
       "GET /api/auth/me": { body: expert },
@@ -255,6 +290,41 @@ describe("IMBC-25 manufacturer AGAR action and SME work queue", () => {
     expect(screen.getByText(kk.agarCdp.statuses.report_issued)).toBeTruthy();
     expect(screen.getByRole("link", { name: kk.agarRequests.openWorkflow }).getAttribute("href"))
       .toBe(`/imbc/profiles/${PROFILE}/agar-cdp?product=${PRODUCT}`);
+  });
+
+  it("refreshes an empty AGAR inbox with the current scope and drops rows on a passive refusal", async () => {
+    let reads = 0;
+    const calls = stubApi({
+      "GET /api/auth/me": { body: expert },
+      [`GET ${inboxPath}`]: (url) => {
+        expect(Object.fromEntries(url.searchParams)).toEqual(scope(expert));
+        if (++reads > 2) return Response.json({ code: "forbidden" }, { status: 403 });
+        return Response.json({ reviewer: scope(expert), nextAfter: null,
+          items: reads === 1 ? [] : [{ id: RECORD, profileId: PROFILE, productLineIdentityId: PRODUCT,
+            status: "report_issued", organizationName: "New AGAR manufacturer", productNameEn: verifiedLabel,
+            productNameRu: null, requestedAt: TIME }] });
+      },
+    });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      renderRoute("/reviews", { locale: "en", routes: [{ path: "/reviews", element: <SmeAgarInbox /> }] });
+      await screen.findByText(en.agarRequests.inboxEmpty);
+      vi.useFakeTimers();
+      visible.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByText("New AGAR manufacturer")).toBeTruthy();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 2));
+      expect(screen.getByText(en.agarRequests.inboxUnavailable)).toBeTruthy();
+      expect(screen.queryByText("New AGAR manufacturer")).toBeNull();
+      expect(calls.mock.calls.filter(([url]) => String(url).startsWith(inboxPath))
+        .map(([, init]) => new Headers(init?.headers).get("x-imbc-passive-read"))).toEqual(["1", "1", "1"]);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("uses separate Russian labels for the manufacturer origin and its immutable history action", async () => {

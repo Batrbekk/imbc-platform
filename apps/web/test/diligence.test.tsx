@@ -1,6 +1,6 @@
 import { can, DILIGENCE_RUN_STATES, MAX_FILE_BYTES, ROLES, type DiligenceRead, type ProfileFile } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v8";
 import { DiligencePage } from "@/routes/app/diligence";
 import { ReviewsPage } from "@/routes/app/reviews";
@@ -56,6 +56,42 @@ const upload: ProfileFile = {
 };
 
 describe("Due diligence business screen", () => {
+  it("pauses the background check while the SME editor is open, then passively reads a terminal result", async () => {
+    let reads = 0;
+    const calls = stubDiligence("expert", DD_DATA, {
+      [`GET ${DD_API}`]: () => json(++reads === 1 ? {
+        ...DD_DATA, lastRun: { ...DD_DATA.lastRun!, state: "waiting", snapshotId: null, completedAt: null },
+      } : DD_DATA),
+    });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      const { user } = renderRoute(DD_URL, { routes, locale: "en" });
+      await screen.findByText(en.diligence.runStates.waiting);
+      await user.click(screen.getByRole("button", { name: en.diligence.overrideTitle }));
+      const editor = await screen.findByRole("dialog");
+      vi.useFakeTimers();
+      visible.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(reads).toBe(1);
+      vi.useRealTimers();
+      await user.click(within(editor).getByRole("button", { name: en.diligence.cancel }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      vi.useFakeTimers();
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(screen.getByText(en.diligence.runStates.received)).toBeTruthy();
+      expect(callsTo(calls, "GET").map(([, init]) => new Headers(init?.headers).get("x-imbc-passive-read"))).toEqual([null, "1"]);
+      expect(calls.mock.calls.some(([url, init]) => String(url).includes("/files/") || (init?.method ?? "GET") !== "GET")).toBe(false);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
   it.each(ROLES)("%s gets exactly its Class C controls and denied roles issue no DD request", async (role) => {
     const calls = stubDiligence(role);
     renderRoute(DD_URL, { routes, locale: "en" });

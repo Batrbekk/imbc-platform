@@ -8,6 +8,8 @@ import { leaveApp } from "./leave-app";
 export { authDestination } from "./auth-navigation";
 
 export interface Me {
+  /** Confirmed publication of this manufacturer's own profile, after sign-in gates. */
+  manufacturerProfilePublished?: boolean;
   /** Opaque comparison value, only returned for IMBC administrators; cannot authenticate a request. */
   adminSessionScope?: string;
   user: {
@@ -88,7 +90,8 @@ async function readMe(client: QueryClient, signal: AbortSignal): Promise<MeReadR
   signal.addEventListener("abort", unsubscribe, { once: true });
   let result: MeReadResult;
   try {
-    result = await api<Me>("/auth/me", { signal });
+    // A session proof is not user activity (automatic focus/reconnect checks included).
+    result = await api<Me>("/auth/me", { signal, passive: true });
   } catch (error) {
     result = new MeReadFailure(error);
   }

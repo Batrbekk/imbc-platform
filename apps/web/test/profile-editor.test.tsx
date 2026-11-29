@@ -121,6 +121,8 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
       await waitFor(() => expect(reads()).toBe(3));
       await vi.advanceTimersByTimeAsync(10_000);
       expect(reads()).toBe(3);
+      expect(api.requests.mock.calls.filter(([url]) => String(url) === api.path)
+        .map(([, init]) => new Headers(init?.headers).get("x-imbc-passive-read"))).toEqual([null, "1", "1"]);
       expect(api.requests.mock.calls.some(([url]) => String(url).includes("/files/"))).toBe(false);
     } finally {
       vi.useRealTimers();

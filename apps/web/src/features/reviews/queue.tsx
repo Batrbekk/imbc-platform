@@ -23,6 +23,8 @@ import { ReviewFailure } from "./feedback";
 import { ReviewAssignmentDialog } from "./assignment-dialog";
 import { SmeAgarInbox } from "@/features/agar-requests/inbox";
 
+import { useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+
 export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
   const t = useTranslations("reviewWorkflow"), profile = useTranslations("profile"), old = useTranslations("reviews");
   const survey = useTranslations("siteSurvey");
@@ -42,11 +44,16 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
     setQ(current.q ?? ""); setStatuses(current.status ?? []); setAssignees(current.assignee ?? []);
     setFrom(current.receivedFrom ?? ""); setTo(current.receivedTo ?? ""); setInvalid(false);
   }
+  const origin = useRefreshOrigin();
   const result = useQuery({ queryKey: [...reviewKeys.queue(admin, query), me?.id], enabled: allowed && parsed.valid,
-    queryFn: ({ signal }) => admin ? reviewsApi.assignments(query, signal) : reviewsApi.queue(query, signal), placeholderData: keepPreviousData });
+    queryFn: ({ signal }) => admin ? reviewsApi.assignments(query, signal, origin.passive.current) : reviewsApi.queue(query, signal, origin.passive.current), refetchOnWindowFocus:false, refetchOnReconnect:false, placeholderData: keepPreviousData });
   const experts = useQuery({ queryKey: ["review-workflow", "experts", admin], enabled: allowed,
     queryFn: ({ signal }) => reviewsApi.experts(admin, signal) });
   const take = useMutation({ mutationFn: reviewsApi.take, retry: false, onSuccess: () => client.invalidateQueries({ queryKey: reviewKeys.queues }) });
+  const denied = result.error instanceof ApiError && [401, 403, 404].includes(result.error.status);
+  useLiveRefresh(Boolean(allowed && parsed.valid && !selected && !take.isPending && !denied), WORKFLOW_REFRESH_MS, async () => {
+    if (!result.isFetching) await origin.run(() => result.refetch({cancelRefetch:false, throwOnError:true}));
+  });
   const title = admin ? t("assignmentTitle") : old("title");
   const change = (next: ReviewQueueFilter) => setSearch(reviewQuery(next, admin));
   function apply() {
@@ -55,6 +62,10 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
     const checked = reviewParams(next, admin);
     if (!checked.valid) { setInvalid(true); return; }
     setInvalid(false); change(checked.value);
+  }
+  function clearFilters() {
+    setQ(""); setStatuses([]); setAssignees([]); setFrom(""); setTo(""); setInvalid(false);
+    if (urlKey) setSearch("");
   }
   const count = result.data?.total ?? 0, pages = Math.max(1, Math.ceil(count / filters.limit));
   useEffect(() => {
@@ -90,7 +101,7 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
             <Field><FieldLabel htmlFor="review-received-to">{t("receivedTo")}</FieldLabel>
               <Input id="review-received-to" type="date" value={to} onChange={event => setTo(event.target.value)} /></Field></div>}
           <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4"><Button type="submit">{t("applyFilters")}</Button>
-            <Button type="button" variant="outline" onClick={() => { setInvalid(false); setSearch(""); }}>{t("clearFilters")}</Button>
+            <Button type="button" variant="outline" onClick={clearFilters}>{t("clearFilters")}</Button>
           </div>
         </form>
         {(invalid || !parsed.valid) && <p role="alert" className="mt-3 text-sm text-destructive">{t("invalidFilters")}</p>}

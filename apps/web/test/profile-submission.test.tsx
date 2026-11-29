@@ -1,6 +1,6 @@
 import { SECTION_KINDS, type ProfileSubmissionState, type ProfileSubmitInput } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
@@ -104,6 +104,7 @@ function fixture(replies: Record<string, ApiReply> = {}, initial: Partial<Profil
       vectorVersion++;
     },
     state: () => state,
+    finishReview: () => { state = { ...state, profileStatus: "returned", activeAssignmentId: null }; },
   };
 }
 const postBodies = (requests: ReturnType<typeof stubApi>, path = "submit") =>
@@ -117,6 +118,36 @@ async function openSend(user: ReturnType<typeof renderRoute>["user"], name = en.
 }
 
 describe("manufacturer Send and Unlock", () => {
+  it("reflects an external review decision with passive scoped summaries and no new dialogue", async () => {
+    const api = fixture({}, { profileStatus: "submitted", activeAssignmentId: uuid(900) });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      renderRoute("/profile", { locale: "en" });
+      await screen.findByRole("button", { name: en.profileSubmission.unlock });
+      api.finishReview();
+      vi.useFakeTimers();
+      visible.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByText(en.profile.statusValue.returned)).toBeTruthy();
+      expect(screen.getByRole("button", { name: en.profileSubmission.send })).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      const idleReads = api.requests.mock.calls.filter(([url, init]) =>
+        String(url).startsWith("/api/v1/") && new Headers(init?.headers).get("x-imbc-passive-read") === "1",
+      ).map(([url]) => String(url));
+      expect(idleReads).toEqual([
+        "/api/v1/profiles/own/submission", "/api/v1/profiles/own", "/api/v1/profiles/own/sections",
+      ]);
+      expect(api.sent).toHaveLength(0);
+      expect(api.unlocks).toHaveLength(0);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
   it.each([
     ["en", en],
     ["ru", ru],

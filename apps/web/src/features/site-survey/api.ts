@@ -36,8 +36,8 @@ export const readSurveyHistory = async (profileId: string, recordId: string, bef
   if (result.items.some(entry => !sameSurveyScope(entry.after, profileId, recordId) || entry.before !== null && !sameSurveyScope(entry.before, profileId, recordId))) throw new Error('survey_history_scope');
   return result;
 };
-export const readSurveyRequests = async (query: string, profileId?: string, signal?: AbortSignal) => {
-  const result = siteSurveyRequestListSchema.parse(await api(`${surveyRequestPath(profileId)}?${query}`, { signal }));
+export const readSurveyRequests = async (query: string, profileId?: string, signal?: AbortSignal, passive = false) => {
+  const result = siteSurveyRequestListSchema.parse(await api(`${surveyRequestPath(profileId)}?${query}`, { signal, passive }));
   if (profileId && result.items.some(row => row.profileId !== profileId)) throw new Error('survey_request_scope'); return result;
 };
 export const requestSurvey = async (profileId: string, intentId: string) => {

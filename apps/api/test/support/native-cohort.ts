@@ -33,6 +33,7 @@ export interface NativeContext {
     imageId: string;
     smtpUrl: string;
     httpUrl: string;
+    migrationNetwork?: string;
   };
 }
 const fail = () => {

@@ -22,7 +22,7 @@ type DashboardAnswer = Omit<Dashboard, "tier"> & Partial<Pick<Dashboard, "tier">
 
 /**
  * Плитки счётчиков (OPR-32). Плитка со ссылкой открывает каталог с тем же фильтром (OPR-35);
- * у счётчиков актуальности фильтра в каталоге нет. Скелет загрузки — по числу плиток.
+ * Для актуальности используется тот же updateStatus, что в расширенных фильтрах каталога.
  */
 const TILES: { label: string; value: (data: DashboardAnswer) => number | undefined; href?: string }[] = [
   { label: "total", value: (d) => d.total, href: "/catalog" },
@@ -35,9 +35,9 @@ const TILES: { label: string; value: (data: DashboardAnswer) => number | undefin
   // Тир профиля (IMBC-19, IMBC-20, IMBC-22).
   { label: "tier1", value: (d) => d.tier?.tier_1, href: `/catalog${serializeCatalog({ tier: ["tier_1"] })}` },
   { label: "tier2", value: (d) => d.tier?.tier_2, href: `/catalog${serializeCatalog({ tier: ["tier_2"] })}` },
-  { label: "active", value: (d) => d.updateStatus.active },
-  { label: "outdated", value: (d) => d.updateStatus.outdated },
-  { label: "unresponsive", value: (d) => d.updateStatus.unresponsive },
+  { label: "active", value: (d) => d.updateStatus.active, href: `/catalog${serializeCatalog({ updateStatus: ["active"] })}` },
+  { label: "outdated", value: (d) => d.updateStatus.outdated, href: `/catalog${serializeCatalog({ updateStatus: ["outdated"] })}` },
+  { label: "unresponsive", value: (d) => d.updateStatus.unresponsive, href: `/catalog${serializeCatalog({ updateStatus: ["unresponsive"] })}` },
 ];
 
 export function DashboardPage() {
@@ -48,13 +48,14 @@ export function DashboardPage() {
     <div className="mx-auto flex max-w-7xl flex-col gap-4">
       <PageTitle title={t("title")} />
       <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-      <DashboardView />
+      <DashboardView publishedRegister={me.data?.user.role === "director"} />
     </div>
   );
 }
 
 /** Дашборд (OPR-32): каждый счётчик ведёт в каталог с тем же фильтром (OPR-35). */
-function DashboardView() {
+function DashboardView({ publishedRegister }: { publishedRegister: boolean }) {
+  const link = (href: string) => publishedRegister ? href + (href.includes("?") ? "&" : "?") + "register=published" : href;
   const t = useTranslations("dashboard");
   const common = useTranslations("common");
   const format = useFormat();
@@ -101,7 +102,7 @@ function DashboardView() {
             </Card>
           );
           return tile.href ? (
-            <Link key={tile.label} to={tile.href}>
+            <Link key={tile.label} to={link(tile.href)}>
               {card}
             </Link>
           ) : (
@@ -117,7 +118,7 @@ function DashboardView() {
           </CardHeader>
           <CardContent className="space-y-2">
             {data.byRegion.map((r) => (
-              <Link key={r.region} to={`/catalog${serializeCatalog({ region: [r.region] })}`} className="block">
+              <Link key={r.region} to={link(`/catalog${serializeCatalog({ region: [r.region] })}`)} className="block">
                 <div className="flex justify-between text-sm">
                   <span>{r.region}</span>
                   <span className="tabular-nums text-muted-foreground">{format.number(r.count)}</span>
@@ -137,7 +138,7 @@ function DashboardView() {
             {data.byCommodityGroup.map((g) => (
               <Link
                 key={g.group}
-                to={`/catalog${serializeCatalog({ group: [g.group] })}`}
+                to={link(`/catalog${serializeCatalog({ group: [g.group] })}`)}
                 className="rounded-lg border p-3 text-center hover:border-primary/40"
               >
                 <div className="text-sm text-muted-foreground">{g.group}</div>

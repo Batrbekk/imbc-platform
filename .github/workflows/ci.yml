@@ -106,5 +106,6 @@ jobs:
         run: |
           docker pull postgres:18-alpine
           docker pull axllent/mailpit:latest
+          docker build -t imbc/keycloak:migration-test-26.8.2 infrastructure/keycloak/identity
       - name: Every API native phase on its own verified disposable cohort
         run: pnpm --filter @imbc/api test:native

@@ -1,6 +1,7 @@
 import { ROLES } from "@imbc/contracts";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { ReviewQueuePage } from "@/features/reviews/queue";
 import { reviewParams, reviewQuery } from "@/features/reviews/params";
 import { renderRoute } from "./support/render";
@@ -10,6 +11,38 @@ import en from "../messages/en.json";
 
 const mount = (admin = false, entry = admin ? "/admin/reviews" : "/reviews") => renderRoute(entry, { locale: "en", routes: [{ path: "*", element: <ReviewQueuePage admin={admin} /> }] });
 describe("review assignment UI and queue boundaries", () => {
+  it.each([false, true])("the review queue (admin=%s) retries transient reads but stops after refusal", async (admin) => {
+    const endpoint = `/api/v1/reviews/${admin ? "assignment-queue" : "queue"}`;
+    const unavailable = problem(503, "unavailable") as (url: URL) => Response;
+    const forbidden = problem(403, "forbidden") as (url: URL) => Response;
+    let state: 200 | 403 | 503 = 503;
+    const api = stubReview(admin ? "administrator" : "expert", {
+      [`GET ${endpoint}`]: url => state === 503 ? unavailable(url) : state === 403 ? forbidden(url)
+        : Response.json(admin ? { ...REVIEW_QUEUE, items: REVIEW_QUEUE.items.map(reviewMetadata) } : REVIEW_QUEUE),
+    });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      mount(admin);
+      await screen.findByText(en.reviewWorkflow.errors.internal);
+      vi.useFakeTimers();
+      visible.mockReturnValue("visible");
+      state = 200;
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByText(REVIEW_NAME)).toBeTruthy();
+      state = 403;
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(screen.getByText(en.reviewWorkflow.errors.forbidden)).toBeTruthy();
+      expect(screen.queryByText(REVIEW_NAME)).toBeNull();
+      expect(api.mock.calls.filter(([url]) => String(url).startsWith(`${endpoint}?`))
+        .map(([, init]) => new Headers(init?.headers).get("x-imbc-passive-read"))).toEqual([null, "1", "1"]);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
   it.each(ROLES.filter(role => role !== "expert"))("%s does not issue operational review or private queries", async role => {
     const api = stubReview(role); mount(); await screen.findByText(en.reviewWorkflow.errors.forbidden);
     expect(api.mock.calls.filter(([url]) => String(url).startsWith("/api/v1/reviews"))).toHaveLength(0);

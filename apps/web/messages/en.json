@@ -328,6 +328,7 @@
     "removeDescription": "“{name}” will stop generating files. Its recent runs will stay available in Deleted.",
     "showHistory": "View run history",
     "hideHistory": "Hide run history",
+    "runAwaitingResult": "The run is due. Waiting for a result.",
     "historyEmpty": "No runs in the last 90 days.",
     "historyError": "Could not load the run history.",
     "runTime": "Run time",
@@ -1578,6 +1579,7 @@
     "referenceSearch": "Search: {label}",
     "addReference": "Add: {label}",
     "referenceError": "Could not load reference choices.",
+    "referenceEmpty": "No matching reference choices.",
     "notSelected": "Not selected",
     "selectedReference": "Selected reference",
     "unknown": "Unknown",
@@ -2907,7 +2909,9 @@
       "mapHint": "Company density by region and city",
       "multiselect": "Multi-select",
       "selected": "Selected",
+      "mapStats": "{count, plural, one {{total} manufacturer} other {{total} manufacturers}} ({share} of Kazakhstan)",
       "mapSource": "© UNHCR / HDX; © OpenStreetMap contributors; Natural Earth",
+      "groupName": "Group {group}",
       "groupsTitle": "Commodity groups (A–E)",
       "groupsHint": "Select a group or segment to filter",
       "positions": "listings",
@@ -2939,11 +2943,11 @@
         "shymkent-city": "Shymkent"
       },
       "groups": {
-        "A": "A · Mechanical equipment",
-        "B": "B · Electrical equipment and instrumentation",
-        "C": "C · Chemicals and materials",
-        "D": "D · Metals and steel products",
-        "E": "E · Safety and other supplies"
+        "A": "Mechanical equipment",
+        "B": "Electrical equipment and instrumentation",
+        "C": "Chemicals and materials",
+        "D": "Metals and steel products",
+        "E": "Safety and other supplies"
       },
       "agar": {
         "title": "AGAR Development Programme",
@@ -2993,6 +2997,7 @@
       "surveyYes": "Completed",
       "surveyNo": "Not Completed",
       "tierLabel": "Level",
+      "publishedRegister": "Published manufacturers",
       "agarChip": "AGAR · {year}",
       "agarStatuses": {
         "under_assessment": "Under assessment",

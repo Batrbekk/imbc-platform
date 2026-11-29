@@ -33,6 +33,23 @@ describe("SME operational review queue REV04", () => {
     const invalid = stubReview(); renderRoute("/reviews?status=draft", { locale: "en" });
     await screen.findByText(en.reviewWorkflow.invalidFilters); expect(queueCalls(invalid)).toHaveLength(0);
   });
+  it("clears unsubmitted filters on an already unfiltered queue", async () => {
+    const api = stubReview();
+    const { router, user } = renderRoute("/reviews", { locale: "en" });
+    await screen.findByText(REVIEW_NAME);
+    const name = screen.getByRole<HTMLInputElement>("textbox", { name: en.reviews.manufacturer });
+    await user.type(name, "Unsubmitted");
+    await user.click(screen.getByText(en.reviews.statusFilter, { selector: "summary" }));
+    const status = screen.getByRole("checkbox", { name: en.reviews.pendingChanges });
+    await user.click(status);
+    await user.click(screen.getByRole("button", { name: en.reviewWorkflow.clearFilters }));
+    expect(name.value).toBe("");
+    expect(status.getAttribute("aria-checked")).toBe("false");
+    expect(router.state.location.search).toBe("");
+    await user.click(screen.getByRole("button", { name: en.reviewWorkflow.applyFilters }));
+    expect(new URLSearchParams(router.state.location.search).get("q")).toBeNull();
+    expect(queueCalls(api).some(path => new URL(path, location.origin).searchParams.has("status"))).toBe(false);
+  });
   it("distinguishes empty results from failed reads and retries explicitly", async () => {
     stubReview("expert", { "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } } }); renderRoute("/reviews", { locale: "kk" });
     await screen.findByText(kk.reviewWorkflow.empty); expect(screen.queryByText(kk.reviewWorkflow.errors.internal)).toBeNull(); cleanup();

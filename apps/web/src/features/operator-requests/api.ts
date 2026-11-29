@@ -44,13 +44,13 @@ const pageSchema = (f: RequestFamily, a: RequestAudience): z.ZodType<RequestPage
   f === "imbc" ? a === "staff" ? imbcRequestStaffGetListSchema.extend(optionalCaps) : imbcRequestOwnGetListSchema.extend(optionalCaps)
    : a === "staff" ? operatorRequestStaffGetListSchema.extend(optionalCaps) : a === "manufacturer" ? operatorRequestManufacturerGetListSchema.extend(optionalCaps) : operatorRequestOwnGetListSchema.extend(optionalCaps);
 const getSchema = (f:RequestFamily,a:RequestAudience):z.ZodType<RequestGet> => z.strictObject({record:rowSchema(f,a),capabilities:requestCapabilitiesSchema.optional()});
-export async function readRequests(f: RequestFamily, a: RequestAudience, q: string, signal: AbortSignal) {
-  return pageSchema(f, a).parse(await api(requestRoot(f, a) + q, { signal }));
+export async function readRequests(f: RequestFamily, a: RequestAudience, q: string, signal: AbortSignal, passive = false) {
+  return pageSchema(f, a).parse(await api(requestRoot(f, a) + q, { signal, passive }));
 }
-export async function readRequest(f: RequestFamily, a: RequestAudience, id: string, signal: AbortSignal) {
-  return getSchema(f, a).parse(await api(requestRoot(f, a) + "/" + id, { signal }));
+export async function readRequest(f: RequestFamily, a: RequestAudience, id: string, signal: AbortSignal, passive = false) {
+  return getSchema(f, a).parse(await api(requestRoot(f, a) + "/" + id, { signal, passive }));
 }
-export const readRequestActor = (signal: AbortSignal) => api<Me>("/auth/me", { signal });
+export const readRequestActor = (signal: AbortSignal, passive=false) => api<Me>("/auth/me", { signal, passive });
 export async function saveRequest(
   f: RequestFamily,
   a: RequestAudience,

@@ -1,4 +1,5 @@
 import {
+  COMMODITY_GROUPS,
   COMPANY_ISO_CODES,
   DOCUMENT_REQUIRED_CODES,
   CLOSED_DICTIONARIES,
@@ -31,7 +32,7 @@ import {
   updateDictionaryEntrySchema,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type pg from 'pg';
 import { actorTransaction, isUuid, notFound } from '../../common/actor-transaction.js';
@@ -218,10 +219,24 @@ export class DictionariesService {
     const dict = known(code);
     const query = parseOrThrow(dictionaryChoicesQuerySchema, input);
     const { where, rank } = search(query.q);
+    let scope: SQL | undefined;
+    if (query.scope === 'lps') {
+      if (dict === 'commodity_type') {
+        const groupDictionaryId = await this.dictionaryId(this.db, 'commodity_group');
+        const acceptedParents = this.db
+          .select({ id: parent.id })
+          .from(parent)
+          .where(and(eq(parent.dictionaryId, groupDictionaryId), inArray(parent.code, [...COMMODITY_GROUPS])));
+        scope = inArray(dictionaryEntry.parentEntryId, acceptedParents);
+      } else if (dict === 'country' || dict === 'programme') {
+        scope = sql`${dictionaryEntry.code} collate "C" ~ ${DICTIONARY_CODE_PATTERNS[dict].source}`;
+      }
+    }
     const condition = and(
       eq(dictionaryEntry.dictionaryId, await this.dictionaryId(this.db, dict)),
       isNull(dictionaryEntry.retiredAt),
       where,
+      scope,
     );
     const rows = await this.db
       .select({

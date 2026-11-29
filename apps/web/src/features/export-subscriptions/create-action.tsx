@@ -53,7 +53,10 @@ export function CreateSubscriptionAction({ scope, currentSearch, refresh, author
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!snapshot || !frozen?.success || mutation.isPending || denied || conflict) return;
-    const values = { name, format, period, filters: frozen.data, operationId: snapshot.operationId };
+    // A subscription belongs only to an operator and already always uses the published register.
+    const filters = { ...frozen.data };
+    delete filters.register;
+    const values = { name, format, period, filters, operationId: snapshot.operationId };
     if (!createExportSubscriptionSchema.safeParse({ ...scope, ...values }).success) { setInvalid(true); return; }
     const cache = client.getQueryCache();
     const authority = cache.find<Me>({ queryKey: meKey, exact: true });

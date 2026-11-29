@@ -18,6 +18,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 REALM_FIELDS = frozenset({
@@ -35,6 +36,8 @@ REALM_FIELDS = frozenset({
 })
 CLIENT_FIELDS = frozenset({"rootUrl", "baseUrl", "redirectUris", "webOrigins", "attributes", "frontchannelLogout"})
 DEFAULT_THEME = "imbc"
+ADMIN_API_CLIENT = "imbc-admin-api"
+ADMIN_API_SCOPE = "kc-admin-api"
 THEME_NAME = re.compile(r"[A-Za-z0-9._-]+")
 PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 # The login email is changed only by an IMBC administrator (MAN-05, ADM-05); with
@@ -195,6 +198,59 @@ def local_keycloak_container(root: Path) -> str:
     return container
 
 
+def reconcile_admin_api_scope(get: Callable[..., Any], put_membership: Callable[[str], None]) -> bool:
+    """Attach the built-in Admin REST scope to the confidential service client only."""
+    def matching_id(rows: Any, field: str, value: str, description: str) -> str:
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise SyncError(f"Invalid {description} list")
+        matches = [row.get("id") for row in rows if row.get(field) == value]
+        if len(matches) != 1 or not isinstance(matches[0], str) or not re.fullmatch(r"[A-Za-z0-9_-]+", matches[0]):
+            raise SyncError(f"Expected one existing {description}")
+        return matches[0]
+
+    client = matching_id(get("clients", "Find Admin API service client", "-q", f"clientId={ADMIN_API_CLIENT}",
+                             "--fields", "id,clientId"), "clientId", ADMIN_API_CLIENT, "IMBC Admin API service client")
+    path = f"clients/{client}"
+    current = get(path, "Verify Admin API service client", "--fields",
+                  "id,clientId,protocol,publicClient,serviceAccountsEnabled,standardFlowEnabled,directAccessGrantsEnabled")
+    required = {
+        "id": client, "clientId": ADMIN_API_CLIENT, "protocol": "openid-connect",
+        "publicClient": False, "serviceAccountsEnabled": True, "standardFlowEnabled": False,
+        "directAccessGrantsEnabled": False,
+    }
+    if not isinstance(current, dict) or any(current.get(key) != value for key, value in required.items()):
+        raise SyncError("Expected a dedicated confidential IMBC Admin API service client")
+
+    scope = matching_id(get("client-scopes", "Find built-in Admin API scope", "--fields", "id,name"),
+                        "name", ADMIN_API_SCOPE, "Keycloak Admin API scope")
+    def assigned() -> bool:
+        scopes = get(path + "/default-client-scopes", "Read Admin API service client scopes", "--fields", "id,name")
+        if not isinstance(scopes, list) or any(not isinstance(row, dict) for row in scopes):
+            raise SyncError("Invalid Admin API service client scope list")
+        return any(row.get("id") == scope and row.get("name") == ADMIN_API_SCOPE for row in scopes)
+
+    if assigned():
+        return False
+    # Use the membership endpoint: other default/optional scopes, secrets and role mappings stay untouched.
+    put_membership(f"{path}/default-client-scopes/{scope}")
+    if not assigned():
+        raise SyncError("Admin API scope assignment was not confirmed")
+    return True
+
+
+def ensure_admin_api_scope(cli: list[str], config: str, realm: str, root: Path) -> bool:
+    common = ["--config", config, "-r", realm]
+
+    def get(path: str, operation: str, *options: str) -> Any:
+        return parse_result(run(cli + ["get", path, *common, *options], operation=operation, root=root), operation)
+
+    def put_membership(path: str) -> None:
+        run(cli + ["update", path, *common, "--no-merge", "-f", "-"],
+            operation="Assign built-in Admin API scope to IMBC service client", root=root, data="{}")
+
+    return reconcile_admin_api_scope(get, put_membership)
+
+
 def synchronize(root: Path, theme: str, email_theme: str = DEFAULT_THEME) -> None:
     if not THEME_NAME.fullmatch(theme):
         raise SyncError("Invalid theme name")
@@ -231,6 +287,7 @@ def synchronize(root: Path, theme: str, email_theme: str = DEFAULT_THEME) -> Non
         # kcadm accepts '-f -' for JSON on stdin. No desired users or client secrets are submitted.
         run(cli + ["update", f"realms/{realm}", "--config", config_path, "-f", "-"], operation="Update managed realm settings", root=root, data=json.dumps(realm_patch))
         run(cli + ["update", client_path, "--config", config_path, "-r", realm, "-f", "-"], operation="Update managed client settings", root=root, data=json.dumps(client_patch))
+        admin_api_scope_added = ensure_admin_api_scope(cli, config_path, realm, root)
         # Declarative user profile: read it whole, change only the managed keys, write it back only if needed.
         profile = parse_result(run(cli + ["get", "users/profile", "--config", config_path, "-r", realm], operation="Read user profile", root=root), "Read user profile")
         managed, admin_only, made_optional = managed_user_profile(profile)
@@ -250,6 +307,7 @@ def synchronize(root: Path, theme: str, email_theme: str = DEFAULT_THEME) -> Non
                 print("ERROR: Temporary admin configuration cleanup also failed", file=sys.stderr)
     print("Updated realm settings: " + ", ".join(sorted(realm_patch)))
     print("Updated imbc-bff settings: " + ", ".join(sorted(client_patch)))
+    print("IMBC Admin API service client scope: " + ("assigned" if admin_api_scope_added else "already set"))
     profile_changes = "; ".join(part for part in (
         "updated: " + ", ".join(admin_only) if admin_only else "",
         "optional: " + ", ".join(made_optional) if made_optional else "",

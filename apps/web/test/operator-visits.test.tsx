@@ -6,6 +6,7 @@ import type { RouteObject } from "react-router";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import type { Me } from "@/lib/session";
 import { meKey } from "@/lib/session";
+import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { routes } from "@/router";
 import { visitReturn } from "@/features/operator-visits/return";
 import { stubReview, REVIEW_QUEUE, REVIEW_NAME } from "./support/review-workflow";
@@ -114,6 +115,72 @@ async function openCreate(user: ReturnType<typeof renderRoute>["user"]) {
   return within(await screen.findByRole("dialog"));
 }
 describe("OPR21/IMBC04 mounted operator visits", () => {
+  it("passively refreshes an outstanding staff decision and stops when it reaches a final state", async () => {
+    let reads = 0;
+    const calls = fixture("expert", { [`GET ${staff}`]: () => {
+      const visit = ++reads === 1 ? reviewed() : reviewed({
+        decision: "validated", decidedBy: A, decidedByName: "Second SME", decidedAt: TIME,
+      });
+      return Response.json({ ...collection([visit]), canDecide: true });
+    } });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      renderRoute(staffUrl, { locale: "en" });
+      await screen.findByText(messages.en.states.waiting);
+      vi.useFakeTimers();
+      visible.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.getByText(messages.en.states.validated)).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(calls.mock.calls.filter(([url]) => String(url).startsWith(`${staff}?`))
+        .map(([, init]) => new Headers(init?.headers).get("x-imbc-passive-read"))).toEqual([null, "1"]);
+      expect(calls.mock.calls.some(([url]) => String(url).includes(`${staff}/`) || String(url).includes("/files/"))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      visible.mockRestore();
+    }
+  });
+  it("drops a delayed passive list result after a newer proof of the same staff actor without latching a refusal", async () => {
+    let end: ((value: Response) => void) | undefined;
+    const calls = fixture("expert", { [`GET ${staff}`]: (_url, init) => {
+      if (new Headers(init?.headers).get("x-imbc-passive-read") === "1" && !end) {
+        return new Promise<Response>(resolve => { end = resolve; });
+      }
+      return Response.json({ ...collection([reviewed()]), canDecide: true });
+    } });
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      const { queryClient } = renderRoute(staffUrl, { locale: "en" });
+      await screen.findByText(messages.en.states.waiting);
+      vi.useFakeTimers();
+      visible.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(end).toBeTypeOf("function");
+      const prior = queryClient.getQueryState(meKey)?.dataUpdateCount ?? 0;
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: meKey, exact: true });
+        end!(Response.json({ ...collection([]), organizationName: "Outdated list", canDecide: true }));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(queryClient.getQueryState(meKey)?.dataUpdateCount).toBeGreaterThan(prior);
+      expect(screen.getByText(messages.en.states.waiting)).toBeTruthy();
+      expect(screen.queryByText("Outdated list")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(WORKFLOW_REFRESH_MS * 3));
+      expect(calls.mock.calls.filter(([url, init]) => String(url).startsWith(`${staff}?`) &&
+        new Headers(init?.headers).get("x-imbc-passive-read") === "1").length).toBeGreaterThan(1);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
   it.each(["en", "ru", "kk"] as const)(
     "renders operator-only immutable facts and optional exact file in %s",
     async (locale) => {

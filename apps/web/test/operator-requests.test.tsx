@@ -105,6 +105,57 @@ const detail = async (user: ReturnType<typeof renderRoute>["user"]) => {
   return within(await screen.findByRole("dialog"));
 };
 describe("requests ClassB/C/D mounted workflow", () => {
+  it("refreshes a waiting operator's open detail without navigating or sending a write", async () => {
+    vi.spyOn(document,"visibilityState","get").mockReturnValue("visible");
+    let replied=false;
+    const mock=fixture("operator",{[`GET ${I}/${R}`]:()=>Response.json(replied ? own({status:"closed",reply:"Live SME answer",repliedAt:T}) : own())});
+    const {user}=renderRoute("/operator/requests",{locale:"en"});
+    const dialog=await detail(user);
+    expect(dialog.queryByText("Live SME answer")).toBeNull();
+    replied=true;
+    await act(async()=>{document.dispatchEvent(new Event("visibilitychange"));});
+    expect(await dialog.findByText("Live SME answer")).toBeTruthy();
+    expect(mock.mock.calls.some(([url,init])=>String(url).endsWith(R)&&new Headers(init?.headers).get("x-imbc-passive-read")==="1")).toBe(true);
+    expect(mock.mock.calls.some(([,init])=>init?.method==="POST")).toBe(false);
+  });
+  it("continues polling after a fresh proof of the same actor supersedes an in-flight list", async () => {
+    let end: ((value: Response) => void) | undefined, passiveReads = 0;
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    fixture("operator", { [`GET ${I}`]: (_url, init) => {
+      if (new Headers(init?.headers).get("x-imbc-passive-read") === "1") {
+        if (++passiveReads === 1) return new Promise<Response>(resolve => { end = resolve; });
+        return Response.json(page([own({ subject: "Fresh inbox" })]));
+      }
+      return Response.json(page([own()]));
+    } });
+    const { queryClient } = renderRoute("/operator/requests", {locale:"en"});
+    await screen.findByText("Original subject");
+    vi.useFakeTimers();
+    try {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(end).toBeDefined();
+      await act(async () => {
+        await queryClient.refetchQueries({queryKey:meKey, exact:true});
+        end!(Response.json(page([own({ subject: "Superseded inbox" })])));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(screen.queryByText("Superseded inbox")).toBeNull();
+      expect(screen.getByText("Original subject")).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+      expect(passiveReads).toBeGreaterThan(1);
+      expect(screen.getByText("Fresh inbox")).toBeTruthy();
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not replace a drafted staff answer when the tab becomes visible", async () => {
+    vi.spyOn(document,"visibilityState","get").mockReturnValue("visible");
+    const calls=fixture("expert");
+    const {user}=renderRoute("/imbc/requests",{locale:"en"});
+    const dialog=await detail(user), input=dialog.getByRole("textbox");
+    await user.type(input,"Unsaved answer");
+    await act(async()=>{document.dispatchEvent(new Event("visibilitychange"));});
+    expect((input as HTMLTextAreaElement).value).toBe("Unsaved answer");
+    expect(calls.mock.calls.some(([url,init])=>(String(url).startsWith(S) && new Headers(init?.headers).get("x-imbc-passive-read")==="1")||init?.method==="POST")).toBe(false);
+  });
   it.each(["en", "ru", "kk"] as const)("operator reads own immutable body/date/status in %s", async (locale) => {
     const mock = fixture();
     renderRoute("/operator/requests", { locale });

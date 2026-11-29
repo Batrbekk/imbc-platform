@@ -11,7 +11,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/i18n/format";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
+import { useOwnProfileScope } from "@/features/profile/scope";
 
 type Field = OwnAdataRead["fields"][number];
 
@@ -37,12 +39,21 @@ export function AdataReadCard() {
   const common = useTranslations("common");
   const format = useFormat();
   const titleId = useId();
+  const scope = useOwnProfileScope("own", "adata");
+  const origin = useRefreshOrigin();
   const result = useQuery({
-    queryKey: ["profile", "own", "adata"],
-    queryFn: () => api<OwnAdataRead>("/v1/profiles/own/adata"),
-    refetchInterval: (query) => (query.state.data?.state === "waiting" ? 5000 : false),
+    queryKey: scope.queryKey,
+    enabled: scope.allowed,
+    queryFn: ({ signal }) => api<OwnAdataRead>("/v1/profiles/own/adata", { signal, passive: origin.passive.current }),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
-  const read = result.data;
+  const denied = result.error instanceof ApiError && [401, 403, 404].includes(result.error.status);
+  const read = scope.allowed && !denied ? result.data : undefined;
+  useLiveRefresh(read?.state === "waiting", 5000, () => {
+    if (!result.isFetching) return origin.run(() => result.refetch({ cancelRefetch: false, throwOnError: true }));
+  });
+  if (!scope.allowed) return null;
 
   return (
     <Card role="region" aria-labelledby={titleId}>

@@ -84,6 +84,17 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     expect(tier.textContent).toContain(en.portal.catalogue.tier.tier_2);
   });
 
+  it.each(["active", "outdated", "unresponsive"] as const)("плитка актуальности %s передаёт категорию в настоящий контракт поиска", async (status) => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: OBSERVER },
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 20 } },
+    });
+    const { user } = renderRoute("/dashboard", { locale: "en" });
+    await user.click((await screen.findByText(en.dashboard[status])).closest("a")!);
+    await waitFor(() => expect(searches(api)).toEqual([`/api/v1/catalog/search?updateStatus=${status}&pageSize=20`]));
+  });
+
   it("ответ прежней версии API без tier: плиток тира нет, остальные на месте, без экрана ошибки", async () => {
     const older: Partial<Dashboard> = { ...DASHBOARD };
     delete older.tier;

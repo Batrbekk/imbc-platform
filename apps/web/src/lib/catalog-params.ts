@@ -17,6 +17,7 @@ import {
  * же виде, что и в адресе, а ссылку можно переслать. Размер страницы — по выбору пользователя (10, 20, 50, 100).
  */
 export const catalogParsers = {
+  register: parseAsStringLiteral(["published"] as const),
   q: parseAsString.withDefault(""),
   region: parseAsArrayOf(parseAsString).withDefault([]),
   group: parseAsArrayOf(parseAsStringLiteral(COMMODITY_GROUPS)).withDefault([]),

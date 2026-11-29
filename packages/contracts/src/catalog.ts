@@ -35,6 +35,8 @@ export const AGAR_PROGRAM_STATUSES = [
 ] as const;
 
 export const catalogFilterFields = {
+    /** Explicitly narrow a staff catalogue to the same published facts as its dashboard. */
+    register: z.literal('published').optional(),
     // Обычные фильтры
     q: z.string().trim().max(200).optional(),
     region: csv(z.string().max(32)),
@@ -174,6 +176,7 @@ export const catalogOverviewSchema = dashboardSchema.extend({
   production: z.object({
     products: count,
     groups: z.array(z.object({ group: z.enum(COMMODITY_GROUPS), count })),
+    // A type counts distinct manufacturers; group and product totals count verified product positions.
     types: z.array(z.object({
       code: z.string(),
       group: z.enum(COMMODITY_GROUPS).nullable(),

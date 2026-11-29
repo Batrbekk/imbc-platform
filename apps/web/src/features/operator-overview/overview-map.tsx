@@ -1,7 +1,8 @@
 // Only geographic paths and marker positions are copied from the approved design — no companies or counts.
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
 import { useTranslations } from "use-intl";
 
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFormat } from "@/i18n/format";
 import { Icon } from "@/portal/ui/icon";
 
@@ -14,7 +15,7 @@ export type RegionCount = { code: string; label: string; count: number };
 
 type MapProps = { rows: RegionCount[]; selected: string[]; toggle: (code: string) => void; mobile: boolean };
 
-export function MapStage({ rows, selected, toggle, mobile }: MapProps) {
+export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & { total: number }) {
   const t = useTranslations("portal.overview");
   const format = useFormat();
   const byCode = new Map(rows.map((row) => [row.code, row]));
@@ -41,6 +42,19 @@ export function MapStage({ rows, selected, toggle, mobile }: MapProps) {
       opacity: selected.length && !active ? 0.5 : 1,
     };
   };
+  const regionHint = (key: string, marker: ReactElement, name: string, count: number) => mobile ? marker : (
+    <Tooltip key={key}>
+      <TooltipTrigger render={marker} />
+      <TooltipContent role="tooltip" className="flex flex-col items-start gap-0 text-left">
+        <strong>{name}</strong>
+        <span className="text-blue-200 tabular-nums">
+          {t("mapStats", { count, total: format.number(count), share: t("percent", {
+            value: format.number(total ? Math.round(1000 * count / total) / 10 : 0),
+          }) })}
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
   return (
     <div id="kz-map-container" className={`relative w-full flex-1 flex items-center justify-center my-1 min-h-[295px]${mobile ? " mobile-region-map" : ""}`}>
       <svg id="kz-svg-map" viewBox="0 0 680 370" className="w-full h-auto max-h-[330px] select-none overflow-visible"
@@ -56,23 +70,23 @@ export function MapStage({ rows, selected, toggle, mobile }: MapProps) {
         <g id="kz-regions-layer" filter="url(#kzCountryShadow)">
           {geometry.regions.map(({ id, d }) => {
             const { count, active, name, opacity, props } = shape(id);
-            return <path key={id} d={d} data-map-id={id} fillRule="evenodd" {...props}
+            return regionHint(id, <path key={id} d={d} data-map-id={id} fillRule="evenodd" {...props}
               fill={active ? "var(--map-selected)" : `var(--map-density-${density(count)})`}
               fillOpacity={opacity} stroke="var(--card)" strokeWidth={active ? 2.5 : 1.8} strokeLinejoin="round"
               className={`kz-region${active ? " is-selected" : ""}`}>
-              <title>{name}: {format.number(count)}</title>
-            </path>;
+              {mobile && <title>{name}: {format.number(count)}</title>}
+            </path>, name, count);
           })}
         </g>
         <g id="kz-cities-layer">
           {geometry.cities.map(({ id, cx, cy, r }) => {
             const { count, active, name, opacity, props } = shape(id);
-            return <g key={id} data-map-id={id} {...props} opacity={opacity} className={`kz-city${active ? " is-selected" : ""}`}>
-              <title>{name}: {format.number(count)}</title>
+            return regionHint(id, <g key={id} data-map-id={id} {...props} opacity={opacity} className={`kz-city${active ? " is-selected" : ""}`}>
+              {mobile && <title>{name}: {format.number(count)}</title>}
               {active && <circle cx={cx} cy={cy} r={r + 4.5} fill="none" stroke="var(--map-selected)" strokeWidth={2} strokeOpacity={0.7} />}
               <circle cx={cx} cy={cy} r={r} fill={active ? "var(--map-selected)" : "var(--foreground)"} stroke="var(--card)" strokeWidth={active ? 2.5 : 2} />
               <text x={cx} y={cy + 4} textAnchor="middle" fill="var(--card)" fontFamily="Roboto, Inter, sans-serif" fontSize={10} fontWeight={700}>{format.number(count)}</text>
-            </g>;
+            </g>, name, count);
           })}
         </g>
       </svg>

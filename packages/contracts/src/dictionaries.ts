@@ -200,6 +200,7 @@ export const dictionaryChoicesQuerySchema = z
     lang: z.enum(LOCALES).default('kk'),
     page,
     pageSize,
+    scope: z.literal('lps').optional(),
   })
   .strict();
 export type DictionaryChoicesQuery = z.infer<typeof dictionaryChoicesQuerySchema>;

@@ -62,7 +62,7 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     const [existing] = await db
       .select()
       .from(s.dictionaryEntry)
-      .where(and(eq(s.dictionaryEntry.dictionaryId, dictionary!.id), eq(s.dictionaryEntry.code, code)));
+      .where(and(eq(s.dictionaryEntry.dictionaryId, dictionary!.id), sql`lower(${s.dictionaryEntry.code}) = lower(${code})`));
     const row =
       existing ??
       (

@@ -35,7 +35,7 @@ class Storage implements ObjectStorage {
 const upload={bytes:body,checksum,originalName:'signed.pdf',declaredMediaType:'application/pdf',mediaType:'application/pdf'} as const;
 const boundary:SurveyPublication={observeBeforeMutation:async(_tx,scope)=>({...scope,asOfAlmatyDate:'2026-11-16',effectiveBefore:{summary:{siteSurveyed:false,siteSurveyedOn:null,currentSurveyId:null},effectiveUntil:null},persistedBefore:{siteSurveyed:false,generation:0n,effectiveUntil:null}}),refreshAfterMutation:async()=>undefined};
 // Publication port is explicit: these probes prove file/receipt/service native behavior, not NOT11 delivery.
-describe.skipIf(!process.env.TEST_DATABASE_URL)('073fe16 Survey/DD current + immutable receipt compatibility actual restricted PG',()=>{
+describe.skipIf(!process.env.TEST_DATABASE_URL)('073fe16 Survey/DD current + immutable receipt compatibility actual restricted PG', { timeout: 30_000 }, ()=>{
  let pool:pg.Pool,app:pg.Pool,db:Database,audit:AuditService,files:FilesService,storage:Storage,expert:AuthUser,director:AuthUser,org:string,profile:string,role:string;
  beforeAll(()=>{if(new URL(process.env.TEST_DATABASE_URL!).port!==String(nativeContext().port))throw new Error('Verified disposable native database required');pool=openTestPool()});
  beforeEach(async()=>{await resetDatabase(pool);storage=new Storage()});afterAll(()=>pool?.end());

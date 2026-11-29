@@ -180,6 +180,88 @@ def realm_env() -> dict[str, str]:
     return {name: "value" for name in names}
 
 
+class AdminApiScope(unittest.TestCase):
+    service_path = "clients/fixture-service"
+    required_service = {
+        "id": "fixture-service", "clientId": "imbc-admin-api", "protocol": "openid-connect",
+        "publicClient": False, "serviceAccountsEnabled": True,
+        "standardFlowEnabled": False, "directAccessGrantsEnabled": False,
+    }
+    scope = {"id": "scope-admin-api", "name": "kc-admin-api"}
+
+    def fake_kcadm(self, *, service=None, available=None, refuse_assignment=False):
+        default_scopes = [{"id": "preserve-me", "name": "roles"}]
+        mutations = []
+        cli = ["docker", "exec", "-i", "fixture-container", "kcadm.sh"]
+
+        def run(command, *, operation, root, data=None):
+            del operation
+            self.assertEqual(root, ROOT)
+            self.assertEqual(command[:len(cli)], cli)
+            method, path, *args = command[len(cli):]
+            self.assertEqual(args[:4], ["--config", "/tmp/fixture", "-r", "imbc"])
+            if method == "update":
+                self.assertEqual(path, self.service_path + "/default-client-scopes/" + self.scope["id"])
+                self.assertEqual(args[4:], ["--no-merge", "-f", "-"])
+                self.assertEqual(json.loads(data), {})
+                mutations.append(path)
+                if not refuse_assignment:
+                    default_scopes.append(self.scope)
+                return ""
+            self.assertEqual(method, "get")
+            if path == "clients":
+                self.assertIn("clientId=imbc-admin-api", args)
+                # A browser client can appear in the search response and must never be changed.
+                payload = [{"id": "fixture-bff", "clientId": "imbc-bff"}, self.required_service]
+            elif path == self.service_path:
+                payload = self.required_service if service is None else service
+            elif path == "client-scopes":
+                payload = [self.scope] if available is None else available
+            elif path == self.service_path + "/default-client-scopes":
+                payload = default_scopes
+            else:
+                self.fail(f"unexpected Keycloak path: {path}")
+            return json.dumps(payload)
+
+        return cli, run, default_scopes, mutations
+
+    def test_fresh_realm_only_requests_scope_for_the_service_account(self):
+        clients = {client["clientId"]: client for client in realm_source()["clients"]}
+        service = clients["imbc-admin-api"]
+        self.assertIn("kc-admin-api", service["defaultClientScopes"])
+        self.assertIn("roles", service["defaultClientScopes"])
+        self.assertFalse(service["publicClient"])
+        self.assertFalse(service["standardFlowEnabled"])
+        self.assertTrue(service["serviceAccountsEnabled"])
+        browser = clients["imbc-bff"]
+        self.assertFalse(browser["serviceAccountsEnabled"])
+        self.assertNotIn("kc-admin-api", browser.get("defaultClientScopes", []) + browser.get("optionalClientScopes", []))
+        account, = (user for user in realm_source()["users"] if user.get("serviceAccountClientId") == "imbc-admin-api")
+        self.assertEqual(set(account["clientRoles"]["realm-management"]),
+                         {"manage-users", "view-users", "query-users", "view-events"})
+
+    def test_existing_realm_adds_only_builtin_membership_then_skips_second_write(self):
+        cli, run, default_scopes, mutations = self.fake_kcadm()
+        with patch.object(sync_realm, "run", side_effect=run):
+            self.assertTrue(sync_realm.ensure_admin_api_scope(cli, "/tmp/fixture", "imbc", ROOT))
+            self.assertFalse(sync_realm.ensure_admin_api_scope(cli, "/tmp/fixture", "imbc", ROOT))
+        self.assertEqual(len(mutations), 1)
+        self.assertEqual([scope["name"] for scope in default_scopes], ["roles", "kc-admin-api"])
+
+    def test_refuses_missing_scope_or_service_with_browser_flow(self):
+        for options in ({"available": []}, {"service": {**self.required_service, "standardFlowEnabled": True}}):
+            with self.subTest(options=options):
+                cli, run, _, mutations = self.fake_kcadm(**options)
+                with patch.object(sync_realm, "run", side_effect=run), self.assertRaises(sync_realm.SyncError):
+                    sync_realm.ensure_admin_api_scope(cli, "/tmp/fixture", "imbc", ROOT)
+                self.assertEqual(mutations, [])
+
+    def test_requires_readback_confirmation(self):
+        cli, run, _, _ = self.fake_kcadm(refuse_assignment=True)
+        with patch.object(sync_realm, "run", side_effect=run), self.assertRaisesRegex(sync_realm.SyncError, "not confirmed"):
+            sync_realm.ensure_admin_api_scope(cli, "/tmp/fixture", "imbc", ROOT)
+
+
 class EmailTheme(unittest.TestCase):
     """emailTheme is synchronised from --email-theme (default imbc): the stock Keycloak email theme has no
     Kazakh text that is usable, so the existing realm must switch to the IMBC email theme on every rollout."""

@@ -24,6 +24,8 @@ export type MobileFilterDrawerProps = {
   count: number;
   /** Поле поиска; на телефоне переезжает в строку над шторкой. */
   search: ReactNode;
+  /** Класс строки действий для экрана без поля поиска. */
+  rowClassName?: string;
   /** На телефоне — в теле шторки после фильтров (`.catalogue-list-controls`), на компьютере — после панели. */
   extras?: ReactNode;
   panelProps?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string>;
@@ -53,6 +55,7 @@ export function MobileFilterDrawer({
   scope,
   count,
   search,
+  rowClassName,
   extras,
   panelProps,
   onOpen,
@@ -143,7 +146,7 @@ export function MobileFilterDrawer({
 
   return (
     <>
-      <div className="mobile-filter-row">
+      <div className={rowClassName ? `mobile-filter-row ${rowClassName}` : "mobile-filter-row"}>
         {searchInRow}
         <button
           ref={trigger}

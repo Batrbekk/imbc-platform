@@ -127,6 +127,17 @@ export class CatalogService {
       sql`exists(select 1 from catalog_profile_facet facet where facet.profile_id=${t.profileId} and facet.facet='region' and facet.code=any(${sql.param(f.region)}::text[]))`);
     if (f.group?.length) where.push(arrayOverlaps(t.commodityGroups, f.group));
     if (f.type?.length) where.push(arrayOverlaps(t.commodityTypes, f.type));
+    if (mode !== 'legacy' && f.group?.length && f.type?.length) {
+      // Both registers select a company once; a single product type must belong to a selected group.
+      where.push(sql`exists (
+        select 1 from dictionary_entry kind
+        join dictionary kind_dictionary on kind_dictionary.id=kind.dictionary_id and kind_dictionary.code='commodity_type'
+        join dictionary_entry parent on parent.id=kind.parent_entry_id
+        join dictionary parent_dictionary on parent_dictionary.id=parent.dictionary_id and parent_dictionary.code='commodity_group'
+        where kind.code=any(${t.commodityTypes}) and kind.code=any(${sql.param(f.type)}::text[])
+          and parent.code=any(${sql.param(f.group)}::text[])
+      )`);
+    }
     if ((f.cert?.length||f.certValidUntil)&&mode!=='legacy') {
       const type=f.cert?.length?sql`and c.type_code=any(${sql.param(f.cert)}::text[])`:sql``;
       const expiry=f.certAnyStatus?sql``:sql`and (c.expires_on is null or c.expires_on >= (current_timestamp at time zone 'Asia/Almaty')::date)`;
@@ -173,7 +184,7 @@ export class CatalogService {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       assertOverviewFiltersAllowed(f,!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register')));
-      if(actual==='all'&&v2){
+      if(actual==='all'&&v2&&f.register!=='published'){
         if(!auth?.policy.can(actor!.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
         const conditions=this.buildConditions(f,'internal'),where=conditions.length?and(...conditions)!:sql`true`,cte=catalogInternalCte();
         const total=(await tx.execute<{total:number}>(sql`${cte} select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;

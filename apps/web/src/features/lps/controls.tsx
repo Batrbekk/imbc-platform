@@ -31,20 +31,23 @@ export function LpsReferencePicker({ kind, label, value, selected = [], onChange
   const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), id = useId(), authority = useLpsAuthority();
   const [search, setSearch] = useState(""), [query, setQuery] = useState(""), [page, setPage] = useState(1);
   useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [search]);
+  const params = new URLSearchParams({ q: query, lang: locale, page: String(page), pageSize: "100", scope: "lps" });
   const result = useQuery({ queryKey: [...authority.key, "reference", kind, locale, query, page], enabled: authority.visible && !disabled, gcTime: 0,
-    queryFn: ({ signal }) => authority.read(signal, () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${new URLSearchParams({ q: query, lang: locale, page: String(page), pageSize: "100" })}`, { signal })) });
+    queryFn: ({ signal }) => authority.read(signal, () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${params}`, { signal })) });
   const metadata = new Map<string, LpsChoice>(selected.map((item) => [item.id, item]));
   for (const item of result.data?.items ?? []) metadata.set(item.id, { id: item.id, code: item.code, names: { en: null, ru: null, kk: null, [locale]: item.name }, retiredAt: null });
   const name = (item: LpsChoice) => `${item.code} — ${entryDisplayName(item.names, locale, item.code)}${item.retiredAt ? ` (${t("retired")})` : ""}${kind === "programme" && item.code === "LC" ? ` (${t("legacy")})` : ""}`;
   const items: { value: string | null; label: string; disabled?: boolean }[] = [{ value: null, label: t("notSelected") }, ...[...metadata.values()].map((item) => ({ value: item.id, label: name(item), disabled: item.retiredAt !== null && item.id !== value }))];
   if (value && !metadata.has(value)) items.push({ value, label: t("selectedReference") });
   const pages = Math.max(1, Math.ceil((result.data?.total ?? 0) / 100));
+  const empty = result.isSuccess && result.data.total === 0;
   return <div className="min-w-0 space-y-2"><Field className="min-w-0"><FieldLabel htmlFor={`${id}-search`}>{t("referenceSearch", { label })}</FieldLabel>
     <Input id={`${id}-search`} value={search} maxLength={100} disabled={disabled} onChange={(event) => setSearch(event.target.value)} /></Field>
-    <Field className="min-w-0" data-invalid={Boolean(error)}><FieldLabel htmlFor={id}>{label}</FieldLabel><Select items={items} value={value} disabled={disabled || result.isPending || result.isError} onValueChange={(value) => onChange(value, value ? metadata.get(value) : undefined)}>
+    <Field className="min-w-0" data-invalid={Boolean(error)}><FieldLabel htmlFor={id}>{label}</FieldLabel><Select items={items} value={value} disabled={disabled || result.isPending || result.isError || (empty && !value && !metadata.size)} onValueChange={(value) => onChange(value, value ? metadata.get(value) : undefined)}>
       <SelectTrigger id={id} aria-invalid={Boolean(error)} title={items.find((item) => item.value === value)?.label} className="w-full min-w-0"><SelectValue className="block min-w-0 truncate" /></SelectTrigger><SelectContent alignItemWithTrigger={false}>{items.map((item) => <SelectItem key={item.value ?? "none"} value={item.value} disabled={item.disabled} className="whitespace-normal wrap-anywhere">{item.label}</SelectItem>)}</SelectContent>
     </Select>{hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}{error && <FieldError id={`${id}-error`}>{error}</FieldError>}</Field>
     {result.isError ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">{t("referenceError")}<Button type="button" variant="outline" size="sm" onClick={() => void result.refetch()}>{t("retry")}</Button></div>
+      : empty ? <p role="status" className="text-sm text-muted-foreground">{t("referenceEmpty")}</p>
       : <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Button type="button" size="sm" variant="outline" disabled={disabled || result.isFetching || page === 1} onClick={() => setPage(page - 1)}>{t("previous")}</Button>
         <span>{t("page", { page: format.number(page), pages: format.number(pages) })}</span><Button type="button" size="sm" variant="outline" disabled={disabled || result.isFetching || page >= pages} onClick={() => setPage(page + 1)}>{t("next")}</Button></div>}
   </div>;

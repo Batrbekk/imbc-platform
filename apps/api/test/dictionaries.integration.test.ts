@@ -782,6 +782,21 @@ describe.skipIf(!databaseUrl)('справочники: API администра�
       expect(await problem(call)).toEqual({ status: 404, code: 'not_found' });
   });
 
+  it('LPS choices omit the ineligible commodity branches before computing page totals', async () => {
+    const allowed = await service.create(admin, 'commodity_type', createInput('lpsqa_valid', { parentCode: 'D' }), IP);
+    await pool.query(`
+      insert into dictionary_entry(dictionary_id, code) select id, 'lpsqa_ungrouped' from dictionary where code='commodity_type'
+    `);
+    const raw = await service.choices('commodity_type', choicesQuery({ q: 'lpsqa_' }));
+    expect(raw.items.map(i => i.code).sort()).toEqual(['lpsqa_ungrouped', 'lpsqa_valid']);
+    const scoped = await service.choices('commodity_type', choicesQuery({ q: 'lpsqa_', scope: 'lps' }));
+    expect(scoped.total).toBe(1);
+    expect(scoped.items).toEqual([expect.objectContaining({ id: allowed.entry.id, parentCode: 'D' })]);
+    expect(await service.choices('commodity_type', choicesQuery({ q: 'lpsqa_ungrouped', scope: 'lps' }))).toEqual({
+      items: [], total: 0, page: 1, pageSize: 50,
+    });
+  });
+
   it('удаление одного значения дважды параллельно — 204 и 404, одна запись аудита', async () => {
     // Два администратора (их строки не мешают друг другу); оба удаления стартуют, пока строка значения занята.
     const second = await administrator();

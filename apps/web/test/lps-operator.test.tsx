@@ -91,6 +91,16 @@ describe('Human-approved LPS7 operator route',()=>{
     expect(within(sheet).getByText(en.lpsProjects.noProfile)).toBeTruthy();expect(within(sheet).queryByRole('link')).toBeNull();
     expect(calls.mock.calls.some(([url])=>String(url).includes('potentials=high'))).toBe(true);
   });
+  it.each([{locale:'ru',i18n:ru},{locale:'kk',i18n:kk}] as const)('OP-04 localizes undecided launches on rows and in details ($locale)',async({locale,i18n})=>{
+    const undecided={...project,plannedLaunch:'TBD'};
+    stub('operator',{...projectEndpoints,'GET /api/v1/lps/operator/projects':{body:{...list,items:[undecided]}},[`GET /api/v1/lps/operator/projects/${id}`]:{body:undecided}});
+    const {user}=renderRoute('/lps/operator',{locale});
+    const table=await screen.findByRole('table');
+    expect(within(table).getByText(i18n.lps.tbd)).toBeTruthy();
+    await user.click(within(table).getByRole('button',{name:i18n.lpsOperator.openDetails.replace('{company}',row.company.name)}));
+    const detail=await screen.findByRole('dialog',{name:row.company.name});
+    expect(within(detail).getByText(i18n.lps.tbd)).toBeTruthy();
+  });
   it('OP-04 mobile shows cards and applies stage or potential filters only on confirmation',async()=>{
     mockSmallScreen(true);
     stub('operator',projectEndpoints);const {user,router}=renderRoute('/lps/operator',{locale:'en'});

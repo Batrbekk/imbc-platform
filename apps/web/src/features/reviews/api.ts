@@ -14,8 +14,8 @@ export const reviewKeys = {
 };
 const route = (id: string) => `/v1/reviews/assignments/${encodeURIComponent(id)}`;
 export const reviewsApi = {
-  queue: async (query: string, signal?: AbortSignal) => reviewOperationalQueueSchema.parse(await api(`/v1/reviews/queue${query ? `?${query}` : ""}`, { signal })),
-  assignments: async (query: string, signal?: AbortSignal) => reviewAssignmentQueueSchema.parse(await api(`/v1/reviews/assignment-queue${query ? `?${query}` : ""}`, { signal })),
+  queue: async (query: string, signal?: AbortSignal, passive = false) => reviewOperationalQueueSchema.parse(await api(`/v1/reviews/queue${query ? `?${query}` : ""}`, { signal, passive })),
+  assignments: async (query: string, signal?: AbortSignal, passive = false) => reviewAssignmentQueueSchema.parse(await api(`/v1/reviews/assignment-queue${query ? `?${query}` : ""}`, { signal, passive })),
   assignment: async (id: string) => reviewAssignmentMetadataSchema.parse(await api(`/v1/reviews/assignment-queue/${encodeURIComponent(id)}`)),
   experts: async (admin: boolean, signal?: AbortSignal) => reviewExpertOptionsSchema.parse(await api(admin ? "/v1/reviews/experts" : "/v1/reviews/queue/experts", { signal })),
   take: async (id: string) => reviewAssignmentMetadataSchema.parse(await api(`${route(id)}/take`, { method: "POST", json: {} })),

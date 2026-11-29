@@ -1,4 +1,6 @@
 import {
+  COMMODITY_GROUPS,
+  DICTIONARY_CODE_PATTERNS,
   LPS_STAFF_ROLES,
   lpsCompanyListSchema,
   lpsCompanyQuerySchema,
@@ -147,11 +149,13 @@ export class LpsService {
       const row = byId.get(input.id);
       if (!row || row.dictionary !== input.dictionary || (row.retired !== null && !input.prior))
         throw invalidReference();
-      if (row.dictionary === 'programme' && !['LC', 'LPS'].includes(row.code)) throw invalidReference();
-      if (row.dictionary === 'country' && !/^[A-Z]{2}$/.test(row.code)) throw invalidReference();
+      if (
+        (row.dictionary === 'programme' || row.dictionary === 'country') &&
+        !DICTIONARY_CODE_PATTERNS[row.dictionary].test(row.code)
+      ) throw invalidReference();
       if (
         row.dictionary === 'commodity_type' &&
-        (row.parentDictionary !== 'commodity_group' || !['A', 'B', 'C', 'D', 'E'].includes(row.parentCode ?? ''))
+        (row.parentDictionary !== 'commodity_group' || !COMMODITY_GROUPS.some(code => code === row.parentCode))
       )
         throw invalidReference();
     }

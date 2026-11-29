@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // ронять 500-м весь поиск каталога (m6). Без базы: снимок политики и признак v2 подменены, транзакция отдаёт строки.
 vi.mock('../src/modules/catalog/catalog-reader.js', () => ({
   catalogSnapshot: (_db: unknown, _audit: unknown, _actor: unknown, _action: unknown, _route: unknown,
-    run: (tx: unknown, auth: unknown) => Promise<unknown>) => run(currentTx, { scope: 'visible', policy: {} }),
+    run: (tx: unknown, auth: unknown) => Promise<unknown>) => run(currentTx, { scope: 'visible', policy: { can: () => null } }),
 }));
 vi.mock('../src/modules/catalog/catalog-company-projector.js', () => ({
   catalogV2Available: async () => true,

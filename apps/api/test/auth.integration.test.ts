@@ -122,7 +122,9 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
       organizationId: actor.organizationId, migrated: true, source: 'migration', status: 'draft',
     }).returning();
     const other = await account('active', true, 'manufacturer');
-    await db.insert(schema.manufacturerProfile).values({ organizationId: other.organizationId });
+    await db.insert(schema.manufacturerProfile).values({
+      organizationId: other.organizationId, status: 'verified', verifiedAt: new Date(),
+    });
     const role = `nda_first_${randomUUID().replaceAll('-', '')}`;
     await pool.query(`create role ${pg.escapeIdentifier(role)} nologin`);
     const restricted = new pg.Pool({ connectionString: databaseUrl, options: `-c role=${role}` });
@@ -158,16 +160,26 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
         ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
         headers: { cookie: `${env.SESSION_COOKIE_NAME}=${token}`, 'content-type': 'application/json', origin: env.PUBLIC_URL },
       });
+      // Automatic reads still authenticate, but neither a stream of polls nor an open tab counts as activity.
+      const idleAt = new Date(Date.now() - 10 * 60_000);
+      await db.update(schema.sessions).set({lastSeenAt:idleAt}).where(eq(schema.sessions.id,issued.id));
+      const passive = () => fetch(base + '/api/auth/me', {headers:{cookie:env.SESSION_COOKIE_NAME+'='+issued.token,'x-imbc-passive-read':'1'}});
+      const lastSeen = async () => (await db.query.sessions.findFirst({where:eq(schema.sessions.id,issued.id)}))?.lastSeenAt.getTime();
+      expect((await passive()).status).toBe(200);expect(await lastSeen()).toBe(idleAt.getTime());
+      expect((await req('/auth/me')).status).toBe(200);expect((await lastSeen())!).toBeGreaterThan(idleAt.getTime());
       const current = '/v1/nda/initial';
       const scope = { accountId: actor.id, organizationId: actor.organizationId };
       const decision = (versionNumber: number) => ({ ...scope, versionNumber, intent: 'accept', accepted: true });
+      expect(await (await req('/auth/me')).json()).not.toHaveProperty('manufacturerProfilePublished');
       expect(await (await req(current)).json()).toMatchObject({ code: 'mfa_required' });
       await trust(actor.id, issued.id);
       expect(await (await req(current)).json()).toMatchObject({ code: 'responsibility_required' });
       expect((await req('/auth/responsibility', {})).status).toBe(204);
-      expect(await (await req('/auth/me')).json()).toMatchObject({
+      const pending = await (await req('/auth/me')).json();
+      expect(pending).toMatchObject({
         gates: { mfa: true, responsibility: true, initialNdaRequired: true },
       });
+      expect(pending).not.toHaveProperty('manufacturerProfilePublished');
       expect(await (await req('/v1/probe')).json()).toMatchObject({ code: 'initial_nda_required' });
       expect(await (await req('/v1/nda/current', { versionNumber: 1, accepted: true })).json())
         .toMatchObject({ code: 'initial_nda_required' });
@@ -201,6 +213,8 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
       const gates = async (token: string) => ((await (await req('/auth/me', undefined, token)).json()) as { gates: unknown }).gates;
       expect(await gates(later.token)).toEqual({ mfa: true, responsibility: true });
       expect(await gates(ordinary.token)).toEqual({ mfa: true, responsibility: true });
+      expect(await (await req('/auth/me', undefined, later.token)).json()).toMatchObject({ manufacturerProfilePublished: false });
+      expect(await (await req('/auth/me', undefined, ordinary.token)).json()).toMatchObject({ manufacturerProfilePublished: true });
 
       const gateAudit = await db.select().from(schema.auditEntries).where(and(
         eq(schema.auditEntries.action, 'auth.gate_denied'), eq(schema.auditEntries.userId, actor.id),
@@ -499,7 +513,7 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
       .update(schema.sessions)
       .set({ lastSeenAt: new Date(Date.now() - 31 * 60000) })
       .where(eq(schema.sessions.id, entry.id));
-    expect(await sessions.resolve(entry.token)).toBeNull();
+    expect(await sessions.resolve(entry.token, false)).toBeNull();
     await expect(session(user, new Date(Date.now() - 13 * 3600000))).rejects.toMatchObject({ code: 'session_expired' });
     const revoked = await session(user);
     await db

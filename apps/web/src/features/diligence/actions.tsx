@@ -14,6 +14,7 @@ export function DiligenceActions({
   changed,
   blocked,
   authorityLost,
+  editorOpen,
 }: {
   data: DiligenceRead;
   actorId: string;
@@ -21,6 +22,7 @@ export function DiligenceActions({
   changed: (data: DiligenceRead) => void;
   blocked: boolean;
   authorityLost: (error: unknown) => void;
+  editorOpen: (open: boolean) => void;
 }) {
   const t = useTranslations("diligence");
   const [mode, setMode] = useState<"override" | "enhanced" | null>(null),
@@ -62,6 +64,7 @@ export function DiligenceActions({
           disabled={blocked || running}
           onClick={() => {
             setMode("override");
+            editorOpen(true);
             setSaved(false);
           }}
         >
@@ -74,6 +77,7 @@ export function DiligenceActions({
           disabled={blocked || running || data.record === null}
           onClick={() => {
             setMode("enhanced");
+            editorOpen(true);
             setSaved(false);
           }}
         >
@@ -94,10 +98,14 @@ export function DiligenceActions({
           mode={mode}
           authorityLost={authorityLost}
           finalFocus={mode === "override" ? overrideRef : enhancedRef}
-          close={() => setMode(null)}
+          close={() => {
+            setMode(null);
+            editorOpen(false);
+          }}
           saved={(next) => {
             changed(next);
             setMode(null);
+            editorOpen(false);
             setSaved(true);
           }}
         />

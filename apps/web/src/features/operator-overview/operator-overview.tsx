@@ -93,6 +93,14 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
   const base = useOverview(authority, "");
   const filtered = useOverview(authority, query, !!query);
   const results = query ? filtered : base;
+  // Each region bar compares the same group/type/activity criteria, independently of map selection.
+  const comparisonQuery = queryFor({ ...criteria, region: [] });
+  const comparison = useOverview(authority, comparisonQuery, comparisonQuery !== query && !!comparisonQuery);
+  // The share denominator follows the activity toggle, keeping all regions and products.
+  const denominatorQuery = queryFor({ ...EMPTY, includeInactive: criteria.includeInactive });
+  const denominator = useOverview(authority, denominatorQuery, denominatorQuery !== query && denominatorQuery !== comparisonQuery && !!denominatorQuery);
+  const regional = !comparisonQuery ? base : comparisonQuery === query ? results : comparison;
+  const population = !denominatorQuery ? base : denominatorQuery === query ? results : denominatorQuery === comparisonQuery ? regional : denominator;
   const selected = results.data;
   const all = base.data;
   const patch = (diff: Partial<Criteria>) => set((value) => ({ ...value, ...diff }));
@@ -100,7 +108,7 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
   const toggleGroup = (group: CommodityGroup) => set((value) => ({ ...value, group: toggle(value.group, group) }));
   const toggleType = (type: string) => set((value) => ({ ...value, type: toggle(value.type, type) }));
   const href = `/catalog${query}`;
-  const catalogLink = <Link className="section-nav-btn" id="op01-catalogue-btn" to={href} data-selection-active={!!query}>
+  const catalogLink = <Link className={`section-nav-btn${mobile ? " mobile-overview-catalogue" : ""}`} id="op01-catalogue-btn" to={href} data-selection-active={!!query}>
     <span>{query && selected ? t("filtered", { total: fmt.number(selected.total) }) : t("catalogue")}</span>
     <Icon name="arrow-right" className="text-[15px]" />
   </Link>;
@@ -112,7 +120,7 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
     const id = Object.keys(REGIONS).find((key) => REGIONS[key]?.includes(code));
     return id ? t(`regions.${id}`) : code;
   };
-  const regionCounts = new Map(selected?.byRegion.map(({ region, count }) => [region, count]));
+  const regionCounts = new Map(regional.data?.byRegion.map(({ region, count }) => [region, count]));
   const regions: RegionCount[] = [...new Set([...all.byRegion.map(({ region }) => region), ...criteria.region])]
     .map((code) => ({ code, label: regionName(code), count: regionCounts.get(code) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
@@ -121,7 +129,7 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
       <div className="overview-filter-controls">
         <Filter id="op01-region" label={t("region")} options={regions.map(({ code, label }) => ({ value: code, label }))}
           value={criteria.region} onChange={(values) => patch({ region: values.map(String) })} />
-        <Filter id="op01-group" label={t("group")} options={COMMODITY_GROUPS.map((value) => ({ value, label: t(`groups.${value}`) }))}
+        <Filter id="op01-group" label={t("group")} options={COMMODITY_GROUPS.map((value) => ({ value, label: `${t("groupName", { group: value })} · ${t(`groups.${value}`)}` }))}
           value={criteria.group} onChange={(values) => patch({ group: values.map(String).filter(isGroup) })} />
         <Filter id="op01-type" label={t("type")} options={all.production.types.map(({ code, label }) => ({ value: code, label }))}
           value={criteria.type} onChange={(values) => patch({ type: values.map(String) })} />
@@ -137,16 +145,17 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
     </div>
   );
 
+  const failed = [results, regional, population].find((result) => result.isError);
   return overviewFrame(t("title"), t("subtitle"), <>
     <MobileFilterDrawer scope="overview" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
-      search={null} panelProps={{ className: "overview-filter-panel" }}
+      search={mobile ? catalogLink : null} rowClassName="mobile-overview-actions" panelProps={{ className: "overview-filter-panel" }}
       onOpen={() => { snapshot.current = criteria; }} onApply={() => { snapshot.current = null; }}
       onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
       onReset={() => set(EMPTY)}>{() => filters}</MobileFilterDrawer>
-    {results.isError ? <ErrorState title={common("error")} onRetry={() => void results.refetch()} /> :
-      !selected ? <p role="status">{common("loading")}</p> : (
+    {failed ? <ErrorState title={common("error")} onRetry={() => void failed.refetch()} /> :
+      !selected || !regional.data || !population.data ? <p role="status">{common("loading")}</p> : (
         <>
-          <OverviewKpis data={selected} all={all.total} coverage={criteria.region.map(regionName).join(", ") || t("nationwide")} query={query} />
+          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName).join(", ") || t("nationwide")} query={query} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
@@ -161,11 +170,11 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
                   <Icon name="cursor-click" className="text-[13px]" />{t("multiselect")}
                 </span>}
               </div>
-              <MapStage rows={regions} selected={criteria.region} toggle={toggleRegion} mobile={mobile} />
+              <MapStage rows={regions} total={population.data.total} selected={criteria.region} toggle={toggleRegion} mobile={mobile} />
               <MapLegend mobile={mobile} />
               {mobile && <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} />}
             </section>
-            <CommodityGroups rows={selected.production.groups} chosen={criteria.group} toggle={toggleGroup} />
+            <CommodityGroups rows={selected.production.groups} total={selected.production.products} chosen={criteria.group} toggle={toggleGroup} />
           </div>
           <CommodityTypes all={all.production.types} rows={selected.production.types} chosen={criteria.type}
             toggle={toggleType} href={href} />
@@ -173,7 +182,7 @@ function OverviewWorkspace({ authority }: { authority: CatalogAuthority }) {
           <RegistrySummary data={selected} query={query} />
         </>
       )}
-  </>, catalogLink, mobile);
+  </>, mobile ? undefined : catalogLink, mobile);
 }
 
 /** v1.4 requires these counters even though the approved main KPI panel omits them. */
@@ -248,11 +257,13 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   );
 }
 
-function CommodityGroups({ rows, chosen, toggle: select }: { rows: CatalogOverview["production"]["groups"]; chosen: CommodityGroup[]; toggle: (value: CommodityGroup) => void }) {
+function CommodityGroups({ rows, total, chosen, toggle: select }: {
+  rows: CatalogOverview["production"]["groups"]; total: number; chosen: CommodityGroup[];
+  toggle: (value: CommodityGroup) => void;
+}) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const counts = new Map(rows.map(({ group, count }) => [group, count]));
-  const total = rows.reduce((sum, row) => sum + row.count, 0);
   const circumference = 2 * Math.PI * 66;
   const segments = COMMODITY_GROUPS.map((group, index) => ({
     group,
@@ -265,6 +276,7 @@ function CommodityGroups({ rows, chosen, toggle: select }: { rows: CatalogOvervi
       <div className="flex items-center justify-center my-2.5 relative">
         <svg width="166" height="166" viewBox="0 0 180 180" className="overflow-visible" aria-hidden="true">
           <g id="donut-slices-layer" transform="rotate(-90 90 90)">
+            <circle cx="90" cy="90" r="66" fill="none" stroke="var(--muted)" strokeWidth="19" />
             {segments.filter(({ count }) => count > 0).map(({ group, count, offset }) => {
               const len = count / total * circumference;
               const visible = Math.max(0, len - 3.2);
@@ -280,14 +292,27 @@ function CommodityGroups({ rows, chosen, toggle: select }: { rows: CatalogOvervi
         </div>
       </div>
       <div id="donut-group-rows" className="space-y-1.5">
-        {segments.map(({ group, count }) => (
-          <button type="button" key={group} aria-pressed={chosen.includes(group)} onClick={() => select(group)}
-            className={`group-row-btn w-full flex items-center gap-2 rounded-[7px] px-2 py-1.5 text-xs hover:bg-slate-50${chosen.includes(group) ? " bg-primary-soft" : ""}`}>
-            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: GROUP_COLOR[group] }} />
-            <span className="flex-1 text-left truncate" title={t(`groups.${group}`)}>{t(`groups.${group}`)}</span>
-            <strong className="tabular-nums">{fmt.number(count)}</strong>
-          </button>
-        ))}
+        {segments.map(({ group, count }) => {
+          const active = chosen.includes(group), caption = t(`groups.${group}`);
+          const share = total ? Math.round(1000 * count / total) / 10 : 0;
+          return (
+            <button type="button" key={group} aria-pressed={active} data-overview-group={group} onClick={() => select(group)}
+              className={`group-row-btn w-full flex items-center gap-2 rounded-[7px] border border-slate-100 px-2 py-1.5 text-xs hover:bg-slate-50${active ? " bg-primary-soft border-primary-border" : ""}`}>
+              <span aria-hidden="true" className={`size-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "bg-white border-slate-300"}`}>
+                {active && <Icon name="check" className="text-[10px]" />}
+              </span>
+              <span aria-hidden="true" className="size-2.5 rounded-full shrink-0" style={{ backgroundColor: GROUP_COLOR[group] }} />
+              <span className="flex-1 min-w-0 text-left">
+                <span className="block font-semibold leading-tight">{t("groupName", { group })}</span>
+                <span className="block truncate text-[10px] leading-tight text-slate-500" title={caption}>{caption}</span>
+              </span>
+              <span className="text-right tabular-nums shrink-0">
+                <strong className="block leading-tight">{fmt.number(count)}</strong>
+                <span className="block text-[10px] leading-tight text-slate-500">{t("percent", { value: fmt.number(share) })}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );

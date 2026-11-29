@@ -189,7 +189,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
   pending:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode;
 }) {
-  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
+  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen();
   const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ")||"—";
   const openButton=(row:LpsProject)=><Button variant="outline" size="sm" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{legacy("details")}</Button>;
@@ -201,7 +201,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
       case "regions": return references(row.regions);
       case "status": return <StageBadge status={row.status}/>;
       case "potential": return <PotentialBadge value={row.potential}/>;
-      case "plannedLaunch": return row.plannedLaunch??"—";
+      case "plannedLaunch": return row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—";
       case "lastUpdatedOn": return format.date(row.lastUpdatedOn);
     }
   };
@@ -250,7 +250,7 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
 }
 
 export function ProjectDetails({ row, close, status }: { row:LpsProject|null; close:()=>void; status:ReactNode }) {
-  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
+  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
   return <Sheet open onOpenChange={value=>{if(!value)close();}}>
     <SheetContent showCloseButton={false} className="w-full overflow-y-auto sm:max-w-xl">
@@ -260,7 +260,7 @@ export function ProjectDetails({ row, close, status }: { row:LpsProject|null; cl
           ["company",row.manufacturerProfileId?<CompanyName row={row}/>:<>{row.company.name}<p className="text-xs text-slate-500">{t("noProfile")}</p></>],
           ["scopeDescription",row.scopeDescription],["regions",refs(row.regions)],["commodityTypes",refs(row.commodityTypes)],
           ["status",<StageBadge status={row.status}/>],["potential",<PotentialBadge value={row.potential}/>],
-          ["plannedLaunch",row.plannedLaunch??"—"],["lastUpdatedOn",format.date(row.lastUpdatedOn)],
+          ["plannedLaunch",row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—"],["lastUpdatedOn",format.date(row.lastUpdatedOn)],
         ] as const).map(([label,value])=><div key={label} className="min-w-0"><dt className="mb-1 text-xs text-slate-500">{t(label)}</dt><dd className="break-words">{value}</dd></div>)}
       </dl>:<p className="px-4" role="status">{legacy("loading")}</p>)}
       <div className="px-4"><SheetClose render={<Button variant="outline"/>}>{legacy("close")}</SheetClose></div>

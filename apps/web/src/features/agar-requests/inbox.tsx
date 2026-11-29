@@ -9,9 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { productName } from "@/features/agar-cdp/data";
 import { useFormat } from "@/i18n/format";
+import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { cn } from "@/lib/utils";
 import { agarScopeKey, useAgarAccess } from "./access";
-import { freshAgar, inboxAgarKey, readInbox, type AgarScope } from "./api";
+import { freshAgar, inboxAgarKey, lostAgarAuthority, readInbox, type AgarScope } from "./api";
 
 export function SmeAgarInbox() {
   const access = useAgarAccess("inbox");
@@ -31,9 +32,13 @@ function Inbox({ scope, stamp, active, sessionError, refreshSession }:
   const after = cursors.at(-1) ?? null;
   const inbox = useQuery({
     ...freshAgar, queryKey: [...inboxAgarKey(scope), after, stamp], enabled: active,
+    refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: ({ signal }) => readInbox(scope, after, signal),
   });
-  const data = active && inbox.fetchStatus === "idle" && inbox.isSuccess ? inbox.data : undefined;
+  useLiveRefresh(active && !lostAgarAuthority(inbox.error), WORKFLOW_REFRESH_MS, () => {
+    if (!inbox.isFetching) return inbox.refetch({ cancelRefetch: false, throwOnError: true });
+  });
+  const data = active && inbox.isSuccess ? inbox.data : undefined;
   return <Card>
     <CardHeader><CardTitle>{t("inboxTitle")}</CardTitle><CardDescription>{t("inboxIntro")}</CardDescription></CardHeader>
     <CardContent className="space-y-3">

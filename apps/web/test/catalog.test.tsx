@@ -604,6 +604,7 @@ const KEYS_WITHOUT_CONTROL: string[] = [
 
 /** Значение каждого ключа, который знает интерфейс, — не по умолчанию, в формате адреса. */
 const SAMPLES: Record<keyof typeof catalogParsers, string> = {
+  register: "published",
   q: "металл",
   region: "KZ-ATY,KZ-MAN",
   group: "A,B",

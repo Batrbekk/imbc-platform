@@ -18,8 +18,8 @@ export type VisitList = OperatorVisitsRead | OperatorVisitReviewsRead;
 const root = (p: string, staff: boolean) =>
   `/v1/profiles/${encodeURIComponent(p)}/${staff ? "operator-visit-reviews" : "operator-visits"}`;
 export const readVisitActor = (signal: AbortSignal) => api<Me>("/auth/me", { signal });
-export async function readVisits(p: string, staff: boolean, offset: number, signal: AbortSignal): Promise<VisitList> {
-  const data = await api(root(p, staff) + `?offset=${offset}&limit=25`, { signal });
+export async function readVisits(p: string, staff: boolean, offset: number, signal: AbortSignal, passive = false): Promise<VisitList> {
+  const data = await api(root(p, staff) + `?offset=${offset}&limit=25`, { signal, passive });
   return staff ? operatorVisitReviewsReadSchema.parse(data) : operatorVisitsReadSchema.parse(data);
 }
 export async function readVisit(p: string, id: string, staff: boolean, signal: AbortSignal): Promise<VisitRow> {

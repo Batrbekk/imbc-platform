@@ -1,3 +1,4 @@
+import { can } from '@imbc/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
@@ -9,6 +10,7 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { Card, CardContent } from '@/components/ui/card';
 import { useFormat } from '@/i18n/format';
 import { ApiError } from '@/lib/api';
+import { useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from '@/lib/live-refresh';
 import { useMe } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { readSurveyRequests, surveyKeys } from './api';
@@ -20,16 +22,27 @@ export function SurveyRequestsPage() {
   const me = useMe(), t = useTranslations('siteSurvey');
   if (me.isPending) return <p role="status">{t('loading')}</p>;
   if (me.isError) return <SurveyFailure error={me.error} retry={() => void me.refetch()} />;
-  if (!me.data || me.data.user.role !== 'expert') return <SurveyFailure error={new ApiError(403, 'forbidden', '')} />;
-  return <RequestQueue key={me.data.user.id} actorId={me.data.user.id} />;
+  if (!me.data || me.data.user.role !== 'expert' || me.data.user.organizationType !== 'imbc' ||
+    !me.data.gates.mfa || !me.data.gates.responsibility || can('expert', 'imbc_records.read', 'c_imbc') !== 'all') {
+    return <SurveyFailure error={new ApiError(403, 'forbidden', '')} />;
+  }
+  const actorKey = `${me.data.user.id}:${me.data.user.organizationId}`;
+  return <RequestQueue key={actorKey} actorId={actorKey} />;
 }
 function RequestQueue({ actorId }: { actorId: string }) {
   const t = useTranslations('siteSurvey'), format = useFormat(), [search, setSearch] = useSearchParams(), location = useLocation(), parsed = surveyParams(search, true);
   const value = parsed.value as { offset: number; limit: number; name?: string; profileId?: string }, query = surveyQuery(value);
   const sourceName = value.name ?? '', [draftName, setName] = useState({ source: sourceName, value: sourceName });
   const name = draftName.source === sourceName ? draftName.value : sourceName;
-  const requests = useQuery({ queryKey: surveyKeys.requests(actorId, query), queryFn: ({ signal }) => readSurveyRequests(query, undefined, signal), enabled: parsed.valid,
-    placeholderData: keepPreviousData, staleTime: 0, gcTime: 0 });
+  const origin = useRefreshOrigin();
+  const requests = useQuery({ queryKey: surveyKeys.requests(actorId, query),
+    queryFn: ({ signal }) => readSurveyRequests(query, undefined, signal, origin.passive.current), enabled: parsed.valid,
+    placeholderData: keepPreviousData, staleTime: 0, gcTime: 0,
+    refetchOnWindowFocus: false, refetchOnReconnect: false });
+  const denied = requests.error instanceof ApiError && [401, 403, 404].includes(requests.error.status);
+  useLiveRefresh(parsed.valid && !denied, WORKFLOW_REFRESH_MS, () => {
+    if (!requests.isFetching) return origin.run(() => requests.refetch({ cancelRefetch: false, throwOnError: true }));
+  });
   function change(offset: number) { const next = new URLSearchParams(search); next.set('offset', String(offset)); next.set('limit', String(value.limit)); setSearch(next); }
   useEffect(() => { if (requests.data && !requests.isPlaceholderData && !requests.isFetching && value.offset > 0 && value.offset >= requests.data.total) {
     const next = new URLSearchParams(search); next.set('offset', String(requests.data.total ? Math.floor((requests.data.total - 1) / value.limit) * value.limit : 0)); setSearch(next);

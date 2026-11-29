@@ -115,12 +115,15 @@ function PanelDialog({
     return () => document.removeEventListener("keydown", keydown);
   }, []);
 
+  const focusInitial = useEffectEvent(() => {
+    // За время до кадра дочерняя панель или подтверждение могли уже получить фокус.
+    if (!slot.isTop() || confirming) return;
+    const element = dialog.current;
+    if (element?.isConnected && !element.contains(document.activeElement))
+      (element.querySelector<HTMLElement>("[autofocus]") ?? element.querySelector("button"))?.focus({ preventScroll: true });
+  });
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const element = dialog.current;
-      if (element?.isConnected && !element.contains(document.activeElement))
-        (element.querySelector<HTMLElement>("[autofocus]") ?? element.querySelector("button"))?.focus({ preventScroll: true });
-    });
+    const frame = requestAnimationFrame(() => focusInitial());
     return () => cancelAnimationFrame(frame);
   }, []);
 

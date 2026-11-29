@@ -51,7 +51,8 @@ kubernetes-strict:
     - python3 infrastructure/kubernetes/scripts/check-previews.py
 
 # Protected, single-tenant runner; never share its daemon or worker with unverified code.
-# It must already have both pinned native dependencies from native-images.json and matching local aliases.
+# Preload the pinned dependencies in native-images.json and the revision-labelled IMBC migration identity image.
+# Provision them separately as described in docs/deployment/kubernetes-production-handoff.md.
 api-native:
   inherit: {default: false}
   stage: test

@@ -59,14 +59,15 @@ export const inboxAgarKey = (scope: AgarScope) =>
 export async function verifiedProducts(scope: AgarScope, profileId: string, signal: AbortSignal) {
   const query = new URLSearchParams(agarVerifiedProductChoiceQuerySchema.parse({ ...scope, expectedProfileId: profileId }));
   const value = bound(scope, checked(agarVerifiedProductChoicesSchema,
-    await api(`/v1/profiles/own/sections/products/verified/agar-choices?${query}`, { signal })));
+    await api(`/v1/profiles/own/sections/products/verified/agar-choices?${query}`, { signal, passive: true })));
   if (value.profileId !== profileId) throw changed();
   return value;
 }
 export async function readEligibility(scope: AgarScope, profile: string, product: string,
   expectedRevisionId: string, expectedMainRevisionId: string, signal: AbortSignal) {
   const query = new URLSearchParams(agarRequestEligibilityQuerySchema.parse({ ...scope, expectedRevisionId, expectedMainRevisionId }));
-  const value = bound(scope, checked(agarRequestEligibilitySchema, await api(`${makerPath(product)}?${query}`, { signal })));
+  const value = bound(scope, checked(agarRequestEligibilitySchema,
+    await api(`${makerPath(product)}?${query}`, { signal, passive: true })));
   if (value.productLineIdentityId !== product || (value.profileId !== null && value.profileId !== profile)) throw changed();
   return value;
 }
@@ -83,7 +84,8 @@ export async function readApplicability(scope: AgarScope, profile: string, produ
   const args = { ...scope, ...(search ? { q: search } : {}), ...(after ? { after } : {}) };
   agarApplicabilityQuerySchema.parse(args);
   const query = new URLSearchParams(args);
-  const value = bound(scope, checked(agarApplicabilityReadSchema, await api(`${setupPath(profile, product)}?${query}`, { signal })));
+  const value = bound(scope, checked(agarApplicabilityReadSchema,
+    await api(`${setupPath(profile, product)}?${query}`, { signal, passive: true })));
   if (value.profileId !== profile || value.productLineIdentityId !== product) throw changed();
   return value;
 }
@@ -99,7 +101,9 @@ export async function readInbox(scope: AgarScope, after: string | null, signal: 
   const args = { ...scope, ...(after ? { after } : {}) };
   agarRequestInboxQuerySchema.parse(args);
   const query = new URLSearchParams(args);
-  return bound(scope, checked(agarRequestInboxSchema, await api(`/v1/imbc/agar-requests?${query}`, { signal })));
+  // Also runs on a new session proof stamp, which is not necessarily caused by a user action.
+  return bound(scope, checked(agarRequestInboxSchema,
+    await api(`/v1/imbc/agar-requests?${query}`, { signal, passive: true })));
 }
 
 export function lostAgarAuthority(error: unknown): boolean {
