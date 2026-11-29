@@ -157,8 +157,10 @@ export async function helpPublication(ctx) {
     const faq = o.locator('#help-question-' + id);
     await faq.waitFor({ timeout: 75000 });
     need((await faq.innerText()).includes(title + ' en') && navigation === 0, 'unconfirmed_poll');
-    await faq.click();
-    await o.getByText('Synthetic QA ' + ctx.runId + ' en', { exact: true }).waitFor();
+    if ((await faq.getAttribute('aria-expanded')) !== 'true') await faq.click();
+    const answer = o.locator('#help-answer-' + id + '[aria-hidden="false"][data-open="true"]');
+    await answer.getByText('Synthetic QA ' + ctx.runId + ' en', { exact: true }).waitFor();
+    need((await faq.getAttribute('aria-expanded')) === 'true', 'article_not_expanded');
     proof.visibleWithoutReload = true;
     phase = 'withdraw';
     await a.bringToFront();
