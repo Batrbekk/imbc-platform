@@ -37,6 +37,8 @@ export const REACTIVATION_CLOCK_SKEW_MS = 60_000;
 
 // This decision belongs to this resolved request, never to a cookie or cached session.
 type ManufacturerPortalState = { initialNdaRequired: boolean; published: boolean; expanded:boolean };
+const ownOrganizationNames = new WeakMap<AuthContext,string>();
+export const currentOrganizationName = (auth:AuthContext)=>ownOrganizationNames.get(auth);
 const manufacturerStates = new WeakMap<AuthContext, ManufacturerPortalState>();
 export const isInitialNdaPending = (auth: AuthContext): boolean => manufacturerStates.get(auth)?.initialNdaRequired === true;
 export function manufacturerProfilePublished(auth: AuthContext): boolean | undefined {
@@ -289,7 +291,6 @@ export class SessionService {
       sessionId: row.sessionId,
       mfaPassed: row.mfaPassed,
       responsibilityAccepted: Boolean(accepted),
-      ...(row.mfaPassed && accepted ? {organizationName:row.organizationName} : {}),
       user: {
         id: row.userId,
         email: row.email,
@@ -300,6 +301,7 @@ export class SessionService {
         organizationType: row.organizationType,
       },
     };
+    if(auth.mfaPassed && auth.responsibilityAccepted)ownOrganizationNames.set(auth,row.organizationName);
     if (auth.mfaPassed && auth.responsibilityAccepted && row.role === 'manufacturer' &&
         row.organizationType === 'manufacturer') {
       const profile = await this.manufacturerPortalState(db, row.userId, row.organizationId);

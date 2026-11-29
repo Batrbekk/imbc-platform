@@ -16,7 +16,7 @@ import { postLoginPath } from './post-login.js';
 import { AllowInitialNdaPending, AllowMfaPending, AllowResponsibilityPending, Auth, Public, SignedBackchannel } from './guards.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { OidcService } from './oidc.service.js';
-import { ABSOLUTE_TIMEOUT_MS, OTP_TTL_MS, isInitialNdaPending, manufacturerExtendedAccess, manufacturerProfilePublished, SessionService, TRUSTED_DEVICE_MS } from './session.service.js';
+import { ABSOLUTE_TIMEOUT_MS, OTP_TTL_MS, isInitialNdaPending, currentOrganizationName, manufacturerExtendedAccess, manufacturerProfilePublished, SessionService, TRUSTED_DEVICE_MS } from './session.service.js';
 import { AuthRateLimitService } from './rate-limit.service.js';
 import { ManufacturerOnboardingService } from '../registration/onboarding.service.js';
 
@@ -199,9 +199,10 @@ export class AuthController {
   @Get('me')
   me(@Auth() auth: AuthContext) {
     const published = manufacturerProfilePublished(auth);
+    const organizationName = currentOrganizationName(auth);
     return {
       user: auth.user,
-      ...(auth.mfaPassed && auth.responsibilityAccepted && auth.organizationName ? {organizationName:auth.organizationName} : {}),
+      ...(organizationName ? { organizationName } : {}),
       ...(published === undefined ? {} : { manufacturerProfilePublished: published, manufacturerExtendedAccess: manufacturerExtendedAccess(auth) }),
       ...(auth.user.role === 'administrator' && auth.user.organizationType === 'imbc'
         ? { adminSessionScope: adminSessionScope(auth.sessionId) } : {}),

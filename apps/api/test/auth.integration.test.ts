@@ -182,7 +182,7 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
       });
       expect(pending).not.toHaveProperty('manufacturerProfilePublished');
       const ownOrg=(await pool.query('select name from organizations where id=$1',[actor.organizationId])).rows[0].name;
-      expect(pending.organizationName).toBe(ownOrg);
+      expect(pending).toMatchObject({organizationName:ownOrg});
       expect(await (await req('/v1/probe')).json()).toMatchObject({ code: 'initial_nda_required' });
       expect(await (await req('/v1/nda/current', { versionNumber: 1, accepted: true })).json())
         .toMatchObject({ code: 'initial_nda_required' });
