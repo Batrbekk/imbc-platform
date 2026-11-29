@@ -1,7 +1,7 @@
 // An opt-in, auditable write to isolated QA data. Leaves one clearly labelled CLOSED request.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { finalizeRequestRoundTrip } from './cabinet-finalization.mjs';
 import { base, browser, signIn, signOut, dictionary } from './browser.mjs';
 const tag = 'QA-PORTAL-' + randomUUID(),
   message = 'Synthetic cabinet handoff',
@@ -136,10 +136,8 @@ try {
   proof.failure = { step, type: e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name || 'error' };
   process.exitCode = 1;
 } finally {
-  if (operator) await operator.context.close();
-  if (expert) await expert.context.close();
-  await browser.close();
+  const contexts = [operator, expert].filter(Boolean).map((session) => () => session.context.close());
+  if (!(await finalizeRequestRoundTrip(proof, contexts, () => browser.close(), process.env.PORTAL_RECEIPT)))
+    process.exitCode = 1;
   console.log(JSON.stringify(proof));
-  if (process.env.PORTAL_RECEIPT)
-    writeFileSync(process.env.PORTAL_RECEIPT, JSON.stringify(proof, null, 2) + '\n', { mode: 0o600 });
 }
