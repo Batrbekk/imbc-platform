@@ -1399,6 +1399,8 @@
     "resendIn": "Send again in {seconds}s",
     "deliveryHint": "If the email has not arrived, check your spam folder and the address above.",
     "developmentCode": "Test account: use code 000000. No email is sent.",
+    "developmentSentElsewhereWait": "Test account: code 000000 has not been issued for this sign-in yet — the previous sign-in requested a code less than a minute ago. You can refresh the code in {seconds}s.",
+    "developmentSentElsewhere": "Test account: code 000000 has not been issued for this sign-in yet. Select “Refresh code”.",
     "developmentSendError": "We could not prepare the code. Please try again.",
     "developmentTooSoon": "Codes have been requested too often. Please wait before trying again.",
     "developmentResend": "Refresh code",
