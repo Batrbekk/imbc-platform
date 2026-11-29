@@ -99,3 +99,28 @@ test('a live Docker proof changes when the same container restarts, gains a peer
   assert.notEqual(stamp, runtimeStamp([row], [{ ...network, members: [row.id, 'c'.repeat(64)] }]));
   assert.throws(() => runtimeStamp([{ ...row, running: false }], [network]));
 });
+test('the no-forwarding QA broker and the loopback tunnel are pinned independently, to the same host', async () => {
+  const { bindStageTransports } = await import('./manufacturer-request/stage-scope.mjs');
+  const env = { PORTAL_STAGE_SSH_TARGET:'collector@qa.invalid',PORTAL_STAGE_SSH_SOCKET_FILE:'/private/collector',
+    PORTAL_STAGE_TUNNEL_TARGET:'forwarder@qa.invalid',PORTAL_STAGE_TUNNEL_SOCKET_FILE:'/private/forwarder' };
+  const map = new Map([[env.PORTAL_STAGE_SSH_SOCKET_FILE,{pid:'101',socket:'/s/a',stamp:'inodeA'}],
+    [env.PORTAL_STAGE_TUNNEL_SOCKET_FILE,{pid:'102',socket:'/s/b',stamp:'inodeB'}]]);
+  const probes=[];
+  const probe=(ptr,host)=>{probes.push(host); const m=map.get(ptr);assert.ok(m,'socket missing');return {...m,host,opts:['-S',m.socket]};};
+  const ports=(pid)=>assert.equal(pid,'102');
+  const transport=bindStageTransports(env,probe,ports);
+  assert.equal(transport.broker.host,env.PORTAL_STAGE_SSH_TARGET);
+  assert.deepEqual(transport.broker.opts,['-S','/s/a']);
+  transport.ensure();
+  assert.deepEqual(probes,[env.PORTAL_STAGE_SSH_TARGET,env.PORTAL_STAGE_TUNNEL_TARGET,env.PORTAL_STAGE_SSH_TARGET,env.PORTAL_STAGE_TUNNEL_TARGET]);
+  for(const bad of [{PORTAL_STAGE_TUNNEL_TARGET:'forwarder@different.invalid'},{PORTAL_STAGE_TUNNEL_TARGET:env.PORTAL_STAGE_SSH_TARGET},
+    {PORTAL_STAGE_TUNNEL_SOCKET_FILE:env.PORTAL_STAGE_SSH_SOCKET_FILE},{PORTAL_STAGE_TUNNEL_TARGET:undefined}]){
+    assert.throws(()=>bindStageTransports({...env,...bad},probe,ports));
+  }
+  for(const ptr of Object.keys(env).filter(k=>k.endsWith('_FILE')).map(k=>env[k])){
+    const old=map.get(ptr);map.delete(ptr);assert.throws(()=>transport.ensure());map.set(ptr,old);
+    map.set(ptr,{...old,stamp:old.stamp+'changed'});assert.throws(()=>transport.ensure());map.set(ptr,old);
+  }
+  const single={PORTAL_STAGE_SSH_TARGET:env.PORTAL_STAGE_SSH_TARGET,PORTAL_STAGE_SSH_SOCKET_FILE:env.PORTAL_STAGE_SSH_SOCKET_FILE};
+  const singleProof=bindStageTransports(single,probe,pid=>assert.equal(pid,'101'));singleProof.ensure();
+});

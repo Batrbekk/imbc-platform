@@ -35,8 +35,39 @@ function command(path,args){
   const r=spawnSync(path,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:8000,maxBuffer:65000});
   check(r.status===0);return [r.stdout,r.stderr];
 }
+function readMaster(ptr,host){
+  const socket=readFileSync(privateFile(ptr),'utf8').trim();check(isAbsolute(socket)&&socket.length<105);
+  const st=lstatSync(socket);check(st.isSocket()&&st.uid===process.getuid()&&!(st.mode&0o077));
+  const opts=['-T','-S',socket,'-o','BatchMode=yes','-o','PasswordAuthentication=no','-o','ProxyCommand=/usr/bin/false','-o','StrictHostKeyChecking=yes','-o','LogLevel=ERROR'];
+  const ctl=command('/usr/bin/ssh',[...opts,'-O','check',host]),pid=ctl.join('').match(/^Master running \(pid=(\d+)\)/m)?.[1];check(pid);
+  // OpenSSH multiplexing trusts the supplied socket, irrespective of the destination passed to -O.
+  const cmd=command('/bin/ps',['-p',pid,'-o','command='])[0].trim().split(/\s+/);
+  check(/(^|\/)ssh$/.test(cmd[0]) && cmd.at(-1)===host);
+  return {pid,opts,socket,host,stamp:st.dev+':'+st.ino};
+}
+function checkListeners(pid){
+  const names=command('/usr/sbin/lsof',['-nP','-a','-p',pid,'-iTCP:18080,18025','-sTCP:LISTEN','-Fn'])[0].split('\n').filter(x=>x.startsWith('n')).map(x=>x.slice(1));
+  check(['127.0.0.1:18080','127.0.0.1:18025'].every(a=>names.includes(a))&&names.every(s=>/^(127\.0\.0\.1|\[::1\]):(18080|18025)$/.test(s)));
+}
+export function bindStageTransports(e,probe=readMaster,ports=checkListeners){
+  const brokerHost=stagingTarget(e.PORTAL_STAGE_SSH_TARGET),brokerPtr=e.PORTAL_STAGE_SSH_SOCKET_FILE;
+  const split=e.PORTAL_STAGE_TUNNEL_TARGET!==undefined||e.PORTAL_STAGE_TUNNEL_SOCKET_FILE!==undefined;
+  const tunnelHost=split?stagingTarget(e.PORTAL_STAGE_TUNNEL_TARGET):brokerHost;
+  const tunnelPtr=split?e.PORTAL_STAGE_TUNNEL_SOCKET_FILE:brokerPtr;
+  if(split)check(typeof tunnelPtr==='string'&&tunnelPtr!==brokerPtr&&tunnelHost.split('@')[0]!==brokerHost.split('@')[0]&&
+    tunnelHost.split('@')[1].toLowerCase()===brokerHost.split('@')[1].toLowerCase());
+  function snapshot(){
+    const broker=probe(brokerPtr,brokerHost),tunnel=split?probe(tunnelPtr,tunnelHost):broker;
+    if(split)check(broker.pid!==tunnel.pid&&broker.socket!==tunnel.socket);
+    ports(tunnel.pid);return {broker,tunnel};
+  }
+  const initial=snapshot();
+  return {broker:initial.broker,ensure(){
+    const next=snapshot();
+    for(const k of ['broker','tunnel'])check(initial[k].pid===next[k].pid&&initial[k].socket===next[k].socket&&initial[k].stamp===next[k].stamp);
+  }};
+}
 function localScope(e){
-  const host=stagingTarget(e.PORTAL_STAGE_SSH_TARGET);
   check(e.PORTAL_QA_SCOPE==='isolated-staging'&&e.PORTAL_QA_PROJECT===project);
   const rev=e.PORTAL_STAGE_REVISION,cp=e.PORTAL_STAGE_CHECKPOINT;
   check(/^[a-f0-9]{40}$/.test(rev)&&!rev.startsWith('7db4d11')&&!rev.startsWith('f0e9eced')&&/^checkpoint\.[A-Za-z0-9]{8}$/.test(cp));
@@ -46,13 +77,9 @@ function localScope(e){
   check(command('/usr/bin/git',['-C',repo,'rev-parse','HEAD'])[0].trim()===rev);
   check(!command('/usr/bin/git',['-C',repo,'status','--porcelain','--','scripts/portal-qa'])[0].trim());
   check(command('/usr/bin/git',['-C',repo,'ls-files','--',...names])[0].trim().split('\n').length===names.length);
-  const ptr=privateFile(e.PORTAL_STAGE_SSH_SOCKET_FILE);const socket=readFileSync(ptr,'utf8').trim();check(isAbsolute(socket)&&socket.length<105);
-  const st=lstatSync(socket);check(st.isSocket()&&st.uid===process.getuid()&&!(st.mode&0o077));
-  const opts=['-T','-S',socket,'-o','BatchMode=yes','-o','PasswordAuthentication=no','-o','ProxyCommand=/usr/bin/false','-o','StrictHostKeyChecking=yes','-o','LogLevel=ERROR'];
-  const ctl=command('/usr/bin/ssh',[...opts,'-O','check',host]),pid=ctl.join('').match(/^Master running \(pid=(\d+)\)/m)?.[1];check(pid);
-  const namesOfPorts=command('/usr/sbin/lsof',['-nP','-a','-p',pid,'-iTCP:18080,18025','-sTCP:LISTEN','-Fn'])[0].split('\n').filter(x=>x.startsWith('n')).map(x=>x.slice(1));
-  check(['127.0.0.1:18080','127.0.0.1:18025'].every(a=>namesOfPorts.includes(a))&&namesOfPorts.every(s=> /^(127\.0\.0\.1|\[::1\]):(18080|18025)$/.test(s)));
-  return {rev,cp,opts,host,pid};
+  const transport=bindStageTransports(e);
+  return {rev,cp,transport};
+
 }
 function own(x){
   const id=x.email?.match(/^qa-manufacturer-([a-f0-9-]{36})@cabinet-qa\.local$/)?.[1];
@@ -62,7 +89,8 @@ function own(x){
 let pendingScope;
 export function attestStage(){return pendingScope??=openStage();}
 async function openStage(){
-  const {rev,cp,opts,host,pid}=localScope(process.env);
+  const {rev,cp,transport}=localScope(process.env);
+  const {opts,host}=transport.broker;
   const mode=process.env.PORTAL_WRITE_CASE==='manufacturer-request'?'manufacturer':process.env.PORTAL_WRITE_CASE==='observer-invitation'?'observer':'browser';
   const [jwks,listing]=await Promise.all([readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs'),
     readLoopback(mail+'/api/v1/search?query=to%3Aoperator%40operator.local&start=0&limit=1')]);
@@ -92,8 +120,7 @@ async function openStage(){
     async ensure(){
       try {
       check(live&&!closing&&!closed&&!controller.signal.aborted);
-      const name=command('/usr/sbin/lsof',['-nP','-a','-p',pid,'-iTCP:18080,18025','-sTCP:LISTEN','-Fn'])[0].split('\n');
-      check(name.includes('n127.0.0.1:18080')&&name.includes('n127.0.0.1:18025'));
+      transport.ensure();
       const keyBytes=await readLoopback(app+'/kc/realms/imbc/protocol/openid-connect/certs');
       check(live&&!closing&&!closed&&sha(keyBytes)===sha(jwks));
       } catch { controller.abort();terminate();throw Error('Staging identity lost'); }
