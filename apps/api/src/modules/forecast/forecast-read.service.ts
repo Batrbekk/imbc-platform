@@ -84,7 +84,7 @@ const optionsAuthoritySchema = z.discriminatedUnion('status', [
 ]);
 const gridAuthoritySchema=z.discriminatedUnion('status',[...gate,forecastWorkspacePageSchema.extend({status:z.literal('ok')})]);
 const valueAuthoritySchema=z.discriminatedUnion('status',[...gate,forecastWorkspaceValuesSchema.extend({status:z.literal('ok')})]);
-type ForecastOutcome = z.infer<typeof valueAuthoritySchema> | z.infer<typeof gridAuthoritySchema> | 
+type ForecastOutcome = z.infer<typeof valueAuthoritySchema> | z.infer<typeof gridAuthoritySchema> |
   z.infer<typeof authoritySchema> | z.infer<typeof optionsAuthoritySchema>;
 
 const message = {
