@@ -50,7 +50,10 @@ const emptyData: Record<SectionKind, unknown> = {
     productChoices: [],
   },
 };
-function fixture(lifecycle: "draft" | "pending_changes" | "under_review" = "draft") {
+function fixture(
+  lifecycle: "draft" | "pending_changes" | "under_review" | "needs_revision" = "draft",
+  portal: Record<string, unknown> = {},
+) {
   const o = overview({ profileStatus: "draft", completenessPct: 100 }),
     p = ownProfile({ status: "draft", verifiedAt: null, tier: null, updateStatus: null });
   o.sections = SECTION_KINDS.map((kind, index) => ({
@@ -89,6 +92,7 @@ function fixture(lifecycle: "draft" | "pending_changes" | "under_review" = "draf
         certificates: [],
         remarks: [],
         history: [],
+        ...portal,
       },
     },
   };
@@ -166,5 +170,28 @@ describe("MFR-02 real section workspace", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("button", { name: en.profileSubmission.send })).toBeNull();
     expect(req.mock.calls.filter(([, i]) => i?.method && i.method !== "GET")).toHaveLength(0);
+  });
+  it("REV-06/REV-08: the returned notice lists each returned section with its comment and a link", async () => {
+    mockSmallScreen(false);
+    fixture("needs_revision", {
+      remarks: [
+        { kind: "contacts", comment: "Add the sales director's phone" },
+        { kind: "documents", comment: null },
+      ],
+    });
+    renderRoute("/profile/contacts", { locale: "en" });
+    const box = await screen.findByRole("region", { name: w.returnedTitle });
+    expect(within(box).getByText(w.returnedWithRemarks)).toBeTruthy();
+    const items = within(box).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    const contacts = within(items[0]!).getByRole("link", { name: en.profileEditor.sections.contacts });
+    expect(contacts.getAttribute("href")).toBe("/profile/contacts");
+    expect(contacts.getAttribute("aria-current")).toBe("location");
+    expect(items[0]!.textContent).toContain("Add the sales director's phone");
+    expect(within(items[1]!).getByRole("link", { name: en.profileEditor.sections.documents }).getAttribute("href")).toBe(
+      "/profile/documents",
+    );
+    expect(items[1]!.textContent).toContain(w.remarkNoComment);
+    expect(screen.queryByText(w.returned)).toBeNull();
   });
 });

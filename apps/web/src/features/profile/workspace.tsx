@@ -171,6 +171,34 @@ export function ProfileWorkspace({
       <span>{label}</span>
     </div>
   );
+  // REV-06, REV-08: the expert's comment is on the section; the returned notice carries every
+  // returned section with its comment and a link, so the manufacturer does not hunt for it below.
+  const remarks = privateReturn ? (view?.remarks ?? []) : [];
+  const returnedNotice = (
+    <div className="mfr-notice mfr-notice-warning" role="region" aria-label={t("returnedTitle")}>
+      <Icon name="warning-circle" />
+      <div className="min-w-0">
+        <span>{t(remarks.length ? "returnedWithRemarks" : "returned")}</span>
+        {remarks.length > 0 && (
+          <ul>
+            {remarks.map((r) => (
+              <li key={r.kind} className="break-words">
+                <Link
+                  to={sectionPath(r.kind)}
+                  className="font-medium underline"
+                  aria-current={r.kind === kind ? "location" : undefined}
+                >
+                  {e(`sections.${r.kind}`)}
+                </Link>
+                {": "}
+                <span className="whitespace-pre-wrap">{r.comment?.trim() ? r.comment : t("remarkNoComment")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
   return (
     <ProfileChangesContext.Provider value={setPending}>
       <section data-screen="MFR-02" data-manufacturer-profile="" className="space-y-4 min-w-0">
@@ -246,7 +274,7 @@ export function ProfileWorkspace({
             >
               {mobile && notice(t("mobile"))}
               {privateReturn
-                ? notice(t("returned"), true)
+                ? returnedNotice
                 : pendingReview
                   ? notice(t("pending"), true)
                   : reviewInProgress
