@@ -49,6 +49,7 @@ export * from './export-subscription-warning.js';
 export * from './portal-inquiry.js';
 export * from './portal-inquiry-notice.js';
 export * from './portal-news.js';
+export * from './portal-help.js';
 export * from './portal-diligence.js';
 
 export * from './operator-private-work.js';

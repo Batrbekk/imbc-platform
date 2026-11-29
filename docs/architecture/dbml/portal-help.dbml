@@ -1,0 +1,39 @@
+// HELP, MFR-HELP, OBS-HELP, GD-help, SME-help, ADM-help: migration 0073.
+Table user_accounts {
+  id uuid [pk]
+}
+Table help_articles {
+  id uuid [pk, default: `uuidv7()`]
+  category text [not null]
+  title_i18n jsonb [not null]
+  content_i18n jsonb [not null]
+  state text [not null, default: 'draft']
+  source text [not null, default: 'editorial']
+  sort_order integer [not null, default: 10000]
+  version integer [not null, default: 1]
+  updated_by_user_id uuid
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+  indexes {
+    (sort_order, id) [name: 'help_visible_order', note: 'Published and not deleted.']
+  }
+  Note: 'Draft/published/hidden. Publication requires non-empty kk, ru and en and at least one audience at commit. Source reference denotes versioned instructional text, not a human editor. CAS uses version.'
+}
+Table help_article_roles {
+  article_id uuid [not null]
+  role role [not null, note: 'Existing PostgreSQL role enum.']
+  indexes {
+    (article_id,role) [pk]
+    (role,article_id) [name: 'help_roles_reader']
+  }
+}
+Table portal_help_contact {
+  id integer [pk, note: 'Singleton id=1']
+  support_email text
+  version integer [not null]
+  updated_by_user_id uuid [not null]
+  Note: 'Optional explicitly public support address. Unconfigured in a fresh deployment; never derived from an account or notification mailbox.'
+}
+Ref: help_articles.updated_by_user_id > user_accounts.id
+Ref: help_article_roles.article_id > help_articles.id
+Ref: portal_help_contact.updated_by_user_id > user_accounts.id

@@ -54,6 +54,8 @@ const GUARDED_PAGES = new Map<string, Action>([
   ['/dashboard', 'dashboard.read'],
   ['/profile', 'profile.edit'],
   ['/reviews', 'review.take'],
+  ['/help','help.read'],
+  ['/admin/content/help','help.manage'],
   ['/admin/accounts', 'accounts.manage'],
   ['/admin/migration-invitations', 'migration.invite'],
   ['/admin/reviews', 'review.assign'],

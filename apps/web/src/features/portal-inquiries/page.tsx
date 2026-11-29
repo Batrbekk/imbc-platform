@@ -98,8 +98,9 @@ function Mailbox({
     profile = uuid(params.get("profile")),
     selected = uuid(params.get("inquiry"));
   const [create, setCreate] = useState<"imbc" | "manufacturer" | null>(() =>
-    profile && !selected && !small && role === "operator" ? initialKind : null,
+    !selected && !small && role === "operator" ? (params.get("compose") === "imbc" ? "imbc" : profile ? initialKind : null) : null,
   );
+  useEffect(() => { if (!params.has("compose")) return; const p=new URLSearchParams(params); p.delete("compose"); setParams(p,{replace:true,state:location.state}); },[params,setParams,location.state]);
   const [error, setError] = useState(""),
     [blocked, setBlocked] = useState(false),
     [bulkBusy, setBulkBusy] = useState(false),

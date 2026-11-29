@@ -67,6 +67,7 @@ export * from './migration-invitations.js';
 
 export * from './portal-inquiries.js';
 export * from './portal-news.js';
+export * from './portal-help.js';
 export * from './portal-diligence.js';
 
 export * from './operator-private-work.js';

@@ -1,0 +1,436 @@
+import { useState, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "use-intl";
+import {
+  catalogDownloadContext,
+  helpEditorList,
+  helpStates,
+  helpTopics,
+  helpWrite,
+  ROLES,
+  type HelpArticle,
+  type HelpFields,
+} from "@imbc/contracts";
+import { Pagination } from "@/portal/ui/pagination";
+import { useLiveRefresh,WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+import { api,ApiError } from "@/lib/api";
+import { useMe } from "@/lib/session";
+import { Button } from "@/portal/ui/button";
+import { Badge } from "@/portal/ui/badge";
+import { Panel } from "@/portal/ui/panel";
+import { Field, inputClass } from "@/portal/ui/field";
+import { Filter } from "@/portal/ui/filter";
+import { SearchInput } from "@/portal/ui/search-input";
+import { DataTable } from "@/portal/ui/data-table";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+const langs = ["ru", "kk", "en"] as const;
+type Lang = (typeof langs)[number];
+type Modal =
+  | { kind: "view" | "edit" | "delete" | "visibility"; item: HelpArticle }
+  | { kind: "new" }
+  | { kind: "contact"; v: number; email: string | null };
+const empty: HelpFields = {
+  category: "profile",
+  state: "draft",
+  roles: [],
+  title: { ru: "", kk: "", en: "" },
+  content: { ru: "", kk: "", en: "" },
+};
+const cols = ["article", "roles", "languages", "status", "updated"] as const;
+export function HelpEditor() {
+  const me = useMe({ revalidateSensitiveView: true }),
+    t = useTranslations("portalHelp");
+  if (!me.data || me.isError || me.data.user.role !== "administrator")
+    return <p role="status">{t(me.isPending ? "loading" : "error")}</p>;
+  const context = catalogDownloadContext(me.data.user);
+  return <Manager key={context} context={context} />;
+}
+function Manager({ context }: { context: string }) {
+  const t = useTranslations("portalHelp"),
+    roleNames = useTranslations("portal.roles"),
+    lang = useLocale() as Lang,
+    fmt = usePortalFormat(),
+    phone = useSmallScreen();
+  const [q, Q] = useState(""),
+    [categories, C] = useState<string[]>([]),
+    [page, P] = useState(1), [size,Z]=useState(10),
+    [states, S] = useState<string[]>([]),
+    [roles, R] = useState<string[]>([]),
+    [modal, M] = useState<Modal | null>(null);
+  const query = useQuery({
+    queryKey: ["help", "manager", context],
+    queryFn: async ({ signal }) =>
+      helpEditorList.parse(
+        await api("/v1/admin/help", { signal, passive: true, headers: { "x-imbc-help-context": context } }),
+      ),
+    retry: false,
+    refetchOnWindowFocus:false,
+    gcTime: 0,
+  });
+  useLiveRefresh(!modal && !(query.error instanceof ApiError && [401,403,409].includes(query.error.status)),WORKFLOW_REFRESH_MS,()=>query.refetch({cancelRefetch:false,throwOnError:true}));
+  const data = query.data;
+  const filtered =
+    data?.items.filter(
+      (a) =>
+        (!categories.length || categories.includes(a.category)) &&
+        (!states.length || states.includes(a.state)) &&
+        (!roles.length || a.roles.some((r) => roles.includes(r))) &&
+        [...Object.values(a.title), a.content[lang], t("topic." + a.category)]
+          .join(" ")
+          .toLocaleLowerCase(lang)
+          .includes(q.trim().toLocaleLowerCase(lang)),
+    ) ?? [];
+  const activePage=Math.min(page,Math.max(1,Math.ceil(filtered.length/size))), visible=filtered.slice((activePage-1)*size,activePage*size), pager=<Pagination scope="editorialHelp" page={activePage} pageSize={size} total={filtered.length} onPage={P} onPageSize={Z}/>;
+  const title = (a: HelpArticle) => a.title[lang] || Object.values(a.title).find(Boolean) || t("draft");
+  const cells = (a: HelpArticle) => [
+    <div key="title">
+      <button
+        type="button"
+        className="font-medium text-primary hover:underline text-left editorial-title"
+        onClick={() => M({ kind: "view", item: a })}
+      >
+        {title(a)}
+      </button>
+      <div className="admin-secondary">{t("topic." + a.category)}</div>
+    </div>,
+    a.roles.map((r) => roleNames(r)).join(", "),
+    langs
+      .filter((l) => a.title[l] && a.content[l])
+      .map((l) => l.toUpperCase())
+      .join(" / "),
+    <Badge key="badge" label={t(a.state)} tone={a.state === "published" ? "success" : "neutral"} />,
+    fmt.date(a.updatedAt),
+  ];
+  const menu = (a: HelpArticle) => (
+    <RowMenu
+      name={title(a)}
+      fa="ed-article-menu"
+      fv={a.id}
+      items={(["view", "edit", "visibility", "delete"] as const).map((k) => ({
+        id: "ed-article-" + k,
+        label: t(k === "visibility" ? (a.state === "published" ? "hide" : "publish") : k),
+        danger: k === "delete",
+        onSelect: () => M({ kind: k, item: a }),
+      }))}
+    />
+  );
+  const reset = () => {
+    P(1); Q("");
+    C([]);
+    S([]);
+    R([]);
+  };
+  if (query.isError || !data)
+    return (
+      <div role="status">
+        {t(query.isError ? "error" : "loading")}
+        {query.isError && <Button label={t("retry")} onClick={() => void query.refetch()} />}
+      </div>
+    );
+  return (
+    <section className="space-y-4" data-editorial="help" data-cabinet-result="admin-help">
+      <header className="page-header flex flex-wrap justify-between gap-4">
+        <div>
+          <h1 className="page-title">{t("centre")}</h1>
+          <p className="section-subtitle">{t("centreHint")}</p>
+        </div>
+        <Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />
+      </header>
+      <div className="filter-panel admin-toolbar">
+        <SearchInput value={q} onChange={v=>{P(1);Q(v)}} placeholder={t("search")} />
+        <Filter
+          id="ed-help-category"
+          label={t("category")}
+          value={categories}
+          options={helpTopics.map((c) => ({ value: c, label: t("topic." + c) }))}
+          onChange={(v) => {P(1);C(v.map(String))}}
+        />
+        <Filter
+          id="ed-help-role"
+          label={t("role")}
+          value={roles}
+          options={ROLES.map((r) => ({ value: r, label: roleNames(r) }))}
+          onChange={(v) => {P(1);R(v.map(String))}}
+        />
+        <Filter
+          id="ed-help-status"
+          label={t("status")}
+          value={states}
+          options={helpStates.map((s) => ({ value: s, label: t(s) }))}
+          onChange={(v) => {P(1);S(v.map(String))}}
+        />
+        {!!(q || roles.length || states.length || categories.length) && <Button label={t("reset")} onClick={reset} />}
+      </div>
+      {!filtered.length ? (
+        <EmptyState title={t("empty")} action={<Button label={t("reset")} onClick={reset} />} />
+      ) : phone ? (
+        <div className="imbc-card overflow-hidden">
+          <MobileCardList label={t("centre")}>
+            {visible.map((a) => (
+              <MobileRowCard
+                key={a.id}
+                title={title(a)}
+                open={{ fa: "ed-article-view", fv: a.id, onClick: () => M({ kind: "view", item: a }) }}
+                menu={menu(a)}
+                badges={[cells(a)[3]]}
+                fields={[
+                  { label: t("roles"), value: cells(a)[1] },
+                  { label: t("languages"), value: cells(a)[2] },
+                  { label: t("updated"), value: cells(a)[4] },
+                ]}
+              />
+            ))}
+          </MobileCardList>{pager}
+        </div>
+      ) : (
+        <DataTable<HelpArticle>
+          rows={visible} footer={pager}
+          rowKey={(a) => a.id}
+          columns={cols.map((c, i) => ({ id: c, header: t(c), cell: (a) => cells(a)[i] }))}
+          rowActions={menu}
+          empty={null}
+          columnWidths={[34, 19, 13, 13, 13, 8]}
+        />
+      )}
+      <div className="help-side-card flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="section-title">{t("supportEmail")}</h2>
+          <p>{data.supportEmail ?? t("unconfigured")}</p>
+        </div>
+        <Button
+          label={t("edit")}
+          onClick={() => M({ kind: "contact", v: data.contactVersion, email: data.supportEmail })}
+        />
+      </div>
+      {modal && (
+        <Edit
+          key={modal.kind + ("item" in modal ? modal.item.id : "")}
+          context={context}
+          modal={modal}
+          close={() => M(null)}
+        />
+      )}
+    </section>
+  );
+}
+function Edit({ context, modal, close }: { context: string; modal: Modal; close: () => void }) {
+  const t = useTranslations("portalHelp"),
+    r = useTranslations("portal.roles"),
+    cache = useQueryClient(),
+    initial = "item" in modal ? modal.item : null;
+  const [id] = useState(() => initial?.id ?? crypto.randomUUID()),
+    [a, set] = useState<HelpFields>(() =>
+      initial
+        ? {
+            category: initial.category,
+            state: initial.state,
+            roles: initial.roles,
+            title: initial.title,
+            content: initial.content,
+          }
+        : empty,
+    ),
+    [tab, T] = useState(useLocale() as Lang),
+    [email, E] = useState(modal.kind === "contact" ? (modal.email ?? "") : ""),
+    [failure, F] = useState(""),
+    busyRef = useRef(false),
+    [busy, B] = useState(false);
+  const kind = modal.kind,
+    editing = kind === "edit" || kind === "new",
+    visibility = initial?.state === "published" ? "hidden" : "published",
+    verb =
+      kind === "contact"
+        ? "supportEmail"
+        : kind === "new"
+          ? "add"
+          : kind === "edit"
+            ? "editArticle"
+            : kind === "delete"
+              ? "deleteArticle"
+              : kind === "visibility"
+                ? visibility === "hidden"
+                  ? "hide"
+                  : "publish"
+                : "view";
+  async function save() {
+    if (busyRef.current) return;
+    const art = kind === "visibility" ? { ...a, state: visibility } : a;
+    if ((editing || kind === "visibility") && !helpWrite.safeParse(art).success) {
+      F("translations");
+      return;
+    }
+    busyRef.current = true;
+    B(true);
+    F("");
+    try {
+      const headers = { "x-imbc-help-context": context },
+        root = "/v1/admin/help/";
+      if (modal.kind === "contact")
+        await api(root + "support", {
+          method: "PUT",
+          headers,
+          json: { expectedVersion: modal.v, email: email.trim() || null },
+        });
+      else
+        await api(root + "articles/" + id, {
+          method: kind === "delete" ? "DELETE" : "PUT",
+          headers,
+          json:
+            kind === "delete"
+              ? { expectedVersion: initial!.version }
+              : { expectedVersion: initial?.version ?? 0, article: art },
+        });
+      await cache.invalidateQueries({ queryKey: ["help"] });
+      close();
+    } catch {
+      F("failed");
+    } finally {
+      B(false);
+      busyRef.current = false;
+    }
+  }
+  return (
+    <Panel
+      open
+      title={t(verb)}
+      onClose={() => {
+        if (!busyRef.current) close();
+      }}
+      footer={
+        <>
+          <Button data-fa="close-panel" label={t("close")} disabled={busy} />
+          {kind !== "view" && (
+            <Button
+              primary={kind !== "delete"}
+              danger={kind === "delete"}
+              disabled={busy}
+              onClick={() => void save()}
+              label={t(
+                kind === "delete"
+                  ? "delete"
+                  : kind === "visibility"
+                    ? visibility === "published"
+                      ? "publish"
+                      : "hide"
+                    : "save",
+              )}
+            />
+          )}
+        </>
+      }
+    >
+      {kind === "contact" ? (
+        <Field label={t("supportEmail")} id="public-help-email">
+          <Input
+            id="public-help-email"
+            type="email"
+            maxLength={254}
+            value={email}
+            onChange={(e) => E(e.target.value)}
+          />
+        </Field>
+      ) : kind === "delete" ? (
+        <p>{t("confirmArticle", { name: a.title[tab] || t("draft") })}</p>
+      ) : kind === "visibility" ? (
+        <p>{a.title[tab] || t("draft")}</p>
+      ) : (
+        <div className="space-y-4">
+          <Tabs value={tab} onValueChange={(v) => T(v as Lang)}>
+            <TabsList aria-label={t("languages")}>
+              {langs.map((l) => (
+                <TabsTrigger key={l} value={l}>
+                  {l.toUpperCase()}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {langs.map((l) => (
+              <TabsContent key={l} value={l}>
+                {editing ? (
+                  <div className="space-y-4">
+                    <Field id={"ed-title-" + l} label={t("title")}>
+                      <Input
+                        id={"ed-title-" + l}
+                        value={a.title[l]}
+                        maxLength={240}
+                        onChange={(e) => set({ ...a, title: { ...a.title, [l]: e.target.value } })}
+                      />
+                    </Field>
+                    <Field id={"ed-body-" + l} label={t("body")}>
+                      <Textarea
+                        id={"ed-body-" + l}
+                        rows={7}
+                        value={a.content[l]}
+                        maxLength={12000}
+                        onChange={(e) => set({ ...a, content: { ...a.content, [l]: e.target.value } })}
+                      />
+                    </Field>
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="section-title">{a.title[l] || t("draft")}</h2>
+                    <p className="whitespace-pre-line">{a.content[l]}</p>
+                  </>
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+          {editing ? (
+            <>
+              <Field label={t("category")} id="ed-help-topic">
+                <select
+                  className={inputClass}
+                  id="ed-help-topic"
+                  value={a.category}
+                  onChange={(e) => set({ ...a, category: e.target.value as HelpFields["category"] })}
+                >
+                  {helpTopics.map((c) => (
+                    <option key={c} value={c}>
+                      {t("topic." + c)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <fieldset>
+                <legend>{t("roles")}</legend>
+                {ROLES.map((role) => (
+                  <label key={role} className="flex items-center gap-2 py-1">
+                    <Checkbox
+                      checked={a.roles.includes(role)}
+                      onCheckedChange={(v) =>
+                        set({ ...a, roles: v ? [...a.roles, role] : a.roles.filter((x) => x !== role) })
+                      }
+                    />
+                    {r(role)}
+                  </label>
+                ))}
+              </fieldset>
+              <Field label={t("status")} id="ed-help-state">
+                <select
+                  className={inputClass}
+                  id="ed-help-state"
+                  value={a.state}
+                  onChange={(e) => set({ ...a, state: e.target.value as HelpFields["state"] })}
+                >
+                  {helpStates.map((s) => (
+                    <option key={s} value={s}>
+                      {t(s)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </>
+          ) : null}
+        </div>
+      )}
+      {failure && <p role="alert">{t(failure)}</p>}
+    </Panel>
+  );
+}

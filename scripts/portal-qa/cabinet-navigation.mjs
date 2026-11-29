@@ -24,7 +24,7 @@ export function expectedRoleMenu(role, published) {
 export function currentMenuItem(nav, pathname) {
   assert(nav.length > 0);
   if (pathname === '/account' || pathname === '/lps/audit') return null;
-  if (pathname === '/admin/content/news') return nav.includes('/admin/forecast') ? '/admin/forecast' : null;
+  if (pathname === '/admin/content/news' || pathname === '/admin/content/help') return nav.includes('/admin/forecast') ? '/admin/forecast' : null;
   if (pathname.startsWith('/companies/')) return nav.includes('/catalog') ? '/catalog' : null;
   return (
     [...nav].sort((a, b) => b.length - a.length).find((href) => pathname === href || pathname.startsWith(href + '/')) ??

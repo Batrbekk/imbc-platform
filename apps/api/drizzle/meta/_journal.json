@@ -512,6 +512,13 @@
       "when": 1795963280361,
       "tag": "0072_director_overview",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795963360465,
+      "tag": "0073_portal_help",
+      "breakpoints": true
     }
   ]
 }

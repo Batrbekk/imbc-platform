@@ -58,6 +58,8 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
     ...(['operator','observer','expert','director','administrator'] as const).flatMap(role=>allow(role,'none',['portal_diligence.read_summary'])),
     ...allow('operator','none',['news.read']), ...allow('observer','none',['news.read']), ...allow('director','none',['news.read']),
     ...allow('administrator','none',['news.manage']),
+    ...ROLES.flatMap(role=>allow(role,'none',['help.read'])),
+    ...allow('administrator','none',['help.manage']),
     ...allow('manufacturer', 'own_organisation', [
       'profile.read',
       'profile.edit',
@@ -153,7 +155,8 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
 );
 
 /** Actual migration prefixes before 0039 do not install the three new read grants. */
-export const PRE_DIRECTOR_OVERVIEW_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter(rule=>rule.action!=='dashboard.director_summary'&&rule.action!=='agar.read_published_statistics'));
+export const PRE_HELP_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter(rule=>rule.action!=='help.read'&&rule.action!=='help.manage'));
+export const PRE_DIRECTOR_OVERVIEW_POLICY_RULES = Object.freeze(PRE_HELP_POLICY_RULES.filter(rule=>rule.action!=='dashboard.director_summary'&&rule.action!=='agar.read_published_statistics'));
 export const PRE_PORTAL_DILIGENCE_POLICY_RULES = Object.freeze(PRE_DIRECTOR_OVERVIEW_POLICY_RULES.filter(rule=>rule.action!=='portal_diligence.read_summary'));
 export const PRE_PORTAL_NEWS_POLICY_RULES = Object.freeze(PRE_PORTAL_DILIGENCE_POLICY_RULES.filter(rule=>rule.action!=='news.read'&&rule.action!=='news.manage'));
 export const PRE_PORTAL_INQUIRY_POLICY_RULES = Object.freeze(PRE_PORTAL_NEWS_POLICY_RULES.filter(rule => rule.action !== 'inquiry.read' && rule.action !== 'inquiry.write'));

@@ -1,3 +1,4 @@
+import { PortalHelpModule } from './modules/portal-help/portal-help.module.js';
 import { PortalNewsModule } from './modules/portal-news/portal-news.module.js';
 import { OwnImbcRequestsController, OwnManufacturerRequestsController, SendManufacturerRequestController, StaffImbcRequestsController, StaffOperatorRequestsController, ManufacturerRequestsController, RequestReconciliationController } from './modules/operator-requests/operator-requests.controller.js';
 import { PortalInquiriesController } from './modules/operator-requests/thread-controller.js';
@@ -167,6 +168,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
 @Module({
   imports: [
     InitialImportModule,
+    PortalHelpModule,
     PortalNewsModule,
     ConfigModule,
     LoggerModule.forRootAsync({

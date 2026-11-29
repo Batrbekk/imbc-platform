@@ -28,6 +28,7 @@ const resultNodes = {
   'v1/admin/accounts': 'admin-accounts',
   'v1/admin/forecast/versions': 'admin-forecast-versions',
   'v1/admin/migration-invitations': 'admin-migration-invitations',
+  'v1/help':'role-help', 'v1/admin/help':'admin-help',
   'v1/news': 'news-feed',
   'v1/admin/news': 'admin-news',
   'v1/imbc/forecast': 'forecast-staff',
@@ -40,6 +41,21 @@ const resultNodes = {
 // Compare the response to the visible page. Unknown routes have no default "ready" condition.
 async function screenMarkers(api, pathname, data) {
   const key = api.slice('/api/'.length);
+  if (key === 'v1/help' || key === 'v1/admin/help') {
+    const dto = await data.json();
+    assert(Array.isArray(dto.items) && (dto.supportEmail === null || typeof dto.supportEmail === 'string'));
+    const selectors = ['[data-cabinet-result="'+resultNodes[key]+'"]'];
+    if (key === 'v1/help') {
+      if (dto.items.length) {
+        const first = dto.items[0]; assert(typeof first.id === 'string' && /^[0-9a-f-]{36}$/i.test(first.id) && typeof first.title === 'string');
+        selectors.push('#help-question-'+first.id);
+      } else selectors.push('.help-faq-card .empty-state');
+    } else {
+      assert(Number.isSafeInteger(dto.contactVersion) && dto.contactVersion >= 0);
+      selectors.push(dto.items.length ? '.editorial-title' : '.empty-state');
+    }
+    return {selectors};
+  }
   if (Object.hasOwn(resultNodes, key)) return { selectors: ['[data-cabinet-result="' + resultNodes[key] + '"]'] };
   if ((key === 'v1/profiles/own' && pathname === '/profile') || (key === 'auth/me' && pathname === '/account'))
     return { selectors: ['dl dd'] };

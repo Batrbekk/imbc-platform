@@ -120,6 +120,8 @@ export const routes: RouteObject[] = [
             handle: { title: "reviewWorkflow.assignmentTitle" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/review-assignments"), (m) => m.ReviewAssignmentsPage),
           },
+          { path: "help", handle: { title: "portalHelp.helpTitle" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-help/reader"), m=>m.HelpPage) },
+          { path: "admin/content/help", handle: { title: "portalHelp.centre" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-help/editor"), m=>m.HelpEditor) },
           { path: "news", handle: { title: "portalNews.title" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/feed"), m=>m.NewsPage) },
           { path: "admin/content/news", handle: { title: "portalNews.manager" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/editorial"), m=>m.NewsEditorialPage) },
           {

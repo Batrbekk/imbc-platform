@@ -43,6 +43,8 @@ const endpoints = {
   '/catalog/subscriptions': 'v1/catalog/subscriptions/workspace',
   '/news': 'v1/news',
   '/admin/content/news': 'v1/admin/news',
+  '/admin/content/help': 'v1/admin/help',
+  '/help':'v1/help',
   '/manufacturer/forecast': 'v1/forecast',
   '/technical-requirements': 'v1/technical-requirements',
   '/imbc/requests/reconciliation': 'v1/imbc/request-reconciliation',
@@ -66,6 +68,7 @@ const plans = {
     '/admin/accounts',
     '/admin/forecast',
     '/admin/content/news',
+    '/admin/content/help',
     '/references',
     '/references?list=region',
     '/admin/audit',
@@ -182,7 +185,7 @@ try {
         published = state.published;
       }
       const nav = expectedRoleMenu(role, published);
-      const paths = selectCabinetGroup([...new Set([...plans[role], ...nav, '/account'])], group);
+      const paths = selectCabinetGroup([...new Set([...plans[role], ...nav, '/help', '/account'])], group);
       step = 'routes';
       for (const path of paths) {
         assert(endpoints[path], 'Menu route has no declared API assertion');

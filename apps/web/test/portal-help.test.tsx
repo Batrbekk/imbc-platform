@@ -1,0 +1,81 @@
+import { screen, within, waitFor } from "@testing-library/react";
+import { describe, it, expect } from "vitest";
+import { catalogDownloadContext } from "@imbc/contracts";
+import { renderRoute } from "./support/render";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+import type { Me } from "@/lib/session";
+const actor = (role: Me["user"]["role"]): Me => ({
+  user: {
+    id: "10000000-0000-4000-8000-000000000001",
+    organizationId: "10000000-0000-4000-8000-000000000002",
+    email: "reader@qa.local",
+    fullName: "QA",
+    role,
+    organizationType: role === "administrator" ? "imbc" : "operator",
+    locale: "en",
+  },
+  gates: { mfa: true, responsibility: true },
+  homePath: role === "operator" ? "/dashboard" : "/admin/accounts",
+});
+const items = [
+  {
+    id: "a0000000-0000-4000-8000-000000000001",
+    title: "Where are my pumps?",
+    content: "Search by product.",
+    category: "catalogue",
+  },
+  {
+    id: "b0000000-0000-4000-8000-000000000002",
+    title: "How to reply?",
+    content: "Open a thread.",
+    category: "inquiries",
+  },
+];
+describe("Role help", () => {
+  it("searches the role's published answers, resets and opens a support inquiry; no invented email", async () => {
+    mockSmallScreen(false);
+    const me = actor("operator");
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/help": { body: { items, supportEmail: null } },
+    });
+    const { user } = renderRoute("/help", { locale: "en" });
+    await screen.findByRole("heading", { name: "Portal help" });
+    expect(
+      fetch.mock.calls.some(
+        ([p, i]) =>
+          String(p).includes("/v1/help?language=en") &&
+          new Headers(i?.headers).get("x-imbc-help-context") === catalogDownloadContext(me.user),
+      ),
+    ).toBe(true);
+    const faq = document.querySelector(".help-faq-card")! as HTMLElement;
+    expect(within(faq).getByRole("region").textContent).toContain("Search by product.");
+    await user.click(within(faq).getByRole("button", { name: /How to reply/ }));
+    expect(within(faq).getByRole("region").textContent).toContain("Open a thread.");
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "absent");
+    expect(within(faq).queryByText("Where are my pumps?")).toBeNull();
+    await user.click(within(faq).getByRole("button", { name: "Clear filters" }));
+    expect(within(faq).getByText("Where are my pumps?")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Contact support" }).getAttribute("href")).toBe(
+      "/operator/requests?compose=imbc",
+    );
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+  });
+  it("admin can draft without pretending to publish; checks all translations and an audience before sending", async () => {
+    mockSmallScreen(false);
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: actor("administrator") },
+      "GET /api/v1/admin/help": { body: { items: [], supportEmail: null, contactVersion: 0 } },
+    });
+    const { user } = renderRoute("/admin/content/help", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Add article" }));
+    const d = await screen.findByRole("dialog");
+    await user.type(within(d).getByLabelText("Title"), "New title");
+    await user.selectOptions(within(d).getByLabelText("Status"), "published");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(d).getByRole("alert").textContent).toContain("all three languages"));
+    expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
+  });
+});

@@ -94,6 +94,11 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     );
     if (surveyPolicyLock.rows[0]?.exists)
       await client.query(`GRANT EXECUTE ON FUNCTION site_survey_lock_notification_policy() TO ${name}`);
+    const help = await client.query("SELECT to_regclass('public.help_articles') IS NOT NULL AS present");
+    if (help.rows[0]?.present) {
+      await client.query(`REVOKE DELETE, TRUNCATE ON help_articles, portal_help_contact FROM ${name}`);
+      await client.query(`REVOKE TRUNCATE ON help_article_roles FROM ${name}`);
+    }
     // Журнал аудита (AUD-02) и принятия NDA (FC-02, DBML: append-only) — только добавление:
     // у роли приложения нет UPDATE/DELETE.
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${name}`);

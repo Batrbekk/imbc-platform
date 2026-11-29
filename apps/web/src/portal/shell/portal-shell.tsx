@@ -137,7 +137,7 @@ export function PortalShell({
   children: ReactNode;
 }) {
   const t = useTranslations();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const role = me.user.role;
   const roleLabel = t(`portal.roles.${role}`);
   const menus = useShellMenus();
@@ -203,6 +203,7 @@ export function PortalShell({
           </div>
           <div className="shell-utilities">
             <LanguageMenu open={menus.open === "lang"} onToggle={() => menus.toggle("lang")} onClose={menus.close} />
+            <Link id="shell-help-btn" className="shell-utility-button shell-desktop-settings" to="/help" state={{ from: pathname+search }} aria-label={t("portalHelp.help")}><Icon name="question" /></Link>
             <span className="shell-utility-divider shell-desktop-settings" aria-hidden="true" />
             <AccountMenu
               me={me}
