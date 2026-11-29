@@ -9,6 +9,41 @@ export const loginEmailSchema = z
   .transform((v) => v.toLowerCase());
 
 /**
+ * Символы, которые служба учётных записей (Keycloak 26.8, realm `imbc`, валидатор
+ * `person-name-prohibited-characters` у `firstName` и `lastName`) не принимает в имени человека. Шаблон Keycloak:
+ * `^[^<>&"\v$%!#?§;*~/\\|^=\[\]{}()\p{Cntrl}]+$` (Java: `\v` — вертикальные пробелы, `\p{Cntrl}` — U+0000–U+001F
+ * и U+007F). Проверка до Keycloak даёт понятную ошибку поля вместо «служба недоступна» (ADM-01, AUTH-01).
+ */
+export const PERSON_NAME_PROHIBITED_CHARACTERS = '< > & " $ % ! # ? § ; * ~ / \\ | ^ = [ ] { } ( )';
+const PERSON_NAME_PROHIBITED = /[<>&"$%!#?§;*~/\\|^=[\]{}()\u0000-\u001F\u007F\u0085\u2028\u2029]/u;
+export const isPersonNameAllowed = (value: string): boolean => !PERSON_NAME_PROHIBITED.test(value);
+
+/**
+ * Имя пользователя Keycloak — почта-логин (`registrationEmailAsUsername`); валидатор
+ * `username-prohibited-characters`: `^[^<>&"'\s\v\h$%!#?§,;:*~/\\|^=\[\]{}()`\p{Cntrl}]+$`. Схема почты
+ * пропускает из них только апостроф, но проверяется весь набор (AUTH-01).
+ */
+const IDENTITY_LOGIN_PROHIBITED =
+  /[<>&"'\s$%!#?§,;:*~/\\|^=[\]{}()`\u0000-\u001F\u007F\u0085\u00A0\u1680\u180E\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/u;
+export const isIdentityLoginAllowed = (value: string): boolean => !IDENTITY_LOGIN_PROHIBITED.test(value);
+
+/** Сообщение zod, по которому форма отличает «недопустимые символы» от неверной длины или вида. */
+export const PROHIBITED_CHARACTERS_ISSUE = 'prohibited_characters';
+
+/** Почта-логин нового пользователя службы учётных записей: приглашение, регистрация, смена почты (AUTH-01). */
+export const identityLoginEmailSchema = loginEmailSchema.refine(isIdentityLoginAllowed, {
+  message: PROHIBITED_CHARACTERS_ISSUE,
+});
+
+/** Имя приглашённого (ADM-01): 2–200 символов без символов, запрещённых службой учётных записей. */
+export const personNameSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(200)
+  .refine(isPersonNameAllowed, { message: PROHIBITED_CHARACTERS_ISSUE });
+
+/**
  * Саморегистрация производителя (MAN-01): название, БИН, почта компании, ответ «Как вы узнали о нас»,
  * два согласия (условия платформы, политика персональных данных) и принятие текущей версии NDA (FC-02).
  * Пароля в форме нет (AUTH-01); лишний ключ — отказ.
@@ -17,7 +52,7 @@ export const registrationRequestSchema = z
   .object({
     companyName: z.string().trim().min(2).max(300),
     bin: z.string().trim(),
-    email: loginEmailSchema,
+    email: identityLoginEmailSchema,
     heardAboutUs: z.string().trim().min(1).max(500),
     acceptPlatformTerms: z.literal(true),
     acceptPersonalData: z.literal(true),

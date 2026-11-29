@@ -931,6 +931,24 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     expect(recover.getAttribute("href")).toBe("/api/auth/password-reset?returnTo=%2F&locale=kk");
   });
 
+  it("MAN-01, AUTH-01: апостроф в почте-логине — ошибка поля до отправки; 400 email_invalid от службы входа — у поля почты, не «недоступна»", async () => {
+    const api = stubApi({ ...terms(), "POST /api/v1/registrations": problem(400, "email_invalid") });
+    const { user } = renderRoute("/register");
+
+    await fillRegistration(user, { email: "o'brien@company.local" });
+    expect(await screen.findByText(kk.register.errors.email_characters)).toBeTruthy();
+    expect(screen.getByLabelText(kk.register.email).getAttribute("aria-invalid")).toBe("true");
+    expect(registrationPosts(api)).toHaveLength(0);
+
+    await user.clear(screen.getByLabelText(kk.register.email));
+    await user.type(screen.getByLabelText(kk.register.email), "obrien@company.local");
+    await user.click(screen.getByRole("button", { name: kk.register.submit }));
+    expect(await screen.findByText(kk.register.errors.email_rejected)).toBeTruthy();
+    expect(screen.getByLabelText(kk.register.email).getAttribute("aria-invalid")).toBe("true");
+    expect(registrationPosts(api)).toHaveLength(1);
+    expect(screen.queryByText(kk.register.requestError)).toBeNull();
+  });
+
   it("429 на повторной отправке письма запускает отсчёт и блокирует кнопку", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

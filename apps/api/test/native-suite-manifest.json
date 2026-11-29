@@ -194,7 +194,8 @@
       "test/upload.http.test.ts",
       "test/native-cohort.test.ts",
       "test/freshness-calendar.test.ts",
-      "test/confirmed-deadlock-retry.test.ts"
+      "test/confirmed-deadlock-retry.test.ts",
+      "test/identity-create-problem.test.ts"
     ],
     "release2_forecast": [
       "test/forecast-foundation.integration.test.ts"

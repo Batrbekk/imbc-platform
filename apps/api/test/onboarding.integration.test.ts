@@ -17,6 +17,7 @@ import { AdataScheduler } from '../src/modules/adata/adata.scheduler.js';
 import { AuthController } from '../src/modules/auth/auth.controller.js';
 import { sign } from '../src/modules/auth/crypto.js';
 import { IdentityProvisioningService } from '../src/modules/auth/identity-provisioning.service.js';
+import { KeycloakRequestError } from '../src/modules/auth/keycloak-admin.service.js';
 import { AuthRateLimitService } from '../src/modules/auth/rate-limit.service.js';
 import { SessionService } from '../src/modules/auth/session.service.js';
 import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
@@ -102,7 +103,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
 
   function keycloakStub(subject = randomUUID()) {
     return {
-      createUser: vi.fn(async () => subject),
+      createUser: vi.fn(async (): Promise<string> => subject),
       deleteUser: vi.fn(async () => undefined),
       sendPasswordEmail: vi.fn(async () => undefined),
     };
@@ -362,6 +363,18 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     } finally {
       nda = await replaceTerms(testAgreement);
     }
+  });
+
+  it('MAN-01, AUTH-01: Keycloak отклонил логин (400 username) — 400 email_invalid, а не 503; ничего не записано и удалять некого', async () => {
+    const keycloak = keycloakStub();
+    keycloak.createUser.mockRejectedValue(new KeycloakRequestError(400, 'create user', ['username']));
+    const rejected = body();
+    await expect(controller(keycloak).register(rejected, { ip: '203.0.113.22' } as never)).rejects.toMatchObject({
+      status: 400,
+      code: 'email_invalid',
+    });
+    expect(keycloak.deleteUser).not.toHaveBeenCalled();
+    expect(await db.query.organizations.findFirst({ where: eq(schema.organizations.bin, rejected.bin) })).toBeUndefined();
   });
 
   it('IP запроса не разобран — 503 identity_unavailable до Keycloak; IPv4 в IPv6 сохраняется как есть (FC-02)', async () => {

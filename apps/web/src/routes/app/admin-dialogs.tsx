@@ -11,6 +11,8 @@ import {
   type ImbcMailboxResult,
   INVITABLE_ROLES,
   inviteAccountSchema,
+  PERSON_NAME_PROHIBITED_CHARACTERS,
+  PROHIBITED_CHARACTERS_ISSUE,
   type Role,
 } from "@imbc/contracts";
 import {
@@ -292,6 +294,19 @@ function issueFields(issues: readonly { path: readonly PropertyKey[] }[]): Set<s
   return new Set(issues.map((issue) => String(issue.path[0] ?? "")));
 }
 
+/**
+ * Поля, у которых единственная ошибка — символ, который не принимает служба учётных записей (ADM-01, AUTH-01):
+ * у такого поля своё сообщение. Ошибка длины или вида важнее — поле в список не входит.
+ */
+function characterFields(issues: readonly { path: readonly PropertyKey[]; message: string }[]): Set<string> {
+  const fields = issueFields(issues);
+  return new Set(
+    [...fields].filter((field) =>
+      issues.every((issue) => String(issue.path[0] ?? "") !== field || issue.message === PROHIBITED_CHARACTERS_ISSUE),
+    ),
+  );
+}
+
 /** Ящик IMBC (раздел 8.2): адрес или пустое поле — null снимает ящик. */
 export function ImbcMailboxDialog({ mailbox }: { mailbox: string | null }) {
   const t = useTranslations("adminAccounts");
@@ -564,6 +579,7 @@ function InviteForm({
     role: defaultRole(invitable.find((o) => o.id === organizationId)?.type),
   }));
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
+  const [characters, setCharacters] = useState<Set<string>>(new Set());
   const [focusRequest, setFocusRequest] = useState(0);
   const code = problemCode(action.error);
   const organization = invitable.find((o) => o.id === form.organizationId);
@@ -584,23 +600,42 @@ function InviteForm({
     const parsed = inviteAccountSchema.safeParse(form);
     if (!parsed.success) {
       setInvalid(issueFields(parsed.error.issues));
+      setCharacters(characterFields(parsed.error.issues));
       setFocusRequest((n) => n + 1);
       return;
     }
-    action.run(parsed.data, { onSuccess: close, onError: focusOn("email_exists", setFocusRequest) });
+    action.run(parsed.data, {
+      onSuccess: close,
+      onError: (error) => {
+        // Отказ Keycloak по полю (400 full_name_invalid, email_invalid) — фокус на это поле, как при 409.
+        const failed = problemCode(error);
+        if (failed === "email_exists" || failed === "email_invalid" || failed === "full_name_invalid")
+          setFocusRequest((n) => n + 1);
+      },
+    });
   };
-  const emailError = invalid.has("email")
-    ? t("fieldErrors.email")
-    : code === "email_exists"
-      ? t("errors.email_exists")
-      : undefined;
+  const fieldCodes: readonly (AdminProblemCode | undefined)[] = ["email_exists", "email_invalid", "full_name_invalid"];
+  const emailError =
+    invalid.has("email") && characters.has("email")
+      ? t("fieldErrors.emailCharacters")
+      : invalid.has("email")
+        ? t("fieldErrors.email")
+        : code === "email_exists" || code === "email_invalid"
+          ? t(`errors.${code}`)
+          : undefined;
+  const nameError =
+    (invalid.has("fullName") && characters.has("fullName")) || code === "full_name_invalid"
+      ? t("fieldErrors.fullNameCharacters", { characters: PERSON_NAME_PROHIBITED_CHARACTERS })
+      : invalid.has("fullName")
+        ? t("fieldErrors.fullName")
+        : undefined;
   return (
     <DialogForm
       title={t("inviteUser")}
       description={t("inviteHint")}
       submitLabel={t("invite")}
       pending={action.isPending}
-      error={action.isError && code !== "email_exists" ? problem(action.error) : undefined}
+      error={action.isError && !fieldCodes.includes(code) ? problem(action.error) : undefined}
       focusRequest={focusRequest}
       onSubmit={submit}
     >
@@ -622,7 +657,7 @@ function InviteForm({
         maxLength={200}
         value={form.fullName}
         onChange={(fullName) => edit("fullName", { fullName })}
-        error={invalid.has("fullName") ? t("fieldErrors.fullName") : undefined}
+        error={nameError}
       />
       <SelectField
         id={`${id}-organization`}

@@ -1,6 +1,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { AccountState, AdminAccount, AdminAccounts, Locale } from "@imbc/contracts";
+import {
+  type AccountState,
+  type AdminAccount,
+  type AdminAccounts,
+  type Locale,
+  PERSON_NAME_PROHIBITED_CHARACTERS,
+} from "@imbc/contracts";
 import type { Me } from "@/lib/session";
 import { stubApi, problem } from "./support/api";
 import { renderRoute } from "./support/render";
@@ -192,6 +198,54 @@ describe("Administrator account directory", () => {
       })),
     );
     expect(document.querySelector('a[href*="token"],input[name="inviteLink"]')).toBeNull();
+  });
+  it("ADM-01, AUTH-01: name and login characters the account service refuses are field errors before posting; a 400 from it stays at the field", async () => {
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(
+        () =>
+          ({ left: 10, top: 0, right: 500, bottom: 600, width: 490, height: 600, x: 10, y: 0, toJSON() {} }) as DOMRect,
+      );
+    onTestFinished(() => rect.mockRestore());
+    const posted: unknown[] = [];
+    stubApi({
+      ...me,
+      "GET /api/v1/admin/accounts": { body: users(2) },
+      "POST /api/v1/admin/accounts": (_url, init) => {
+        posted.push(JSON.parse(String(init?.body)));
+        return new Response(
+          JSON.stringify({ type: "about:blank", title: "invalid", status: 400, code: "full_name_invalid" }),
+          { status: 400, headers: { "content-type": "application/problem+json" } },
+        );
+      },
+    });
+    const t = kk.adminAccounts;
+    const characters = t.fieldErrors.fullNameCharacters.replace("{characters}", PERSON_NAME_PROHIBITED_CHARACTERS);
+    const { user } = renderRoute("/admin/accounts", { locale: "kk" });
+    await user.click(await screen.findByRole("button", { name: t.inviteUser }));
+    const dlg = within(await screen.findByRole("dialog"));
+    const name = dlg.getByRole("textbox", { name: new RegExp(t.name, "i") });
+    const email = dlg.getByRole("textbox", { name: new RegExp(t.email, "i") });
+    await user.type(name, "Synthetic (Recipient)");
+    await user.type(email, "o'brien@example.local");
+    await user.click(dlg.getByRole("button", { name: t.role }));
+    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: kk.roles.observer }));
+    await user.click(dlg.getByRole("button", { name: t.organization }));
+    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Observer Unit" }));
+    await user.click(dlg.getByRole("button", { name: t.invite }));
+    expect(await dlg.findByText(characters)).toBeTruthy();
+    expect(dlg.getByText(t.fieldErrors.emailCharacters)).toBeTruthy();
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(posted).toEqual([]);
+
+    await user.clear(name);
+    await user.type(name, "Synthetic Recipient");
+    await user.clear(email);
+    await user.type(email, "recipient@example.local");
+    await user.click(dlg.getByRole("button", { name: t.invite }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(await dlg.findByText(characters)).toBeTruthy();
+    expect(dlg.queryByText(t.errors.identity_unavailable)).toBeNull();
   });
   it("drops an open invitation on phone, keeps read-only cards and never posts when a stale form is submitted", async () => {
     const media = mockSmallScreen(false),

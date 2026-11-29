@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ACCOUNT_STATES, ORGANIZATION_TYPES, ROLES, type OrganizationType, type Role } from './enums.js';
-import { loginEmailSchema } from './registration.js';
+import { identityLoginEmailSchema, loginEmailSchema, personNameSchema } from './registration.js';
 
 /** Аккаунт в списке администратора, только для чтения (ADM-02). Служебных полей user_accounts нет. */
 export const adminAccountSchema = z
@@ -81,8 +81,8 @@ export type ImbcMailboxResult = z.infer<typeof imbcMailboxResultSchema>;
 /** Приглашение (ADM-01): почта, имя, роль и организация; языка в форме нет — письмо по-казахски (NOT-19). */
 export const inviteAccountSchema = z
   .object({
-    email: loginEmailSchema,
-    fullName: z.string().trim().min(2).max(200),
+    email: identityLoginEmailSchema,
+    fullName: personNameSchema,
     organizationId: z.uuid(),
     role: z.enum(ROLES),
   })
@@ -97,7 +97,7 @@ export const changeRoleSchema = z.object({ role: z.enum(ROLES) }).strict();
 export type ChangeRoleInput = z.infer<typeof changeRoleSchema>;
 
 /** Смена почты-логина производителя администратором (ADM-05, MAN-05): адрес в нижнем регистре. */
-export const changeEmailSchema = z.object({ email: loginEmailSchema }).strict();
+export const changeEmailSchema = z.object({ email: identityLoginEmailSchema }).strict();
 export type ChangeEmailInput = z.infer<typeof changeEmailSchema>;
 
 export const adminAccountResultSchema = z.object({ account: adminAccountSchema }).strict();
@@ -138,6 +138,8 @@ export const ADMIN_PROBLEM_CODES = [
   'not_manufacturer_account',
   'identity_not_bound',
   'identity_unavailable',
+  'full_name_invalid',
+  'email_invalid',
   'busy',
   'internal',
 ] as const;

@@ -1,4 +1,10 @@
-import { checkBin, DEFAULT_LOCALE, type RegistrationRequest, registrationTermsReadSchema } from "@imbc/contracts";
+import {
+  checkBin,
+  DEFAULT_LOCALE,
+  isIdentityLoginAllowed,
+  type RegistrationRequest,
+  registrationTermsReadSchema,
+} from "@imbc/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
@@ -23,6 +29,8 @@ type ErrorCode =
   | "bin_check_digit"
   | "bin_exists"
   | "email_invalid"
+  | "email_characters"
+  | "email_rejected"
   | "email_exists"
   | "heard_about_us"
   | "heard_about_us_required"
@@ -31,9 +39,16 @@ type ErrorCode =
   | "nda_required"
   | "nda_version_changed";
 /** Ошибки сервера, которые показываются у своего поля, а не общим сообщением. */
-const FIELD_CODES = new Set(["bin_format", "bin_check_digit", "bin_exists", "email_exists", "nda_version_changed"]);
+const FIELD_CODES = new Set([
+  "bin_format",
+  "bin_check_digit",
+  "bin_exists",
+  "email_exists",
+  "email_invalid",
+  "nda_version_changed",
+]);
 /** Ошибки сервера, после которых фокус уходит на поле с ошибкой. */
-const FOCUS_CODES = new Set(["bin_format", "bin_check_digit", "bin_exists", "email_exists"]);
+const FOCUS_CODES = new Set(["bin_format", "bin_check_digit", "bin_exists", "email_exists", "email_invalid"]);
 const TERMS_STATUS = "registration-terms-status";
 
 /**
@@ -120,6 +135,8 @@ export function RegisterForm() {
     if (companyName.length < 2 || companyName.length > 300) next.companyName = "company_name";
     if (!bin.valid) next.bin = bin.reason === "format" ? "bin_format" : "bin_check_digit";
     if (!z.email().max(254).safeParse(email).success) next.email = "email_invalid";
+    // Почта — имя пользователя службы входа: её символы проверяются до отправки, как на сервере (AUTH-01).
+    else if (!isIdentityLoginAllowed(email)) next.email = "email_characters";
     if (!heardAboutUs) next.heardAboutUs = "heard_about_us_required";
     else if (heardAboutUs.length > 500) next.heardAboutUs = "heard_about_us";
     if (!form.acceptPlatformTerms) next.acceptPlatformTerms = "platform_terms_required";
@@ -150,6 +167,8 @@ export function RegisterForm() {
     )
       return serverCode;
     if (field === "email" && serverCode === "email_exists") return serverCode;
+    // 400 email_invalid: Keycloak не принял адрес-логин — ошибка поля, а не «служба недоступна».
+    if (field === "email" && serverCode === "email_invalid") return "email_rejected";
     if (field === "acceptNda" && ndaOutdated) return "nda_version_changed";
     return undefined;
   };
