@@ -3,7 +3,14 @@ import { finalizeCabinets } from './cabinet-finalization.mjs';
 import { base, browser, roles, signIn, signOut } from './browser.mjs';
 
 import { checkCabinetRoute } from './cabinet-route.mjs';
-import { expectedRoleMenu, assertRoleMenu, assertMobileAccountMenu } from './cabinet-navigation.mjs';
+import {
+  expectedRoleMenu,
+  assertRoleMenu,
+  assertMobileAccountMenu,
+  groupRequest,
+  selectCabinetGroup,
+  checkDashboardLinks,
+} from './cabinet-navigation.mjs';
 
 const endpoints = {
   '/account': 'auth/me',
@@ -113,6 +120,8 @@ const receipt = { roles: [], started: new Date().toISOString() };
 if (process.env.PORTAL_QA_SCOPE === 'isolated-staging') {
   assert(/^[0-9a-f]{40}$/.test(process.env.PORTAL_STAGE_REVISION ?? ''));
   receipt.revision = process.env.PORTAL_STAGE_REVISION;
+  assert(/^checkpoint\.[A-Za-z0-9]{8}$/.test(process.env.PORTAL_STAGE_CHECKPOINT ?? ''));
+  receipt.checkpoint = process.env.PORTAL_STAGE_CHECKPOINT;
 }
 const cleanType = (e) => (e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name || 'error');
 async function checkPage(s, path, nav) {
@@ -126,58 +135,15 @@ async function checkPage(s, path, nav) {
         : endpoints[path]);
   return checkCabinetRoute({ page, base, path, api, nav, staging: process.env.PORTAL_QA_SCOPE === 'isolated-staging' });
 }
-async function checkDashboardLinks(s) {
-  const { page, role } = s;
-  const [r] = await Promise.all([
-    page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/dashboard'),
-    page.goto(base + '/dashboard'),
-  ]);
-  assert.equal(r.status(), 200);
-  const d = await r.json();
-  const cases = [
-    [{}, d.total],
-    [{ surveyed: 'true' }, d.siteSurveyed],
-    [{ unifiedRegister: 'true' }, d.unifiedRegister],
-    ...Object.entries(d.updateStatus).map(([v, n]) => [{ updateStatus: v }, n]),
-    ...Object.entries(d.tier ?? {}).map(([v, n]) => [{ tier: v }, n]),
-    ...d.byRegion.map((v) => [{ region: v.region }, v.count]),
-    ...d.byCommodityGroup.map((v) => [{ group: v.group }, v.count]),
-  ];
-  const scope = role === 'director' ? { register: 'published' } : {};
-  let verified = 0;
-  for (const [f, count] of cases) {
-    if (verified) await page.goBack();
-    await page.locator("#main-content a[href^='/catalog']").first().waitFor();
-    const wanted = new URLSearchParams({ ...f, ...scope });
-    wanted.sort();
-    const hrefs = await page
-      .locator("#main-content a[href^='/catalog']")
-      .evaluateAll((ns) => ns.map((n) => n.getAttribute('href')));
-    const href = hrefs.find((h) => {
-      const u = new URL(h, base);
-      u.searchParams.sort();
-      return u.pathname === '/catalog' && u.searchParams.toString() === wanted.toString();
-    });
-    assert(href, 'Dashboard figure must have an exact, scoped drilldown');
-    const link = page
-      .locator('#main-content a')
-      .filter({ visible: true })
-      .and(page.locator('a[href=' + JSON.stringify(href) + ']'))
-      .first();
-    const [search] = await Promise.all([
-      page.waitForResponse((r) => {
-        const u = new URL(r.url());
-        return u.pathname === '/api/v1/catalog/search' && [...wanted].every(([k, v]) => u.searchParams.get(k) === v);
-      }),
-      link.click(),
-    ]);
-    assert.equal(search.status(), 200);
-    assert.equal((await search.json()).total, count);
-    verified++;
-  }
-  return { verified, published: d.total };
-}
+
 try {
+  const group = groupRequest(process.env);
+  if (group)
+    receipt.cabinetGroup = {
+      id: group.id,
+      invocation: group.invocation,
+      checkpoint: process.env.PORTAL_STAGE_CHECKPOINT,
+    };
   const selected = process.env.PORTAL_ROLES?.split(',') ?? roles;
   assert(selected.length && selected.every((r) => roles.includes(r)));
   for (const role of selected) {
@@ -201,7 +167,7 @@ try {
         published = state.published;
       }
       const nav = expectedRoleMenu(role, published);
-      const paths = [...new Set([...plans[role], ...nav, '/account'])];
+      const paths = selectCabinetGroup([...new Set([...plans[role], ...nav, '/account'])], group);
       step = 'routes';
       for (const path of paths) {
         assert(endpoints[path], 'Menu route has no declared API assertion');
@@ -230,7 +196,7 @@ try {
         await assertMobileAccountMenu(s.page, nav);
         r.mobileNavigation = true;
       }
-      if (role === 'administrator') {
+      if (role === 'administrator' && (!group || paths.includes('/admin/audit'))) {
         step = 'legacy-audit-redirect';
         const response = await s.page.goto(base + '/admin/audit/snapshots', { waitUntil: 'commit' });
         assert.equal(response?.status(), 200);
@@ -239,9 +205,9 @@ try {
         await assertRoleMenu(s.page, nav, '/admin/audit');
         r.legacyAuditRedirect = true;
       }
-      if (['observer', 'director'].includes(role)) {
+      if (['observer', 'director'].includes(role) && (!group || group.kind === 'dashboard')) {
         step = 'dashboard-drilldowns';
-        r.dashboard = await checkDashboardLinks(s);
+        r.dashboard = await checkDashboardLinks(s, group, base, nav);
       }
       step = 'boundaries';
       const [path, api] = forbidden[role];
