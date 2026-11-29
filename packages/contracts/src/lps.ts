@@ -17,6 +17,7 @@ export * from './lps-fields.js';
 export * from './lps-evidence.js';
 export * from './lps-operator.js';
 export * from './lps-projects.js';
+export * from './lps-observer-projects.js';
 
 /** A bounded lookup for the staff editor; this is not a general catalogue export. */
 export const lpsManufacturerLookupQuerySchema = z.strictObject({
