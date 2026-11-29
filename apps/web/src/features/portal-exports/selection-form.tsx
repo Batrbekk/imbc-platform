@@ -56,6 +56,7 @@ export function ExportSelectionForm({
 }) {
   const t = useTranslations("portalExports"),
     old = useTranslations("exportSubscriptions"),
+    fresh = useTranslations("catalog.status"),
     fmt = usePortalFormat(),
     locale = useLocale();
   const client = useQueryClient(),
@@ -194,7 +195,7 @@ export function ExportSelectionForm({
             : key === "updateStatus"
               ? UPDATE_STATUSES
               : [0, 1, 2, 3]
-      ).map((v) => ({ value: v, label: key === "updateStatus" ? t(String(v)) : String(v) }));
+      ).map((v) => ({ value: v, label: key === "updateStatus" ? fresh(String(v)) : String(v) }));
     if (key === "type" || key === "oked") return (key === "type" ? type : oked).options;
     const o = (choices.data?.[key] ?? []).map((x) => ({ value: x.code, label: x.name }));
     for (const v of selection[key] ?? []) {

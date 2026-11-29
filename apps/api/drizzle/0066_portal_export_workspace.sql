@@ -166,6 +166,34 @@ BEGIN
  RETURN receipt;
 END $$;
 --> statement-breakpoint
+-- Display-only labels for saved filter codes. Resolve after checking the owner, including retired dictionary entries.
+CREATE FUNCTION public.portal_export_filter_labels(f jsonb,lang text) RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+ WITH values_for_key AS (
+ SELECT selected.key AS field, v.code, CASE selected.key WHEN 'region' THEN 'region' WHEN 'group' THEN 'commodity_group'
+ WHEN 'type' THEN 'commodity_type' WHEN 'cert' THEN 'certificate_type' WHEN 'oked' THEN 'oked' END AS dictionary
+ FROM jsonb_each(f) selected CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(selected.value)='array' THEN selected.value ELSE jsonb_build_array(selected.value) END) v(code)
+ WHERE selected.key IN('region','group','type','cert','oked','updateStatus','agarStatus')
+ ), fixed(field,code,kk,ru,en) AS (VALUES
+ ('updateStatus','active','Өзекті','Актуален','Up to date'),
+ ('updateStatus','outdated','Жаңартуды қажет етеді','Требует обновления','Needs update'),
+ ('updateStatus','unresponsive','Жауап бермейді','Не отвечает','Unresponsive'),
+ ('agarStatus','under_assessment','Техникалық бағалауда','На технической оценке','Under assessment'),
+ ('agarStatus','recommendations_issued','Ұсынымдар берілді','Выданы рекомендации','Recommendations issued'),
+ ('agarStatus','in_implementation','Іске асырылуда','В реализации','In implementation'),
+ ('agarStatus','ceased','Тоқтатылды','Прекращено','Ceased')
+ ), resolved AS (
+ SELECT v.field,v.code,coalesce(dict.name,CASE lang WHEN 'en' THEN x.en WHEN 'ru' THEN x.ru ELSE x.kk END) label
+ FROM values_for_key v LEFT JOIN fixed x ON x.field=v.field AND x.code=v.code
+ LEFT JOIN LATERAL(SELECT n.name FROM public.dictionary d JOIN public.dictionary_entry e ON e.dictionary_id=d.id
+ JOIN public.dictionary_entry_translation n ON n.dictionary_entry_id=e.id
+ WHERE d.code=v.dictionary AND lower(e.code)=lower(v.code)
+ ORDER BY (n.language::text=lang) DESC, CASE n.language WHEN 'kk' THEN 1 WHEN 'ru' THEN 2 ELSE 3 END LIMIT 1) dict ON v.dictionary IS NOT NULL)
+ SELECT coalesce(jsonb_object_agg(field,labels),'{}'::jsonb)
+ FROM (SELECT field,jsonb_object_agg(code,label) labels FROM resolved WHERE label IS NOT NULL GROUP BY field) g
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.portal_export_filter_labels(jsonb,text) FROM PUBLIC;
+--> statement-breakpoint
 CREATE FUNCTION public.portal_export_workspace(p_actor uuid,p_org uuid,e_actor uuid,e_org uuid,p jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE answer jsonb;
@@ -173,11 +201,12 @@ BEGIN PERFORM public.portal_export_authorize(p_actor,p_org,e_actor,e_org);
  WITH owned AS (SELECT public.export_subscription_json(s)||jsonb_build_object('version',s.settings_version,'groupAndType',s.group_and_type) item
  FROM public.export_subscriptions s WHERE owner_id=p_actor AND portal_owner_org=p_org AND create_key IS NOT NULL AND deleted_at IS NULL),
  filtered AS (SELECT item,CASE p->>'sort' WHEN 'createdOn' THEN item->>'createdAt' WHEN 'period' THEN CASE item->>'period' WHEN 'daily' THEN '1' WHEN 'weekly' THEN '2' ELSE '3' END ELSE item->>(p->>'sort') END sort_key FROM owned
- WHERE (p->>'id' IS NULL OR item->>'id'=p->>'id') AND strpos(lower((item->>'name')||' '||(item->'filters')::text),lower(coalesce(p->>'q','')))>0
+ WHERE (p->>'id' IS NULL OR item->>'id'=p->>'id') AND (coalesce(p->>'q','')='' OR strpos(lower((item->>'name')||' '||(item->'filters')::text),lower(p->>'q'))>0
+ OR strpos(lower(public.portal_export_filter_labels(item->'filters',coalesce(p->>'lang','kk'))::text),lower(p->>'q'))>0)
  AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['format','state','period']) k WHERE jsonb_array_length(coalesce(p->k,'[]'))>0 AND NOT (p->k ? (item->>k)))),
  page AS (SELECT item FROM filtered ORDER BY CASE WHEN p->>'order'='asc' THEN sort_key END ASC,CASE WHEN p->>'order'<>'asc' THEN sort_key END DESC,item->>'id'
  LIMIT least(100,greatest(1,coalesce((p->>'limit')::int,10))) OFFSET greatest(0,coalesce((p->>'offset')::int,0)))
- SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),'unfilteredTotal',(SELECT count(*) FROM owned),'asOf',public.portal_export_stamp(clock_timestamp()),'items',coalesce((SELECT jsonb_agg(item) FROM page),'[]'::jsonb)) INTO answer;
+ SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),'unfilteredTotal',(SELECT count(*) FROM owned),'asOf',public.portal_export_stamp(clock_timestamp()),'items',coalesce((SELECT jsonb_agg(item||jsonb_build_object('filterLabels',public.portal_export_filter_labels(item->'filters',coalesce(p->>'lang','kk')))) FROM page),'[]'::jsonb)) INTO answer;
  RETURN answer;
 END $$;
 --> statement-breakpoint
@@ -202,11 +231,12 @@ BEGIN PERFORM public.portal_export_authorize(p_actor,p_org,e_actor,e_org);
  FROM raw r LEFT JOIN public.file_object o ON o.id=r.file_object_id AND o.organization_id=p_org AND o.purpose='export' AND o.data_class='d_operator' AND o.purge_requested_at IS NULL
  LEFT JOIN public.file_version v ON v.id=r.file_version_id AND v.file_object_id=o.id),
  filtered AS (SELECT *,CASE coalesce(p->>'sort','date') WHEN 'date' THEN public.portal_export_stamp(created_at) WHEN 'format' THEN format WHEN 'status' THEN effective_state WHEN 'name' THEN name END sort_key FROM scoped
- WHERE strpos(lower(name||' '||filters::text),lower(coalesce(p->>'q','')))>0 AND (p->>'id' IS NULL OR id=(p->>'id')::uuid)
+ WHERE (coalesce(p->>'q','')='' OR strpos(lower(name||' '||filters::text),lower(p->>'q'))>0 OR
+ strpos(lower(public.portal_export_filter_labels(filters,coalesce(p->>'lang','kk'))::text),lower(p->>'q'))>0) AND (p->>'id' IS NULL OR id=(p->>'id')::uuid)
  AND (jsonb_array_length(coalesce(p->'format','[]'))=0 OR p->'format' ? format) AND (jsonb_array_length(coalesce(p->'state','[]'))=0 OR p->'state' ? effective_state)
  AND (p->>'from' IS NULL OR (created_at AT TIME ZONE 'Asia/Almaty')::date>=(p->>'from')::date) AND (p->>'to' IS NULL OR (created_at AT TIME ZONE 'Asia/Almaty')::date<=(p->>'to')::date)),
  page AS (SELECT jsonb_build_object('id',id,'source',source,'name',name,'format',format,'filters',filters,'createdAt',public.portal_export_stamp(created_at),'state',effective_state,'rowCount',n,
- 'fileId',CASE WHEN effective_state='ready' THEN file_id END,'expiresAt',public.portal_export_stamp(expires_at)) item FROM filtered
+ 'fileId',CASE WHEN effective_state='ready' THEN file_id END,'expiresAt',public.portal_export_stamp(expires_at),'filterLabels',public.portal_export_filter_labels(filters,coalesce(p->>'lang','kk'))) item FROM filtered
  ORDER BY CASE WHEN p->>'order'='asc' THEN sort_key END ASC,CASE WHEN coalesce(p->>'order','desc')='desc' THEN sort_key END DESC,
  CASE WHEN p->>'sort'='count' AND p->>'order'='asc' THEN n END ASC NULLS LAST,CASE WHEN p->>'sort'='count' AND p->>'order'='desc' THEN n END DESC NULLS LAST,id
  LIMIT least(100,greatest(1,coalesce((p->>'limit')::int,10))) OFFSET greatest(0,coalesce((p->>'offset')::int,0)))

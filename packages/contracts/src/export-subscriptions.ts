@@ -83,8 +83,9 @@ export type ExportSubscription = z.infer<typeof exportSubscriptionSchema>;
 export type ExportSubscriptionRun = z.infer<typeof exportSubscriptionRunSchema>;
 
 // OP-06: the versioned workspace shape is deliberately separate from the original strict response.
+const filterLabels=z.record(z.string(),z.record(z.string(),z.string())).optional();
 export const portalSubscriptionViewSchema = exportSubscriptionSchema.extend({
-  version:z.int().positive(), groupAndType:catalogProductMatchSchema,
+  version:z.int().positive(), groupAndType:catalogProductMatchSchema,filterLabels,
 });
 const portalName = name.max(100);
 const settingsFields = { ...identityFields, operationId:z.uuid(), name:portalName, filters:strictCatalogFilters, format, period };
@@ -97,7 +98,7 @@ export const portalSubscriptionEditSchema = z.strictObject({...settingsFields,ex
 const { page:_opPage,pageSize:_opSize,...facetFields }=catalogFilterFields;
 const fullSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx));
 export const portalOnDemandExportSchema = z.strictObject({...identityFields,operationId:z.uuid(),name:portalName,format,filters:fullSelection});
-const queryBase={...identityFields,q:z.string().trim().max(200).default(''),order:z.enum(['asc','desc']).default('desc'),
+const queryBase={...identityFields,lang:z.enum(['kk','ru','en']).default('kk'),q:z.string().trim().max(200).default(''),order:z.enum(['asc','desc']).default('desc'),
   offset:z.coerce.number().int().min(0).max(2_000_000).default(0),limit:z.coerce.number().int().min(1).max(100).default(10)};
 const many=<T extends z.ZodType<string>>(item:T)=>z.union([item,z.array(item).max(12)]).optional().transform(x=>x===undefined?[]:Array.isArray(x)?[...new Set(x)]:[x]);
 export const portalSubscriptionListQuerySchema=z.strictObject({...queryBase,format:many(format),period:many(period),
@@ -107,7 +108,7 @@ export const portalExportHistoryQuerySchema=z.strictObject({...queryBase,format:
   from:z.iso.date().optional(),to:z.iso.date().optional(),sort:z.enum(['date','name','count','format','status']).default('date')})
   .refine(x=>!x.from||!x.to||x.from<=x.to,'Invalid date interval');
 export const portalExportJobSchema=z.strictObject({id:z.uuid(),name:z.string().min(1).max(120),source:z.enum(['once','scheduled']),
-  format,state:jobState,createdAt:timestamp,filters:fullSelection,rowCount:z.int().nonnegative().nullable(),fileId:z.uuid().nullable(),expiresAt:timestamp.nullable()})
+  format,state:jobState,createdAt:timestamp,filters:fullSelection,filterLabels,rowCount:z.int().nonnegative().nullable(),fileId:z.uuid().nullable(),expiresAt:timestamp.nullable()})
   .refine(x=>x.state==='ready'?!!x.fileId&&!!x.expiresAt&&x.rowCount!==null:x.fileId===null,'Invalid export receipt');
 const bounds={total:z.int().nonnegative(),unfilteredTotal:z.int().nonnegative(),asOf:timestamp};
 export const portalSubscriptionPageSchema=z.strictObject({...bounds,items:z.array(portalSubscriptionViewSchema).max(100)});

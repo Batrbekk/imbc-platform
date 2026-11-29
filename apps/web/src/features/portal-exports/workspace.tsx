@@ -1,7 +1,7 @@
 import type { PortalExportJob, PortalSubscriptionView } from "@imbc/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import {
   changeExport,
@@ -73,6 +73,7 @@ function useDueSlot(next: number | undefined) {
 }
 function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: boolean }) {
   const t = useTranslations("portalExports"),
+    locale = useLocale(),
     old = useTranslations("exportSubscriptions"),
     fmt = usePortalFormat(),
     long = useFormat(),
@@ -85,10 +86,10 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     [denied, deny] = useState(false);
   const history = tab === "history",
     key = ["portal-export-workspace", ...ownerKey(scope)],
-    queryKey = [...key, tab, q];
+    queryKey = [...key, tab, q, locale];
   const read = async (signal: AbortSignal, passive = false) => {
     try {
-      return await readWorkspace(scope, tab, q, signal, passive);
+      return await readWorkspace(scope, tab, q, signal, locale, passive);
     } catch (e) {
       if (scopeDenied(e)) deny(true);
       throw e;
@@ -223,15 +224,16 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     Object.entries(r.filters)
       .filter(([k, v]) => k !== "sort" && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
       .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
-  const valueLabel = (v: string) => (v === "true" ? t("yes") : v === "false" ? t("no") : v);
+  const valueLabel = (r: Row, k: string, v: string) =>
+    r.filterLabels?.[k]?.[v] ?? (v === "true" ? t("yes") : v === "false" ? t("no") : v);
   const summary = (r: Row) => {
     const tokens = selectionTokens(r);
     return (
       <div className="op06-filter-chips">
         {tokens.length ? (
           tokens.slice(0, 3).map(([k, v]) => (
-            <span key={k + v} title={t(k) + ": " + valueLabel(v)} className="op06-filter-chip">
-              {valueLabel(v)}
+            <span key={k + v} title={t(k) + ": " + valueLabel(r, k, v)} className="op06-filter-chip">
+              {valueLabel(r, k, v)}
             </span>
           ))
         ) : (
@@ -240,7 +242,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
         {tokens.length > 3 && (
           <span
             className="op06-filter-chip op06-filter-more"
-            title={tokens.map(([k, v]) => t(k) + ": " + v).join(", ")}
+            title={tokens.map(([k, v]) => t(k) + ": " + valueLabel(r, k, v)).join(", ")}
           >
             +{fmt.number(tokens.length - 3)}
           </span>
@@ -253,7 +255,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
       {selectionTokens(r).length ? (
         selectionTokens(r).map(([k, v]) => (
           <p key={k + v} className="text-[13px] text-slate-700 break-words">
-            {t(k)}: {valueLabel(v)}
+            {t(k)}: {valueLabel(r, k, v)}
           </p>
         ))
       ) : (

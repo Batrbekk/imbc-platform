@@ -38,8 +38,15 @@ export const defaults = (tab: Tab): Filters => ({
   offset: 0,
   limit: 10,
 });
-export async function readWorkspace(scope: Scope, tab: Tab, filters: Filters, signal: AbortSignal, passive = false) {
-  const query = new URLSearchParams({ ...scope });
+export async function readWorkspace(
+  scope: Scope,
+  tab: Tab,
+  filters: Filters,
+  signal: AbortSignal,
+  lang: string,
+  passive = false,
+) {
+  const query = new URLSearchParams({ ...scope, lang });
   for (const [key, v] of Object.entries(filters)) {
     if ((tab === "subscriptions" && ["from", "to"].includes(key)) || (tab === "history" && key === "period")) continue;
     if (Array.isArray(v)) {

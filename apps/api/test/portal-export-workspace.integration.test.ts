@@ -59,6 +59,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
     await expect(edit(actor, randomUUID(), 1)).rejects.toMatchObject({ code: 'PES01' });
     await expect(edit(colleague, randomUUID(), 2)).rejects.toMatchObject({ code: 'PES02' });
   });
+  it('renders and searches translated selection labels without changing the stored codes',async()=>{
+    const code='QA-'+randomUUID().slice(0,8),region=(await pool.query("insert into dictionary_entry(dictionary_id,code) select id,$1 from dictionary where code='region' returning id",[code])).rows[0].id;
+    await pool.query("insert into dictionary_entry_translation(dictionary_entry_id,language,name) values($1,'ru','Испытательный регион'),($1,'en','Synthetic test region')",[region]);
+    const filters={region:[code],updateStatus:['outdated'],sort:'name'};
+    await pool.query("select export_subscription_create($1,$2,$3,'Neutral title',$4::jsonb,'csv','weekly',$1,$2)",[actor,org,randomUUID(),JSON.stringify(filters)]);
+    const read=async(q:string,lang:string)=> (await pool.query("select portal_export_workspace($1,$2,$1,$2,$3::jsonb) as data",[actor,org,JSON.stringify({q,lang})])).rows[0].data;
+    const ru=await read('Испытательный регион','ru');
+    expect(ru.total).toBe(1);expect(ru.items[0].filters.region).toEqual([code]);expect(ru.items[0].filterLabels.region[code]).toBe('Испытательный регион');
+    expect((await read('Требует обновления','ru')).total).toBe(1);
+    const en=await read('Synthetic test region','en');expect(en.items[0].filterLabels.region[code]).toBe('Synthetic test region');
+    await pool.query("select portal_export_allocate($1,$2,$1,$2,$3,'Neutral export','csv',$4::jsonb)",[actor,org,randomUUID(),JSON.stringify(filters)]);
+    const history=(await pool.query("select portal_export_history($1,$2,$1,$2,$3::jsonb) as data",[actor,org,JSON.stringify({q:'Испытательный регион',lang:'ru'})])).rows[0].data;
+    expect(history.items[0].filterLabels.region[code]).toBe('Испытательный регион');
+  });
   it('keeps active one-off receipts personal and never publishes a file for a failed job', async () => {
     const key = randomUUID();
     const allocate = () =>

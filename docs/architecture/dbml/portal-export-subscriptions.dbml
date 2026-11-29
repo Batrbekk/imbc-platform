@@ -2,7 +2,7 @@
 // The pinned analyst DBML remains unchanged. Unchanged columns are omitted.
 Table export_subscriptions {
   id uuid [pk]
-  filters jsonb [not null]
+  filters jsonb [not null, note: 'Filter values retain canonical codes. Workspace search and display resolve current dictionary labels in the requested language (including retired entries).']
   portal_owner_org uuid
   settings_version integer [not null, default: 1]
   original_settings jsonb [note: 'Creation key replay uses original selection even after edits']

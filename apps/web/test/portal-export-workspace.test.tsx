@@ -171,3 +171,28 @@ it("previews the selected scope, generates a saved CSV and downloads its owner-b
     click.mockRestore();
   }
 });
+
+it("requests the display language and shows translated filter values instead of storage codes", async () => {
+  const seen: string[] = [];
+  const labels = { region: { "QA-WEST": "Западный регион" }, updateStatus: { outdated: "Требует обновления" } };
+  const projected = {
+    ...sub,
+    filters: { region: ["QA-WEST"], updateStatus: ["outdated"], sort: "name" },
+    filterLabels: labels,
+  };
+  stubApi({
+    "GET /api/auth/me": { body: actor },
+    ["GET " + root + "/workspace"]: (url) => {
+      seen.push(String(url.searchParams.get("lang")));
+      return Response.json(page([projected]));
+    },
+  });
+  const { user } = renderRoute("/catalog/subscriptions", { locale: "ru" });
+  expect(await screen.findByText("Западный регион")).toBeTruthy();
+  expect(screen.queryByText("QA-WEST")).toBeNull();
+  expect(screen.getByText("Требует обновления")).toBeTruthy();
+  expect(seen).toContain("ru");
+  await user.click(screen.getByRole("button", { name: row.name }));
+  const d = within(await screen.findByRole("dialog"));
+  expect(d.getByText(/Регион: Западный регион/)).toBeTruthy();
+});
