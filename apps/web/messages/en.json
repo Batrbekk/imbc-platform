@@ -826,7 +826,6 @@
     "fit": "Fit to width",
     "readOnly": "View only"
   },
-
   "portalNda": {
     "nda": "NDA Versions",
     "intro": "Portal users accept the non-disclosure agreement (NDA). Only one version is active at a time",
@@ -2126,6 +2125,7 @@
     }
   },
   "manufacturerProfileWorkspace": {
+    "citizenCountSummary": "{percent}% ({count} of {total} employees)",
     "emptyContacts": "No contacts yet",
     "actions": "Actions",
     "headcount": "Staff headcount",
@@ -2158,8 +2158,7 @@
     "saveDraft": "Save draft",
     "send": "Submit for review",
     "resend": "Resubmit",
-    "edit": "Edit profile",
-    "citizenCountSummary": "{percent}% ({count} of {total} employees)"
+    "edit": "Edit profile"
   },
   "manufacturerPortal": {
     "dateRestricted": "The internal IMBC record date is not shared with manufacturers.",
@@ -2379,6 +2378,7 @@
       "forbidden": "You no longer have permission to edit this profile.",
       "busy": "The section is busy. Try saving again shortly.",
       "internal": "Could not save the section. Your input is kept. Try again.",
+      "citizen_exceeds_total": "The number of Kazakhstani citizens cannot exceed the total headcount.",
       "nonresident_exceeds_total": "Non-residents cannot exceed the total headcount.",
       "duplicate_file": "This file is already selected.",
       "duplicate_document": "This document is repeated.",
@@ -2402,8 +2402,7 @@
       "product_invalid": "Select your saved current product.",
       "file_content_unavailable": "The stored file content is unavailable. Choose another file or contact IMBC.",
       "file_content_corrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
-      "storage_unavailable": "File storage is unavailable. Try again in a few minutes.",
-      "citizen_exceeds_total": "The number of Kazakhstani citizens cannot exceed the total headcount."
+      "storage_unavailable": "File storage is unavailable. Try again in a few minutes."
     }
   },
   "profileAttachments": {
@@ -2447,6 +2446,9 @@
     "historyRecord": "Saved with section edit {version} · {date}"
   },
   "profilePersonnel": {
+    "citizenship": "Citizenship",
+    "citizenCount": "Kazakhstani citizens",
+    "citizenSharePct": "Share of Kazakhstani citizens",
     "managersCount": "Managers",
     "engineersCount": "Engineers and technicians",
     "productionWorkersCount": "Production workers",
@@ -2455,10 +2457,7 @@
     "totalHeadcount": "Total headcount",
     "totalHint": "Calculated from the three categories.",
     "organisationCharts": "Organisation charts (at least one)",
-    "cvs": "CVs of key people (optional)",
-    "citizenship": "Citizenship",
-    "citizenCount": "Kazakhstani citizens",
-    "citizenSharePct": "Share of Kazakhstani citizens"
+    "cvs": "CVs of key people (optional)"
   },
   "profileDocuments": {
     "title": "Documents",
