@@ -22,6 +22,7 @@ export function Uploads({
   id,
   locked,
   variant,
+  maxFiles = 12,
 }: {
   client: Pick<Transport, "upload">;
   files: PortalInquiryAttachment[];
@@ -31,6 +32,7 @@ export function Uploads({
   id: string;
   locked: boolean;
   variant?: "field";
+  maxFiles?: number;
 }) {
   const t = useTranslations("portalInquiries"),
     size = useFileSize(),
@@ -46,7 +48,7 @@ export function Uploads({
   async function upload(selected: FileList | null) {
     if (!selected?.length || alive.current || locked) return;
     const batch = Array.from(selected);
-    if (files.length + batch.length > 12 || batch.some((f) => !f.size || f.size > 25 * 1024 * 1024)) {
+    if (files.length + batch.length > maxFiles || batch.some((f) => !f.size || f.size > 25 * 1024 * 1024)) {
       setErr(true);
       return;
     }

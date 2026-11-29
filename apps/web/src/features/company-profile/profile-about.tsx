@@ -3,6 +3,7 @@ import type { CatalogPublicCompany, CompanyPage, Locale } from "@imbc/contracts"
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
+import { DiligenceCard } from "@/features/portal-diligence/card";
 import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
@@ -24,11 +25,9 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
   const catalogue = useTranslations("portal.catalogue");
   const old = useTranslations("company");
   const profile = useTranslations("profile");
-  const card = useTranslations("catalogCompany");
   const survey = useTranslations("siteSurvey");
   const personnelText = useTranslations("profilePersonnel");
   const editor = useTranslations("profileEditor");
-  const common = useTranslations("common");
   const attachments = useTranslations("profileAttachments");
   const size = useFileSize();
   const locale = useLocale() as Locale;
@@ -38,7 +37,6 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
   const verified = view.verified;
   const main = verified?.main_information ?? null;
   const legal = main?.legalInformation ?? null;
-  const yesNo = (value: boolean) => (value ? common("yes") : common("no"));
   const count = (value: number | null | undefined) => (value === null || value === undefined ? "—" : format.number(value));
 
   const phone = main?.companyPhone ?? company.companyPhone;
@@ -182,12 +180,6 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
       {"profileRegisteredAt" in company ? (
         <Kv label={profile("registeredAt")}>{portal.date(company.profileRegisteredAt)}</Kv>
       ) : null}
-      {company.diligence ? (
-        <>
-          <Kv label={card("lastDiligence")}>{company.diligence.checkedOn ? portal.date(company.diligence.checkedOn) : null}</Kv>
-          <Kv label={card("enhancedDiligence")}>{yesNo(company.diligence.enhancedDone)}</Kv>
-        </>
-      ) : null}
     </>
   );
 
@@ -229,6 +221,7 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
       <ProfileCard title={t("card.company")}>{companyBody}</ProfileCard>
       <div className="profile-column">
         <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>
+        <DiligenceCard profileId={company.profileId} companyName={view.name} bin={company.bin} />
       </div>
       <div className="profile-column">{work}{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
       <ProfileCard title={t("card.eondiris")}>{registryBody}</ProfileCard>

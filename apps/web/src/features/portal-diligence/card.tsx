@@ -1,0 +1,331 @@
+import type { PortalDiligenceRequest, PortalDiligenceView, PortalInquiryAttachment } from "@imbc/contracts";
+import { useState } from "react";
+import { Link } from "react-router";
+import { useTranslations } from "use-intl";
+import { Uploads } from "@/features/portal-inquiries/files";
+import { ApiError } from "@/lib/api";
+import { useLiveRefresh, useRefreshOrigin, REQUEST_REFRESH_MS } from "@/lib/live-refresh";
+import type { Me } from "@/lib/session";
+import { Button } from "@/portal/ui/button";
+import { Field, inputClass, linkClass } from "@/portal/ui/field";
+import { Icon } from "@/portal/ui/icon";
+import { Panel } from "@/portal/ui/panel";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { identity, staff, useActor, useClient, useView, type Client } from "./client";
+import { ReportPanel, Risk } from "./report";
+import { PublishPanel } from "./publish";
+import { useWrite } from "./write";
+
+export function DiligenceCard(props: { profileId: string; companyName: string; bin?: string | null }) {
+  const me = useActor();
+  return me ? <Card key={identity(me) + props.profileId} me={me} {...props} /> : null;
+}
+export function Feedback({ retry }: { retry?: () => void }) {
+  const t = useTranslations("portalDiligence");
+  return (
+    <p role={retry ? "alert" : "status"} className="adata-note">
+      {t(retry ? "unavailable" : "loading")} {retry ? <Button small label={t("retry")} onClick={retry} /> : null}
+    </p>
+  );
+}
+export function ThreadLink({ threadId, operator = false }: { threadId: string; operator?: boolean }) {
+  const t = useTranslations("portalDiligence");
+  return (
+    <Link
+      className={linkClass}
+      to={(operator ? "/operator/requests" : "/imbc/requests") + "?inquiry=" + encodeURIComponent(threadId)}
+    >
+      {t("thread")}
+    </Link>
+  );
+}
+function RequestPanel({
+  client,
+  profile,
+  name,
+  bin,
+  update,
+  close,
+  saved,
+}: {
+  client: Client;
+  profile: string;
+  name: string;
+  bin?: string | null;
+  update: boolean;
+  close: () => void;
+  saved: (r: PortalDiligenceRequest) => void;
+}) {
+  const t = useTranslations("portalDiligence");
+  const originalSubject = t(update ? "review.updateSubject" : "review.checkSubject"),
+    originalBody = bin
+      ? t(update ? "review.updateMessage" : "review.checkMessage", { company: name, bin })
+      : t("defaultBody", { company: name });
+  const [subject, setSubject] = useState(originalSubject),
+    [body, setBody] = useState(originalBody),
+    [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
+    [uploading, setUploading] = useState(false);
+  const write = useWrite((data: unknown, key) => client.create(profile, data, key), saved);
+  const locked = write.saving || write.locked;
+  return (
+    <Panel
+      open
+      profile
+      title={t("toImbc")}
+      kind="diligence-request"
+      icon="chat-circle-text"
+      onClose={close}
+      dirty={subject !== originalSubject || body !== originalBody || !!files.length}
+      footer={
+        <>
+          <Button label={t("cancel")} data-fa="close-panel" />
+          <button
+            id="final-request-submit"
+            className="profile-primary"
+            type="submit"
+            form="final-request-form"
+            disabled={write.saving || uploading || !subject.trim() || !body.trim()}
+          >
+            {t("send")}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="final-request-form"
+        data-request-kind="imbc"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!uploading && subject.trim() && body.trim())
+            void write.submit({
+              subject: subject.trim(),
+              body: body.trim(),
+              ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
+            });
+        }}
+      >
+        <Field label={t("subject")} id="final-request-subject">
+          <input
+            className={inputClass}
+            id="final-request-subject"
+            maxLength={120}
+            required
+            value={subject}
+            disabled={locked}
+            onChange={(e) => setSubject(e.target.value)}
+          />
+        </Field>
+        <Field label={t("message")} id="final-request-message">
+          <textarea
+            id="final-request-message"
+            className="profile-textarea"
+            rows={4}
+            maxLength={5000}
+            required
+            value={body}
+            disabled={locked}
+            onChange={(e) => setBody(e.target.value)}
+          />
+        </Field>
+        <Field label={t("review.company")} id="dd-related">
+          <input id="dd-related" className={inputClass} readOnly value={name} />
+        </Field>
+        <Uploads
+          id="final-request-files"
+          client={client}
+          files={files}
+          change={setFiles}
+          busy={uploading}
+          onBusy={setUploading}
+          locked={locked}
+          maxFiles={10}
+        />
+        {write.error ? <p role="alert">{t(write.error)}</p> : null}
+      </form>
+    </Panel>
+  );
+}
+function Historical({
+  client,
+  profile,
+  version,
+  company,
+  close,
+}: {
+  client: Client;
+  profile: string;
+  version: string;
+  company: string;
+  close: () => void;
+}) {
+  const q = useView(client, profile, version),
+    t = useTranslations("portalDiligence");
+  return q.data?.access === "report" && q.data.report && !q.isError ? (
+    <ReportPanel report={q.data.report} company={company} close={close} />
+  ) : (
+    <Panel open title={t("report.title")} kind="diligence-report" onClose={close}>
+      <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
+    </Panel>
+  );
+}
+export function VersionSelect({
+  versions,
+  value,
+  onChange,
+}: {
+  versions: PortalDiligenceView["reports"];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const t = useTranslations("portalDiligence"),
+    f = usePortalFormat();
+  return (
+    <Field id="dd-report-version" label={t("reportVersion")}>
+      <select className={inputClass} id="dd-report-version" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t("choose")}</option>
+        {versions.map((r, i) => (
+          <option key={r.id} value={r.id}>
+            {f.date(r.checkedAt)} · № {f.number(versions.length - i)}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+function Card({
+  me,
+  profileId,
+  companyName,
+  bin,
+}: {
+  me: Me;
+  profileId: string;
+  companyName: string;
+  bin?: string | null;
+}) {
+  const t = useTranslations("portalDiligence"),
+    f = usePortalFormat(),
+    client = useClient(me),
+    origin = useRefreshOrigin(),
+    q = useView(client, profileId, "", origin.passive),
+    small = useSmallScreen();
+  const [panel, setPanel] = useState<"request" | "report" | "publish" | null>(null),
+    [version, setVersion] = useState("");
+  const v = q.isError ? undefined : q.data,
+    role = me.user.role,
+    full = !!v && staff(role) && v.access === "report",
+    req = v?.request;
+  useLiveRefresh(req?.status === "pending" && !panel, REQUEST_REFRESH_MS, () =>
+    origin.run(() => q.refetch({ throwOnError: true, cancelRefetch: false })),
+  );
+  const update = !!v?.checkedAt,
+    canRequest = role === "operator" && !small && v?.canRequest === true && req?.status !== "pending",
+    canPublish = full && role === "expert" && v.publication.canPublish && !!v.publication.sourceVersion && !small;
+  if (q.error instanceof ApiError && [401, 403, 404].includes(q.error.status)) return null;
+  return (
+    <section className="profile-card" data-profile-diligence="">
+      <header className="profile-card-header">
+        <h2>{t("review.title")}</h2>
+        {full && v.report?.risk ? <Risk risk={v.report.risk} /> : null}
+      </header>
+      <div className="profile-card-body profile-review-body">
+        {!v ? (
+          <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
+        ) : (
+          <>
+            <dl className="profile-review-meta">
+              <div>
+                <dt>{t("checked")}</dt>
+                <dd className="tabular-nums">
+                  {v.checkedAt ? <time dateTime={v.checkedAt}>{f.date(v.checkedAt)}</time> : t("unknown")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("enhanced")}</dt>
+                <dd>{t(v.enhanced === null ? "unknown" : v.enhanced ? "report.yes" : "report.no")}</dd>
+              </div>
+            </dl>
+            {full && !v.report ? <p className="text-sm text-slate-500">{t("noReport")}</p> : null}
+            {full && v.reports.length > 1 ? (
+              <VersionSelect versions={v.reports} value={version || v.report?.id || ""} onChange={setVersion} />
+            ) : null}
+            <div className="profile-review-actions">
+              {full && v.report ? (
+                <Button
+                  primary
+                  label={t("review.open")}
+                  icon="file-text"
+                  data-fa="profile-diligence-report"
+                  onClick={() => setPanel("report")}
+                />
+              ) : null}
+              {canRequest ? (
+                <Button
+                  primary
+                  label={t(update ? "review.requestUpdate" : "review.requestCheck")}
+                  icon="paper-plane-tilt"
+                  data-fa="profile-diligence-request"
+                  onClick={() => setPanel("request")}
+                />
+              ) : null}
+              {canPublish ? <Button label={t("publish")} icon="file-text" onClick={() => setPanel("publish")} /> : null}
+            </div>
+            {req && role === "operator" ? (
+              <div className="profile-review-notice" role="status">
+                <Icon name="check-circle" />
+                <span>
+                  {t(req.status === "completed" ? "completedOn" : "review.sentOn", {
+                    date: f.date(req.completedAt ?? req.createdAt),
+                  })}
+                </span>
+                <ThreadLink operator threadId={req.threadId} />
+              </div>
+            ) : null}
+            {panel === "request" && canRequest ? (
+              <RequestPanel
+                client={client}
+                profile={profileId}
+                name={companyName}
+                bin={bin}
+                update={update}
+                close={() => setPanel(null)}
+                saved={() => {
+                  setPanel(null);
+                  void q.refetch();
+                }}
+              />
+            ) : null}
+            {panel === "report" && full && v.report ? (
+              version && version !== v.report.id ? (
+                <Historical
+                  client={client}
+                  profile={profileId}
+                  version={version}
+                  company={companyName}
+                  close={() => setPanel(null)}
+                />
+              ) : (
+                <ReportPanel report={v.report} company={companyName} close={() => setPanel(null)} />
+              )
+            ) : null}
+            {panel === "publish" && canPublish && v.publication.sourceVersion ? (
+              <PublishPanel
+                client={client}
+                profile={profileId}
+                version={v.publication.sourceVersion}
+                close={() => setPanel(null)}
+                saved={() => {
+                  setPanel(null);
+                  setVersion("");
+                  void q.refetch();
+                }}
+              />
+            ) : null}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

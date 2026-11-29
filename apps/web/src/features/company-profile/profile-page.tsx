@@ -5,6 +5,7 @@ import { type ReactNode, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
+import { DiligenceCard } from "@/features/portal-diligence/card";
 import { useCatalogDownload } from "@/features/catalog-downloads/actions";
 import { useFormat } from "@/i18n/format";
 import type { Me } from "@/lib/session";
@@ -45,7 +46,7 @@ export function ProfilePage({ company, internal, session, back, onCardUnavailabl
       <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
         back={back} onCardUnavailable={onCardUnavailable} />
     );
-  return internal ? <InternalProfile company={internal} back={back} /> : null;
+  return internal ? <InternalProfile company={internal} back={back} showDiligence={session?.user.role === "expert" || session?.user.role === "director"} /> : null;
 }
 
 function ProfileFrame({
@@ -110,7 +111,7 @@ function ProfileFrame({
 }
 
 /** Внутренняя карточка без публикации (`InternalCompanyOverview`): та же рамка без навигации и одна карточка «Сведения». */
-function InternalProfile({ company, back }: { company: CatalogInternalCompany; back: string }) {
+function InternalProfile({ company, back, showDiligence }: { company: CatalogInternalCompany; back: string; showDiligence: boolean }) {
   const t = useTranslations("company");
   const portal = useTranslations("portal.company");
   const profile = useTranslations("profile");
@@ -157,6 +158,7 @@ function InternalProfile({ company, back }: { company: CatalogInternalCompany; b
             </div>
           </div>
         </section>
+        {showDiligence ? <DiligenceCard profileId={company.profileId} companyName={name} bin={company.bin} /> : null}
       </div>
     </section>
   );

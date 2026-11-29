@@ -352,6 +352,8 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       "GET /api/auth/me": { body: me("observer") },
       [`GET ${companyApi()}`]: { body: projected },
       [`GET ${pdfApi()}`]: () => attachment("company-240100000001.pdf", pdf),
+      [`GET /api/v1/profiles/${profile}/portal-diligence`]: {body:{profileId:profile,access:"summary",checkedAt:"2026-11-15",enhanced:true,
+        reports:[],report:null,request:null,canRequest:false,publication:{sourceVersion:null,canPublish:false}}},
     });
     const { user } = renderRoute(companyPath(), { locale: "en" });
     // Разделы профиля по прототипу: пять якорных разделов вместо семи карточек Release 2 (OPR-09).
@@ -367,8 +369,8 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       "Fixture equipment · 1",
       "Fixture certificate · cert-001",
       "Fixture document",
-      en.catalogCompany.lastDiligence,
-      en.catalogCompany.enhancedDiligence,
+      en.portalDiligence.checked,
+      en.portalDiligence.enhanced,
     ])
       expect(screen.getAllByText(marker).length).toBeGreaterThan(0);
     const fileLinks = screen

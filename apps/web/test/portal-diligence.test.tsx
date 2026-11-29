@@ -1,0 +1,327 @@
+// IMBC-09 / IMBC-10 / OPR-09: exercise the user paths, including external non-disclosure and exact totals.
+import { catalogDownloadContext } from "@imbc/contracts";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DiligenceCard } from "@/features/portal-diligence/card";
+import { DiligenceTasks } from "@/features/portal-diligence/tasks";
+import { meKey, type Me } from "@/lib/session";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+import { renderRoute } from "./support/render";
+
+const id = (i: number) => "00000000-0000-4000-8000-" + String(i).padStart(12, "0");
+const p = id(1),
+  r = id(2),
+  thread = id(3),
+  task = id(4),
+  path = "/api/v1/profiles/" + p + "/portal-diligence",
+  queue = "/api/v1/portal-diligence/tasks";
+const actor = (role: Me["user"]["role"]): Me => ({
+  user: {
+    id: id(10),
+    role,
+    organizationId: id(11),
+    organizationType: role === "operator" || role === "observer" ? role : "imbc",
+    email: "test@example.local",
+    locale: "en",
+    fullName: null,
+  },
+  gates: { mfa: true, responsibility: true },
+  homePath: "/dashboard",
+});
+const request = {
+  id: task,
+  threadId: thread,
+  status: "pending",
+  createdAt: "2026-11-21T11:00:00Z",
+  completedAt: null,
+  reportId: null,
+};
+const report = {
+  id: r,
+  checkedAt: "2026-11-20",
+  risk: "amber",
+  overview: { companyName: "Internal review name", bin: null, taxRegime: null },
+  registries: [{ code: "company_enterprise.01", label: "Source register", mark: "no_answer" }],
+  taxPayments: [{ year: 2025, tax: "9007199254740993.55", payroll: null, total: null }],
+  contracts: { count: "0", total: null },
+};
+const summary = {
+  profileId: p,
+  access: "summary",
+  checkedAt: "2026-11-20",
+  enhanced: false,
+  report: null,
+  reports: [],
+  request: null,
+  canRequest: false,
+  publication: { canPublish: false, sourceVersion: null },
+};
+const staff = {
+  ...summary,
+  access: "report",
+  report,
+  reports: [{ id: r, checkedAt: report.checkedAt }],
+  publication: { canPublish: false, sourceVersion: null },
+};
+const show = (tasks = false) =>
+  renderRoute("/", {
+    locale: "en",
+    routes: [
+      {
+        path: "/",
+        element: tasks ? <DiligenceTasks /> : <DiligenceCard profileId={p} companyName="Visible company" />,
+      },
+    ],
+  });
+afterEach(cleanup);
+describe("OP-03 diligence / IMBC-09", () => {
+  it("creates a scoped operator request, opens its thread and refreshes its pending outcome passively", async () => {
+    const me = actor("operator");
+    let created = false,
+      completed = false;
+    const post = vi.fn((_u: URL, i?: RequestInit) => {
+      created = true;
+      expect(new Headers(i?.headers).get("Idempotency-Key")).toMatch(/^[\da-f-]{36}$/i);
+      expect(new Headers(i?.headers).get("x-imbc-diligence-context")).toBe(catalogDownloadContext(me.user));
+      expect(JSON.parse(String(i?.body))).toEqual({ subject: "Check company", body: "Please confirm the date." });
+      return Response.json(request);
+    });
+    const get = vi.fn((_u: URL, i?: RequestInit) => {
+      if (new Headers(i?.headers).has("x-imbc-passive-read") && created) completed = true;
+      return Response.json({
+        ...summary,
+        canRequest: !created,
+        request: created
+          ? { ...request, ...(completed ? { status: "completed", completedAt: "2026-11-22T11:00:00Z" } : {}) }
+          : null,
+      });
+    });
+    stubApi({ "GET /api/auth/me": { body: me }, ["GET " + path]: get, ["POST " + path + "/requests"]: post });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: /request.*(check|update)/i }));
+    const panel = within(screen.getByRole("dialog"));
+    await user.clear(panel.getByLabelText("Subject"));
+    await user.type(panel.getByLabelText("Subject"), "Check company");
+    await user.clear(panel.getByLabelText("Message"));
+    await user.type(panel.getByLabelText("Message"), "Please confirm the date.");
+    await user.click(panel.getByRole("button", { name: "Send request" }));
+    expect((await screen.findByRole("link", { name: "Open conversation" })).getAttribute("href")).toBe(
+      "/operator/requests?inquiry=" + thread,
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await screen.findByText(/request completed/i);
+  });
+  it.each(["operator", "observer", "administrator"] as const)(
+    "never places report detail in %s markup, even if a wrong upstream projection is returned",
+    async (role) => {
+      stubApi({ "GET /api/auth/me": { body: actor(role) }, ["GET " + path]: { body: { ...staff, canRequest: true } } });
+      show();
+      await screen.findByText("20.11.2026");
+      expect(document.body.textContent).not.toContain("Internal review name");
+      expect(document.body.textContent).not.toContain("Source register");
+      expect(document.querySelector("[data-report-risk]")).toBeNull();
+      expect(screen.queryByRole("button", { name: /open.*report/i })).toBeNull();
+      if (role !== "operator") expect(screen.queryByRole("button", { name: /request.*(check|update)/i })).toBeNull();
+    },
+  );
+  it("opens all four report tabs, keeps missing different from zero and drops detail immediately on role change", async () => {
+    stubApi({ "GET /api/auth/me": { body: actor("director") }, ["GET " + path]: { body: staff } });
+    const { user, queryClient } = show();
+    await user.click(await screen.findByRole("button", { name: /open.*report/i }));
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    await screen.findByText("Internal review name");
+    await user.click(screen.getByRole("tab", { name: /register/i }));
+    await screen.findByText("Source register");
+    await user.click(screen.getByRole("tab", { name: /tax/i }));
+    expect(screen.getByRole("tabpanel").textContent?.replace(/[^0-9.]/g, "")).toContain("9007199254740993.55");
+    await user.click(screen.getByRole("tab", { name: /contract/i }));
+    expect(within(screen.getByRole("tabpanel")).getByText("0")).toBeTruthy();
+    await act(async () => {
+      queryClient.setQueryData(meKey, actor("observer"));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("lets the specialist select an existing report, answer once and revisit the same inquiry", async () => {
+    const done = { ...request, status: "completed", completedAt: "2026-11-22T11:00:00Z", reportId: r };
+    let saved = false;
+    const post = vi.fn((_url: URL, i?: RequestInit) => {
+      expect(JSON.parse(String(i?.body))).toEqual({ reportId: r, body: "The check is complete." });
+      saved = true;
+      return Response.json(done);
+    });
+    stubApi({
+      "GET /api/auth/me": { body: actor("expert") },
+      ["GET " + path]: { body: staff },
+      ["GET " + queue + "?status=pending"]: () =>
+        Response.json({
+          total: saved ? 0 : 1,
+          items: saved ? [] : [{ ...request, profileId: p, companyName: "Visible company", eligibleReportIds: [r] }],
+        }),
+      ["GET " + queue + "?status=completed"]: {
+        body: { total: 1, items: [{ ...done, profileId: p, companyName: "Visible company", eligibleReportIds: [] }] },
+      },
+      ["POST " + queue + "/" + task + "/complete"]: post,
+    });
+    const { user } = show(true);
+    await user.click(await screen.findByRole("button", { name: "Review request" }));
+    const panel = within(screen.getByRole("dialog"));
+    await panel.findByLabelText("Report version");
+    await user.selectOptions(panel.getByLabelText("Report version"), r);
+    await user.type(panel.getByLabelText("Reply"), "The check is complete.");
+    await user.click(panel.getByRole("button", { name: "Send reply" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("tab", { name: "Completed" }));
+    expect((await screen.findByRole("link", { name: "Open conversation" })).getAttribute("href")).toBe(
+      "/imbc/requests?inquiry=" + thread,
+    );
+  });
+  it("fetches a dated version explicitly; a failed history read never substitutes a newer report", async () => {
+    const previous = id(8),
+      old = {
+        ...report,
+        id: previous,
+        checkedAt: "2026-09-16",
+        overview: { companyName: "Past legal name", bin: null, taxRegime: null },
+      };
+    const fail = vi.fn(() => Response.json({}, { status: 404 }));
+    const read = vi
+      .fn()
+      .mockImplementationOnce(() => Response.json({ ...staff, report: old }))
+      .mockImplementation(fail);
+    stubApi({
+      "GET /api/auth/me": { body: actor("expert") },
+      ["GET " + path]: { body: { ...staff, reports: [...staff.reports, { id: previous, checkedAt: old.checkedAt }] } },
+      ["GET " + path + "?reportId=" + previous]: read,
+    });
+    const { user } = show();
+    await user.selectOptions(await screen.findByLabelText("Report version"), previous);
+    await user.click(screen.getByRole("button", { name: /open.*report/i }));
+    await screen.findByText("Past legal name");
+    expect(screen.queryByText("Internal review name")).toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /open.*report/i }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Past legal name")).toBeNull();
+    expect(screen.queryByText("Internal review name")).toBeNull();
+  });
+  it("publishes exact optional manual values for the canonical source version without contacting a provider", async () => {
+    const me = actor("expert"),
+      post = vi.fn((_u: URL, init?: RequestInit) => {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          expectedSourceVersion: "canonical-1",
+          manual: { taxRegime: "Ordinary", contracts: { count: "0", total: "9007199254740993.55" } },
+        });
+        return Response.json(report);
+      });
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: me },
+      ["GET " + path]: { body: { ...staff, publication: { sourceVersion: "canonical-1", canPublish: true } } },
+      ["POST " + path + "/reports"]: post,
+    });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: "Publish report version" }));
+    const panel = within(screen.getByRole("dialog"));
+    await user.type(panel.getByLabelText("Tax regime"), "Ordinary");
+    await user.type(panel.getByLabelText(/contract count|number of contracts|count/i), "0");
+    await user.type(panel.getByLabelText(/total/i), "9007199254740993.55");
+    await user.click(panel.getByRole("button", { name: "Publish report version" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(fetch.mock.calls.map((x) => String(x[0])).some((x) => x.includes("/runs") || x.includes("adata."))).toBe(
+      false,
+    );
+  });
+  it("renders tax rows as labelled cards on mobile and suppresses desktop-only operator compose", async () => {
+    mockSmallScreen(true);
+    stubApi({
+      "GET /api/auth/me": { body: actor("operator") },
+      ["GET " + path]: { body: { ...summary, canRequest: true } },
+    });
+    show();
+    await screen.findByText("20.11.2026");
+    expect(screen.queryByRole("button", { name: /request/i })).toBeNull();
+    cleanup();
+    stubApi({ "GET /api/auth/me": { body: actor("expert") }, ["GET " + path]: { body: staff } });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: /open.*report/i }));
+    await user.click(screen.getByRole("tab", { name: /tax payments/i }));
+    expect(screen.getByRole("tabpanel").querySelector("ul.mobile-card-list")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+  it("does not request either due diligence projection or SME tasks for a producer", async () => {
+    const fetch = stubApi({
+      "GET /api/auth/me": {
+        body: { ...actor("manufacturer"), user: { ...actor("manufacturer").user, organizationType: "manufacturer" } },
+      },
+    });
+    show();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(document.querySelector("[data-profile-diligence]")).toBeNull();
+    cleanup();
+    show(true);
+    await screen.findByText("This section is unavailable for your role.");
+    expect(fetch.mock.calls.map((x) => String(x[0])).some((x) => x.includes("portal-diligence"))).toBe(false);
+  });
+  it("does not offer an older report to settle a new request even if it is still in company history", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: actor("expert") },
+      ["GET " + path]: { body: staff },
+      ["GET " + queue + "?status=pending"]: {
+        body: {
+          total: 1,
+          items: [{ ...request, profileId: p, companyName: "Visible company", eligibleReportIds: [] }],
+        },
+      },
+    });
+    const { user } = show(true);
+    await user.click(await screen.findByRole("button", { name: "Review request" }));
+    const panel = within(screen.getByRole("dialog"));
+    await panel.findByText(/unused report version/i);
+    expect(panel.queryByLabelText("Report version")).toBeNull();
+    expect((panel.getByRole("button", { name: "Send reply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(panel.getByRole("link", { name: "Open company profile" }).getAttribute("href")).toBe("/companies/" + p);
+  });
+  it("retains the submitted body, private attachment and key when the operator retries a lost receipt", async () => {
+    const f = id(30),
+      keys: string[] = [],
+      payloads: unknown[] = [];
+    let pending = false;
+    const upload = vi.fn((_u: URL, i?: RequestInit) => {
+      expect(i?.body instanceof FormData).toBe(true);
+      return Response.json({ id: f, name: "request.pdf", mimeType: "application/pdf", sizeBytes: 4 });
+    });
+    const post = vi.fn((_u: URL, i?: RequestInit) => {
+      keys.push(new Headers(i?.headers).get("Idempotency-Key")!);
+      payloads.push(JSON.parse(String(i?.body)));
+      if (keys.length === 1) throw new TypeError("lost");
+      pending = true;
+      return Response.json(request);
+    });
+    stubApi({
+      "GET /api/auth/me": { body: actor("operator") },
+      ["GET " + path]: () => Response.json({ ...summary, canRequest: !pending, request: pending ? request : null }),
+      ["POST " + path + "/requests"]: post,
+      "POST /api/v1/inquiries/attachments": upload,
+    });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: /request.*(check|update)/i }));
+    const panel = within(screen.getByRole("dialog"));
+    await user.upload(
+      document.querySelector("#final-request-files") as HTMLInputElement,
+      new File(["test"], "request.pdf", { type: "application/pdf" }),
+    );
+    await panel.findByText("request.pdf");
+    await user.click(panel.getByRole("button", { name: "Send request" }));
+    await panel.findByText(/saving could not be confirmed/i);
+    await user.click(panel.getByRole("button", { name: "Send request" }));
+    await screen.findByRole("link", { name: "Open conversation" });
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(payloads[1]).toEqual(payloads[0]);
+    expect(payloads[0]).toMatchObject({ attachmentIds: [f] });
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+});

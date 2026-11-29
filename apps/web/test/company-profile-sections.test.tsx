@@ -288,7 +288,9 @@ const internalCard = (published: ReturnType<typeof operatorCard> | null) =>
   });
 
 function open(role: Role, body: unknown, locale: "en" | "ru" | "kk" = "en") {
-  stubApi({ "GET /api/auth/me": { body: me(role) }, [`GET ${API}`]: { body } });
+  stubApi({ "GET /api/auth/me": { body: me(role) }, [`GET ${API}`]: { body },
+    [`GET /api/v1/profiles/${ID}/portal-diligence`]: {body: {profileId:ID,access:"summary",checkedAt:"2026-10-01",enhanced:true,
+      report:null,reports:[],request:null,canRequest:false,publication:{canPublish:false,sourceVersion:null}}} });
   return renderRoute(`/companies/${ID}`, { locale });
 }
 const section = (tab: string) => document.getElementById(`sec-${tab}`) as HTMLElement;
@@ -312,7 +314,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     const grid = about.querySelector(".profile-info-grid") as HTMLElement;
     expect(grid).toBeTruthy();
     expect(Array.from(grid.querySelectorAll("h2")).map((h) => h.textContent)).toEqual([
-      P.card.company, P.card.category, P.card.legal, P.card.eondiris,
+      P.card.company, P.card.category, en.portalDiligence.review.title, en.privateWork.quickTitle, P.card.legal, P.card.eondiris,
     ]);
     const k = P.kv;
     expect(kvValue(about, k.legalName).querySelector("[translate=no]")?.textContent).toBe("Synthetic Works LLP");
@@ -379,8 +381,9 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(kvValue(about, k.profileUpdates).textContent).toContain(en.portal.catalogue.freshActive);
     expect(kvValue(about, k.profileUpdates).textContent).toContain("Updated 12.11.2026");
     expect(kvValue(about, en.profile.registeredAt).textContent).toBe("01.11.2026");
-    expect(kvValue(about, en.catalogCompany.lastDiligence).textContent).toBe("01.10.2026");
-    expect(kvValue(about, en.catalogCompany.enhancedDiligence).textContent).toBe(en.common.yes);
+    const diligence = within(about.querySelector("[data-profile-diligence]")! as HTMLElement);
+    expect(await diligence.findByText("01.10.2026")).toBeTruthy();
+    expect(diligence.getByText(en.portalDiligence.enhanced).nextElementSibling?.textContent).toBe(en.common.yes);
     expect(within(about).queryByText(ABSENT.cooperation)).toBeNull();
   });
 
