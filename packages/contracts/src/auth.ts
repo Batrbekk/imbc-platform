@@ -115,9 +115,10 @@ export function destinationFor(role: Role, saved: unknown): string {
   if (pathname === '/admin/audit/snapshots') return can(role, 'audit.read', 'e_administration') ? '/admin/audit' : home;
   if (pathname.startsWith('/admin/audit/snapshots/') && role !== 'director') return home;
   if ((pathname === '/lps/audit' || pathname.startsWith('/lps/audit/')) && (role === 'operator' || !can(role, 'lps.read', 'g_lps'))) return home;
-  for (const [page, action] of GUARDED_PAGES)
   // GEN-13: the observer's open projects are a separate route, never a grant to staff or operator subroutes.
   if (role === 'observer' && pathname === '/lps') return can(role, 'lps.read_open_projects', 'g_lps') ? target : home;
+  for (const [page, action] of GUARDED_PAGES) {
     if ((pathname === page || pathname.startsWith(`${page}/`)) && !can(role, action)) return home;
+  }
   return target;
 }
