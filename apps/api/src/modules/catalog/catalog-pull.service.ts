@@ -22,7 +22,11 @@ const utc=(column:SQL)=>sql`to_char(${column} at time zone 'UTC','YYYY-MM-DD"T"H
 @Injectable()
 export class CatalogPullService{
  constructor(@Inject(DB)private readonly db:Database,private readonly audit:AuditService,private readonly catalog:CatalogService,@Inject(OBJECT_STORAGE)private readonly storage:ObjectStorage,@Inject(ENV)private readonly env:Env){}
- private async manage<T>(actor:AuthUser,route:string,tx:Database|undefined,run:(tx:Database)=>Promise<T>):Promise<T>{
+ private async manage<T>(actor:AuthUser,route:string,tx:Database|undefined,run:(tx:Database)=>Promise<T>,write=false):Promise<T>{
+  if(!tx&&write){
+   try{return await this.db.transaction(raw=>this.manage(actor,route,raw as unknown as Database,run),{isolationLevel:'read committed'});}
+   catch(error){if(error instanceof ProblemException&&error.getStatus()===403)await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'pull_api.manage',objectType:'route',objectId:route,outcome:'denied'}).catch(()=>undefined);throw error;}
+  }
   if(!tx)return catalogSnapshot(this.db,this.audit,actor,'pull_api.manage',route,run);
   // The HTTP path already holds the original session in this transaction.
   await tx.execute(sql`select pg_advisory_xact_lock_shared(19761118,40)`);
@@ -43,27 +47,32 @@ export class CatalogPullService{
      from api_access where organization_id=${organizationId} order by issued_at desc,id`)).rows;
   });
  }
- async issue(actor:AuthUser,organizationId:string,expiresAt:string|null,tx?:Database){
+ async issue(actor:AuthUser,organizationId:string,expiresAt:string|null,tx?:Database,purpose?:string){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
    await this.operator(db,organizationId,true);
    if(expiresAt&&new Date(expiresAt)<=new Date())throw new ProblemException(400,'invalid_input','Срок должен быть в будущем');
-   const revoked=(await db.execute<{id:string}>(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id}
-     where organization_id=${organizationId} and revoked_at is null returning id`)).rows;
+   // The organization lock serializes allocation under READ COMMITTED; closing an expired slot never impersonates an explicit revocation.
+   await db.execute(sql`update api_access set slot_released_at=clock_timestamp() where organization_id=${organizationId}
+     and revoked_at is null and slot_released_at is null and expires_at<=clock_timestamp()`);
+   const slot=(await db.execute<{id:number}>(sql`select candidate.id from (values (1),(2)) candidate(id)
+     where not exists(select 1 from api_access k where k.organization_id=${organizationId} and k.slot=candidate.id and k.slot_released_at is null and k.revoked_at is null)
+     order by candidate.id limit 1`)).rows[0]?.id;
+   if(!slot)throw new ProblemException(409,'pull_api_two_key_limit','У организации уже два действующих ключа.');
    const prefix=randomBytes(6).toString('hex'),key=`${prefix}.${randomBytes(32).toString('hex')}`;
    const receipt=(await db.execute<{id:string;keyPrefix:string;issuedAt:string;expiresAt:string|null}>(sql`
-     insert into api_access(organization_id,key_prefix,key_hash,issued_by,expires_at)
-       values(${organizationId},${prefix},${createHash('sha256').update(key).digest('hex')},${actor.id},${expiresAt}::timestamptz)
+     insert into api_access(organization_id,key_prefix,key_hash,issued_by,expires_at,slot,purpose)
+       values(${organizationId},${prefix},${createHash('sha256').update(key).digest('hex')},${actor.id},${expiresAt}::timestamptz,${slot},${purpose?.trim()||null})
      returning id,key_prefix as "keyPrefix",${utc(sql`issued_at`)} as "issuedAt",${utc(sql`expires_at`)} as "expiresAt"`)).rows[0]!;
    await this.audit.record({
     userId:actor.id,organizationId,action:'pull_api.issued',objectType:'api_access',objectId:receipt.id,
-    diff:{revokedCredentialIds:revoked.map(row=>row.id)},
+    diff:{slot},
    },db);
    return {...receipt,key};
-  });
+  },true);
  }
  async revoke(actor:AuthUser,organizationId:string,id:string,tx?:Database){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId/:id',tx,async db=>{
-   await this.operator(db,organizationId);
+   await this.operator(db,organizationId,true);
    const row=(await db.execute(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id}
      where id=${id} and organization_id=${organizationId} and revoked_at is null
      returning id,${utc(sql`revoked_at`)} as "revokedAt"`)).rows[0];
@@ -75,7 +84,7 @@ export class CatalogPullService{
      from api_access where id=${id} and organization_id=${organizationId} and revoked_at is not null`)).rows[0];
    if(!already)throw new ProblemException(404,'not_found','Ключ не найден');
    return already;
-  });
+  },true);
  }
  async confirmIssued(actor:AuthUser,organizationId:string,receipt:{id:string;keyPrefix:string},tx:Database){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
@@ -94,8 +103,8 @@ export class CatalogPullService{
   try{return await catalogPolicySnapshot(this.db,async tx=>{
     const credential=(await tx.execute<{id:string;organizationId:string}>(sql`
       select k.id,k.organization_id as "organizationId" from api_access k join organizations o on o.id=k.organization_id and o.type='operator'
-      where k.key_prefix=${key.slice(0,12)} and k.key_hash=${createHash('sha256').update(key).digest('hex')} and k.revoked_at is null
-      and (k.expires_at is null or k.expires_at>current_timestamp) for share of k,o`)).rows[0];
+      where k.key_prefix=${key.slice(0,12)} and k.key_hash=${createHash('sha256').update(key).digest('hex')} and k.revoked_at is null and k.slot_released_at is null
+      and (k.expires_at is null or k.expires_at>clock_timestamp()) for share of k,o`)).rows[0];
     if(!credential)throw new ProblemException(401,'unauthenticated','Недействительный API ключ');
     organizationId=credential.organizationId;
 

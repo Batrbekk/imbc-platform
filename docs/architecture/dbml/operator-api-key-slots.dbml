@@ -1,0 +1,17 @@
+// ADM-07 / specification-3 §129. Availability is derived from expiry and explicit revocation.
+// The SQL partial unique index also excludes historically expired slots released on a later issuance.
+Table api_access {
+ id uuid [pk]
+ organization_id uuid [not null, ref: > organizations.id]
+ slot integer [not null, default: 1, note: '1 or 2; unrevoked / unreleased pair is unique']
+ key_prefix text [not null, unique]
+ key_hash text [not null]
+ purpose text [note: 'Optional human label, restricted to 160 characters. No secret is stored in this field.']
+ issued_by uuid [ref: > user_accounts.id]
+ issued_at timestamptz [not null]
+ expires_at timestamptz
+ last_used_at timestamptz
+ revoked_at timestamptz
+ revoked_by uuid [ref: > user_accounts.id]
+ slot_released_at timestamptz [note: 'Natural expiry: freeing its slot never records a fictitious explicit revocation.']
+}

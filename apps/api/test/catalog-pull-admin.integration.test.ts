@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -20,7 +20,8 @@ import { adminSessionScope } from '../src/modules/auth/admin-session-scope.js';
 import type { AuthContext } from '../src/modules/auth/auth.types.js';
 import { SessionGuard } from '../src/modules/auth/guards.js';
 import { SessionService } from '../src/modules/auth/session.service.js';
-import { CatalogPullAdminController } from '../src/modules/catalog/catalog-delivery.controller.js';
+import { CatalogService } from '../src/modules/catalog/catalog.service.js';
+import { CatalogPullAdminController, CatalogPullController } from '../src/modules/catalog/catalog-delivery.controller.js';
 import { CatalogPullService } from '../src/modules/catalog/catalog-pull.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { nativeContext } from './support/native-cohort.js';
@@ -30,6 +31,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
   vi.setConfig({ hookTimeout: 90000, testTimeout: 30000 });
   let owner: pg.Pool, runtime: pg.Pool, app: NestExpressApplication, base: string;
   let organizationId: string, credentialId: string, actorId: string, actorOrganizationId: string;
+  const originalKey='000000000000.'+randomBytes(32).toString('hex');
   let browser: { token: string; id: string };
   const role = 'pull_audit_' + randomUUID().replaceAll('-', ''), password = randomUUID();
   const env = { SESSION_COOKIE_NAME: 'imbc-session', PUBLIC_URL: 'https://pull-audit.local' } as Env;
@@ -37,7 +39,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
   beforeAll(async () => {
     owner = openTestPool();
     await resetDatabase(owner);
-    await migrateThrough(owner);
+    await migrateThrough(owner,'0081_admin_manufacturer_registry');
     await owner.query(`create role ${pg.escapeIdentifier(role)} login password '${password}'`);
     await applyAppRoleGrants(owner, role);
     const url = new URL(nativeContext().connectionString);
@@ -67,15 +69,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
     actorId = account.id;
     organizationId = (await owner.query("insert into organizations(type,name) values('operator',$1) returning id",
       ['Pull audit fixture ' + randomUUID()])).rows[0].id;
-    // An inert synthetic row exercises revoke/rotation preservation without issuing any usable credential.
+    // Persist a synthetic legacy credential before migration; the plaintext never enters diagnostics.
     credentialId = (await owner.query(`insert into api_access(organization_id,key_prefix,key_hash,issued_by)
-      values($1,'000000000000',$2,$3) returning id`, [organizationId, '0'.repeat(64), actorId])).rows[0].id;
+      values($1,'000000000000',$2,$3) returning id`, [organizationId, createHash('sha256').update(originalKey).digest('hex'), actorId])).rows[0].id;
+    await migrateThrough(owner);await applyAppRoleGrants(owner,role);
     browser = await sessions.create({ userId: actorId, authVersion: account.auth_version, idToken: null,
       idpSessionId: randomUUID(), idpAuthTime: new Date(), ip: null, userAgent: 'synthetic-pull-audit' });
     await db.update(schema.sessions).set({ mfaPassed: true }).where(eq(schema.sessions.id, browser.id));
     await sessions.acceptResponsibility(actorId, null);
-    const pull = new CatalogPullService(db, audit, {} as never, {} as never, env);
-    @Module({ controllers: [CatalogPullAdminController], providers: [
+    const pull = new CatalogPullService(db, audit, new CatalogService(db,{} as never,audit), {} as never, env);
+    @Module({ controllers: [CatalogPullAdminController,CatalogPullController], providers: [
       { provide: ENV, useValue: env }, { provide: POLICY, useValue: await loadDatabasePolicy(db) },
       { provide: SessionService, useValue: sessions }, { provide: AuditService, useValue: audit },
       { provide: CatalogPullService, useValue: pull },
@@ -95,6 +98,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
     ...(method === 'POST' ? { body: '{}' } : {}),
   });
 
+  const pullStatus=async(k:string)=>{const r=await fetch(base+'/api/v1/pull/catalog',{headers:{authorization:'Bearer '+k}});await r.arrayBuffer();return r.status;};
+  it('preserves the original synthetic pre-0082 key, ID, hash and access after migration',async()=>{
+    const result=await owner.query('select slot,key_hash from api_access where id=$1 and organization_id=$2 and revoked_at is null and slot_released_at is null',[credentialId,organizationId]);
+    expect(result.rows[0].slot).toBe(1);expect(result.rows[0].key_hash===createHash('sha256').update(originalKey).digest('hex')).toBe(true);
+    expect(await pullStatus(originalKey)).toBe(200);
+  });
   it('a stale allowing guard reaches DB policy denial; GET/POST/DELETE each roll back and persist exactly one sanitized audit', async () => {
     const initial = await request('GET');
     expect(initial.status).toBe(200);
@@ -122,6 +131,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
     }
   });
 
+  it('reserves at most two independent live keys under concurrent HTTP issuance; a third fails without revoking another integration', async () => {
+    const fresh=(await owner.query("insert into organizations(type,name) values('operator','Synthetic independent clients') returning id")).rows[0].id;
+    const legacy=organizationId;organizationId=fresh;
+    try{
+      const results=await Promise.all([request('POST'),request('POST'),request('POST')]);
+      expect(results.map(r=>r.status).sort()).toEqual([201,201,409]);
+      const issued=[];for(const r of results)if(r.status===201){const item=pullAdminIssuedSchema.safeParse(await r.json());if(!item.success)throw new Error('Invalid synthetic issue receipt');issued.push(item.data);}
+      const first=issued[0]!,second=issued[1]!;
+      const matches=async(receipt:typeof first)=>{const row=(await owner.query('select key_hash from api_access where organization_id=$1 and id=$2 and revoked_at is null and (expires_at is null or expires_at>now())',[fresh,receipt.id])).rows[0];return Boolean(row&&row.key_hash===createHash('sha256').update(receipt.key).digest('hex'));};
+      expect(await matches(first)&&await matches(second)).toBe(true);expect(await pullStatus(first.key)).toBe(200);expect(await pullStatus(second.key)).toBe(200);expect((await request('DELETE',first.id)).status).toBe(200);
+      expect(await matches(first)).toBe(false);expect(await matches(second)).toBe(true);expect(await pullStatus(first.key)).toBe(401);expect(await pullStatus(second.key)).toBe(200);expect(await pullStatus(originalKey)).toBe(200);
+      const nextOffered=await Promise.all([request('POST'),request('POST')]);expect(nextOffered.map(r=>r.status).sort()).toEqual([201,409]);
+      const limitResults=await Promise.all(results.filter(r=>r.status===409).map(r=>r.json()));expect(limitResults[0].code).toBe('pull_api_two_key_limit');
+      await owner.query("update api_access set expires_at=now()-interval '1 second' where id=$1",[second.id]);
+      const replacement=await request('POST');expect(replacement.status).toBe(201);expect(await matches(second)).toBe(false);expect(await pullStatus(second.key)).toBe(401);
+      const closed=(await owner.query('select revoked_at,slot_released_at from api_access where id=$1',[second.id])).rows[0];expect(closed.revoked_at).toBeNull();expect(closed.slot_released_at).toBeTruthy();
+      const found=await owner.query('select count(*)::int n from api_access where organization_id=$1 and revoked_at is null and (expires_at is null or expires_at>now())',[fresh]);expect(found.rows[0].n).toBe(2);
+    }finally{organizationId=legacy;}
+  });
   it('issues, confirms and revokes through the real session guard without exposing the synthetic secret to test diagnostics', async () => {
     const response = await request('POST');
     expect(response.status).toBe(201);
@@ -143,7 +171,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
       expect(listed.success).toBe(true);
       if (!listed.success) throw new Error('Synthetic metadata contract rejected');
       const active = listed.data.credentials.filter(row => row.revokedAt === null);
-      expect(active.length === 1 && active[0]?.id === receipt.id && active[0]?.keyPrefix === receipt.keyPrefix).toBe(true);
+      expect(active.length === 2 && active.some(r=>r.id===credentialId) && active.some(r=>r.id===receipt.id && r.keyPrefix===receipt.keyPrefix)).toBe(true);
       expect(JSON.stringify(listed.data).includes(receipt.key)).toBe(false);
       const issuedAudit = (await owner.query("select count(*)::int n from audit_entries where action='pull_api.issued' and object_id=$1", [receipt.id])).rows[0].n;
       expect(issuedAudit).toBe(1);

@@ -41,8 +41,10 @@ const sameScope = (a: Scope | null, b: Scope) =>
 const currentKey = (row: PullAdminCredential) =>
   row.revokedAt === null && (row.expiresAt === null || Date.parse(row.expiresAt) > Date.now());
 function exactActiveCredential(rows: readonly PullAdminCredential[], issued: IssuedCredential) {
-  const active = rows.filter(currentKey), credential = active[0];
-  return active.length === 1 && credential && credential.id === issued.id && credential.keyPrefix === issued.keyPrefix &&
+  const active=rows.filter(currentKey);
+  if(active.length>2||new Set(active.map(r=>r.id)).size!==active.length||new Set(active.map(r=>r.keyPrefix)).size!==active.length)return null;
+  const credential=active.find(r=>r.id===issued.id);
+  return credential && credential.id === issued.id && credential.keyPrefix === issued.keyPrefix &&
     credential.issuedAt === issued.issuedAt && credential.expiresAt === issued.expiresAt ? credential : null;
 }
 const scopedRefusal = (error: unknown): error is ApiError =>
@@ -70,7 +72,9 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const [checking, setChecking] = useState(false);
   const [confirmation, setConfirmation] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<"revoked" | "revokeFailed" | "actionCancelled" | null>(null);
+  const [notice, setNotice] = useState<"revoked" | "revokeFailed" | "actionCancelled" | "twoKeyLimit" | null>(null);
+  const beforeIssuance=useRef(new Map<string,Set<string>>());
+  const unresolved=(_org:string,rows:readonly PullAdminCredential[])=>rows.some(currentKey);
   const [ambiguous, setAmbiguous] = useState<ReadonlySet<string>>(() => new Set());
   const [secret, setSecret] = useState<Disclosure | null>(null);
   const [copyStatus, setCopyStatus] = useState<"copied" | "copyFailed" | null>(null);
@@ -261,7 +265,8 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   async function perform(action: Action) {
     if (!orgId || !forTarget(orgId) || previousOperation.current || metadata?.target !== orgId) return;
     const rows = metadata.rows;
-    if (action.kind === "issue" && ambiguous.has(orgId) && rows.some(row => row.revokedAt === null)) return;
+    if(action.kind==="issue"&&(rows.filter(currentKey).length>=2||(ambiguous.has(orgId)&&unresolved(orgId,rows))))return;
+    if(action.kind==="issue")beforeIssuance.current.set(orgId,new Set(rows.filter(currentKey).map(row=>row.id)));
     if (action.kind === "revoke" && !rows.some(row => row.id === action.row.id && !row.revokedAt)) return;
     const op: Operation = { target: orgId, action, controller: new AbortController(), dispatched: false };
     const { signal } = op.controller;
@@ -300,6 +305,9 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         if (!result.success || result.data.organizationId !== op.target || result.data.sessionScope !== scope.sessionScope ||
           result.data.id !== action.row.id) throw new Error("pull scope mismatch");
         if (!await checkSession(op.target, signal) || !current()) return;
+        if(ambiguous.has(op.target)&&!beforeIssuance.current.get(op.target)?.has(action.row.id)&&!rows.some(r=>r.id!==action.row.id&&currentKey(r)&&!beforeIssuance.current.get(op.target)?.has(r.id))){
+          setAmbiguous(old=>{const next=new Set(old);next.delete(op.target);return next;});
+        }
         setNotice("revoked");
       }
     } catch (error) {
@@ -309,6 +317,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
         return;
       }
       if (!op.dispatched) setNotice("actionCancelled");
+      else if (error instanceof ApiError && error.code==="pull_api_two_key_limit") setNotice("twoKeyLimit");
       else if (action.kind === "issue") markAmbiguous(op.target);
       else setNotice("revokeFailed");
     } finally {
@@ -383,7 +392,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
             </Alert> : orgId && rows === null ? <p role="status">{t("loading")}</p> : null}
             {rows !== null && <>
               <div className="flex flex-wrap gap-2">
-                <Button disabled={busy || (uncertain && rows.some(row => row.revokedAt === null))}
+                <Button disabled={busy || rows.filter(currentKey).length>=2 || (uncertain && !!orgId && unresolved(orgId,rows))}
                   onClick={() => setConfirmation({ kind: "issue" })}>{t("issue")}</Button>
                 <Button variant="outline" disabled={busy} onClick={refresh}>{t("refresh")}</Button>
               </div>

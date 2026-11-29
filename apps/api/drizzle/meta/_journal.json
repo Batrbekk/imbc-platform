@@ -575,6 +575,13 @@
       "when": 1795967515288,
       "tag": "0081_admin_manufacturer_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795968273714,
+      "tag": "0082_operator_api_key_slots",
+      "breakpoints": true
     }
   ]
 }

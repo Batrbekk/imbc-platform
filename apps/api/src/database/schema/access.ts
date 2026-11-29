@@ -233,6 +233,9 @@ export const apiAccess = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id),
+    slot: integer('slot').notNull().default(1),
+    releasedAt: timestamp('slot_released_at', {withTimezone:true}),
+    purpose: text('purpose'),
     keyPrefix: text('key_prefix').notNull(),
     keyHash: text('key_hash').notNull(),
     issuedBy: uuid('issued_by').references(() => userAccounts.id),
@@ -244,6 +247,9 @@ export const apiAccess = pgTable(
   },
   (t) => [
     uniqueIndex('api_access_prefix_uq').on(t.keyPrefix),
-    uniqueIndex('api_access_active_org_uq').on(t.organizationId).where(sql`${t.revokedAt} is null`),
+    uniqueIndex('api_access_active_slot_uq').on(t.organizationId,t.slot).where(sql`${t.revokedAt} is null and ${t.releasedAt} is null`),
+    check('api_access_slot_ck',sql`${t.slot} in (1,2)`),
+    check('api_access_released_ck',sql`${t.releasedAt} is null or (${t.expiresAt} is not null and ${t.releasedAt} >= ${t.expiresAt})`),
+    check('api_access_purpose_ck',sql`${t.purpose} is null or char_length(btrim(${t.purpose})) between 1 and 160`),
   ],
 );

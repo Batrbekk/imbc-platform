@@ -101,6 +101,15 @@ it.each([401, 403, 404])("clears an already disclosed key when automatic scoped 
   expect(copied).not.toHaveBeenCalled();
 });
 
+it("retains the neighbouring active key, confirms the newly issued one, and disables a third issuance", async()=>{
+  const second={...row,id:uuid(22),keyPrefix:'e'.repeat(12)};
+  let issuedFlag=false;const view=open({["GET "+path]:()=>json({body:{...bound,credentials:issuedFlag?[second,row]:[second]}}),["POST "+path]:()=>{issuedFlag=true;return json(issueReply);}});
+  const copy=vi.spyOn(navigator.clipboard,"writeText").mockResolvedValue(undefined);
+  await choose(view.user);await screen.findByText(second.keyPrefix);await issue(view.user);
+  const dlg=await screen.findByRole("dialog",{name:"New API key"});await view.user.click(within(dlg).getByRole("button",{name:"Copy key"}));
+  await waitFor(()=>expect(copy).toHaveBeenCalledExactlyOnceWith(key));
+  expect((screen.getByRole("button",{name:"Issue key"}) as HTMLButtonElement).disabled).toBe(true);
+});
 it.each([
   ["policy denial", { status: 403, body: { code: "forbidden" } }],
   ["different operator", { body: { ...bound, organizationId: other, credentials: [row] } }],
