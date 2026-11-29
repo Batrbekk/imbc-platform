@@ -134,8 +134,8 @@ describe("OP-07 portal route and editorial UI", () => {
     await screen.findByText(en.portalNews.error);
     expect(document.querySelector('[data-cabinet-result="news-feed"]')).toBeNull();
   });
-  it("renders real phone records and requires all translations before a single publication request", async () => {
-    mockSmallScreen(true);
+  it("allows phone previews only; on desktop requires all translations before a single publication request", async () => {
+    const media=mockSmallScreen(true);
     let saved: Record<string, unknown> | undefined;
     let header: string | null = null;
     stubApi({
@@ -152,6 +152,8 @@ describe("OP-07 portal route and editorial UI", () => {
     await screen.findByRole("button", { name: "Pumps" });
     expect(document.querySelector('[data-cabinet-result="admin-news"] .mobile-card-open')).toBeTruthy();
     expect(document.querySelector('[data-cabinet-result="admin-news"] table')).toBeNull();
+    expect(screen.queryByRole("button",{name:en.portalNews.add})).toBeNull();
+    media.set(false);
     await user.click(screen.getByRole("button", { name: en.portalNews.add }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: en.portalNews.publish }));

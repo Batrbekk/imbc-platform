@@ -1,7 +1,7 @@
+import {AdminContentFrame} from '@/features/admin-portal/content-frame';
 import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
 import {
   catalogDownloadContext,
   portalNewsEditorialList,
@@ -14,7 +14,7 @@ import {
 import { api } from "@/lib/api";
 import { useMe, type Me } from "@/lib/session";
 import { useFormat } from "@/i18n/format";
-import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { DataTable } from "@/portal/ui/data-table";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { RowMenu } from "@/portal/ui/row-menu";
@@ -42,7 +42,7 @@ export function NewsEditorialPage() {
     t = useTranslations("portalNews");
   if (!me.data || me.isError) return <p role="status">{t(me.isError ? "denied" : "loading")}</p>;
   if (me.data.user.role !== "administrator") return <p role="alert">{t("denied")}</p>;
-  return <Manager key={me.data.user.id + me.data.user.organizationId} user={me.data.user} />;
+  return <AdminContentFrame current="news"><Manager key={me.data.user.id + me.data.user.organizationId} user={me.data.user} /></AdminContentFrame>;
 }
 function Manager({ user }: { user: Me["user"] }) {
   const t = useTranslations("portalNews"),
@@ -91,7 +91,7 @@ function Manager({ user }: { user: Me["user"] }) {
       name={n.title[lang]}
       fa="ed-news-menu"
       fv={n.id}
-      items={(["preview", "edit", "visibility", "delete"] as const).map((k) => ({
+      items={(phone?(["preview"] as const):(["preview", "edit", "visibility", "delete"] as const)).map((k) => ({
         id: "ed-news-" + k,
         label: t(k === "visibility" ? (n.state === "published" ? "hide" : "publish") : k),
         danger: k === "delete",
@@ -118,11 +118,9 @@ function Manager({ user }: { user: Me["user"] }) {
         <div>
           <h1 className="section-title">{t("manager")}</h1>
         </div>
-        <Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />
+        {!phone&&<Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />}
       </div>
-      <Link className="final-link" to="/admin/forecast">
-        {t("back")}
-      </Link>
+
       <div className="editorial-info">
         <Icon name="info" />
         <p>{t("intro")}</p>
@@ -199,7 +197,7 @@ function Manager({ user }: { user: Me["user"] }) {
           )}
         </div>
       )}
-      {modal && (
+      {modal && (!phone||modal.kind==="preview") && (
         <NewsEditor
           key={modal.kind + ("item" in modal ? modal.item.id : "+")}
           user={user}
@@ -247,7 +245,7 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
     set((old) => ({ ...old, [field]: v }));
   }
   async function save() {
-    if (inFlight.current || err === t("saveError")) return;
+    if (window.matchMedia(SMALL_SCREEN_QUERY).matches || inFlight.current || err === t("saveError")) return;
     if (editing && !portalNewsWrite.safeParse(p).success) {
       E(t("missing"));
       L(langs.find((loc) => !p.title[loc].trim() || !p.body[loc].trim()) ?? l);

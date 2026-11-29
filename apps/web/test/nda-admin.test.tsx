@@ -5,6 +5,7 @@ import type { Me } from "@/lib/session";
 import en from "../messages/en.json";
 import { problem, stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
+import { mockSmallScreen } from "./support/media";
 
 const path = "/api/v1/admin/nda/versions";
 const route = "/admin/nda";
@@ -43,6 +44,20 @@ function body(init: RequestInit | undefined): PublishNdaVersionInput {
 }
 
 describe("administrator NDA", () => {
+  it("ADM-04: on a phone opens a scoped agreement from its history card without an edit or publication action", async () => {
+    mockSmallScreen(true);
+    const calls = stubApi({
+      "GET /api/auth/me": { body: session }, [`GET ${path}`]: { body: page(8) },
+      [`GET ${path}/8`]: { body: { ...version(8), body: text } },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    const cards = await screen.findByRole("list", { name: t.history });
+    await user.click(within(cards).getByRole("button", { name: namedVersion(8) }));
+    await screen.findByText((_content, node) => node?.textContent === text);
+    expect(screen.queryByRole("textbox", { name: t.body })).toBeNull();
+    expect(calls.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+  });
+
   it("browses older versions by cursor and renders the archived agreement as text", async () => {
     stubApi({
       "GET /api/auth/me": { body: session },

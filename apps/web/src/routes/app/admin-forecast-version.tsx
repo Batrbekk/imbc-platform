@@ -1,3 +1,5 @@
+import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
+import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {
   forecastAdminPreviewSchema, forecastAdminReviewRowsSchema, forecastEditionPublicationReceiptSchema,
   forecastPublicationStatement, forecastResolutionStatement, forecastRowDecisionReceiptSchema, forecastVersionIdSchema,
@@ -64,6 +66,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
 }) {
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
+  const small=useSmallScreen();
   const ids = useId();
   const endpoint = `/v1/admin/forecast/versions/${versionId}`;
   const queryKey = ["forecast-admin-version", scope.expectedAccountId, scope.expectedOrganizationId, versionId];
@@ -102,6 +105,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
   const decide = useMutation({
     gcTime: 0,
     mutationFn: async (input: ForecastAdminDecisionInput) => {
+      if(window.matchMedia(SMALL_SCREEN_QUERY).matches)throw new Error("Desktop action unavailable");
       const result = forecastRowDecisionReceiptSchema.parse(await api<unknown>(endpoint + "/decisions", { method: "POST", json: input }));
       if (result.versionId !== versionId || result.rowNumber !== input.rowNumber
           || result.decidedBy !== scope.expectedAccountId || result.kind !== input.kind) throw new Error("scope");
@@ -127,6 +131,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
   const publish = useMutation({
     gcTime: 0,
     mutationFn: async (input: ForecastAdminPublishInput) => {
+      if(window.matchMedia(SMALL_SCREEN_QUERY).matches)throw new Error("Desktop action unavailable");
       const result = forecastEditionPublicationReceiptSchema.parse(await api<unknown>(endpoint + "/publish", { method: "POST", json: input }));
       if (result.versionId !== versionId || result.publishedBy !== scope.expectedAccountId ||
           result.scopeSha256 !== input.reviewedScopeSha256 ||
@@ -205,7 +210,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
           }}>{t("next")}</Button>
         </nav>
       )}
-      {decisionVisible && !isPublished && (
+      {!small&&decisionVisible && !isPublished && (
         <Card>
           <CardHeader><CardTitle>{t("rowDecision", { row: format.number(choice.row.rowNumber) })}</CardTitle></CardHeader>
           <CardContent>
@@ -231,7 +236,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
       )}
       {decide.isError && <Status>{t(decide.error instanceof ApiError && decide.error.code === "forecast_correction_kpved_confirmation_required"
         ? "confirmOriginalKpved" : "failed")}</Status>}
-      {!isPublished && (
+      {!small&&!isPublished && (
         <Card>
           <CardHeader><CardTitle>{t("publishTitle")}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
@@ -257,13 +262,14 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
 function EligiblePage({ data, edition }: { data: Extract<ForecastAdminReviewRows, { kind: "eligible" }>; edition: ForecastAdminPreview }) {
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
-  const locale = useLocale();
+  const locale = useLocale(),small=useSmallScreen();
   function label(id: string) {
     const item = edition.classificationLabels[id];
     const translation = locale === "en" || locale === "ru" || locale === "kk" ? item?.names[locale] : undefined;
     return item ? translation || item.names.kk || item.names.ru || item.names.en || item.code : "—";
   }
   if (!data.rows.length) return <p role="status">{t("noRows")}</p>;
+  if(small)return <MobileCardList label={t('eligible')}>{data.rows.map(r=><MobileRowCard key={r.rowNumber} title={r.description} fields={[{label:t('row'),value:format.number(r.rowNumber)},{label:t('tnVed'),value:r.tnVedCode},{label:t('forecast_commodity'),value:label(r.commodityId)},{label:t('forecast_subcommodity'),value:label(r.subcommodityId)},{label:t('unit'),value:label(r.unitId)},{label:t('quantity'),value:format.decimal(r.totalQuantity)}]}/>)}</MobileCardList>;
   const cols = ["row", "itemDescription", "tnVed", "forecast_commodity", "forecast_subcommodity", "unit", "quantity"] as const;
   return (
     <Table aria-label={t("eligible")}>
@@ -285,8 +291,19 @@ function IssuePage({ data, disabled, choose }: { data: Extract<ForecastAdminRevi
   disabled: boolean; choose: (row: IssueRow, action: Choice["kind"]) => void;
 }) {
   const t = useTranslations("forecastAdmin");
-  const format = useFormat();
+  const format = useFormat(),small=useSmallScreen();
   if (!data.rows.length) return <p role="status">{t("noRows")}</p>;
+  if (small) return (
+    <MobileCardList label={t("issues")}>{data.rows.map(row => (
+      <MobileRowCard key={row.rowNumber} title={t("row") + " " + format.number(row.rowNumber)} fields={[
+        ...row.issues.map(issue => ({
+          label: t(`fields.${issue.field}`),
+          value: <>{t(`problems.${issue.problem}`)}{issue.sourceCell?.value && <> · <span>{issue.sourceCell.value}</span></>}</>,
+        })),
+        { label: t("decision"), value: row.decision && t(`decisions.${row.decision}`) },
+      ]}/>
+    ))}</MobileCardList>
+  );
   return (
     <Table aria-label={t("issues")}>
       <TableHeader><TableRow>{(["row", "reportedProblems", "decision"] as const).map(key => <TableHead key={key} scope="col">{t(key)}</TableHead>)}</TableRow></TableHeader>

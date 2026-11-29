@@ -1,3 +1,9 @@
+import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
+import {AdminContentFrame} from '@/features/admin-portal/content-frame';
+import {PortalPageTitle} from '@/portal/ui/page-title';
+import {Panel} from '@/portal/ui/panel';
+import {Button as PortalButton} from '@/portal/ui/button';
+import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
 import {
   forecastIntakeAliasBytes, forecastIntakeAliasesSchema, forecastIntakeApprovalReceiptSchema,
   forecastAdminVersionsSchema, forecastIntakeReviewSchema, forecastIntakeStageReceiptSchema, forecastPreparationStatement,
@@ -30,27 +36,25 @@ const matchingScope = (expected: ForecastAdminScope, actual: ForecastAdminScope)
 const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", scope.expectedAccountId, scope.expectedOrganizationId] as const;
 
 export function AdminForecastImportPage() {
-  const t = useTranslations("forecastAdmin"), news = useTranslations("portalNews"), help=useTranslations("portalHelp");
+  const t=useTranslations("forecastAdmin"), c=useTranslations("adminContent"), small=useSmallScreen();
+  const [opening,setOpening]=useState(false);
   const me = useMe({ revalidateSensitiveView: true });
   const user = me.isError ? null : me.data?.user;
   const scope = user?.role === "administrator" && user.organizationType === "imbc"
     ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
   return (
-    <section className="min-w-0 max-w-5xl space-y-5 print:hidden">
-      <PageTitle title={t("title")} />
-      <header className="space-y-1">
-        <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("description")}</p>
-      </header>
-      {scope ? (
-        <div key={JSON.stringify(scope)} className="space-y-5">
-          <Link className="final-link" to="/admin/content/news">{news("manager")}</Link>
-          <Link className="final-link" to="/admin/content/help">{help("centre")}</Link>
-          <ImportForm scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
-          <VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
-        </div>
-      ) : me.isPending ? <p role="status">{t("loading")}</p> : <Status>{t("forbidden")}</Status>}
-    </section>
+    <AdminContentFrame current="forecast">
+      <div className="space-y-4" data-publication="forecast">
+        <PageTitle title={c('title')}/>
+        <PortalPageTitle title={c('forecast')} subtitle={t('description')} actions={scope&&!small?<PortalButton primary icon="plus" label={c('importVersion')} onClick={()=>setOpening(true)}/>:undefined}/>
+        {scope?<div key={JSON.stringify(scope)} className="space-y-4">
+          <VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>
+          {opening&&!small&&<Panel open title={c('importVersion')} icon="file-xls" onClose={()=>setOpening(false)}>
+            <ImportForm scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>
+          </Panel>}
+        </div>:me.isPending?<p role="status">{t('loading')}</p>:<Status>{t('forbidden')}</Status>}
+      </div>
+    </AdminContentFrame>
   );
 }
 
@@ -85,6 +89,7 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
   const reviewMutation = useMutation({
     gcTime: 0,
     mutationFn: async ({ source, signal }: { source: Source; signal: AbortSignal }) => {
+      if (signal.aborted || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new Error("review unavailable");
       const data = forecastIntakeReviewSchema.parse(await api<unknown>(`${endpoint}/review`, {
         method: "POST", body: multipart(source, scope), signal,
       }));
@@ -96,6 +101,7 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
     gcTime: 0,
     mutationFn: async ({ choice, signal }: { choice: Review; signal: AbortSignal }) => {
       const { source, data } = choice;
+      if (signal.aborted || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new Error("review unavailable");
       const approval = forecastIntakeApprovalReceiptSchema.parse(await api<unknown>(`${endpoint}/approve`, {
         method: "POST",
         body: multipart(source, scope, {
@@ -109,6 +115,7 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
       if (approval.approvedBy !== scope.expectedAccountId || approval.sourceSha256 !== data.sourceSha256
           || approval.referenceSha256 !== data.referenceSha256 || approval.horizonEndYear !== source.horizonEndYear)
         throw new Error("receipt");
+      if (signal.aborted || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new Error("review unavailable");
       const receipt = forecastIntakeStageReceiptSchema.parse(await api<unknown>(`${endpoint}/stage`, {
         method: "POST", body: multipart(source, scope, { preparationApprovalId: approval.approvalId }), signal,
       }));
@@ -282,6 +289,7 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
 function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
+  const small=useSmallScreen();
   const [pages, setPages] = useState<string[]>([]);
   const before = pages.at(-1);
   const versions = useQuery({
@@ -307,7 +315,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
           : unauthorized ? <Status>{t("forbidden")}</Status>
           : versions.isError || !versions.data ? <Status>{t("failed")} <Button variant="outline" onClick={() => void versions.refetch()}>{t("retry")}</Button></Status>
           : <>
-            {versions.data.rows.length ? <Table data-cabinet-result="admin-forecast-versions" aria-label={t("savedEditions")}>
+            {versions.data.rows.length && small ? <div className="imbc-card" data-cabinet-result="admin-forecast-versions"><MobileCardList label={t('savedEditions')}>{versions.data.rows.map(r=><MobileRowCard key={r.id} title={t('viewEdition',{year:String(r.horizonEndYear),date:format.dateTime(r.importedAt)})} open={{to:'/admin/forecast/'+r.id,fa:'pub-history-view',fv:r.id}} fields={[{label:t('editionState'),value:t('versionStates.'+r.state)},{label:t('sourceRows'),value:format.number(r.sourceRows)}]}/>)}</MobileCardList></div> : versions.data.rows.length ? <Table data-cabinet-result="admin-forecast-versions" aria-label={t("savedEditions")}>
               <TableHeader><TableRow>
                 {(["horizon", "editionState", "importedAt", "sourceRows", "editionActions"] as const)
                   .map(key => <TableHead scope="col" key={key}>{t(key)}</TableHead>)}

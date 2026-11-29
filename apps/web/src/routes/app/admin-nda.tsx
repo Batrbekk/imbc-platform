@@ -1,3 +1,6 @@
+import {AdminContentFrame} from '@/features/admin-portal/content-frame';
+import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
+import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
 import {
   can,
   ndaAdminScopeHeaders,
@@ -37,7 +40,7 @@ const lostSession = (e: unknown) =>
   e instanceof ApiError && (e.status === 401 || e.status === 403 || e.code === "nda_admin_changed");
 
 export function Component() {
-  return <NdaPage role="administrator" />;
+  return <AdminContentFrame current="nda"><NdaPage role="administrator" /></AdminContentFrame>;
 }
 
 export function DirectorComponent() {
@@ -101,6 +104,7 @@ function Workspace({
   verify: () => Promise<boolean>;
 }) {
   const t = useTranslations("ndaAdmin");
+  const small=useSmallScreen(), editable=canPublish&&!small;
   const format = useFormat();
   const queryClient = useQueryClient();
   const endpoint = canPublish ? "/v1/admin/nda/versions" : "/v1/imbc/nda/versions";
@@ -160,7 +164,7 @@ function Workspace({
   const publish = useMutation({
     retry: false,
     mutationFn: async (intent: PublishNdaVersionInput) => {
-      if (!canPublish || !(await verify()))
+      if (!canPublish || window.matchMedia(SMALL_SCREEN_QUERY).matches || !(await verify()) || window.matchMedia(SMALL_SCREEN_QUERY).matches)
         throw new ApiError(409, "nda_admin_changed", "NDA publisher session changed");
       const receipt = ndaPublicationReceiptSchema.parse(
         await api<unknown>(endpoint, { method: "POST", json: intent, headers }),
@@ -276,7 +280,7 @@ function Workspace({
           <AlertDescription>{t(rejected)}</AlertDescription>
         </Alert>
       )}
-      {canPublish && (
+      {editable && (
         <Card>
           <CardHeader>
             <CardTitle>{t("newVersion")}</CardTitle>
@@ -330,7 +334,16 @@ function Workspace({
             <Failure retry={() => void page.refetch()} />
           ) : (
             <>
-              {page.data?.items.length ? (
+              {page.data?.items.length && small ? (
+                <div data-cabinet-result="nda-versions">
+                  <MobileCardList label={t("history")}>{page.data.items.map(v => (
+                    <MobileRowCard key={v.id} title={t("viewVersion", { version: format.number(v.versionNumber) })}
+                      open={{fa: "pub-history-view", fv: String(v.versionNumber), onClick: () => select(v.versionNumber)}}
+                      badges={[<Badge key="status" variant={v.isCurrent ? "default" : "secondary"}>{t(v.isCurrent ? "current" : "previous")}</Badge>]}
+                      fields={[{label: t("publishedAt"), value: format.dateTime(v.publishedAt)}]}/>
+                  ))}</MobileCardList>
+                </div>
+              ) : page.data?.items.length ? (
                 <Table data-cabinet-result="nda-versions">
                   <TableHeader>
                     <TableRow>
@@ -397,7 +410,7 @@ function Workspace({
             ))}
         </CardContent>
       </Card>
-      {canPublish && (
+      {editable && (
         <AlertDialog
           open={!!proposal}
           onOpenChange={(open) => {

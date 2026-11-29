@@ -1734,6 +1734,14 @@
     "description": "The platform may have been updated. Reload the page to continue.",
     "reload": "Reload the page"
   },
+  "adminContent": {
+    "title": "Content",
+    "forecast": "Demand Forecast",
+    "nda": "NDA Versions",
+    "help": "Help Center",
+    "news": "News",
+    "importVersion": "Import version"
+  },
   "adminSystem": {
     "accessIssued": "Granted",
     "accessNotIssued": "Not granted",

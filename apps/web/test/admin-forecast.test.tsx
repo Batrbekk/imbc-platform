@@ -9,6 +9,7 @@ import en from "../messages/en.json";
 import ru from "../messages/ru.json";
 import { stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
+import { mockSmallScreen } from "./support/media";
 
 const id = (offset: number) => `00000000-0000-4000-8000-${String(offset).padStart(12, "0")}`;
 const scope = { expectedAccountId: id(1), expectedOrganizationId: id(2) };
@@ -38,6 +39,27 @@ function deferResponse() {
 }
 
 describe("IMBC forecast administration", () => {
+  it("ADM-04: direct mobile edition displays the actual issue and decision without permitting a write", async () => {
+    const device = mockSmallScreen(true);
+    const calls = stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${versionPath}/preview`]: { body: preview },
+      [`GET ${versionPath}/rows`]: { body: { ...issuePage, rows: [{ rowNumber: 3, decision: "withhold",
+        issues: [{ field: "unit", problem: "unmapped_alias", sourceCell: { kind: "text", value: "Synthetic unit marker" }, resolvedAt: null }],
+        negativeAcceptanceLine: null }] }},
+    });
+    renderRoute(`${route}/${versionId}`, { locale: "en" });
+    const cards = await screen.findByRole("list", { name: label.issues });
+    expect(within(cards).getByText("Synthetic unit marker")).toBeTruthy();
+    expect(within(cards).getByText(label.decisions.withhold)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: label.publishVersion })).toBeNull();
+    device.set(false);
+    await screen.findByRole("button", { name: label.publishVersion });
+    device.set(true);
+    await waitFor(() => expect(screen.queryByRole("button", { name: label.publishVersion })).toBeNull());
+    expect(calls.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+  });
+
   it("only stages the reviewed workbook and mapping after explicit confirmation", async () => {
     const approvedAliases = { commodities: [], subcommodities: [], units: [], kpved: [] };
     const book = new File(["synthetic workbook"], "forecast.xlsx", {
@@ -68,6 +90,7 @@ describe("IMBC forecast administration", () => {
         importedBy: scope.expectedAccountId, replayed: false }),
     });
     const { user } = renderRoute(route, { locale: "en" });
+    await user.click(await screen.findByRole("button",{name:en.adminContent.importVersion}));
     await user.upload(await screen.findByLabelText(label.book), book);
     await user.upload(screen.getByLabelText(label.mapping), mapping);
     const form = screen.getByRole("button", { name: label.reviewBook }).closest("form");

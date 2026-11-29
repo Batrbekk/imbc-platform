@@ -1,3 +1,4 @@
+import {AdminContentFrame} from '@/features/admin-portal/content-frame';
 import { useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
@@ -51,7 +52,7 @@ export function HelpEditor() {
   if (!me.data || me.isError || me.data.user.role !== "administrator")
     return <p role="status">{t(me.isPending ? "loading" : "error")}</p>;
   const context = catalogDownloadContext(me.data.user);
-  return <Manager key={context} context={context} />;
+  return <AdminContentFrame current="help"><Manager key={context} context={context} /></AdminContentFrame>;
 }
 function Manager({ context }: { context: string }) {
   const t = useTranslations("portalHelp"),
