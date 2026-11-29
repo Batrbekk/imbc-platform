@@ -9,6 +9,9 @@ import {
   catalogDownloadContext,
   smeOverviewSchema,
   smeSurveyFieldViewSchema,
+  smePlannedSurveyViewSchema,
+  smeInspectionHistoryPageSchema,
+  ownMainInformationSchema,
   siteSurveyRecordViewSchema,
   smeTaskDetailSchema,
   smeTaskPageSchema,
@@ -30,6 +33,7 @@ import { SiteSurveyController } from '../src/modules/site-survey/site-survey.con
 import { SiteSurveyService } from '../src/modules/site-survey/site-survey.service.js';
 import { SiteSurveyPublicationService } from '../src/modules/site-survey/site-survey-publication.service.js';
 import { SiteSurveyRequestsService } from '../src/modules/site-survey/site-survey-requests.service.js';
+import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
 import { ProfileSubmitService } from '../src/modules/profiles/profile-submit.service.js';
 import { profileCandidateRevisions } from '../src/modules/profiles/profile-candidate.js';
 import { SmeTasksController, SmeTaskAssignmentsController } from '../src/modules/sme-tasks/sme-tasks.controller.js';
@@ -376,6 +380,130 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const old = smeSurveyFieldViewSchema.parse(await (await call('expert', oldPath)).json());
       expect(old.requestedSite).toBeNull();
       expect(old.resultSite).toEqual(site);
+    });
+    it('records a planned visit without a request, preserves its actual site after publication and never offers it to close another task', async () => {
+      const g = await seedSubmissionProfile(pool);
+      await flow.verify(g);
+      const root = 'profiles/' + g.profile + '/site-surveys/',
+        view = async () => smePlannedSurveyViewSchema.parse(await (await call('expert', root + 'planned')).json());
+      const httpForm = await call('expert', root + 'planned');
+      expect(httpForm.status).toBe(200);
+      const first = await view(),
+        site = first.sites[0]!;
+      expect(site.address).toBeTruthy();
+      const fieldPath = root + 'field-history';
+      const history = async (query = '') =>
+        smeInspectionHistoryPageSchema.parse(await (await call('expert', fieldPath + query)).json());
+      const requests = async () =>
+        (await pool.query('select count(*)::int n from site_survey_request where profile_id=$1', [g.profile])).rows[0]
+          .n;
+      expect(await requests()).toBe(0);
+      expect((await history()).total).toBe(0);
+      for (const who of ['observer', 'operator', 'manufacturer', 'administrator']) {
+        expect((await call(who, fieldPath)).status).toBe(403);
+        expect((await call(who, root + 'planned')).status).toBe(403);
+      }
+      const today = (await pool.query("select (clock_timestamp() at time zone 'Asia/Almaty')::date::text d")).rows[0]
+        .d as string;
+      const pin = { siteId: site.siteId, revisionId: site.revisionId },
+        body = {
+          site: pin,
+          visitStartedOn: today,
+          visitEndedOn: null,
+          expiresOn: null,
+          result: 'no',
+          comment: 'Synthetic planned site visit',
+          reportFileId: null,
+        };
+      const post = (b: unknown, key: string, who = 'expert', expected = catalogDownloadContext(actors[who]!)) =>
+        fetch(http.base + '/api/v1/' + root + 'planned', {
+          method: 'POST',
+          headers: {
+            cookie: 'imbc-session=' + who,
+            origin: 'https://imbc.example.kz',
+            'content-type': 'application/json',
+            'idempotency-key': key,
+            'x-imbc-catalog-context': expected,
+          },
+          body: JSON.stringify(b),
+        });
+      expect((await post(body, randomUUID(), 'director')).status).toBe(403);
+      expect((await post(body, randomUUID(), 'expert', catalogDownloadContext(actors.peer!))).status).toBe(409);
+      expect((await post({ ...body, result: 'yes' }, randomUUID())).status).toBe(400);
+      expect((await post({ ...body, visitStartedOn: '2199-01-01' }, randomUUID())).status).toBe(400);
+      expect((await post({ ...body, site: { ...pin, siteId: randomUUID() } }, randomUUID())).status).toBe(409);
+      const key = randomUUID(),
+        twice = await Promise.all([post(body, key), post(body, key)]);
+      expect(twice.map((r) => r.status)).toEqual([201, 201]);
+      const one = siteSurveyRecordViewSchema.parse(await twice[0]!.json());
+      expect(siteSurveyRecordViewSchema.parse(await twice[1]!.json()).id).toBe(one.id);
+      expect(await requests()).toBe(0);
+      expect((await history()).items).toEqual([
+        { id: one.id, result: 'no', visitStartedOn: today, site, origin: 'planned' },
+      ]);
+      const amend = (patch: Record<string, unknown>) =>
+        fetch(http.base + '/api/v1/' + root + one.id, {
+          method: 'PUT',
+          headers: {
+            cookie: 'imbc-session=expert',
+            origin: 'https://imbc.example.kz',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            visitStartedOn: today,
+            visitEndedOn: null,
+            result: 'no',
+            expiresOn: null,
+            comment: 'Amended',
+            reportFileId: null,
+            expectedUpdatedAt: one.updatedAt,
+            ...patch,
+          }),
+        });
+      expect((await amend({ expiresOn: '1999-01-01' })).status).toBe(400);
+      expect((await amend({ visitStartedOn: '2199-01-01' })).status).toBe(400);
+      expect((await amend({ result: 'yes' })).status).toBe(400);
+      expect((await amend({})).status).toBe(200);
+
+      // A pre-existing independent expert report stays unknown; never infer a site from today's profile.
+      const signed = await flow.addSurvey(g, null, today);
+      const generic = await history();
+      expect(generic.items.find((r) => r.id === signed.id)).toMatchObject({ origin: 'unknown', site: null });
+      const rs = new SiteSurveyRequestsService(runtime, new AuditService(drizzle(runtime, { schema }) as Database));
+      const req = await rs.request(g.actor, g.profile, {}, randomUUID());
+      const taskPath = 'sme/tasks/site_inspection/' + req.id;
+      const owned = smeTaskDetailSchema.parse(
+        await (await call('expert', taskPath + '/claim', { expectedRevision: '0' })).json(),
+      );
+      const positive = await post({ ...body, result: 'yes', reportFileId: signed.reportFileId }, randomUUID());
+      expect(positive.status).toBe(201);
+      const two = siteSurveyRecordViewSchema.parse(await positive.json());
+      expect(two.reportFileVersionId).toBe(signed.reportFileVersionId);
+      expect(
+        (await call('expert', taskPath + '/survey-result', { expectedRevision: owned.task.revision, resultId: two.id }))
+          .status,
+      ).toBe(409);
+      expect((await call('director', fieldPath)).status).toBe(200);
+      const core = new ProfileSectionsService(pool, new AuditService(flow.db), submissionHandlers());
+      const main = ownMainInformationSchema.parse(await core.read(g.actor, 'main_information'));
+      const siteText = 'Accepted alternate address';
+      await core.save(g.actor, 'main_information', {
+        editVersion: main.editVersion,
+        data: { ...main.data.editable, sites: main.data.editable.sites.map((r) => ({ ...r, address: siteText })) },
+      });
+      await flow.verify(g);
+      expect((await view()).sites[0]).toMatchObject({ siteId: site.siteId, address: siteText });
+      expect((await view()).sites[0]!.revisionId).not.toBe(site.revisionId);
+      expect((await post(body, randomUUID())).status).toBe(409);
+      expect((await post(body, key)).status).toBe(201);
+      const page = await history('?offset=0&limit=1'),
+        page2 = await history('?offset=1&limit=1');
+      expect(page.total).toBe(3);
+      expect(page2.total).toBe(3);
+      expect(page.items[0]!.id).not.toBe(page2.items[0]!.id);
+      const after = await history();
+      expect(after.items.filter((r) => r.origin === 'planned').map((r) => r.site)).toEqual([site, site]);
+      expect(await requests()).toBe(1);
     });
     it('keeps an operator diligence request, its exact inbox conversation, and its SME ownership together, without provider calls', async () => {
       const g = await seedSubmissionProfile(pool);

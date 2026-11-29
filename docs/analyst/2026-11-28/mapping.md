@@ -53,8 +53,8 @@
 | `commodity_pdf_documents` | — | уточняется в фазе 3 |
 | `str_ktre_documents` | — | уточняется в фазе 3 |
 | `product_standard_applicability` | — | уточняется в фазе 3 |
-| `site_inspection_requests` | — | уточняется в фазе 4 |
-| `site_inspections` | — | уточняется в фазе 4 |
+| `site_inspection_requests` | `site_survey_request`, `sme_inspection_site` | 0087: заявка производителя и явно зафиксированная площадка; прежним заявкам площадка не назначается. |
+| `site_inspections` | `site_survey_record`, `site_survey_operation`, `sme_inspection_site`, `sme_planned_inspection_site` | 0087/0091: обследование по заявке или самостоятельный визит SME. Площадка закреплена по принятой редакции. Самостоятельный визит не создаёт и не закрывает заявку. В старых записях основание и площадка остаются неизвестными. [Рабочая DBML](../../architecture/dbml/sme-inspection-sites.dbml). |
 | `agar_requests` | — | уточняется в фазе 3 |
 | `agar_cdp_records` | — | уточняется в фазе 3 |
 | `agar_program_participants` | `agar_program_participant` | Миграция 0062; `company_id` → `profile_id` производителя. Год, Tier при вступлении, статус и метка источника. [Рабочая DBML](../../architecture/dbml/portal-agar.dbml). |

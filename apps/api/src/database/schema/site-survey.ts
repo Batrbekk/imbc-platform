@@ -276,3 +276,9 @@ export const smeInspectionSite = pgTable('sme_inspection_site',{
   resultId:uuid('result_id').references(()=>siteSurveyRecord.id),
 },t=>[primaryKey({columns:[t.requestId,t.kind]}),uniqueIndex('sme_inspection_site_result_uq').on(t.resultId),
   check('sme_inspection_site_kind_ck',sql`(${t.kind}='requested' and ${t.resultId} is null) or (${t.kind}='result' and ${t.resultId} is not null)`)]);
+
+/** Explicit SME visit made without a manufacturer request. The immutable row pins the accepted site at recording time. */
+export const smePlannedInspectionSite=pgTable('sme_planned_inspection_site',{
+  resultId:uuid('result_id').primaryKey().references(()=>siteSurveyRecord.id),
+  productionSiteId:uuid('production_site_id').notNull().references(()=>productionSite.id),
+});

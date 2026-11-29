@@ -1,3 +1,4 @@
+import { plannedSurveyView, inspectionHistory, savePlannedSite, selectPlannedSite } from './survey-planned.js';
 import { fieldView, lockField, finishField } from './survey-field-store.js';
 import { verifiedSurveyReceipt } from './survey-receipt.js';
 import { parseSurveyInput } from './survey-parse.js';
@@ -12,6 +13,8 @@ import {
   siteSurveyHistoryQuerySchema,
   siteSurveyHistorySchema,
   smeSurveyFieldInputSchema,
+  smePlannedSurveyInputSchema,
+  type SmePlannedSurveyInput,
   type SmeSurveyFieldInput,
   type SiteSurveyCreate,
   type SiteSurveyRecordView,
@@ -52,6 +55,16 @@ const canonical = (body: SiteSurveyCreate) => ({
   ...body,
   reportFileId: body.reportFileId.toLowerCase(),
 });
+const fieldRecord = (f: SmePlannedSurveyInput) => ({
+  visitStartedOn: f.visitStartedOn,
+  visitEndedOn: f.visitEndedOn,
+  result: f.result,
+  expiresOn: f.expiresOn,
+  comment: f.comment,
+  reportFileId: f.reportFileId?.toLowerCase() ?? null,
+});
+type FieldOrigin =
+  { kind: 'requested'; requestId: string; f: SmeSurveyFieldInput } | { kind: 'planned'; f: SmePlannedSurveyInput };
 export const surveyCreateFingerprint = (body: SiteSurveyCreate) =>
   createHash('sha256')
     .update(
@@ -132,24 +145,36 @@ export class SiteSurveyService {
       (tx, _q, scope) => fieldView(tx, actor, scope!, requestId),
     );
   }
+  planned(actor: AuthUser, profileId: string, ip: string | null) {
+    return runSurveyAction(
+      this.pool,
+      this.audit,
+      actor,
+      { mode: 'staff_edit', profileId, route: ROUTE + '/planned', ip },
+      (tx, _q, scope) => plannedSurveyView(tx, scope!),
+    );
+  }
+  fieldHistory(actor: AuthUser, profileId: string, raw: unknown, ip: string | null) {
+    const page = parseSurveyInput(siteSurveyListQuerySchema, raw);
+    return runSurveyAction(
+      this.pool,
+      this.audit,
+      actor,
+      { mode: 'staff_read', profileId, route: ROUTE + '/field-history', ip },
+      (tx, _q, scope) => inspectionHistory(tx, scope!, page),
+    );
+  }
+  recordPlanned(actor: AuthUser, profileId: string, raw: unknown, key: unknown, ip: string | null) {
+    const f = parseSurveyInput(smePlannedSurveyInputSchema, raw);
+    return this.createCaptured(actor, profileId, fieldRecord(f), key, ip, undefined, { kind: 'planned', f });
+  }
   recordField(actor: AuthUser, profileId: string, requestId: string, raw: unknown, key: unknown, ip: string | null) {
     const f = parseSurveyInput(smeSurveyFieldInputSchema, raw);
-    return this.createCaptured(
-      actor,
-      profileId,
-      {
-        visitStartedOn: f.visitStartedOn,
-        visitEndedOn: f.visitEndedOn,
-        result: f.result,
-        expiresOn: f.expiresOn,
-        comment: f.comment,
-        reportFileId: f.reportFileId?.toLowerCase() ?? null,
-      },
-      key,
-      ip,
-      undefined,
-      { requestId, f },
-    );
+    return this.createCaptured(actor, profileId, fieldRecord(f), key, ip, undefined, {
+      kind: 'requested',
+      requestId,
+      f,
+    });
   }
   create(
     actor: AuthUser,
@@ -175,9 +200,11 @@ export class SiteSurveyService {
     idempotency: unknown,
     ip: string | null,
     hook?: SurveyMutationHook,
-    field?: { requestId: string; f: SmeSurveyFieldInput },
+    origin?: FieldOrigin,
   ): Promise<SiteSurveyRecordView> {
     const key = parseSurveyInput(siteSurveyIdempotencyKeySchema, idempotency).toLowerCase();
+    const field = origin?.kind === 'requested' ? origin : undefined,
+      planned = origin?.kind === 'planned' ? origin.f : undefined;
     const fingerprint = field
       ? createHash('sha256')
           .update(
@@ -191,27 +218,37 @@ export class SiteSurveyService {
             ]),
           )
           .digest('hex')
-      : surveyCreateFingerprint({ ...input, reportFileId: input.reportFileId! });
+      : planned
+        ? createHash('sha256')
+            .update(JSON.stringify(['planned-site-inspection:v1', planned.site.siteId, planned.site.revisionId, input]))
+            .digest('hex')
+        : surveyCreateFingerprint({ ...input, reportFileId: input.reportFileId! });
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
-      { mode: 'staff_edit', profileId, route: field ? ROUTE + '/requests/:requestId/field' : ROUTE, ip },
+      {
+        mode: 'staff_edit',
+        profileId,
+        route: field ? ROUTE + '/requests/:requestId/field' : planned ? ROUTE + '/planned' : ROUTE,
+        ip,
+      },
       async (tx, _queueDb, scope) => {
         const replay = await this.replayCreate(tx, scope!, actor.id, key, fingerprint);
         if (field) await lockField(tx, actor, scope!, field.requestId, field.f, replay?.id);
+        if (planned) await selectPlannedSite(tx, scope!, planned, replay?.id);
         if (replay) return replay;
         const observation = await this.publication.observeBeforeMutation(tx, scope!);
         const at = await surveyClock(tx, null);
         const version = await captureSurveyReport(tx, scope!, input.reportFileId, null);
-        if (!version && (!field || input.result === 'yes'))
+        if (!version && ((!field && !planned) || input.result === 'yes'))
           throw new ProblemException(
             400,
             'site_survey_report_required',
             'Для положительного результата требуется подписанный PDF.',
           );
         if (
-          field &&
+          (field || planned) &&
           version &&
           !(
             await tx.execute(
@@ -248,6 +285,7 @@ export class SiteSurveyService {
           requestFingerprint: fingerprint,
           hook,
         });
+        if (planned) await savePlannedSite(tx, scope!, after.id, planned.site);
         if (field) await finishField(tx, this.audit, actor, scope!, field.requestId, after.id, field.f.site, ip);
         await this.publication.refreshAfterMutation(tx, scope!, observation);
         await hook?.('projection', tx);
@@ -288,10 +326,32 @@ export class SiteSurveyService {
             sql`select to_regclass('public.sme_inspection_site') is not null as present`,
           )
         ).rows[0]!.present;
+        const plannedAvailable = (
+          await tx.execute<{ ok: boolean }>(
+            sql`select to_regclass('public.sme_planned_inspection_site') is not null as ok`,
+          )
+        ).rows[0]!.ok;
         const linked =
-          available &&
-          (await tx.execute(sql`select 1 from sme_inspection_site where result_id=${recordId}::uuid and kind='result'`))
-            .rows.length === 1;
+          (plannedAvailable &&
+            !!(await tx.execute(sql`select 1 from sme_planned_inspection_site where result_id=${recordId}::uuid`)).rows
+              .length) ||
+          (available &&
+            (
+              await tx.execute(
+                sql`select 1 from sme_inspection_site where result_id=${recordId}::uuid and kind='result'`,
+              )
+            ).rows.length === 1);
+        if (linked) {
+          const today = (
+            await tx.execute<{ v: string }>(sql`select (clock_timestamp() at time zone 'Asia/Almaty')::date::text v`)
+          ).rows[0]!.v;
+          if (
+            input.visitStartedOn > today ||
+            (input.visitEndedOn && input.visitEndedOn > today) ||
+            (input.expiresOn && input.expiresOn < (input.visitEndedOn ?? input.visitStartedOn))
+          )
+            throw new ProblemException(400, 'invalid_request', 'Проверьте дату обследования и срок его действия.');
+        }
         const retainedUnsigned =
           linked &&
           before.result === 'no' &&

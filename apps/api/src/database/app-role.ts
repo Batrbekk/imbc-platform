@@ -95,6 +95,8 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
         `REVOKE DELETE, TRUNCATE ON site_survey_record, site_survey_publication_state, site_survey_notice_outbox FROM ${name}`,
       );
     }
+    if((await client.query("select to_regclass('public.sme_planned_inspection_site') is not null as ok")).rows[0]?.ok)
+      await client.query(`REVOKE UPDATE,DELETE,TRUNCATE ON public.sme_planned_inspection_site FROM ${name}`);
     const surveyPolicyLock = await client.query<{ exists: boolean }>(
       "SELECT to_regprocedure('site_survey_lock_notification_policy()') IS NOT NULL AS exists",
     );

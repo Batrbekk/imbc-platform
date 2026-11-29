@@ -30,6 +30,43 @@ export class SiteSurveyController {
   ) {
     return this.surveys.create(auth.user, id, body, key, auditIp(req));
   }
+  @Get('planned')
+  @Can('imbc_records.edit')
+  planned(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) h: string | undefined,
+    @Req() r: Request,
+  ) {
+    requireCatalogContext(a, h);
+    return this.surveys.planned(a.user, p, auditIp(r));
+  }
+  @Post('planned')
+  @Can('imbc_records.edit')
+  recordPlanned(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') key: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) h: string | undefined,
+    @Req() r: Request,
+  ) {
+    if (h !== catalogDownloadContext(a.user))
+      throw new ProblemException(409, 'catalog_context_changed', 'Учётная запись изменилась.');
+    return this.surveys.recordPlanned(a.user, p, b, key, auditIp(r));
+  }
+  @Get('field-history')
+  @Can('imbc_records.read')
+  historyOfSites(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) h: string | undefined,
+    @Req() r: Request,
+  ) {
+    requireCatalogContext(a, h);
+    return this.surveys.fieldHistory(a.user, p, q, auditIp(r));
+  }
   @Get('requests/:requestId/field')
   @Can('imbc_records.read')
   field(
@@ -64,7 +101,9 @@ export class SiteSurveyController {
     @Param('profileId') id: string,
     @Param('recordId') record: string,
     @Req() req: Request,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) h?: string,
   ) {
+    requireCatalogContext(auth, h);
     return this.surveys.read(auth.user, id, record, auditIp(req));
   }
   @Put(':recordId')

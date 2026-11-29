@@ -11,3 +11,11 @@ Table sme_inspection_site {
 // Positive: capture an available exact PDF version under the established Class C file policy.
 // Negative: omission is allowed only for a new expert result atomically linked to its selected site and task.
 // The operation receipt and task event are in the same transaction. Historical general intake remains unchanged.
+
+
+// 0091: a separately recorded expert visit. This records no request, task, assignment or retrospective link.
+Table sme_planned_inspection_site {
+  result_id uuid [pk, ref: > site_survey_record.id]
+  production_site_id uuid [not null, ref: > production_site.id]
+  Note: 'Created only with the actual survey operation and a site in its company’s then-accepted main information. The saved production_site row remains the historical source of the address. The same visit cannot close a manufacturer request.'
+}
