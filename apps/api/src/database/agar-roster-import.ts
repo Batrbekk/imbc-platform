@@ -1,8 +1,8 @@
 /** Owner-operated AGAR roster import. Nothing from the web app or worker invokes it. */
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseString } from '@fast-csv/parse';
 import { AGAR_PROGRAM_STATUSES } from '@imbc/contracts';
 import pg from 'pg';
@@ -231,8 +231,17 @@ async function run(argv: string[]) {
     await client.end();
   }
 }
-// OPR-04: import.meta.main is absent on older Node versions; it must never turn an import into a silent success.
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+// OPR-04: Node may resolve the entry module while leaving the invoked symlink in argv[1].
+// Older supported runtimes have no import.meta.main. Comparing real paths also honors --preserve-symlinks-main.
+function isCliEntry(path: string | undefined): boolean {
+  if (!path) return false;
+  try {
+    return realpathSync(path) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  } // A library caller may have no filesystem entry (for example, node -).
+}
+if (isCliEntry(process.argv[1])) {
   const [major, minor] = process.versions.node.split('.').map(Number);
   if (major === undefined || minor === undefined || major < 22 || (major === 22 && minor < 12)) {
     console.log(JSON.stringify({ applied: false, error: 'unsupported_node_version', required: '>=22.12' }));

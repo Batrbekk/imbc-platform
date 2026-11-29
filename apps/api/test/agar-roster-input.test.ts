@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,6 +37,22 @@ describe('owner AGAR roster input', () => {
       });
     },
   );
+  it('runs the actual --apply CLI through a filesystem symlink and rejects an empty input', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agar-cli-link-'));
+    try {
+      const alias = join(dir, 'owner-import.ts'),
+        input = join(dir, 'empty.csv');
+      symlinkSync(fileURLToPath(new URL('../src/database/agar-roster-import.ts', import.meta.url)), alias);
+      writeFileSync(input, '');
+      const child = spawnSync(process.execPath, [alias, '--apply', '--database', 'synthetic', input], {
+        encoding: 'utf8',
+      });
+      expect(child.status).toBe(2);
+      expect(JSON.parse(child.stdout)).toEqual({ applied: false, error: 'file_size' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('rejects an unsupported CLI runtime before opening the input or connecting', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agar-node-version-'));
     try {
