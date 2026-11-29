@@ -220,7 +220,14 @@
     "allData": "Submitted section details",
     "next": "Next section",
     "previous": "Previous section",
-    "page": "Section {current} of {total}"
+    "page": "Section {current} of {total}",
+    "acceptHint": {
+      "items": "To accept the section, decide on each document and certificate below: {count, plural, one {{total} item has} other {{total} items have}} no decision yet.",
+      "rejected": "{count, plural, one {{total} document or certificate is} other {{total} documents or certificates are}} rejected, so the section cannot be accepted. Return it with a remark or verify the item.",
+      "remark": "The section has a remark, so it goes back to the manufacturer. Delete the remark to accept the section.",
+      "files": "Some files of the section are not checked yet or are unavailable, so it cannot be accepted now.",
+      "unsaved": "Save the decisions on this section first."
+    }
   },
   "smeTasks": {
     "queue": "Tasks",

@@ -385,6 +385,24 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                 const itemChecks = metadata.items.filter(
                   (x) => x.subject.kind === "certificate" || x.subject.kind === "document",
                 );
+                // REV-06: a section is accepted only when each document and certificate in it is
+                // verified; say what is still missing instead of a silently disabled button.
+                const undecided = itemChecks.filter((x) => !x.decision).length,
+                  rejectedItems = itemChecks.filter((x) => x.decision?.outcome === "rejected").length;
+                const acceptHint =
+                  locked || metadata.decision?.outcome === "verified" || !v
+                    ? null
+                    : blockedKinds[metadata.kind]
+                      ? r("acceptHint.unsaved")
+                      : metadata.decision?.comment
+                        ? r("acceptHint.remark")
+                        : reviewSectionFileBlocked(v)
+                          ? r("acceptHint.files")
+                          : undecided
+                            ? r("acceptHint.items", { count: undecided, total: format.number(undecided) })
+                            : rejectedItems
+                              ? r("acceptHint.rejected", { count: rejectedItems, total: format.number(rejectedItems) })
+                              : null;
                 return (
                   <section
                     key={metadata.revisionId}
@@ -421,6 +439,11 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                         </div>
                       )}
                     </div>
+                    {!small && metadata.reviewRequired && acceptHint && (
+                      <p className="text-sm text-muted-foreground" data-review-accept-hint={metadata.kind}>
+                        {acceptHint}
+                      </p>
+                    )}
                     {workbench.isError ? null : query?.isError ? (
                       <ReviewFailure error={query.error} retry={() => void query.refetch()} />
                     ) : !v ? (

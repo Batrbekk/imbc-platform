@@ -65,6 +65,24 @@ describe("exact submitted SME workbench REV05–09", () => {
       api.mock.calls.some(([path, init]) => String(path).endsWith("/section-decision") && init?.method === "POST"),
     ).toBe(false);
   });
+  it("REV-06: explains why a section with an undecided document cannot be accepted yet", async () => {
+    stubReview("expert");
+    const { user } = mount();
+    await screen.findByText(REVIEW_NAME);
+    await user.click(
+      await screen.findByRole("button", {
+        name: `${en.profileEditor.sections.documents} · ${en.reviewWorkflow.decisionMissing}`,
+      }),
+    );
+    const section = active(en.profileEditor.sections.documents);
+    const accept = await within(section).findByRole("button", { name: en.smeReview.accept });
+    expect(accept.hasAttribute("disabled")).toBe(true);
+    expect(
+      await within(section).findByText(
+        "To accept the section, decide on each document and certificate below: 1 item has no decision yet.",
+      ),
+    ).toBeTruthy();
+  });
   it("compares two frozen brand descriptions and keeps the accepted and submitted logo versions distinct", async () => {
     const f = reviewFixture(),
       s = f.sections.main_information;
