@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { companyPageSchema } from './company.js';
 import { mainInformationReadSchema } from './profile-main.js';
 import { profileContactSchema } from './profile-contacts.js';
-import { personnelCountSchema } from './profile-personnel.js';
+import { citizenShareSchema, personnelCountSchema } from './profile-personnel.js';
 import { productsReadSchema, productReferenceSchema } from './profile-products.js';
 import { productionEquipmentWriteSchema } from './profile-production.js';
 import { profileCertificateTypeSchema } from './profile-certificates.js';
@@ -29,7 +29,7 @@ export const catalogContactSchema=profileContactSchema.omit({isFocalPoint:true})
 export const catalogContactsSchema = z.strictObject({ contacts: z.array(catalogContactSchema) });
 export const catalogPersonnelSchema = z.strictObject({
   managersCount: personnelCountSchema, engineersCount: personnelCountSchema, productionWorkersCount: personnelCountSchema,
-  nonresidentCount: personnelCountSchema, totalHeadcount: z.number().int().nonnegative().nullable(),
+  nonresidentCount: personnelCountSchema, citizenCount: personnelCountSchema.optional(), citizenSharePct: citizenShareSchema.optional(), totalHeadcount: z.number().int().nonnegative().nullable(),
   organisationCharts: z.array(catalogPublicFileSchema), cvs: z.array(catalogPublicFileSchema),
 });
 export const catalogProductsSchema = z.strictObject({

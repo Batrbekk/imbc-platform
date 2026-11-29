@@ -1880,7 +1880,8 @@
     "saveDraft": "Save draft",
     "send": "Submit for review",
     "resend": "Resubmit",
-    "edit": "Edit profile"
+    "edit": "Edit profile",
+    "citizenCountSummary": "{percent}% ({count} of {total} employees)"
   },
   "manufacturerPortal": {
     "dateRestricted": "The internal IMBC record date is not shared with manufacturers.",
@@ -2123,7 +2124,8 @@
       "product_invalid": "Select your saved current product.",
       "file_content_unavailable": "The stored file content is unavailable. Choose another file or contact IMBC.",
       "file_content_corrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
-      "storage_unavailable": "File storage is unavailable. Try again in a few minutes."
+      "storage_unavailable": "File storage is unavailable. Try again in a few minutes.",
+      "citizen_exceeds_total": "The number of Kazakhstani citizens cannot exceed the total headcount."
     }
   },
   "profileAttachments": {
@@ -2175,7 +2177,10 @@
     "totalHeadcount": "Total headcount",
     "totalHint": "Calculated from the three categories.",
     "organisationCharts": "Organisation charts (at least one)",
-    "cvs": "CVs of key people (optional)"
+    "cvs": "CVs of key people (optional)",
+    "citizenship": "Citizenship",
+    "citizenCount": "Kazakhstani citizens",
+    "citizenSharePct": "Share of Kazakhstani citizens"
   },
   "profileDocuments": {
     "title": "Documents",

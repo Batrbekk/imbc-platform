@@ -12,14 +12,18 @@ export const personnelWriteSchema = z
     engineersCount: personnelCountSchema,
     productionWorkersCount: personnelCountSchema,
     nonresidentCount: personnelCountSchema,
+    // Kept optional on writes so a browser opened before 0086 cannot erase a later saved answer.
+    citizenCount: personnelCountSchema.optional(),
     organisationChartIds: z.array(fileIdSchema),
     cvFileIds: z.array(fileIdSchema),
   })
   .superRefine((input, ctx) => {
     const counts = [input.managersCount, input.engineersCount, input.productionWorkersCount];
-    if (counts.every((count) => count !== null) && input.nonresidentCount !== null) {
+    if (counts.every((count) => count !== null)) {
       const total = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
-      if (input.nonresidentCount > total)
+      if (input.citizenCount != null && input.citizenCount > total)
+        ctx.addIssue({ code: 'custom', message: 'citizen_exceeds_total', path: ['citizenCount'] });
+      if (input.nonresidentCount !== null && input.nonresidentCount > total)
         ctx.addIssue({ code: 'custom', message: 'nonresident_exceeds_total', path: ['nonresidentCount'] });
     }
     const seen = new Set<string>();
@@ -31,6 +35,13 @@ export const personnelWriteSchema = z
   });
 export type PersonnelWrite = z.infer<typeof personnelWriteSchema>;
 
+/** A zero denominator or an unanswered census has no percentage. Residency is independent. */
+export function personnelCitizenShare(total: number | null, citizens: number | null | undefined): number | null {
+  return total !== null && total > 0 && citizens != null && citizens >= 0 && citizens <= total
+    ? Math.round(100 * citizens / total) : null;
+}
+export const citizenShareSchema = z.number().int().min(0).max(100).nullable();
+
 /** MAN-17: total is computed, never writable; file IDs stay stable across section revisions. */
 export const personnelReadSchema = z.strictObject({
   editable: personnelWriteSchema,
@@ -40,6 +51,7 @@ export const personnelReadSchema = z.strictObject({
     .min(0)
     .max(3 * 2_147_483_647)
     .nullable(),
+  citizenSharePct: citizenShareSchema.optional(),
   organisationCharts: z.array(profileFileSchema),
   cvs: z.array(profileFileSchema),
 });
