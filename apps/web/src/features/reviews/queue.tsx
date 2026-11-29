@@ -56,7 +56,8 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
     if (!result.isFetching) await origin.run(() => result.refetch({cancelRefetch:false, throwOnError:true}));
   });
   const title = admin ? t("assignmentTitle") : old("title");
-  const change = (next: ReviewQueueFilter) => setSearch(reviewQuery(next, admin));
+  const archived=search.get("archive")==="1";
+  const change = (next: ReviewQueueFilter) => setSearch((archived?"archive=1&":"")+reviewQuery(next, admin));
   function apply() {
     const next = new URLSearchParams({ q, status: statuses.join(","), assignee: assignees.join(","), receivedFrom: from, receivedTo: to,
       offset: "0", limit: String(filters.limit) });
@@ -66,7 +67,7 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
   }
   function clearFilters() {
     setQ(""); setStatuses([]); setAssignees([]); setFrom(""); setTo(""); setInvalid(false);
-    if (urlKey) setSearch("");
+    if (urlKey) setSearch(archived?"archive=1":"");
   }
   const count = result.data?.total ?? 0, pages = Math.max(1, Math.ceil(count / filters.limit));
   useEffect(() => {

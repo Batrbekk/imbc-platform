@@ -41,6 +41,21 @@ const resultNodes = {
 // Compare the response to the visible page. Unknown routes have no default "ready" condition.
 async function screenMarkers(api, pathname, data) {
   const key = api.slice('/api/'.length);
+  if(key==='v1/sme/overview'){
+    assert.equal(pathname,'/imbc/overview');
+    const d=await data.json(),area='[data-screen="SME-01"]',selectors=[area+' [data-overview-lead]'];
+    const labels={free:'/reviews?tab=free',mine:'/reviews?tab=mine',pendingDiligence:'/imbc/due-diligence/tasks?status=pending',unanswered:'/imbc/requests?direction=incoming&status=open'};
+    for(const [field,to] of Object.entries(labels)){assert(Number.isInteger(d[field])&&d[field]>=0);selectors.push(area+' [data-sme-selection="'+to+'"][data-count="'+d[field]+'"]');}
+    assert(Array.isArray(d.upcoming)&&Array.isArray(d.recent));return {selectors};
+  }
+  if(key==='v1/sme/tasks'||key==='v1/admin/sme-tasks'){
+    const admin=key.includes('/admin/');assert.equal(pathname,admin?'/admin/reviews':'/reviews');
+    const d=await data.json(),area='[data-screen="'+(admin?'ADM':'SME')+'-TASKS"]',selectors=[area+' .task-tabs',area+' .task-filters'];
+    assert(Array.isArray(d.items)&&Number.isInteger(d.total)&&d.total>=d.items.length);
+    if(d.items.length){for(const row of d.items){assert(/^[a-f0-9-]{36}$/i.test(row.id));selectors.push(area+' [data-task-id="'+row.id+'"]');}}
+    else selectors.push(area+' .empty-state');return {selectors};
+  }
+  if(key==='v1/portal-diligence/tasks'){assert.equal(pathname,'/imbc/due-diligence/tasks');const d=await data.json();assert(Number.isInteger(d.total)&&d.total>=0);return {selectors:['[data-screen="SME-DD-TASKS"][data-queue-total="'+d.total+'"]']};}
   if (key==='v1/profiles/own/portal/preview') {
     assert.equal(pathname,'/manufacturer/preview');
     const dto=await data.json();
@@ -223,7 +238,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     if (u.origin !== base || !u.pathname.startsWith('/api/')) return;
     current.add(request);
     pending.set(request, Promise.withResolvers());
-    if (u.pathname === api && request.method() === 'GET') record.dataRequested = true;
+    if (u.pathname === api && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1') && request.method() === 'GET') record.dataRequested = true;
   };
   const onResp = (response) => {
     const request = response.request();
@@ -233,7 +248,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
       record.failedApi.push({ path: u.pathname.replace(/[a-f0-9-]{36}/gi, ':id'), status: response.status() });
     if (executiveData && u.pathname === '/api/v1/dashboard/director-summary' && request.method() === 'GET')
       executiveData.resolve(response);
-    if (u.pathname === api && request.method() === 'GET' && record.dataStatus === null) {
+    if (u.pathname === api && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1') && request.method() === 'GET' && record.dataStatus === null) {
       record.dataStatus = response.status();
       firstData.resolve(response);
     }

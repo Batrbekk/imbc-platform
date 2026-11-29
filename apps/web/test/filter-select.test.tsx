@@ -38,7 +38,7 @@ describe("выпадающие фильтры (OPR-02, REV-04)", () => {
       "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
       "GET /api/v1/reviews/queue/experts": { body: [] },
     });
-    const { user } = renderRoute("/reviews", { locale: "en" });
+    const { user } = renderRoute("/reviews?archive=1", { locale: "en" });
     await user.click(await screen.findByText(en.reviews.statusFilter, { selector: "summary" }));
     expect(screen.getByRole("checkbox", { name: en.profile.statusValue.submitted })).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: en.profile.statusValue.under_review })).toBeTruthy();

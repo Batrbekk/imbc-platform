@@ -6,7 +6,7 @@ const links = {
   operator: ['/dashboard', '/catalog', '/lps/operator', '/operator/requests', '/catalog/subscriptions', '/news'],
   observer: ['/dashboard', '/catalog', '/lps'],
   director: ['/dashboard', '/catalog', '/lps', '/admin/audit'],
-  expert: ['/reviews', '/catalog', '/lps', '/imbc/forecast', '/imbc/requests'],
+  expert: ['/imbc/overview','/reviews', '/catalog','/imbc/due-diligence/tasks', '/lps', '/imbc/forecast', '/imbc/requests'],
   administrator: ['/admin/accounts', '/admin/forecast', '/references', '/admin/audit'],
 };
 export function expectedRoleMenu(role, published) {

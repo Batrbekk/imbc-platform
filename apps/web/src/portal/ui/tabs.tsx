@@ -9,11 +9,13 @@ export function Tabs({
   scope,
   items,
   current,
+  counts, className,
   onChange,
 }: {
   scope: string;
   items: ReadonlyArray<readonly [value: string, label: string]>;
   current: string;
+  counts?: Readonly<Record<string,string>>; className?: string;
   onChange?: (value: string) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -34,7 +36,7 @@ export function Tabs({
   }
 
   return (
-    <div className="final-tabs" role="tablist" aria-label={scope} ref={list} onKeyDown={onKeyDown}>
+    <div className={className?"final-tabs "+className:"final-tabs"} role="tablist" aria-label={scope} ref={list} onKeyDown={onKeyDown}>
       {items.map(([value, label]) => (
         <button
           key={value}
@@ -44,7 +46,7 @@ export function Tabs({
           tabIndex={value === current ? 0 : -1}
           onClick={() => onChange?.(value)}
         >
-          {label}
+          {label}{counts?.[value]!==undefined?<span>{counts[value]}</span>:null}
         </button>
       ))}
     </div>

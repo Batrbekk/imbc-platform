@@ -8,7 +8,7 @@ describe("authDestination", () => {
     const homes: Record<Role, string> = {
       manufacturer: "/manufacturer/overview",
       administrator: "/admin/accounts",
-      expert: "/reviews",
+      expert: "/imbc/overview",
       director: "/dashboard",
       operator: "/dashboard",
       observer: "/dashboard",
@@ -21,14 +21,14 @@ describe("authDestination", () => {
   it("a saved catalogue URL cannot send a manufacturer or administrator to forbidden content", () => {
     expect(authDestination({ user: { role: "manufacturer" } }, "/catalog?q=steel")).toBe("/manufacturer/overview");
     expect(authDestination({ user: { role: "administrator" } }, "/catalog")).toBe("/admin/accounts");
-    expect(authDestination({ user: { role: "expert" } }, "/dashboard")).toBe("/reviews");
+    expect(authDestination({ user: { role: "expert" } }, "/dashboard")).toBe("/imbc/overview");
     // Профиль компании — только у производителя (profile.edit).
     expect(authDestination({ user: { role: "operator" } }, "/profile")).toBe("/dashboard");
   });
 
   it("путь с завершающим / не обходит шлюз роли", () => {
     expect(authDestination({ user: { role: "manufacturer" } }, "/catalog/")).toBe("/manufacturer/overview");
-    expect(authDestination({ user: { role: "expert" } }, "/dashboard/")).toBe("/reviews");
+    expect(authDestination({ user: { role: "expert" } }, "/dashboard/")).toBe("/imbc/overview");
     expect(authDestination({ user: { role: "expert" } }, "/catalog/")).toBe("/catalog/");
   });
 

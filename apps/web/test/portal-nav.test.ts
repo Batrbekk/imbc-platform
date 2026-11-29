@@ -57,8 +57,10 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["requests", "/manufacturer/requests"],
   ],
   expert: [
+    ["overview", "/imbc/overview"],
     ["tasks", "/reviews"],
     ["manufacturers", "/catalog"],
+    ["diligence","/imbc/due-diligence/tasks"],
     ["localization", "/lps"],
     ["forecast", "/imbc/forecast"],
     ["requests", "/imbc/requests"],
@@ -90,8 +92,10 @@ describe("portalNav: меню роли по прототипу и матрице
       }
     }
     expect(nav("expert").map((item) => item.labelKey)).toEqual([
+      "portal.shell.overview",
       "portal.shell.tasks",
       "portal.shell.manufacturers",
+      "portal.shell.diligence",
       "portal.shell.localizationShort",
       "portal.shell.forecastAndStr",
       "portal.shell.requests",

@@ -1,0 +1,542 @@
+import {
+  smeTaskKindSchema,
+  smeTaskTabSchema,
+  type SmeTaskItem,
+  type SmeTaskKind,
+  type SmeTaskPage,
+} from "@imbc/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, useRef, useLayoutEffect } from "react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
+import { useTranslations } from "use-intl";
+import type { Me } from "@/lib/session";
+import { useFormat } from "@/i18n/format";
+import { PageTitle } from "@/components/app/page-title";
+import { Button, buttonClass } from "@/portal/ui/button";
+import { Choice } from "@/portal/ui/choice";
+import { FilterChoice } from "@/portal/ui/filter-choice";
+import { Property } from "@/portal/ui/property";
+import { PortalPageTitle as PortalTitle } from "@/portal/ui/page-title";
+import { DataTable, SortGlyph } from "@/portal/ui/data-table";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { SearchInput } from "@/portal/ui/search-input";
+import { Tabs } from "@/portal/ui/tabs";
+import { ErrorState } from "@/portal/ui/error-state";
+import { Panel } from "@/portal/ui/panel";
+import { Pagination } from "@/portal/ui/pagination";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
+import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+import { type SmeClient, useSmeClient } from "./client";
+import { entry } from "./entry";
+import { Primary, StateMark, TypeMark } from "./presentation";
+export function TaskDrawer({
+  client,
+  kind,
+  id,
+  owners,
+  small,
+  close,
+  change,
+  busy,
+}: {
+  client: SmeClient;
+  kind: SmeTaskKind;
+  id: string;
+  owners: SmeTaskPage["owners"];
+  small: boolean;
+  close: () => void;
+  busy: boolean;
+  change: (
+    r: SmeTaskItem,
+    action: "assign" | "release" | "survey-result" | "claim",
+    extra?: Record<string, string>,
+  ) => Promise<void>;
+}) {
+  const t = useTranslations("smeTasks"),
+    common = useTranslations("common"),
+    f = useFormat(),
+    [choice, setChoice] = useState(""),
+    [note, setNote] = useState("");
+  const q = useQuery({
+    queryKey: [...client.key, "detail", kind, id],
+    queryFn: ({ signal }) => client.detail(kind, id, signal),
+    gcTime: 0,
+    refetchInterval: WORKFLOW_REFRESH_MS,
+    retry: false,
+  });
+  const data = q.isError ? undefined : q.data,
+    r = data?.task;
+  const own = r?.owner?.id === client.id;
+  const props = r
+    ? [
+        [t("bin"), r.bin],
+        [t("type"), t(r.kind)],
+        [t("status"), t(r.status === "free" ? "unassigned" : r.status)],
+        [t("owner"), r.owner ? r.owner.name || t("unknown") : t("noOwner")],
+        [t("created"), f.dateTime(r.createdAt)],
+      ]
+    : [];
+  return (
+    <Panel
+      open
+      title={r?.company ?? t("details")}
+      kind="task-details"
+      eyebrow={r?.id}
+      icon="list-checks"
+      onClose={close}
+      dirty={!small && (!!note || !!choice)}
+      footer={
+        <>
+          <Button label={t("cancel")} data-fa="close-panel" />
+          {r && !small && !client.manager && own && !r.closedAt ? (
+            <Link className={buttonClass({ primary: true })} state={{ from: "/reviews?tab=mine" }} to={entry(r)}>
+              {t("open")}
+            </Link>
+          ) : null}
+        </>
+      }
+    >
+      {q.isError ? (
+        <ErrorState title={common("error")} onRetry={() => void q.refetch()} />
+      ) : !data || !r ? (
+        <p role="status">{common("loading")}</p>
+      ) : (
+        <>
+          <div className="task-properties">
+            {props
+              .filter(([, v]) => v)
+              .map(([key, v]) => (
+                <Property key={key} label={key!}>
+                  {v}
+                </Property>
+              ))}
+          </div>
+          <section>
+            <h3 className="section-title">{t("history")}</h3>
+            {data.history.length ? (
+              <ul className="sme-list">
+                {data.history.map((e) => (
+                  <li key={e.revision}>
+                    <div className="sme-cell">
+                      <strong>
+                        {t(
+                          (
+                            {
+                              claim: "claimed",
+                              assign: "assigned",
+                              release: "released",
+                              complete: "completed",
+                            } as const
+                          )[e.action],
+                        )}
+                      </strong>
+                      <small>
+                        {f.dateTime(e.at)} · {e.actor?.name || t("unknown")}
+                        {e.owner ? " → " + (e.owner.name || t("unknown")) : ""}
+                      </small>
+                      {e.comment ? <p>{e.comment}</p> : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="sme-empty">{t("lead.noItems")}</p>
+            )}
+          </section>
+          {!small && !r.closedAt ? (
+            client.manager ? (
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (choice && note.trim())
+                    void change(r, "assign", { expertId: choice, comment: note.trim() }).then(() => {
+                      setChoice("");
+                      setNote("");
+                    });
+                }}
+              >
+                <fieldset disabled={busy}>
+                  <legend>{t("newOwner")}</legend>
+                  {owners
+                    .filter((u) => u.id !== r.owner?.id)
+                    .map((u) => (
+                      <label key={u.id} className="task-assignee">
+                        <input
+                          required
+                          type="radio"
+                          name="assignee"
+                          value={u.id}
+                          checked={choice === u.id}
+                          onChange={() => setChoice(u.id)}
+                        />
+                        <span>{u.name || t("unknown")}</span>
+                      </label>
+                    ))}
+                  <label>
+                    {t("comment")}
+                    <textarea required maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+                  </label>
+                  <Button
+                    type="submit"
+                    primary
+                    disabled={!choice || !note.trim()}
+                    label={t(r.owner ? "reassign" : "assign")}
+                  />
+                </fieldset>
+              </form>
+            ) : own ? (
+              <>
+                <Button small onClick={() => void change(r, "release")} label={t("release")} />
+                {r.kind === "site_inspection" ? (
+                  <section>
+                    <h3>{t("record")}</h3>
+                    {data.surveyResults.length ? (
+                      <>
+                        <Choice
+                          id="task-survey-result"
+                          ariaLabel={t("selectResult")}
+                          placeholder={t("selectResult")}
+                          value={choice}
+                          options={data.surveyResults.map((s) => ({
+                            value: s.id,
+                            label: f.dateNumeric(s.visitOn) + " · " + t(s.result),
+                          }))}
+                          onChange={setChoice}
+                        />
+                        <Button
+                          small
+                          primary
+                          disabled={!choice || busy}
+                          label={t("linkResult")}
+                          onClick={() => void change(r, "survey-result", { resultId: choice })}
+                        />
+                      </>
+                    ) : (
+                      <p>{t("noResults")}</p>
+                    )}
+                  </section>
+                ) : null}
+              </>
+            ) : !r.owner ? (
+              <Button small disabled={busy} label={t("claim")} onClick={() => void change(r, "claim")} />
+            ) : null
+          ) : null}
+          {!client.manager ? (
+            <Link className="sme-link" to={"/companies/" + r.profileId}>
+              {t("viewCompany")}
+            </Link>
+          ) : null}
+        </>
+      )}
+    </Panel>
+  );
+}
+export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
+  const client = useSmeClient(me, manager),
+    cache = useQueryClient(),
+    small = useSmallScreen(),
+    f = useFormat(),
+    common = useTranslations("common"),
+    t = useTranslations("smeTasks"),
+    [p, set] = useSearchParams(),
+    navigate = useNavigate(),
+    [busy, setBusy] = useState(false),
+    [failure, fail] = useState(false);
+  const mapped = smeTaskTabSchema.safeParse(p.get("tab")),
+    tab = mapped.success ? mapped.data : "all",
+    kind = smeTaskKindSchema.safeParse(p.get("kind")),
+    size = [10, 20, 50, 100].includes(Number(p.get("size"))) ? Number(p.get("size")) : small ? 10 : 20,
+    offset = Math.max(0, Math.min(10000000, Math.floor((Number(p.get("offset")) || 0) / size) * size)),
+    query = new URLSearchParams({ tab, limit: String(size), offset: String(offset) });
+  for (const k of ["q", "owner"] as const) {
+    const v = p.get(k);
+    if (v) query.set(k, v.slice(0, 160));
+  }
+  if (kind.success) query.set("kind", kind.data);
+  if (p.get("sort") === "oldest" || p.get("sort") === "company") query.set("sort", p.get("sort")!);
+  const paramString = query.toString(),
+    q = useQuery({
+      queryKey: [...client.key, "list", paramString],
+      queryFn: ({ signal }) => client.list(paramString, signal),
+      gcTime: 0,
+      retry: false,
+      refetchInterval: WORKFLOW_REFRESH_MS,
+    });
+  const page = q.isError ? undefined : q.data;
+  const latestSearch = useRef(p);
+  useLayoutEffect(() => {
+    latestSearch.current = p;
+  }, [p]);
+  const changeParams = (patch: Record<string, string | null>, reset = true) => {
+    const n = new URLSearchParams(latestSearch.current);
+    if (reset) n.delete("offset");
+    Object.entries(patch).forEach(([k, v]) => {
+      if (v) n.set(k, v);
+      else n.delete(k);
+    });
+    latestSearch.current = n;
+    set(n);
+  };
+  const details = (r: SmeTaskItem) => changeParams({ task: r.id, source: r.kind }, false);
+  async function change(
+    r: SmeTaskItem,
+    action: "claim" | "release" | "assign" | "survey-result",
+    extra?: Record<string, string>,
+  ) {
+    if (busy || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
+    setBusy(true);
+    fail(false);
+    try {
+      const next = await client.change(r, action, extra);
+      cache.setQueryData([...client.key, "detail", r.kind, r.id], next);
+    } catch {
+      fail(true);
+    } finally {
+      await cache.invalidateQueries({ queryKey: client.key });
+      setBusy(false);
+    }
+  }
+  const mappedSource = smeTaskKindSchema.safeParse(p.get("source")),
+    id = p.get("task"),
+    title = manager ? t("management") : t("queue");
+  const actions = (r: SmeTaskItem) => {
+    const own = r.owner?.id === client.id,
+      menu = [{ id: "task-details", label: t("details"), icon: "eye", onSelect: () => details(r) }];
+    if (!small && !r.closedAt) {
+      if (manager)
+        menu.push({
+          id: "task-assign",
+          label: t(r.owner ? "reassign" : "assign"),
+          icon: "user-plus",
+          onSelect: () => details(r),
+        });
+      else if (own) {
+        menu.push({
+          id: "task-open",
+          label: t("open"),
+          icon: "arrow-right",
+          onSelect: () => {
+            void navigate(entry(r), { state: { from: "/reviews?" + p } });
+          },
+        });
+        menu.push({
+          id: "task-release",
+          label: t("release"),
+          icon: "arrow-bend-up-left",
+          onSelect: () => {
+            void change(r, "release");
+          },
+        });
+      } else if (!r.owner)
+        menu.push({
+          id: "task-claim",
+          label: t("claim"),
+          icon: "hand",
+          onSelect: () => {
+            void change(r, "claim");
+          },
+        });
+    }
+    return (
+      <>
+        <Primary
+          row={r}
+          own={client.id}
+          small={small}
+          manager={manager}
+          disabled={busy}
+          claim={() => void change(r, "claim")}
+          details={() => details(r)}
+        />
+        <RowMenu fa="task-menu" fv={r.id} name={r.company} items={menu} />
+      </>
+    );
+  };
+  const name = (r: SmeTaskItem) => (
+    <div className="task-subject">
+      <button type="button" className="sme-link" onClick={() => details(r)}>
+        {r.company}
+      </button>
+      <small className="tabular-nums">
+        {r.bin ? t("bin") + " " + r.bin + ", " : ""}
+        {r.id}
+      </small>
+      <span>
+        {r.kind === "initial_profile" ? t("initialSummary") : r.kind === "due_diligence" ? t("ddSummary") : t(r.kind)}
+      </span>
+    </div>
+  );
+  const owner = (r: SmeTaskItem) =>
+    r.owner ? (
+      <div className="task-owner">
+        <span>{r.owner.name || t("unknown")}</span>
+        <StateMark row={r} />
+      </div>
+    ) : (
+      <StateMark row={r} />
+    );
+  const tabs = manager ? ["all", "free", "in_progress", "done"] : ["all", "mine", "free", "done"],
+    footer = page ? (
+      <Pagination
+        scope="taskQueue"
+        page={offset / size + 1}
+        pageSize={size}
+        total={page.total}
+        onPageSize={(n) => changeParams({ size: String(n), offset: null })}
+        onPage={(n) => changeParams({ offset: String((n - 1) * size) }, false)}
+      />
+    ) : null;
+  if (page && page.total <= offset && offset > 0) {
+    const n = new URLSearchParams(p),
+      last = Math.max(0, Math.floor((page.total - 1) / size) * size);
+    if (last) n.set("offset", String(last));
+    else n.delete("offset");
+    return <Navigate replace to={{ search: n.toString() }} />;
+  }
+  return (
+    <section className="space-y-5 task-workspace" data-screen={manager ? "ADM-TASKS" : "SME-TASKS"}>
+      <PageTitle title={title} />
+      <PortalTitle title={title} />
+      {manager && page ? (
+        <>
+          <section aria-label={t("workload")}>
+            <h2 className="section-title task-section-heading">{t("workload")}</h2>
+            <div className="sme-kpis">
+              {[{ id: "free", name: t("free"), open: page.tabs.free }, ...(page.assignees ?? [])].map((p) => (
+                <article className="kpi-card task-load" key={p.id}>
+                  <span className="sme-kpi-head">{p.name ?? t("unknown")}</span>
+                  <strong className="kpi-value tabular-nums">{f.number(p.open)}</strong>
+                  <small>{t(p.id === "free" ? "available" : "in_progress")}</small>
+                </article>
+              ))}
+            </div>
+          </section>
+          <h2 className="section-title">{t("registry")}</h2>
+        </>
+      ) : null}
+      <Tabs
+        className="task-tabs"
+        scope={title}
+        current={tab}
+        items={tabs.map((k) => [k, t(k)])}
+        counts={page ? Object.fromEntries(Object.entries(page.tabs).map(([k, v]) => [k, f.number(v)])) : undefined}
+        onChange={(v) => changeParams({ tab: v, task: null, source: null })}
+      />
+      <div className="filter-panel task-filters">
+        <SearchInput value={p.get("q") ?? ""} placeholder={t("search")} onChange={(v) => changeParams({ q: v })} />
+        <FilterChoice
+          id="task-type"
+          label={t("type")}
+          value={kind.success ? kind.data : ""}
+          options={[
+            { value: "", label: t("all") },
+            ...smeTaskKindSchema.options.map((k) => ({ value: k, label: t(k) })),
+          ]}
+          onChange={(v) => changeParams({ kind: v })}
+        />
+        <FilterChoice
+          id="task-owner"
+          label={t("owner")}
+          value={p.get("owner") ?? ""}
+          options={[
+            { value: "", label: t("all") },
+            { value: "free", label: t("noOwner") },
+            ...(page?.owners ?? []).map((v) => ({ value: v.id, label: v.name || t("unknown") })),
+          ]}
+          onChange={(v) => changeParams({ owner: v })}
+        />
+        {["q", "kind", "owner"].some((k) => p.has(k)) ? (
+          <Button
+            small
+            icon="x"
+            label={t("clear")}
+            onClick={() => changeParams({ q: null, kind: null, owner: null })}
+          />
+        ) : null}
+        <span className="sme-sort">
+          <Choice
+            id="task-sort"
+            ariaLabel={t("sort")}
+            iconSvg={<SortGlyph direction={p.get("sort") === "oldest" ? "asc" : "desc"} />}
+            value={p.get("sort") ?? "newest"}
+            options={["newest", "oldest", "company"].map((v) => ({
+              value: v,
+              label: t(v === "company" ? "byName" : v),
+            }))}
+            onChange={(v) => changeParams({ sort: v })}
+          />
+        </span>
+      </div>
+      {failure ? <p role="alert">{t("saveError")}</p> : null}
+      {q.isError ? (
+        <ErrorState title={common("error")} onRetry={() => void q.refetch()} />
+      ) : !page ? (
+        <p role="status">{common("loading")}</p>
+      ) : page.items.length === 0 ? (
+        <EmptyState title={t("empty")} />
+      ) : small ? (
+        <>
+          <div className="mobile-card-list">
+            {page.items.map((r) => (
+              <article data-task-id={r.id} key={r.kind + r.id} className="mobile-row-card card task-card">
+                <header>
+                  {name(r)}
+                  <RowMenu
+                    fa="task-menu"
+                    fv={r.id}
+                    name={r.company}
+                    items={[{ id: "task-details", label: t("details"), icon: "eye", onSelect: () => details(r) }]}
+                  />
+                </header>
+                <div className="task-card-meta">
+                  <TypeMark row={r} />
+                  <time>{f.dateNumeric(r.createdAt)}</time>
+                </div>
+                {owner(r)}
+              </article>
+            ))}
+          </div>
+          {footer}
+        </>
+      ) : (
+        <DataTable
+          rows={page.items}
+          rowKey={(r) => r.kind + r.id}
+          empty={t("empty")}
+          footer={footer}
+          columnWidths={[30, 16, 17, 10, 27]}
+          columns={[
+            { id: "company", header: t("company"), cell: name },
+            { id: "type", header: t("typeHead"), cell: (r) => <TypeMark row={r} /> },
+            { id: "owner", header: t("owner"), cell: owner },
+            {
+              id: "date",
+              header: t("date"),
+              cell: (r) => <time className="tabular-nums">{f.dateNumeric(r.createdAt)}</time>,
+            },
+          ]}
+          rowActions={(r) => (
+            <div className="task-actions" data-task-id={r.id}>
+              {actions(r)}
+            </div>
+          )}
+        />
+      )}
+      {id && mappedSource.success ? (
+        <TaskDrawer
+          key={id + mappedSource.data + small}
+          client={client}
+          id={id}
+          kind={mappedSource.data}
+          small={small}
+          busy={busy}
+          owners={page?.assignees ?? []}
+          close={() => changeParams({ task: null, source: null }, false)}
+          change={change}
+        />
+      ) : null}
+    </section>
+  );
+}

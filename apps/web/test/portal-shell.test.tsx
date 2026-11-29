@@ -78,6 +78,7 @@ function stub(user: Me, extra: Parameters<typeof stubApi>[0] = {}) {
   return stubApi({
     "GET /api/auth/me": { body: user },
     "GET /api/v1/dashboard": { body: DASHBOARD },
+    "GET /api/v1/sme/tasks": {body:{items:[],total:0,offset:0,limit:20,tabs:{all:0,free:0,mine:0,done:0},owners:[]}},
     "GET /api/v1/dashboard/overview": { body: { ...DASHBOARD, production: { products: 0, groups: [], types: [] } } },
     "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
     ...extra,
@@ -240,7 +241,7 @@ describe("оболочка портала", () => {
       "GET /api/v1/reviews/queue/experts": { body: [] },
     });
     const { router, user } = renderRoute("/reviews", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.reviews.title });
+    await screen.findByRole("heading", { level: 1, name: ru.smeTasks.queue });
 
     await user.click(byId("shell-account-btn"));
     const menu = byId("account-menu");
@@ -269,7 +270,7 @@ describe("оболочка портала", () => {
 
     await user.click(byId("shell-account-btn"));
     await user.click(within(byId("account-menu")).getByRole("button", { name: ru.portal.shell.overview }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/reviews"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/imbc/overview"));
   });
 
   it("меню аккаунта администратора: вторая строка — «IMBC · Администратор»; у оператора её нет", async () => {
@@ -456,7 +457,7 @@ describe("оболочка портала", () => {
       "GET /api/v1/reviews/queue/experts": { body: [] },
     });
     renderRoute("/reviews", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.reviews.title });
+    await screen.findByRole("heading", { level: 1, name: ru.smeTasks.queue });
     expect(document.querySelector(".shell-request-badge")).toBeNull();
   });
 });

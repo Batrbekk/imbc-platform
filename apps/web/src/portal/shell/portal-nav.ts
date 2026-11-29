@@ -127,6 +127,7 @@ const NAV: Record<Role, Entry[]> = {
     requests("/manufacturer/requests", (role) => !!can(role, "operator_request.read", "b_manufacturer"), "requests"),
   ],
   expert: [
+    {id:"overview",labelKey:"portal.shell.overview",icon:"squares-four",to:"/imbc/overview",show:(role,ctx)=>role==="expert"&&ctx.organizationType==="imbc"&&!!can(role,"review.take")},
     {
       id: "tasks",
       labelKey: "portal.shell.tasks",
@@ -136,6 +137,7 @@ const NAV: Record<Role, Entry[]> = {
       show: (role) => !!can(role, "review.take"),
     },
     manufacturers,
+    {id:"diligence",labelKey:"portal.shell.diligence",icon:"shield-check",to:"/imbc/due-diligence/tasks",active:["/imbc/due-diligence","/imbc/profiles/:profileId/due-diligence"],show:(role,ctx)=>role==="expert"&&ctx.organizationType==="imbc"&&!!can(role,"imbc_records.edit")},
     localization("/lps", "portal.shell.localizationShort"),
     {
       id: "forecast",

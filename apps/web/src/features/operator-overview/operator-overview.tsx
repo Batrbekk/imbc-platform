@@ -37,12 +37,13 @@ const isGroup = (value: string): value is CommodityGroup => COMMODITY_GROUPS.som
 const GROUP_COLOR: Record<CommodityGroup, string> = { A: "#2563EB", B: "#7C3AED", C: "#0EA5E9", D: "#F59E0B", E: "#10B981" };
 type ProductType = CatalogOverview["production"]["types"][number];
 
-function overviewFrame(title: string, subtitle: string, children: ReactNode, catalogue?: ReactNode, mobile = false) {
+function overviewFrame(title: string, subtitle: string, children: ReactNode, catalogue?: ReactNode, mobile = false, lead?:ReactNode, leadTitle?:string) {
   return (
-    <section id="view-op01" data-screen="OP-01" data-mobile-dashboard={mobile || undefined} className="space-y-5">
+    <section id="view-op01" data-screen={lead?"SME-01":"OP-01"} data-mobile-dashboard={mobile || undefined} className="space-y-5">
       <PageTitle title={title} />
+      {lead?<div className="space-y-5" data-overview-lead="">{lead}</div>:null}
       <div className="page-header flex flex-wrap items-center justify-between gap-4">
-        <div><h1 className="page-title">{title}</h1><p className="section-subtitle">{subtitle}</p></div>
+        <div>{lead?<h2 className="section-title" data-manufacturer-dashboard-title="">{leadTitle}</h2>:<h1 className="page-title">{title}</h1>}<p className="section-subtitle">{subtitle}</p></div>
         {catalogue}
       </div>
       {children}
@@ -50,7 +51,7 @@ function overviewFrame(title: string, subtitle: string, children: ReactNode, cat
   );
 }
 
-type OverviewRole = "operator" | "observer" | "director";
+type OverviewRole = "operator" | "observer" | "director" | "expert";
 export function PortalOverview() {
   const t = useTranslations("portal.overview");
   const common = useTranslations("common");
@@ -80,7 +81,7 @@ function useOverview(authority: CatalogAuthority, role: OverviewRole, query: str
   return useQuery({
     queryKey: ["catalog", authority.identity, authority.proof, "overview", query, locale],
     queryFn: async ({ signal }) => {
-      const value = catalogOverviewSchema.parse(await readCatalog(client, authority, `/v1/dashboard/overview?${params}`, signal));
+      const value = catalogOverviewSchema.parse(await readCatalog(client, authority, `/v1/${role==="expert"?"sme/catalog-overview":"dashboard/overview"}?${params}`, signal));
       if (role !== "observer") return value;
       const { tier3Manufacturers: privateTierCount, ...visible } = value;
       void privateTierCount;
@@ -91,7 +92,8 @@ function useOverview(authority: CatalogAuthority, role: OverviewRole, query: str
   });
 }
 
-function OverviewWorkspace({ authority, role }: { authority: CatalogAuthority; role: OverviewRole }) {
+export function OverviewWorkspace({ authority, role, lead }: { authority: CatalogAuthority; role: OverviewRole; lead?:ReactNode }) {
+  const sme=useTranslations("smeTasks");
   const navigate = useNavigate();
   const t = useTranslations("portal.overview");
   const common = useTranslations("common");
@@ -125,7 +127,7 @@ function OverviewWorkspace({ authority, role }: { authority: CatalogAuthority; r
   const toggleGroup = (group: CommodityGroup) => set((value) => ({ ...value, group: toggle(value.group, group) }));
   const toggleType = (type: string) => set((value) => ({ ...value, type: toggle(value.type, type) }));
   const drilldown = (filter: string) => {
-    const params = new URLSearchParams(filter); if (role === "director") params.set("register", "published");
+    const params = new URLSearchParams(filter); if (role === "director" || role === "expert") params.set("register", "published");
     return params.size ? "?" + params.toString() : "";
   };
   const href = "/catalog" + drilldown(query);
@@ -134,8 +136,8 @@ function OverviewWorkspace({ authority, role }: { authority: CatalogAuthority; r
     <Icon name="arrow-right" className="text-[15px]" />
   </Link>;
 
-  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />);
-  if (!all) return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>);
+  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />,undefined,mobile,lead,sme("catalogueTitle"));
+  if (!all) return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>,undefined,mobile,lead,sme("catalogueTitle"));
 
   const regionName = (code: string) => {
     const id = Object.keys(REGIONS).find((key) => REGIONS[key]?.includes(code));
@@ -216,12 +218,12 @@ function OverviewWorkspace({ authority, role }: { authority: CatalogAuthority; r
           </div>
           <CommodityTypes all={allTypes} rows={selected.production.types} chosen={criteria.type}
             toggle={toggleType} open={typesOpen} setOpen={setTypesOpen} measured={directory.data?typeCounts.data?.production.types:undefined} error={directory.isError?<ErrorState title={common("error")} onRetry={()=>void directory.refetch()}/>:typeCounts.isError?<ErrorState title={common("error")} onRetry={()=>void typeCounts.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
-          {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"} publishedOnly={role==="observer"} />}
+          {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"||role==="expert"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} /> : null}
           <RegistrySummary data={selected} query={drilldown(query)} />
         </>
       )}
-  </>, mobile ? undefined : catalogLink, mobile);
+  </>, mobile ? undefined : catalogLink, mobile, lead, sme("catalogueTitle"));
 }
 
 /** v1.4 requires these counters even though the approved main KPI panel omits them. */

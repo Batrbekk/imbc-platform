@@ -1,0 +1,136 @@
+import { screen, waitFor } from "@testing-library/react";
+import { describe, it, expect } from "vitest";
+import { catalogDownloadContext, type SmeTaskItem } from "@imbc/contracts";
+import { SmeTasksPage, SmeOverviewPage } from "@/features/sme-tasks/pages";
+import { renderRoute } from "./support/render";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+const json = (body: unknown) => Response.json(body);
+const u = (n: number) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+const who = {
+    id: u(1),
+    organizationId: u(2),
+    role: "expert" as const,
+    organizationType: "imbc" as const,
+    email: "sme@test.local",
+    locale: "en" as const,
+    fullName: "Case worker",
+  },
+  me = { user: who, gates: { mfa: true, responsibility: true }, homePath: "/imbc/overview" };
+const row: SmeTaskItem = {
+  id: u(3),
+  profileId: u(4),
+  kind: "initial_profile",
+  company: "Fixture manufacturer",
+  bin: null,
+  owner: null,
+  createdAt: "2026-11-20T22:00:00Z",
+  closedAt: null,
+  status: "free",
+  revision: "0",
+  threadId: null,
+  productId: null,
+};
+function setup() {
+  let record = { ...row };
+  const overview = {
+    free: 1,
+    mine: 0,
+    pendingDiligence: 0,
+    unanswered: 1,
+    upcoming: [row],
+    recent: [
+      {
+        id: u(5),
+        threadId: u(5),
+        subject: "Submitted question",
+        company: "Fixture operator",
+        date: row.createdAt,
+        kind: "inquiry",
+      },
+    ],
+    agar: {
+      year: 2026,
+      total: 0,
+      rosterLoaded: false,
+      counts: { under_assessment: 0, recommendations_issued: 0, in_implementation: 0, ceased: 0 },
+    },
+  };
+  return stubApi({
+    "GET /api/auth/me": { body: me },
+    "GET /api/v1/sme/overview": { body: overview },
+    "GET /api/v1/sme/catalog-overview": {
+      body: {
+        total: 0,
+        byRegion: [],
+        byCommodityGroup: [],
+        siteSurveyed: 0,
+        unifiedRegister: 0,
+        updateStatus: { active: 0, outdated: 0, unresponsive: 0 },
+        tier: { tier_1: 0, tier_2: 0 },
+        production: { products: 0, groups: [], types: [] },
+        generatedAt: row.createdAt,
+      },
+    },
+    "GET /api/v1/sme/tasks": () =>
+      json({
+        items: [record],
+        total: 1,
+        offset: 0,
+        limit: 20,
+        tabs: { all: 1, free: record.owner ? 0 : 1, mine: record.owner ? 1 : 0, done: 0 },
+        owners: [],
+      }),
+    ["GET /api/v1/sme/tasks/initial_profile/" + row.id]: () => json({ task: record, history: [], surveyResults: [] }),
+    ["POST /api/v1/sme/tasks/initial_profile/" + row.id + "/claim"]: (_url, init) => {
+      expect(new Headers(init?.headers).get("x-imbc-catalog-context")).toBe(catalogDownloadContext(who));
+      expect(JSON.parse(String(init?.body))).toEqual({ expectedRevision: "0" });
+      record = { ...row, owner: { id: who.id, name: "Case worker" }, status: "in_progress", revision: "1" };
+      return json({ task: record, history: [], surveyResults: [] });
+    },
+  });
+}
+describe("REV-01/02: live SME workspaces", () => {
+  it("claims at the displayed revision then enters the canonical submission", async () => {
+    setup();
+    const { user } = renderRoute("/reviews", {
+      locale: "en",
+      routes: [{ path: "/reviews", element: <SmeTasksPage /> }],
+    });
+    await user.click(await screen.findByRole("button", { name: "Claim task" }));
+    await waitFor(() => expect(screen.getByText("Case worker")).toBeTruthy());
+    expect(screen.getByRole("link", { name: /Review|Open|Check/i }).getAttribute("href")).toContain(
+      "/reviews/assignments/" + row.id,
+    );
+  });
+  it("renders the SME lead and the shared catalogue, with real KPI drilldowns", async () => {
+    const calls = setup();
+    const { user, router } = renderRoute("/imbc/overview", {
+      locale: "en",
+      routes: [
+        { path: "/imbc/overview", element: <SmeOverviewPage /> },
+        { path: "/reviews", element: <h1>Scoped list</h1> },
+      ],
+    });
+    await screen.findByText("Submitted question");
+    expect(document.querySelector('[data-screen="SME-01"] [data-overview-lead]')).toBeTruthy();
+    await waitFor(() => expect(document.getElementById("op01-catalogue-btn")).toBeTruthy());
+    expect(calls.mock.calls.some(([url]) => String(url).includes("/api/v1/dashboard/"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: /Unassigned tasks/ }));
+    expect(router.state.location).toMatchObject({ pathname: "/reviews", search: "?tab=free" });
+  });
+  it("uses the original mobile card and serves a read-only task drawer", async () => {
+    mockSmallScreen(true);
+    {
+      setup();
+      const { user } = renderRoute("/reviews", {
+        locale: "en",
+        routes: [{ path: "/reviews", element: <SmeTasksPage /> }],
+      });
+      await user.click(await screen.findByRole("button", { name: row.company }));
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      expect(document.querySelector("[data-task-id].task-card")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Claim task" })).toBeNull();
+    }
+  });
+});

@@ -120,19 +120,20 @@ function Queue({ me }: { me: Me }) {
     small = useSmallScreen(),
     [search, setSearch] = useSearchParams(),
     status = search.get("status") === "completed" ? "completed" : "pending",
+    requestedTask=search.get("task")??"",
     size = 50,
     offsetText = search.get("offset") ?? "0",
     offset = /^\d{1,7}$/.test(offsetText) ? Math.min(2000000, Math.floor(Number(offsetText) / size) * size) : 0,
     [task, setTask] = useState<PortalDiligenceTask | null>(null);
-  const pageKey = status + ":" + offset;
+  const pageKey = status + ":" + offset+":"+requestedTask;
   const [previousPage, setPreviousPage] = useState(pageKey);
   if (previousPage !== pageKey) {
     setPreviousPage(pageKey);
     setTask(null);
   }
   const q = useQuery({
-    queryKey: ["portal-diligence", "tasks", client.owner, client.instance, status, offset, size],
-    queryFn: ({ signal }) => client.tasks(status, offset, size, signal, origin.passive.current),
+    queryKey: ["portal-diligence", "tasks", client.owner, client.instance, status, offset, size, requestedTask],
+    queryFn: ({ signal }) => client.tasks(status, offset, size, signal, origin.passive.current,requestedTask||undefined),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -142,6 +143,8 @@ function Queue({ me }: { me: Me }) {
   useLiveRefresh(!task && !q.isError, WORKFLOW_REFRESH_MS, () =>
     origin.run(() => q.refetch({ throwOnError: true, cancelRefetch: false })),
   );
+  const [handled,setHandled]=useState("");
+  if(!small&&requestedTask&&requestedTask!==handled&&q.isSuccess&&!q.isError){setHandled(requestedTask);const match=q.data.items.find(r=>r.id===requestedTask&&r.status==="pending");if(match)setTask(match);}
   if (q.isSuccess && !q.isError && offset > 0 && offset >= q.data.total) {
     const next = new URLSearchParams(search),
       last = Math.max(0, Math.floor((q.data.total - 1) / size) * size);
@@ -159,7 +162,7 @@ function Queue({ me }: { me: Me }) {
     </div>
   );
   return (
-    <>
+    <section data-screen="SME-DD-TASKS" data-queue-total={q.isSuccess&&!q.isError?q.data.total:undefined}>
       <Tabs
         scope={t("queue")}
         current={status}
@@ -169,6 +172,7 @@ function Queue({ me }: { me: Me }) {
         ]}
         onChange={(v) => {
           const next = new URLSearchParams(search);
+          next.delete("task");
           next.set("status", v === "completed" ? "completed" : "pending");
           next.delete("offset");
           setSearch(next);
@@ -254,7 +258,7 @@ function Queue({ me }: { me: Me }) {
           }}
         />
       ) : null}
-    </>
+    </section>
   );
 }
 export function DiligenceTasks() {

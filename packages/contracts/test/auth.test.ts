@@ -21,7 +21,7 @@ describe('authentication navigation', () => {
   it('стартовая страница по роли: дашборд у оператора, наблюдателя и директора (OPR-31)', () => {
     const expected: Record<Role, string> = {
       manufacturer: '/manufacturer/overview',
-      expert: '/reviews',
+      expert: '/imbc/overview',
       administrator: '/admin/accounts',
       director: '/dashboard',
       operator: '/dashboard',
@@ -40,6 +40,7 @@ describe('authentication navigation', () => {
           return role==='manufacturer' && can(role,'profile.read')!==null;
         case '/profile':
           return can(role, 'profile.edit') !== null;
+        case '/imbc/overview':
         case '/reviews':
           return can(role, 'review.take') !== null;
         case '/admin/accounts':
@@ -171,7 +172,7 @@ describe('страница после входа: destinationFor', () => {
     for (const role of ROLES)
       for (const saved of ['/admin/accounts', '/admin/accounts/', '/admin/accounts/x?y'])
         expect(destinationFor(role, saved), `${role} ${saved}`).toBe(role === 'administrator' ? saved : roleHome(role));
-    expect(destinationFor('expert', '/admin/accounts')).toBe('/reviews');
+    expect(destinationFor('expert', '/admin/accounts')).toBe('/imbc/overview');
     expect(destinationFor('manufacturer', '/admin/accounts')).toBe('/manufacturer/overview');
     // Путь сравнивается декодированным, как у роутера.
     expect(destinationFor('operator', '/admin/%61ccounts')).toBe('/dashboard');
@@ -187,7 +188,7 @@ describe('страница после входа: destinationFor', () => {
         );
     expect(destinationFor('operator', '/references')).toBe('/dashboard');
     expect(destinationFor('observer', '/references')).toBe('/dashboard');
-    expect(destinationFor('expert', '/references')).toBe('/reviews');
+    expect(destinationFor('expert', '/references')).toBe('/imbc/overview');
     expect(destinationFor('manufacturer', '/references')).toBe('/manufacturer/overview');
     // Путь сравнивается декодированным, как у роутера.
     expect(destinationFor('operator', '/%72eferences')).toBe('/dashboard');
@@ -223,7 +224,7 @@ describe('страница после входа: destinationFor', () => {
     // Роль без права уходит на стартовую страницу и с вложенного адреса.
     expect(destinationFor('manufacturer', '/catalog/123')).toBe('/manufacturer/overview');
     expect(destinationFor('administrator', '/catalog/123')).toBe('/admin/accounts');
-    expect(destinationFor('expert', '/dashboard/x')).toBe('/reviews');
+    expect(destinationFor('expert', '/dashboard/x')).toBe('/imbc/overview');
     expect(destinationFor('operator', '/profile/edit')).toBe('/dashboard');
     // Другое имя страницы — не каталог и не дашборд: его разбирает маршрутизатор («не найдено»).
     expect(destinationFor('manufacturer', '/catalogue')).toBe('/catalogue');
@@ -265,7 +266,7 @@ describe('страница после входа: destinationFor', () => {
   it('путь сравнивается декодированным, как его сопоставляет React Router; адрес возвращается как был', () => {
     expect(destinationFor('manufacturer', '/%63atalog')).toBe('/manufacturer/overview');
     expect(destinationFor('administrator', '/%63atalog/123')).toBe('/admin/accounts');
-    expect(destinationFor('expert', '/%64ashboard')).toBe('/reviews');
+    expect(destinationFor('expert', '/%64ashboard')).toBe('/imbc/overview');
     expect(destinationFor('operator', '/%70rofile')).toBe('/dashboard');
     expect(destinationFor('operator', '/%6Cogin')).toBe('/dashboard');
     // Роль с правом получает исходный адрес без перекодирования.

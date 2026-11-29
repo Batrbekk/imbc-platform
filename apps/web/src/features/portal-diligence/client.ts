@@ -114,11 +114,12 @@ export function useClient(me: Me) {
         limit: number,
         signal: AbortSignal,
         passive: boolean,
+        task?: string,
       ) {
         return portalDiligenceTasksSchema.parse(
           await request(
             "/v1/portal-diligence/tasks?" +
-              new URLSearchParams({ status, offset: String(offset), limit: String(limit) }),
+              new URLSearchParams({ status, offset: String(offset), limit: String(limit), ...(task?{task}:{}) }),
             { signal, passive },
           ),
         );

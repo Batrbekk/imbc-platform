@@ -72,7 +72,7 @@ describe('стартовая страница на сервере (OPR-31, GEN-0
 
   it('закодированный путь сравнивается декодированным: /%63atalog — это каталог', () => {
     expect(postLoginPath('manufacturer', '/%63atalog')).toBe('/profile');
-    expect(postLoginPath('expert', '/%64ashboard')).toBe('/reviews');
+    expect(postLoginPath('expert', '/%64ashboard')).toBe('/imbc/overview');
     expect(postLoginPath('operator', '/%63atalog')).toBe('/%63atalog');
     expect(postLoginPath('manufacturer', '/%2F%2Fevil.example')).toBe('/%2F%2Fevil.example');
   });

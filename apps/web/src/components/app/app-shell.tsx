@@ -1,3 +1,4 @@
+import {useSmeNavCount} from "@/features/sme-tasks/nav-count";
 import { useEffect } from "react";
 import { Outlet, useLocation, useMatches, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
@@ -34,6 +35,7 @@ export function AppShell() {
   const params = new URLSearchParams(search);
   const onMailbox = params.get("archive") !== "1" && (pathname === "/operator/requests" || pathname === "/operator/requests/manufacturer" ||
     pathname === "/manufacturer/requests/inbox" || pathname === "/manufacturer/requests" && params.get("inbox") === "1");
+  const smeCount=useSmeNavCount(me.data,!me.isError && next===here);
   const inquiryCount = useInquiryNavCount(me.data,onMailbox,!me.isError && next === here);
   useEffect(() => {
     if (me.error instanceof ApiError) {
@@ -83,7 +85,7 @@ export function AppShell() {
   });
 
   return (
-    <PortalShell me={me.data} logout={logout} items={items} counts={{requests:inquiryCount}}>
+    <PortalShell me={me.data} logout={logout} items={items} counts={{requests:inquiryCount,tasks:smeCount}}>
       <Outlet />
     </PortalShell>
   );
