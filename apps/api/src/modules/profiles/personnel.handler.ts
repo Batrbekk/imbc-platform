@@ -7,7 +7,7 @@ import {
   type PersonnelWrite,
 } from '@imbc/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { personnel, personnelCv, personnelOrgChart } from '../../database/schema/index.js';
 import { profileFileComplete, profileFiles, validateProfileFileBindings } from './profile-files.js';
@@ -28,8 +28,12 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
   }
 
   private async row(tx: Database, context: SectionContext) {
+    // Historical publication recovery also reads the schema before citizen_count was added.
     const [row] = await tx
-      .select()
+      .select({
+        ...getTableColumns(personnel),
+        citizenCount: sql<number | null>`(to_jsonb(${personnel}) ->> 'citizen_count')::integer`,
+      })
       .from(personnel)
       .where(
         and(eq(personnel.sectionRevisionId, context.revisionId), eq(personnel.organizationId, context.organizationId)),
