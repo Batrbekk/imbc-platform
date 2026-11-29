@@ -3,6 +3,8 @@ import { OwnImbcRequestsController, OwnManufacturerRequestsController, SendManuf
 import { PortalInquiriesController } from './modules/operator-requests/thread-controller.js';
 import { PortalInquiriesService } from './modules/operator-requests/thread-service.js';
 import { InquiryContextGuard } from './modules/operator-requests/thread-access.js';
+import { PrivateWorkController, PrivateWorkContext } from './modules/operator-private-work/controller.js';
+import { PrivateWorkService } from './modules/operator-private-work/service.js';
 import { PortalInquiryFilesController } from './modules/operator-requests/portal-inquiry-files.controller.js';
 import { PortalInquiryFilesService } from './modules/operator-requests/portal-inquiry-files.service.js';
 import { OperatorRequestsService } from './modules/operator-requests/operator-requests.service.js';
@@ -182,6 +184,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ForecastAdministrationModule,
   ],
   controllers: [
+    PrivateWorkController,
     OperatorCooperationController, OperatorCooperationReviewsController,
     ProfileFreshnessController,
     ActivityAuditController,LpsAuditController,
@@ -250,6 +253,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     VisitUploadController,
   ],
   providers: [
+    PrivateWorkService, PrivateWorkContext,
     OperatorCooperationService,
     CooperationSchemaService,
     ProfileFreshnessService,

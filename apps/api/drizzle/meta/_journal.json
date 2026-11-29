@@ -484,6 +484,13 @@
       "when": 1795959474667,
       "tag": "0068_portal_news",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795960091457,
+      "tag": "0069_operator_private_work",
+      "breakpoints": true
     }
   ]
 }

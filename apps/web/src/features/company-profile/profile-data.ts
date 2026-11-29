@@ -13,11 +13,12 @@ import {
 } from "@imbc/contracts";
 
 /** Разделы профиля в порядке прототипа (`PROFILE_TABS` без `work`: «Работа с компанией» — фаза 1в). */
-export type ProfileTab = "about" | "products" | "production" | "docs" | "contacts";
+export type ProfileTab = "about" | "products" | "production" | "docs" | "contacts" | "work";
 export const PROFILE_TABS: readonly ProfileTab[] = ["about", "products", "production", "docs", "contacts"];
 
+export const OPERATOR_PROFILE_TABS: readonly ProfileTab[] = [...PROFILE_TABS, "work"];
 export const isProfileTab = (value: string | null): value is ProfileTab =>
-  PROFILE_TABS.some((tab) => tab === value);
+  OPERATOR_PROFILE_TABS.some((tab) => tab === value);
 
 /** Плашка шапки (`profileStatusBadges`): вид и данные; подпись и тон выбирает компонент шапки. */
 export type ProfileStatus =

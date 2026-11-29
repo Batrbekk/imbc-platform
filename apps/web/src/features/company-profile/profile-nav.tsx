@@ -10,11 +10,13 @@ import { PROFILE_TABS, type ProfileTab } from "./profile-data";
  * Компонент реестра shadcn (Tabs) рисует `role="tablist"` вместо ссылок с `aria-current`, поэтому не взят.
  */
 export function ProfileNav({
+  tabs = PROFILE_TABS,
   active,
   counts,
   compact = false,
   onSelect,
 }: {
+  tabs?: readonly ProfileTab[];
   active: ProfileTab;
   counts: Partial<Record<ProfileTab, number>>;
   compact?: boolean;
@@ -28,7 +30,7 @@ export function ProfileNav({
       data-profile-tabs={compact ? "compact" : "main"}
       aria-label={t("sections")}
     >
-      {PROFILE_TABS.map((tab, index) => {
+      {tabs.map((tab, index) => {
         const label = t(`tab.${tab}`);
         const count = counts[tab];
         return (

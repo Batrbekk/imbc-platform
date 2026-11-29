@@ -155,12 +155,14 @@ export function ProfileHeaderActions({
 export function ProfileHeader({
   view,
   active,
+  tabs,
   actions,
   headerRef,
   onSelect,
 }: {
   view: ProfileView;
   active: ProfileTab;
+  tabs?: readonly ProfileTab[];
   actions: ReactNode;
   headerRef: RefObject<HTMLElement | null>;
   onSelect(tab: ProfileTab): void;
@@ -172,7 +174,7 @@ export function ProfileHeader({
       regions={view.regions}
       statuses={<ProfileStatuses statuses={view.statuses} />}
       actions={actions}
-      nav={<ProfileNav active={active} counts={view.counts} onSelect={onSelect} />}
+      nav={<ProfileNav tabs={tabs} active={active} counts={view.counts} onSelect={onSelect} />}
       headerRef={headerRef}
     />
   );
@@ -185,6 +187,7 @@ export function ProfileHeader({
 export function ProfileStickyBar({
   view,
   active,
+  tabs,
   visible,
   actions,
   barRef,
@@ -192,6 +195,7 @@ export function ProfileStickyBar({
 }: {
   view: ProfileView;
   active: ProfileTab;
+  tabs?: readonly ProfileTab[];
   visible: boolean;
   actions: ReactNode;
   barRef: RefObject<HTMLDivElement | null>;
@@ -208,7 +212,7 @@ export function ProfileStickyBar({
             {view.name}
           </span>
         </div>
-        <ProfileNav active={active} counts={view.counts} compact onSelect={onSelect} />
+        <ProfileNav tabs={tabs} active={active} counts={view.counts} compact onSelect={onSelect} />
         {actions}
       </div>
     </div>

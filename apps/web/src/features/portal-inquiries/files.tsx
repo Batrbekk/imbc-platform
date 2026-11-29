@@ -23,7 +23,7 @@ export function Uploads({
   locked,
   variant,
 }: {
-  client: Transport;
+  client: Pick<Transport, "upload">;
   files: PortalInquiryAttachment[];
   change: (files: PortalInquiryAttachment[]) => void;
   busy: boolean;
@@ -167,7 +167,15 @@ export function Uploads({
     </>
   );
 }
-export function ThreadFile({ client, id, file }: { client: Transport; id: string; file: PortalInquiryAttachment }) {
+export function ThreadFile({
+  client,
+  id,
+  file,
+}: {
+  client: Pick<Transport, "file">;
+  id: string;
+  file: PortalInquiryAttachment;
+}) {
   const t = useTranslations("portalInquiries"),
     size = useFileSize(),
     [preview, setPreview] = useState(""),

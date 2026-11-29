@@ -1,0 +1,109 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Headers,
+  HttpCode,
+  Injectable,
+  Param,
+  Patch,
+  Post,
+  Req,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common';
+import { catalogDownloadContext } from '@imbc/contracts';
+import type { Request } from 'express';
+import { Auth, Can } from '../auth/guards.js';
+import type { AuthContext } from '../auth/auth.types.js';
+import { auditIp } from '../../common/audit-ip.js';
+import { ProblemException } from '../../common/problem.js';
+import { contentDisposition } from '../files/files.controller.js';
+import { inquiryUploadInterceptor } from '../operator-requests/portal-inquiry-files.validation.js';
+import { PrivateWorkService } from './service.js';
+@Injectable()
+export class PrivateWorkContext implements CanActivate {
+  canActivate(ctx: ExecutionContext) {
+    const r = ctx.switchToHttp().getRequest<Request>(),
+      wanted = r.headers['x-imbc-work-context'];
+    if (!r.auth) throw new ProblemException(401, 'unauthenticated', 'Требуется вход');
+    if (wanted !== undefined && wanted !== catalogDownloadContext(r.auth.user))
+      throw new ProblemException(409, 'work_context_changed', 'Сменился пользователь');
+    return true;
+  }
+}
+@Controller('v1/operator/companies/:profileId/work')
+@UseGuards(PrivateWorkContext)
+export class PrivateWorkController {
+  constructor(private readonly s: PrivateWorkService) {}
+  @Get() @Can('operator_marks.write') list(@Auth() a: AuthContext, @Param('profileId') p: string, @Req() r: Request) {
+    return this.s.list(a.user, p, auditIp(r));
+  }
+  @Post() @Can('operator_marks.write') create(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') k: unknown,
+    @Req() r: Request,
+  ) {
+    return this.s.mutate(a.user, p, null, 'create', b, k, auditIp(r));
+  }
+  @Patch(':id') @Can('operator_marks.write') update(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Param('id') id: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') k: unknown,
+    @Req() r: Request,
+  ) {
+    return this.s.mutate(a.user, p, id, 'update', b, k, auditIp(r));
+  }
+  @Delete(':id') @Can('operator_marks.write') remove(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Param('id') id: string,
+    @Body() b: unknown,
+    @Headers('idempotency-key') k: unknown,
+    @Req() r: Request,
+  ) {
+    return this.s.mutate(a.user, p, id, 'delete', b, k, auditIp(r));
+  }
+  @Post('attachments') @Can('operator_marks.write') @HttpCode(201) @UseInterceptors(inquiryUploadInterceptor()) upload(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() r: Request,
+  ) {
+    return this.s.upload(a.user, p, file, auditIp(r));
+  }
+  @Get(':id/attachments/:fileId')
+  @Can('operator_marks.write')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async download(
+    @Auth() a: AuthContext,
+    @Param('profileId') p: string,
+    @Param('id') id: string,
+    @Param('fileId') f: string,
+    @Req() r: Request,
+  ) {
+    const c = new AbortController(),
+      abort = () => c.abort();
+    r.once('aborted', abort);
+    r.res?.once('close', abort);
+    if (r.readableAborted || r.res?.destroyed) abort();
+    try {
+      const x = await this.s.download(a.user, p, id, f, auditIp(r), r.method === 'HEAD', c.signal);
+      return new StreamableFile(x.stream, { type: x.mime, length: x.size, disposition: contentDisposition(x.name) });
+    } finally {
+      r.off('aborted', abort);
+      r.res?.off('close', abort);
+    }
+  }
+}

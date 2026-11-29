@@ -3303,7 +3303,8 @@
         "products": "Products",
         "production": "Production",
         "docs": "Documents",
-        "contacts": "Contacts"
+        "contacts": "Contacts",
+        "work": "Company activity"
       },
       "tabCount": "{label} ({count})",
       "requestData": "Request Information",
@@ -3560,5 +3561,89 @@
     "legacyTitle": "Earlier requests are available separately",
     "sendInquiry": "Send inquiry",
     "threadHint": "Replies and follow-up questions stay in this conversation."
+  },
+  "privateWork": {
+    "section": "Company activity",
+    "audience": "Operators only",
+    "audiencePrivate": "Operators only · private",
+    "quickTitle": "Your organisation’s activity",
+    "yes": "Working together",
+    "no": "Not working together",
+    "unset": "Not marked",
+    "visits": "Visits",
+    "notes": "Notes",
+    "history": "View history",
+    "you": "You",
+    "edited": "edited {date}",
+    "delete": "Delete entry",
+    "edit": "Edit entry",
+    "banner": "Only your organisation can see your notes, visits, comments and files. IMBC receives the cooperation status; the catalogue shows only the total.",
+    "current": "Current status",
+    "unavailable": "Could not load your organisation’s records.",
+    "retry": "Retry",
+    "loading": "Loading your organisation’s records…",
+    "cancel": "Cancel",
+    "confirmDelete": "Delete",
+    "save": "Save",
+    "reload": "Reload history",
+    "deleteStatusHint": "The most recent remaining entry will determine the current status.",
+    "deleteHint": "This entry will be removed from the company history.",
+    "bin": "BIN",
+    "visitDate": "Visit date",
+    "noteHint": "Only your organisation can see this note",
+    "comment": "Comment",
+    "visitPlaceholder": "Meeting or audit results",
+    "coopPlaceholder": "Reason for the change or details of the cooperation",
+    "validation": "Check the required fields and visit date.",
+    "conflict": "This entry has changed. Reload the history before continuing.",
+    "failed": "Could not save. Please try again.",
+    "short": {
+      "cooperation": "Status",
+      "visit": "Visit",
+      "note": "Note"
+    },
+    "title": {
+      "cooperation": "Cooperation",
+      "visit": "Visits",
+      "note": "Notes"
+    },
+    "desc": {
+      "cooperation": "Your organisation’s relationship with this manufacturer and its history",
+      "visit": "Site audits and meetings at the production facility",
+      "note": "Working notes visible only to your organisation"
+    },
+    "add": {
+      "cooperation": "Change status",
+      "visit": "Record visit",
+      "note": "Add note"
+    },
+    "empty": {
+      "cooperation": "No status changes yet",
+      "visit": "No visits yet",
+      "note": "No notes yet"
+    },
+    "del": {
+      "cooperation": "Delete status change?",
+      "visit": "Delete visit?",
+      "note": "Delete note?"
+    },
+    "editTitle": {
+      "cooperation": "Edit cooperation entry",
+      "visit": "Edit visit",
+      "note": "Edit note"
+    },
+    "formTitle": {
+      "cooperation": "Cooperation status",
+      "visit": "Record visit",
+      "note": "Add note"
+    },
+    "official": "Status confirmed by IMBC",
+    "stamp": "IMBC decision",
+    "waiting": "Awaiting IMBC review",
+    "validated": "Confirmed by IMBC",
+    "rejected": "Declined by IMBC",
+    "request": "Requested status",
+    "reviewHint": "Only a confirmed status counts towards the public total. Notes, files and comments stay within your organisation.",
+    "irreversible": "This action cannot be undone"
   }
 }

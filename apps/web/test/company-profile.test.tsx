@@ -10,7 +10,7 @@ import {
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PROFILE_TABS, profileView } from "@/features/company-profile/profile-data";
+import { OPERATOR_PROFILE_TABS as PROFILE_TABS, profileView } from "@/features/company-profile/profile-data";
 import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
@@ -23,6 +23,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const ID = uuid(10);
 const API = `/api/v1/catalog/companies/${ID}`;
 const company = en.portal.company;
+const privateFixtures = { [`GET /api/v1/operator/companies/${ID}/work`]: { body: {cooperation:null,legacyPending:false,review:null,items:[],counts:{cooperation:0,visit:0,note:0}} } };
 
 type Role = "operator" | "observer" | "expert" | "director";
 
@@ -184,7 +185,7 @@ const internalCard = (published: ReturnType<typeof operatorCard> | null) =>
   });
 
 function open(role: Role, body: unknown, entry = `/companies/${ID}`, options: { locale?: "en" | "ru" } = {}) {
-  stubApi({ "GET /api/auth/me": { body: me(role) }, [`GET ${API}`]: { body } });
+  stubApi({...privateFixtures, "GET /api/auth/me": { body: me(role) }, [`GET ${API}`]: { body } });
   return renderRoute(entry, { locale: options.locale ?? "en" });
 }
 
@@ -198,7 +199,7 @@ const layout = { shell: 60, headerBottom: 300, barHeight: 50, sections: {} as Re
 let scrollTo: ReturnType<typeof vi.spyOn>;
 const box = (top: number, height: number) =>
   ({ x: 0, y: top, top, bottom: top + height, left: 0, right: 100, width: 100, height, toJSON: () => ({}) }) as DOMRect;
-function stubLayout(sectionTops: Record<string, number> = { about: 0, products: 400, production: 900, docs: 1500, contacts: 2000 }) {
+function stubLayout(sectionTops: Record<string, number> = { about: 0, products: 400, production: 900, docs: 1500, contacts: 2000, work: 2560 }) {
   layout.shell = 60;
   layout.headerBottom = 300;
   layout.barHeight = 50;
@@ -303,6 +304,7 @@ describe("профиль компании: рамка по прототипу (O
       company.tab.production,
       `${company.tab.docs} (2)`,
       `${company.tab.contacts} (2)`,
+      company.tab.work,
     ]);
     expect(links[0]!.getAttribute("aria-current")).toBe("location");
     expect(nav.querySelectorAll("[aria-current]")).toHaveLength(1);
@@ -317,6 +319,7 @@ describe("профиль компании: рамка по прототипу (O
       company.tab.production,
       company.tab.docs,
       company.tab.contacts,
+      company.tab.work,
     ]);
   });
 
@@ -381,7 +384,7 @@ describe("профиль компании: рамка по прототипу (O
     expect(current(stickyBar())).toBe("docs");
     // Конец страницы — последний раздел.
     scrollWindow(5400);
-    await waitFor(() => expect(current(mainNav())).toBe("contacts"));
+    await waitFor(() => expect(current(mainNav())).toBe("work"));
     scrollWindow(0);
     await waitFor(() => expect(current(mainNav())).toBe("about"));
 
@@ -558,6 +561,22 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
   });
 });
 
+describe("OP-03: private organization work in the actual company profile", () => {
+  const work = `/api/v1/operator/companies/${ID}/work`;
+  const entry = (id:number,own:boolean) => ({ id:uuid(id), kind:"note", date:"2026-01-02", createdAt:"2026-01-02T08:00:00Z", updatedAt:null, own, authorName:own?"Author":"Colleague", version:1, text:own?"Synthetic owner note":"Synthetic colleague note", cooperation:null, attachments:[] });
+  function mount(role:Role,small=false){mockSmallScreen(small); const fetcher=stubApi({...privateFixtures,"GET /api/auth/me":{body:me(role)}, [`GET ${API}`]:{body:role==="operator"?operatorCard():observerCard()}, [`GET ${work}`]:{body:{cooperation:false, legacyPending:false,review:null,items:[entry(66,true),entry(67,false)],counts:{cooperation:0,visit:0,note:2}}}}); const app=renderRoute(`/companies/${ID}?tab=work`,{locale:"en"});return {...app,fetcher};}
+  it("renders the reference work cards and edit controls exclusively on the author's note",async()=>{const {user}=mount("operator");await screen.findByText("Synthetic colleague note");expect(mainTab("work")).toBeTruthy();const section=document.querySelector('[data-profile-section="work"]')!;expect(Array.from(section.querySelectorAll('[data-work-section]'),el=>el.getAttribute('data-work-section'))).toEqual(['cooperation','visit','note']);expect(document.querySelector('.profile-work-quick')).toBeTruthy();expect(document.querySelector(`[data-work-record="${uuid(67)}"] .profile-work-record-actions`)).toBeNull();const own=document.querySelector(`[data-work-record="${uuid(66)}"]`)!;expect(own.querySelector('.profile-work-author-me')).toBeTruthy();await user.click(own.querySelector('button')!);expect(await screen.findByRole('dialog')).toBeTruthy();expect((document.querySelector('#final-company-note') as HTMLTextAreaElement).value).toBe('Synthetic owner note');});
+  it("separates the operator’s requested withdrawal from IMBC’s still-confirmed status", async()=>{
+    stubApi({...privateFixtures,"GET /api/auth/me":{body:me('operator')},[`GET ${API}`]:{body:operatorCard()},[`GET ${work}`]:{body:{cooperation:false,legacyPending:true,review:{requested:false,confirmed:true,decision:'waiting'},items:[],counts:{cooperation:0,visit:0,note:0}}}});renderRoute(`/companies/${ID}`,{locale:'en'});await screen.findByText('Awaiting IMBC review');const stamp=document.querySelector('[data-cooperation-review="waiting"]');expect(stamp?.textContent).toContain('Requested status: Not working together');expect(stamp?.textContent).toContain('Status confirmed by IMBC: Working together');
+  });
+  it("saves from the actual profile editor and keeps the same operation key after an unknown response",async()=>{
+    const entries=[entry(66,true)], calls:{key:string|null;context:string|null;data:unknown}[]=[];
+    stubApi({...privateFixtures,"GET /api/auth/me":{body:me("operator")},[`GET ${API}`]:{body:operatorCard()},[`GET ${work}`]:()=>Response.json({cooperation:null,legacyPending:false,review:null,items:entries,counts:{cooperation:0,visit:0,note:entries.length}}),[`POST ${work}`]:(_u,init)=>{const h=new Headers(init?.headers),data=JSON.parse(String(init?.body));calls.push({key:h.get('idempotency-key'),context:h.get('x-imbc-work-context'),data});if(calls.length===1)return new Response(null,{status:503});const n={...entry(69,true),text:data.text};entries.unshift(n);return Response.json(n,{status:201});}});
+    const {user}=renderRoute(`/companies/${ID}`,{locale:'en'});await screen.findByText('Synthetic owner note');const history=document.querySelector('[data-work-section="note"]') as HTMLElement;await user.click(within(history).getByRole('button',{name:'Add note'}));let panel=await screen.findByRole('dialog');await user.type(within(panel).getByRole('textbox'),'Shared only in our tenant');await user.click(within(panel).getByRole('button',{name:'Save'}));await within(panel).findByText('Could not save. Please try again.');panel=screen.getByRole('dialog');await user.click(within(panel).getByRole('button',{name:'Save'}));await screen.findByText('Shared only in our tenant');expect(calls).toHaveLength(2);expect(calls[0]?.key).toMatch(/^[0-9a-f-]{36}$/);expect(calls[0]).toEqual(calls[1]);expect(calls[0]?.data).toEqual({kind:'note',text:'Shared only in our tenant',attachmentIds:[]});expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it("keeps the full private history read-only on mobile and excludes it from the observer profile",async()=>{mount("operator",true);await screen.findByText("Synthetic colleague note");expect(document.querySelector('[data-work-section] button')).toBeNull();expect(document.querySelector('.profile-work-quick-actions')).toBeNull();cleanup();mount("observer");await screen.findByRole('heading',{level:1});expect(mainTab('work')).toBeNull();expect(document.querySelector('[data-work-section]')).toBeNull();});
+});
+
 describe("«Работа с компанией» по ролям (GEN-08)", () => {
   const block = () => document.querySelector("section.imbc-card.sme-block") as HTMLElement | null;
   const links = () =>
@@ -640,7 +659,7 @@ describe("внутренняя карточка без публикации и �
   });
 
   it("загрузка — скелет в шапке и четыре карточки; один заголовок вкладки", async () => {
-    stubApi({
+    stubApi({...privateFixtures,
       "GET /api/auth/me": { body: me("operator") },
       [`GET ${API}`]: () => new Promise<Response>(() => {}),
     });
@@ -673,14 +692,14 @@ describe("ширина страницы и состояния (OPR-09)", () => {
     expectFullWidth();
     cleanup();
 
-    stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: problem(404, "not_found") });
+    stubApi({...privateFixtures, "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: problem(404, "not_found") });
     renderRoute(`/companies/${ID}`, { locale: "en" });
     // Не найдено: карточка прототипа и ссылка «Вернуться в каталог» на /catalog.
     expect((await screen.findByRole("link", { name: company.backToCatalogue })).getAttribute("href")).toBe("/catalog");
     expectFullWidth();
     cleanup();
 
-    stubApi({
+    stubApi({...privateFixtures,
       "GET /api/auth/me": { body: me("operator") },
       [`GET ${API}`]: () => Response.json({ status: 503, code: "unavailable", title: "unavailable" }, { status: 503 }),
     });
@@ -689,7 +708,7 @@ describe("ширина страницы и состояния (OPR-09)", () => {
     expectFullWidth();
     cleanup();
 
-    stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: () => new Promise<Response>(() => {}) });
+    stubApi({...privateFixtures, "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: () => new Promise<Response>(() => {}) });
     renderRoute(`/companies/${ID}`, { locale: "en" });
     await waitFor(() => expect(document.querySelector(".profile-page .skeleton-line")).toBeTruthy());
     expectFullWidth();
@@ -740,7 +759,7 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
   it("щелчок по кнопке шапки, затем панели — один запрос", async () => {
     stubLayout();
     let release!: (response: Response) => void;
-    const api = stubApi({
+    const api = stubApi({...privateFixtures,
       "GET /api/auth/me": { body: me("operator") },
       [`GET ${API}`]: { body: operatorCard() },
       [`GET ${PDF}`]: () => new Promise<Response>((resolve) => (release = resolve)),
@@ -762,7 +781,7 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
 
   it("сбой после возврата наверх виден: одна ошибка под кнопкой шапки, не в скрытой панели", async () => {
     stubLayout();
-    stubApi({
+    stubApi({...privateFixtures,
       "GET /api/auth/me": { body: me("operator") },
       [`GET ${API}`]: { body: operatorCard() },
       [`GET ${PDF}`]: async () => {
@@ -784,7 +803,7 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
   it("телефон: панель скрыта стилем, поэтому сообщение остаётся под кнопкой шапки, даже когда шапка ушла вверх (NFR-14, OPR-13)", async () => {
     stubLayout();
     mockSmallScreen(true);
-    stubApi({
+    stubApi({...privateFixtures,
       "GET /api/auth/me": { body: me("operator") },
       [`GET ${API}`]: { body: operatorCard() },
       [`GET ${PDF}`]: () => new Promise<Response>(() => {}),
@@ -989,7 +1008,7 @@ describe("возврат во вкладку: профиль остаётся н
   function stubSlowMe() {
     const pending: (() => void)[] = [];
     let held = false;
-    stubApi({
+    stubApi({...privateFixtures,
       "GET /api/auth/me": () =>
         held ? new Promise<Response>((resolve) => pending.push(() => resolve(meResponse()))) : meResponse(),
       [`GET ${API}`]: { body: operatorCard() },
@@ -1057,7 +1076,7 @@ describe("возврат во вкладку: профиль остаётся н
 
   it("StrictMode, первый вход: `?tab=` применяется один раз", async () => {
     stubLayout();
-    stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: { body: operatorCard() } });
+    stubApi({...privateFixtures, "GET /api/auth/me": { body: me("operator") }, [`GET ${API}`]: { body: operatorCard() } });
     renderRoute(`/companies/${ID}?tab=docs`, { locale: "en", strict: true });
     await screen.findByRole("heading", { level: 1 });
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(DOCS));

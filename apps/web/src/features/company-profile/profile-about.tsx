@@ -19,7 +19,7 @@ import { joinParts, refLabel, type ProfileView } from "./profile-data";
 /** Значение источника (`sourceText`): пустое — `null`, чтобы строка показала «—». */
 const source = (value: string | null | undefined) => (value ? <span translate="no">{value}</span> : null);
 
-export function ProfileAbout({ company, view }: { company: CompanyPage | CatalogPublicCompany; view: ProfileView }) {
+export function ProfileAbout({ company, view, work }: { work?: ReactNode; company: CompanyPage | CatalogPublicCompany; view: ProfileView }) {
   const t = useTranslations("portal.company");
   const catalogue = useTranslations("portal.catalogue");
   const old = useTranslations("company");
@@ -230,7 +230,7 @@ export function ProfileAbout({ company, view }: { company: CompanyPage | Catalog
       <div className="profile-column">
         <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>
       </div>
-      <div className="profile-column">{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
+      <div className="profile-column">{work}{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
       <ProfileCard title={t("card.eondiris")}>{registryBody}</ProfileCard>
     </div>
   );

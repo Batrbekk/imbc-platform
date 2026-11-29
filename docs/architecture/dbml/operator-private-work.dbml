@@ -1,0 +1,54 @@
+// OPR-09 / OPR-19 / GEN-08 / AUD-01. Physical, additive migration 0069.
+// This fragment complements the analyst model. Confirmed official N is still works_with_major_count(profile_id).
+Table operator_company_relations {
+  id uuid [pk]
+  operator_organization_id uuid [not null, ref: > organizations.id]
+  profile_id uuid [not null, ref: > manufacturer_profile.id]
+  indexes {
+    (operator_organization_id, profile_id) [unique]
+    (id, operator_organization_id) [unique]
+  }
+  Note: 'Personal cooperation is derived from the newest live cooperation entry, then falls back to works_with_mark.confirmed. The same transaction opens a canonical SME review when the personal mark changes. A waiting or rejected request does not change the official public count.'
+}
+Table operator_relation_entries {
+  id uuid [pk]
+  relation_id uuid [not null]
+  operator_organization_id uuid [not null]
+  author_user_id uuid [not null]
+  kind text [not null, note: 'cooperation | visit | note']
+  event_date date [not null]
+  cooperation_value boolean [note: 'Present only for cooperation entries']
+  body text [not null, note: 'Nonempty note ≤2000; optional comment ≤1000']
+  created_at timestamptz [not null]
+  updated_at timestamptz
+  deleted_at timestamptz
+  version integer [not null, default: 1]
+  indexes { (id, relation_id, author_user_id) [unique] }
+}
+Ref: operator_relation_entries.(relation_id, operator_organization_id) > operator_company_relations.(id, operator_organization_id)
+Ref: operator_relation_entries.(author_user_id, operator_organization_id) > user_accounts.(id, organization_id)
+Table operator_relation_files {
+  id uuid [pk, note: 'Private object key derived from ID within the private-work storage namespace']
+  relation_id uuid [not null]
+  operator_organization_id uuid [not null]
+  uploader uuid [not null]
+  entry_id uuid [note: 'NULL until a draft upload is claimed by its uploader']
+  name text [not null]
+  media_type text [not null]
+  size_bytes integer [not null]
+  digest text [not null, note: 'SHA-256 validated again on download']
+  created_at timestamptz [not null]
+  removed_at timestamptz
+}
+Ref: operator_relation_files.(relation_id, operator_organization_id) > operator_company_relations.(id, operator_organization_id)
+Ref: operator_relation_files.(uploader, operator_organization_id) > user_accounts.(id, organization_id)
+Ref: operator_relation_files.(entry_id, relation_id, uploader) > operator_relation_entries.(id, relation_id, author_user_id)
+Table operator_relation_operations {
+  id uuid [pk]
+  actor uuid [not null, ref: > user_accounts.id]
+  operation_key uuid [not null]
+  fingerprint text [not null]
+  receipt jsonb [not null]
+  created_at timestamptz [not null]
+  indexes { (actor, operation_key) [unique] }
+}

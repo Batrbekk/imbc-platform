@@ -81,7 +81,7 @@ const almatyCalendar = new Intl.DateTimeFormat("en-US", {
   day: "2-digit",
 });
 
-function almatyIsoDate(instant: number): string {
+export function almatyIsoDate(instant: number): string {
   const parts = almatyCalendar.formatToParts(instant);
   const year = parts.find(part => part.type === "year")?.value.padStart(4, "0");
   const month = parts.find(part => part.type === "month")?.value;

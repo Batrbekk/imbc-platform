@@ -1,0 +1,100 @@
+import { sql, type SQL } from 'drizzle-orm';
+import { workRowSchema, workListSchema, type WorkCreate } from '@imbc/contracts';
+import { ActorDenied, notFound } from '../../common/actor-transaction.js';
+import { ProblemException } from '../../common/problem.js';
+import type { Database } from '../../database/database.module.js';
+import type { AuthUser } from '../auth/auth.types.js';
+
+export const invalid = () => new ProblemException(400, 'validation', 'Проверьте поля записи');
+export const conflict = () => new ProblemException(409, 'work_conflict', 'Запись изменилась. Обновите данные.');
+export const only = <T extends Record<string, unknown>>(tx: Database, q: SQL) =>
+  tx.execute<T>(q).then((r) => r.rows[0]);
+const utc = (c: SQL) => sql`to_char(${c} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const row = (actor: AuthUser) =>
+  sql`jsonb_build_object('id',e.id,'kind',e.kind,'authorName',u.full_name,'own',e.author_user_id=${actor.id},'date',e.event_date,'version',e.version,'cooperation',e.cooperation_value,'text',e.body,'createdAt',${utc(sql`e.created_at`)},'updatedAt',${utc(sql`e.updated_at`)},'attachments',coalesce((select jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'mimeType',f.media_type,'sizeBytes',f.size_bytes) order by f.created_at,f.id) from operator_relation_files f where f.entry_id=e.id and f.removed_at is null),'[]'::jsonb))`;
+export async function listWork(tx: Database, a: AuthUser, p: string) {
+  const facts = await only<{ items: unknown[]; confirmed: boolean | null; pending: boolean | null; review: unknown }>(
+    tx,
+    sql`select coalesce((select jsonb_agg(${row(a)} order by e.event_date desc,e.created_at desc,e.id desc) from operator_company_relations r join operator_relation_entries e on e.relation_id=r.id join user_accounts u on u.id=e.author_user_id where r.profile_id=${p} and r.operator_organization_id=${a.organizationId} and e.deleted_at is null),'[]'::jsonb) items, m.confirmed,m.decision='waiting' pending,case when m.id is not null then jsonb_build_object('requested',m.requested,'confirmed',m.confirmed,'decision',m.decision) end review from (values(1)) seed(n) left join works_with_mark m on m.profile_id=${p} and m.operator_organization_id=${a.organizationId}`,
+  );
+  const items = (facts?.items ?? []).map((i) => workRowSchema.parse(i)),
+    counts = { cooperation: 0, visit: 0, note: 0 };
+  for (const e of items) counts[e.kind]++;
+  return workListSchema.parse({
+    items,
+    counts,
+    cooperation: items.find((i) => i.kind === 'cooperation')?.cooperation ?? facts?.confirmed ?? null,
+    legacyPending: facts?.pending ?? false,
+    review: facts?.review ?? null,
+  });
+}
+export async function relation(tx: Database, a: AuthUser, p: string, ensure: boolean) {
+  if (ensure)
+    await tx.execute(
+      sql`insert into operator_company_relations(operator_organization_id,profile_id) values(${a.organizationId},${p}) on conflict do nothing`,
+    );
+  const r = await only<{ id: string }>(
+    tx,
+    sql`select id from operator_company_relations where operator_organization_id=${a.organizationId} and profile_id=${p}`,
+  );
+  if (!r) throw notFound();
+  return r.id;
+}
+export async function writeEntry(
+  tx: Database,
+  a: AuthUser,
+  p: string,
+  id: string | null,
+  version: number | null,
+  b: WorkCreate | null,
+) {
+  const rel = await relation(tx, a, p, id === null);
+  if (id) {
+    const prev = await only<{ author: string; version: number; kind: string }>(
+      tx,
+      sql`select author_user_id as author,version,kind from operator_relation_entries where id=${id} and relation_id=${rel} and deleted_at is null for no key update`,
+    );
+    if (!prev) throw notFound();
+    if (prev.author !== a.id) throw new ActorDenied();
+    if (prev.version !== version) throw conflict();
+    if (b && b.kind !== prev.kind) throw invalid();
+    if (!b) {
+      await tx.execute(
+        sql`update operator_relation_entries set deleted_at=clock_timestamp(),version=version+1 where id=${id}`,
+      );
+      return { id, deleted: true as const };
+    }
+  }
+  if (!b) throw invalid();
+  const today = (await only<{ day: string }>(
+    tx,
+    sql`select (clock_timestamp() at time zone 'Asia/Almaty')::date::text as day`,
+  ))!.day;
+  if (b.kind === 'visit' && b.date > today) throw invalid();
+  const date = b.kind === 'visit' ? b.date : today,
+    val = b.kind === 'cooperation' ? b.cooperation : null;
+  if (id)
+    await tx.execute(
+      sql`update operator_relation_entries set event_date=case when kind='visit' then ${date}::date else event_date end,cooperation_value=${val},body=${b.text},updated_at=clock_timestamp(),version=version+1 where id=${id}`,
+    );
+  else
+    id = (await only<{ id: string }>(
+      tx,
+      sql`insert into operator_relation_entries(relation_id,operator_organization_id,kind,author_user_id,event_date,cooperation_value,body) values(${rel},${a.organizationId},${b.kind},${a.id},${date},${val},${b.text}) returning id`,
+    ))!.id;
+  const ids = b.attachmentIds;
+  if (ids.length) {
+    const eligible = await tx.execute(
+      sql`update operator_relation_files set entry_id=${id} where relation_id=${rel} and uploader=${a.id} and removed_at is null and (entry_id is null or entry_id=${id}) and id=any(${sql.param(ids)}::uuid[]) returning id`,
+    );
+    if (eligible.rows.length !== ids.length) throw notFound();
+  }
+  await tx.execute(
+    sql`update operator_relation_files set removed_at=clock_timestamp() where entry_id=${id} and removed_at is null and not(id=any(${sql.param(ids)}::uuid[]))`,
+  );
+  const r = (await only<{ v: unknown }>(
+    tx,
+    sql`select ${row(a)} v from operator_relation_entries e join user_accounts u on u.id=e.author_user_id where e.id=${id}`,
+  ))!;
+  return workRowSchema.parse(r.v);
+}

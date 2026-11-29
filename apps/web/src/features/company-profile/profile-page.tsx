@@ -1,6 +1,6 @@
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
-import { can, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
+import { catalogDownloadContext, can, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
 import { type ReactNode, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -15,9 +15,10 @@ import { Icon } from "@/portal/ui/icon";
 import { SkeletonCards } from "@/portal/ui/skeleton";
 import { Badge } from "@/portal/ui/badge";
 
+import { WorkProvider, WorkQuick, WorkHistory } from "./private-work";
 import { ProfileAbout } from "./profile-about";
 import { ProfileContacts } from "./profile-contacts";
-import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, profileRights, profileView } from "./profile-data";
+import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, profileRights, profileView } from "./profile-data";
 import { ProfileDocuments } from "./profile-documents";
 import { ProfileProducts } from "./profile-products";
 import { ProfileProduction } from "./profile-production";
@@ -57,6 +58,8 @@ function ProfileFrame({
   const t = useTranslations("portal.company");
   const rights = profileRights(company, session?.user);
   const view = profileView(company, useLocale() as Locale, rights);
+  const ownWork = session?.user.role === "operator" && session.user.organizationType === "operator" && session.gates.mfa && session.gates.responsibility && !session.gates.initialNdaRequired && !internal;
+  const tabs = ownWork ? OPERATOR_PROFILE_TABS : PROFILE_TABS;
   const [params] = useSearchParams();
   const tab = params.get("tab");
   const page = useRef<HTMLElement>(null);
@@ -66,8 +69,8 @@ function ProfileFrame({
   // «Сведения»); повторное монтирование в той же записи возвращает прежнюю позицию (R18).
   const { key: locationKey } = useLocation();
   const spy = useProfileSpy({
-    tabs: PROFILE_TABS,
-    initialTab: isProfileTab(tab) ? tab : "about",
+    tabs,
+    initialTab: isProfileTab(tab) && tabs.includes(tab) ? tab : "about",
     memory: `${locationKey}|${company.profileId}`,
     header,
     bar,
@@ -81,18 +84,19 @@ function ProfileFrame({
     <ProfileHeaderActions profileId={company.profileId} role={session?.user.role} download={internal ? null : download}
       compact={compact} messages={compact === spy.stickyVisible} />
   );
-  return (
+  const frame = (
     <section ref={page} data-screen="OP-03" data-company={company.profileId} className="profile-page">
       <ProfileBreadcrumbs back={back} name={view.name} />
-      <ProfileHeader view={view} active={spy.active} actions={actions(false)} headerRef={header} onSelect={spy.scrollTo} />
-      <ProfileStickyBar view={view} active={spy.active} visible={spy.stickyVisible} actions={actions(true)} barRef={bar}
+      <ProfileHeader tabs={tabs} view={view} active={spy.active} actions={actions(false)} headerRef={header} onSelect={spy.scrollTo} />
+      <ProfileStickyBar tabs={tabs} view={view} active={spy.active} visible={spy.stickyVisible} actions={actions(true)} barRef={bar}
         onSelect={spy.scrollTo} />
       <div className="profile-content">
         <ProfileLinks company={company} role={session?.user.role} />
-        {PROFILE_TABS.map((key) => (
+        {tabs.map((key) => (
           <section key={key} id={`sec-${key}`} className="profile-anchor-section" data-profile-section={key}
             aria-label={t(`tab.${key}`)}>
-            {key === "about" ? <ProfileAbout company={company} view={view} /> : null}
+            {key === "about" ? <ProfileAbout company={company} view={view} work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
+            {key === "work" ? <WorkHistory /> : null}
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
             {key === "production" ? <ProfileProduction view={view} /> : null}
             {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} /> : null}
@@ -102,6 +106,7 @@ function ProfileFrame({
       </div>
     </section>
   );
+  return ownWork && session ? <WorkProvider key={catalogDownloadContext(session.user)+company.profileId} identity={catalogDownloadContext(session.user)} profile={company.profileId} name={view.name} bin={view.bin}>{frame}</WorkProvider> : frame;
 }
 
 /** Внутренняя карточка без публикации (`InternalCompanyOverview`): та же рамка без навигации и одна карточка «Сведения». */

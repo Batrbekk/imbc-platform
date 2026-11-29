@@ -47,6 +47,12 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE ALL PRIVILEGES ON agar_program_participant FROM ${name}`);
       await client.query(`GRANT SELECT (program_year,profile_id,status) ON agar_program_participant TO ${name}`);
     }
+    if ((await client.query("select to_regclass('public.operator_relation_entries') is not null installed")).rows[0]?.installed) {
+      await client.query(`REVOKE UPDATE,DELETE ON operator_company_relations, operator_relation_operations FROM ${name}`);
+      await client.query(`REVOKE UPDATE,DELETE ON operator_relation_entries, operator_relation_files FROM ${name}`);
+      await client.query(`GRANT UPDATE(body,event_date,cooperation_value,updated_at,deleted_at,version) ON operator_relation_entries TO ${name}`);
+      await client.query(`GRANT UPDATE(entry_id,removed_at) ON operator_relation_files TO ${name}`);
+    }
     const registry = await client.query<{ exists: boolean }>(
       "SELECT to_regclass('e_ondiris_record') IS NOT NULL AS exists",
     );

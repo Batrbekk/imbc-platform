@@ -1,0 +1,58 @@
+import { z } from 'zod';
+import { portalInquiryAttachmentSchema } from './portal-inquiries.js';
+export const workKindSchema = z.enum(['cooperation', 'visit', 'note']);
+const fileIds = z
+  .array(z.uuid())
+  .max(12)
+  .refine((ids) => new Set(ids).size === ids.length)
+  .default([]);
+const common = { text: z.string().trim().max(1000).default(''), attachmentIds: fileIds };
+const kinds = [
+  z.strictObject({ ...common, kind: z.literal('cooperation'), cooperation: z.boolean() }),
+  z.strictObject({ ...common, kind: z.literal('visit'), date: z.iso.date() }),
+  z.strictObject({ ...common, kind: z.literal('note'), text: z.string().trim().min(1).max(2000) }),
+] as const;
+export const workCreateSchema = z.discriminatedUnion('kind', kinds);
+export const workVersionSchema = z.strictObject({ expectedVersion: z.int().positive() });
+export const workUpdateSchema = z.discriminatedUnion('kind', [
+  kinds[0].extend(workVersionSchema.shape),
+  kinds[1].extend(workVersionSchema.shape),
+  kinds[2].extend(workVersionSchema.shape),
+]);
+export const workFileSchema = portalInquiryAttachmentSchema;
+export const workRowSchema = z.strictObject({
+  id: z.uuid(),
+  kind: workKindSchema,
+  authorName: z.string().nullable(),
+  own: z.boolean(),
+  date: z.iso.date(),
+  createdAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }).nullable(),
+  version: z.int().positive(),
+  cooperation: z.boolean().nullable(),
+  text: z.string(),
+  attachments: z.array(workFileSchema),
+});
+export const workListSchema = z.strictObject({
+  cooperation: z.boolean().nullable(),
+  legacyPending: z.boolean(),
+  review: z
+    .strictObject({
+      requested: z.boolean(),
+      confirmed: z.boolean().nullable(),
+      decision: z.enum(['waiting', 'validated', 'rejected']),
+    })
+    .nullable(),
+  counts: z.strictObject({
+    cooperation: z.int().nonnegative(),
+    visit: z.int().nonnegative(),
+    note: z.int().nonnegative(),
+  }),
+  items: z.array(workRowSchema),
+});
+export const workDeletedSchema = z.strictObject({ id: z.uuid(), deleted: z.literal(true) });
+export type WorkRow = z.infer<typeof workRowSchema>;
+export type WorkList = z.infer<typeof workListSchema>;
+export type WorkKind = z.infer<typeof workKindSchema>;
+export type WorkCreate = z.infer<typeof workCreateSchema>;
+export type WorkFile = z.infer<typeof workFileSchema>;
