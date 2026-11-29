@@ -268,7 +268,8 @@ it("IMBC-25: without verified products the AGAR card explains what to do instead
     currentNdaAccepted: true,
     tier: "tier_1",
   };
-  const choices = vi.fn(problem(409, "section_unavailable"));
+  const unavailable = problem(409, "section_unavailable") as (url: URL, init?: RequestInit) => Response;
+  const choices = vi.fn(unavailable);
   stubApi({
     "GET /api/auth/me": {
       body: {
