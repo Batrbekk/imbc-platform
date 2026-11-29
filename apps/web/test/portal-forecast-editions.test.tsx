@@ -1,0 +1,164 @@
+import { screen, within, waitFor, fireEvent } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { renderRoute } from "./support/render";
+import { stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
+const id = (n: number) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
+const me = {
+  user: { id: id(1), organizationId: id(2), organizationType: "imbc", role: "administrator", locale: "en" },
+  portalForecastDocuments: true,
+  gates: { mfa: true, responsibility: true },
+  homePath: "/admin/overview",
+};
+const ep = "/api/v1/admin/forecast/editions";
+const row = (n: number) => ({
+  id: id(n),
+  versionId: id(n + 10),
+  previousId: n === 4 ? id(3) : null,
+  restoredFrom: null,
+  title: n === 4 ? "Current QA edition" : "Prior QA edition",
+  notes: "",
+  at: "2026-11-28T10:00:00.000Z",
+  current: n === 4,
+  documents: 1,
+  rowCount: 2,
+});
+function setup() {
+  return stubApi({
+    "GET /api/auth/me": { body: me },
+    ["GET " + ep]: { body: { current: row(4), items: [row(4), row(3)], total: 2, offset: 0 } },
+    "GET /api/v1/admin/forecast/versions": {
+      body: { reviewer: { expectedAccountId: id(1), expectedOrganizationId: id(2) }, rows: [], nextBefore: null },
+    },
+  });
+}
+it("ADM-14: current edition and history are real and a restoration requires reason, scope, and an explicit confirmation", async () => {
+  const orig = setup(),
+    fallback = globalThis.fetch;
+  let body: Record<string, unknown> | null = null;
+  globalThis.fetch = (async (u, i) => {
+    if (String(u).endsWith("/restore")) {
+      expect(new Headers(i?.headers).get("x-imbc-forecast-account")).toBe(id(1));
+      body = JSON.parse(String(i?.body));
+      return Response.json({ id: id(8) });
+    }
+    return fallback(u, i);
+  }) as typeof fetch;
+  const { user } = renderRoute("/admin/forecast", { locale: "en" });
+  await screen.findAllByText("Current QA edition");
+  const hist = await screen.findByRole("region", { name: "Publication history" });
+  await user.click(within(hist).getByRole("button", { name: "Actions for Prior QA edition" }));
+  await user.click(screen.getByRole("menuitem", { name: "Restore version" }));
+  expect(body).toBeNull();
+  const dialog = screen.getByRole("alertdialog");
+  expect((within(dialog).getByRole("button", { name: "Publish restored edition" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  await user.type(within(dialog).getByRole("textbox", { name: "Reason for restoration" }), "QA decision");
+  await user.click(within(dialog).getByRole("button", { name: "Publish restored edition" }));
+  await waitFor(() =>
+    expect(body).toMatchObject({
+      reason: "QA decision",
+      expectedCurrentReleaseId: id(4),
+      operationKey: expect.any(String),
+    }),
+  );
+  expect(orig.mock.calls.some(([url]) => String(url).includes("/admin/forecast/editions"))).toBe(true);
+});
+it("NFR-14: on a phone the two real releases can be read but no restoration or workbook import action exists", async () => {
+  mockSmallScreen(true);
+  setup();
+  renderRoute("/admin/forecast", { locale: "en" });
+  await screen.findAllByText("Current QA edition");
+  expect(await screen.findByText("Prior QA edition")).not.toBeNull();
+  expect(screen.queryAllByRole("button", { name: /restore|import version/i })).toHaveLength(0);
+});
+
+it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook and requires preparation and real PDFs before publication", async () => {
+  const scope = { expectedAccountId: id(1), expectedOrganizationId: id(2) },
+    sourceSha256 = "a".repeat(64),
+    referenceSha256 = "b".repeat(64),
+    ts = "2026-11-28T10:00:00.000Z",
+    version = id(99),
+    base = { reviewer: scope, sourceSha256, horizonEndYear: 2044 },
+    counts = { sourceRows: 2, draftRows: 2, withheldRows: 0, issueCount: 0 };
+  const calls = stubApi({
+    "GET /api/auth/me": { body: me },
+    ["GET " + ep]: { body: { current: null, items: [], total: 0, offset: 0 } },
+    "POST /api/v1/admin/forecast/intake/review": (_u, init) => {
+      expect(new Headers(init?.headers).get("x-imbc-forecast-preview")).toBe("1");
+      return Response.json({
+        ...base,
+        ...counts,
+        referenceSha256,
+        classificationLabels: [],
+        preview: {
+          hasGroup: false,
+          rows: [
+            {
+              group: null,
+              code: "0030",
+              commodity: "QA entered commodity",
+              subcategory: "Subset",
+              unit: "t",
+              total: "0.003",
+            },
+          ],
+        },
+      });
+    },
+    "POST /api/v1/admin/forecast/intake/approve": {
+      body: { ...base, referenceSha256, approvalId: id(6), approvedBy: id(1), approvedAt: ts, replayed: false },
+    },
+    "POST /api/v1/admin/forecast/intake/stage": {
+      body: {
+        ...base,
+        ...counts,
+        versionId: version,
+        preparationApprovalId: id(6),
+        importedBy: id(1),
+        replayed: false,
+      },
+    },
+    ["GET " + ep + "/" + version]: {
+      body: {
+        versionId: version,
+        state: "draft",
+        revision: 0,
+        title: null,
+        notes: "",
+        items: [{ commodityId: id(12), label: "Actual commodity", available: false, document: null }],
+      },
+    },
+    "GET /api/v1/admin/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+  });
+  const { user } = renderRoute("/admin/forecast", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: "Import a new version" }));
+  const dlg = await screen.findByRole("dialog");
+  expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Upload file");
+  const book = new File(["workbook"], "synthetic.xlsx"),
+    raw = '{"commodities":[],"subcommodities":[],"units":[],"kpved":[]}',
+    mapping = new File([raw], "approved.json");
+  Object.defineProperty(mapping, "text", { value: async () => raw });
+  await user.upload(dlg.querySelector<HTMLInputElement>("#pub-file")!, book);
+  await user.type(within(dlg).getByLabelText("Version name / date *"), "QA edition 2044");
+  const opt = within(dlg).getByText("Workbook settings");
+  await user.click(opt);
+  await user.upload(dlg.querySelector<HTMLInputElement>('[accept="application/json,.json"]')!, mapping);
+  const horizon = dlg.querySelector<HTMLInputElement>('[inputmode="numeric"]')!;
+  await user.clear(horizon);
+  await user.type(horizon, "2044");
+  fireEvent.submit(dlg.querySelector("form")!);
+  await within(dlg).findByText("QA entered commodity");
+  expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Validate and preview");
+  expect(within(dlg).getByText("Recognized columns (8)")).toBeTruthy();
+  expect(within(dlg).getAllByText("Total through 2044").length).toBeGreaterThan(0);
+  expect(within(dlg).queryByRole("button", { name: "Publish version" })).toBeNull();
+  await user.click(within(dlg).getByRole("checkbox"));
+  await user.click(within(dlg).getByRole("button", { name: "Next" }));
+  await within(dlg).findByText("Actual commodity");
+  expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Attach PDFs and publish");
+  expect((within(dlg).getByRole("button", { name: "Publish version" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
+  expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
+});

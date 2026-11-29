@@ -414,3 +414,9 @@ describe("manufacturer forecast workspace", () => {
     });
   });
 });
+
+it('FC-06: a published commodity row opens its own scoped page reader; denied pixels are never replaced with a download',async()=>{
+ const release=uuid(87), commodity=item.commodity.id;
+ const calls=stubApi({'GET /api/auth/me':{body:{...session,portalForecastDocuments:true}},['GET '+forecast]:{body:published},['GET '+forecast+'/commodity-documents']:{body:{versionId:edition.id,releaseId:release,items:[{commodityId:commodity,label:item.commodity.name,available:true}]}},['POST '+forecast+'/commodity-documents/'+release+'/'+commodity+'/page']:(_url,init)=>{expect(new Headers(init?.headers).get('x-imbc-forecast-account')).toBe(scope.expectedAccountId);expect(JSON.parse(String(init?.body))).toMatchObject({...scope,page:1,zoom:'fit'});return Response.json({code:'nda_required'},{status:403});}});
+ const {user}=renderRoute(route,{locale:'en'});await user.click(await screen.findByRole('button',{name:item.subcommodity.name}));const pane=await screen.findByRole('dialog',{name:item.commodity.name});await waitFor(()=>expect(pane.querySelector('[role="alert"]')?.textContent).toMatch(/Data unavailable/));expect(pane.querySelector('canvas,a[href]')).toBeNull();expect(calls.mock.calls.some(([u])=>String(u).endsWith('/'+release+'/'+commodity+'/page'))).toBe(true);
+});

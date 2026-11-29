@@ -1,3 +1,4 @@
+import {ForecastEditionDesk} from '@/features/forecast/edition-admin';
 import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {
@@ -53,7 +54,7 @@ export function AdminForecastVersionPage() {
       </header>
       {user?.role === "administrator" && user.organizationType === "imbc" && versionId.success ? (
         <VersionReview key={JSON.stringify([user.id, user.organizationId, versionId.data])}
-          scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
+          docs={!!me.data?.portalForecastDocuments} scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
           versionId={versionId.data} refreshIdentity={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
       ) : me.isPending ? <p role="status">{t("loading")}</p>
         : <Status>{t(versionId.success ? "forbidden" : "invalidVersion")}</Status>}
@@ -61,7 +62,8 @@ export function AdminForecastVersionPage() {
   );
 }
 
-function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: {
+function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity,docs }: {
+  docs:boolean;
   versionId: string; scope: ForecastAdminScope; refreshIdentity: () => Promise<unknown>; checkingIdentity: boolean;
 }) {
   const t = useTranslations("forecastAdmin");
@@ -236,7 +238,8 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity }: 
       )}
       {decide.isError && <Status>{t(decide.error instanceof ApiError && decide.error.code === "forecast_correction_kpved_confirmation_required"
         ? "confirmOriginalKpved" : "failed")}</Status>}
-      {!small&&!isPublished && (
+      {docs&&<ForecastEditionDesk scope={scope} version={versionId} readOnly={isPublished} afterPublish={()=>void preview.refetch()}/>}
+      {!docs&&!small&&!isPublished && (
         <Card>
           <CardHeader><CardTitle>{t("publishTitle")}</CardTitle></CardHeader>
           <CardContent className="space-y-3">

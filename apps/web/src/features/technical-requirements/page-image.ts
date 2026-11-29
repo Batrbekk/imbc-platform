@@ -30,13 +30,17 @@ export async function readRequirementsPage(
   signal: AbortSignal,
   reader: RequirementsReader = "manufacturer",
 ) {
-  const response = await fetch(`/api${requirementsPath[reader]}/${product}/documents/${document}/page`, {
+  return readProtectedPage(`/api${requirementsPath[reader]}/${product}/documents/${document}/page`,scope,page,zoom,signal);
+}
+
+export async function readProtectedPage(absolutePath:string,scope:RequirementsScope,page:number,zoom:TechnicalRequirementsZoom,signal:AbortSignal,context:Record<string,string>={}){
+  const response = await fetch(absolutePath, {
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
     signal,
-    headers: { accept: "image/png", "content-type": "application/json" },
+    headers: { accept: "image/png", "content-type": "application/json", ...context },
     body: JSON.stringify({ ...scope, page, zoom }),
   });
   if (!response.ok) {

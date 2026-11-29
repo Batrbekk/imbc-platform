@@ -1,3 +1,4 @@
+import {ReaderForecastDocuments} from '@/features/forecast/edition-documents';
 import {
   can,
   currentNdaStateSchema,
@@ -70,11 +71,11 @@ export function ManufacturerForecastPage() {
   return <ForecastPage reader="manufacturer" />;
 }
 
-export function StaffForecastPage() {
-  return <ForecastPage reader="staff" />;
+export function StaffForecastPage({embedded=false}:{embedded?:boolean}={}) {
+  return <ForecastPage reader="staff" embedded={embedded} />;
 }
 
-function ForecastPage({ reader }: { reader: ForecastReader }) {
+function ForecastPage({ reader,embedded=false }: { reader: ForecastReader;embedded?:boolean }) {
   const t = useTranslations("manufacturerForecast");
   const staff = reader === "staff";
   const me = useMe({ revalidateSensitiveView: staff });
@@ -100,12 +101,14 @@ function ForecastPage({ reader }: { reader: ForecastReader }) {
       }
       className="space-y-4 forecast-page print:hidden"
     >
-      <PageTitle title={t("title")} />
+      {!embedded&&<PageTitle title={t("title")} />}
       {authorized ? (
         <ForecastContent
           key={JSON.stringify([reader, user.id, user.organizationId, user.role])}
           reader={reader}
           role={user.role}
+          documents={!!me.data?.portalForecastDocuments}
+          embedded={embedded}
           checking={checking}
           expected={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
           refreshIdentity={me.refetch}
@@ -122,11 +125,15 @@ function ForecastPage({ reader }: { reader: ForecastReader }) {
 function ForecastContent({
   reader,
   role,
+  documents,
+  embedded,
   checking,
   expected,
   refreshIdentity,
 }: {
   reader: ForecastReader;
+  documents:boolean;
+  embedded:boolean;
   role: Me["user"]["role"];
   checking: boolean;
   expected: Expectation;
@@ -288,7 +295,7 @@ function ForecastContent({
     );
   if (manufacturer && failure === "nda_unavailable")
     return <Status message={t("ndaUnavailable")} retry={() => void forecast.refetch()} />;
-  const heading = (
+  const heading = !embedded&&(
     <PortalPageTitle title={t("title")} subtitle={t(manufacturer ? "description" : "staffDescription")} />
   );
   const lostPage =
@@ -353,10 +360,11 @@ function ForecastContent({
   return (
     <>
       <div data-cabinet-result={`forecast-${reader}`}>
-        <PortalPageTitle
+        {!embedded&&<PortalPageTitle
           title={t("title")}
           subtitle={gridT("published", { date: formatter.date(result.edition.publishedAt) })}
-        />
+          actions={documents&&role!=="director"?<ReaderForecastDocuments key={result.edition.id} scope={expected} editionId={result.edition.id}/>:undefined}
+        />}
       </div>
       {changed && <p role="status">{t("changed")}</p>}
       <form
@@ -460,6 +468,7 @@ function ForecastContent({
         {invalid && <Status message={t("invalidFilters")} />}
       </form>
       <ForecastGrid
+        documentScope={documents&&role!=="director"?expected:undefined}
         page={result}
         sort={sort.key}
         direction={sort.dir}

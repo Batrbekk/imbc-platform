@@ -1,3 +1,7 @@
+import {Field,inputClass} from '@/portal/ui/field';
+import {Icon} from '@/portal/ui/icon';
+import {ForecastAdminHome,ForecastEditionDesk} from '@/features/forecast/edition-admin';
+import {StaffForecastPage} from './manufacturer-forecast';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {AdminContentFrame} from '@/features/admin-portal/content-frame';
 import {PortalPageTitle} from '@/portal/ui/page-title';
@@ -42,6 +46,8 @@ export function AdminForecastImportPage() {
   const user = me.isError ? null : me.data?.user;
   const scope = user?.role === "administrator" && user.organizationType === "imbc"
     ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
+  useEffect(()=>{if(small||!scope)setOpening(false);},[small,scope?.expectedAccountId,!!scope]);
+  if(scope&&me.data?.portalForecastDocuments)return <AdminContentFrame current="forecast"><div key={JSON.stringify(scope)}><PageTitle title={c('title')}/><ForecastAdminHome scope={scope} openImport={()=>setOpening(true)} registry={<VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}><StaffForecastPage embedded/></ForecastAdminHome>{opening&&!small&&<ImportForm scope={scope} portalClose={()=>setOpening(false)} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}</div></AdminContentFrame>;
   return (
     <AdminContentFrame current="forecast">
       <div className="space-y-4" data-publication="forecast">
@@ -65,13 +71,17 @@ function multipart(source: Source, scope: ForecastAdminScope, extra: Record<stri
   return form;
 }
 
-function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
+function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { portalClose?:()=>void; scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
   const t = useTranslations("forecastAdmin");
+  const p = useTranslations("portalForecastEditions");
+  const fmt=useFormat();
+  const u=useTranslations("portal.ui");
+  const [title,setTitle]=useState(""),[notes,setNotes]=useState("");
   const queryClient = useQueryClient();
   const ids = useId();
   const [workbook, setWorkbook] = useState<File>();
   const [mapping, setMapping] = useState<File>();
-  const [horizon, setHorizon] = useState("2031");
+  const [horizon, setHorizon] = useState(portalClose?"":"2031");
   const [review, setReview] = useState<Review>();
   const [acknowledged, setAcknowledged] = useState(false);
   const [staged, setStaged] = useState<ForecastIntakeStageReceipt>();
@@ -91,7 +101,7 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
     mutationFn: async ({ source, signal }: { source: Source; signal: AbortSignal }) => {
       if (signal.aborted || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new Error("review unavailable");
       const data = forecastIntakeReviewSchema.parse(await api<unknown>(`${endpoint}/review`, {
-        method: "POST", body: multipart(source, scope), signal,
+        method: "POST", ...(portalClose?{headers:{"x-imbc-forecast-preview":"1"}}:{}), body: multipart(source, scope), signal,
       }));
       if (!matchingScope(scope, data.reviewer)) throw new Error("scope");
       return data;
@@ -161,6 +171,7 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
     event.preventDefault();
     if (checkingIdentity || pending.current) return;
     clearReview();
+    if(portalClose&&!title.trim()){setProblem(p("needTitle"));return;}
     const horizonEndYear = Number(horizon);
     if (!workbook || workbook.size === 0 || workbook.size > MAX_FILE_BYTES || !/^[0-9]{4}$/.test(horizon) ||
         horizonEndYear < 1000) {
@@ -226,6 +237,36 @@ function ImportForm({ scope, refresh, checkingIdentity }: { scope: ForecastAdmin
 
   if (forbidden) return <Status>{t("forbidden")}</Status>;
   if (checkingIdentity) return null;
+  if(portalClose){
+    const step=staged?3:review?2:1; const headerKeys=(['code','className','tariff','commodity','subcategory','description','unit','total'] as const);
+    const column=(k:'group'|typeof headerKeys[number])=>k==='total'?p('through',{year:horizon}):p(k);
+    const rowKeys=['group','code','commodity','subcategory','unit','total'] as const;
+    const ready=!!workbook&&!!mapping&&title.trim().length>0&&/^[1-9][0-9]{3}$/.test(horizon);
+    const preview=review?.data.preview;
+    const previewKeys=preview?.hasGroup?rowKeys:rowKeys.filter(k=>k!=='group');
+    return <Panel open title={p('import')} icon="file-xls" kind="forecast-import" onClose={()=>{if(!busy)portalClose();}} footer={<>
+      <PortalButton label={u('cancel')} data-fa="close-panel" disabled={busy}/>
+      {step===2&&<PortalButton label={p('back')} disabled={busy} onClick={()=>clearReview()}/>}
+      {step===1&&<PortalButton form={ids+'-source'} type="submit" primary label={p('next')} disabled={busy||!ready}/>}
+      {step===2&&<PortalButton primary label={p('next')} disabled={!acknowledged||busy||!review?.data.sourceRows} onClick={()=>void submitDraft()}/>}
+    </>}>
+     <div className="pub-form" data-wizard-step={step}><ol className="pub-steps">{([1,2,3] as const).map(n=><li key={n} className={n===step?'current':n<step?'complete':''} aria-current={n===step?'step':undefined}><span>{n<step?<Icon name="check"/>:n}</span>{p('step'+n)}</li>)}</ol>
+     {step===1&&<form className="pub-form" id={ids+'-source'} onSubmit={requestReview}>
+       <Field id="pub-file" label={p('file')}><label className="pub-upload" htmlFor="pub-file"><Icon name="file-xls"/><span>{workbook?.name??p('chooseExcel')}</span><small>XLSX</small><input id="pub-file" type="file" accept=".xlsx" disabled={busy} aria-label={p('file')} onChange={e=>{clearReview();setWorkbook(e.target.files?.[0]);}}/></label></Field>
+       <Field id="pub-title" label={p('versionTitle')}><input className={inputClass} id="pub-title" required maxLength={120} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/></Field>
+       <Field id="pub-notes" label={p('notes')}><textarea id="pub-notes" className={inputClass} rows={2} maxLength={2000} disabled={busy} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
+       <details className="pub-columns" open={!mapping||!horizon?undefined:true}><summary>{p('settings')}</summary><div className="pub-form">
+         <Field id={ids+'-horizon'} label={t('horizon')}><input id={ids+'-horizon'} className={inputClass} inputMode="numeric" maxLength={4} pattern="[1-9][0-9]{3}" value={horizon} disabled={busy} onChange={e=>{clearReview();setHorizon(e.target.value);}}/></Field>
+         <Field id={ids+'-aliases'} label={t('mapping')} hint={p('aliasHelp')}><input id={ids+'-aliases'} type="file" accept="application/json,.json" disabled={busy} onChange={e=>{clearReview();setMapping(e.target.files?.[0]);}}/>{mapping&&<span>{mapping.name}</span>}</Field></div></details>
+     </form>}
+     {step===2&&review&&<><div className={'pub-callout '+(review.data.issueCount?'danger':'success')}><Icon name={review.data.issueCount?'warning-circle':'check-circle'}/><strong>{p('reviewCount',{rows:fmt.number(review.data.sourceRows),issues:fmt.number(review.data.issueCount)})}</strong></div>
+       {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number(preview.hasGroup?9:8)})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
+       <details className="pub-columns"><summary>{t('approvedLabels')}</summary><IntakeSummary data={review.data}/></details>
+       <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label></>}
+     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose}/><Link to={'/admin/forecast/'+staged.versionId}>{p('review')}</Link></>}
+     {busy&&<p role="status">{t('loading')}</p>}{problem&&<p className="pub-error" role="alert">{problem}</p>}
+     </div></Panel>;
+  }
   return staged ? (
     <Card>
       <CardHeader><CardTitle>{t("draftSaved")}</CardTitle><CardDescription>{t("draftNotPublished")}</CardDescription></CardHeader>

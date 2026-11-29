@@ -1,3 +1,4 @@
+import {RowForecastDocument,type ForecastScope} from './edition-documents';
 import { forecastWorkspaceSorts, type ForecastWorkspacePage, type ForecastWorkspaceQuery } from "@imbc/contracts";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
@@ -63,7 +64,9 @@ export function ForecastGrid({
   onSort,
   onPage,
   onSize,
+  documentScope,
 }: {
+  documentScope?:ForecastScope;
   page: ForecastWorkspacePage;
   sort: GridSort;
   direction: "asc" | "desc";
@@ -76,6 +79,10 @@ export function ForecastGrid({
     ui = useTranslations("portal.ui"),
     f = useFormat(),
     small = useSmallScreen();
+  const [pdf,source]=useState<string|null>(null);
+  const doc=page.items.find(v=>v.id===pdf);
+  const primary=(v:Row)=>documentScope?source(v.id):setOpened(v.id);
+  const pdfT=useTranslations("portalForecastEditions");
   const [opened, setOpened] = useState<string | null>(null),
     row = page.items.find((v) => v.id === opened);
   const fieldLabel = (key: string) =>
@@ -124,7 +131,7 @@ export function ForecastGrid({
       name={v.subcommodity.name}
       fa="forecast-menu"
       fv={v.id}
-      items={[{ id: "forecast-details", label: t("details"), icon: "eye", onSelect: () => setOpened(v.id) }]}
+      items={[...(documentScope?[{id:"forecast-pdf",label:pdfT("viewPdf"),icon:"file-pdf",onSelect:()=>source(v.id)}]:[]),{ id: "forecast-details", label: t("details"), icon: "eye", onSelect: () => setOpened(v.id) }]}
     />
   );
   return (
@@ -141,7 +148,7 @@ export function ForecastGrid({
                 <header className="mobile-card-header">
                   <div>
                     <h3 className="mobile-card-heading">
-                      <button type="button" onClick={() => setOpened(v.id)}>
+                      <button type="button" onClick={() => primary(v)}>
                         {v.subcommodity.name}
                       </button>
                     </h3>
@@ -187,13 +194,13 @@ export function ForecastGrid({
             </thead>
             <tbody>
               {page.items.map((v) => (
-                <tr key={v.id}>
+                <tr key={v.id} onClick={documentScope?e=>{if(!(e.target as HTMLElement).closest("button,a,input,select,[role=menu]"))primary(v);}:undefined}>
                   <td title={t(v.sourceGroup ? "declared" : "classified")}>
                     <Badge label={shown(v, "group")} />
                     {!v.sourceGroup && mapping(v) ? <small>{t("classified")}</small> : null}
                   </td>
                   <td>
-                    <button className="forecast-open" type="button" onClick={() => setOpened(v.id)}>
+                    <button className="forecast-open" type="button" onClick={() => primary(v)}>
                       {v.subcommodity.name}
                     </button>
                     <small>{v.commodity.name}</small>
@@ -223,6 +230,7 @@ export function ForecastGrid({
         onPage={onPage}
         onPageSize={onSize}
       />
+      {documentScope&&doc&&page.edition&&<RowForecastDocument key={page.edition.id+doc.id} scope={documentScope} editionId={page.edition.id} label={doc.commodity.name} commodityId={doc.commodity.id} close={()=>source(null)}/>}
       {row && (
         <Panel open title={t("details")} icon="list" onClose={() => setOpened(null)}>
           <dl className="mobile-card-fields">{asFields(row, true)}</dl>
