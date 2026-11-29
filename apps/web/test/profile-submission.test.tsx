@@ -140,7 +140,8 @@ describe("manufacturer Send and Unlock", () => {
       ).map(([url]) => String(url));
       // The mailbox header reads a separate count; no inbox rows or messages are fetched.
       expect(idleReads.filter(path=>path==="/api/v1/inquiries/badge").length).toBeGreaterThan(0);
-      expect(idleReads.filter(path=>path!=="/api/v1/inquiries/badge")).toEqual([
+      expect(idleReads).toContain("/api/v1/notifications?limit=5&offset=0");
+      expect(idleReads.filter(path=>path!=="/api/v1/inquiries/badge"&&path!=="/api/v1/notifications?limit=5&offset=0")).toEqual([
         "/api/v1/profiles/own/submission", "/api/v1/profiles/own", "/api/v1/profiles/own/sections",
       ]);
       expect(api.sent).toHaveLength(0);

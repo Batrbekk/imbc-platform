@@ -59,7 +59,7 @@ async function openAccountMenu(user: ReturnType<typeof renderRoute>["user"]) {
 const HOME: Record<Me["user"]["role"], string> = {
   manufacturer: "/manufacturer/overview",
   administrator: "/admin/accounts",
-  expert: "/reviews",
+  expert: "/imbc/overview",
   director: "/dashboard",
   operator: "/dashboard",
   observer: "/dashboard",
@@ -123,16 +123,17 @@ const apiCalls = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/"));
 
 /** Запросы стартовой страницы роли: после перехода с закрытой страницы других запросов к /api/v1 нет. */
+const BELL_READ = "/api/v1/notifications?limit=5&offset=0";
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
-  expert: ["/api/v1/reviews/queue?offset=0&limit=25", "/api/v1/reviews/queue/experts", SME_AGAR_INBOX],
+  expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
   administrator: [ADMIN_ACCOUNTS],
   director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
   operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
   observer: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
-  await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role]].sort()));
+  await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role],BELL_READ].sort()));
 }
 const DASHBOARD: Dashboard = {
   total: 0,
@@ -166,6 +167,9 @@ function stubWorkspace(user: Me) {
     "GET /api/v1/catalog/search": { body: EMPTY_PAGE },
     "GET /api/v1/dashboard": { body: DASHBOARD },
     "GET /api/v1/dashboard/overview": { body: OVERVIEW },
+    "GET /api/v1/sme/catalog-overview": { body: OVERVIEW },
+    "GET /api/v1/sme/overview": {body:{free:0,mine:0,pendingDiligence:0,unanswered:0,upcoming:[],recent:[],agar:{year:2026,total:0,rosterLoaded:false,counts:{under_assessment:0,recommendations_issued:0,in_implementation:0,ceased:0}}}},
+    "GET /api/v1/sme/tasks": {body:{items:[],total:0,offset:0,limit:20,tabs:{all:0,mine:0,free:0,done:0},owners:[]}},
     "GET /api/v1/dashboard/director-summary": {body:{verification:{total:0,verified:0,unverified:0},inquiries:{total:0,waiting:0,replied:0},surveys:{current:0,previous:0},generatedAt:DASHBOARD.generatedAt}},
     "GET /api/v1/dictionaries/commodity_type/choices": {body:{items:[],total:0,page:1,pageSize:100}},
     [`GET ${OWN_PROFILE}`]: { body: OWN_PROFILE_BODY },
@@ -261,13 +265,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     await expectStartRequestsOnly(api, "manufacturer");
   });
 
-  it("SME после входа и с закрытой страницы попадает на /reviews", async () => {
+  it("SME после входа и с закрытой страницы попадает на /imbc/overview", async () => {
     for (const entry of ["/", "/dashboard/", "/profile?tab=main"]) {
       stubWorkspace(me("expert"));
       const { router } = renderRoute(entry, { locale: "ru" });
-      await waitFor(() => expect(router.state.location.pathname, entry).toBe("/reviews"));
-      expect(await screen.findByRole("heading", { level: 1, name: ru.reviews.title })).toBeTruthy();
-      expect(document.title).toBe(`${ru.reviews.title} · ${ru.common.appName}`);
+      await waitFor(() => expect(router.state.location.pathname, entry).toBe("/imbc/overview"));
+      expect(await screen.findByRole("heading", { level: 1, name: ru.smeTasks.lead.overview })).toBeTruthy();
+      expect(document.title).toBe(`${ru.smeTasks.lead.overview} · ${ru.common.appName}`);
       cleanup();
     }
   });
@@ -284,12 +288,12 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("SME на /admin/accounts уходит на свою стартовую /reviews", async () => {
+  it("SME на /admin/accounts уходит на свою стартовую /imbc/overview", async () => {
     const api = stubWorkspace(me("expert"));
     const { router } = renderRoute("/admin/accounts");
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/reviews"));
-    expect(await screen.findByRole("heading", { name: kk.reviews.title })).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/imbc/overview"));
+    expect(await screen.findByRole("heading", { name: kk.smeTasks.lead.overview })).toBeTruthy();
     await expectStartRequestsOnly(api, "expert");
     expect(menuHrefs()).not.toContain("/admin/accounts");
     expect(screen.queryByRole("link", { name: kk.portal.shell.users })).toBeNull();
@@ -355,9 +359,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     stubWorkspace(me("expert"));
     const { router, user } = renderRoute("/reviews", { locale: "en" });
 
-    await screen.findByRole("heading", { level: 1, name: en.reviews.title });
-    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.tasks, en.portal.shell.manufacturers, en.portal.shell.localizationShort, en.portal.shell.forecastAndStr, en.portal.shell.requests]);
-    expect(menuHrefs()).toEqual(["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]);
+    await screen.findByRole("heading", { level: 1, name: en.smeTasks.queue });
+    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.tasks, en.portal.shell.manufacturers, en.portal.shell.diligence, en.portal.shell.localizationShort, en.portal.shell.forecastAndStr, en.portal.shell.requests]);
+    expect(menuHrefs()).toEqual(["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence/tasks", "/lps", "/imbc/forecast", "/imbc/requests"]);
     expect(activeHrefs()).toEqual(["/reviews"]);
 
     await user.click(screen.getByRole("link", { name: en.portal.shell.manufacturers }));
@@ -366,11 +370,11 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(activeHrefs()).toEqual(["/catalog"]);
   });
 
-  it("эксперт на /dashboard/ уходит на /reviews; /catalog/ ему открыт", async () => {
+  it("эксперт на /dashboard/ уходит на /imbc/overview; /catalog/ ему открыт", async () => {
     stubWorkspace(me("expert"));
     let { router } = renderRoute("/dashboard/");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/reviews"));
-    expect(await screen.findByRole("heading", { name: kk.reviews.title })).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/imbc/overview"));
+    expect(await screen.findByRole("heading", { name: kk.smeTasks.lead.overview })).toBeTruthy();
     cleanup();
 
     stubWorkspace(me("expert"));
@@ -413,7 +417,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(await screen.findByRole("heading", { name: "company" })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/catalog/123");
     expect(router.state.location.search).toBe("?tab=docs");
-    expect(apiCalls(api).sort()).toEqual(["/api/v1/catalog/123","/api/v1/inquiries/badge"]);
+    expect(apiCalls(api).sort()).toEqual(["/api/v1/catalog/123","/api/v1/inquiries/badge", BELL_READ].sort());
   });
 
   it("закодированный путь /%63atalog не открывает каталог производителю", async () => {
@@ -483,7 +487,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions", "/news"]],
       ["observer", ["/dashboard", "/catalog", "/lps"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
-      ["expert", ["/reviews", "/catalog", "/lps", "/imbc/forecast", "/imbc/requests"]],
+      ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence/tasks", "/lps", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
       ["administrator", ["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]],
     ];
@@ -492,14 +496,15 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       operator: ["overview", "manufacturers", "localization", "requests", "subscriptions", "news"],
       observer: ["overview", "manufacturers", "localization"],
       director: ["overview", "manufacturers", "localization", "audit"],
-      expert: ["tasks", "manufacturers", "localization", "forecast", "requests"],
+      expert: ["overview","tasks", "manufacturers","diligence", "localization", "forecast", "requests"],
       manufacturer: ["overview", "profile", "requests"],
       administrator: ["users", "content", "system", "audit"],
     };
     for (const [role, hrefs] of expected) {
       const organizationType = me(role).user.organizationType;
       const route: Record<string, string | false | null> = {
-        overview: role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
+        diligence:role==="expert"&&can(role,"imbc_records.edit")&&"/imbc/due-diligence/tasks",
+        overview: role==="expert"?can(role,"review.take")&&"/imbc/overview":role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
         tasks: can(role, "review.take") && "/reviews",
         manufacturers: can(role, "catalog.search") && "/catalog",
         localization: role === "observer" ? can(role, "lps.read_open_projects", "g_lps") && "/lps" : role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
@@ -550,7 +555,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     published = false;
     await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
     await waitFor(() => expect(menuHrefs()).toEqual(["/manufacturer/overview","/profile", "/manufacturer/requests"]));
-    expect(apiCalls(api)).toEqual(["/api/v1/inquiries/badge"]);
+    expect(apiCalls(api).sort()).toEqual(["/api/v1/inquiries/badge",BELL_READ].sort());
   });
 
   it("шапка оболочки по-русски: кнопки меню, языка, аккаунта и бренда переведены, знак декоративный (LANG-02)", async () => {

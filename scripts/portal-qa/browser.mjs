@@ -32,7 +32,7 @@ assert(envStat.isFile() && envStat.uid===process.getuid() && !(envStat.mode&0o07
 const password = readFileSync(file, 'utf8').match(/^KEYCLOAK_DEV_USER_PASSWORD=([^\r\n]+)$/m)?.[1];
 assert(password, 'Missing demo password');
 const homes = {
-  manufacturer: ['manufacturer@demo.local', '/profile'],
+  manufacturer: ['manufacturer@demo.local', '/manufacturer/overview'],
   expert: ['expert@imbc.local', '/reviews'],
   administrator: ['admin@imbc.local', '/admin/accounts'],
   director: ['director@imbc.local', '/dashboard'],
