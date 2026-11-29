@@ -66,6 +66,9 @@ def wait_ready(app, mail, project, environment):
 def main():
     if sys.argv[1:] or os.environ.get('PORTAL_WRITE_CASE') != 'manufacturer-request':
         raise RuntimeError('Set PORTAL_WRITE_CASE=manufacturer-request to opt in')
+    copy = os.environ.get('PORTAL_QA_TEST_IMBC_COPY', '0')
+    if copy not in ('0', '1'):
+        raise RuntimeError('PORTAL_QA_TEST_IMBC_COPY must be 0 or 1')
     if sys.platform != 'darwin' or any(k in os.environ for k in ('DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'COMPOSE_FILE')):
         raise RuntimeError('A local Docker Desktop socket is required')
     environment = {name: os.environ[name] for name in VARS if name in os.environ}
@@ -140,7 +143,7 @@ networks:
             playground = {
                 **environment, 'PORTAL_WRITE_CASE': 'manufacturer-request', 'PORTAL_QA_SCOPE': 'isolated-local',
                 'PORTAL_QA_PROJECT': project, 'PORTAL_BASE': app, 'PORTAL_MAIL': mail, 'PORTAL_ENV_FILE': str(env_file),
-                'PORTAL_CHROME': str(chrome), 'PORTAL_PLAYWRIGHT_MODULE': module,
+                'PORTAL_CHROME': str(chrome), 'PORTAL_PLAYWRIGHT_MODULE': module, 'PORTAL_QA_TEST_IMBC_COPY': copy,
             }
             result = command(['node', str(HERE / 'run.mjs')], playground, check=False, timeout=360)
             receipt = json.loads(result.stdout.strip().splitlines()[-1]) if result.stdout.strip() else {'passed': 0}

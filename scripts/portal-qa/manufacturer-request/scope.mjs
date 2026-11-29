@@ -106,17 +106,23 @@ export function readSQL(project, sql) {
   ], { ...opts, input: 'begin read only;\n' + sql + '\nrollback;\n' }).trim();
 }
 
-export function rehearseStageSubject(project, { runId, bin }, subject, phase) {
+function rehearseStageFact(project, { runId, bin }, fact) {
   assert(/^portalmfrqa_[0-9a-f]{12}$/.test(project));
   const script = fileURLToPath(new URL('./rehearse-subject.py', import.meta.url));
-  let result;
   try {
-    result = execFileSync('python3', ['-B', script], {
-      ...opts, timeout: 40000, input: JSON.stringify({ project, runId, bin, subject, phase }),
+    return execFileSync('python3', ['-B', script], {
+      ...opts, timeout: 40000, input: JSON.stringify({ project, runId, bin, ...fact }),
     }).trim();
   } catch (error) {
-    const check = error.stderr?.match(/^Local staging subject fact failed: ([A-Za-z0-9_]{1,72})\n$/)?.[1];
-    throw Object.assign(new Error('Local activation subject verification failed'), { safeSubjectCheck: check });
+    const check = error.stderr?.match(/^Local staging fact failed: ([A-Za-z0-9_]{1,72})\n$/)?.[1];
+    throw Object.assign(new Error('Local staging fact verification failed'), { safeFactCheck: check });
   }
-  assert.equal(result, 'ok');
+}
+
+export function rehearseStageSubject(project, identity, subject, phase) {
+  assert.equal(rehearseStageFact(project, identity, { phase, subject }), 'ok');
+}
+
+export function rehearseStageNotices(project, identity, requestId, imbcMailbox) {
+  return JSON.parse(rehearseStageFact(project, identity, { phase: 'notices', requestId, imbcMailbox }));
 }

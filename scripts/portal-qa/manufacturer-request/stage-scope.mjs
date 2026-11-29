@@ -78,16 +78,18 @@ export async function attestStage(){
     }catch{terminate();throw Error('Staging scope refused the named check');}
     finally{clearTimeout(timer);pending=false;}
   }
-  try{const ready=await ask({op:'hello',web:sha(jwks),mail:sha(last.ID)});check(ready.ready===true);}
+  let imbcMailbox;
+  try{const ready=await ask({op:'hello',web:sha(jwks),mail:sha(last.ID)});check(ready.ready===true&&typeof ready.imbcMailbox==='boolean');
+    imbcMailbox=ready.imbcMailbox;}
   catch(err){process.removeListener('exit',whileLive);terminate();throw err;}
-  return {revision:rev,signal:controller.signal,commodityCode:'qa_synthetic_alpha_v1',
+  return {revision:rev,signal:controller.signal,imbcMailbox,commodityCode:'qa_synthetic_alpha_v1',
     async checkAbsent(x){check(!ident);const target=own(x);const ok=(await ask({op:'absent',...target})).ok===true;if(ok)ident=target;return ok;},
     async checkActionSubject(x){const f=own(x);check(ident&&ident.run===f.run&&ident.bin===f.bin&&uuid.test(x.subject)&&!subjectChecked);
       subjectChecked=(await ask({op:'subject',hash:sha(x.subject)})).ok===true;return subjectChecked;},
     async requestNoticeCounts(x){check(ident&&subjectChecked&&uuid.test(x.requestId)&&x.manufacturerEmail==='qa-manufacturer-'+ident.run+'@cabinet-qa.local'&&
       x.operatorEmail==='operator@operator.local'&&x.outsiderEmail==='manufacturer@demo.local');
-      const r=await ask({op:'counts',request:x.requestId});check(r.manufacturerMessages===3&&r.operatorMessages===1&&r.otherManufacturerMessages===0);return r;},
-    async close(){if(closed)return;closing=true;try{if(live){check((await ask({op:'close'})).closed===true);child.stdin.end();}}
+      const r=await ask({op:'counts',request:x.requestId});check(r.manufacturerMessages===3&&r.operatorMessages===1&&r.otherManufacturerMessages===0&&r.imbcMailboxMessages===Number(imbcMailbox));return r;},
+    async close(){if(closed)return;closing=true;try{check(live);check((await ask({op:'close'})).closed===true);child.stdin.end();}
       finally{closed=true;process.removeListener('exit',whileLive);terminate();await exited;}},
   };
 }

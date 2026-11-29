@@ -1,4 +1,4 @@
-"""Exercise the exact staging activation fact on the disposable local databases."""
+"""Exercise the exact staging activation and notification facts on the disposable local databases."""
 import hashlib
 import importlib.util
 import json
@@ -21,10 +21,13 @@ def main():
                                timeout=8).strip() != 'desktop-linux':
         raise ValueError('unexpected Docker context')
     wire = json.load(sys.stdin)
-    if (set(wire) != {'project', 'runId', 'bin', 'subject', 'phase'} or
+    phase = wire.get('phase')
+    field = 'requestId' if phase == 'notices' else 'subject'
+    extra = {'imbcMailbox'} if phase == 'notices' else set()
+    if (set(wire) != {'project', 'runId', 'bin', field, 'phase'} | extra or
             not re.fullmatch(r'portalmfrqa_[0-9a-f]{12}', wire['project']) or
-            not re.fullmatch(scope.ANY_UUID, wire['subject']) or
-            wire['phase'] not in ('invited', 'activated')):
+            not re.fullmatch(scope.ANY_UUID, wire[field]) or
+            phase not in ('invited', 'activated', 'notices')):
         raise ValueError('unexpected local proof input')
     identity = scope.identity(wire['runId'], wire['bin'])
     postgres = wire['project'] + '-postgres-1'
@@ -51,6 +54,12 @@ def main():
         queried.append((database, result))
         return result
 
+    if phase == 'notices':
+        if type(wire['imbcMailbox']) is not bool:
+            raise ValueError('unexpected local mailbox flag')
+        mailbox = scope.QA_MAILBOX if wire['imbcMailbox'] else None
+        print(json.dumps(scope.counts(sql, identity, wire['requestId'], mailbox), separators=(',', ':')))
+        return
     subject_hash = hashlib.sha256(wire['subject'].encode('ascii')).hexdigest()
     accepted = scope.subject(sql, identity, subject_hash)
     if wire['phase'] == 'invited':
@@ -69,5 +78,5 @@ if __name__ == '__main__':
     except Exception as error:
         # Never print an identity, token, database result or command arguments.
         kind = str(error) if type(error) is RuntimeError and re.fullmatch('[A-Za-z0-9_]{1,72}',str(error)) else type(error).__name__
-        print('Local staging subject fact failed: ' + kind, file=sys.stderr)
+        print('Local staging fact failed: ' + kind, file=sys.stderr)
         sys.exit(1)

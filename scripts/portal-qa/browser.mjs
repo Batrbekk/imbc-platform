@@ -56,7 +56,7 @@ export const getMail = async (email) => {
   const body = await r.json();
   return (body.messages ?? []).filter((m) => m.To?.some((a) => a.Address.toLowerCase() === email));
 };
-export async function signIn(role, locale, { existingOnly = false, qaObserver, qaManufacturer } = {}) {
+export async function signIn(role, locale, { existingOnly = false, noOtpResend = false, qaObserver, qaManufacturer } = {}) {
   const [demoEmail, home] = homes[role];
   if (qaObserver) assert(role === 'observer' && /^qa-observer-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}@auth-qa\.local$/.test(qaObserver.email) &&
     typeof qaObserver.password === 'string' && qaObserver.password.length >= 16, 'Expected owned QA observer credentials');
@@ -67,6 +67,7 @@ export async function signIn(role, locale, { existingOnly = false, qaObserver, q
   const email = synthetic?.email ?? demoEmail;
   assert(email.endsWith('.local'));
   const before = new Set((await getMail(email)).map((m) => m.ID));
+  const signInProof = { otpDispatches: 0, responsibilityAccepted: false, initialNdaAccepted: false };
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, serviceWorkers: 'block' });
   try {
     await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
@@ -94,6 +95,7 @@ export async function signIn(role, locale, { existingOnly = false, qaObserver, q
         (r) => new URL(r.url()).pathname === '/api/auth/otp/send' && r.request().method() === 'POST',
         { timeout: 25000 },
       );
+    signInProof.otpDispatches++;
     const first = dispatch();
     await form.locator('button[type="submit"]').click();
     const input = page.locator('input[name=code]');
@@ -102,13 +104,14 @@ export async function signIn(role, locale, { existingOnly = false, qaObserver, q
     assert.equal(resp.status(), 202);
     let state = await resp.json();
     if (!state.sent && state.reason === 'too_soon') {
-      assert(!existingOnly, 'Existing-account check will not resend an OTP');
+      assert(!(existingOnly || noOtpResend), 'This check will not resend an OTP');
       const resend = page.locator('button.auth-submit[type=button]');
       await page.waitForFunction(
         () => !document.querySelector('button.auth-submit[type=button]')?.disabled,
         undefined,
         { timeout: 80000 },
       );
+      signInProof.otpDispatches++;
       const second = dispatch();
       await resend.click();
       resp = await second;
@@ -139,12 +142,14 @@ export async function signIn(role, locale, { existingOnly = false, qaObserver, q
         })
         .click();
       await on(home, '/auth/nda');
+      signInProof.responsibilityAccepted = true;
     }
     if (new URL(page.url()).pathname === '/auth/nda') {
       assert.equal(role, 'manufacturer');
       await page.getByRole('checkbox').click();
       await page.locator('form button[type=submit]').click();
       await on(home);
+      signInProof.initialNdaAccepted = true;
     }
     await page.locator('#main-content h1').first().waitFor();
     const me = await page.evaluate(async () => {
@@ -155,7 +160,7 @@ export async function signIn(role, locale, { existingOnly = false, qaObserver, q
     assert.deepEqual(me, [200, role, true, true, false]);
     const actualLocale = await page.locator('html').getAttribute('lang');
     assert.equal(actualLocale, locale);
-    return { role, context, page, home, locale };
+    return { role, context, page, home, locale, signInProof };
   } catch (error) {
     await context.close();
     throw error;

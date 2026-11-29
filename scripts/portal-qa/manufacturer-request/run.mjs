@@ -4,7 +4,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { closeSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepareProfile } from './profile.mjs';
-import { attest, readSQL, rehearseStageSubject } from './scope.mjs';
+import { attest, readSQL, rehearseStageNotices, rehearseStageSubject } from './scope.mjs';
 
 const runId = randomUUID();
 const company = 'Portal QA SYNTHETIC Manufacturer ' + runId;
@@ -15,6 +15,7 @@ const reply = 'SYNTHETIC private manufacturer reply ' + runId;
 const operatorEmail = 'operator@operator.local', otherEmail = 'manufacturer@demo.local';
 const isStaging = process.env.PORTAL_QA_SCOPE === 'isolated-staging';
 const accounts = '/api/v1/admin/accounts';
+const qaMailbox = 'qa-imbc-mailbox@cabinet-qa.local';
 const receipt = { passed: 0, registration: 0, otp: 0, uploads: 0, sections: 0, reviewed: 0 };
 const locale = 'en';
 let phase = 'scope', browser, base, apiFailure, stage, administrator, owner;
@@ -67,6 +68,14 @@ async function fullMessage(message) {
   assert.equal(response.status, 200);
   return response.json();
 }
+function hasMailLink(message, route) {
+  return (String(message.Text).match(/http:\/\/[^\s<>"']+/g) ?? []).some((value) => {
+    try {
+      const url = new URL(value);
+      return url.origin === base && url.pathname === route && !url.username && !url.password;
+    } catch { return false; }
+  });
+}
 async function browserContext() {
   const context = await browser.newContext({ locale, serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
   await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: base }]);
@@ -117,6 +126,8 @@ async function blockRegisteredAccount() {
 try {
   process.umask(0o077);
   assert(!process.env.DEBUG && !process.env.PWDEBUG && !process.env.NODE_DEBUG);
+  const localCopy = process.env.PORTAL_QA_TEST_IMBC_COPY;
+  assert(isStaging ? localCopy === undefined : [undefined, '0', '1'].includes(localCopy));
   if (isStaging) {
     assert(process.env.PORTAL_RECEIPT, 'Staging requires a private receipt');
     const { attestStage } = await import('./stage-scope.mjs');
@@ -216,7 +227,9 @@ try {
   mark('sign-in');
   const options = { existingOnly: Boolean(stage) };
   const signed = await Promise.allSettled([
-    runner.signIn('manufacturer', locale, { ...options, qaManufacturer: { email, password } }),
+    // The new account needs normal onboarding on both local and staging. Restrict
+    // OTP retries without imposing the already-onboarded rule used by shared accounts.
+    runner.signIn('manufacturer', locale, { noOtpResend: true, qaManufacturer: { email, password } }),
     runner.signIn('expert', locale, options), administrator ?? runner.signIn('administrator', locale, options),
     runner.signIn('operator', locale, options), runner.signIn('manufacturer', locale, options),
   ]);
@@ -232,6 +245,14 @@ try {
   );
   assert.equal(my.user.email, email);
   ownedUser = my.user;
+  assert.equal(owner.signInProof.otpDispatches, 1);
+  assert(owner.signInProof.responsibilityAccepted);
+  assert.equal(my.gates.mfa, true);
+  assert.equal(my.gates.responsibility, true);
+  assert.notEqual(my.gates.initialNdaRequired, true);
+  receipt.manufacturerSingleOtp = 1;
+  receipt.manufacturerResponsibility = 1;
+  receipt.manufacturerInitialNda = Number(owner.signInProof.initialNdaAccepted);
   assert.notEqual(foreign.user.organizationId, my.user.organizationId);
   assert.equal(foreign.user.email, otherEmail);
   assert.equal(sender.user.email, operatorEmail);
@@ -280,6 +301,18 @@ try {
   const beforeMail = await Promise.all(recipients.map(async (mailbox) => ids(await getMail(mailbox))));
   const beforeOperator = ids(await getMail(operatorEmail));
   const oldOther = ids(await getMail(otherEmail));
+  mark('notification-mailbox');
+  const imbcMailbox = (stage ? stage.imbcMailbox : localCopy === '1') ? qaMailbox : null;
+  if (!stage && imbcMailbox) {
+    // Change the normal setting only on this disposable local test project.
+    const configured = await api(administrator, '/api/v1/admin/imbc-mailbox', {
+      method: 'PUT', data: { email: imbcMailbox },
+    });
+    assert.equal(configured.imbcMailbox, imbcMailbox);
+  }
+  const beforeImbc = imbcMailbox === null ? null : ids(await getMail(imbcMailbox));
+  // The on-host attestation and the normal admin API must agree before an operator can send.
+  assert.equal((await api(administrator, accounts)).imbcMailbox, imbcMailbox);
 
   mark('operator-send');
   const o = operator.page, m = owner.page;
@@ -360,38 +393,43 @@ try {
   receipt.otherClosed = 404;
 
   mark('smtp');
-  const mails = await Promise.all(recipients.map((mailbox, index) => waitFor(async () => {
-    const delivered = gone(beforeMail[index], await getMail(mailbox));
-    for (const msg of delivered) {
+  const mailTimeout = stage ? 120000 : 45000;
+  const ownNotice = (mailbox, prior, route) => waitFor(async () => {
+    for (const msg of gone(prior, await getMail(mailbox))) {
       const value = await fullMessage(msg);
-      if (String(value.Text).includes('/manufacturer/requests')) return value;
+      if (hasMailLink(value, route) && String(value.Text).includes(company)) return value;
     }
-  })));
+  }, mailTimeout);
+  const [mails, replyMail, imbcMail] = await Promise.all([
+    Promise.all(recipients.map((mailbox, index) => ownNotice(mailbox, beforeMail[index], '/manufacturer/requests'))),
+    ownNotice(operatorEmail, beforeOperator, '/operator/requests/manufacturer'),
+    beforeImbc === null ? null : ownNotice(imbcMailbox, beforeImbc, '/imbc/requests/operator'),
+  ]);
   for (const body of mails) {
     const value = [body.Text, body.HTML].join(' ');
     assert(value.includes(company));
+    assert(value.includes(ask));
     for (const privateIdentity of [sender.user.email, auditor.record.operatorOrganizationName, auditor.record.senderName].filter(Boolean))
       assert(!value.includes(privateIdentity));
   }
-  const replyMail = await waitFor(async () => {
-    for (const msg of gone(beforeOperator, await getMail(operatorEmail))) {
-      const value = await fullMessage(msg);
-      if (String(value.Text).includes('/operator/requests/manufacturer')) return value;
-    }
-  });
   assert(String(replyMail.Text).includes(company));
+  assert(String(replyMail.Text).includes(reply));
+  if (imbcMail) {
+    assert(String(imbcMail.Text).includes(company));
+    assert(String(imbcMail.Text).includes(ask));
+  }
   for (const msg of gone(oldOther, await getMail(otherEmail))) {
     const value = await fullMessage(msg);
     assert(!String(value.Text).includes(ask) && !String(value.Text).includes(reply) && !String(value.Text).includes(company));
   }
+  mark('notification-facts');
   const facts = stage ? await stage.requestNoticeCounts({
     requestId: sent.id, manufacturerEmail: email, operatorEmail, outsiderEmail: otherEmail,
-  }) : JSON.parse(readSQL(project,
-    "select json_build_object('manufacturerMessages',count(*) filter(where n.rule_code='NOT-13' and n.recipient_email like '%@cabinet-qa.local')," +
-    "'operatorMessages',count(*) filter(where n.rule_code='NOT-14' and n.recipient_email='operator@operator.local')," +
-    "'otherManufacturerMessages',count(*) filter(where n.recipient_email='manufacturer@demo.local'))" +
-    " from notification n join request_operation op on op.id=n.related_object_id where op.operator_request_id='" + sent.id + "';"));
-  assert.deepEqual(facts, { manufacturerMessages: 3, operatorMessages: 1, otherManufacturerMessages: 0 });
+  }) : rehearseStageNotices(project, identity, sent.id, imbcMailbox !== null);
+  assert.deepEqual(facts, {
+    manufacturerMessages: 3, operatorMessages: 1, otherManufacturerMessages: 0,
+    imbcMailboxMessages: Number(imbcMailbox !== null),
+  });
   Object.assign(receipt, facts);
 
   mark('block-qa-account');
@@ -405,16 +443,16 @@ try {
   receipt.failed = phase;
   const source = (error?.stack ?? '').match(/\/(?:manufacturer-request)\/([a-z]+\.mjs):(\d+):\d+/);
   if (source) receipt.check = source[1] + ':' + source[2];
-  if (!isStaging && error?.safeSubjectCheck) receipt.subjectCheck = error.safeSubjectCheck;
+  if (!isStaging && error?.safeFactCheck) receipt.factCheck = error.safeFactCheck;
   if (apiFailure) receipt.apiFailure = apiFailure;
   process.exitCode = 1;
 } finally {
   if (stage && registrationStarted && administrator && !receipt.blocked) {
-    try { await blockRegisteredAccount(); } catch { receipt.cleanupFailed = 1; process.exitCode = 1; }
+    try { await blockRegisteredAccount(); } catch { receipt.cleanupFailed = 1; receipt.passed = 0; process.exitCode = 1; }
   }
   await browser?.close().catch(() => {});
   if (stage?.close) {
-    try { await stage.close(); } catch { receipt.scopeCloseFailed = 1; process.exitCode = 1; }
+    try { await stage.close(); } catch { receipt.scopeCloseFailed = 1; receipt.passed = 0; process.exitCode = 1; }
   }
 }
 if (process.env.PORTAL_RECEIPT && (!isStaging || stageReceiptFd !== undefined)) {
@@ -429,6 +467,7 @@ if (process.env.PORTAL_RECEIPT && (!isStaging || stageReceiptFd !== undefined)) 
     }
   } catch {
     receipt.fileWriteFailed = 1;
+    receipt.passed = 0;
     process.exitCode = 1;
   }
 }

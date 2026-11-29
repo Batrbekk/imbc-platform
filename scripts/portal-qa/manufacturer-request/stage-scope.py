@@ -9,6 +9,7 @@ TOOL='scripts/portal-qa/manufacturer-request/stage-scope.py'
 GUARD='scripts/portal-qa/synthetic-catalog/staging.py'
 APP='http://127.0.0.1:18080'
 MAIL='http://127.0.0.1:18025/dev-mail'
+QA_MAILBOX='qa-imbc-mailbox@cabinet-qa.local'
 UUID=r'[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}'
 ANY_UUID=r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 STAGING_IMAGES={'api':'api','worker':'api','web':'web','keycloak':'keycloak'}
@@ -67,11 +68,17 @@ def runtime(rev,cp):
                        "BEGIN READ ONLY;SET LOCAL statement_timeout='4s';"+stmt+";ROLLBACK;")
         return result
     return lock,sql
+def configured_mailbox(sql):
+    row=json.loads(sql('imbc',"""select json_build_object('count',count(*),'value',min(notification_mailbox))
+      from organizations where type='imbc'""",{}))
+    check(row['count']==1 and row['value'] in (None,QA_MAILBOX))
+    return row['value']
 def main_facts(sql):
     check(sql('imbc',"""select not exists(select 1 from user_accounts where email !~* '@[^@]+[.]local$') and
         (select count(*)=1 from dictionary_entry e join dictionary d on d.id=e.dictionary_id join dictionary_entry g on g.id=e.parent_entry_id join dictionary gd on gd.id=g.dictionary_id
          where d.code='commodity_type' and e.code='qa_synthetic_alpha_v1' and gd.code='commodity_group' and g.code='A' and e.retired_at is null and g.retired_at is null)""",{})=='t')
     check(sql('keycloak',"""select count(*)=1 and bool_and(r.enabled) from realm r where r.name='imbc'""",{})=='t')
+    return configured_mailbox(sql)
 def identity(run,bin):
     check(isinstance(run,str) and re.fullmatch(UUID,run) and valid_bin(bin))
     return {'run':run,'bin':bin,'email':'qa-manufacturer-'+run+'@cabinet-qa.local','name':'Portal QA SYNTHETIC Manufacturer '+run}
@@ -95,22 +102,43 @@ def subject(sql,p,hashed):
       " and exists(select from audit_entries a where a.user_id=u.id and a.organization_id=o.id and a.action='registration.created'"+
       " and a.object_type='organization' and a.object_id=o.id::text and a.outcome='ok') and "+STAMP%'u.idp_subject')
     return sql('imbc',invited,p)=='t' and sql('keycloak',"select count(*)=1 "+KC+" and k.enabled and "+STAMP%'k.id'+" and not exists(select from credential c where c.user_id=k.id and c.type='password') and exists(select from user_required_action a where a.user_id=k.id and a.required_action='UPDATE_PASSWORD')",p)=='t'
-def counts(sql,p,req):
-    check(isinstance(req,str) and re.fullmatch(ANY_UUID,req));p={**p,'req':req,'contactb':'qa-contact-2-'+p['run']+'@cabinet-qa.local','contactc':'qa-contact-3-'+p['run']+'@cabinet-qa.local'}
+def settle_notices(read,expected_mailbox):
+    check(expected_mailbox in (0,1))
+    keys=('manufacturerMessages','operatorMessages','otherManufacturerMessages','imbcMailboxMessages')
+    deadline=time.monotonic()+12
+    while True:
+        row=read()
+        maker,operator,other,mailbox=(row[k] for k in keys)
+        # A committed subset may briefly lag SMTP. Duplicates, an extra recipient,
+        # a foreign rule, or a missing owned target are terminal, even during that lag.
+        check(row['targets']==1 and 0<=maker<=3 and 0<=operator<=1 and other==0
+              and 0<=mailbox<=expected_mailbox and row['all']==maker+operator+mailbox
+              and row['distinctRecipients']==maker)
+        if (maker,operator,mailbox)==(3,1,expected_mailbox):
+            return {k:row[k] for k in keys}
+        remaining=deadline-time.monotonic()
+        check(remaining>0)
+        time.sleep(min(0.25,remaining))
+def counts(sql,p,req,mailbox):
+    check(isinstance(req,str) and re.fullmatch(ANY_UUID,req) and mailbox in (None,QA_MAILBOX))
+    check(configured_mailbox(sql)==mailbox)
+    p={**p,'req':req,'contactb':'qa-contact-2-'+p['run']+'@cabinet-qa.local',
+       'contactc':'qa-contact-3-'+p['run']+'@cabinet-qa.local','mailbox':mailbox or ''}
     stmt="""with target as (select q.id from operator_request q join operator_request_party party on party.operator_request_id=q.id join user_accounts op on op.id=party.sender_user_id and op.organization_id=party.operator_organization_id join organizations oo on oo.id=op.organization_id
-      where op.email='operator@operator.local' and op.role='operator' and oo.type='operator' and q.id=:'req'::uuid and q.free_text='SYNTHETIC private inquiry '||:'run' and q.status='closed'
+      where op.email='operator@operator.local' and op.role='operator' and oo.type='operator' and q.id=:'req'::uuid and q.free_text='SYNTHETIC private inquiry '||:'run' and q.reply='SYNTHETIC private manufacturer reply '||:'run' and q.status='closed'
       and (q.profile_id,q.manufacturer_organization_id) in (select p.id,o.id """+OWN+""")), notices as (select n.* from target q join request_operation x on x.operator_request_id=q.id join notification n on n.related_object_id=x.id and n.related_object_type='request_operation')
       select json_build_object('targets',(select count(*) from target),'all',count(*),'manufacturerMessages',count(*) filter(where rule_code='NOT-13' and recipient_email in (:'email',:'contactb',:'contactc')),
-      'distinctRecipients',count(distinct recipient_email) filter(where rule_code='NOT-13'),'operatorMessages',count(*) filter(where rule_code='NOT-14' and recipient_email='operator@operator.local'),
+      'distinctRecipients',count(distinct recipient_email) filter(where rule_code='NOT-13' and recipient_email in (:'email',:'contactb',:'contactc')),
+      'operatorMessages',count(*) filter(where rule_code='NOT-14' and recipient_email='operator@operator.local'),
+      'imbcMailboxMessages',count(*) filter(where rule_code='NOT-13' and :'mailbox'<>'' and recipient_email=:'mailbox'),
       'otherManufacturerMessages',count(*) filter(where recipient_email='manufacturer@demo.local')) from notices"""
-    j=json.loads(sql('imbc',stmt,p));check(j['targets']==1 and j['all']==4 and j['distinctRecipients']==3)
-    keys=['manufacturerMessages','operatorMessages','otherManufacturerMessages'];check([j[k] for k in keys]==[3,1,0]);return {k:j[k] for k in keys}
+    return settle_notices(lambda:json.loads(sql('imbc',stmt,p)),int(mailbox is not None))
 def protocol(sql,ask,send,load=read_web):
     hello=ask();check(set(hello)=={'op','web','mail'} and hello['op']=='hello' and all(isinstance(hello[k],str) and re.fullmatch('[a-f0-9]{64}',hello[k]) for k in ['web','mail']))
     keys=load(APP+'/kc/realms/imbc/protocol/openid-connect/certs');check(json.loads(keys)['keys'] and digest(keys)==hello['web'])
     messages=json.loads(load(MAIL+'/api/v1/search?query=to%3Aoperator%40operator.local&start=0&limit=10')).get('messages') or []
     check(any(digest(x['ID'].encode())==hello['mail'] and any(a['Address'].lower()=='operator@operator.local' for a in x['To']) for x in messages))
-    main_facts(sql);send({'ready':True});p=None;proof=False
+    mailbox=main_facts(sql);send({'ready':True,'imbcMailbox':mailbox is not None});p=None;proof=False
     while True:
         data=ask();op=data.get('op')
         if op=='close' and set(data)=={'op'}:send({'closed':True});return
@@ -120,7 +148,7 @@ def protocol(sql,ask,send,load=read_web):
             send({'ok':ok})
         elif op=='subject' and p is not None and not proof and set(data)=={'op','hash'}:
             proof=subject(sql,p,data['hash']);send({'ok':proof})
-        elif op=='counts' and proof and set(data)=={'op','request'}:send(counts(sql,p,data['request']))
+        elif op=='counts' and proof and set(data)=={'op','request'}:send(counts(sql,p,data['request'],mailbox))
         else:raise ValueError('unknown operation')
 def main():
     check(len(sys.argv)==3 and re.fullmatch('[a-f0-9]{40}',sys.argv[1]) and not sys.argv[1].startswith(('7db4d11','f0e9eced')) and re.fullmatch(r'checkpoint\.[a-zA-Z0-9]{8}',sys.argv[2]))
