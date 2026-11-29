@@ -29,7 +29,7 @@ function Review({
   close: () => void;
   saved: () => void;
 }) {
-  const t = useTranslations("portalDiligence"),
+  const j=useTranslations("smeJournal"), t = useTranslations("portalDiligence"),
     [chosen, choose] = useState(""),
     [body, edit] = useState(""),
     [open, setOpen] = useState(false),
@@ -75,6 +75,7 @@ function Review({
             {t("openProfile")}
           </Link>
           <ThreadLink threadId={task.threadId} />
+          <Link className={linkClass} to={"/imbc/due-diligence?request="+task.id}>{j("runAdata")}</Link>
         </div>
         {!view ? (
           <Feedback retry={q.isError ? () => void q.refetch() : undefined} />

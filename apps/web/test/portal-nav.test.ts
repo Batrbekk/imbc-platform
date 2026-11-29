@@ -60,7 +60,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["overview", "/imbc/overview"],
     ["tasks", "/reviews"],
     ["manufacturers", "/catalog"],
-    ["diligence","/imbc/due-diligence/tasks"],
+    ["diligence","/imbc/due-diligence"],
     ["localization", "/lps"],
     ["forecast", "/imbc/forecast"],
     ["requests", "/imbc/requests"],

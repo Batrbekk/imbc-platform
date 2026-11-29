@@ -137,7 +137,7 @@ const NAV: Record<Role, Entry[]> = {
       show: (role) => !!can(role, "review.take"),
     },
     manufacturers,
-    {id:"diligence",labelKey:"portal.shell.diligence",icon:"shield-check",to:"/imbc/due-diligence/tasks",active:["/imbc/due-diligence","/imbc/profiles/:profileId/due-diligence"],show:(role,ctx)=>role==="expert"&&ctx.organizationType==="imbc"&&!!can(role,"imbc_records.edit")},
+    {id:"diligence",labelKey:"portal.shell.diligence",icon:"shield-check",to:"/imbc/due-diligence",active:["/imbc/due-diligence","/imbc/profiles/:profileId/due-diligence"],show:(role,ctx)=>role==="expert"&&ctx.organizationType==="imbc"&&!!can(role,"imbc_records.edit")},
     localization("/lps", "portal.shell.localizationShort"),
     {
       id: "forecast",

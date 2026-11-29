@@ -1,5 +1,5 @@
 import {
-  catalogDownloadContext,
+  catalogDownloadContext,smeDiligenceJournalSchema,smeDiligenceRunDetailSchema,smeDiligenceCompaniesSchema,type SmeDiligenceRunInput,
   portalDiligenceReportSchema,
   portalDiligenceRequestSchema,
   portalDiligenceTasksSchema,
@@ -108,6 +108,10 @@ export function useClient(me: Me) {
         if (dto.profileId !== p || (version && dto.report?.id !== version)) throw new ApiError(404, "not_found", "");
         return dto;
       },
+      async journal(params:URLSearchParams,signal:AbortSignal,passive:boolean){return smeDiligenceJournalSchema.parse(await request('/v1/portal-diligence/journal?'+params,{signal,passive}))},
+      async journalRun(id:string,signal:AbortSignal,passive:boolean){const r=smeDiligenceRunDetailSchema.parse(await request('/v1/portal-diligence/journal/'+encodeURIComponent(id),{signal,passive}));if(r.id!==id)throw changed();return r},
+      async journalCompanies(q:string,signal:AbortSignal){return smeDiligenceCompaniesSchema.parse(await request('/v1/portal-diligence/journal/companies?'+new URLSearchParams({q,limit:'30'}),{signal}))},
+      async startJournal(data:SmeDiligenceRunInput,key:string){if(window.matchMedia('(max-width: 768px)').matches||role!=='expert')throw changed();return smeDiligenceRunDetailSchema.parse(await post('/v1/portal-diligence/journal',data,key))},
       async tasks(
         status: "pending" | "completed",
         offset: number,

@@ -62,6 +62,11 @@ async function screenMarkers(api, pathname, data) {
     if(d.items.length){for(const row of d.items){assert(/^[a-f0-9-]{36}$/i.test(row.id));selectors.push(area+' [data-task-id="'+row.id+'"]');}}
     else selectors.push(area+' .empty-state');return {selectors};
   }
+  if(key==='v1/portal-diligence/journal'){
+    assert.equal(pathname,'/imbc/due-diligence');const d=await data.json();assert(Array.isArray(d.items)&&Number.isSafeInteger(d.total)&&d.total>=d.items.length);
+    const journalCounts={};for(const k of ['reports','lowRisk','otherRisk','pendingRequests']){assert(Number.isSafeInteger(d.summary[k])&&d.summary[k]>=0);journalCounts[k]=d.summary[k]}
+    return {selectors:['[data-screen="SME-04"][data-journal-total="'+d.total+'"]'],journalCounts};
+  }
   if(key==='v1/portal-diligence/tasks'){assert.equal(pathname,'/imbc/due-diligence/tasks');const d=await data.json();assert(Number.isInteger(d.total)&&d.total>=0);return {selectors:['[data-screen="SME-DD-TASKS"][data-queue-total="'+d.total+'"]']};}
   if (key==='v1/profiles/own/portal/preview') {
     assert.equal(pathname,'/manufacturer/preview');
@@ -305,7 +310,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     phase = 'render';
     // A polling page need not become globally idle. Wait for actual content or an explicit rendered error.
     await page.waitForFunction(
-      ([{ selectors, count, entryCode, directorTotal }, problem]) => {
+      ([{ selectors, count, entryCode, directorTotal, journalCounts }, problem]) => {
         const main = document.querySelector('#main-content');
         const visible = (el) => !!el?.getClientRects().length;
         if (Array.from(main?.querySelectorAll(problem) ?? []).some(visible)) return true;
@@ -326,6 +331,10 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
           if (!visible(metric)) return false;
           const value = metric.textContent.trim();
           if (!/^[0-9][0-9,\s]*$/.test(value) || Number(value.replace(/[,\s]/g, '')) !== directorTotal) return false;
+        }
+        if (journalCounts) for(const [key,num] of Object.entries(journalCounts)){
+          const cell=main.querySelector('[data-journal-stat="'+key+'"]');if(!visible(cell))return false;
+          const text=cell.textContent.trim();if(!/^[0-9][0-9,\s]*$/.test(text)||Number(text.replace(/[,\s]/g,''))!==num)return false;
         }
         if (count === undefined) return true;
         const label = main.querySelector(selectors[0]).textContent.trim();

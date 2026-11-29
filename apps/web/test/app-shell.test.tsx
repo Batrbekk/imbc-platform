@@ -364,7 +364,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.smeTasks.queue });
     expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.tasks, en.portal.shell.manufacturers, en.portal.shell.diligence, en.portal.shell.localizationShort, en.portal.shell.forecastAndStr, en.portal.shell.requests]);
-    expect(menuHrefs()).toEqual(["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence/tasks", "/lps", "/imbc/forecast", "/imbc/requests"]);
+    expect(menuHrefs()).toEqual(["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/forecast", "/imbc/requests"]);
     expect(activeHrefs()).toEqual(["/reviews"]);
 
     await user.click(screen.getByRole("link", { name: en.portal.shell.manufacturers }));
@@ -490,7 +490,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions", "/news"]],
       ["observer", ["/dashboard", "/catalog", "/lps"]],
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
-      ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence/tasks", "/lps", "/imbc/forecast", "/imbc/requests"]],
+      ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
       ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/admin/forecast", "/admin/system", "/admin/audit"]],
     ];
@@ -506,7 +506,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     for (const [role, hrefs] of expected) {
       const organizationType = me(role).user.organizationType;
       const route: Record<string, string | false | null> = {
-        diligence:role==="expert"&&can(role,"imbc_records.edit")&&"/imbc/due-diligence/tasks",
+        diligence:role==="expert"&&can(role,"imbc_records.edit")&&"/imbc/due-diligence",
         overview: role==="administrator"?can(role,"accounts.manage")&&"/admin/overview":role==="expert"?can(role,"review.take")&&"/imbc/overview":role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
         tasks: can(role, "review.take") && "/reviews",
         manufacturers: can(role, "catalog.search") && "/catalog",

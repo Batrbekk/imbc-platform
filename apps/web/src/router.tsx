@@ -142,6 +142,7 @@ export const routes: RouteObject[] = [
             lazy: lazyPage(() => import("@/routes/app/admin-forecast-version"), (m) => m.AdminForecastVersionPage),
           },
           { path: "imbc/overview", handle:{ title:"smeTasks.lead.overview" } satisfies AppRouteHandle, lazy:lazyPage(()=>import("@/features/sme-tasks/pages"),m=>m.SmeOverviewPage) },
+          { path: "imbc/due-diligence", handle: { title: "smeJournal.dd" } satisfies AppRouteHandle, lazy:lazyPage(()=>import("@/features/portal-diligence/journal"),m=>m.SmeJournalPage) },
           { path: "imbc/due-diligence/tasks", handle: { title: "portalDiligence.queue" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/features/portal-diligence/tasks"), (m) => m.DiligenceTasks) },
           {

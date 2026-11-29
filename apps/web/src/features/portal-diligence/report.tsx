@@ -287,7 +287,7 @@ function Overview({ report }: { report: Report }) {
     </>
   );
 }
-export function ReportPanel({ report, company, close }: { report: Report; company: string; close: () => void }) {
+export function ReportPanel({ report, company, close,context }: { report: Report; company: string; close: () => void;context?: import("react").ReactNode }) {
   const t = useTranslations("portalDiligence"),
     fmt = useFormat(),
     date = usePortalFormat().date;
@@ -317,6 +317,7 @@ export function ReportPanel({ report, company, close }: { report: Report; compan
         onValueChange={(v) => setTab(v as keyof typeof tabs)}
         render={(props) => <div {...props} className="contents" />}
       >
+        {context}
         <div className="adata-rail">
           <div className="adata-meta">
             {report.risk ? (
