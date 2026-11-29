@@ -12,7 +12,7 @@ import {getTableConfig} from 'drizzle-orm/pg-core';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
-import {catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
+import {RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
 import type {AuthUser} from '../src/modules/auth/auth.types.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -123,7 +123,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const policyAfter=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows;
   const existingPolicies=new Set(policyBefore.map(({row})=>row.id));
   expect(policyAfter.filter(({row})=>existingPolicies.has(row.id))).toEqual(policyBefore);
-  expect(policyAfter.length-policyBefore.length).toBe(3);
+  // Exact current generation, including later portal policies; IDs and historic rows were checked above.
+  const normalizePolicy=(role:string,dataClass:string,action:string,condition:string,effect:string)=>[role,dataClass,action,condition,effect].join('|');
+  expect(policyAfter.map(({row:p})=>normalizePolicy(p.role,p.data_class,p.action,p.condition,p.effect)).sort())
+    .toEqual(RELEASE_POLICY_RULES.map(p=>normalizePolicy(p.role,p.dataClass,p.action,p.condition,p.effect)).sort());
   expect(journalAfter.slice(0,journalBefore.length)).toEqual(journalBefore);
   expect(journalAfter.map(({hash,created_at})=>({hash,created_at}))).toEqual(releaseJournal.map(({tag,when})=>({
     hash:createHash('sha256').update(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url))).digest('hex'),created_at:String(when),
