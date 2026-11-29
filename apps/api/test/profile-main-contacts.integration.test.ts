@@ -4,6 +4,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import {
   displayCompleteness,
+  FILE_PURPOSES,
   ownContactsSchema,
   ownMainInformationSchema,
   ownSectionsOverviewSchema,
@@ -61,6 +62,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
   let region: string;
   let role: string;
   let binSeed = 0;
+
+  it('keeps every current file purpose in the PostgreSQL enum in contract order', async () => {
+    const { rows } = await pool.query<{ values: string[] }>(
+      'select enum_range(null::file_purpose)::text[] as values',
+    );
+    expect(rows[0]?.values).toEqual([...FILE_PURPOSES]);
+  });
 
   beforeAll(async () => {
     pool = openTestPool();

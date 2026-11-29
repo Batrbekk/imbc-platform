@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DATA_CLASSES, FILE_PURPOSES, LEGACY_FILE_SCAN_STATES as FILE_SCAN_STATES, LOCALES } from '@imbc/contracts';
+import { DATA_CLASSES, LEGACY_FILE_SCAN_STATES as FILE_SCAN_STATES, LOCALES } from '@imbc/contracts';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -12,6 +12,13 @@ const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
 const BEFORE = '0008_reference_organizations';
 const EXPAND = '0009_stage2_foundation';
 const DATA = '0010_stage2_reference_data';
+// Strict inventory at migration 0009. Later additions must not rewrite the historical database contract.
+// The complete modern enum is checked on the fully migrated database in profile-main-contacts.
+const STAGE2_FILE_PURPOSES = [
+  'organisation_chart', 'cv', 'unified_register_extract', 'conformity_certificate', 'production_photo',
+  'certificate_file', 'document_file', 'site_survey_report', 'due_diligence_report', 'enhanced_due_diligence_report',
+  'operator_visit_file', 'technical_requirements', 'agar_cdp_report', 'organisation_chart_sample', 'export',
+] as const;
 /** Historical 0010 inventory is fixed; later unit/LPS dictionaries belong to later migrations. */
 const STAGE2_DICTIONARIES = [
   'region',
@@ -346,7 +353,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('этап 2: миграции 00
     it('типы 0009 — значения @imbc/contracts (FILE_PURPOSES, DATA_CLASSES, FILE_SCAN_STATES; язык — locale)', async () => {
       const range = async (type: string) =>
         (await pool.query<{ v: string[] }>(`select enum_range(null::${type})::text[] as v`)).rows[0]!.v;
-      expect(await range('file_purpose')).toEqual([...FILE_PURPOSES]);
+      expect(await range('file_purpose')).toEqual([...STAGE2_FILE_PURPOSES]);
       // This test stops at0009; G is introduced only by the later0023 release-policy expand.
       expect(await range('data_class')).toEqual(DATA_CLASSES.filter((value) => value !== 'g_lps'));
       expect(await range('file_scan_state')).toEqual([...FILE_SCAN_STATES]);
