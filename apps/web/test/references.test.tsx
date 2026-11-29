@@ -637,6 +637,10 @@ describe("справочники: добавление значения (ADM-08,
     await user.type(dialog.getByLabelText(t.nameRu), "Новый");
     await user.click(dialog.getByRole("button", { name: t.add }));
     expect(await dialog.findByText(t.fieldErrors.name)).toBeTruthy();
+    // DATA-02: the form names the missing language.
+    expect(
+      dialog.getByText(fill(t.fieldErrors.namesMissing, { languages: t.fieldErrors.language.en })),
+    ).toBeTruthy();
     expect(dialog.getByLabelText(t.nameEn).getAttribute("aria-invalid")).toBe("true");
     expect(dialog.getByLabelText(t.nameRu).getAttribute("aria-invalid")).not.toBe("true");
     expect(requests(api, "POST", /\/entries$/)).toEqual([]);
@@ -1476,9 +1480,12 @@ describe("справочники: группа типа товара необя�
 
     const row = within((await screen.findByText("Временный тип")).closest("tr")!);
     expect(row.getByText("—")).toBeTruthy();
+    // MAN-23: a type without a group is not offered to manufacturers; the list says so.
+    expect(row.getByText(t.ungroupedWarning)).toBeTruthy();
+    expect(within((await screen.findByText("Насосы")).closest("tr")!).queryByText(t.ungroupedWarning)).toBeNull();
     await openMenu(user, ru, "TEMP");
-    await user.click(menuItem(t.edit));
-    const dialog = within(await screen.findByRole("dialog", { name: fill(t.editTitle, { code: "TEMP" }) }));
+    await user.click(menuItem(t.editWithGroup));
+    const dialog = within(await screen.findByRole("dialog", { name: fill(t.editWithGroupTitle, { code: "TEMP" }) }));
     expect(dialog.getByRole("combobox", { name: t.groupLabel }).textContent).toContain(t.noGroup);
     expect((dialog.getByRole("button", { name: t.save }) as HTMLButtonElement).disabled).toBe(true);
     await user.clear(dialog.getByLabelText(t.nameRu));
@@ -1503,8 +1510,8 @@ describe("справочники: группа типа товара необя�
 
     await screen.findByText("Насосы");
     await openMenu(user, ru, "PUMP");
-    await user.click(menuItem(t.edit));
-    const dialog = within(await screen.findByRole("dialog", { name: fill(t.editTitle, { code: "PUMP" }) }));
+    await user.click(menuItem(t.editWithGroup));
+    const dialog = within(await screen.findByRole("dialog", { name: fill(t.editWithGroupTitle, { code: "PUMP" }) }));
     const save = dialog.getByRole("button", { name: t.save }) as HTMLButtonElement;
     expect(dialog.getByRole("combobox", { name: t.groupLabel }).textContent).toContain("A · Группа A");
     expect(save.disabled).toBe(true);

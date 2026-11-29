@@ -58,14 +58,25 @@ function StateBadge({ entry }: { entry: DictionaryEntry }) {
   );
 }
 
-/** Группа значения (только тип товара): код товарной группы бейджем; без группы — прочерк. */
+/**
+ * Группа значения (только тип товара): код товарной группы бейджем; без группы — прочерк и предупреждение:
+ * такой тип производитель выбрать не может (MAN-23, `scope=product` справочника и проверка товаров).
+ */
 function GroupBadge({ entry }: { entry: DictionaryEntry }) {
+  const t = useTranslations("references");
   return entry.parentCode ? (
     <Badge variant="outline" className="font-mono">
       {entry.parentCode}
     </Badge>
   ) : (
-    <span className="text-muted-foreground">—</span>
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="text-muted-foreground">—</span>
+      {!entry.retiredAt && (
+        <Badge variant="destructive" className="whitespace-normal" data-ungrouped-type={entry.code}>
+          {t("ungroupedWarning")}
+        </Badge>
+      )}
+    </span>
   );
 }
 
@@ -185,7 +196,7 @@ function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & RowContext
             {/* Над пунктами — код значения: видно, над чем действие. */}
             <DropdownMenuLabel className="font-mono wrap-anywhere">{entry.code}</DropdownMenuLabel>
             <DropdownMenuItem disabled={pending} onClick={() => setDialog("edit")}>
-              {t("edit")}
+              {t(parentDictionaryOf(row.dictionary) ? "editWithGroup" : "edit")}
             </DropdownMenuItem>
             {!closed && (
               <DropdownMenuItem disabled={pending} onClick={() => immediate(entry.retiredAt ? restore : retire)}>
@@ -352,7 +363,7 @@ export function EntriesList({
             <span className="font-mono text-sm wrap-anywhere">{entry.code}</span>
             <span className={cn("wrap-anywhere", entry.retiredAt && "text-muted-foreground")}>{entryName(entry)}</span>
             <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
-              {grouped && entry.parentCode && <GroupBadge entry={entry} />}
+              {grouped && <GroupBadge entry={entry} />}
               {mandatory && !row.canManage && entry.mandatory && <Badge variant="secondary">{t("mandatory")}</Badge>}
               {entry.retiredAt && <Badge variant="outline">{t("retired")}</Badge>}
             </div>

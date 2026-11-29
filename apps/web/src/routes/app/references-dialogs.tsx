@@ -250,6 +250,7 @@ function EntryForm<TInput>({
     if (action.isError) action.reset();
   };
 
+  const missingNames = NAME_LOCALES.filter((locale) => invalid[locale]);
   const codeError = invalid.code ?? (codeFromServer ? t(`errors.${serverCode}`) : undefined);
   const groupError = groupFromServer ? t("errors.parent_invalid") : undefined;
   const groupOptions = choices.data ?? [];
@@ -261,13 +262,24 @@ function EntryForm<TInput>({
 
   return (
     <DialogForm
-      title={mode === "create" ? t("addTitle") : t("editTitle", { code: entry?.code ?? "" })}
+      title={
+        mode === "create"
+          ? t("addTitle")
+          : t(parent ? "editWithGroupTitle" : "editTitle", { code: entry?.code ?? "" })
+      }
       description={mode === "create" ? t("addHint") : t("editHint")}
       submitLabel={mode === "create" ? t("add") : t("save")}
       cancelLabel={t("cancel")}
       pending={action.isPending}
       submitDisabled={unchanged}
-      error={action.isError && !codeFromServer && !groupFromServer ? problem(action.error) : undefined}
+      error={
+        // DATA-02: name the missing languages instead of only marking the fields.
+        missingNames.length
+          ? t("fieldErrors.namesMissing", { languages: missingNames.map((l) => t(`fieldErrors.language.${l}`)).join(", ") })
+          : action.isError && !codeFromServer && !groupFromServer
+            ? problem(action.error)
+            : undefined
+      }
       // Ошибка сервера у поля: каждый новый отказ (новое время отправки) возвращает фокус на это поле.
       focusRequest={focusRequest + (codeFromServer || groupFromServer ? action.submittedAt : 0)}
       onSubmit={submit}

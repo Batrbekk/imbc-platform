@@ -1900,6 +1900,7 @@
     "actions": "Actions: {code}",
     "add": "Add value",
     "edit": "Edit names",
+    "editWithGroup": "Edit names and commodity group",
     "retire": "Retire",
     "restore": "Return to use",
     "delete": "Delete",
@@ -1908,6 +1909,7 @@
     "addTitle": "Add value",
     "addHint": "The new value is placed at the end of the list.",
     "editTitle": "Edit names: {code}",
+    "editWithGroupTitle": "Edit names and commodity group: {code}",
     "editHint": "The code cannot be changed.",
     "nameKk": "Name (Kazakh)",
     "nameRu": "Name (Russian)",
@@ -1923,11 +1925,18 @@
     "mandatoryType": "Mandatory type",
     "groupLabel": "Commodity group",
     "noGroup": "No group",
+    "ungroupedWarning": "Not available to manufacturers: no commodity group",
     "groupLoadError": "Could not load the commodity groups.",
     "fieldErrors": {
       "codeRequired": "Enter the code.",
       "name": "Enter the name in this language.",
-      "sortOrder": "Enter a whole number from 0 to {max}."
+      "namesMissing": "Names are required in all three languages. Missing: {languages}.",
+      "sortOrder": "Enter a whole number from 0 to {max}.",
+      "language": {
+        "kk": "Kazakh",
+        "ru": "Russian",
+        "en": "English"
+      }
     },
     "save": "Save",
     "cancel": "Cancel",
