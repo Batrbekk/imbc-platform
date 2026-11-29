@@ -41,6 +41,13 @@ const resultNodes = {
 // Compare the response to the visible page. Unknown routes have no default "ready" condition.
 async function screenMarkers(api, pathname, data) {
   const key = api.slice('/api/'.length);
+  if(key==='v1/admin/portal/overview'){
+    const d=await data.json();assert.equal(pathname,'/admin/overview');
+    for(const key of ['activeUsers','organizations','events24h'])assert(Number.isSafeInteger(d.metrics[key])&&d.metrics[key]>=0);
+    return {selectors:['[data-screen="ADM-01"] .admin-kpis[data-account-count="'+d.metrics.activeUsers+'"][data-organization-count="'+d.metrics.organizations+'"][data-events-count="'+d.metrics.events24h+'"]','[data-admin-integrations]']};
+  }
+  if(key==='v1/admin/portal/manufacturers'){const d=await data.json();assert.equal(pathname,'/admin/catalog');assert(Array.isArray(d.items)&&Number.isInteger(d.total)&&d.total>=d.items.length);return {selectors:['[data-screen="ADM-03"][data-register-total="'+d.total+'"]']};}
+  if(key==='v1/admin/portal/operators'){const d=await data.json();assert.equal(pathname,'/admin/system');assert(Array.isArray(d.items)&&d.items.every(o=>o.type==='operator'));return {selectors:['[data-screen="ADM-05"] [data-cabinet-result="admin-operator-list"][data-total="'+d.items.length+'"]']};}
   if(key==='v1/sme/overview'){
     assert.equal(pathname,'/imbc/overview');
     const d=await data.json(),area='[data-screen="SME-01"]',selectors=[area+' [data-overview-lead]'];

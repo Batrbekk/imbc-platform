@@ -58,7 +58,7 @@ async function openAccountMenu(user: ReturnType<typeof renderRoute>["user"]) {
 
 const HOME: Record<Me["user"]["role"], string> = {
   manufacturer: "/manufacturer/overview",
-  administrator: "/admin/accounts",
+  administrator: "/admin/overview",
   expert: "/imbc/overview",
   director: "/dashboard",
   operator: "/dashboard",
@@ -127,7 +127,7 @@ const BELL_READ = "/api/v1/notifications?limit=5&offset=0";
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
   expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
-  administrator: [ADMIN_ACCOUNTS],
+  administrator: ["/api/v1/admin/portal/overview"],
   director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
   operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
   observer: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
@@ -184,6 +184,7 @@ function stubWorkspace(user: Me) {
         nextAfter: null,
       },
     },
+    "GET /api/v1/admin/portal/overview": {body:{asOf:"2026-11-10T00:00:00.000Z",metrics:{activeUsers:0,activeRoles:0,userOrganizations:0,organizations:0,activeKeys:0,events24h:0},integrations:[{provider:"adata",state:"unobserved",observedAt:null},{provider:"e_ondiris",state:"unobserved",observedAt:null}],critical:[]}},
     [`GET ${ADMIN_ACCOUNTS}`]: { body: { organizations: [] } },
   });
 }
@@ -218,7 +219,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(router.state.location.search).toBe("?returnTo=%2Fcatalog%3Fregion%3DKZ-ATY");
   });
 
-  it("производитель на /catalog уходит на /manufacturer/overview; администратор на /dashboard — на /admin/accounts", async () => {
+  it("производитель на /catalog уходит на /manufacturer/overview; администратор на /dashboard — на /admin/overview", async () => {
     stubWorkspace(me("manufacturer"));
     let { router } = renderRoute("/catalog");
     await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
@@ -236,8 +237,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     cleanup();
     stubWorkspace(me("administrator"));
     ({ router } = renderRoute("/dashboard"));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/admin/accounts"));
-    expect(await screen.findByRole("heading", { name: kk.adminAccounts.title })).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/admin/overview"));
+    expect(await screen.findByRole("heading", { name: kk.adminPortal.overview })).toBeTruthy();
   });
 
   it.each(ROLES)(
@@ -276,13 +277,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("администратор с закрытой страницы (например /companies/x) попадает на /admin/accounts", async () => {
+  it("администратор с закрытой страницы (например /companies/x) попадает на /admin/overview", async () => {
     for (const entry of ["/companies/x", "/catalog?q=steel", "/dashboard/", "/reviews", "/profile?tab=main"]) {
       const api = stubWorkspace(me("administrator"));
       const { router } = renderRoute(entry, { locale: "ru" });
-      await waitFor(() => expect(router.state.location.pathname, entry).toBe("/admin/accounts"));
-      expect(await screen.findByRole("heading", { level: 1, name: ru.adminAccounts.title })).toBeTruthy();
-      expect(document.title).toBe(`${ru.adminAccounts.title} · ${ru.common.appName}`);
+      await waitFor(() => expect(router.state.location.pathname, entry).toBe("/admin/overview"));
+      expect(await screen.findByRole("heading", { level: 1, name: ru.adminPortal.overview })).toBeTruthy();
+      expect(document.title).toBe(`${ru.adminPortal.overview} · ${ru.common.appName}`);
       await expectStartRequestsOnly(api, "administrator", entry);
       cleanup();
     }
@@ -299,18 +300,20 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(screen.queryByRole("link", { name: kk.portal.shell.users })).toBeNull();
   });
 
-  it("меню администратора: пользователи, контент, система и API, журнал аудита; на /admin/accounts активен только «Пользователи»", async () => {
+  it("меню администратора: шесть разделов; на /admin/accounts активен только «Пользователи»", async () => {
     stubWorkspace(me("administrator"));
     const { router, user } = renderRoute("/admin/accounts", { locale: "en" });
 
-    await screen.findByRole("heading", { level: 1, name: en.adminAccounts.title });
-    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.users, en.portal.shell.content, en.portal.shell.systemApi, en.portal.shell.auditLog]);
-    expect(menuHrefs()).toEqual(["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]);
+    await screen.findByRole("heading", { level: 1, name: en.adminUsers.title });
+    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.users,en.portal.shell.catalog,en.portal.shell.content,en.portal.shell.systemApi,en.portal.shell.auditLog]);
+    expect(menuHrefs()).toEqual(["/admin/overview","/admin/accounts","/admin/catalog","/admin/forecast","/admin/system","/admin/audit"]);
     expect(activeHrefs()).toEqual(["/admin/accounts"]);
 
     // «Мой профиль» (аккаунт) по-прежнему открыт администратору — из меню аккаунта; пунктов роли на нём не подсвечено.
     const account = await openAccountMenu(user);
     await user.click(within(account).getByRole("button", { name: en.portal.shell.myProfile }));
+    const profile = await screen.findByRole("dialog", { name: en.portal.shell.myProfile });
+    await user.click(within(profile).getByRole("link", { name: en.account.security }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
     expect(await screen.findByRole("heading", { name: en.account.title })).toBeTruthy();
     expect(activeHrefs()).toEqual([]);
@@ -329,8 +332,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         if (role === "administrator") {
           // У администратора справочники — пункт «Система и API»; на странице подсвечен только он.
           const link = screen.getByRole("link", { name: ru.portal.shell.systemApi });
-          expect(link.getAttribute("href"), role).toBe("/references");
-          expect(activeHrefs(), role).toEqual(["/references"]);
+          expect(link.getAttribute("href"), role).toBe("/admin/system");
+          expect(activeHrefs(), role).toEqual(["/admin/system"]);
         } else {
           // У директора пункта в меню прототипа нет: страница открыта по адресу, подсвеченных пунктов нет.
           expect(menuHrefs(), role).not.toContain("/references");
@@ -396,13 +399,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("производитель на /companies/x уходит в обзор производителя, администратор — на /admin/accounts", async () => {
+  it("производитель на /companies/x уходит в обзор производителя, администратор — на /admin/overview", async () => {
     for (const role of ["manufacturer", "administrator"] as const) {
       const api = stubWorkspace(me(role));
       const { router } = renderRoute("/companies/00000000-0000-4000-8000-000000000010?x=1");
 
       await waitFor(() =>
-        expect(router.state.location.pathname).toBe(role === "manufacturer" ? "/manufacturer/overview" : "/admin/accounts"),
+        expect(router.state.location.pathname).toBe(role === "manufacturer" ? "/manufacturer/overview" : "/admin/overview"),
       );
       await screen.findAllByText(`${role}@${role}.local`);
       await expectStartRequestsOnly(api, role);
@@ -489,7 +492,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence/tasks", "/lps", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
-      ["administrator", ["/admin/accounts", "/admin/forecast", "/references", "/admin/audit"]],
+      ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/admin/forecast", "/admin/system", "/admin/audit"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     const PROTOTYPE: Record<Me["user"]["role"], string[]> = {
@@ -498,13 +501,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       director: ["overview", "manufacturers", "localization", "audit"],
       expert: ["overview","tasks", "manufacturers","diligence", "localization", "forecast", "requests"],
       manufacturer: ["overview", "profile", "requests"],
-      administrator: ["users", "content", "system", "audit"],
+      administrator: ["overview","users","catalog", "content", "system", "audit"],
     };
     for (const [role, hrefs] of expected) {
       const organizationType = me(role).user.organizationType;
       const route: Record<string, string | false | null> = {
         diligence:role==="expert"&&can(role,"imbc_records.edit")&&"/imbc/due-diligence/tasks",
-        overview: role==="expert"?can(role,"review.take")&&"/imbc/overview":role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
+        overview: role==="administrator"?can(role,"accounts.manage")&&"/admin/overview":role==="expert"?can(role,"review.take")&&"/imbc/overview":role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
         tasks: can(role, "review.take") && "/reviews",
         manufacturers: can(role, "catalog.search") && "/catalog",
         localization: role === "observer" ? can(role, "lps.read_open_projects", "g_lps") && "/lps" : role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
@@ -519,9 +522,10 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
           role === "manufacturer" ? organizationType === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/manufacturer/forecast"
           : organizationType === "imbc" && can(role, "forecast.read", "f_forecast") && "/imbc/forecast",
         standards: role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/technical-requirements",
+        catalog: role==="administrator" && can(role,"accounts.manage") && "/admin/catalog",
         users: can(role, "accounts.manage") && "/admin/accounts",
         content: role === "administrator" && organizationType === "imbc" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
-        system: can(role, "reference.read") && "/references",
+        system: can(role, "pull_api.manage") && "/admin/system",
         audit: organizationType === "imbc" && can(role, "audit.read", "e_administration") && "/admin/audit",
       };
       const fromPolicy = PROTOTYPE[role].map((id) => route[id]).filter(Boolean);

@@ -32,6 +32,7 @@ const endpoints = {
   '/imbc/requests': 'v1/imbc/imbc-requests',
   '/imbc/requests/operator': 'v1/imbc/operator-requests',
   '/imbc/site-survey-requests': 'v1/site-survey-requests',
+  '/admin/overview':'v1/admin/portal/overview','/admin/catalog':'v1/admin/portal/manufacturers','/admin/system':'v1/admin/portal/operators',
   '/admin/accounts': 'v1/admin/accounts',
   '/admin/forecast': 'v1/admin/forecast/versions',
   '/references': 'v1/dictionaries/certificate_type/entries',
@@ -77,6 +78,7 @@ const plans = {
     '/technical-requirements',
   ],
   administrator: [
+    '/admin/overview','/admin/catalog','/admin/system',
     '/admin/accounts',
     '/admin/forecast',
     '/admin/content/news',

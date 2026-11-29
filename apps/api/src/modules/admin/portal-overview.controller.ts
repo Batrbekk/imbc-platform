@@ -2,7 +2,7 @@ import {readRuntimeSettings} from './runtime-settings.js';
 import {z} from 'zod';
 import {auditIp} from '../../common/audit-ip.js';
 import type {Database} from '../../database/database.module.js';
-import {adminRuntimeSettings,adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
+import {adminRuntimeSettings,adminOperatorsSchema,adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
 import {Body,Param,Put,Query,Controller,Get,Header,Headers,Inject,Req} from '@nestjs/common';
 import {sql} from 'drizzle-orm';
 import type {Request} from 'express';
@@ -40,6 +40,14 @@ export class AdminPortalOverviewController{
    if(!v)throw denied();
    if(z.object({error:z.literal('conflict')}).safeParse(v).success)throw new ProblemException(409,'conflict','Настройки изменились. Обновите страницу.');
    return parseResponse(adminRuntimeSettings,v,'настройки портала');
+  });
+ }
+ @Get('operators') @Can('pull_api.manage') @Header('Cache-Control','private, no-store')
+ operators(@Auth() a:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  return this.scoped(a,req,context,async tx=>{
+   if(!(await policyForTransaction(tx)).can(a.user.role,'pull_api.manage'))throw denied();
+   const {rows}=await tx.execute(sql`select id,name,type from organizations where type='operator' order by name,id`);
+   return parseResponse(adminOperatorsSchema,{items:rows},'организации для Pull API');
   });
  }
  @Get('manufacturers') @Can('accounts.manage') @Header('Cache-Control','private, no-store')

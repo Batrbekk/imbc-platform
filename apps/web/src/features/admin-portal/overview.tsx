@@ -34,7 +34,7 @@ export function AdminOverview(){
  const from=new Date(Date.parse(d.asOf)-86400000).toISOString(),auditQuery=new URLSearchParams({from,to:d.asOf});
  return <section data-screen="ADM-01" className="space-y-5"><PageTitle title={t('overview')}/><div className="space-y-5" data-overview-lead="">
  <div className="page-header"><h1 className="page-title">{t('overview')}</h1><p className="section-subtitle">{t('overviewSub')}</p></div>
- <div className="admin-kpis">
+ <div className="admin-kpis" data-account-count={d.metrics.activeUsers} data-organization-count={d.metrics.organizations} data-events-count={d.metrics.events24h}>
  <Metric title={t('activeUsers')} value={f.number(d.metrics.activeUsers)} icon="users" caption={t('activeContext',{roles:d.metrics.activeRoles,orgs:d.metrics.userOrganizations})} to="/admin/accounts?state=active"/>
  <Metric title={t('organizations')} value={f.number(d.metrics.organizations)} icon="buildings" caption={t('organizationContext',{keys:d.metrics.activeKeys})} to="/admin/accounts?tab=organizations"/>
  <Metric title={t('syncKpi')} value={t('state.'+status)} icon="arrows-clockwise" caption={latest?t('updated')+', '+f.dateTime(latest):undefined}/>

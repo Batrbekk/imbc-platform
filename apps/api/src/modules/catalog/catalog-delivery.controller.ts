@@ -1,8 +1,8 @@
-import {Controller,Get,Post,Delete,Inject,Param,Query,Body,Headers,Req,Res,StreamableFile} from '@nestjs/common';
+import {Controller,Get,Post,Delete,Header,Inject,Param,Query,Body,Headers,Req,Res,StreamableFile} from '@nestjs/common';
 import {Readable} from 'node:stream';
 import {ApiBearerAuth,ApiOperation,ApiParam,ApiTags} from '@nestjs/swagger';
 import {
- CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogFilterSchema,fileContentQuerySchema,PULL_ADMIN_SESSION_HEADER,pullAdminIssueInputSchema,
+ CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogFilterSchema,fileContentQuerySchema,PULL_ADMIN_DETAILS_HEADER,PULL_ADMIN_SESSION_HEADER,pullAdminDetailsSchema,pullAdminIssueInputSchema,
  pullAdminIssuedSchema,pullAdminListSchema,pullAdminRevokedSchema,pullAdminSessionScopeSchema,
 } from '@imbc/contracts';
 import {z} from 'zod';
@@ -82,8 +82,12 @@ export class CatalogPullAdminController{
   return result;
  }
  @Get(':organizationId') @Can('pull_api.manage')
+ @Header('Vary',PULL_ADMIN_DETAILS_HEADER)
  list(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Req()req:Request){
   const organizationId=parseOrThrow(z.uuid(),org);
+  if(req.header(PULL_ADMIN_DETAILS_HEADER)==='2')return this.current(auth,req,async tx=>pullResponse(pullAdminDetailsSchema,{
+   organizationId,sessionScope:adminSessionScope(auth.sessionId),credentials:await this.pull.list(auth.user,organizationId,tx,true),
+  }));
   return this.current(auth,req,async tx=>pullResponse(pullAdminListSchema,{
    organizationId,sessionScope:adminSessionScope(auth.sessionId),credentials:await this.pull.list(auth.user,organizationId,tx),
   }));
@@ -91,10 +95,10 @@ export class CatalogPullAdminController{
  @Post(':organizationId') @Can('pull_api.manage')
  async issue(@Auth()auth:AuthContext,@Param('organizationId')org:string,@Body()input:unknown,@Req()req:Request,@Res()res:Response){
   const organizationId=parseOrThrow(z.uuid(),org);
-  const {expiresAt}=parseOrThrow(pullAdminIssueInputSchema,input);
+  const {expiresAt,purpose}=parseOrThrow(pullAdminIssueInputSchema,input);
   // A credential may be disclosed only after its write transaction commits.
   const issued=await this.current(auth,req,async tx=>pullResponse(pullAdminIssuedSchema,{
-   ...await this.pull.issue(auth.user,organizationId,expiresAt??null,tx),organizationId,sessionScope:adminSessionScope(auth.sessionId),
+   ...await this.pull.issue(auth.user,organizationId,expiresAt??null,tx,...(purpose?[purpose]:[])),organizationId,sessionScope:adminSessionScope(auth.sessionId),
   }));
   try{
    await this.current(auth,req,async (tx,live)=>{

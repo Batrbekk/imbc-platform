@@ -66,9 +66,9 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["requests", "/imbc/requests"],
   ],
   administrator: [
-    ["users", "/admin/accounts"],
+    ["overview","/admin/overview"],["users","/admin/accounts"],["catalog","/admin/catalog"],
     ["content", "/admin/forecast"],
-    ["system", "/references"],
+    ["system", "/admin/system"],
     ["audit", "/admin/audit"],
   ],
 };
@@ -101,7 +101,7 @@ describe("portalNav: меню роли по прототипу и матрице
       "portal.shell.requests",
     ]);
     expect(nav("administrator").map((item) => [item.labelKey, item.icon])).toEqual([
-      ["portal.shell.users", "users"],
+      ["portal.shell.overview","squares-four"],["portal.shell.users", "users"],["portal.shell.catalog","buildings"],
       ["portal.shell.content", "books"],
       ["portal.shell.systemApi", "gear"],
       ["portal.shell.auditLog", "clipboard-text"],

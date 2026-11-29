@@ -63,15 +63,15 @@ describe('стартовая страница на сервере (OPR-31, GEN-0
       expect(postLoginPath(role, '/catalog/123?tab=docs'), role).toBe(
         can(role, 'catalog.search') ? '/catalog/123?tab=docs' : roleHome(role),
       );
-    expect(postLoginPath('manufacturer', '/catalog/123')).toBe('/profile');
-    expect(postLoginPath('administrator', '/catalog/123')).toBe('/admin/accounts');
+    expect(postLoginPath('manufacturer', '/catalog/123')).toBe('/manufacturer/overview');
+    expect(postLoginPath('administrator', '/catalog/123')).toBe('/admin/overview');
     expect(postLoginPath('operator', '/catalog/123')).toBe('/catalog/123');
     // Похожее имя — другая страница, шлюз каталога его не касается.
     for (const role of ROLES) expect(postLoginPath(role, '/catalogue'), role).toBe('/catalogue');
   });
 
   it('закодированный путь сравнивается декодированным: /%63atalog — это каталог', () => {
-    expect(postLoginPath('manufacturer', '/%63atalog')).toBe('/profile');
+    expect(postLoginPath('manufacturer', '/%63atalog')).toBe('/manufacturer/overview');
     expect(postLoginPath('expert', '/%64ashboard')).toBe('/imbc/overview');
     expect(postLoginPath('operator', '/%63atalog')).toBe('/%63atalog');
     expect(postLoginPath('manufacturer', '/%2F%2Fevil.example')).toBe('/%2F%2Fevil.example');

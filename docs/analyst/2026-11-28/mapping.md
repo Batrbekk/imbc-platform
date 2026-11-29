@@ -12,8 +12,8 @@
 | `users` | `user_accounts` | Учётные записи. |
 | `invitations` | — | уточняется в фазе 5 |
 | `user_sessions` | `sessions` | Сессии BFF. |
-| `audit_logs` | `audit_entries` | Журнал аудита; полный журнал у Администратора — фаза 5. |
-| `organization_api_keys` | `api_access` | Ключ Pull API организации-оператора. В коде один действующий ключ на организацию (`api_access_active_org_uq`), в DBML два слота — расхождение, решается в фазе 5. |
+| `audit_logs` | `audit_entries` | Администратору доступна только разрешённая административная проекция. |
+| `organization_api_keys` | `api_access` | Ключ Pull API организации-оператора. 0082: два независимых слота и назначение, [рабочая DBML](../../architecture/dbml/operator-api-key-slots.dbml). |
 | `nda_versions` | `nda_version` | Версии NDA. |
 | `nda_acceptances` | — | уточняется в фазе 5 |
 | `help_articles` | — | уточняется в фазе 5 |

@@ -1,5 +1,7 @@
+import {PortalKeyRegister} from './portal-key-register';
+import {useSmallScreen} from '@/portal/ui/use-small-screen';
 import {
-  PULL_ADMIN_SESSION_HEADER, pullAdminIssuedSchema, pullAdminListSchema, pullAdminRevokedSchema,
+  PULL_ADMIN_DETAILS_HEADER, PULL_ADMIN_SESSION_HEADER, pullAdminDetailsSchema, pullAdminIssuedSchema, pullAdminListSchema, pullAdminRevokedSchema,
   pullAdminSessionScopeSchema, type AdminOrganization, type PullAdminCredential,
 } from "@imbc/contracts";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
@@ -26,7 +28,7 @@ import { meKey, type Me, useMe } from "@/lib/session";
 type Scope = { userId: string; organizationId: string; sessionScope: string };
 type Action = { kind: "issue" } | { kind: "revoke"; row: PullAdminCredential };
 type Operation = { target: string; action: Action; controller: AbortController; dispatched: boolean };
-type Metadata = { target: string; rows: PullAdminCredential[] };
+type Metadata = { target: string; rows: (PullAdminCredential & {purpose?:string|null})[] };
 type IssuedCredential = { target: string; generation: number } & Pick<PullAdminCredential, "id" | "keyPrefix" | "issuedAt" | "expiresAt">;
 type Disclosure = IssuedCredential & { key: string };
 
@@ -51,20 +53,23 @@ const scopedRefusal = (error: unknown): error is ApiError =>
   error instanceof ApiError && [401, 403, 404].includes(error.status);
 const path = (id: string) => `/v1/admin/pull-api/${encodeURIComponent(id)}`;
 
-export function AdminPullAccess({ organizations }: { organizations: readonly AdminOrganization[] }) {
-  const me = useMe({ revalidateSensitiveView: true });
+type Operator=Pick<AdminOrganization,'id'|'name'|'type'>;
+export function AdminPullAccess({organizations,portal=false,initialOrg}:{organizations:readonly Operator[];portal?:boolean;initialOrg?:string|null}) {
+  const small=useSmallScreen();
+  const me = useMe({revalidateSensitiveView:!portal});
   const scope = me.isError ? null : scopeOf(me.data);
   if (!scope) return null;
-  return <Workbench key={`${scope.userId}:${scope.organizationId}:${scope.sessionScope}`} scope={scope}
+  return <Workbench key={`${scope.userId}:${scope.organizationId}:${scope.sessionScope}:${portal?small:false}`} scope={scope} portal={portal} small={portal&&small} initialOrg={initialOrg}
     operators={organizations.filter(org => org.type === "operator")} />;
 }
 
-function Workbench({ scope, operators }: { scope: Scope; operators: readonly AdminOrganization[] }) {
+function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operators:readonly Operator[];portal:boolean;small:boolean;initialOrg?:string|null}) {
   const t = useTranslations("adminPull"),
     format = useFormat(),
     client = useQueryClient(),
     selectId = useId();
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(()=>portal?(operators.find(x=>x.id===initialOrg)?.id??operators[0]?.id??null):null);
+  const [purpose,setPurpose]=useState("");
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState(false);
@@ -190,7 +195,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
       generation === credentialGeneration.current && forTarget(orgId);
     void (async () => {
       try {
-        const result = pullAdminListSchema.safeParse(await api<unknown>(path(orgId), { headers, signal: controller.signal }));
+        const result=(portal?pullAdminDetailsSchema:pullAdminListSchema).safeParse(await api<unknown>(path(orgId),{headers:portal?{...headers,[PULL_ADMIN_DETAILS_HEADER]:"2"}:headers,signal:controller.signal}));
         if (!current()) return;
         if (!result.success || result.data.organizationId !== orgId || result.data.sessionScope !== sessionScope) {
           retire("accessChanged");
@@ -212,7 +217,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
       }
     })();
     return () => controller.abort();
-  }, [orgId, reload, checking, forTarget, headers, live, retire, sessionScope]);
+  }, [orgId, reload, checking, forTarget, headers, live, retire, sessionScope, portal]);
 
   function markAmbiguous(id: string) {
     setAmbiguous(old => new Set(old).add(id));
@@ -263,7 +268,8 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
     return true;
   }
   async function perform(action: Action) {
-    if (!orgId || !forTarget(orgId) || previousOperation.current || metadata?.target !== orgId) return;
+    if (small || !orgId || !forTarget(orgId) || previousOperation.current || metadata?.target !== orgId) return;
+    if(portal&&action.kind==="issue"&&!purpose.trim())return;
     const rows = metadata.rows;
     if(action.kind==="issue"&&(rows.filter(currentKey).length>=2||(ambiguous.has(orgId)&&unresolved(orgId,rows))))return;
     if(action.kind==="issue")beforeIssuance.current.set(orgId,new Set(rows.filter(currentKey).map(row=>row.id)));
@@ -283,7 +289,7 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
       op.dispatched = true;
       if (action.kind === "issue") {
         // Call directly. The one-time secret is never a query or mutation result in React Query.
-        const result = pullAdminIssuedSchema.safeParse(await api<unknown>(path(op.target), { method: "POST", json: {}, headers, signal }));
+        const result = pullAdminIssuedSchema.safeParse(await api<unknown>(path(op.target), { method: "POST", json: portal?{purpose:purpose.trim()}:{}, headers, signal }));
         if (!current()) return;
         if (!result.success || result.data.organizationId !== op.target || result.data.sessionScope !== scope.sessionScope)
           throw new Error("pull scope mismatch");
@@ -369,6 +375,11 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
   const uncertain = orgId !== null && ambiguous.has(orgId);
   const disclosed = secret?.target === orgId && !retired && !checking && operator ? secret : null;
   return (
+    <>
+    {portal?<PortalKeyRegister operators={operators} orgId={orgId} rows={rows} choose={v=>{setPurpose("");select(v);}} mobile={small} busy={busy||checking}
+      error={!!retired||!!readError} retry={refresh} ambiguous={uncertain} notice={notice?t(notice):undefined}
+      blocked={!!rows&&(rows.filter(currentKey).length>=2||!!(uncertain&&orgId&&unresolved(orgId,rows)))}
+      onIssue={()=>{setPurpose("");setConfirmation({kind:"issue"});}} onRevoke={r=>setConfirmation({kind:"revoke",row:r})}/>:
     <Card className="min-w-0" size="sm">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
@@ -418,8 +429,8 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
                 </Table>}
             </>}
           </>}
-      </CardContent>
-      {confirmation && operator && !retired && <AlertDialog open onOpenChange={open => { if (!open) setConfirmation(null); }}>
+      </CardContent></Card>}
+      {!small&&confirmation && operator && !retired && <AlertDialog open onOpenChange={open => { if (!open) setConfirmation(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t(confirmation.kind === "issue" ? "issueConfirm" : "revokeConfirm")}</AlertDialogTitle>
@@ -428,14 +439,15 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
               : t("revokeConfirmHint", { organization: operator.name, prefix: confirmation.row.keyPrefix })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {portal&&confirmation.kind==="issue"&&<label className="form-field">{t("purpose")}<input className="form-input" maxLength={160} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>}
           <AlertDialogFooter>
             <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
             <Button variant={confirmation.kind === "revoke" ? "destructive" : "default"}
-              onClick={() => void perform(confirmation)}>{t(confirmation.kind === "issue" ? "issue" : "revoke")}</Button>
+              disabled={portal&&confirmation.kind==="issue"&&!purpose.trim()} onClick={() => void perform(confirmation)}>{t(confirmation.kind === "issue" ? "issue" : "revoke")}</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>}
-      {disclosed && <Dialog open onOpenChange={open => { if (!open) clearSecret(); }}>
+      {!small&&disclosed && <Dialog open onOpenChange={open => { if (!open) clearSecret(); }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader><DialogTitle>{t("secretTitle")}</DialogTitle><DialogDescription>{t("secretHint")}</DialogDescription></DialogHeader>
           <code className="rounded-md border bg-muted p-2 wrap-anywhere">{disclosed.key}</code>
@@ -446,6 +458,6 @@ function Workbench({ scope, operators }: { scope: Scope; operators: readonly Adm
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-    </Card>
+    </>
   );
 }

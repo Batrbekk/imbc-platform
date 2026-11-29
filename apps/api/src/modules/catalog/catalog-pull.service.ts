@@ -38,10 +38,10 @@ export class CatalogPullService{
   const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' ${lock}`)).rows[0];
   if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
  }
- async list(actor:AuthUser,organizationId:string,tx?:Database){
+ async list(actor:AuthUser,organizationId:string,tx?:Database,details=false){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
    await this.operator(db,organizationId);
-   return (await db.execute(sql`select id,key_prefix as "keyPrefix",
+   return (await db.execute(sql`select id,key_prefix as "keyPrefix",${details?sql`purpose,`:sql``}
      ${utc(sql`issued_at`)} as "issuedAt",${utc(sql`expires_at`)} as "expiresAt",
      ${utc(sql`revoked_at`)} as "revokedAt",${utc(sql`last_used_at`)} as "lastUsedAt"
      from api_access where organization_id=${organizationId} order by issued_at desc,id`)).rows;

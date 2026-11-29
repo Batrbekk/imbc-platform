@@ -53,7 +53,7 @@ function Registry({authority}:{authority:CatalogAuthority}){
  const empty=<EmptyFiltered onReset={()=>change({q:undefined,state:undefined,page:undefined})}/>;
  const [intent,setIntent]=useState<{row:AdminRegistryRow;key:string}|null>(null);
  const [wasSmall,setWasSmall]=useState(small);if(wasSmall!==small){setWasSmall(small);setIntent(null);setDetail(null);}
- return <section data-screen="ADM-03" className="space-y-5">
+ return <section data-screen="ADM-03" data-register-total={data?.total} className="space-y-5">
  {tab==='manufacturers'&&<><PageTitle title={t('title')}/><div className="page-header"><h1 className="page-title">{t('title')}</h1><p className="section-subtitle">{t('subtitle')}</p></div></>}
  <Tabs scope={t('title')} items={[['manufacturers',t('manufacturers')],['localization',t('localization')]]} current={tab} onChange={v=>{setDetail(null);setIntent(null);setSearch(v==='localization'?{tab:v}:{},{replace:true});}}/>
  {tab==='localization'?<LpsPage/>:<><div className="filter-toolbar flex flex-wrap gap-2"><SearchInput value={q} onChange={v=>change({q:v||undefined,page:undefined})} placeholder={t('search')}/><Choice id="adm-manufacturer-state" value={state} options={filters.map(v=>({value:v,label:t('filter.'+v)}))} prefix={t('status')} onChange={v=>change({state:String(v),page:undefined})}/></div>

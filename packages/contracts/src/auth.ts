@@ -37,7 +37,7 @@ export function safeReturnTo(value: unknown, fallback = '/'): string {
 const ROLE_HOME: Record<Role, string> = {
   manufacturer: '/manufacturer/overview',
   expert: '/imbc/overview',
-  administrator: '/admin/accounts',
+  administrator: '/admin/overview',
   director: '/dashboard',
   operator: '/dashboard',
   observer: '/dashboard',
@@ -60,6 +60,7 @@ const GUARDED_PAGES = new Map<string, Action>([
   ['/imbc/overview','review.take'],
   ['/help','help.read'],
   ['/admin/content/help','help.manage'],
+  ['/admin/overview','accounts.manage'],['/admin/catalog','accounts.manage'],['/admin/system','pull_api.manage'],
   ['/admin/accounts', 'accounts.manage'],
   ['/admin/migration-invitations', 'migration.invite'],
   ['/admin/reviews', 'review.assign'],

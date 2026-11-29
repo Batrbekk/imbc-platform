@@ -150,6 +150,7 @@ const NAV: Record<Role, Entry[]> = {
     requests("/imbc/requests", (role) => !!can(role, "imbc_request.read", "c_imbc")),
   ],
   administrator: [
+    {id:"overview",labelKey:"portal.shell.overview",icon:"squares-four",to:"/admin/overview",show:(r,c)=>c.organizationType==="imbc"&&!!can(r,"accounts.manage")},
     {
       id: "users",
       labelKey: "portal.shell.users",
@@ -158,12 +159,13 @@ const NAV: Record<Role, Entry[]> = {
       active: ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews"],
       show: (role) => !!can(role, "accounts.manage"),
     },
+    {id:"catalog",labelKey:"portal.shell.catalog",icon:"buildings",to:"/admin/catalog",active:["/admin/catalog","/lps"],show:(r,c)=>c.organizationType==="imbc"&&!!can(r,"accounts.manage")},
     {
       id: "content",
       labelKey: "portal.shell.content",
       icon: "books",
       to: "/admin/forecast",
-      active: ["/admin/forecast","/admin/content/news","/admin/content/help"],
+      active: ["/admin/forecast","/admin/content/news","/admin/content/help","/admin/nda","/admin/technical-requirements"],
       show: (role, ctx) =>
         role === "administrator" && ctx.organizationType === "imbc" && !!can(role, "forecast.manage", "f_forecast"),
     },
@@ -171,8 +173,8 @@ const NAV: Record<Role, Entry[]> = {
       id: "system",
       labelKey: "portal.shell.systemApi",
       icon: "gear",
-      to: "/references",
-      show: (role) => !!can(role, "reference.read"),
+      to: "/admin/system",active:["/admin/system","/references"],
+      show:(role,ctx)=>ctx.organizationType==="imbc"&&!!can(role,"pull_api.manage"),
     },
     audit("portal.shell.auditLog"),
   ],
@@ -199,6 +201,6 @@ export function portalNav(role: Role, ctx: PortalNavContext): PortalNavItem[] {
  */
 export function isNavActive(item: PortalNavItem, pathname: string): boolean {
   if (item.to === "/catalog" && pathname.startsWith("/catalog/subscriptions")) return false;
-  if (item.to === "/lps" && pathname.startsWith("/lps/audit")) return false;
+  if ((item.to==="/lps"||item.to==="/admin/catalog")&&pathname.startsWith("/lps/audit")) return false;
   return (item.active ?? [item.to]).some((prefix) => pathname.startsWith(prefix));
 }
