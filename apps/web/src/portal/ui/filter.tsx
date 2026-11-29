@@ -11,6 +11,7 @@ export { FilterControl, FilterSummary } from "./filter-control";
 export function Filter({
   id,
   label,
+  triggerId,
   options,
   value,
   onChange,
@@ -18,6 +19,7 @@ export function Filter({
   status,
 }: {
   id: string;
+  triggerId?: string;
   label: string;
   options: Array<FilterValue | FilterOption>;
   value: FilterValue[];
@@ -44,7 +46,7 @@ export function Filter({
         labels={labels}
         fa="filter"
         fv={id}
-        trigger={{ "aria-haspopup": "dialog", onClick: () => setOpen((was) => !was) }}
+        trigger={{ id: triggerId, "aria-haspopup": "dialog", onClick: () => setOpen((was) => !was) }}
         triggerRef={setButton}
         clearFa="clear-facet"
         onClear={() => change([])}

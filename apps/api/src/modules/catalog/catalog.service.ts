@@ -30,6 +30,7 @@ import { siteSurveyedPredicate } from '../site-survey/survey-state.js';
 import { ContactsHandler } from '../profiles/contacts.handler.js';
 import { loadCurrentCompanySurvey } from '../site-survey/site-survey-company.js';
 import { readCurrentCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
+import { privateWorkSelection, privateWorkTenant } from './catalog-private-work.js';
 import { catalogSnapshot } from './catalog-reader.js';
 import { catalogInternalCte } from './catalog-internal-query.js';
 import { catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
@@ -111,8 +112,9 @@ export class CatalogService {
   }
 
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
-  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent'): SQL[] {
+  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null): SQL[] {
     const where: SQL[] = [];
+    if (f.work?.length) where.push(privateWorkSelection(f.work,workOwner,sql`${t.profileId}`));
     if (f.q) {
       const digits = f.q.replace(/\s+/g, '');
       if (/^\d{3,12}$/.test(digits)) {
@@ -184,10 +186,11 @@ export class CatalogService {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       assertOverviewFiltersAllowed(f,!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register')));
+      const workOwner=privateWorkTenant(f,actor,auth?.policy);
       const roster=rosterMetadata && f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){
         if(!auth?.policy.can(actor!.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
-        const conditions=this.buildConditions(f,'internal','same-product'),where=conditions.length?and(...conditions)!:sql`true`,cte=catalogInternalCte();
+        const conditions=this.buildConditions(f,'internal','same-product',workOwner),where=conditions.length?and(...conditions)!:sql`true`,cte=catalogInternalCte();
         const total=(await tx.execute<{total:number}>(sql`${cte} select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
         const rows=(await tx.execute<Record<string,unknown>>(sql`${cte} select profile_id as "profileId",bin,name_en as "nameEn",name_ru as "nameRu",region,regions,
           commodity_groups::text[] as "commodityGroups",main_tnved as "mainTnved",certificate_types as "certificateTypes",site_surveyed as "siteSurveyed",tier,
@@ -196,7 +199,7 @@ export class CatalogService {
           limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
         return internalCatalogPageSchema.parse({...roster,contractVersion:2,view:'internal',items:rows.map(row=>({...row,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null})),total,page:f.page,pageSize:f.pageSize});
       }
-      const conditions=this.buildConditions(f,v2?'public':'legacy',v2?'same-product':'independent');
+      const conditions=this.buildConditions(f,v2?'public':'legacy',v2?'same-product':'independent',workOwner);
       if(v2)conditions.push(sql`catalog_projection_current(${t.profileId})`);
       const where=conditions.length?and(...conditions):undefined;
       const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
@@ -366,7 +369,7 @@ export class CatalogService {
     return catalogSnapshot(this.db,this.audit,actor,'dashboard.read',overview?'/v1/dashboard/overview':'/v1/dashboard',async(tx,auth)=>{
       const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
       assertOverviewFiltersAllowed(f,canReadProducts);
-      const conditions=[...this.buildConditions(f,'public','same-product'),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
+      const conditions=[...this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy)),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
       const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${where})
         select count(*)::int as total,count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
         jsonb_build_object('active',count(*) filter(where update_status='active'),'outdated',count(*) filter(where update_status='outdated'),'unresponsive',count(*) filter(where update_status='unresponsive')) as "updateStatus",

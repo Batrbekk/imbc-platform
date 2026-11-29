@@ -620,6 +620,7 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   kpved: "25.1",
   oked: "25.11,25.12",
   worksWith: "0,2",
+  work: "notes,visits",
   headcountMin: "0",
   headcountMax: "120",
   certValidUntil: "2026-12-30",

@@ -21,6 +21,17 @@ import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { buffer } from 'node:stream/consumers';
+import ExcelJS from 'exceljs';
+import type { Env } from '../src/config/env.js';
+import { PortalExportWorkspaceService } from '../src/modules/catalog/portal-export-workspace.service.js';
+import { OperatorNotesService } from '../src/modules/operator-notes/operator-notes.service.js';
+import { OperatorVisitsService } from '../src/modules/operator-visits/operator-visits.service.js';
+import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.service.js';
+import { CatalogDeliveryController } from '../src/modules/catalog/catalog-delivery.controller.js';
+import { ExportSubscriptionExecutionService } from '../src/modules/catalog/export-subscription-execution.service.js';
+import { ExportSubscriptionsService } from '../src/modules/catalog/export-subscriptions.service.js';
+import { ExportSubscriptionDownloadService } from '../src/modules/catalog/export-subscription-download.service.js';
 import { CatalogController } from '../src/modules/catalog/catalog.controller.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { OperatorCooperationReviewsController } from '../src/modules/operator-cooperation/operator-cooperation.controller.js';
@@ -33,7 +44,11 @@ import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace over HTTP/PG', () => {
-  let legacy: OperatorCooperationService;
+  let legacyNotes: OperatorNotesService, legacyVisits: OperatorVisitsService, workspace: PortalExportWorkspaceService;
+  let legacy: OperatorCooperationService,
+    worker: ExportSubscriptionExecutionService,
+    subscriptions: ExportSubscriptionsService,
+    download: ExportSubscriptionDownloadService;
   let pool: pg.Pool, runtime: pg.Pool, http: Awaited<ReturnType<typeof startHttp>>, profile: string, hidden: string;
   const actors: Partial<Record<AuthUser['role'], AuthUser>> = {},
     role = 'private_work_' + randomUUID().replaceAll('-', '');
@@ -104,13 +119,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     runtime = new pg.Pool({ ...pool.options, options: '-c role=' + role });
     const db = drizzle(runtime, { schema }) as Database;
     const obj = new MemoryObjectStorage();
+    const env = { S3_BUCKET_FILES: 'fixture' } as Env,
+      audit = new AuditService(db),
+      catalog = new CatalogService(db, {} as never, audit),
+      delivery = new CatalogDeliveryService(db, audit, catalog, obj, env);
+    workspace = new PortalExportWorkspaceService(db, audit, delivery, obj, env);
+    legacyNotes = new OperatorNotesService(runtime, audit);
+    legacyVisits = new OperatorVisitsService(runtime, audit);
+    subscriptions = new ExportSubscriptionsService(db, audit);
+    worker = new ExportSubscriptionExecutionService(db, audit, delivery, obj, env, {} as never);
+    download = new ExportSubscriptionDownloadService(db, obj, env, audit);
     legacy = new OperatorCooperationService(runtime, new AuditService(db));
     http = await startHttp({
-      controllers: [PrivateWorkController, CatalogController, OperatorCooperationReviewsController],
+      controllers: [
+        PrivateWorkController,
+        CatalogDeliveryController,
+        CatalogController,
+        OperatorCooperationReviewsController,
+      ],
       actors,
       actorsBySession: { colleague, other },
       providers: [
-        { provide: CatalogService, useValue: new CatalogService(db, {} as never) },
+        { provide: CatalogService, useValue: catalog },
+        { provide: CatalogDeliveryService, useValue: delivery },
         { provide: OperatorCooperationService, useValue: legacy },
         { provide: POLICY, useValue: await loadDatabasePolicy(db) },
         {
@@ -266,6 +297,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
       expect(r).not.toHaveProperty('operatorOrganizationId');
       return r.worksWithCount;
     };
+    const ownFilterMatches = async (n: number) => {
+      const res = await http.get('/api/v1/catalog/search?work=cooperation&worksWith=' + n, 'operator');
+      expect(res.status).toBe(200);
+      return catalogPublicPageSchema.parse(await res.json()).items.some((row) => row.profileId === profile);
+    };
     const reviews = '/api/v1/profiles/' + profile + '/operator-cooperation-reviews';
     async function decideFor(actor: AuthUser, decision: 'validated' | 'rejected') {
       const list = cooperationReviewsSchema.parse(await (await http.get(reviews, 'expert')).json()),
@@ -308,6 +344,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
       expect(r.status).toBe(201);
     };
     await mark(true);
+    expect(await ownFilterMatches(1)).toBe(true);
+    expect(await ownFilterMatches(2)).toBe(false);
     expect(await (await req('operator')).json()).toMatchObject({
       cooperation: true,
       review: { requested: true, confirmed: null, decision: 'waiting' },
@@ -319,6 +357,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
       review: { requested: true, confirmed: true, decision: 'validated' },
     });
     await mark(false);
+    expect(await ownFilterMatches(2)).toBe(false);
     expect(await rows()).toBe(2);
     expect(await (await req('operator')).json()).toMatchObject({
       cooperation: false,
@@ -334,5 +373,103 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     expect(await rows()).toBe(1);
     expect((await req('other')).status).toBe(200);
     expect(await (await req('other')).json()).toMatchObject({ items: [] });
+  });
+  it('OP-02/OP-06 selects the same tenant’s work in search, CSV and a scheduled report, without private columns', async () => {
+    const actor = actors.operator!,
+      expected = { expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId },
+      secret = 'SYNTHETIC PRIVATE TEXT';
+    const bin = (
+      await pool.query(
+        'select o.bin from manufacturer_profile p join organizations o on o.id=p.organization_id where p.id=$1',
+        [profile],
+      )
+    ).rows[0].bin;
+    const selected = async (token: string, kind: string) => {
+      const r = await fetch(http.base + '/api/v1/catalog/search?q=' + bin + '&work=' + kind, {
+        headers: { cookie: 'imbc-session=' + token },
+      });
+      expect(r.status).toBe(200);
+      return catalogPublicPageSchema.parse(await r.json()).items.map((x) => x.profileId);
+    };
+    expect(await selected('operator', 'notes')).not.toContain(profile);
+    const query = (role: string) =>
+      fetch(http.base + '/api/v1/catalog/search?work=notes', { headers: { cookie: 'imbc-session=' + role } });
+    for (const r of ['observer', 'expert', 'director', 'administrator']) expect((await query(r)).status).toBe(403);
+    expect((await req('operator', '', 'POST', { kind: 'note', text: secret }, randomUUID())).status).toBe(201);
+    expect(await selected('operator', 'notes')).toEqual([profile]);
+    expect(await selected('colleague', 'notes')).toEqual([profile]);
+    expect(await selected('other', 'notes')).toEqual([]);
+    expect(await selected('operator', 'visits')).toEqual([]);
+    expect(await selected('operator', 'notes,visits')).toEqual([profile]);
+    const visit = await legacyVisits.create(other, profile, { visitedOn: '2026-11-20', fileId: null }, randomUUID());
+    expect(visit.profileId).toBe(profile);
+    expect(await selected('other', 'visits')).toEqual([profile]);
+    expect(await selected('operator', 'visits')).toEqual([]);
+    const old = await legacyNotes.create(other, profile, { body: secret }, randomUUID());
+    expect(await selected('other', 'notes')).toEqual([profile]);
+    await legacyNotes.delete(other, profile, old.id, { expectedUpdatedAt: old.updatedAt }, randomUUID());
+    expect(await selected('other', 'notes')).toEqual([]);
+    const filters = { q: bin, work: ['notes'] },
+      preview = await http.send('POST', '/api/v1/catalog/exports/preview', 'operator', filters);
+    expect(await preview.json()).toMatchObject({ profileCount: 1 });
+    const exported = await http.send('POST', '/api/v1/catalog/exports', 'operator', { format: 'csv', filters });
+    expect(exported.status).toBe(201);
+    const csv = await exported.text();
+    expect(csv).toContain(bin);
+    expect(csv).not.toContain(secret);
+    const xlsx = await http.send('POST', '/api/v1/catalog/exports', 'operator', { format: 'xlsx', filters });
+    expect(xlsx.status).toBe(201);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Buffer.from(await xlsx.arrayBuffer()) as never);
+    const exportedCells = JSON.stringify(workbook.getWorksheet('Manufacturers')!.getSheetValues());
+    expect(exportedCells).toContain(bin);
+    expect(exportedCells).not.toContain(secret);
+    const sub = await subscriptions.create(
+      actor,
+      { ...expected, name: 'Work selection', operationId: randomUUID(), format: 'csv', period: 'daily', filters },
+      null,
+    );
+    expect(sub.filters).toMatchObject(filters);
+    const edited = await workspace.edit(
+      actor,
+      sub.id,
+      {
+        ...expected,
+        expectedVersion: 1,
+        operationId: randomUUID(),
+        name: 'Work selection',
+        format: 'csv',
+        period: 'daily',
+        filters: { ...filters, work: ['visits', 'notes'] },
+      },
+      null,
+    );
+    expect(edited.filters.work).toEqual(['notes', 'visits']);
+    const listing = await workspace.list(actor, { ...expected, lang: 'en', q: 'Notes' }, null);
+    expect(listing.items[0]?.filterLabels?.work).toMatchObject({ notes: 'Notes', visits: 'Visits' });
+    await pool.query(
+      `with t as(select clock_timestamp()-interval '10 seconds' slot) update export_subscriptions set next_due_at=t.slot,created_at=t.slot-interval '24 hours' from t where id=$1`,
+      [sub.id],
+    );
+    expect(await worker.runDue()).toMatchObject({ published: 1, failed: 0 });
+    const history = (await subscriptions.runs(actor, sub.id, expected, null)).items[0]!;
+    expect(history).toMatchObject({ outcome: 'success', rowCount: 1 });
+    const file = await download.open(actor, history.file!.id, null, false);
+    const contents = (await buffer(file.stream!)).toString('utf8');
+    expect(contents).toContain(bin);
+    expect(contents).not.toContain(secret);
+    await pool.query(
+      "update policy_rule set effect='deny' where role='operator' and action='operator_notes.read' and condition='owner'",
+    );
+    try {
+      expect((await query('operator')).status).toBe(403);
+      await expect(download.open(actor, history.file!.id, null, false)).rejects.toMatchObject({ status: 404 });
+      expect((await subscriptions.runs(actor, sub.id, expected, null)).items).toHaveLength(0);
+      expect((await workspace.history(actor, { ...expected, lang: 'en' }, null)).items).toHaveLength(0);
+    } finally {
+      await pool.query(
+        "update policy_rule set effect='allow' where role='operator' and action='operator_notes.read' and condition='owner'",
+      );
+    }
   });
 });

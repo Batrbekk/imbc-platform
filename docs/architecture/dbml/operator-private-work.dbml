@@ -1,3 +1,6 @@
+// OP-02 / OPR-14–18: search, counts, downloads and scheduled reports filter by boolean existence
+// in the authenticated operator organisation. Selections contain only cooperation / visits / notes,
+// never row IDs, authors or private contents. Catalog projections and files keep their existing public columns.
 // OPR-09 / OPR-19 / GEN-08 / AUD-01. Physical, additive migration 0069.
 // This fragment complements the analyst model. Confirmed official N is still works_with_major_count(profile_id).
 Table operator_company_relations {

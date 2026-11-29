@@ -116,6 +116,7 @@ const more = () => document.getElementById("catalogue-more-button") as HTMLButto
 const collapse = () => document.getElementById("catalogue-advanced-collapse") as HTMLElement;
 
 describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
+  it("keeps private activity and the public confirmed count as independent facets", async()=>{const a=stubCatalog();const {user,router}=renderRoute('/catalog?work=notes&worksWith=2');const field=await screen.findByRole('button',{name:'Company activity: Notes'});expect(field).toBeTruthy();await waitFor(()=>expect(searches(a).some(u=>new URL(u,'http://localhost').searchParams.get('work')==='notes')).toBe(true));expect(router.state.location.search).toContain('worksWith=2');await user.click(field);expect(await screen.findByText('Visits',{exact:true})).toBeTruthy();});
   it("несколько сертификатов из адреса — чипы, селект заменяет их одним", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?cert=ISO%209001,API");
@@ -390,7 +391,7 @@ describe("чистые функции панели фильтров", () => {
 
   it("сброс расширенных ключей не трогает остальные; сброс шторки не трогает q, sort, page, pageSize", () => {
     expect(Object.keys(EMPTY_ADVANCED).sort()).toEqual(
-      ["tnved", "kpved", "oked", "worksWith", "headcountMin", "headcountMax", "certValidUntil", "certAnyStatus", "unifiedRegister", "verifiedFrom", "verifiedTo", "updateStatus"].sort(),
+      ["tnved", "kpved", "oked", "work", "worksWith", "headcountMin", "headcountMax", "certValidUntil", "certAnyStatus", "unifiedRegister", "verifiedFrom", "verifiedTo", "updateStatus"].sort(),
     );
     expect(Object.keys(EMPTY_FILTERS)).not.toEqual(expect.arrayContaining(["q", "sort", "page", "pageSize"]));
     expect(catalogueFilterCount({ ...base, region: ["KZ-ATY"], q: "x", sort: "region" })).toBe(1);
@@ -434,6 +435,15 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
     expect(router.state.location.search).toBe("");
   };
+
+  it("preserves a linked private selection on mobile and clears it with Reset and Apply", async () => {
+    const {router,user,api}=await openCatalogue("/catalog?work=notes");
+    const drawer=await openDrawer(user);
+    await user.click(drawer.querySelector<HTMLButtonElement>(".mobile-filter-reset")!);
+    await user.click(within(drawer).getByRole("button",{name:en.portal.ui.apply}));
+    await waitFor(()=>expect(router.state.location.search).toBe(""));
+    expect(searches(api).at(-1)).not.toContain("work=");
+  });
 
   const cancels: [string, (user: Rendered["user"], media: { set(matches: boolean): void }) => Promise<void> | void, number][] = [
     ["Escape", async (user) => void (await user.keyboard("{Escape}")), 10],

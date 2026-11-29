@@ -40,7 +40,11 @@ export const AGAR_PROGRAM_STATUSES = [
   'under_assessment', 'recommendations_issued', 'in_implementation', 'ceased',
 ] as const;
 
+export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
+
 export const catalogFilterFields = {
+    /** Operator-only selection. No private field is included in catalogue rows or exports. */
+    work: csv(z.enum(CATALOG_PRIVATE_WORK)),
     /** Explicitly narrow a staff catalogue to the same published facts as its dashboard. */
     register: z.literal('published').optional(),
     // Обычные фильтры
@@ -85,6 +89,8 @@ export const validateCatalogRanges = (
   filter: z.infer<typeof catalogFilterObject>,
   context: z.RefinementCtx,
 ) => {
+    if (filter.work && new Set(filter.work).size !== filter.work.length)
+      context.addIssue({code:'custom',path:['work'],message:'Duplicate private work selection'});
     if (filter.agarStatus && filter.agarYear === undefined)
       context.addIssue({ code: 'custom', path: ['agarYear'], message: 'agarYear is required with agarStatus' });
     if (

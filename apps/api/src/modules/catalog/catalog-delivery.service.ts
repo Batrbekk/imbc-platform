@@ -1,3 +1,4 @@
+import { privateWorkTenant } from './catalog-private-work.js';
 import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {catalogAuthorityStream} from './catalog-authority-stream.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -32,7 +33,7 @@ export class CatalogDeliveryService{
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
    assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'));
    const selection = filters.register === 'published' ? 'visible' : scope;
-   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType);
+   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType,privateWorkTenant(filters,actor,policy));
    if(selection==='visible')conditions.push(sql`catalog_projection_current(catalog_visible.profile_id)`);
    const where=conditions.length?and(...conditions)!:sql`true`;
    const snapshot=(await tx.execute<{now:Date}>(sql`select current_timestamp as now`)).rows[0]!.now;

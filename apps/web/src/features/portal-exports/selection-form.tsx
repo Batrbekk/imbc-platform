@@ -67,6 +67,7 @@ export function ExportSelectionForm({
       live.current = false;
     };
   }, []);
+  const activity = useTranslations("privateWork");
   const prefix = mode === "once" ? "export" : "subscription",
     once = mode === "once",
     id = once ? "final-export-form" : "final-subscription-form";
@@ -185,7 +186,8 @@ export function ExportSelectionForm({
       },
     });
   }
-  function options(key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith") {
+  function options(key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work") {
+    if (key === "work") return (["cooperation", "visits", "notes"] as const).map(value=>({value,label:activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}));
     if (key === "group" || key === "tier" || key === "updateStatus" || key === "worksWith")
       return (
         key === "group"
@@ -361,7 +363,7 @@ export function ExportSelectionForm({
                     </select>
                   </label>
                 ))}
-                {(["worksWith", "oked"] as const).map((k) => (
+                {(["worksWith", "oked", "work"] as const).map((k) => (
                   <div key={k}>
                     <span>{t(k)}</span>
                     <Filter

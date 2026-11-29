@@ -8,6 +8,7 @@ import { cooperationOf } from "./catalogue-filters";
 
 /** `label: значение` для каждого заданного расширенного ключа — `title` кнопки «Ещё фильтры» (`catalogueMoreButton`). */
 export function useAdvancedSummary(filters: CatalogueFilters): string {
+  const activity = useTranslations("privateWork");
   const portal = useTranslations("portal.catalogue");
   const t = useTranslations("catalog.filters");
   const status = useTranslations("catalog.status");
@@ -17,6 +18,7 @@ export function useAdvancedSummary(filters: CatalogueFilters): string {
   if (filters.tnved) parts.push(line(portal("tnvedPrefix"), filters.tnved));
   if (filters.kpved) parts.push(line(portal("kpvedPrefix"), filters.kpved));
   if (filters.oked.length) parts.push(line(t("oked"), filters.oked.join(", ")));
+  if (filters.work?.length) parts.push(line(activity("section"), filters.work.map(k => activity(`title.${k === "notes" ? "note" : k === "visits" ? "visit" : k}`)).join(", ")));
   const cooperation = cooperationOf(filters.worksWith);
   if (filters.worksWith.length)
     parts.push(

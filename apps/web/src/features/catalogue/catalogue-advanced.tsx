@@ -1,7 +1,7 @@
 // «Ещё фильтры» каталога OP-02: `catalogueAdvanced` (shared-views.js:3114-3145) и поля API, которых нет в прототипе
 // (ОКЭД, численность «от», границы дат, флажок истёкших сертификатов, точное сотрудничество, актуальность) — в том же оформлении.
 // Панель всегда в разметке: закрытая — `inert` и `aria-hidden`, как `catalogueMore` прототипа (OPR-02, OPR-03).
-import { UPDATE_STATUSES } from "@imbc/contracts";
+import { CATALOG_PRIVATE_WORK, UPDATE_STATUSES } from "@imbc/contracts";
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 
@@ -68,10 +68,11 @@ function HeadcountField({
 }
 
 /** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
-export function CatalogueAdvanced({ search, open, write: set, writeText: setText }: {
-  search: CatalogueSearch; open: boolean; write: Writer; writeText: Writer;
+export function CatalogueAdvanced({ search, open, canReadWork, write: set, writeText: setText }: {
+  search: CatalogueSearch; open: boolean; canReadWork?: boolean; write: Writer; writeText: Writer;
 }) {
   const t = useTranslations("portal.catalogue");
+  const activity = useTranslations("privateWork");
   const filterText = useTranslations("catalog.filters");
   const status = useTranslations("catalog.status");
   const format = usePortalFormat();
@@ -160,6 +161,11 @@ export function CatalogueAdvanced({ search, open, write: set, writeText: setText
               set({ verifiedFrom: value, verifiedTo: value }),
             )}
             {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
+            {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>
+                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} value={filters.work}
+                  options={CATALOG_PRIVATE_WORK.map(value => ({value, label: activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}))}
+                  onChange={values => set({work: CATALOG_PRIVATE_WORK.filter(kind => values.includes(kind))})} />
+            </AdvancedField>}
             <AdvancedField label={filterText("oked")}>
               <div id="catalogue-oked-filter">
                 <Filter

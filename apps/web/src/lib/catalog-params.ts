@@ -1,4 +1,4 @@
-import { AGAR_PROGRAM_STATUSES, COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
+import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   type inferParserType,
@@ -33,6 +33,7 @@ export const catalogParsers = {
   tnved: parseAsString.withDefault(""),
   kpved: parseAsString.withDefault(""),
   oked: parseAsArrayOf(parseAsString).withDefault([]),
+  work: parseAsArrayOf(parseAsStringLiteral(CATALOG_PRIVATE_WORK)).withDefault([]),
   worksWith: parseAsArrayOf(parseAsStringLiteral(["0", "1", "2", "3"] as const)).withDefault([]),
   headcountMin: parseAsInteger,
   headcountMax: parseAsInteger,

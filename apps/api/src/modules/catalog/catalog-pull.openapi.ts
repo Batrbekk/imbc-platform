@@ -44,7 +44,7 @@ export const pullOpenApiSchemas = {
 };
 
 const filters = jsonSchema(catalogFilterSchema, 'output').properties ?? {};
-export const pullSearchQuery = () => applyDecorators(...Object.entries(filters).map(([name, schema]) =>
+export const pullSearchQuery = () => applyDecorators(...Object.entries(filters).filter(([name])=>name!=='work').map(([name, schema]) =>
   'type' in schema && schema.type === 'array'
     ? ApiQuery({ name, schema, required: false, style: 'form', explode: false,
         description: 'Comma-separated values; repeated parameters are also accepted. Values within this filter are ORed.' })
