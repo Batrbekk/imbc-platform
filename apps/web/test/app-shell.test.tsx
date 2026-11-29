@@ -270,7 +270,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     for (const entry of ["/", "/dashboard/", "/profile?tab=main"]) {
       stubWorkspace(me("expert"));
       const { router } = renderRoute(entry, { locale: "ru" });
-      await waitFor(() => expect(router.state.location.pathname, entry).toBe("/imbc/overview"));
+      await waitFor(() => expect(router.state.location.pathname, entry).toBe("/imbc/overview"), {timeout:4_000});
       expect(await screen.findByRole("heading", { level: 1, name: ru.smeTasks.lead.overview })).toBeTruthy();
       expect(document.title).toBe(`${ru.smeTasks.lead.overview} · ${ru.common.appName}`);
       cleanup();

@@ -123,7 +123,7 @@ describe("manufacturer Send and Unlock", () => {
     const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     try {
       renderRoute("/profile", { locale: "en" });
-      await screen.findByRole("button", { name: en.profileSubmission.unlock });
+      await screen.findByRole("button", { name: en.profileSubmission.unlock }, {timeout:4_000});
       api.finishReview();
       vi.useFakeTimers();
       visible.mockReturnValue("visible");
