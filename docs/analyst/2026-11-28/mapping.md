@@ -45,8 +45,8 @@
 | `inquiries` | `portal_inquiry` | OP-05, 0065. Отправитель, получатель и связь с компанией; технический номер и состояние задаёт сервер. |
 | `inquiry_messages` | `portal_inquiry_message`, `portal_inquiry_attachment` | OP-05, 0065. Сообщения и прикреплённые пользователем файлы; архивный ответ без автора сохраняет известную роль. |
 | `inquiry_user_reads` | `portal_inquiry_read` | OP-05, 0065. Личная прочитанность конкретной версии сообщения. |
-| `due_diligence_reports` | — | уточняется в фазе 4 |
-| `due_diligence_requests` | — | уточняется в фазе 4 |
+| `due_diligence_reports` | `portal_diligence_report` | 0070, [отдельная опубликованная проекция IMBC-09](../../architecture/dbml/portal-diligence.dbml), без raw и персональных данных. |
+| `due_diligence_requests` | `portal_diligence_task`, `portal_diligence_command` | 0070: одна организация, компания, исходящий тред, задача и результат. |
 | `demand_forecast_versions` | — | уточняется в фазе 3 |
 | `forecast_commodities` | — | уточняется в фазе 3 |
 | `demand_forecast_items` | — | уточняется в фазе 3 |

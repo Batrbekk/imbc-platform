@@ -159,6 +159,10 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE ALL ON forecast_version, forecast_import_issue, forecast_line, forecast_classification FROM ${name}`);
     await applyForecastIntakeGrants(client, role);
     await applyTechnicalRequirementsGrants(client, role);
+    if ((await client.query("SELECT to_regclass('public.portal_diligence_report') IS NOT NULL present")).rows[0]?.present) {
+      await client.query(`REVOKE UPDATE,DELETE,TRUNCATE ON portal_diligence_report,portal_diligence_command,portal_diligence_task FROM ${name}`);
+      await client.query(`GRANT UPDATE(report_id,resolved_by,completed_at) ON portal_diligence_task TO ${name}`);
+    }
     if ((await client.query("SELECT to_regclass('public.portal_news_item') IS NOT NULL present")).rows[0]?.present) {
       await client.query(`REVOKE ALL ON portal_news_catalog_cursor FROM ${name}`);
       await client.query(`REVOKE UPDATE,DELETE,TRUNCATE ON portal_news_command FROM ${name}`);

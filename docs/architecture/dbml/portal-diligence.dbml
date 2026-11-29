@@ -1,0 +1,68 @@
+// OP-03: migration 0070. Existing reference tables below are represented by keys.
+Table manufacturer_profile {
+  id uuid [pk]
+}
+Table user_accounts {
+  id uuid [pk]
+}
+Table organizations {
+  id uuid [pk]
+}
+Table portal_inquiry {
+  id uuid [pk]
+}
+Table portal_diligence_report {
+  id uuid [pk]
+  profile_id uuid [note: 'Nullable for a future separately authorised off-register BIN workflow.']
+  bin text [not null, note: 'Exactly 12 digits.']
+  checked_on date [not null]
+  source_at timestamptz [not null]
+  published_at timestamptz [not null]
+  published_by uuid [not null]
+  projection jsonb [not null, note: 'Only risk, overview, corporate registry marks, fiscal years and contract aggregates; no internal findings text or personal names.']
+  content_sha text [not null]
+  indexes {
+    (profile_id, source_at, content_sha) [unique]
+    (id, profile_id, bin) [unique]
+    (profile_id, checked_on, published_at, id)
+  }
+}
+Table portal_diligence_task {
+  id uuid [pk]
+  thread_id uuid [not null,unique]
+  profile_id uuid [not null]
+  bin text [not null]
+  organization_id uuid [not null]
+  requested_by uuid [not null]
+  requested_at timestamptz [not null]
+  report_id uuid [unique]
+  resolved_by uuid
+  completed_at timestamptz
+  indexes {
+    (profile_id,organization_id) [unique,note: 'Only where completed_at is null.']
+    (requested_at,id)
+  }
+  Note: 'A trigger binds the real operator-to-IMBC thread, its creator, company and operator organization; a completed request requires a matching newly checked and published report.'
+}
+Table portal_diligence_command {
+  actor uuid [not null]
+  key uuid [not null]
+  input_sha text [not null]
+  task_id uuid
+  report_id uuid
+  indexes {
+    (actor,key) [pk]
+  }
+  Note: 'Exactly one target and one canonical input per actor/key. Retries cannot duplicate a thread, report or reply.'
+}
+Ref: portal_diligence_report.profile_id > manufacturer_profile.id
+Ref: portal_diligence_report.published_by > user_accounts.id
+Ref: portal_diligence_task.thread_id > portal_inquiry.id
+Ref: portal_diligence_task.profile_id > manufacturer_profile.id
+Ref: portal_diligence_task.organization_id > organizations.id
+Ref: portal_diligence_task.requested_by > user_accounts.id
+Ref: portal_diligence_task.resolved_by > user_accounts.id
+Ref: portal_diligence_task.(report_id,profile_id,bin) > portal_diligence_report.(id,profile_id,bin)
+Ref: portal_diligence_command.actor > user_accounts.id
+Ref: portal_diligence_command.task_id > portal_diligence_task.id
+Ref: portal_diligence_command.report_id > portal_diligence_report.id

@@ -994,6 +994,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'focal_point.read': 'own',
     },
     expert: {
+      'portal_diligence.read_summary': 'all',
       'inquiry.read': 'all', 'inquiry.write': 'all',
       'profile.read': 'all', // Own profile: view
       'profile.verify': 'all', // Verify profiles, sections, documents
@@ -1020,6 +1021,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     administrator: {
+      'portal_diligence.read_summary': 'all',
       'news.manage': 'all',
       'review.assign': 'all', // Assign reviews: assign
       'accounts.manage': 'all', // Accounts of all organisations
@@ -1035,6 +1037,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'audit.read': 'account_events', // Audit log: account events only
     },
     director: {
+      'portal_diligence.read_summary': 'all',
       'news.read': 'all',
       'profile.read': 'all', // Own profile: view
       'imbc_records.read': 'all', // Site survey, due diligence, IMBC notes: view
@@ -1057,6 +1060,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     operator: {
+      'portal_diligence.read_summary': 'all',
       'inquiry.read': 'own', 'inquiry.write': 'own', 'news.read': 'all',
       'catalog.search': 'visible', // Search and company page: visible verified only
       'dashboard.read': 'visible', // Dashboard
@@ -1075,6 +1079,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.dashboard': 'all',
     },
     observer: {
+      'portal_diligence.read_summary': 'all',
       'news.read': 'all',
       'catalog.search': 'visible', // Search and company page: visible verified only, without the focal point
       'dashboard.read': 'visible', // Dashboard
@@ -1096,6 +1101,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
 
   it('наблюдатель: дашборд, список, тир и опубликованные новости — и больше ничего (GEN-13)', () => {
     expect(POLICY_MATRIX.observer).toEqual({
+      'portal_diligence.read_summary': 'all',
       'news.read': 'all',
       'catalog.search': 'visible',
       'dashboard.read': 'visible',

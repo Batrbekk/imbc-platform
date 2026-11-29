@@ -28,6 +28,10 @@ export const portalDiligenceReportSchema = z.strictObject({
       .regex(/^\d{12}$/)
       .nullable(),
     taxRegime: z.string().trim().min(1).max(240).nullable(),
+    manualFields: z
+      .array(z.string().regex(/^(?:taxRegime|contracts:(?:count|total)|tax:[0-9]{1,4}:(?:tax|payroll|total))$/))
+      .max(303)
+      .optional(),
   }),
   registries: z.array(registry).max(512),
   taxPayments: z.array(row).max(1000),
