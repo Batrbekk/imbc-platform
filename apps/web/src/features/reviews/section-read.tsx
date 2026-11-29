@@ -225,6 +225,14 @@ export function ReviewSectionView({ section, graph }: { section: ReviewSectionRe
                 section.data.totalHeadcount === null ? null : format.number(section.data.totalHeadcount),
               ],
               [
+                p("citizenCount"),
+                section.data.editable.citizenCount == null ? null : format.number(section.data.editable.citizenCount),
+              ],
+              [
+                p("citizenSharePct"),
+                section.data.citizenSharePct == null ? null : format.percent(section.data.citizenSharePct / 100),
+              ],
+              [
                 p("nonresidentCount"),
                 section.data.editable.nonresidentCount === null
                   ? null

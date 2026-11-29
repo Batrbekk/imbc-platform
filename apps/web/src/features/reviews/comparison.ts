@@ -95,6 +95,14 @@ function fields(s: Projection, selectedContactRoles: readonly Ref[], t: Text, lo
           (k) => ["profilePersonnel." + k, d[k]] as const,
         ),
       );
+      record("", "", [
+        ["profilePersonnel.citizenCount", d.citizenCount ?? null],
+        [
+          "profilePersonnel.citizenSharePct",
+          s.data.citizenSharePct == null ? null : fmt.percent(s.data.citizenSharePct / 100),
+          s.data.citizenSharePct,
+        ],
+      ]);
       fileFacts("", "", "profilePersonnel.organisationCharts", s.data.organisationCharts);
       fileFacts("", "", "profilePersonnel.cvs", s.data.cvs);
       break;

@@ -102,6 +102,37 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(after).toContain("new-mark.png");
     expect(after).toContain("Submitted brand");
   });
+  it("keeps an unrecorded citizen share unknown and compares it to a confirmed zero at the time of submission", async () => {
+    const f = reviewFixture(),
+      s = f.sections.personnel;
+    if (s.kind !== "personnel") throw Error();
+    f.workbench.hasPendingChanges = true;
+    for (const row of f.workbench.sections) {
+      row.reviewRequired = row.kind === "personnel";
+      if (!row.reviewRequired) row.retainedDecisionId = uuid(1701);
+    }
+    s.data.editable.citizenCount = 0;
+    s.data.citizenSharePct = 0;
+    s.data.editable.nonresidentCount = 3;
+    const old = structuredClone(s.data);
+    old.editable.citizenCount = null;
+    old.citizenSharePct = null;
+    stubReview(
+      "expert",
+      { [`GET ${REVIEW_API}/sections/personnel`]: { body: { ...s, accepted: { revisionId: uuid(1991), data: old } } } },
+      f,
+    );
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-screen="SME-REVIEW-DIFF"]')).toBeTruthy());
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll(".review-value[data-version=after]")].map((e) => e.textContent),
+      ).toContainEqual(expect.stringMatching(/0%$/)),
+    );
+    const before = [...document.querySelectorAll(".review-value[data-version=before]")].map((e) => e.textContent);
+    expect(before).not.toContainEqual(expect.stringMatching(/0%$/));
+    expect(before).not.toContainEqual(expect.stringMatching(/67%$/));
+  });
   it("compares the accepted and submitted versions of one field, with unchanged sections behind the context toggle", async () => {
     const fixture = reviewFixture();
     fixture.workbench.hasPendingChanges = true;
