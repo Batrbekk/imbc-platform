@@ -10,7 +10,7 @@ import {PgBoss} from 'pg-boss';
 import {Redis} from 'ioredis';
 import nodemailer from 'nodemailer';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
-import {ROLES,profileFreshnessViewSchema,profileFreshnessReceiptSchema,profileFreshnessHistorySchema,profileFreshnessReviewSchema,ownMainInformationSchema,activityAuditViewer,auditPageSchema,activitySnapshotPageSchema,type Role} from '@imbc/contracts';
+import {RELEASE_POLICY_RULES,policyRuleKey,type PolicyRuleDefinition,ROLES,profileFreshnessViewSchema,profileFreshnessReceiptSchema,profileFreshnessHistorySchema,profileFreshnessReviewSchema,ownMainInformationSchema,activityAuditViewer,auditPageSchema,activitySnapshotPageSchema,type Role} from '@imbc/contracts';
 import {AppModule} from '../src/app.module.js';
 import {configureHttp} from '../src/common/http.js';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
@@ -76,7 +76,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
   expect((await pool.query('select hash,created_at from drizzle.__drizzle_migrations order by id')).rows).toEqual(journal.entries.map(({tag,when})=>({
    hash:createHash('sha256').update(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url))).digest('hex'),created_at:String(when),
   })));
-  expect((await pool.query('select count(*)::int n from policy_rule')).rows[0].n).toBe(83);
+  // The historical fixture above remains frozen. After upgrading, compare the complete installed
+  // matrix, including effects, rather than a count which cannot detect a substituted grant.
+  const rules=(await pool.query<PolicyRuleDefinition>('select role,data_class as "dataClass",action,condition,effect from policy_rule')).rows;
+  const grants=(rows:readonly PolicyRuleDefinition[])=>rows.map(row=>policyRuleKey(row)+'='+row.effect).sort();
+  expect(grants(rules)).toEqual(grants(RELEASE_POLICY_RULES));
   const r=await call('/v1/profiles/own/freshness');expect(r.status).toBe(200);expect(profileFreshnessViewSchema.parse(r.data)).toMatchObject({accountId:g.actor.id,profileId:g.profile,organizationId:g.org,state:'active',canConfirm:false});
   expect((await call('/v1/profiles/own/sections/main_information/verified')).status).toBe(409);
   expect((await call('/v1/profiles/own/freshness','none')).status).toBe(401);for(const r of ROLES.filter(r=>r!=='manufacturer'))expect((await call('/v1/profiles/own/freshness',r)).status).toBe(403);
