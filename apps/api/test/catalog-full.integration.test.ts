@@ -41,6 +41,8 @@ import {submissionHandlers} from './support/profile-submit.js';
 import {DiligenceService} from '../src/modules/due-diligence/diligence.service.js';
 import {FilesService} from '../src/modules/files/files.service.js';
 import {FilesController} from '../src/modules/files/files.controller.js';
+import {ImbcRecordsService} from '../src/modules/imbc-records/imbc-records.service.js';
+import {ImbcNotesController} from '../src/modules/imbc-records/imbc-records.controller.js';
 import {SiteSurveyService} from '../src/modules/site-survey/site-survey.service.js';
 import {SiteSurveyUploadService} from '../src/modules/site-survey/site-survey-upload.service.js';
 import {SiteSurveyPublicationService} from '../src/modules/site-survey/site-survey-publication.service.js';
@@ -141,7 +143,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const audit=new AuditService(db);catalog=new CatalogService(db,{} as never,audit);
   const objectStorage={put:async(_bucket:string,key:string,body:Buffer)=>{storageCalls.put++;storage.set(key,body);},get:async(_bucket:string,key:string)=>{storageCalls.get++;if(storageBarrier)await storageBarrier();return Readable.from(storage.get(key)!);},remove:async(_bucket:string,key:string)=>{storageCalls.remove++;storage.delete(key);},copy:async()=>{}};
   delivery=new CatalogDeliveryService(db,audit,catalog,objectStorage,{S3_BUCKET_FILES:'private-fixture'} as never);pull=new CatalogPullService(db,audit,catalog,objectStorage,{S3_BUCKET_FILES:'private-fixture'} as never);files=new FilesService(db,w.boss,objectStorage,{S3_BUCKET_FILES:'private-fixture'} as never,audit);
-  http=await startHttp({controllers:[FilesController,CatalogController,CatalogDeliveryController,CatalogPullController,CatalogPullAdminController],actors,providers:[{provide:FilesService,useValue:files},{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
+  http=await startHttp({controllers:[ImbcNotesController,FilesController,CatalogController,CatalogDeliveryController,CatalogPullController,CatalogPullAdminController],actors,providers:[{provide:ImbcRecordsService,useValue:new ImbcRecordsService(app,audit)},{provide:FilesService,useValue:files},{provide:CatalogService,useValue:catalog},{provide:CatalogDeliveryService,useValue:delivery},{provide:CatalogPullService,useValue:pull}]});
  });
  afterAll(async()=>{await http?.close();await w?.close();await app?.end();await pool?.end();});
  it('OP-01 overview HTTP requires the dashboard grant and checks browser identity before showing totals',async()=>{
@@ -742,6 +744,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
   try {const result=catalogPullPageSchema.parse(await pull.search(authorization,filter({q:bin})));expect(result.items).toHaveLength(1);
    expect(result.items[0]!.verifiedSections.personnel).toEqual(await published());
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+ });
+
+ it('IMBC-21: a real internal note remains available to staff but is absent from both public PDFs, the catalog and Pull API',async()=>{
+  const producer=await seedSubmissionProfile(pool);await w.verify(producer);await w.green(producer);
+  const company='/api/v1/catalog/companies/'+producer.profile,notes='/api/v1/profiles/'+producer.profile+'/imbc-notes';
+  const marker='STAFFNOTE'+randomUUID().replaceAll('-','').toUpperCase();
+  const created=await fetch(http.base+notes,{method:'POST',headers:{cookie:'imbc-session=expert',origin:'https://imbc.example.kz',
+   'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify({body:marker})});
+  expect(created.status).toBe(201);const {id}=await created.json() as {id:string};
+  for(const role of ['expert','director'] as const){
+   const response=await http.get(notes+'/'+id,role);expect(response.status).toBe(200);
+   expect(await response.json()).toMatchObject({id,profileId:producer.profile,body:marker,authorId:actors.expert.id});
+  }
+  const bin=String((await pool.query('select bin from organizations where id=$1',[producer.org])).rows[0].bin);
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  for(const role of ['operator','observer'] as const){
+   expect((await http.get(notes+'/'+id,role)).status).toBe(403);
+   const page=await http.get(company,role);expect(page.status).toBe(200);const visible=await page.text();
+   expect(visible).toContain(bin);expect(visible).not.toContain(marker);expect(visible).not.toContain(id);
+   const response=await http.get(company+'/pdf',role);expect(response.status).toBe(200);
+   const parsed=getDocument({data:new Uint8Array(await response.arrayBuffer()),useSystemFonts:false});
+   try{const document=await parsed.promise;const parts:string[]=[];
+    for(let n=1;n<=document.numPages;n++){const page=await document.getPage(n);const text=await page.getTextContent();
+     parts.push(...text.items.flatMap(item=>'str' in item?[item.str]:[]));}
+    const joined=parts.join('').replace(/\s+/g,'');expect(joined).toContain(bin);expect(joined).not.toContain(marker);expect(joined).not.toContain(id);
+   }finally{await parsed.destroy();}
+  }
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null);
+  try{const response=await fetch(http.base+'/api/v1/pull/catalog/'+producer.profile,{headers:{authorization:'Bearer '+credential.key}});
+   expect(response.status).toBe(200);const visible=await response.text();
+   expect(visible).toContain(bin);expect(visible).not.toContain(marker);expect(visible).not.toContain(id);
   }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
  });
 
