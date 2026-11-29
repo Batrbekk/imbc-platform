@@ -1,0 +1,362 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type pg from 'pg';
+import { sql } from 'drizzle-orm';
+import {
+  portalInquiryListQuerySchema as query,
+  portalInquiryCreateSchema as create,
+  portalInquiryDetailSchema,
+  portalInquiryListSchema,
+  ROLES,
+} from '@imbc/contracts';
+import { applyAppRoleGrants } from '../src/database/app-role.js';
+import { withQueueTransaction, type QueueDb } from '../src/database/transaction.js';
+import type { Database } from '../src/database/database.module.js';
+import { AuditService } from '../src/common/audit.service.js';
+import type { AuthUser } from '../src/modules/auth/auth.types.js';
+import { OperatorRequestsService } from '../src/modules/operator-requests/operator-requests.service.js';
+import { inquiryStore as store } from '../src/modules/operator-requests/thread-store.js';
+import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { ORGANIZATION_TYPE } from './support/organization-type.js';
+import { seedSubmissionProfile } from './support/profile-submit.js';
+import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () => {
+  let pool: pg.Pool,
+    workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>,
+    legacy: OperatorRequestsService;
+  const runtime = 'inquiry_' + randomUUID().replaceAll('-', '');
+  let roleCreated = false;
+  let operators: AuthUser[],
+    manufacturer: AuthUser,
+    expert: AuthUser,
+    outsiderMfr: AuthUser,
+    profile: string,
+    otherProfile: string;
+  const deniedActors: AuthUser[] = [];
+  let oldSource: string, oldThread: string, oldMfrSource: string;
+  function run<T>(work: (tx: Database, q: QueueDb) => Promise<T>) {
+    return withQueueTransaction(pool, async (tx, q) => {
+      await tx.execute(sql`set local role ${sql.identifier(runtime)}`);
+      return work(tx, q);
+    });
+  }
+  const send = (role: AuthUser, p: Parameters<typeof create.parse>[0], key = randomUUID()) =>
+    run((tx) => store.create(tx, role, create.parse(p), key));
+  const post = (role: AuthUser, id: string, body: string, key = randomUUID(), files: string[] = []) =>
+    run((tx, q) =>
+      store.append(tx, role, id, { body, attachmentIds: files }, key, (v) =>
+        legacy.answerInTransaction(tx, q, role, v.kind, v.id, { reply: body, expectedUpdatedAt: v.updatedAt }, key),
+      ),
+    );
+  const list = (role: AuthUser, filter: Parameters<typeof query.parse>[0] = {}) =>
+    run((tx) => store.list(tx, role, query.parse(filter))).then((v) => portalInquiryListSchema.parse(v));
+  const detail = (role: AuthUser, id: string) =>
+    run((tx) => store.detail(tx, role, id)).then((v) => portalInquiryDetailSchema.parse(v));
+  const org = async (type: string) =>
+    (await pool.query('insert into organizations(type,name) values($1,$2)returning id', [type, 'QA ' + randomUUID()]))
+      .rows[0].id as string;
+  async function account(role: AuthUser['role'], organizationId: string, label: string): Promise<AuthUser> {
+    const email = randomUUID() + '@inquiry.local',
+      organizationType = ORGANIZATION_TYPE[role],
+      fullName = label;
+    const { rows } = await pool.query(
+      "insert into user_accounts(organization_id,role,state,email,full_name) values($1,$2,'active',$3,$4)returning id",
+      [organizationId, role, email, fullName],
+    );
+    return { id: rows[0].id, organizationId, organizationType, role, email, fullName, locale: 'en' };
+  }
+  beforeAll(async () => {
+    pool = openTestPool('portal-thread-test');
+    await resetDatabase(pool);
+    await migrateThrough(pool, '0064_subscription_product_match');
+    const m = await seedSubmissionProfile(pool),
+      foreign = await seedSubmissionProfile(pool);
+    profile = m.profile;
+    otherProfile = foreign.profile;
+    manufacturer = m.actor;
+    outsiderMfr = foreign.actor;
+    workflow = await createVerifiedFixtureWorkflow(pool);
+    await workflow.verify(m);
+    await workflow.green(m);
+    expert = workflow.expert;
+    const office = await org('operator');
+    operators = [
+      await account('operator', office, 'First private operator'),
+      await account('operator', office, 'Second private operator'),
+      await account('operator', await org('operator'), 'Unrelated operator'),
+    ];
+    for (const role of ROLES.filter((r) => ['director', 'admin', 'observer'].includes(r)))
+      deniedActors.push(
+        await account(role, role === 'observer' ? await org('observer') : expert.organizationId, 'Denied ' + role),
+      );
+    legacy = new OperatorRequestsService(pool, new AuditService(workflow.db), workflow.boss);
+    const old = (await legacy.create(
+      operators[0]!,
+      'imbc_request',
+      { subject: 'R2 original', message: 'R2 body', profileId: null },
+      randomUUID(),
+    )) as { id: string };
+    oldSource = old.id;
+    oldMfrSource = (
+      (await legacy.create(
+        operators[0]!,
+        'operator_request',
+        { sectionKind: 'products', freeText: 'R2 anonymous original' },
+        randomUUID(),
+        profile,
+      )) as { id: string }
+    ).id;
+    await migrateThrough(pool);
+    await pool.query('create role ' + runtime);
+    roleCreated = true;
+    await applyAppRoleGrants(pool, runtime);
+    // The disposable fixture owns its queue schema; grant only what sending the original R2 notice needs.
+    await pool.query('grant usage on schema pgboss_auth_test to ' + runtime);
+    await pool.query('grant select,insert on all tables in schema pgboss_auth_test to ' + runtime);
+    oldThread = (await pool.query('select id from portal_inquiry where old_imbc=$1', [oldSource])).rows[0].id;
+  }, 120_000);
+  afterAll(async () => {
+    try {
+      await workflow?.close();
+      if (roleCreated) await pool.query('drop owned by ' + runtime + '; drop role ' + runtime);
+    } finally {
+      await pool?.end();
+    }
+  });
+  it('installs additive, separately protected correspondence without replacing historical R2 stores', async () => {
+    const { rows } =
+      await pool.query(`select to_regclass('public.portal_inquiry') is not null as threads,to_regclass('public.portal_inquiry_read') is not null as personal,
+  to_regclass('public.imbc_request') is not null as imbc,to_regclass('public.operator_request_party') is not null as protected_party`);
+    expect(rows[0]).toEqual({ threads: true, personal: true, imbc: true, protected_party: true });
+    for (const table of [
+      'portal_inquiry',
+      'portal_inquiry_message',
+      'portal_inquiry_read',
+      'portal_inquiry_command',
+      'portal_inquiry_attachment',
+      'portal_inquiry_list_snapshot',
+    ])
+      expect(
+        (await pool.query("select has_table_privilege($1,$2,'select,insert,update,delete') priv", [runtime, table]))
+          .rows[0].priv,
+      ).toBe(false);
+  });
+  it('backfills old ACL, projects old writes live, and routes the first recipient message through exactly one R2 audit and notice', async () => {
+    expect((await detail(operators[0]!, oldThread)).messages.map((x) => x.body)).toEqual(['R2 body']);
+    await expect(detail(operators[1]!, oldThread)).rejects.toMatchObject({ status: 404 });
+    const fresh = (await legacy.create(
+      operators[0]!,
+      'imbc_request',
+      { subject: 'Live R2', message: 'Live body', profileId: null },
+      randomUUID(),
+    )) as { id: string };
+    expect((await list(operators[0]!, { q: 'Live R2' })).total).toBe(1);
+    for (const [actor, source, thread, rule] of [
+      [expert, oldSource, oldThread, 'NOT-08'],
+      [
+        manufacturer,
+        oldMfrSource,
+        (await pool.query('select id from portal_inquiry where old_manufacturer=$1', [oldMfrSource])).rows[0].id,
+        'NOT-14',
+      ],
+    ] as const) {
+      const key = randomUUID();
+      const result = await post(actor, thread, 'First canonical answer', key);
+      expect(result.messages.map((x) => x.body)).toEqual([expect.any(String), 'First canonical answer']);
+      expect(result.thread.status).toBe('received_reply');
+      await post(actor, thread, 'First canonical answer', key);
+      await post(actor, thread, 'One more');
+      expect((await detail(actor, thread)).messages.map((x) => x.body)).toEqual([
+        expect.any(String),
+        'First canonical answer',
+        'One more',
+      ]);
+      expect(
+        (
+          await pool.query(
+            `select count(*)::int n from request_notification_outbox n join request_operation op on op.id=n.operation_id where n.rule=$1 and coalesce(op.imbc_request_id,op.operator_request_id)=$2`,
+            [rule, source],
+          )
+        ).rows[0].n,
+      ).toBe(1);
+    }
+    const before = (await legacy.read(operators[0]!, 'imbc_request', 'operator', fresh.id)) as { updatedAt: string };
+    await legacy.answer(
+      expert,
+      'imbc_request',
+      fresh.id,
+      { expectedUpdatedAt: before.updatedAt, reply: 'Answer via old client' },
+      randomUUID(),
+    );
+    expect(
+      (await detail(expert, (await list(expert, { q: 'Live R2' })).items[0]!.id)).messages.map((m) => m.body),
+    ).toEqual(['Live body', 'Answer via old client']);
+  });
+  it('scopes each normalized filter/facet, anonymizes files and sender, and rejects cross-tenant attachment or thread reads', async () => {
+    const [op, op2, foreign] = operators as [AuthUser, AuthUser, AuthUser];
+    const fid = randomUUID();
+    const file = {
+      id: fid,
+      name: 'An identifying operator name.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 512,
+      storageKey: randomUUID(),
+      sha256: '1'.repeat(64),
+    };
+    await run((tx) => store.registerAttachment(tx, op, file));
+    await expect(
+      send(op2, { counterparty: 'imbc', subject: 'Wrong bind', body: 'Not my staged file', attachmentIds: [fid] }),
+    ).rejects.toMatchObject({ status: 404 });
+    const res = await send(op, {
+      counterparty: 'manufacturer',
+      profileId: profile,
+      subject: 'Anonymous contact',
+      body: 'A neutral question',
+      anonymous: true,
+      attachmentIds: [fid],
+    });
+    const id = res.thread.id;
+    expect(res.thread.attachmentCount).toBe(1);
+    expect((await detail(op2, id)).messages[0]?.attachments[0]?.name).toBe(file.name);
+    const safe = await detail(manufacturer, id);
+    expect(safe.thread).toMatchObject({ direction: 'incoming', authorName: null, counterpartyName: null });
+    expect(safe.messages[0]).toMatchObject({ authorName: null, attachments: [{ name: 'attachment.pdf' }] });
+    expect((await run((tx) => store.getAttachment(tx, manufacturer, id, fid))).name).toBe('attachment.pdf');
+    for (const actor of [foreign, outsiderMfr]) {
+      await expect(detail(actor, id)).rejects.toMatchObject({ status: 404 });
+      await expect(run((tx) => store.getAttachment(tx, actor, id, fid))).rejects.toMatchObject({ status: 404 });
+    }
+    for (const actor of deniedActors) await expect(list(actor)).rejects.toMatchObject({ status: 403 });
+    const secret = op.fullName!;
+    expect((await list(manufacturer, { author: secret })).total).toBe(0);
+    expect((await list(manufacturer, { q: secret })).total).toBe(0);
+    expect((await list(manufacturer, { q: 'neutral question' })).items.map((t) => t.id)).toContain(id);
+    expect((await list(manufacturer)).authors).not.toContain(secret);
+    expect((await list(op2, { q: 'Anonymous contact' })).total).toBe(1);
+    await expect(
+      send(op, {
+        counterparty: 'manufacturer',
+        profileId: otherProfile,
+        subject: 'Hidden company',
+        body: 'Cannot initiate',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(post(op, id, 'Rebind', randomUUID(), [fid])).rejects.toMatchObject({ status: 404 });
+    expect((await post(expert, id, 'SME comment')).thread.status).toBe('open');
+    expect((await post(manufacturer, id, 'Recipient reply')).thread.status).toBe('received_reply');
+    const r = await list(op, { q: 'Anonymous contact', status: 'open' });
+    expect(r.total).toBe(0);
+    expect(r.kpis.replied).toBe(1);
+    expect(r.tabs.all).toBe(0);
+  });
+  it('deduplicates concurrent writes, rejects changed keys, separates users and refuses stale read marks', async () => {
+    const [op, op2] = operators as [AuthUser, AuthUser];
+    const key = randomUUID(),
+      input = { counterparty: 'imbc', subject: 'Concurrent create', body: 'First' };
+    const [x, y] = await Promise.all([send(op, input, key), send(op, input, key)]);
+    expect(x.thread.id).toBe(y.thread.id);
+    await expect(send(op, { ...input, body: 'Different' }, key)).rejects.toMatchObject({ status: 409 });
+    const id = x.thread.id,
+      k = randomUUID();
+    expect(
+      (
+        await pool.query("select count(*)::int n from audit_entries where object_id=$1 and action='inquiry.created'", [
+          id,
+        ])
+      ).rows[0].n,
+    ).toBe(1);
+    await Promise.all([post(expert, id, 'First reply', k), post(expert, id, 'First reply', k)]);
+    await expect(post(expert, id, 'Changed', k)).rejects.toMatchObject({ status: 409 });
+    expect((await detail(op, id)).thread.version).toBe(2);
+    await run((tx) => store.markRead(tx, op, id, { version: 2, isRead: true }));
+    expect((await detail(op2, id)).thread.isRead).toBe(false);
+    expect((await detail(op, id)).thread.isRead).toBe(true);
+    await Promise.all([post(op, id, 'Concurrent A'), post(expert, id, 'Concurrent B')]);
+    expect((await detail(op, id)).thread.version).toBe(4);
+    const audit = (
+      await pool.query("select diff from audit_entries where object_id=$1 and action='inquiry.message_added'", [id])
+    ).rows;
+    expect(audit).toHaveLength(3);
+    expect(audit.map((e) => Object.keys(e.diff).sort())).toEqual(
+      Array(3).fill(['attachmentCount', 'messageId', 'version']),
+    );
+    await expect(run((tx) => store.markRead(tx, op, id, { version: 2, isRead: true }))).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+  it('never advertises or executes a reply after its SQL write authority is withdrawn', async () => {
+    const op = operators[0]!;
+    const d = await send(op, { counterparty: 'imbc', subject: 'Policy scope', body: 'Start' });
+    const row = (await pool.query("delete from policy_rule where role='expert' and action='inquiry.write' returning *"))
+      .rows[0]!;
+    try {
+      expect((await detail(expert, d.thread.id)).canReply).toBe(false);
+      await expect(post(expert, d.thread.id, 'No current right')).rejects.toMatchObject({ status: 403 });
+    } finally {
+      await pool.query('insert into policy_rule select * from jsonb_populate_record(null::policy_rule,$1::jsonb)', [
+        JSON.stringify(row),
+      ]);
+    }
+  });
+  it('dispatches the sealed native event once, after binding, and rolls back everything when event persistence fails', async () => {
+    const [op] = operators as [AuthUser];
+    const p = create.parse({ counterparty: 'imbc', subject: 'Transactional event', body: 'Secret body' }),
+      k = randomUUID();
+    const seen: { threadId: string; messageId: string }[] = [];
+    await expect(
+      run((tx) =>
+        store.create(tx, op, p, k, async () => {
+          throw new Error('fixture receipt failure');
+        }),
+      ),
+    ).rejects.toThrow('fixture receipt failure');
+    expect((await list(op, { q: 'Transactional event' })).total).toBe(0);
+    const capture = async (e: (typeof seen)[number]) => {
+      seen.push(e);
+    };
+    const d = await run((tx) => store.create(tx, op, p, k, capture));
+    await run((tx) => store.create(tx, op, p, k, capture));
+    const k2 = randomUUID(),
+      reply = { body: 'Answer', attachmentIds: [] };
+    const result = await run((tx) => store.append(tx, expert, d.thread.id, reply, k2, undefined, capture));
+    await run((tx) => store.append(tx, expert, d.thread.id, reply, k2, undefined, capture));
+    expect(seen).toEqual([d.messages[0], result.messages[1]].map((m) => ({ threadId: d.thread.id, messageId: m!.id })));
+  });
+  it('bulk mark excludes an append that starts before the list and commits afterwards and rejects another user’s cutoff', async () => {
+    const [op, op2] = operators as [AuthUser, AuthUser];
+    const { thread } = await send(expert, {
+      counterparty: 'operator',
+      operatorOrganizationId: op.organizationId,
+      subject: 'Concurrent bulk',
+      body: 'Start',
+    });
+    const initial = await list(op2);
+    expect(initial.unreadCount).toBeGreaterThan(initial.unreadRepliedCount);
+    let ack!: () => void, release!: () => void;
+    const wrote = new Promise<void>((resolve) => {
+      ack = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writing = run(async (tx) => {
+      await store.append(tx, expert, thread.id, { body: 'Uncommitted new message', attachmentIds: [] }, randomUUID());
+      ack();
+      await gate;
+    });
+    let seen;
+    try {
+      await Promise.race([wrote, writing]);
+      seen = await list(op);
+      expect(seen.items.find((i) => i.id === thread.id)?.version).toBe(1);
+    } finally {
+      release();
+      await writing;
+    }
+    await run((tx) => store.readAll(tx, op, seen!.asOf));
+    expect((await detail(op, thread.id)).thread.isRead).toBe(false);
+    await expect(run((tx) => store.readAll(tx, op2, seen!.asOf))).rejects.toMatchObject({ status: 409 });
+  });
+});

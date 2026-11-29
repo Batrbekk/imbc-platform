@@ -46,3 +46,4 @@ export * from './forecast-publication.js';
 export * from './technical-requirements.js';
 export * from './export-subscription-execution.js';
 export * from './export-subscription-warning.js';
+export * from './portal-inquiry.js';

@@ -1,0 +1,100 @@
+// OP-05 / OPR-20. Executable migration 0065_portal_inquiries, additive to R2 migration 0039.
+// External reference models: inquiries, inquiry_messages, inquiry_user_reads in the analyst's frozen DBML.
+Table user_accounts {
+  id uuid [pk]
+}
+Table organizations {
+  id uuid [pk]
+}
+Table manufacturer_profile {
+  id uuid [pk]
+}
+Table imbc_request {
+  id uuid [pk]
+}
+Table operator_request {
+  id uuid [pk]
+}
+Table portal_inquiry {
+  id uuid [pk]
+  number bigint [not null, unique, increment, note: 'Stable REQ / MFR-REQ display number']
+  origin text [not null, note: 'operator | manufacturer | expert (IMBC); immutable first sender side']
+  recipient text [not null, note: 'Intended side of the first message; SME participation does not change it']
+  creator uuid [not null, ref: > user_accounts.id]
+  operator_org uuid [ref: > organizations.id]
+  manufacturer_org uuid [ref: > organizations.id]
+  profile_id uuid [ref: > manufacturer_profile.id, note: 'Profile and manufacturer organization are also checked by a composite FK']
+  section_kind text
+  subject text [not null]
+  anonymous boolean [not null]
+  old_imbc uuid [unique, ref: > imbc_request.id]
+  old_manufacturer uuid [unique, ref: > operator_request.id]
+  replied boolean [not null, default: false]
+  version integer [not null, default: 1, note: 'Advances once for each new message']
+  last_actor uuid [not null, ref: > user_accounts.id]
+  changed_xid xid8 [not null, note: 'Transaction that wrote the current message version']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (operator_org, updated_at, id)
+    (manufacturer_org, updated_at, id)
+    (updated_at, id)
+  }
+  Note: 'Native threads are scoped to their organizations and SME. R2 threads keep their original operator user+organization boundary. Anonymous direct inquiries mask names and filename metadata for manufacturer recipients. A company linked as the subject of a request to IMBC is not a recipient. A close without written reply is not turned into an invented message.'
+}
+Table portal_inquiry_message {
+  id uuid [pk]
+  inquiry_id uuid [not null, ref: > portal_inquiry.id]
+  ordinal integer [not null]
+  sender uuid [not null, ref: > user_accounts.id]
+  sender_role text [not null]
+  body text [not null]
+  sent_at timestamptz [not null]
+  legacy_reply boolean [not null, default: false, note: 'A partial unique index permits exactly one R2 reply when present']
+  indexes {
+    (inquiry_id, ordinal) [unique]
+  }
+}
+Table portal_inquiry_read {
+  inquiry_id uuid [not null, ref: > portal_inquiry.id]
+  user_id uuid [not null, ref: > user_accounts.id]
+  version integer [not null]
+  is_read boolean [not null]
+  indexes {
+    (inquiry_id, user_id) [pk]
+  }
+  Note: 'Read overrides apply only to this participant and this version. Before the first override, the last sender has read their own message. R2 stored no individual read history; migration does not invent any.'
+}
+Table portal_inquiry_attachment {
+  id uuid [pk]
+  owner_id uuid [not null, ref: > user_accounts.id]
+  owner_org uuid [not null, ref: > organizations.id]
+  name text [not null]
+  mime text [not null]
+  size integer [not null]
+  storage_key text [not null, unique]
+  sha256 text [not null]
+  message_id uuid [ref: > portal_inquiry_message.id]
+  created_at timestamptz [not null]
+  Note: 'Private staged upload binds once to its owner’s message in the same transaction; exact registered bytes and current access are checked at download. No public object URLs.'
+}
+Table portal_inquiry_command {
+  actor uuid [not null, ref: > user_accounts.id]
+  key uuid [not null]
+  input jsonb [not null, note: 'Canonical command, including its operation, target, body, attachment IDs']
+  thread_id uuid [not null, ref: > portal_inquiry.id]
+  message_id uuid [not null, ref: > portal_inquiry_message.id]
+  indexes {
+    (actor, key) [pk]
+  }
+}
+Table portal_inquiry_list_snapshot {
+  actor uuid [not null, ref: > user_accounts.id]
+  as_of timestamptz [not null]
+  snapshot pg_snapshot [not null]
+  indexes {
+    (actor, as_of) [pk]
+    as_of
+  }
+  Note: 'Opaque per-user list cutoff for bulk read, retained 24 hours and at most 128 per user. Uncommitted messages excluded from the list remain unread even if their wall-clock timestamp predates the list.'
+}

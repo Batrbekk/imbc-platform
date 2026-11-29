@@ -40,6 +40,7 @@ import {
   requestProfile,
   requestCanAction,
   missing,
+  denied,
   conflict,
   type RequestMode,
 } from "./request-scope.js";
@@ -303,84 +304,91 @@ export class OperatorRequestsService {
       mode,
       k === "imbc_request" ? "imbc_request.answer" : "operator_request.reply",
       ip,
-      async (tx, q) => {
-        if (!isUuid(id)) throw missing();
-        const input =
-            k === "imbc_request"
-              ? parseOrThrow(imbcRequestAnswerSchema, body)
-              : parseOrThrow(operatorRequestReplySchema, body),
-          uuid = parseOrThrow(requestIdempotencySchema, key).toLowerCase();
-        const before = await lockedRequest(tx, k, mode, a, id);
-        if (!before) throw missing();
-        const action =
-            k === "operator_request"
-              ? "operator_request.replied"
-              : input.reply === null
-                ? "imbc_request.closed"
-                : "imbc_request.answered",
-          fp = await this.fingerprint(tx, action, before.profile_id, id, input),
-          old = await this.replay(
-            tx,
-            a,
-            uuid,
-            fp,
-            action,
-            before.profile_id,
-            id,
-          );
-        if (old)
-          return parseResponse(schema(k, mode), old, "подтверждение ответа");
-        if (
-          before.status !== "open" ||
-          before.updated_at !== input.expectedUpdatedAt
-        )
-          throw conflict();
-        const at = await clockRequest(tx, before),
-          after = await normalizeRequest(tx, k, {
-            ...before,
-            status: "closed",
-            reply: input.reply,
-            replied_by: input.reply === null ? null : a.id,
-            replied_at: input.reply === null ? null : at,
-            updated_at: at,
-          });
-        // Server-only provenance for sealing and requester-only mail. Never part of manufacturer receipt/read projection.
-        const party =
-          k === "imbc_request"
-            ? {
-                senderId: before.sender_user_id!,
-                operatorOrg: before.operator_organization_id!,
-              }
-            : (
-                await tx.execute<{ senderId: string; operatorOrg: string }>(
-                  sql`select sender_user_id as "senderId",operator_organization_id as "operatorOrg"from operator_request_party where operator_request_id=${id}`,
-                )
-              ).rows[0]!;
-        const beforeView = await requestView(tx, k, before, "staff"),
-          staffView = await requestView(tx, k, after, "staff"),
-          receipt = await requestView(tx, k, after, mode);
-        await commitRequest(tx, q, this.boss, {
-          kind: k,
-          actorId: a.id,
-          actorOrg: a.organizationId,
-          ...party,
-          before,
-          after,
-          beforeView,
-          staffView,
-          receipt,
-          body: input,
-          key: uuid,
-          fingerprint: fp,
-          action,
-          contactsId: null,
-          contacts: [],
-          ip,
-          hook: (phase, t) => this.mutationHook(phase, t),
-        });
-        return parseResponse(schema(k, mode), receipt, "ответ");
-      },
+      (tx, q) => this.answerInTransaction(tx,q,a,k,id,body,key,ip),
     );
+  }
+  /** Shared first R2 reply: mirror, audit, and pg-boss outbox commit on the same connection. */
+  async answerInTransaction(
+    tx: Database, q: import("../../database/transaction.js").QueueDb, a: AuthUser, k: RequestKind,
+    id: string, body: unknown, key: unknown, ip: string | null = null,
+  ) {
+    const mode = k === "imbc_request" ? "staff" : "manufacturer";
+    if (!(await requestCanAction(tx,a,mode,k === "imbc_request" ? "imbc_request.answer" : "operator_request.reply"))) throw denied();
+    if (!isUuid(id)) throw missing();
+    const input =
+        k === "imbc_request"
+          ? parseOrThrow(imbcRequestAnswerSchema, body)
+          : parseOrThrow(operatorRequestReplySchema, body),
+      uuid = parseOrThrow(requestIdempotencySchema, key).toLowerCase();
+    const before = await lockedRequest(tx, k, mode, a, id);
+    if (!before) throw missing();
+    const action =
+        k === "operator_request"
+          ? "operator_request.replied"
+          : input.reply === null
+            ? "imbc_request.closed"
+            : "imbc_request.answered",
+      fp = await this.fingerprint(tx, action, before.profile_id, id, input),
+      old = await this.replay(
+        tx,
+        a,
+        uuid,
+        fp,
+        action,
+        before.profile_id,
+        id,
+      );
+    if (old)
+      return parseResponse(schema(k, mode), old, "подтверждение ответа");
+    if (
+      before.status !== "open" ||
+      before.updated_at !== input.expectedUpdatedAt
+    )
+      throw conflict();
+    const at = await clockRequest(tx, before),
+      after = await normalizeRequest(tx, k, {
+        ...before,
+        status: "closed",
+        reply: input.reply,
+        replied_by: input.reply === null ? null : a.id,
+        replied_at: input.reply === null ? null : at,
+        updated_at: at,
+      });
+    // Server-only provenance for sealing and requester-only mail. Never part of manufacturer receipt/read projection.
+    const party =
+      k === "imbc_request"
+        ? {
+            senderId: before.sender_user_id!,
+            operatorOrg: before.operator_organization_id!,
+          }
+        : (
+            await tx.execute<{ senderId: string; operatorOrg: string }>(
+              sql`select sender_user_id as "senderId",operator_organization_id as "operatorOrg"from operator_request_party where operator_request_id=${id}`,
+            )
+          ).rows[0]!;
+    const beforeView = await requestView(tx, k, before, "staff"),
+      staffView = await requestView(tx, k, after, "staff"),
+      receipt = await requestView(tx, k, after, mode);
+    await commitRequest(tx, q, this.boss, {
+      kind: k,
+      actorId: a.id,
+      actorOrg: a.organizationId,
+      ...party,
+      before,
+      after,
+      beforeView,
+      staffView,
+      receipt,
+      body: input,
+      key: uuid,
+      fingerprint: fp,
+      action,
+      contactsId: null,
+      contacts: [],
+      ip,
+      hook: (phase, t) => this.mutationHook(phase, t),
+    });
+    return parseResponse(schema(k, mode), receipt, "ответ");
   }
   reconciliation(a: AuthUser, q: unknown, ip: string | null = null) {
     return this.run(
