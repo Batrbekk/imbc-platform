@@ -20,8 +20,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { useTranslations } from "use-intl";
-import { useCallback, useContext, useState, type ReactNode } from "react";
-import { ProfileUploadActivity } from "@/features/profile/upload-activity";
+import { useContext, type ReactNode } from "react";
+import { ProfileUnsavedUploads, ProfileUploadActivity, useReportedIds } from "@/features/profile/upload-activity";
 import type { z } from "zod";
 import { ProfileReturnedContext } from "@/features/profile/workspace-state";
 import { ReviewAnnotations } from "@/features/profile/review-notes";
@@ -234,18 +234,8 @@ function AdditionalEditor<Read, Write>({
     errors: Record<string, string>;
   }) => ReactNode;
 }) {
-  const [uploadIds, setUploadIds] = useState<Set<string>>(() => new Set());
-  const reportActivity = useCallback(
-    (id: string, active: boolean) =>
-      setUploadIds((previous) => {
-        if (previous.has(id) === active) return previous;
-        const next = new Set(previous);
-        if (active) next.add(id);
-        else next.delete(id);
-        return next;
-      }),
-    [],
-  );
+  const [uploadIds, reportActivity] = useReportedIds();
+  const [unsavedFiles, reportUnsaved] = useReportedIds();
   const uploading = uploadIds.size > 0;
   const editor = useSectionDraft(kind, initial, editable, schema, uploading);
   const label = useMissingLabel(kind);
@@ -261,13 +251,15 @@ function AdditionalEditor<Read, Write>({
         }}
       >
         <ProfileUploadActivity.Provider value={reportActivity}>
-          {form({
-            value: editor.draft,
-            source: mergeFileObservations(editor.server.data, initial.data),
-            onChange: editor.change,
-            disabled: editor.disabled,
-            errors: editor.errors,
-          })}
+          <ProfileUnsavedUploads.Provider value={reportUnsaved}>
+            {form({
+              value: editor.draft,
+              source: mergeFileObservations(editor.server.data, initial.data),
+              onChange: editor.change,
+              disabled: editor.disabled,
+              errors: editor.errors,
+            })}
+          </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider>
       </form>
       <EditorMissing section={editor.server} fieldLabel={label} />
@@ -280,16 +272,14 @@ function AdditionalEditor<Read, Write>({
         save={() => void editor.save()}
         edit={() => editor.setEditing(true)}
       />
-      <UnsavedDialog {...editor.navigationGuard} />
+      <UnsavedDialog {...editor.navigationGuard} files={unsavedFiles.size > 0} />
     </>
   );
 }
 
 function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) {
-  const [uploads,setUploads]=useState<Set<string>>(()=>new Set());
-  const report=useCallback((id:string,active:boolean)=>setUploads(prev=>{
-    if(prev.has(id)===active)return prev;const next=new Set(prev);if(active)next.add(id);else next.delete(id);return next;
-  }),[]);
+  const [uploads, report] = useReportedIds();
+  const [unsavedFiles, reportUnsaved] = useReportedIds();
   const editor = useSectionDraft("main_information", initial, mainEditable, mainInformationWriteSchema, uploads.size>0);
   const label = useMissingLabel("main_information");
   return (
@@ -303,13 +293,17 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
           if (!editor.disabled) void editor.save();
         }}
       >
-        <ProfileUploadActivity.Provider value={report}><MainInformationForm
-          value={editor.draft}
-          source={initial.data}
-          onChange={editor.change}
-          disabled={editor.disabled}
-          errors={editor.errors}
-        /></ProfileUploadActivity.Provider>
+        <ProfileUploadActivity.Provider value={report}>
+          <ProfileUnsavedUploads.Provider value={reportUnsaved}>
+            <MainInformationForm
+              value={editor.draft}
+              source={initial.data}
+              onChange={editor.change}
+              disabled={editor.disabled}
+              errors={editor.errors}
+            />
+          </ProfileUnsavedUploads.Provider>
+        </ProfileUploadActivity.Provider>
       </form>
       <EditorMissing section={editor.server} fieldLabel={label} />
       <ProfileFileHistory kind="main_information"/>
@@ -321,7 +315,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
         save={() => void editor.save()}
         edit={() => editor.setEditing(true)}
       />
-      <UnsavedDialog {...editor.navigationGuard} />
+      <UnsavedDialog {...editor.navigationGuard} files={unsavedFiles.size > 0} />
     </>
   );
 }

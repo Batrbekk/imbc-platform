@@ -454,6 +454,32 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/versions"))).toBe(false);
   });
 
+  it("MAN-40: an uploaded file is marked unsaved until Save and leaving the section warns about it", async () => {
+    const post = "/api/v1/profiles/own/sections/personnel/files/organisation_chart";
+    sectionApi<PersonnelRead, PersonnelWrite>(
+      "personnel",
+      personnelSection(),
+      { [`POST ${post}`]: { status: 201, body: { upload: completedFile() } } },
+      (editable) => ({ editable, totalHeadcount: null, organisationCharts: [file(NEW_FILE)], cvs: [] }),
+    );
+    const { user } = renderRoute("/profile/personnel", { locale: "en" });
+    await user.upload(
+      await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),
+      pdf("New chart.pdf"),
+    );
+    const a = en.profileAttachments,
+      e = en.profileEditor;
+    expect(await within(chartRegion()).findByText(a.unsaved)).toBeTruthy();
+    expect(within(chartRegion()).getByText(a.unsavedHint.replace("{save}", e.save))).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: /^Contacts,/ }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText(e.unsavedFiles.replace("{save}", e.save), { exact: false })).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: e.stay }));
+    await user.click(screen.getByRole("button", { name: e.save }));
+    await screen.findByText(e.saved);
+    expect(within(chartRegion()).queryByText(a.unsaved)).toBeNull();
+  });
+
   it("known unavailable captured bytes show localized metadata and no download", async () => {
     sectionApi<PersonnelRead, PersonnelWrite>(
       "personnel",

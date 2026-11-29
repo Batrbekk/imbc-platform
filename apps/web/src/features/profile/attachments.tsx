@@ -11,7 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
 import { cn } from "@/lib/utils";
-import { ProfileUploadActivity } from "./upload-activity";
+import { ProfileUnsavedUploads, ProfileUploadActivity } from "./upload-activity";
 import { canDownloadFile, fileAvailabilityKey } from "./file-capabilities";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { ProfileRowActions } from "./form-fields";
@@ -46,7 +46,9 @@ export function ProfileAttachments({
   const scope = useOwnProfileScope();
   const cache = useQueryClient();
   const reportActivity = useContext(ProfileUploadActivity),
+    reportUnsaved = useContext(ProfileUnsavedUploads),
     activityId = useId();
+  const editor = useTranslations("profileEditor");
   const format = useFormat();
   const input = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<Record<string, ProfileFile>>({});
@@ -70,6 +72,14 @@ export function ProfileAttachments({
   const error = useFieldMessage(errors[path]);
   const known = new Map(Object.values(uploads).map((file) => [file.fileId, file]));
   for (const file of files) known.set(file.fileId, file);
+  // MAN-40: a file uploaded here is bound to the section only by "Save draft"; until then it is marked.
+  const saved = new Set(files.map((file) => file.fileId));
+  const unsaved = ids.filter((id) => id in uploads && !saved.has(id));
+  const hasUnsaved = !disabled && unsaved.length > 0;
+  useLayoutEffect(() => {
+    reportUnsaved(activityId, hasUnsaved);
+    return () => reportUnsaved(activityId, false);
+  }, [reportUnsaved, activityId, hasUnsaved]);
   async function upload(selected: FileList | null) {
     if (!selected?.length || disabled || uploading || !scope.allowed || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
     setUploading(true);
@@ -158,8 +168,14 @@ export function ProfileAttachments({
                     · {format.dateTime(file?.uploadedAt)}
                   </p>
                 </div>
-                <Badge variant="secondary">{t(`state.${state}`)}</Badge>
+                <div className="flex flex-wrap gap-1">
+                  {hasUnsaved && unsaved.includes(id) && <Badge variant="outline">{t("unsaved")}</Badge>}
+                  <Badge variant="secondary">{t(`state.${state}`)}</Badge>
+                </div>
               </div>
+              {hasUnsaved && unsaved.includes(id) && (
+                <p className="text-xs text-muted-foreground">{t("unsavedHint", { save: editor("save") })}</p>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {canDownloadFile(file) && file && (
                   <a
