@@ -4821,5 +4821,17 @@
     "openFile": "Open {kind}",
     "published": "Published",
     "remove": "Remove: {name}"
+  },
+  "catalogVisibility": {
+    "visible": "Operators see this company in the catalogue.",
+    "hidden": "Operators do not see this company yet:",
+    "reason": {
+      "not_verified": "the profile is not verified.",
+      "no_diligence_result": "there is no due-diligence result. The profile appears once the result is green or amber.",
+      "diligence_red": "the due-diligence result is red. The profile appears once an SME sets green or amber.",
+      "archived": "the company is archived in the register.",
+      "projection_pending": "the catalogue is still being updated. Reload the page in a minute."
+    },
+    "setResult": "Set the check result"
   }
 }

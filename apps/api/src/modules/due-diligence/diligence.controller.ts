@@ -17,6 +17,11 @@ export class DiligenceController {
   read(@Auth() auth: AuthContext, @Req() req: Request, @Param('profileId') profileId: string) {
     return this.diligence.read({ actor: auth.user, ip: auditIp(req) }, profileId);
   }
+  @Get('visibility')
+  @Can('imbc_records.read')
+  visibility(@Auth() auth: AuthContext, @Req() req: Request, @Param('profileId') profileId: string) {
+    return this.diligence.visibility({ actor: auth.user, ip: auditIp(req) }, profileId);
+  }
   @Get('history')
   @Can('imbc_records.read')
   history(

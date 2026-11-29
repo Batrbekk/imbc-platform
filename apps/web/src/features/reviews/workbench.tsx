@@ -10,6 +10,7 @@ import { buttonClass, Button as PortalButton } from "@/portal/ui/button";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Panel } from "@/portal/ui/panel";
 import { PreviewContent } from "@/features/manufacturer-portal/preview";
+import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
 import { compareSection } from "./comparison";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -343,6 +344,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
           {closed.retainKinds.length > 0 && (
             <p>{t("retainedSections", { sections: closed.retainKinds.map((k) => sectionName(k)).join(", ") })}</p>
           )}
+          <CatalogVisibilityNotice profileId={closed.profileId} refreshKey={closed.closedAt} />
         </section>
       ) : (
         <>

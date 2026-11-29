@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
+  catalogVisibilitySchema,
   diligenceReadSchema,
   diligenceOverrideWriteSchema,
   diligenceEnhancedWriteSchema,
   diligenceHistorySchema,
+  type CatalogVisibility,
   type DiligenceRead,
   type DiligenceOverrideWrite,
   type DiligenceEnhancedWrite,
@@ -89,7 +91,8 @@ export async function readDiligence(tx: Database, scope: Scope): Promise<Diligen
         'reportFileVersionId',r.report_file_version_id,
         'reportFileVersionNumber',(select version_number from file_version where id=r.report_file_version_id and file_object_id=r.report_file_id),
         'report',${diligenceFileDescriptor(sql`r.report_file_id`,sql`r.report_file_version_id`,sql`r.organization_id`,sql`'due_diligence_report'`)},
-        'overriddenBy',r.overridden_by,'overriddenAt',case when r.overridden_at is null then null else
+        'overriddenBy',r.overridden_by,
+        'overriddenAt',case when r.overridden_at is null then null else
           to_char(r.overridden_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end,
         'enhanced',r.enhanced,'enhancedComment',r.enhanced_comment,'enhancedReportFileId',r.enhanced_report_file_id,
         'enhancedReportFileVersionId',r.enhanced_report_file_version_id,
@@ -173,6 +176,40 @@ export class DiligenceService {
   }
   read(input: ActorInput, profileId: string): Promise<DiligenceRead> {
     return this.run(input, profileId, false, readDiligence);
+  }
+
+  /**
+   * IMBC-11, REV-07: operator visibility as the catalogue decides it (catalog_visible +
+   * catalog_projection_current), with the first reason that keeps a profile out of it.
+   */
+  visibility(input: ActorInput, profileId: string): Promise<CatalogVisibility> {
+    return this.run(input, profileId, false, async (tx, scope) => {
+      const row = (
+        await tx.execute<{ verified: boolean; result: 'green' | 'amber' | 'red' | null; archived: boolean; visible: boolean }>(sql`
+        select (p.status='verified' and p.verified_at is not null) as verified,
+          (select d.result from due_diligence_record d where d.profile_id=p.id and d.organization_id=p.organization_id) as result,
+          exists(select from admin_registry_state a where a.profile_id=p.id and a.archived) as archived,
+          (exists(select 1 from catalog_visible c where c.profile_id=p.id and c.organization_id=p.organization_id)
+            and catalog_projection_current(p.id)) as visible
+        from manufacturer_profile p where p.id=${scope.profileId} and p.organization_id=${scope.organizationId}`)
+      ).rows[0]!;
+      const hiddenReason = row.visible
+        ? null
+        : !row.verified
+          ? 'not_verified'
+          : row.archived
+            ? 'archived'
+            : row.result === null
+              ? 'no_diligence_result'
+              : row.result === 'red'
+                ? 'diligence_red'
+                : 'projection_pending';
+      return parseResponse(
+        catalogVisibilitySchema,
+        { profileId: scope.profileId, visibleToOperators: row.visible, hiddenReason, diligenceResult: row.result },
+        'видимость профиля для операторов',
+      );
+    });
   }
 
   /** Full operation snapshots; fixed bounded pagination, IDs/timestamps remain exact and reports stay Class C. */

@@ -176,6 +176,28 @@ export const diligenceReadSchema = z
   });
 export type DiligenceRead = z.infer<typeof diligenceReadSchema>;
 
+/**
+ * IMBC-11, REV-07: whether operators see the profile now, and if not, why. For IMBC staff with
+ * `imbc_records.read`; the manufacturer gets only a neutral flag (manufacturer portal).
+ * `projection_pending`: verified with green or amber, but the catalogue projection is not current yet.
+ */
+export const CATALOG_HIDDEN_REASONS = [
+  'not_verified',
+  'no_diligence_result',
+  'diligence_red',
+  'archived',
+  'projection_pending',
+] as const;
+export const catalogVisibilitySchema = z
+  .strictObject({
+    profileId: uuid,
+    visibleToOperators: z.boolean(),
+    hiddenReason: z.enum(CATALOG_HIDDEN_REASONS).nullable(),
+    diligenceResult: z.enum(DILIGENCE_RESULTS).nullable(),
+  })
+  .refine((v) => v.visibleToOperators === (v.hiddenReason === null), { message: 'visibility_reason_mismatch' });
+export type CatalogVisibility = z.infer<typeof catalogVisibilitySchema>;
+
 export const diligenceOverrideWriteSchema = z.strictObject({
   expectedUpdatedAt: diligenceTimestampSchema.nullable(),
   result: z.enum(DILIGENCE_RESULTS),

@@ -992,6 +992,48 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(within(after).queryByText(en.reviewWorkflow.pendingChanges)).toBeNull();
     expect(within(after).getByText(en.profile.statusValue.verified)).toBeTruthy();
   });
+  it("IMBC-11/REV-07: the result screen says whether operators see the verified profile", async () => {
+    const fixture = reviewFixture();
+    fixture.workbench.canSubmitResult = true;
+    fixture.workbench.sections.forEach((section, index) => {
+      section.decision = { id: uuid(1700 + index), outcome: "verified", comment: null, decidedAt: REVIEW_NEW_TIME };
+      section.items.forEach((item) => {
+        item.decision = section.decision;
+      });
+    });
+    stubReview(
+      "expert",
+      {
+        [`POST ${REVIEW_API}/submit-result`]: {
+          body: {
+            profileId: REVIEW_PROFILE,
+            assignmentId: REVIEW_ID,
+            profileStatus: "verified",
+            closedAt: REVIEW_NEW_TIME,
+            publishKinds: [],
+            retainKinds: [],
+          },
+        },
+        [`GET /api/v1/profiles/${REVIEW_PROFILE}/due-diligence/visibility`]: {
+          body: { profileId: REVIEW_PROFILE, visibleToOperators: false, hiddenReason: "diligence_red", diligenceResult: "red" },
+        },
+      },
+      fixture,
+    );
+    const { user } = mount("ru");
+    const publish = await screen.findByRole("button", { name: ru.smeReview.publish });
+    await waitFor(() => expect(publish.hasAttribute("disabled")).toBe(false));
+    await user.click(publish);
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: ru.reviewWorkflow.confirmResult }),
+    );
+    const result = await screen.findByRole("region", { name: ru.reviewWorkflow.resultSaved });
+    const notice = await within(result).findByRole("status");
+    expect(notice.textContent).toContain(ru.catalogVisibility.reason.diligence_red);
+    expect(within(notice).getByRole("link", { name: ru.catalogVisibility.setResult }).getAttribute("href")).toBe(
+      `/imbc/profiles/${REVIEW_PROFILE}/due-diligence`,
+    );
+  });
   it("subject keys use exact row/version identity rather than a stable identity or display name", () => {
     expect(reviewSubjectKey({ kind: "document", documentId: uuid(1) })).not.toBe(
       reviewSubjectKey({ kind: "document", documentId: uuid(2) }),

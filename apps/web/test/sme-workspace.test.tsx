@@ -5,6 +5,7 @@ import { SmeTasksPage, SmeOverviewPage } from "@/features/sme-tasks/pages";
 import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
+import en from "../messages/en.json";
 const json = (body: unknown) => Response.json(body);
 const u = (n: number) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const who = {
@@ -91,6 +92,29 @@ function setup() {
   });
 }
 describe("REV-01/02: live SME workspaces", () => {
+  it("IMBC-11/REV-07: the task card says why operators do not see the company and links to setting the result", async () => {
+    const api = setup();
+    const visibility = "/api/v1/profiles/" + row.profileId + "/due-diligence/visibility";
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (input, init) =>
+      String(input).endsWith(visibility)
+        ? json({ profileId: row.profileId, visibleToOperators: false, hiddenReason: "no_diligence_result", diligenceResult: null })
+        : base(input, init),
+    );
+    const { user } = renderRoute("/reviews?tab=free", { locale: "en", routes: [{ path: "/reviews", element: <SmeTasksPage /> }] });
+    await user.click(await screen.findByRole("button", { name: row.company }));
+    const detail = await screen.findByRole("dialog");
+    const notice = await waitFor(() => {
+      const node = detail.querySelector<HTMLElement>("[data-catalog-visibility]");
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(notice.getAttribute("data-catalog-visibility")).toBe("no_diligence_result");
+    expect(notice.textContent).toContain(en.catalogVisibility.hidden);
+    expect(notice.textContent).toContain(en.catalogVisibility.reason.no_diligence_result);
+    expect(notice.querySelector("a")?.getAttribute("href")).toBe("/imbc/profiles/" + row.profileId + "/due-diligence");
+    expect(notice.querySelector("a")?.textContent).toBe(en.catalogVisibility.setResult);
+  });
   it("opens the company records of a task directly from the real SME drawer and keeps this exact queue as the return address",async()=>{
     setup();const {user,router}=renderRoute("/reviews?tab=free",{locale:"en",routes:[{path:"/reviews",element:<SmeTasksPage/>},{path:"/imbc/profiles/:id/due-diligence",element:<p>Company record destination</p>}]});
     await user.click(await screen.findByRole("button",{name:row.company}));

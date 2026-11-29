@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import {InspectionHistory} from "@/features/sme-tasks/inspection-history";
 import { DiligenceCard } from "@/features/portal-diligence/card";
+import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
 import { useCatalogDownload } from "@/features/catalog-downloads/actions";
 import { useFormat } from "@/i18n/format";
 import type { Me } from "@/lib/session";
@@ -153,6 +154,11 @@ function InternalProfile({ company, back, showDiligence,session }: { company: Ca
               </div>
             ))}
             <p className="text-xs text-slate-500 mt-3">{published("noPublishedCard")}</p>
+            {showDiligence ? (
+              <div className="mt-3">
+                <CatalogVisibilityNotice profileId={company.profileId} />
+              </div>
+            ) : null}
             <div className="mt-3">
               <Link className={buttonClass({ small: true })} to={`/imbc/profiles/${company.profileId}/records`}
                 state={{ from: `/companies/${company.profileId}` }}>

@@ -798,6 +798,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
     await receive(g, receipt('green'));
     await service.refresh(g.profile, g.org);
     expect((await pool.query('select 1 from catalog_visible where profile_id=$1', [g.profile])).rowCount).toBe(0);
+    // IMBC-11, REV-07: staff see why operators do not see the company.
+    expect(await service.visibility({ actor: expert }, g.profile)).toEqual({
+      profileId: g.profile, visibleToOperators: false, hiddenReason: 'not_verified', diligenceResult: 'green',
+    });
     const submit = new ProfileSubmitService(appPool, new AuditService(appDb), boss, submissionHandlers());
     const review = new ProfileReviewService(appPool, new AuditService(appDb), boss);
     const candidates = await profileCandidateRevisions(db, { profileId: g.profile, organizationId: g.org });
@@ -828,6 +832,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
         comment: null,
       });
     await review.submitResult(expert, sent.assignmentId);
+    expect(await service.visibility({ actor: director }, g.profile)).toMatchObject({
+      visibleToOperators: true, hiddenReason: null, diligenceResult: 'green',
+    });
     const original = (await pool.query('select card from catalog_visible where profile_id=$1', [g.profile])).rows[0]
       .card;
     expect(original.verifiedSections.products.lines[0].capacityQuantity).toBe('9007199254740993');
@@ -870,6 +877,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
         overriddenAt: null,
       });
       expect(current.checks).toMatchObject([{ checkName: name, mark }]);
+      // An automatic red holds the profile until an SME clears it (IMBC-11).
+      expect((await service.visibility({ actor: expert }, g.profile)).hiddenReason).toBe('diligence_red');
     }
     const path = `/api/v1/profiles/${g.profile}/due-diligence`;
     expect((await http.get(path, 'expert')).status).toBe(200);
@@ -887,6 +896,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toMatchObject({
       record: { result: 'amber', adataResult: 'green', overriddenBy: expert.id },
+    });
+    const visibility = `${path}/visibility`;
+    for (const role of ['operator', 'observer'] as const) expect((await http.get(visibility, role)).status).toBe(403);
+    const seen = await http.get(visibility, 'director');
+    expect(seen.status).toBe(200);
+    expect(await seen.json()).toEqual({
+      profileId: g.profile, visibleToOperators: true, hiddenReason: null, diligenceResult: 'amber',
     });
     const restored = (await pool.query('select card from catalog_visible where profile_id=$1', [g.profile])).rows[0]
       .card;

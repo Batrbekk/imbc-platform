@@ -677,6 +677,27 @@ describe("внутренняя карточка без публикации и �
     expect(document.querySelectorAll("title")).toHaveLength(1);
   });
 
+  it("IMBC-11: внутренняя карточка говорит сотруднику IMBC, почему операторы не видят компанию", async () => {
+    stubApi({
+      ...privateFixtures,
+      "GET /api/auth/me": { body: me("director") },
+      [`GET ${API}`]: { body: internalCard(null) },
+      [`GET /api/v1/profiles/${ID}/due-diligence/visibility`]: {
+        body: { profileId: ID, visibleToOperators: false, hiddenReason: "no_diligence_result", diligenceResult: null },
+      },
+    });
+    renderRoute(`/companies/${ID}`, { locale: "en" });
+    await screen.findByRole("heading", { level: 1, name: "Synthetic Works LLP" });
+    const notice = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>("[data-catalog-visibility]");
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(notice.textContent).toContain(en.catalogVisibility.reason.no_diligence_result);
+    // The director reads the reason; only an SME can set the result (imbc_records.edit).
+    expect(notice.querySelector("a")).toBeNull();
+  });
+
   it("загрузка — скелет в шапке и четыре карточки; один заголовок вкладки", async () => {
     stubApi({...privateFixtures,
       "GET /api/auth/me": { body: me("operator") },

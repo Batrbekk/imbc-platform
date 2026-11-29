@@ -23,6 +23,7 @@ import { SearchInput } from "@/portal/ui/search-input";
 import { Tabs } from "@/portal/ui/tabs";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Panel } from "@/portal/ui/panel";
+import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
 import { Pagination } from "@/portal/ui/pagination";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -232,6 +233,9 @@ export function TaskDrawer({
             ) : !r.owner ? (
               <Button small disabled={busy} label={t("claim")} onClick={() => void change(r, "claim")} />
             ) : null
+          ) : null}
+          {client.canReadRecords && (r.kind === "initial_profile" || r.kind === "profile_changes") ? (
+            <CatalogVisibilityNotice profileId={r.profileId} refreshKey={r.closedAt} />
           ) : null}
           {!client.manager ? (
             <div className="flex flex-wrap gap-3">
