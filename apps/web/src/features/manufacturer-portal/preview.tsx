@@ -11,6 +11,7 @@ import { buttonClass } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
+import { fileUrl } from "@/features/company-profile/profile-data";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 const order: SectionKind[] = [
@@ -51,7 +52,7 @@ export function ManufacturerPreviewPage() {
     </>
   );
 }
-function PreviewContent({ view: v }: { view: ManufacturerPreview }) {
+export function PreviewContent({ view: v, embedded = false }: { view: ManufacturerPreview; embedded?: boolean }) {
   const t = useTranslations("manufacturerPortal"),
     label = useTranslations("profileEditor.sections"),
     p = useTranslations("profile"),
@@ -60,6 +61,7 @@ function PreviewContent({ view: v }: { view: ManufacturerPreview }) {
     prod = useTranslations("profileProduction"),
     fmt = usePortalFormat(),
     locale = useLocale() as "en" | "ru" | "kk";
+  const brand=useTranslations("manufacturerProfileWorkspace");
   const one = v.sections.main_information,
     person = v.sections.personnel,
     fac = v.sections.production;
@@ -89,6 +91,7 @@ function PreviewContent({ view: v }: { view: ManufacturerPreview }) {
     main_information: kv([
       [p("company"), one?.legalInformation.legalName ?? v.organizationName],
       [p("bin"), v.bin],
+      [brand("description"), one?.description],
       [e("productionAddress"), one?.legalInformation.legalAddress],
       [e("website"), one?.website],
       [e("companyPhone"), one?.companyPhone],
@@ -156,22 +159,24 @@ function PreviewContent({ view: v }: { view: ManufacturerPreview }) {
   return (
     <section
       className="space-y-4"
-      data-screen="MFR-PREVIEW"
+      data-screen={embedded ? undefined : "MFR-PREVIEW"}
       data-preview-profile={v.profileId}
       data-published={v.published}
     >
-      <div className="imbc-card p-4 flex flex-wrap items-center justify-between gap-3" data-manufacturer-preview>
-        <div className="flex items-center gap-2 min-w-0">
-          <Icon name="eye" />
-          <span>{t(v.published ? "previewPublished" : "previewUnpublished")}</span>
+      {!embedded && (
+        <div className="imbc-card p-4 flex flex-wrap items-center justify-between gap-3" data-manufacturer-preview>
+          <div className="flex items-center gap-2 min-w-0">
+            <Icon name="eye" />
+            <span>{t(v.published ? "previewPublished" : "previewUnpublished")}</span>
+          </div>
+          <Link className={buttonClass({})} to="/profile">
+            <Icon name="arrow-left" />
+            {t("previewBack")}
+          </Link>
         </div>
-        <Link className={buttonClass({})} to="/profile">
-          <Icon name="arrow-left" />
-          {t("previewBack")}
-        </Link>
-      </div>
+      )}
       <div className="imbc-card p-5 flex items-center gap-3">
-        <CompanyLogo large name={v.organizationName} />
+        {one?.logo&&fileUrl(one.logo)&&["image/png","image/jpeg"].includes(one.logo.mediaType??"") ? <img src={fileUrl(one.logo)!} className="mfr-logo" alt={brand("logo")}/> : <CompanyLogo large name={v.organizationName} />}
         <h1 className="page-title">{v.organizationName}</h1>
       </div>
       <nav className="profile-tabs flex flex-wrap gap-3" aria-label={t("previewCard")}>

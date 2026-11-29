@@ -1,12 +1,25 @@
-import { can, SECTION_KINDS, type ReviewSubmitResult, type SectionKind } from "@imbc/contracts";
+import { can, SECTION_KINDS, type Locale, type ReviewSubmitResult, type SectionKind } from "@imbc/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBeforeUnload, useBlocker, useLocation } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@/portal/ui/badge";
+import { Icon } from "@/portal/ui/icon";
+import { buttonClass, Button as PortalButton } from "@/portal/ui/button";
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
+import { Panel } from "@/portal/ui/panel";
+import { PreviewContent } from "@/features/manufacturer-portal/preview";
+import { compareSection } from "./comparison";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
@@ -14,104 +27,570 @@ import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
-import { ReviewDecisionEditor } from "./decision-editor";
+import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { reviewAuthorityLost, reviewSectionFileBlocked, reviewUnverifiableItems } from "./data";
 
 export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) {
-  const t = useTranslations("reviewWorkflow"), sectionName = useTranslations("profileEditor.sections"), profile = useTranslations("profile"), format = useFormat();
-  const me = useMe(), actor = me.data?.user, client = useQueryClient(), location = useLocation();
+  const t = useTranslations("reviewWorkflow"),
+    sectionName = useTranslations("profileEditor.sections"),
+    profile = useTranslations("profile"),
+    format = useFormat();
+  const msg = useTranslations(),
+    r = useTranslations("smeReview"),
+    locale = useLocale() as Locale,
+    small = useSmallScreen();
+  const [preview, setPreview] = useState(false),
+    [context, setContext] = useState(false),
+    [picked, setPicked] = useState<SectionKind | null>(null);
+  const editorCommands = useRef<ReviewShortcuts>(null);
+  const me = useMe(),
+    actor = me.data?.user,
+    client = useQueryClient(),
+    location = useLocation();
   const allowed = actor?.role === "expert" && can(actor.role, "profile.verify") !== null;
   const from: unknown = (location.state as { from?: unknown } | null)?.from;
   const back = typeof from === "string" && (from === "/reviews" || from.startsWith("/reviews?")) ? from : "/reviews";
-  const key = [...reviewKeys.workbench(assignmentId), actor?.id], started = useRef(false);
-  const [opened, setOpened] = useState(false), [active, setActive] = useState<SectionKind>("main_information"), [blockedKinds, setBlockedKinds] = useState<Partial<Record<SectionKind, boolean>>>({});
-  const [confirm, setConfirm] = useState(false), [closed, setClosed] = useState<ReviewSubmitResult | null>(null);
-  const [authorityError, setAuthorityError] = useState<unknown>(null), [reloadingAuthority, setReloadingAuthority] = useState(false);
-  const authorityLost = useCallback((error: unknown) => {
-    setAuthorityError(error); setConfirm(false);
-    // Keep drafts mounted, but mark server metadata stale without issuing another automatic write/read.
-    void client.invalidateQueries({ queryKey: [...reviewKeys.workbench(assignmentId), actor?.id], refetchType: "none" });
-  }, [client, assignmentId, actor?.id]);
+  const key = [...reviewKeys.workbench(assignmentId), actor?.id],
+    started = useRef(false);
+  const [opened, setOpened] = useState(false),
+    [blockedKinds, setBlockedKinds] = useState<Partial<Record<SectionKind, boolean>>>({});
+  const [confirm, setConfirm] = useState(false),
+    [closed, setClosed] = useState<ReviewSubmitResult | null>(null);
+  const [authorityError, setAuthorityError] = useState<unknown>(null),
+    [reloadingAuthority, setReloadingAuthority] = useState(false);
+  const authorityLost = useCallback(
+    (error: unknown) => {
+      setAuthorityError(error);
+      setConfirm(false);
+      // Keep drafts mounted, but mark server metadata stale without issuing another automatic write/read.
+      void client.invalidateQueries({
+        queryKey: [...reviewKeys.workbench(assignmentId), actor?.id],
+        refetchType: "none",
+      });
+    },
+    [client, assignmentId, actor?.id],
+  );
   const trigger = useRef<HTMLButtonElement>(null);
-  const open = useMutation({ mutationFn: () => reviewsApi.open(assignmentId), retry: false, onSuccess: data => { client.setQueryData(key, data); setOpened(true); void client.invalidateQueries({ queryKey: reviewKeys.queues }); } });
-  useEffect(() => { if (allowed && !started.current) { started.current = true; open.mutate(); } }, [allowed, open]);
-  const workbench = useQuery({ queryKey: key, queryFn: async ({ signal }) => {
-    const data = await reviewsApi.read(assignmentId, signal);
-    if (data.assignment.id !== assignmentId) throw new ApiError(409, "assignment_changed", "");
-    if (data.assignment.expertId !== actor?.id) throw new ApiError(403, "forbidden", "");
-    return data;
-  }, enabled: allowed && opened && !closed && authorityError === null,
-    staleTime: 0, refetchOnWindowFocus: true });
-  const exact = workbench.data, sections = useQueries({ queries: SECTION_KINDS.map(kind => ({ queryKey: [...reviewKeys.section(assignmentId, kind), actor?.id],
-    enabled: allowed && opened && !closed && !workbench.isError && authorityError === null,
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const response = await reviewsApi.section(assignmentId, kind, signal), expected = exact?.sections.find(value => value.kind === kind);
-      if (response.kind !== kind || !expected || response.revisionId !== expected.revisionId) throw new ApiError(409, "review_section_changed", "");
-      return response;
-    }, refetchOnWindowFocus: false,
-  })) });
-  const graph: ReviewReadMap = Object.fromEntries(sections.flatMap(query => query.data ? [[query.data.kind, query.data]] : []));
-  const submit = useMutation({ mutationFn: () => reviewsApi.submit(assignmentId), retry: false, onSuccess: data => { setClosed(data); setConfirm(false); void client.invalidateQueries({ queryKey: reviewKeys.queues }); },
-    onError: error => { if (reviewAuthorityLost(error)) authorityLost(error); } });
-  const dirty = Object.values(blockedKinds).some(Boolean), navigating = dirty || submit.isPending;
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => navigating && currentLocation.pathname !== nextLocation.pathname);
-  useBeforeUnload(useCallback(event => { if (navigating) { event.preventDefault(); event.returnValue = ""; } }, [navigating]));
-  const blocked = useCallback((kind: SectionKind, value: boolean) => setBlockedKinds(current => current[kind] === value ? current : { ...current, [kind]: value }), []);
+  const open = useMutation({
+    mutationFn: () => reviewsApi.open(assignmentId),
+    retry: false,
+    onSuccess: (data) => {
+      client.setQueryData(key, data);
+      setOpened(true);
+      void client.invalidateQueries({ queryKey: reviewKeys.queues });
+    },
+  });
+  useEffect(() => {
+    if (allowed && !small && !started.current) {
+      started.current = true;
+      open.mutate();
+    }
+  }, [allowed, small, open]);
+  const workbench = useQuery({
+    queryKey: key,
+    queryFn: async ({ signal }) => {
+      const data = await reviewsApi.read(assignmentId, signal);
+      if (data.assignment.id !== assignmentId) throw new ApiError(409, "assignment_changed", "");
+      if (data.assignment.expertId !== actor?.id) throw new ApiError(403, "forbidden", "");
+      return data;
+    },
+    enabled: allowed && (opened || small) && !closed && authorityError === null,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const exact = allowed ? workbench.data : undefined,
+    sections = useQueries({
+      queries: SECTION_KINDS.map((kind) => ({
+        queryKey: [...reviewKeys.section(assignmentId, kind), actor?.id, small],
+        enabled: allowed && (opened || small) && !!exact && !closed && !workbench.isError && authorityError === null,
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          const response = await reviewsApi.section(assignmentId, kind, signal, small),
+            expected = exact?.sections.find((value) => value.kind === kind);
+          if (response.kind !== kind || !expected || response.revisionId !== expected.revisionId)
+            throw new ApiError(409, "review_section_changed", "");
+          return response;
+        },
+        refetchOnWindowFocus: false,
+      })),
+    });
+  const graph: ReviewReadMap = Object.fromEntries(
+    sections.flatMap((query) => (query.data ? [[query.data.kind, query.data]] : [])),
+  );
+  const submit = useMutation({
+    mutationFn: () => reviewsApi.submit(assignmentId),
+    retry: false,
+    onSuccess: (data) => {
+      setClosed(data);
+      setConfirm(false);
+      void client.invalidateQueries({ queryKey: reviewKeys.queues });
+    },
+    onError: (error) => {
+      if (reviewAuthorityLost(error)) authorityLost(error);
+    },
+  });
+  const dirty = Object.values(blockedKinds).some(Boolean),
+    navigating = dirty || submit.isPending;
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => navigating && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useBeforeUnload(
+    useCallback(
+      (event) => {
+        if (navigating) {
+          event.preventDefault();
+          event.returnValue = "";
+        }
+      },
+      [navigating],
+    ),
+  );
+  const blocked = useCallback(
+    (kind: SectionKind, value: boolean) =>
+      setBlockedKinds((current) => (current[kind] === value ? current : { ...current, [kind]: value })),
+    [],
+  );
   const reload = async () => {
     setReloadingAuthority(true);
     try {
-      const result = await workbench.refetch(); if (result.isError || !result.data) throw result.error;
+      const result = await workbench.refetch();
+      if (result.isError || !result.data) throw result.error;
       if (result.data.assignment.id !== assignmentId) throw new ApiError(409, "assignment_changed", "");
       if (result.data.assignment.expertId !== actor?.id) throw new ApiError(403, "forbidden", "");
-      setAuthorityError(null); return result.data;
-    } catch (error) { if (reviewAuthorityLost(error)) authorityLost(error); throw error; }
-    finally { setReloadingAuthority(false); }
+      setAuthorityError(null);
+      return result.data;
+    } catch (error) {
+      if (reviewAuthorityLost(error)) authorityLost(error);
+      throw error;
+    } finally {
+      setReloadingAuthority(false);
+    }
   };
-  const changed = authorityError !== null || reloadingAuthority || workbench.isError || sections.some(query => query.error instanceof ApiError && [403, 409].includes(query.error.status));
-  const unavailable = sections.some(query => query.isError || query.isPending || query.isFetching);
+  const changed =
+    authorityError !== null ||
+    reloadingAuthority ||
+    workbench.isError ||
+    sections.some((query) => query.error instanceof ApiError && [403, 409].includes(query.error.status));
+  const unavailable = sections.some((query) => query.isError || query.isPending || query.isFetching);
   const title = exact?.organizationName ? t("reviewTitle", { name: exact.organizationName }) : t("workbenchTitle");
-  return <div className="mx-auto flex min-w-0 max-w-6xl flex-col gap-5">
-    <PageTitle title={title} /><h1 className="whitespace-pre-wrap break-words text-2xl font-semibold tracking-tight">{title}</h1>
-    <div><Link className={cn(buttonVariants({ variant: "outline", size: "sm" }))} to={back}>{t("backToQueue")}</Link></div>
-    {me.isPending ? <p role="status">{t("loading")}</p> : !allowed ? <ReviewFailure error={new ApiError(403, "forbidden", "")} />
-      : open.isError ? <ReviewFailure error={open.error} retry={() => open.mutate()} /> : !opened || !exact ? <p role="status">{t("opening")}</p> : closed ? <section className="space-y-3 rounded-lg border p-4" aria-label={t("resultSaved")}>
-        <h2 className="font-semibold">{t("resultSaved")}</h2><p>{profile(`statusValue.${closed.profileStatus}`)}</p>
-        <p className="text-sm text-muted-foreground">{format.dateTime(closed.closedAt)}</p>
-        {closed.publishKinds.length > 0 && <p>{t("publishedSections", { sections: closed.publishKinds.map(kind => sectionName(kind)).join(", ") })}</p>}
-        {closed.retainKinds.length > 0 && <p>{t("retainedSections", { sections: closed.retainKinds.map(kind => sectionName(kind)).join(", ") })}</p>}
-      </section> : <>
-        <div className="flex flex-wrap items-center gap-3"><Badge variant="secondary">{exact.hasPendingChanges ? t("pendingChanges") : profile(`statusValue.${exact.profileStatus}`)}</Badge>
-          <p className="text-sm text-muted-foreground">{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</p>
+  const previewQuery = useQuery({
+    queryKey: ["review-operator-preview", assignmentId, actor?.id, actor?.organizationId],
+    enabled: allowed && preview && !closed && !changed && !!exact,
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const data = await reviewsApi.preview(assignmentId, signal);
+      if (data.profileId !== exact?.profileId || data.accountId !== actor?.id) throw new ApiError(403, "forbidden", "");
+      return data;
+    },
+  });
+  const diffs = Object.fromEntries(Object.entries(graph).map(([k, v]) => [k, compareSection(v, msg, locale, format)]));
+  const diff = exact?.hasPendingChanges === true,
+    required = exact?.sections.filter((v) => v.reviewRequired) ?? [];
+  const active = picked ?? (diff ? required[0]?.kind : undefined) ?? "main_information";
+  const ordered = diff && !context ? required : (exact?.sections ?? []),
+    pos = ordered.findIndex((v) => v.kind === active);
+  const rejected = exact?.sections.some((v) => v.reviewRequired && v.decision?.outcome === "rejected");
+  const submitDisabled =
+    !exact?.canSubmitResult || dirty || changed || unavailable || workbench.isFetching || submit.isPending;
+  const nav = (v: NonNullable<typeof exact>["sections"][number]) => (
+    <button
+      key={v.kind}
+      type="button"
+      className="review-nav-item"
+      aria-label={
+        sectionName(v.kind) + " · " + (v.decision ? t(`outcome.${v.decision.outcome}`) : t("decisionMissing"))
+      }
+      aria-current={v.kind === active ? "page" : undefined}
+      onClick={() => setPicked(v.kind)}
+    >
+      <Icon
+        name={
+          v.decision?.outcome === "rejected" ? "chat-text" : v.decision ? "check-circle" : diff ? "git-diff" : "circle"
+        }
+      />
+      <span>
+        <strong>{sectionName(v.kind)}</strong>
+        {!diff && <small>{v.decision ? t(`outcome.${v.decision.outcome}`) : r("unchecked")}</small>}
+      </span>
+      {!!diffs[v.kind]?.length && <Badge label={format.number(diffs[v.kind]?.length ?? 0)} tone="info" />}
+    </button>
+  );
+  const bin = !changed && graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
+  return (
+    <section className="review-page" data-screen={diff ? "SME-REVIEW-DIFF" : "SME-REVIEW-INITIAL"}>
+      <PageTitle title={title} />
+      <header className="imbc-card review-heading">
+        <nav className="profile-breadcrumbs" aria-label={r("tasks")}>
+          <Link className={buttonClass({ small: true })} aria-label={t("backToQueue")} to={back}>
+            <Icon name="arrow-left" />
+            <span>{r("tasks")}</span>
+          </Link>
+          <span>/</span>
+          <span>{r(diff ? "diff" : "initial")}</span>
+        </nav>
+        <div className="review-identity">
+          <div>
+            <h1 className="page-title" aria-label={title}>
+              {exact?.organizationName ?? title}
+            </h1>
+            {exact && (
+              <div className="review-meta">
+                {bin && (
+                  <span>
+                    {msg("profile.bin")} <b className="tabular-nums">{bin}</b>
+                  </span>
+                )}
+                <Badge tone="info" label={diff ? t("pendingChanges") : profile(`statusValue.${exact.profileStatus}`)} />
+                {actor?.fullName && <Badge label={actor.fullName} />}
+              </div>
+            )}
+          </div>
+          {exact && !closed && (
+            <div className="review-decisions">
+              {!diff && (
+                <PortalButton
+                  small
+                  label={r("preview")}
+                  icon="eye"
+                  disabled={changed}
+                  onClick={() => setPreview(true)}
+                />
+              )}{" "}
+              {small ? (
+                <Badge label={r("locked")} />
+              ) : (
+                <>
+                  <PortalButton
+                    small
+                    icon="arrow-u-up-left"
+                    label={r(diff ? "reject" : "return")}
+                    disabled={submitDisabled || !rejected}
+                    onClick={() => setConfirm(true)}
+                  />
+                  <button
+                    type="button"
+                    ref={trigger}
+                    className={buttonClass({ primary: true, small: true })}
+                    aria-label={t("submitResult")}
+                    disabled={submitDisabled || !!rejected}
+                    onClick={() => setConfirm(true)}
+                  >
+                    <Icon name="check" />
+                    <span>{r(diff ? "approve" : "publish")}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
-        <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${exact.profileId}/agar-cdp`} state={{from:location.pathname}}>AGAR / CDP</Link>
-        <p className="text-sm text-muted-foreground">{t("frozenHint")}</p><p className="text-sm">{t("contactReminder")}</p>
-        {workbench.isError && <ReviewFailure error={workbench.error} retry={() => void reload().catch(() => undefined)} />}
-        {authorityError !== null && <section className="space-y-3" aria-label={t("reload")}>
-          <ReviewFailure error={authorityError} /><p className="text-sm">{t("reloadPreservesIntent")}</p>
-          <Button variant="outline" disabled={reloadingAuthority} onClick={() => void reload().catch(() => undefined)}>{t("reload")}</Button>
-        </section>}
-        <nav aria-label={t("sections")} className="flex flex-wrap gap-2">{exact.sections.map(section => <Button key={section.kind} variant={active === section.kind ? "default" : "outline"} aria-pressed={active === section.kind} onClick={() => setActive(section.kind)}>
-          {sectionName(section.kind)} · {section.decision ? t(`outcome.${section.decision.outcome}`) : t("decisionMissing")}{!section.reviewRequired && ` · ${t("retained")}`}
-        </Button>)}</nav>
-        {exact.sections.map(metadata => {
-          const query = sections[SECTION_KINDS.indexOf(metadata.kind)];
-          return <section key={metadata.revisionId} hidden={active !== metadata.kind || workbench.isError} className="min-w-0 space-y-4" aria-label={sectionName(metadata.kind)}>
-            <h2 className="text-xl font-semibold">{sectionName(metadata.kind)}</h2>
-            {!workbench.isError && (query?.isError ? <ReviewFailure error={query.error} retry={() => void query.refetch()} /> : !query?.data ? <p role="status">{t("loading")}</p> : <ReviewSectionView section={query.data} graph={graph} />)}
-            <ReviewDecisionEditor assignmentId={assignmentId} section={metadata} disabled={changed || unavailable || submit.isPending || workbench.isFetching}
-              unverifiable={query?.data ? reviewUnverifiableItems(query.data) : new Set()} fileBlocked={query?.data ? reviewSectionFileBlocked(query.data) : true}
-              blocked={blocked} saved={() => { void client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId) }); }} reload={reload} authorityLost={authorityLost} />
-          </section>;
-        })}
-        {submit.isError && <ReviewFailure error={submit.error} retry={() => void workbench.refetch()} />}
-        {dirty && <p role="status" className="text-sm text-muted-foreground">{t("saveBeforeResult")}</p>}
-        <div><Button ref={trigger} disabled={!exact.canSubmitResult || dirty || changed || unavailable || workbench.isFetching || submit.isPending} onClick={() => setConfirm(true)}>{t("submitResult")}</Button></div>
-      </>}
-    <Dialog open={confirm} onOpenChange={value => { if (!submit.isPending) setConfirm(value); }}><DialogContent finalFocus={trigger} showCloseButton={false} className="grid-cols-[minmax(0,1fr)] max-h-[90dvh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{t("submitResult")}</DialogTitle><DialogDescription>{t(exact?.hasPendingChanges ? "submitChangesHint" : "submitInitialHint")}</DialogDescription></DialogHeader>
-      <DialogFooter><Button variant="outline" disabled={submit.isPending} onClick={() => setConfirm(false)}>{t("cancel")}</Button><Button disabled={submit.isPending || dirty || !exact?.canSubmitResult || changed || unavailable} onClick={() => submit.mutate()}>{submit.isPending ? t("submitting") : t("confirmResult")}</Button></DialogFooter>
-    </DialogContent></Dialog>
-    <UnsavedDialog open={blocker.state === "blocked"} stay={() => { if (blocker.state === "blocked") blocker.reset(); }} leave={() => { if (blocker.state === "blocked") blocker.proceed(); }} />
-  </div>;
+        {exact && (
+          <div className="review-counters">
+            <Icon name={diff ? "git-diff" : "list-checks"} />
+            <span>
+              {diff
+                ? r("sectionsChanged", { count: format.number(required.length) })
+                : r("reviewed", { count: format.number(exact.sections.filter((v) => v.decision).length) })}
+            </span>
+            <span>
+              {diff
+                ? unavailable || required.some((section) => !diffs[section.kind])
+                  ? "—"
+                  : r("fieldsChanged", {
+                      count: format.number(Object.values(diffs).reduce((n, d) => n + (d?.length ?? 0), 0)),
+                    })
+                : r("notes", { count: format.number(exact.sections.filter((v) => v.decision?.comment).length) })}
+            </span>
+          </div>
+        )}
+      </header>
+      {me.isPending ? (
+        <p role="status">{t("loading")}</p>
+      ) : !allowed ? (
+        <ReviewFailure error={new ApiError(403, "forbidden", "")} />
+      ) : open.isError && !small ? (
+        <ReviewFailure error={open.error} retry={() => open.mutate()} />
+      ) : !exact || (!opened && !small) ? (
+        workbench.isError ? (
+          <ReviewFailure error={workbench.error} retry={() => void workbench.refetch()} />
+        ) : (
+          <p role="status">{t("opening")}</p>
+        )
+      ) : closed ? (
+        <section className="profile-card" aria-label={t("resultSaved")}>
+          <h2>{t("resultSaved")}</h2>
+          <p>{profile(`statusValue.${closed.profileStatus}`)}</p>
+          <p>{format.dateTime(closed.closedAt)}</p>
+          {closed.publishKinds.length > 0 && (
+            <p>{t("publishedSections", { sections: closed.publishKinds.map((k) => sectionName(k)).join(", ") })}</p>
+          )}
+          {closed.retainKinds.length > 0 && (
+            <p>{t("retainedSections", { sections: closed.retainKinds.map((k) => sectionName(k)).join(", ") })}</p>
+          )}
+        </section>
+      ) : (
+        <>
+          {workbench.isError && (
+            <ReviewFailure error={workbench.error} retry={() => void reload().catch(() => undefined)} />
+          )}
+          {authorityError !== null && (
+            <section className="space-y-3" aria-label={t("reload")}>
+              <ReviewFailure error={authorityError} />
+              <p className="text-sm">{t("reloadPreservesIntent")}</p>
+              <Button
+                variant="outline"
+                disabled={reloadingAuthority}
+                onClick={() => void reload().catch(() => undefined)}
+              >
+                {t("reload")}
+              </Button>
+            </section>
+          )}
+          <div className="review-columns">
+            <aside className="profile-card review-sidebar">
+              <h2>{r(diff ? "changed" : "navigation")}</h2>
+              <nav aria-label={t("sections")}>
+                {(diff ? required : exact.sections).map(nav)}
+                {diff && required.length < exact.sections.length && (
+                  <div className="review-unchanged">
+                    <button
+                      type="button"
+                      className="review-context-toggle"
+                      aria-expanded={context}
+                      onClick={() => {
+                        if (context && !required.some((v) => v.kind === active)) setPicked(null);
+                        setContext(!context);
+                      }}
+                    >
+                      <Icon name={context ? "caret-down" : "caret-right"} />
+                      {r("unchanged")}
+                    </button>
+                    {context && exact.sections.filter((v) => !v.reviewRequired).map(nav)}
+                  </div>
+                )}
+              </nav>
+            </aside>
+            <article className="review-workspace mfr-stack">
+              {exact.sections.map((metadata) => {
+                const query = sections[SECTION_KINDS.indexOf(metadata.kind)],
+                  v = query?.data,
+                  delta = diffs[metadata.kind];
+                const locked =
+                  small ||
+                  changed ||
+                  unavailable ||
+                  submit.isPending ||
+                  workbench.isFetching ||
+                  !metadata.reviewRequired;
+                const itemChecks = metadata.items.filter(
+                  (x) => x.subject.kind === "certificate" || x.subject.kind === "document",
+                );
+                return (
+                  <section
+                    key={metadata.revisionId}
+                    hidden={active !== metadata.kind || workbench.isError}
+                    className="mfr-stack"
+                    aria-label={sectionName(metadata.kind)}
+                  >
+                    <div className="review-section-title">
+                      <h2>{sectionName(metadata.kind)}</h2>
+                      {!small && metadata.reviewRequired && (
+                        <div className="review-section-actions">
+                          <PortalButton
+                            small
+                            icon="check"
+                            label={r("accept")}
+                            disabled={
+                              locked ||
+                              !!blockedKinds[metadata.kind] ||
+                              !!metadata.decision?.comment ||
+                              metadata.decision?.outcome === "verified" ||
+                              !v ||
+                              reviewSectionFileBlocked(v) ||
+                              itemChecks.some((x) => x.decision?.outcome !== "verified")
+                            }
+                            onClick={() => editorCommands.current?.accept()}
+                          />
+                          <PortalButton
+                            small
+                            icon="plus"
+                            label={r("addRemark")}
+                            disabled={locked}
+                            onClick={() => editorCommands.current?.remark()}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {workbench.isError ? null : query?.isError ? (
+                      <ReviewFailure error={query.error} retry={() => void query.refetch()} />
+                    ) : !v ? (
+                      <p role="status">{t("loading")}</p>
+                    ) : diff && metadata.reviewRequired ? (
+                      <>
+                        {delta ? (
+                          delta.length ? (
+                            delta.map((field) => (
+                              <article className="profile-card review-diff-card" key={field.key}>
+                                <header>
+                                  <div>
+                                    <h3>{field.label}</h3>
+                                    <Badge
+                                      label={r(
+                                        field.before === null ? "added" : field.after === null ? "removed" : "modified",
+                                      )}
+                                      tone={
+                                        field.before === null ? "success" : field.after === null ? "neutral" : "info"
+                                      }
+                                    />
+                                  </div>
+                                  {!small && (
+                                    <PortalButton
+                                      small
+                                      icon="chat-text"
+                                      label={r("remark")}
+                                      disabled={locked}
+                                      onClick={() => editorCommands.current?.remark(field.label)}
+                                    />
+                                  )}
+                                </header>
+                                <div className="review-compare">
+                                  {(["before", "after"] as const).map((side) => (
+                                    <div className="review-value" data-version={side} key={side}>
+                                      <small>{r(side)}</small>
+                                      <p>{field[side] ?? r("noEntry")}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </article>
+                            ))
+                          ) : (
+                            <p>{r("noChanges")}</p>
+                          )
+                        ) : (
+                          <p>{r("noBaseline")}</p>
+                        )}
+                        <details>
+                          <summary>{r("allData")}</summary>
+                          <ReviewSectionView section={v} graph={graph} />
+                        </details>
+                      </>
+                    ) : (
+                      <ReviewSectionView section={v} graph={graph} />
+                    )}
+                    <ReviewDecisionEditor
+                      commands={active === metadata.kind ? editorCommands : undefined}
+                      readOnly={small}
+                      assignmentId={assignmentId}
+                      section={metadata}
+                      disabled={locked}
+                      unverifiable={v ? reviewUnverifiableItems(v) : new Set()}
+                      fileBlocked={v ? reviewSectionFileBlocked(v) : true}
+                      blocked={blocked}
+                      saved={() => {
+                        void client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId) });
+                      }}
+                      reload={reload}
+                      authorityLost={authorityLost}
+                    />
+                  </section>
+                );
+              })}
+              <nav className="review-section-actions" aria-label={r("navigation")}>
+                <PortalButton
+                  small
+                  label={r("previous")}
+                  icon="caret-left"
+                  disabled={pos <= 0}
+                  onClick={() => setPicked(ordered[pos - 1]!.kind)}
+                />
+                <span>{r("page", { current: format.number(pos + 1), total: format.number(ordered.length) })}</span>
+                <PortalButton
+                  small
+                  label={r("next")}
+                  icon="caret-right"
+                  disabled={pos < 0 || pos + 1 >= ordered.length}
+                  onClick={() => setPicked(ordered[pos + 1]!.kind)}
+                />
+              </nav>
+              <aside>
+                <p>{t("frozenHint")}</p>
+                <p>{t("contactReminder")}</p>
+                <span>{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</span> ·{" "}
+                <Link
+                  className={cn(buttonVariants({ variant: "link", size: "sm" }))}
+                  to={`/imbc/profiles/${exact.profileId}/agar-cdp`}
+                  state={{ from: location.pathname }}
+                >
+                  AGAR / CDP
+                </Link>
+              </aside>
+            </article>
+          </div>
+          {submit.isError && <ReviewFailure error={submit.error} retry={() => void workbench.refetch()} />}
+          {dirty && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("saveBeforeResult")}
+            </p>
+          )}
+        </>
+      )}
+      <Panel
+        open={allowed && preview && !changed && !closed}
+        profile
+        icon="eye"
+        kind="sme-review-preview"
+        title={r("preview")}
+        onClose={() => setPreview(false)}
+      >
+        {previewQuery.isError ? (
+          <ReviewFailure error={previewQuery.error} retry={() => void previewQuery.refetch()} />
+        ) : previewQuery.data && !previewQuery.isFetching ? (
+          <PreviewContent embedded view={previewQuery.data} />
+        ) : (
+          <p role="status">{t("loading")}</p>
+        )}
+      </Panel>
+      <Dialog
+        open={confirm && !small}
+        onOpenChange={(value) => {
+          if (!submit.isPending) setConfirm(value);
+        }}
+      >
+        <DialogContent
+          finalFocus={trigger}
+          showCloseButton={false}
+          className="grid-cols-[minmax(0,1fr)] max-h-[90dvh] overflow-y-auto"
+        >
+          <DialogHeader>
+            <DialogTitle>{t("submitResult")}</DialogTitle>
+            <DialogDescription>
+              {t(exact?.hasPendingChanges ? "submitChangesHint" : "submitInitialHint")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={submit.isPending} onClick={() => setConfirm(false)}>
+              {t("cancel")}
+            </Button>
+            <Button
+              disabled={submit.isPending || dirty || !exact?.canSubmitResult || changed || unavailable}
+              onClick={() => {
+                if (!window.matchMedia(SMALL_SCREEN_QUERY).matches) submit.mutate();
+              }}
+            >
+              {submit.isPending ? t("submitting") : t("confirmResult")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <UnsavedDialog
+        open={blocker.state === "blocked"}
+        stay={() => {
+          if (blocker.state === "blocked") blocker.reset();
+        }}
+        leave={() => {
+          if (blocker.state === "blocked") blocker.proceed();
+        }}
+      />
+    </section>
+  );
 }

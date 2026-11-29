@@ -1,6 +1,6 @@
 import { ROLES, type ReviewSectionDecisionInput } from "@imbc/contracts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ReviewWorkbenchPage } from "@/features/reviews/workbench";
 import { reviewSubjectKey } from "@/features/reviews/data";
 import { renderRoute } from "./support/render";
@@ -40,6 +40,119 @@ async function choose(
   await user.click(await screen.findByRole("option", { name: value }));
 }
 describe("exact submitted SME workbench REV05–09", () => {
+  it("compares the accepted and submitted versions of one field, with unchanged sections behind the context toggle", async () => {
+    const fixture = reviewFixture();
+    fixture.workbench.hasPendingChanges = true;
+    for (const row of fixture.workbench.sections) row.reviewRequired = row.kind === "contacts";
+    for (const row of fixture.workbench.sections) if (!row.reviewRequired) row.retainedDecisionId = uuid(1701);
+    const contact = fixture.sections.contacts;
+    if (contact.kind !== "contacts") throw Error();
+    const old = structuredClone(contact.data);
+    old.contacts[0]!.fullName = "Previously approved";
+    contact.data.contacts[0]!.fullName = "Newly submitted";
+    stubReview(
+      "expert",
+      {
+        [`GET ${REVIEW_API}/sections/contacts`]: {
+          body: {
+            ...contact,
+            accepted: { revisionId: uuid(1770), data: old, selectedContactRoles: contact.selectedContactRoles },
+          },
+        },
+      },
+      fixture,
+    );
+    const { user } = mount();
+    await waitFor(() => expect(document.querySelector('[data-screen="SME-REVIEW-DIFF"]')).toBeTruthy());
+    expect(await screen.findByText("Previously approved")).toBeTruthy();
+    expect(document.querySelector(".review-value[data-version=after]")?.textContent).toContain("Newly submitted");
+    expect(screen.queryByRole("button", { name: /Personnel/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /unchanged/i }));
+    expect(screen.getByRole("button", { name: /Personnel/ })).toBeTruthy();
+  });
+  it("opens the assigned submitted profile on a 768px device without a write or a decision form", async () => {
+    const original = window.matchMedia.bind(window);
+    const mobile = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((q) => ({ ...original(q), matches: q.includes("768px") }));
+    try {
+      const f = reviewFixture();
+      const api = stubReview(
+        "expert",
+        Object.fromEntries(
+          Object.entries(f.sections).map(([k, v]) => [`GET ${REVIEW_API}/sections/${k}?preview=1`, { body: v }]),
+        ),
+        f,
+      );
+      mount();
+      await screen.findByText("Demo submitted factory address");
+      expect(api.mock.calls.some(([url, opts]) => String(url).startsWith(REVIEW_API) && opts?.method === "POST")).toBe(
+        false,
+      );
+      expect(screen.queryByRole("button", { name: en.reviewWorkflow.saveDecision })).toBeNull();
+      expect(screen.queryByRole("button", { name: en.reviewWorkflow.submitResult })).toBeNull();
+    } finally {
+      mobile.mockRestore();
+    }
+  });
+  it("opens an operator preview from the assigned revision and saves a direct section acceptance without changing another section", async () => {
+    const f = reviewFixture();
+    const values: ReviewSectionDecisionInput[] = [];
+    const main = f.workbench.sections.find((v) => v.kind === "main_information")!;
+    stubReview(
+      "expert",
+      {
+        [`GET ${REVIEW_API}/operator-preview`]: {
+          body: {
+            accountId: f.workbench.assignment.expertId,
+            organizationId: uuid(899),
+            profileId: REVIEW_PROFILE,
+            organizationName: REVIEW_NAME,
+            bin: null,
+            published: false,
+            sections: {},
+          },
+        },
+        [`POST ${REVIEW_API}/section-decision`]: (_url, init) => {
+          const v = JSON.parse(String(init?.body)) as ReviewSectionDecisionInput;
+          values.push(v);
+          const saved = { id: uuid(1900), outcome: v.outcome, comment: null, decidedAt: REVIEW_TIME };
+          main.decision = saved;
+          return Response.json({
+            assignmentId: REVIEW_ID,
+            sectionRevisionId: v.sectionRevisionId,
+            decisions: [
+              {
+                ...saved,
+                assignmentId: REVIEW_ID,
+                expertId: f.workbench.assignment.expertId,
+                subject: { kind: "section", sectionRevisionId: v.sectionRevisionId },
+              },
+            ],
+          });
+        },
+      },
+      f,
+    );
+    const { user } = mount();
+    await screen.findByText("Demo submitted factory address");
+    await user.click(screen.getByRole("button", { name: en.smeReview.preview }));
+    await within(await screen.findByRole("dialog")).findByRole("heading", { name: REVIEW_NAME });
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: en.smeReview.accept }));
+    await waitFor(() =>
+      expect(values).toEqual([
+        { sectionRevisionId: main.revisionId, expectedDecisionId: null, outcome: "verified", comment: null, items: [] },
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: en.smeReview.next }));
+    await user.click(screen.getByRole("button", { name: en.smeReview.addRemark }));
+    expect(document.activeElement).toBe(
+      within(active(en.profileEditor.sections.contacts)).getByRole("textbox", {
+        name: en.reviewWorkflow.sectionComment,
+      }),
+    );
+  });
   it.each(ROLES.filter((role) => role !== "expert"))("%s never opens or reads a workbench", async (role) => {
     const api = stubReview(role);
     mount();
@@ -291,6 +404,8 @@ describe("exact submitted SME workbench REV05–09", () => {
     stubReview("expert", {}, fixture);
     const { user } = mount();
     await screen.findByText(en.reviewWorkflow.pendingChanges);
+    await user.click(screen.getByRole("button", { name: en.smeReview.unchanged }));
+    await user.click(screen.getByRole("button", { name: /^Main information ·/ }));
     const panel = within(active(en.profileEditor.sections.main_information));
     await panel.findByText(en.reviewWorkflow.retainedHint);
     expect(panel.queryByRole("textbox")).toBeNull();

@@ -89,7 +89,11 @@ export function TaskDrawer({
       footer={
         <>
           <Button label={t("cancel")} data-fa="close-panel" />
-          {r && !small && !client.manager && own && !r.closedAt ? (
+          {r &&
+          (!small || r.kind === "initial_profile" || r.kind === "profile_changes") &&
+          !client.manager &&
+          own &&
+          !r.closedAt ? (
             <Link className={buttonClass({ primary: true })} state={{ from: "/reviews?tab=mine" }} to={entry(r)}>
               {t("open")}
             </Link>
