@@ -417,10 +417,10 @@ export class ForecastIntakeService {
         await tx.execute(sql`set local statement_timeout = '60s'`);
         const result = (
           await tx.execute<NativeReceipt>(sql`
-          select * from public.forecast_intake_stage(
+          select * from ${parsed.sourceGroups.length?sql`public.forecast_intake_stage_with_groups`:sql`public.forecast_intake_stage`}(
             ${actor.id}::uuid,${actor.organizationId}::uuid,${preparationApprovalId}::uuid,${parsed.source.sha256},${parsed.source.byteLength},${parsed.horizonEndYear},
             ${aliasJson}::jsonb,${JSON.stringify(officialCodes)}::jsonb,
-            ${JSON.stringify(parsed.acceptedLines)}::jsonb,${JSON.stringify(parsed.issues)}::jsonb,${ip}::inet)
+            ${JSON.stringify(parsed.acceptedLines)}::jsonb,${JSON.stringify(parsed.issues)}::jsonb,${ip}::inet${parsed.sourceGroups.length?sql`,${JSON.stringify(parsed.sourceGroups)}::jsonb`:sql``})
         `)
         ).rows[0];
         if (!result) throw new Error('Forecast intake returned no receipt');

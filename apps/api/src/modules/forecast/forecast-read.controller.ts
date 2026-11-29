@@ -19,7 +19,14 @@ export class ManufacturerForecastController {
     @Query() query: unknown,
     @Req() request: Request,
   ) {
-    return this.forecast.list(auth.user, query, auditIp(request));
+    return request.query.layout === 'workspace' ? this.forecast.workspace(auth.user,query,auditIp(request)) : this.forecast.list(auth.user, query, auditIp(request));
+  }
+
+  @Get('workspace-values')
+  @CanInClass('forecast.read','f_forecast')
+  @Header('Cache-Control','private, no-store')
+  values(@Auth() auth:AuthContext,@Query() query:unknown,@Req() req:Request){
+    return this.forecast.workspaceValues(auth.user,query,auditIp(req));
   }
 
   @Get('options')
@@ -43,7 +50,14 @@ export class StaffForecastController {
   @CanInClass('forecast.read', 'f_forecast')
   @Header('Cache-Control', 'private, no-store')
   list(@Auth() auth: AuthContext, @Query() query: unknown, @Req() request: Request) {
-    return this.forecast.list(auth.user, query, auditIp(request), 'staff');
+    return request.query.layout === 'workspace' ? this.forecast.workspace(auth.user,query,auditIp(request),'staff') : this.forecast.list(auth.user, query, auditIp(request), 'staff');
+  }
+
+  @Get('workspace-values')
+  @CanInClass('forecast.read','f_forecast')
+  @Header('Cache-Control','private, no-store')
+  values(@Auth() auth:AuthContext,@Query() query:unknown,@Req() req:Request){
+    return this.forecast.workspaceValues(auth.user,query,auditIp(req),'staff');
   }
 
   @Get('options')

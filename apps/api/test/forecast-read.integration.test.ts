@@ -123,6 +123,7 @@ async function workbook(horizon: number, next = false) {
       '8',
     ]);
   }
+  if(horizon===2040){sheet.getCell('K1').value='Commodity_group';sheet.getCell('K2').value='Declared grouping';sheet.getCell('K4').value='Other declared group';sheet.spliceRows(5,1);}
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
@@ -1036,6 +1037,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           scopedPublishedReadAndOptions: true, roleAndPolicyDenials: true, noStaffWriteRoute: true,
         }, null, 2) + '\n');
 
+        // Upgrade from the legacy reader after all its compatibility assertions.
+        await apply('0084_forecast_workspace');
+        await applyAppRoleGrants(owner,role);
+        const gridScope={expectedAccountId:expert.id,expectedOrganizationId:expert.organizationId,locale:'en' as const,size:1,layout:'workspace' as const};
+        const grid=(params:Record<string,unknown>={})=>forecast.workspace(expert,{...gridScope,...params},null,'staff');
+        const published=await stage(2040);await publish(published.versionId);
+        const asc=await grid({sort:'quantity',direction:'asc'});
+        expect(asc.total).toBe(3);
+        expect(asc.items.map(x=>x.totalQuantity)).toEqual(['0']);
+        expect(asc.items[0]!.sourceGroup).toBe('Other declared group');
+        const top=await grid({sort:'description',direction:'desc',editionId:published.versionId,offset:1});
+        expect(top.total).toBe(3);
+        expect(top.items.map(x=>x.description)).toEqual(['Second synthetic fitting']);
+        expect(top.items[0]!.sourceGroup).toBeNull();
+        const narrowed=await grid({q:'synthetic fitting',sort:'description',offset:0,size:10});
+        expect(narrowed.total).toBe(2);expect(narrowed.items[0]!.sourceGroup).toBe('Declared grouping');
+        expect(JSON.stringify(narrowed)).not.toContain('private-source');
+        const typed=await forecast.workspaceValues(expert,{...gridScope,editionId:published.versionId,dimension:'source',q:'declared',offset:0,size:1},null,'staff');
+        expect(typed).toEqual({items:['Declared grouping'],total:2,offset:0,limit:1});
+        expect((await forecast.workspaceValues(expert,{...gridScope,editionId:published.versionId,dimension:'source',q:'declared',offset:1,size:1},null,'staff')).items).toEqual(['Other declared group']);
+        expect((await grid({sourceGroups:['Declared grouping','Other declared group'],size:10})).total).toBe(2);
+        const oldEntity=await forecast.workspace(expert,{...gridScope,tnVedPrefix:'0848',sort:'quantity',size:10},null,'staff');
+        expect(oldEntity.items.map(v=>v.totalQuantity)).toEqual([exact,exact]);
+        expect(oldEntity.items.every(v=>v.groups.every(g=>g.name&&g.id))).toBe(true);
+        const normalized=await grid({q:'0848 19',size:10});expect(normalized.total).toBe(2);
+        const onlyGroup=await grid({sourceGroup:'Declared grouping',size:10});expect(onlyGroup.items).toHaveLength(1);
+        expect((await grid({sourceGroup:'Not in workbook'})).total).toBe(0);
+        await expect(grid({editionId:first.versionId,offset:1})).rejects.toMatchObject({code:'forecast_page_changed'});
+        await expect(forecast.workspace(operator,{...gridScope,expectedAccountId:operator.id,expectedOrganizationId:operator.organizationId},null,'staff')).rejects.toMatchObject({code:'forbidden'});
+        expect((await runtime.query("select has_table_privilege(current_user,'forecast_source_row_group','select') as allowed")).rows[0].allowed).toBe(false);
         await owner.query(
           "update user_accounts set state='blocked' where id=$1",
           [maker.actor.id],

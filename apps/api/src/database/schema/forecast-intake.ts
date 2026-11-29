@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -63,3 +64,13 @@ export const forecastIntakeSource = pgTable(
     ),
   ],
 );
+
+/** Optional, literal workbook group keyed by sealed source row; older imports carry no group fact. */
+export const forecastSourceRowGroup = pgTable('forecast_source_row_group', {
+  versionId: uuid('version_id').notNull().references(() => forecastVersion.id),
+  rowNumber: integer('row_number').notNull(),
+  label: text('label').notNull(),
+}, t => [
+  primaryKey({name:'forecast_source_row_group_pk',columns:[t.versionId,t.rowNumber]}),
+  check('forecast_source_row_group_bounds_ck',sql`${t.rowNumber} between 2 and 1048576 and char_length(${t.label}) between 1 and 500 and ${t.label}=btrim(${t.label}) and ${t.label} !~ '[[:cntrl:]]'`),
+]);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   eachConsolidatedRow,
+  InvalidForecastWorkbook,
   type ForecastXmlCell,
   type ForecastXmlRow,
 } from './workbook-xml.js';
@@ -75,6 +76,7 @@ export type ForecastStagingWorkbook = {
   source: { sheet: 'consolidated'; sha256: string; byteLength: number };
   horizonEndYear: number;
   sourceRows: number;
+  sourceGroups: {rowNumber:number;label:string}[];
   acceptedLines: ForecastStagingLine[];
   withheldRows: number[];
   issues: ForecastStagingIssue[];
@@ -161,6 +163,8 @@ export async function stageForecastWorkbook(
       approved.tnVedCodes.filter((code) => tnVedCodePattern.test(code)),
     ),
   ].sort();
+  const sourceGroups: {rowNumber:number;label:string}[]=[];
+  let groupColumn=false;
   let mapping: ReturnType<typeof headerMapping> | undefined;
   const acceptedLines: ForecastStagingLine[] = [];
   const withheldRows: number[] = [];
@@ -169,7 +173,10 @@ export async function stageForecastWorkbook(
   await eachConsolidatedRow(bytes, (rowNumber, cells) => {
     if (rowNumber === 1) {
       mapping = headerMapping(cells, horizonEndYear);
-      return new Set(mapping.values());
+      const group=cells.get('K');
+      groupColumn=group?.kind==='text'&&group.value?.trim()==='Commodity_group';
+      return new Set([...mapping.values(),...(groupColumn?['K']:[])]);
+
     }
     if (!mapping)
       throw new ForecastWorkbookContractError(
@@ -179,6 +186,12 @@ export async function stageForecastWorkbook(
     const cell = (field: ForecastSourceField) =>
       cells.get(mapping!.get(field) ?? '') ?? null;
     if (fields.every((f) => missing(cell(f)))) return;
+    const group=groupColumn?cells.get('K'):null;
+    if(group&&!missing(group)){
+      const label=group.value?.trim();
+      if(group.kind!=='text'||!label||Array.from(label).length>500||/[\u0000-\u001f\u007f-\u009f]/u.test(label)) throw new InvalidForecastWorkbook();
+      sourceGroups.push({rowNumber,label});
+    }
     const start = issues.length;
     const issue = (
       field: ForecastSourceField,
@@ -318,6 +331,7 @@ export async function stageForecastWorkbook(
     },
     horizonEndYear,
     sourceRows: acceptedLines.length + withheldRows.length,
+    sourceGroups,
     acceptedLines,
     withheldRows,
     issues,

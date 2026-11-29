@@ -1,5 +1,5 @@
 import {
-  LOCALES,
+  LOCALES,forecastWorkspaceValuesQuerySchema,forecastWorkspaceValuesSchema,forecastWorkspaceQuerySchema,forecastWorkspacePageSchema,type ForecastWorkspacePage,
   isStaffForecastReader,
   manufacturerForecastOptionsQuerySchema,
   manufacturerForecastOptionsSchema,
@@ -82,7 +82,9 @@ const optionsAuthoritySchema = z.discriminatedUnion('status', [
     next: cursorSchema.nullable(),
   }),
 ]);
-type ForecastOutcome =
+const gridAuthoritySchema=z.discriminatedUnion('status',[...gate,forecastWorkspacePageSchema.extend({status:z.literal('ok')})]);
+const valueAuthoritySchema=z.discriminatedUnion('status',[...gate,forecastWorkspaceValuesSchema.extend({status:z.literal('ok')})]);
+type ForecastOutcome = z.infer<typeof valueAuthoritySchema> | z.infer<typeof gridAuthoritySchema> | 
   z.infer<typeof authoritySchema> | z.infer<typeof optionsAuthoritySchema>;
 
 const message = {
@@ -228,6 +230,25 @@ export class ManufacturerForecastService {
     };
   }
 
+  async workspace(actor:AuthUser,input:unknown,ip:string|null=null,reader:Reader='manufacturer'):Promise<ForecastWorkspacePage>{
+    const query=parseOrThrow(forecastWorkspaceQuerySchema,input);
+    const locale=query.locale??accountLocale.parse(actor.locale), viewer=viewerFor(reader,actor);
+    if(!viewer || (reader==='manufacturer'&&actor.role!=='manufacturer')) {
+      await this.recordDenial(actor,ip,reader==='manufacturer'?readers.manufacturer.path:readers.director.path);
+      throw problem('forbidden',403,locale);
+    }
+    const result=await this.read(actor,ip,locale,viewer.path,gridAuthoritySchema,sql`
+      select public.forecast_workspace_read(${actor.role},${actor.id}::uuid,${actor.organizationId}::uuid,${locale},${JSON.stringify(query)}::jsonb) as response`);
+    const {status:_status,...page}=result;
+    return page;
+  }
+
+  async workspaceValues(actor:AuthUser,input:unknown,ip:string|null=null,reader:Reader='manufacturer'){
+    const query=parseOrThrow(forecastWorkspaceValuesQuerySchema,input),locale=query.locale??accountLocale.parse(actor.locale),viewer=viewerFor(reader,actor);
+    if(!viewer||(reader==='manufacturer'&&actor.role!=='manufacturer')){await this.recordDenial(actor,ip,reader==='manufacturer'?readers.manufacturer.path:readers.director.path);throw problem('forbidden',403,locale);}
+    const result=await this.read(actor,ip,locale,viewer.path+'/workspace-values',valueAuthoritySchema,sql`select public.forecast_workspace_values(${actor.role},${actor.id}::uuid,${actor.organizationId}::uuid,${locale},${JSON.stringify(query)}::jsonb) as response`);
+    const {status:_status,...page}=result;return page;
+  }
   async options(
     actor: AuthUser,
     input: unknown,

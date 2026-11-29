@@ -89,6 +89,15 @@ function editConsolidatedXml(bytes: Buffer, edit: (xml: string) => string) {
 }
 
 describe('signed-off forecast workbook staging', () => {
+  it('retains the optional consolidated K Commodity_group only by its explicit title, including withheld rows; unrelated K/FPAL are never used',async()=>{
+    const a=row(),b=row();a[10]='Source grouping';b[3]='unknown';b[10]='Awaiting classified row';
+    const h=header();h[10]='Commodity_group';
+    const captured=await stageForecastWorkbook(await workbook([a,b],h),2031,approved);
+    expect(captured.sourceGroups).toEqual([{rowNumber:2,label:'Source grouping'},{rowNumber:3,label:'Awaiting classified row'}]);
+    expect(captured.withheldRows).toEqual([3]);
+    const legacy=await stageForecastWorkbook(await workbook([a]),2031,approved);
+    expect(legacy.sourceGroups).toEqual([]);
+  });
   it('preserves text code prefixes, decimals, optional blanks and repeated meaningful source rows', async () => {
     const first = row();
     first[0] = '001';

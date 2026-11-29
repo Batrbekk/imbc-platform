@@ -11,7 +11,7 @@ const PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const MAX_CELL = 32767;
 const MAX_COLUMN = 16384; // XFD
 const MAX_ROW = 1048576;
-const sourceColumns = 'ABCDEFGHIJ';
+const sourceColumns = 'ABCDEFGHIJK';
 export type ForecastXmlCell = {
   kind: 'text' | 'number' | 'date' | 'error' | 'unsupported';
   value: string | null;
@@ -447,8 +447,8 @@ export async function eachConsolidatedRow(
               : explicitCellColumn(reference, row);
           if (next <= physicalColumn || next > MAX_COLUMN) throw invalid();
           physicalColumn = next;
-          // Even filtered cells occupy a position, but E (FPAL) and columns after J
-          // never contribute headers or data to the import.
+          // Even filtered cells occupy a position, but E (FPAL) and columns after K
+          // never contribute. Optional K is read only for its explicit Commodity_group header.
           const selected = sourceColumns[next - 1];
           if (
             !selected ||

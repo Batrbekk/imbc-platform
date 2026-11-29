@@ -75,6 +75,9 @@ export async function applyForecastIntakeGrants(
           public.forecast_administrator_read(uuid,uuid,text,text,uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,text,uuid,uuid),
           public.forecast_administrator_options(uuid,uuid,uuid,uuid,text,uuid,text,text,uuid,uuid,int,uuid,text) to ${name}`);
       }
+      const grid = await client.query<{enabled:boolean}>("select to_regprocedure('public.forecast_workspace_read(text,uuid,uuid,text,jsonb)') is not null as enabled");
+      if(grid.rows[0]?.enabled) await client.query(`revoke all privileges on public.forecast_source_row_group from ${name}; grant execute on function public.forecast_workspace_read(text,uuid,uuid,text,jsonb),
+        public.forecast_workspace_values(text,uuid,uuid,text,jsonb),public.forecast_intake_stage_with_groups(uuid,uuid,uuid,text,int,int,jsonb,jsonb,jsonb,jsonb,inet,jsonb) to ${name}`);
       const adminWorkspace = await client.query<{ enabled: boolean }>(
         "select to_regprocedure('public.forecast_admin_versions(uuid,uuid,uuid,integer)') is not null as enabled",
       );

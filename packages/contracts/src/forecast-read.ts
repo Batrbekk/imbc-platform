@@ -132,3 +132,33 @@ export type ManufacturerForecastQuery = z.infer<
 export type ManufacturerForecastPage = z.infer<
   typeof manufacturerForecastPageSchema
 >;
+
+/** MFR-FORECAST / IMBC-13. Offset refers to an explicit ordering of a sealed edition. */
+export const forecastWorkspaceSorts = ['row','group','commodity','subcommodity','description','kpved','kpvedName','tnVed','quantity','unit'] as const;
+const ids = z.union([z.string().max(1850).transform(v=>v.split(',')),z.array(normalizedId)]).pipe(z.array(normalizedId).max(50)).optional();
+const labels = (max:number,re?:RegExp) => {
+  const value=z.string().min(1).max(max).refine(s=>!/[\u0000-\u001f\u007f]/u.test(s)&&(!re||re.test(s)));
+  return z.union([value.transform(v=>[v]),z.array(value).max(50)]).optional();
+};
+export const forecastWorkspaceQuerySchema = z.strictObject({
+  layout:z.literal('workspace'),locale:z.enum(LOCALES).optional(),expectedAccountId:normalizedId,expectedOrganizationId:normalizedId,
+  q:optionalText(160),tnVedPrefix:z.string().trim().regex(/^[0-9]{1,10}$/).optional(),kpvedPrefix:optionalText(64),
+  commodityIds:ids,subcommodityIds:ids,unitIds:ids,groupIds:ids,typeIds:ids,sourceGroup:optionalText(500),sourceGroups:labels(500),kpvedCodes:labels(64),tnVedCodes:labels(10,/^[0-9]{1,10}$/),
+  editionId:optionalId,offset:queryNumber(z.number().int().min(0).max(2147483647),/^[0-9]{1,10}$/).default(0),size:querySize.default(10),
+  sort:z.enum(forecastWorkspaceSorts).default('row'),direction:z.enum(['asc','desc']).default('asc'),
+}).refine(q=>!q.offset||!!q.editionId,{message:'expected_forecast_edition',path:['editionId']});
+export const forecastWorkspacePageSchema=z.strictObject({
+  edition:z.strictObject({id:z.uuid(),horizonEndYear:z.number().int(),publishedAt:z.iso.datetime()}).nullable(),
+  items:z.array(forecastItem.extend({sourceGroup:z.string().nullable(),groups:z.array(forecastLabel)})).max(100),
+  total:z.number().int().nonnegative(),offset:z.number().int().nonnegative(),limit:boundSize,
+});
+export type ForecastWorkspaceQuery=z.infer<typeof forecastWorkspaceQuerySchema>;
+export type ForecastWorkspacePage=z.infer<typeof forecastWorkspacePageSchema>;
+
+export const forecastWorkspaceValueDimensions=['source','kpvedCode','tnVedCode'] as const;
+export const forecastWorkspaceValuesQuerySchema=z.strictObject({
+  layout:z.literal('workspace').optional(),locale:z.enum(LOCALES).optional(),expectedAccountId:normalizedId,expectedOrganizationId:normalizedId,
+  editionId:normalizedId,dimension:z.enum(forecastWorkspaceValueDimensions),q:optionalText(160),
+  offset:queryNumber(z.number().int().min(0).max(2147483647),/^[0-9]{1,10}$/).default(0),size:querySize.default(30),
+});
+export const forecastWorkspaceValuesSchema=z.strictObject({items:z.array(z.string()).max(100),total:z.number().int().nonnegative(),offset:z.number().int().nonnegative(),limit:boundSize});

@@ -1,0 +1,13 @@
+// MFR-FORECAST / IMBC-13: physical optional K on consolidated, header exactly Commodity_group.
+// Absence of a row means sourceGroup=null, including all existing editions. Capture once, on intake.
+// The workbook sha256 and reviewed intake bind version_id; withheld rows retain their literal group
+// for later explicit admission. Rejected/withheld rows are never listed unless present in the sealed edition.
+Table forecast_source_row_group {
+  version_id uuid [not null, ref: > forecast_version.id]
+  row_number integer [not null, note: 'Worksheet position 2..1048576; never a public row identifier']
+  label text [not null, note: 'Literal trimmed cell, 1..500 characters. No inference or translation']
+  indexes { (version_id, row_number) [pk] }
+}
+// GET /forecast and /imbc/forecast use layout=workspace to select a separately authenticated projection.
+// Source group and current approved IMBC classifications are distinct fields. The latter derives only from
+// forecast_classification -> active commodity_type -> active commodity_group. The legacy cursor DTO stays strict.

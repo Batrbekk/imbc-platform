@@ -589,6 +589,13 @@
       "when": 1795968496605,
       "tag": "0083_manufacturer_profile_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795968588053,
+      "tag": "0084_forecast_workspace",
+      "breakpoints": true
     }
   ]
 }
