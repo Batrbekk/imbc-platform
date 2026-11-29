@@ -69,7 +69,8 @@ describe("Root v5 shared routes, company actions and role navigation compose tog
     await waitFor(() => expect(screen.queryByText("Permitted operator product")).toBeNull());
     expect(screen.queryByRole("link", { name: en.agarCdp.open })).toBeNull();
     expect(screen.queryByRole("link", { name: en.operatorNotes.title })).toBeNull();
-    expect(screen.queryByRole("link", { name: en.portal.shell.localization })).toBeNull();
+    expect(screen.getByRole("link", { name: en.portal.shell.localization }).getAttribute("href")).toBe("/lps");
+    expect(screen.queryByRole("link", { name: en.lps.companies })).toBeNull();
   });
   it("administrator opens full-staff LPS by address (no menu item in the portal design) and the normal companies editor", async () => {
     stubLps("administrator"); const { user } = renderRoute("/lps", { locale: "en" }); await screen.findByRole("table");

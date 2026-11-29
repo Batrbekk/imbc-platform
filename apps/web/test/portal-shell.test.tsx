@@ -321,7 +321,7 @@ describe("оболочка портала", () => {
   it("мобильный лист: кнопка открывает dialog с теми же пунктами; переход закрывает лист", async () => {
     stub(me("director"));
     const { router, user } = renderRoute("/dashboard", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title });
 
     const trigger = byId("mobile-nav-trigger");
     const sheet = byId("mobile-nav-sheet") as HTMLDialogElement;
@@ -355,7 +355,7 @@ describe("оболочка портала", () => {
   it("мобильный лист: язык — в нижнем листе, выход — в настройках", async () => {
     stub(me("observer"), { "POST /api/auth/logout": { body: { redirectTo: "/kc/logout" } } });
     const { user } = renderRoute("/dashboard", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title });
 
     await user.click(byId("mobile-nav-trigger"));
     const languageTrigger = byId("mobile-language-trigger");
@@ -367,13 +367,14 @@ describe("оболочка портала", () => {
     const options = Array.from(byId("mobile-language-options").querySelectorAll<HTMLButtonElement>(".lang-opt"));
     expect(options.map((o) => o.dataset.lang)).toEqual(["kk", "ru", "en"]);
     await user.click(options[0]!);
-    expect(await screen.findByRole("heading", { level: 1, name: kk.dashboard.title })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: kk.portal.overview.title })).toBeTruthy();
     expect(drawer.hasAttribute("open")).toBe(false);
     expect(languageTrigger.getAttribute("aria-expanded")).toBe("false");
 
     const settings = byId("mobile-nav-sheet").querySelector(".mobile-nav-settings")!;
-    // Переключателя ролей, «экрана входа» и справки в оболочке нет: это демо-функции прототипа.
-    expect(settings.querySelector("#mobile-role-switch, #mobile-help-btn, [data-shell-action='login']")).toBeNull();
+    // Справка открывает реальные материалы роли; переключателя чужой роли или входа нет.
+    expect(settings.querySelector("#mobile-role-switch, [data-shell-action='login']")).toBeNull();
+    expect(settings.querySelector("#mobile-help-btn")?.getAttribute("href")).toBe("/help");
     await user.click(settings.querySelector<HTMLButtonElement>("[data-shell-action='logout']")!);
     await waitFor(() => expect(leaveApp).toHaveBeenCalledWith("/kc/logout"));
   });
@@ -382,7 +383,7 @@ describe("оболочка портала", () => {
     vi.mocked(nav.portalNav).mockImplementation(() => []);
     stub(me("observer"), { "POST /api/auth/logout": { body: { redirectTo: "/kc/logout" } } });
     const { user } = renderRoute("/dashboard", { locale: "ru" });
-    await screen.findByRole("heading", { level: 1, name: ru.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: ru.portal.overview.title });
 
     expect(byId("desktop-role-nav").children).toHaveLength(0);
     expect(byId("mobile-role-nav").children).toHaveLength(0);
@@ -394,7 +395,7 @@ describe("оболочка портала", () => {
   it("длинные подписи по-казахски не убирают пункты из DOM", async () => {
     stub(me("director"));
     renderRoute("/dashboard", { locale: "kk" });
-    await screen.findByRole("heading", { level: 1, name: kk.dashboard.title });
+    await screen.findByRole("heading", { level: 1, name: kk.portal.overview.title });
 
     expect(desktopLinks().map((a) => a.textContent)).toEqual([
       kk.portal.shell.overview,
