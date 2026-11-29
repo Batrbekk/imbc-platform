@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import {z} from 'zod';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
@@ -143,7 +144,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
       expect(await matches(first)&&await matches(second)).toBe(true);expect(await pullStatus(first.key)).toBe(200);expect(await pullStatus(second.key)).toBe(200);expect((await request('DELETE',first.id)).status).toBe(200);
       expect(await matches(first)).toBe(false);expect(await matches(second)).toBe(true);expect(await pullStatus(first.key)).toBe(401);expect(await pullStatus(second.key)).toBe(200);expect(await pullStatus(originalKey)).toBe(200);
       const nextOffered=await Promise.all([request('POST'),request('POST')]);expect(nextOffered.map(r=>r.status).sort()).toEqual([201,409]);
-      const limitResults=await Promise.all(results.filter(r=>r.status===409).map(r=>r.json()));expect(limitResults[0].code).toBe('pull_api_two_key_limit');
+      const limitResults=await Promise.all(results.filter(r=>r.status===409).map(r=>r.json()));expect(z.object({code:z.string()}).parse(limitResults[0]).code).toBe('pull_api_two_key_limit');
       await owner.query("update api_access set expires_at=now()-interval '1 second' where id=$1",[second.id]);
       const replacement=await request('POST');expect(replacement.status).toBe(201);expect(await matches(second)).toBe(false);expect(await pullStatus(second.key)).toBe(401);
       const closed=(await owner.query('select revoked_at,slot_released_at from api_access where id=$1',[second.id])).rows[0];expect(closed.revoked_at).toBeNull();expect(closed.slot_released_at).toBeTruthy();

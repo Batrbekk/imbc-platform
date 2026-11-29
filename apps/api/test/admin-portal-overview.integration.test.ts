@@ -11,7 +11,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {ROLES,catalogDownloadContext,type Role} from '@imbc/contracts';
+import {z} from 'zod';
+import {ROLES,adminOperationsOverviewSchema,adminRegistryPage,catalogDownloadContext,type Role} from '@imbc/contracts';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
 import * as schema from '../src/database/schema/index.js';
 import {AdminPortalOverviewController} from '../src/modules/admin/portal-overview.controller.js';
@@ -57,17 +58,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
    const r=async(a:Who,path:string,data?:unknown)=>(await fetch(http.base+'/api/v1/admin/portal/manufacturers'+path,{method:data?'PUT':'GET',
     headers:{cookie:'imbc-session='+a.token,'x-imbc-catalog-context':catalogDownloadContext(a.user),origin:'https://imbc.example.kz','content-type':'application/json'},body:data?JSON.stringify(data):undefined}));
    const list=await r(actors.administrator,'?limit=25');expect(list.status).toBe(200);
-   const body=await list.json();expect(body.items.find((x:{id:string})=>x.id===m.profile)).toMatchObject({archived:false,version:0,published:true});
+   const body=adminRegistryPage.parse(await list.json());expect(body.items.find((x:{id:string})=>x.id===m.profile)).toMatchObject({archived:false,version:0,published:true});
    expect(JSON.stringify(body)).not.toContain('verifiedRevisionId');
    const key=randomUUID();
    const {key:bearer,id:keyId}=await pull.issue(actors.administrator.user,actors.operator.user.organizationId,null);
    const bin=(await owner.query('select bin from organizations where id=$1',[m.org])).rows[0].bin;
    async function checkOrdinary(isVisible:boolean){
     const pub=await fetch(http.base+'/api/v1/pull/catalog/'+m.profile,{headers:{authorization:'Bearer '+bearer}});expect(pub.status,'pull detail').toBe(isVisible?200:404);
-    const search=await fetch(http.base+'/api/v1/pull/catalog?'+new URLSearchParams({q:bin}),{headers:{authorization:'Bearer '+bearer}});expect(search.status,'pull search').toBe(200);expect((await search.json()).total,'pull total').toBe(isVisible?1:0);
+    const search=await fetch(http.base+'/api/v1/pull/catalog?'+new URLSearchParams({q:bin}),{headers:{authorization:'Bearer '+bearer}});expect(search.status,'pull search').toBe(200);expect(z.object({total:z.number().int()}).parse(await search.json()).total,'pull total').toBe(isVisible?1:0);
     for(const a of [actors.operator,actors.director]){
       const headers={cookie:'imbc-session='+a.token,'x-imbc-catalog-context':catalogDownloadContext(a.user),'content-type':'application/json',origin:'https://imbc.example.kz'};
-      const list=await fetch(http.base+'/api/v1/catalog/search?'+new URLSearchParams({q:bin}),{headers});expect(list.status,a.user.role+' catalog').toBe(200);expect((await list.json()).total,a.user.role+' list total').toBe(isVisible?1:0);
+      const list=await fetch(http.base+'/api/v1/catalog/search?'+new URLSearchParams({q:bin}),{headers});expect(list.status,a.user.role+' catalog').toBe(200);expect(z.object({total:z.number().int()}).parse(await list.json()).total,a.user.role+' list total').toBe(isVisible?1:0);
       const detail=await fetch(http.base+'/api/v1/catalog/companies/'+m.profile,{headers});expect(detail.status,a.user.role+' direct profile').toBe(isVisible?200:404);
       const exportFile=await fetch(http.base+'/api/v1/catalog/exports',{method:'POST',headers,body:JSON.stringify({format:'csv',filters:{q:bin}})});expect(exportFile.status,'export '+a.user.role).toBe(201);
       const bytes=await exportFile.text();if(isVisible)expect(bytes,'csv '+a.user.role).toContain(bin);else expect(bytes,'csv '+a.user.role).not.toContain(bin);
@@ -91,7 +92,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
   const hidden=(await owner.query("insert into audit_entries(action,object_type,outcome,diff) values('protected.internal','profile','denied',$1) returning id",[{confidential:secretMarker}])).rows[0];
   const response=await read(admin);expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toContain('no-store');
-  const body=await response.json();
+  const body=adminOperationsOverviewSchema.parse(await response.json());
   const controls=(await owner.query("select (select count(*)::int from user_accounts where state='active') as users,(select count(*)::int from organizations where type in ('operator','observer')) as orgs,(select count(*)::int from audit_entries where is_account_event and at>=now()-interval '24 hours' and at<=now()) as events")).rows[0];
   expect(body.metrics).toMatchObject({activeUsers:controls.users,activeRoles:6,organizations:controls.orgs,events24h:controls.events,activeKeys:0});
   expect(body.integrations).toEqual([{provider:'adata',state:'unobserved',observedAt:null},{provider:'e_ondiris',state:'unobserved',observedAt:null}]);
