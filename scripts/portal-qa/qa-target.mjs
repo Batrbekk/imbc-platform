@@ -410,7 +410,16 @@ export function createStageRequestSupervisor({
       if (closing) return closing;
       sealed = true;
       return (closing = (async () => {
-        await Promise.all([...admissions]);
+        // An expired authority cannot finish an unstarted cookie/body preparation. A dispatched
+        // request still resolves its protocol slot first, preserving "outcome unknown" on loss.
+        const lost = Promise.withResolvers();
+        const onLoss = () => lost.resolve();
+        signal.addEventListener('abort', onLoss, { once: true });
+        try {
+          if (!signal.aborted) await Promise.race([Promise.all([...admissions]), lost.promise]);
+        } finally {
+          signal.removeEventListener('abort', onLoss);
+        }
         await queue;
         requireLive();
         await verify(); // Same physical binding and instance immediately before the final broker command.
@@ -501,7 +510,8 @@ export function passiveStageRead(method, target) {
 
 // NFR-11: Chromium does not reroute network redirects through browserContext.route. Its HTTP
 // transport must therefore guard the actual hop, including authenticated GETs and 307 POST replays.
-export async function createStageBrowserTransport(origin, authority) {
+export async function createStageBrowserTransport(origin, authority, { drainTimeoutMs = 15000 } = {}) {
+  check(Number.isInteger(drainTimeoutMs) && drainTimeoutMs > 0 && drainTimeoutMs <= 15000);
   const upstream = new URL(origin);
   check(
     upstream.origin === origin &&
@@ -521,7 +531,50 @@ export async function createStageBrowserTransport(origin, authority) {
   let accepting = true,
     closing;
   const operations = new Set(),
-    sockets = new Map();
+    sockets = new Map(),
+    deliveries = new Set();
+  let deliveryFailure;
+  function unconfirmedDelivery() {
+    const err = Object.assign(Error('QA response delivery unconfirmed'), { code: 'qa_delivery_unconfirmed' });
+    if (!accepting) deliveryFailure ??= err;
+    return err;
+  }
+  function deliver(out, result) {
+    // ServerResponse.end() only queues bytes. Keep the admitted operation alive until Node
+    // has actually flushed them, independently of the already acknowledged upstream pin.
+    const flushed = Promise.withResolvers();
+    let timer;
+    const finish = () => flushed.resolve();
+    const cut = () => {
+      if (out.writableFinished) return finish();
+      flushed.reject(unconfirmedDelivery());
+    };
+    const bound = () => {
+      timer ??= setTimeout(() => {
+        cut();
+        out.destroy();
+      }, drainTimeoutMs);
+    };
+    deliveries.add(bound);
+    out.once('finish', finish);
+    out.once('close', cut);
+    out.once('error', cut);
+    if (!accepting) bound();
+    try {
+      out.writeHead(result.status, result.headers);
+      out.end(result.body);
+    } catch {
+      cut();
+      out.destroy();
+    }
+    return flushed.promise.finally(() => {
+      clearTimeout(timer);
+      deliveries.delete(bound);
+      out.off('finish', finish);
+      out.off('close', cut);
+      out.off('error', cut);
+    });
+  }
   const server = createServer(async (incoming, out) => {
     const socket = incoming.socket;
     sockets.set(socket, (sockets.get(socket) ?? 0) + 1);
@@ -529,13 +582,20 @@ export async function createStageBrowserTransport(origin, authority) {
     const finishResponse = () => {
       if (ended) return;
       ended = true;
-      if (sockets.has(socket)) sockets.set(socket, sockets.get(socket) - 1);
+      if (sockets.has(socket)) {
+        const count = sockets.get(socket) - 1;
+        sockets.set(socket, count);
+        if (!accepting && count === 0) socket.end();
+      }
     };
     out.once('finish', finishResponse);
     out.once('close', finishResponse);
     const disconnect = new AbortController();
-    let drainPassive = false;
+    let drainPassive = false,
+      abandonedBeforeClose = false;
     const downstreamGone = () => {
+      if (out.writableFinished) return;
+      if (accepting) abandonedBeforeClose = true;
       if (!drainPassive) disconnect.abort();
     };
     out.once('close', downstreamGone);
@@ -589,10 +649,14 @@ export async function createStageBrowserTransport(origin, authority) {
           drainPassive = passiveStageRead(incoming.method, target);
           return singleOriginHop(target, incoming.method, headers, body, AbortSignal.any([pin, signal]));
         }, signal);
-        signal.throwIfAborted();
-        if (out.destroyed || out.writableEnded) return;
-        out.writeHead(result.status, result.headers);
-        out.end(result.body);
+        if (out.destroyed || out.writableEnded || signal.aborted) {
+          // A confirmed upstream effect is not proof its response reached the browser. A
+          // previously abandoned passive read is allowed to drain in the background.
+          if (!accepting && !abandonedBeforeClose && !active.signal.aborted) throw unconfirmedDelivery();
+          signal.throwIfAborted();
+          return;
+        }
+        await deliver(out, result);
       });
       operations.add(operation);
       try {
@@ -607,6 +671,9 @@ export async function createStageBrowserTransport(origin, authority) {
   const denyTunnel = (_req, socket) =>
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
   server.on('connection', (socket) => {
+    // While accepted responses drain, this loopback listener rejects every new socket
+    // before parsing a request; a keep-alive socket also checks accepting in the handler.
+    if (!accepting) return socket.destroy();
     sockets.set(socket, 0);
     socket.once('close', () => sockets.delete(socket));
   });
@@ -621,14 +688,15 @@ export async function createStageBrowserTransport(origin, authority) {
   function close() {
     if (closing) return closing;
     accepting = false;
-    // close() refuses new connections; already accepted handlers may still be running after
-    // their downstream socket went away (e.g. a passive read). Drain them separately.
-    const socketsClosed = new Promise((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-    // Chromium may speculatively open an idle connection without sending a request.
-    for (const [socket, count] of sockets) if (count === 0) socket.destroy();
-    return (closing = Promise.all([socketsClosed, Promise.allSettled([...operations])]).then(() => {}));
+    // HTTP Server.close() destroys so-called idle sockets whose end() has been called,
+    // even if Node still has pending writes. Seal admission now, then close only after flush.
+    for (const bound of deliveries) bound();
+    for (const [socket, count] of sockets) if (count === 0) socket.end();
+    return (closing = (async () => {
+      await Promise.allSettled([...operations]);
+      await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      if (deliveryFailure) throw deliveryFailure;
+    })());
   }
   return {
     proxy: { server: 'http://127.0.0.1:' + server.address().port, username, password },
@@ -649,10 +717,13 @@ export async function createStageBrowserTransport(origin, authority) {
 export async function closeStageBrowser(chrome, transport, authority) {
   const drains = await Promise.allSettled([transport.close(), authority.close()]);
   try {
-    for (const result of drains) if (result.status === 'rejected') throw result.reason;
-  } finally {
     await chrome.close();
+  } catch (reason) {
+    drains.push({ status: 'rejected', reason });
   }
+  const failures = drains.filter((r) => r.status === 'rejected');
+  if (failures.length)
+    throw (failures.find((r) => r.reason?.code === 'qa_request_outcome_unknown') ?? failures[0]).reason;
 }
 
 // NFR-11: prove Chromium uses the authenticated intermediary before the context receives

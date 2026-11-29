@@ -74,7 +74,7 @@ jobs:
           python3 infrastructure/azure/test/sync-realm.test.py
           python3 scripts/portal-qa/staging-admin-api-scope.test.py
           python3 scripts/portal-qa/stage-lease.test.py
-          node --test scripts/portal-qa/owned-activation.test.mjs scripts/portal-qa/qa-scope.test.mjs scripts/portal-qa/catalog-fixture-identifiers.test.mjs scripts/portal-qa/cabinet-navigation.test.mjs scripts/portal-qa/lps-portal-ui.test.mjs
+          node --test scripts/portal-qa/owned-activation.test.mjs scripts/portal-qa/qa-scope.test.mjs scripts/portal-qa/stage-shutdown.test.mjs scripts/portal-qa/catalog-fixture-identifiers.test.mjs scripts/portal-qa/cabinet-navigation.test.mjs scripts/portal-qa/lps-portal-ui.test.mjs
       - name: Chromium cabinet regressions (GEN-08, NFR-11; synthetic loopback only)
         run: |
           pnpm exec playwright install --with-deps chromium
