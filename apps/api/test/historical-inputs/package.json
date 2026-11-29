@@ -1,0 +1,6 @@
+{
+  "name": "@imbc/contracts",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./contracts.d.ts", "default": "./contracts.mjs" } }
+}

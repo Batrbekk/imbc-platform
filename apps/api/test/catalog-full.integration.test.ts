@@ -151,7 +151,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const ok=await request('operator',actors.operator);expect(ok.status).toBe(200);expect(await ok.json()).toHaveProperty('agar');
   const wrong=await request('operator',actors.observer);expect(wrong.status).toBe(409);expect(await wrong.json()).not.toHaveProperty('total');
   const restricted=await request('observer',actors.observer);expect(restricted.status).toBe(200);
-  const publicResult=await restricted.json();expect(publicResult).not.toHaveProperty('agar');expect(publicResult).not.toHaveProperty('tier3Manufacturers');
+  const publicResult=await restricted.json();expect(publicResult.agar).toEqual({year:expect.any(Number),total:0,counts:{under_assessment:0,recommendations_issued:0,in_implementation:0,ceased:0}});expect(publicResult).not.toHaveProperty('tier3Manufacturers');
  });
  it('G01 all Main sites include the unused R2 and duplicate R1 does not multiply profiles',async()=>{
   expect(ids(await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator))).toEqual([g.profile]);
@@ -286,9 +286,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
     expect((await get('productTier3=true')).items).toEqual([]);
    } finally {await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
    const observer=await catalog.overview(filter(),actors.observer);
-   expect(observer).not.toHaveProperty('agar');
+   expect(observer.agar).toEqual({year,total:1,counts:{under_assessment:1,recommendations_issued:0,in_implementation:0,ceased:0}});
    expect(observer).not.toHaveProperty('tier3Manufacturers');
-   await expect(catalog.search(filter({agarYear:year}),'visible',actors.observer)).rejects.toMatchObject({status:403});
+   expect(ids(await catalog.search(filter({agarYear:year}),'visible',actors.observer))).toEqual([g.profile]);
+   expect(ids(await catalog.search(filter({agarYear:year,agarStatus:'ceased'}),'visible',actors.observer))).toEqual([]);
    await expect(catalog.search(filter({productTier3:false}),'visible',actors.observer)).rejects.toMatchObject({status:403});
    await expect(app.query('select source_reference from agar_program_participant')).rejects.toMatchObject({code:'42501'});
    await expect(app.query('delete from agar_program_participant')).rejects.toMatchObject({code:'42501'});
@@ -491,7 +492,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key),entered=deferred(),leave=deferred(),original=catalog.publicCompany.bind(catalog);
   const held=vi.spyOn(catalog,'publicCompany').mockImplementation(async(...args)=>{entered.resolve();await leave.promise;return original(...args);});
   const read=pull.company(authorization,g.profile);await entered.promise;let revoked=false;const revoke=pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id)).then(r=>{revoked=true;return r;});
-  try{await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where usename=$1 and query like '%update api_access%' and wait_event_type='Lock'",[role])).rowCount);expect(revoked).toBe(false);leave.resolve();catalogPublicCompanySchema.parse(await read);await revoke;}
+  try{await waitFor(async()=>!!(await pool.query("select 1 from pg_stat_activity where usename=$1 and wait_event_type='Lock' and cardinality(pg_blocking_pids(pid))>0",[role])).rowCount);expect(revoked).toBe(false);leave.resolve();catalogPublicCompanySchema.parse(await read);await revoke;}
   finally{leave.resolve();held.mockRestore();}
   await expect(pull.company(authorization,g.profile)).rejects.toMatchObject({status:401});
  });
