@@ -1,4 +1,4 @@
-import { PRE_REQUESTS_POLICY_RULES, RELEASE_POLICY_RULES, policyRuleKey, policyRuleDefinitionSchema, validatePolicyRules } from '@imbc/contracts';
+import { PRE_PORTAL_INQUIRY_POLICY_RULES, PRE_REQUESTS_POLICY_RULES, RELEASE_POLICY_RULES, policyRuleKey, policyRuleDefinitionSchema, validatePolicyRules } from '@imbc/contracts';
 import type pg from 'pg';
 
 /**
@@ -7,11 +7,11 @@ import type pg from 'pg';
  * API/worker startup; the migrator completes this atomic data step before reporting success.
  */
 export async function applyReleasePolicyRules(client: pg.PoolClient): Promise<void> {
-  const existence = await client.query<{ exists: boolean; requests: boolean }>(
-    "select to_regclass('public.policy_rule') is not null as exists, to_regclass('public.request_operation') is not null as requests",
+  const existence = await client.query<{ exists: boolean; requests: boolean; inquiries: boolean }>(
+    "select to_regclass('public.policy_rule') is not null as exists, to_regclass('public.request_operation') is not null as requests, to_regclass('public.portal_inquiry') is not null as inquiries",
   );
   if (!existence.rows[0]?.exists) return;
-  const release = validatePolicyRules(existence.rows[0].requests ? RELEASE_POLICY_RULES : PRE_REQUESTS_POLICY_RULES);
+  const release = validatePolicyRules(existence.rows[0].inquiries ? RELEASE_POLICY_RULES : existence.rows[0].requests ? PRE_PORTAL_INQUIRY_POLICY_RULES : PRE_REQUESTS_POLICY_RULES);
   await client.query('BEGIN');
   try {
     await client.query('LOCK TABLE policy_rule IN SHARE ROW EXCLUSIVE MODE');

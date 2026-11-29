@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROLES } from '../src/enums.js';
-import { POLICY_ACTIONS, POLICY_ACTION_CLASS } from '../src/policy-actions.js';
+import { POLICY_ACTIONS, policyDefaultClass } from '../src/policy-actions.js';
 import { POLICY_MATRIX } from '../src/policy.js';
 import {
   compilePolicyMatrix,
@@ -18,7 +18,7 @@ describe('GEN-10 release policy dataset / LPS-01–09', () => {
   it.each(RELEASE_POLICY_RULES.map((rule) => [policyRuleKey(rule), rule] as const))(
     'evaluates release row %s in its exact data class',
     (_key, rule) => {
-      if (rule.dataClass === POLICY_ACTION_CLASS[rule.action]) {
+      if (rule.dataClass === policyDefaultClass(rule.role,rule.action)) {
         expect(policyScopeFor(RELEASE_POLICY_RULES, rule.role, rule.action, rule.dataClass)).toBe(compiled[rule.role][rule.action]);
       } else {
         // Secondary owner classes do not turn primary Class C into a staff permission.

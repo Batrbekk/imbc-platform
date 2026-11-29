@@ -4,6 +4,7 @@ import {
   POLICY_ACTIONS,
   POLICY_ACTION_CLASS,
   POLICY_DATA_CLASSES,
+  policyDefaultClass,
   type PolicyAction,
   type PolicyDataClass,
   type PolicyScope,
@@ -40,10 +41,18 @@ const operatorRequestReads = [
   { role: 'operator', action: 'operator_request.read', dataClass: 'd_operator', condition: 'owner', effect: 'allow' },
 ] as const satisfies readonly PolicyRuleDefinition[];
 const requestsStageRules = new Set<PolicyRuleDefinition>([manufacturerRequestRead, ...operatorRequestReads]);
+// OPR-20 / OPR-21 / GEN-08: operator and manufacturer see only their party. SME can join any thread.
+// Existing exact-owner R2 requests retain their own grants and record-level visibility.
+const portalInquiryRules = (['operator','manufacturer','expert'] as const).flatMap(role =>
+  (['inquiry.read','inquiry.write'] as const).map(action => ({
+    role, action, dataClass: policyDefaultClass(role,action), condition: role === 'expert' ? 'none' : 'own_organisation', effect: 'allow',
+  } satisfies PolicyRuleDefinition)));
+
 
 /** GEN-10 / v1.4 section 4: one release dataset, including G. Absence of a row always denies. */
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
+    ...portalInquiryRules,
     ...allow('manufacturer', 'own_organisation', [
       'profile.read',
       'profile.edit',
@@ -139,7 +148,8 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
 );
 
 /** Actual migration prefixes before 0039 do not install the three new read grants. */
-export const PRE_REQUESTS_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter((rule) => !requestsStageRules.has(rule)));
+export const PRE_PORTAL_INQUIRY_POLICY_RULES = Object.freeze(RELEASE_POLICY_RULES.filter(rule => rule.action !== 'inquiry.read' && rule.action !== 'inquiry.write'));
+export const PRE_REQUESTS_POLICY_RULES = Object.freeze(PRE_PORTAL_INQUIRY_POLICY_RULES.filter((rule) => !requestsStageRules.has(rule)));
 
 const scope: Record<PolicyCondition, PolicyScope> = {
   own_organisation: 'own',
@@ -179,7 +189,7 @@ export function policyScopeFor(
   rules: readonly PolicyRuleDefinition[],
   role: Role,
   action: PolicyAction,
-  dataClass: PolicyDataClass = POLICY_ACTION_CLASS[action],
+  dataClass: PolicyDataClass = policyDefaultClass(role,action),
 ): PolicyScope | null {
   const matches = rules.filter((rule) => rule.role === role && rule.action === action && rule.dataClass === dataClass);
   if (matches.some((rule) => rule.effect === 'deny')) return null;

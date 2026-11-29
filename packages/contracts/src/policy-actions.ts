@@ -1,3 +1,5 @@
+import type { Role } from './enums.js';
+
 /** GEN-10: action names and data scopes used by release policy rows and the server evaluator. */
 export const POLICY_ACTIONS = [
   'profile.read',
@@ -31,6 +33,8 @@ export const POLICY_ACTIONS = [
   'imbc_request.read',
   'operator_request.send',
   'operator_request.reply',
+  'inquiry.read',
+  'inquiry.write',
   'operator_request.read',
   'audit.read',
   'tier.read',
@@ -90,6 +94,8 @@ export const POLICY_ACTION_CLASS: Readonly<Record<PolicyAction, PolicyDataClass>
   'imbc_request.read': 'c_imbc',
   'operator_request.send': 'd_operator',
   'operator_request.reply': 'b_manufacturer',
+  'inquiry.read': 'c_imbc',
+  'inquiry.write': 'c_imbc',
   'operator_request.read': 'c_imbc',
   'audit.read': 'e_administration',
   'tier.read': 'a_register',
@@ -101,3 +107,12 @@ export const POLICY_ACTION_CLASS: Readonly<Record<PolicyAction, PolicyDataClass>
   'lps.edit': 'g_lps',
   'lps.dashboard': 'g_lps',
 };
+
+// OPR-20 / GEN-08: one URL serves three distinct party projections. Legacy action defaults remain unchanged.
+export function policyDefaultClass(role: Role, action: PolicyAction): PolicyDataClass {
+  if (action === 'inquiry.read' || action === 'inquiry.write') {
+    if (role === 'operator') return 'd_operator';
+    if (role === 'manufacturer') return 'b_manufacturer';
+  }
+  return POLICY_ACTION_CLASS[action];
+}
