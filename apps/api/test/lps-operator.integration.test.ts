@@ -13,6 +13,7 @@ import { LpsController } from '../src/modules/lps/lps.controller.js';
 import { LpsOperatorService } from '../src/modules/lps/lps-operator.service.js';
 import { LpsOperatorController } from '../src/modules/lps/lps-operator.controller.js';
 import { migrateThrough,openTestPool,resetDatabase } from './support/database.js';
+import { waitForExclusiveReset } from './support/native-peer-drain.js';
 import { startHttp,type HttpStand } from './support/http.js';
 import { archiveLpsFixtureRows } from './support/lps-fixture.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
@@ -22,8 +23,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
   let org:string,imbc:string,accounts:Record<Role,string>,refs:Record<string,string>,first:LpsEntryRead,second:LpsEntryRead,unknown:LpsEntryRead;
   beforeAll(async()=>{
     const url=new URL(process.env.TEST_DATABASE_URL!);if(url.hostname!=='127.0.0.1'||url.port!==String(nativeContext().port)||url.pathname!=='/imbc_auth_test')throw new Error('Verified disposable native database required');
-    pool=openTestPool();const active=await pool.query("select count(*)::int count from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and application_name<>'psql'");
-    if(active.rows[0].count)throw new Error('LPS7 refuses reset while another pool is connected');
+    pool=openTestPool();await waitForExclusiveReset(pool);
     await resetDatabase(pool);await migrateThrough(pool);
     const db=drizzle(pool,{schema,casing:'snake_case'});imbc=(await pool.query("select id from organizations where type='imbc' limit 1")).rows[0].id;
     org=(await pool.query("insert into organizations(type,name) values('operator','Operator LPS fixture') returning id")).rows[0].id;

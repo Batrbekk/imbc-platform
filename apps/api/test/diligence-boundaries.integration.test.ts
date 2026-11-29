@@ -20,6 +20,7 @@ import { ProfileReviewService, profileReviewEvidence } from '../src/modules/prof
 import { ProfileSubmitService } from '../src/modules/profiles/profile-submit.service.js';
 import { SiteSurveyService } from '../src/modules/site-survey/site-survey.service.js';
 import { SiteSurveyPublicationService } from '../src/modules/site-survey/site-survey-publication.service.js';
+import { closeNativePool, trackNativePool } from './support/native-peer-drain.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { seedSubmissionProfile, submissionHandlers } from './support/profile-submit.js';
 
@@ -35,7 +36,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
   const role = `dd_boundaries_${randomUUID().replaceAll('-', '')}`;
   type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
   beforeAll(async () => {
-    pool = openTestPool();
+    pool = openTestPool('diligence-owner');
     const target = new URL(process.env.TEST_DATABASE_URL!);
     if (target.hostname !== '127.0.0.1' || ![String(nativeContext().port)].includes(target.port))
       throw new Error('Verified disposable native database required');
@@ -65,7 +66,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
     };
     await pool.query(`create role "${role}" nologin`);
     await applyAppRoleGrants(pool, role);
-    appPool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c role=${role}`, max: 5 });
+    appPool = trackNativePool(new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, application_name: 'diligence-app', options: `-c role=${role}`, max: 5 }));
     appDb = drizzle(appPool, { schema: s, casing: 'snake_case' });
     diligence = new DiligenceService(appPool, new AuditService(appDb));
     boss = new PgBoss({
@@ -82,9 +83,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
   });
   afterAll(async () => {
     await boss?.stop();
-    await appPool?.end();
+    if (appPool) await closeNativePool(appPool);
     if (pool) await pool.query(`drop owned by "${role}";drop role "${role}"`);
-    await pool?.end();
+    if (pool) await closeNativePool(pool);
   });
   const publish = async (g: Fixture) => {
     const submit = new ProfileSubmitService(appPool, new AuditService(appDb), boss, submissionHandlers()),
@@ -385,7 +386,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('DD projection and historical-re
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('0027 explicit legacy DD compatibility retention', () => {
   it('preserves every old row/FK and severity, flags unresolved mapping, and hides all unproven old projections', async () => {
-    const pool = openTestPool();
+    const pool = openTestPool('diligence-legacy');
     try {
       const target = new URL(process.env.TEST_DATABASE_URL!);
       if (![String(nativeContext().port)].includes(target.port)) throw new Error('Verified disposable native database required');
@@ -428,7 +429,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('0027 explicit legacy DD compati
       expect(audit.mapping).toBe('unresolved');
       expect(audit.legacyRows.map((r: { id: string }) => r.id)).toEqual(rows.map((r) => r.id));
     } finally {
-      await pool.end();
+      // NFR-06: this last pool used to hand off with a still-closing client.
+      const openSockets = pool.totalCount;
+      let closed = 0;
+      pool.on('remove', () => { closed++; });
+      await closeNativePool(pool);
+      expect(closed).toBe(openSockets);
     }
   }, 60000);
 });

@@ -1,6 +1,8 @@
 /** Owner-operated AGAR roster import. Nothing from the web app or worker invokes it. */
 import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseString } from '@fast-csv/parse';
 import { AGAR_PROGRAM_STATUSES } from '@imbc/contracts';
 import pg from 'pg';
@@ -28,40 +30,68 @@ export async function readRoster(bytes: Buffer): Promise<Entry[]> {
   }
   const rows: Entry[] = [],
     seen = new Set<string>();
-  let index = 0;
-  const csv = parseString(contents, { headers: false, ignoreEmpty: true, trim: true });
-  try {
-    for await (const fields of csv as AsyncIterable<string[]>) {
-      index++;
-      if (index === 1) {
-        const header = fields.map((x) => x.trim().toLowerCase()).join(',');
-        if (fields.length !== 4 || !['bin,year,status,source', 'бин,год,статус,источник'].includes(header))
-          throw new Validation('invalid_header', 1);
-        continue;
-      }
-      const [bin, year, status, source] = fields;
-      if (
-        rows.length === maxRows ||
-        fields.length !== 4 ||
-        !bin ||
-        !/^\d{12}$/.test(bin) ||
-        !year ||
-        !/^[2-9]\d{3}$/.test(year) ||
-        !status ||
-        !AGAR_PROGRAM_STATUSES.some((s) => s === status) ||
-        !source ||
-        source.length > 512 ||
-        /[\u0000-\u001f\u007f]/.test(source)
-      )
-        throw new Validation('invalid_row', index);
-      const key = year + ':' + bin;
-      if (seen.has(key)) throw new Validation('duplicate_bin_year', index);
-      seen.add(key);
-      rows.push({ row: index, bin, year: Number(year), status, source });
+  let physicalLine = 0,
+    hasHeader = false;
+  const validHeader = (fields: string[]) =>
+    fields.length === 4 &&
+    ['bin,year,status,source', 'бин,год,статус,источник'].includes(
+      fields.map((value) => value.trim().toLowerCase()).join(','),
+    );
+  async function fieldsOnLine(line: string, delimiter: string) {
+    try {
+      for await (const fields of parseString(line, {
+        headers: false,
+        ignoreEmpty: true,
+        trim: true,
+        delimiter,
+      }) as AsyncIterable<string[]>)
+        return fields;
+      return [];
+    } catch {
+      throw new Validation('invalid_csv', physicalLine);
     }
-  } catch (error) {
-    if (error instanceof Validation) throw error;
-    throw new Validation('invalid_csv', index + 1);
+  }
+  // OPR-04: no roster field permits embedded line breaks. Parse each physical line independently
+  // so a malformed quote in a later row cannot discard the parser's earlier buffered records.
+  for (const [record] of contents.matchAll(/[^\r\n]*(?:\r\n|\n|\r|$)/g)) {
+    physicalLine++;
+    const line = record.replace(/(?:\r\n|\n|\r)$/, '');
+    if (!line.trim()) continue;
+    if (!hasHeader && line.includes(';')) {
+      let candidate: string[] = [];
+      try {
+        candidate = await fieldsOnLine(line, ';');
+      } catch {
+        /* A comma-delimited field may contain semicolons. */
+      }
+      if (validHeader(candidate)) throw new Validation('use_comma_delimiter', physicalLine);
+    }
+    const fields = await fieldsOnLine(line, ',');
+    if (!fields.length) continue;
+    if (!hasHeader) {
+      if (!validHeader(fields)) throw new Validation('invalid_header', physicalLine);
+      hasHeader = true;
+      continue;
+    }
+    const [bin, year, status, source] = fields;
+    if (
+      rows.length === maxRows ||
+      fields.length !== 4 ||
+      !bin ||
+      !/^\d{12}$/.test(bin) ||
+      !year ||
+      !/^[2-9]\d{3}$/.test(year) ||
+      !status ||
+      !AGAR_PROGRAM_STATUSES.some((value) => value === status) ||
+      !source ||
+      source.length > 512 ||
+      /[\u0000-\u001f\u007f]/.test(source)
+    )
+      throw new Validation('invalid_row', physicalLine);
+    const key = year + ':' + bin;
+    if (seen.has(key)) throw new Validation('duplicate_bin_year', physicalLine);
+    seen.add(key);
+    rows.push({ row: physicalLine, bin, year: Number(year), status, source });
   }
   if (!rows.length) throw new Validation('no_rows');
   return rows;
@@ -97,7 +127,7 @@ async function importRoster(client: pg.Client, rows: Entry[], digest: string, ap
       from pg_database d cross join pg_class c where d.datname=current_database()
         and c.oid='public.agar_program_participant'::regclass`);
     if (!identity.rows[0]?.owner) throw new Validation('database_owner_required');
-    if (apply) await client.query('lock table public.agar_program_participant in share row exclusive mode');
+    if (apply) await client.query('lock table public.agar_program_participant in share row exclusive mode nowait');
     const plan = (
       await client.query<Result>(
         `with matched as (${matchInput})
@@ -109,6 +139,30 @@ async function importRoster(client: pg.Client, rows: Entry[], digest: string, ap
         [input],
       )
     ).rows[0]!;
+    // OP-01 / OPR-04: report absent visible participants only for years represented in the file.
+    // If a profile has no current publication, do not expose its BIN or claim it is absent.
+    const reconciliation = apply
+      ? {}
+      : (
+          await client.query<{
+            missingFromFile: { year: number; bin: string; status: string }[];
+            unverifiable: { year: number; count: number }[];
+          }>(
+            `
+      with input as materialized (select bin,year from jsonb_to_recordset($1::jsonb) i(bin text,year smallint)),
+      existing as materialized (
+        select r.program_year as year, c.bin, r.status
+        from public.agar_program_participant r left join public.catalog_visible c
+          on c.profile_id=r.profile_id and public.catalog_projection_current(c.profile_id)
+        where r.program_year in (select year from input)
+      )
+      select coalesce((select jsonb_agg(jsonb_build_object('year',e.year,'bin',e.bin,'status',e.status) order by e.year,e.bin)
+        from existing e where e.bin is not null and not exists (select 1 from input i where i.year=e.year and i.bin=e.bin)), '[]'::jsonb) as "missingFromFile",
+        coalesce((select jsonb_agg(jsonb_build_object('year',h.year,'count',h.n) order by h.year)
+          from (select year,count(*)::int as n from existing where bin is null group by year) h), '[]'::jsonb) as unverifiable`,
+            [input],
+          )
+        ).rows[0]!;
     const safe = plan.unmatched.length === 0;
     if (apply && safe && (plan.inserted || plan.updated)) {
       const changes = await client.query(
@@ -127,12 +181,15 @@ async function importRoster(client: pg.Client, rows: Entry[], digest: string, ap
           from matched m join changed c on c.profile_id=m.profile_id and c.program_year=m.year`,
         [input, digest],
       );
-      if (changes.rowCount !== plan.inserted + plan.updated) throw new Validation('concurrent_change');
+      if (changes.rowCount !== plan.inserted + plan.updated) throw new Validation('concurrent_import_retry');
     }
     await client.query(safe && apply ? 'commit' : 'rollback');
-    return { applied: apply && safe, ...plan };
+    return { applied: apply && safe, ...plan, ...reconciliation };
   } catch (error) {
     await client.query('rollback');
+    // OPR-04: a conflicting owner run must be retried from a new transaction and fresh plan.
+    if (apply && error instanceof Error && 'code' in error && ['55P03', '40001', '40P01'].includes(String(error.code)))
+      throw new Validation('concurrent_import_retry');
     throw error;
   }
 }
@@ -174,20 +231,27 @@ async function run(argv: string[]) {
     await client.end();
   }
 }
-if (import.meta.main)
-  run(process.argv.slice(2)).catch((err: unknown) => {
-    // Driver errors can include connection details and user-supplied text. Never print them.
-    const code =
-      typeof err === 'object' && err !== null && 'code' in err && /^[A-Z0-9]{5}$/.test(String(err.code))
-        ? String(err.code)
-        : undefined;
-    console.log(
-      JSON.stringify({
-        applied: false,
-        error: err instanceof Validation ? err.reason : 'operation_failed',
-        row: err instanceof Validation ? err.row : undefined,
-        code,
-      }),
-    );
+// OPR-04: import.meta.main is absent on older Node versions; it must never turn an import into a silent success.
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major === undefined || minor === undefined || major < 22 || (major === 22 && minor < 12)) {
+    console.log(JSON.stringify({ applied: false, error: 'unsupported_node_version', required: '>=22.12' }));
     process.exitCode = 2;
-  });
+  } else
+    run(process.argv.slice(2)).catch((err: unknown) => {
+      // Driver errors can include connection details and user-supplied text. Never print them.
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err && /^[A-Z0-9]{5}$/.test(String(err.code))
+          ? String(err.code)
+          : undefined;
+      console.log(
+        JSON.stringify({
+          applied: false,
+          error: err instanceof Validation ? err.reason : 'operation_failed',
+          row: err instanceof Validation ? err.row : undefined,
+          code,
+        }),
+      );
+      process.exitCode = 2;
+    });
+}

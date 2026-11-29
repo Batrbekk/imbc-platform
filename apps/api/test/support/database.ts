@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { applyReleasePolicyRules } from '../../src/database/policy-data.js';
+import { trackNativePool } from './native-peer-drain.js';
 import { assertNativeTestUrl, verifyNativeCohort } from './native-cohort.js';
 
 const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
@@ -15,10 +16,10 @@ interface Journal {
 }
 
 /** Пул к одноразовой БД интеграционных тестов. Платформенную БД не трогаем никогда. */
-export function openTestPool(): pg.Pool {
+export function openTestPool(name?: string): pg.Pool {
   const url = process.env.TEST_DATABASE_URL;
   assertNativeTestUrl(url);
-  return new pg.Pool({ connectionString: url, max: 5 });
+  return trackNativePool(new pg.Pool({ connectionString: url, application_name: name, max: 5 }));
 }
 
 /** Пустая схема public и без журнала миграций — как у новой установки. */

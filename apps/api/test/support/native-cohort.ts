@@ -176,7 +176,7 @@ export function assertNativeMailpit(
   return value;
 }
 export async function verifyNativeCohort(
-  pool: pg.Pool,
+  pool: Pick<pg.Pool, "query">,
   reset = false,
 ): Promise<NativeContext> {
   const c = nativeContext();
@@ -250,8 +250,10 @@ export async function verifyNativeEnvironment(): Promise<void> {
   const c = nativeContext();
   if (supplied.length !== 1) return fail();
   assertNativeTestUrl(supplied[0], c);
-  const pool = new pg.Pool({ connectionString: c.connectionString, max: 1 });
+  // NFR-06: a one-off verifier must finish its physical connection before suite setup.
+  const pool = new pg.Client({ connectionString: c.connectionString, application_name: "native-cohort-verification" });
   try {
+    await pool.connect();
     await verifyNativeCohort(pool);
   } finally {
     await pool.end();

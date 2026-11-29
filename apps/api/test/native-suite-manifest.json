@@ -33,6 +33,7 @@
       "test/account-nda.integration.test.ts"
     ],
     "current_native": [
+      "test/native-exclusive-reset.integration.test.ts",
       "test/account-inactivity.integration.test.ts",
       "test/account-lifecycle.integration.test.ts",
       "test/accounts.integration.test.ts",
@@ -111,6 +112,7 @@
       "test/freshness-upgrade.integration.test.ts"
     ],
     "unit_only": [
+      "test/agar-roster-input.test.ts",
       "test/forecast-workbook.test.ts",
       "test/accounts.http.test.ts",
       "test/activity-audit-denial.test.ts",
@@ -218,6 +220,7 @@
       "test/technical-requirements-viewer.http.test.ts"
     ],
     "release1_join": [
+      "test/agar-roster-owner.integration.test.ts",
       "test/release1-catalog-upgrade.integration.test.ts",
       "test/initial-import.integration.test.ts",
       "test/catalog-full.integration.test.ts"
