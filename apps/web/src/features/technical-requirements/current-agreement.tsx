@@ -1,15 +1,13 @@
-import { initialNdaStateSchema, LEGAL_PLACEHOLDER_MARKER, type InitialNdaDecision } from "@imbc/contracts";
+import { initialNdaStateSchema, type InitialNdaDecision } from "@imbc/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { ManufacturerNdaCard } from "@/features/manufacturer-portal/nda-card";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
+import { ErrorState } from "@/portal/ui/error-state";
+import { SkeletonCards } from "@/portal/ui/skeleton";
 
 import type { RequirementsScope } from "./page-image";
 
@@ -17,7 +15,6 @@ import type { RequirementsScope } from "./page-image";
 export function CurrentRequirementsAgreement({ scope, onAccepted }: { scope: RequirementsScope; onAccepted(): Promise<void> }) {
   const t = useTranslations("technicalRequirements");
   const format = useFormat();
-  const checkbox = useId();
   const [checked, setChecked] = useState<{ version: number; body: string } | null>(null);
   const [changed, setChanged] = useState(false);
   const endpoint = "/v1/nda/initial";
@@ -53,42 +50,31 @@ export function CurrentRequirementsAgreement({ scope, onAccepted }: { scope: Req
     },
   });
   const state = nda.isError || nda.fetchStatus !== "idle" ? undefined : nda.data;
-  const eligible = !!state && !LEGAL_PLACEHOLDER_MARKER.test(state.nda.body.trimStart());
   const selected = !!state && checked?.version === state.nda.version && checked.body === state.nda.body;
   const failure = nda.error ?? accept.error;
   const identityChanged = failure instanceof ApiError && failure.code === "nda_account_changed";
 
-  return <Card>
-    <CardHeader>
-      <CardTitle>{t("agreementTitle")}</CardTitle>
-      <CardDescription>{t("agreementDescription")}</CardDescription>
-    </CardHeader>
-    <CardContent className="space-y-4">
-      {(nda.isPending || nda.fetchStatus !== "idle") && <p role="status">{t("loading")}</p>}
-      {(failure || state && !eligible) && <Alert variant="destructive"><AlertDescription>
-        {identityChanged ? t("sessionChanged") : changed ? t("agreementChanged") : t("agreementUnavailable")}
-        {nda.isError && !identityChanged && <Button variant="link" onClick={() => void nda.refetch()}>{t("retry")}</Button>}
-      </AlertDescription></Alert>}
-      {state && eligible && <form className="space-y-4" onSubmit={(event) => {
-        event.preventDefault();
-        if (accept.isPending || nda.isFetching || identityChanged || (!state.accepted && !selected)) return;
-        const identity = { accountId: scope.expectedAccountId, organizationId: scope.expectedOrganizationId, versionNumber: state.nda.version };
-        if (state.accepted && state.profileLinked) { void onAccepted(); return; }
-        accept.mutate(state.accepted ? { ...identity, intent: "link_existing" } : { ...identity, intent: "accept", accepted: true });
-      }}>
-        <div className="max-h-64 overflow-auto rounded-lg border p-4" tabIndex={0} aria-label={t("agreementVersion", { version: format.number(state.nda.version) })}>
-          <p className="mb-3 font-medium">{t("agreementVersion", { version: format.number(state.nda.version) })}</p>
-          <p className="whitespace-pre-wrap break-words">{state.nda.body}</p>
-        </div>
-        {!state.accepted && <div className="flex items-start gap-2">
-          <Checkbox id={checkbox} checked={selected} disabled={nda.isFetching || accept.isPending || identityChanged}
-            onCheckedChange={(value) => setChecked(value ? state.nda : null)} />
-          <Label htmlFor={checkbox}>{t("agreementTick")}</Label>
-        </div>}
-        <Button type="submit" disabled={nda.isFetching || accept.isPending || identityChanged || (!state.accepted && !selected)}>
-          {state.accepted ? t("agreementContinue") : t("agreementAccept")}
-        </Button>
-      </form>}
-    </CardContent>
-  </Card>;
+  if (nda.isPending || nda.fetchStatus !== "idle") return <SkeletonCards cards={1} />;
+  if (!state) return <ErrorState title={identityChanged ? t("sessionChanged") : t("agreementUnavailable")} onRetry={() => void nda.refetch()} />;
+  // Временный текст NDA на стенде принимается так же, как на первом входе и перед прогнозом (FC-02):
+  // раньше страница STR его отвергала и не пускала производителя к STR и к запросу AGAR.
+  return <ManufacturerNdaCard
+    title={t("agreementVersion", { version: format.number(state.nda.version) })}
+    description={t("agreementDescription")}
+    body={state.nda.body}
+    accepted={state.accepted}
+    checked={selected}
+    busy={nda.isFetching || accept.isPending || identityChanged}
+    tick={t("agreementTick")}
+    submitLabel={state.accepted ? t("agreementContinue") : t("agreementAccept")}
+    notice={changed ? t("agreementChanged") : undefined}
+    error={accept.isError && !changed ? (identityChanged ? t("sessionChanged") : t("agreementUnavailable")) : undefined}
+    onTick={(value) => setChecked(value ? state.nda : null)}
+    onSubmit={() => {
+      if (accept.isPending || nda.isFetching || identityChanged || (!state.accepted && !selected)) return;
+      const identity = { accountId: scope.expectedAccountId, organizationId: scope.expectedOrganizationId, versionNumber: state.nda.version };
+      if (state.accepted && state.profileLinked) { void onAccepted(); return; }
+      accept.mutate(state.accepted ? { ...identity, intent: "link_existing" } : { ...identity, intent: "accept", accepted: true });
+    }}
+  />;
 }

@@ -150,13 +150,33 @@ describe("manufacturer technical requirements", () => {
     await user.click(checkbox());
     await user.click(accept());
     await screen.findByText("Synthetic legal version 8.");
-    expect(checkbox().getAttribute("aria-checked")).toBe("false");
+    expect((checkbox() as HTMLInputElement).checked).toBe(false);
     expect(accept().disabled).toBe(true);
     await user.click(checkbox());
     await user.click(accept());
     await screen.findByText("Synthetic valve");
     expect(decisions).toEqual([7, 8].map((versionNumber) => ({ accountId: me.user.id,
       organizationId: me.user.organizationId, versionNumber, intent: "accept", accepted: true })));
+  });
+
+  it("accepts the stand's placeholder NDA text like the forecast and first sign-in, marked as a placeholder (FC-02)", async () => {
+    let accepted = false;
+    const body = "ВРЕМЕННЫЙ ТЕКСТ — синтетическое соглашение для проверки.";
+    const state = () => ({ accountId: me.user.id, organizationId: me.user.organizationId, accepted,
+      profileLinked: accepted, acceptedAt: accepted ? "2026-11-18T00:00:00.000Z" : null, nda: { version: 1, body } });
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      [`GET ${api}`]: () => accepted ? Response.json({ groups, nextCursor: null }) : Response.json({ code: "nda_acceptance_required" }, { status: 403 }),
+      "GET /api/v1/nda/initial": () => Response.json(state()),
+      "POST /api/v1/nda/initial": () => { accepted = true; return Response.json(state()); },
+    });
+    const { user } = renderRoute(route, { locale: "ru" });
+    await screen.findByText(body);
+    expect(screen.getByText(ru.legal.placeholder)).toBeTruthy();
+    expect(screen.queryByText(ru.technicalRequirements.agreementUnavailable)).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: ru.technicalRequirements.agreementTick }));
+    await user.click(screen.getByRole("button", { name: ru.technicalRequirements.agreementAccept }));
+    await screen.findByText("Synthetic valve");
   });
 
   it("shows a verification gate in Kazakh without requesting an image", async () => {
