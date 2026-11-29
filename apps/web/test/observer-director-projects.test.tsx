@@ -143,6 +143,26 @@ describe("Phase B localization projects", () => {
     expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.delete })).toBeTruthy();
   });
+  it("a director cannot open or resume a mutation from the phone, its archive or the direct company editor", async () => {
+    const size = mockSmallScreen(false);
+    setup("director");
+    const { user, router } = renderRoute("/lps", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    size.set(true);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: en.lps.newEntry })).toBeNull();
+    size.set(false);
+    await screen.findByRole("button", { name: en.lps.newEntry });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    size.set(true);
+    await router.navigate("/lps?archive=1");
+    await screen.findByRole("heading", { name: en.lps.title });
+    expect(screen.queryByRole("button", { name: en.lps.newEntry })).toBeNull();
+    await router.navigate("/lps/companies");
+    await screen.findByRole("heading", { name: en.lps.companies });
+    expect(screen.queryByRole("button", { name: en.lps.newCompany })).toBeNull();
+  });
   it("completes a director's create → edit → delete through the staff service, refreshing the public-shaped register each time", async () => {
     const { rowNumber: _, ...original } = LPS_ENTRY;
     void _;

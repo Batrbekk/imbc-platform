@@ -22,7 +22,7 @@ export function Pagination({
   pageSize?: number;
   total: number;
   onPage: (page: number) => void;
-  onPageSize: (size: number) => void;
+  onPageSize?: (size: number) => void;
 }) {
   const t = useTranslations("portal.ui");
   const { number } = usePortalFormat();
@@ -34,7 +34,7 @@ export function Pagination({
     <div className="pagination px-4 py-3 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
       <span className="tabular-nums">{t("recordsRange", { range, total: number(total) })}</span>
       <div className="flex items-center gap-3">
-        <label className="inline-flex items-center gap-1.5">
+        {onPageSize && <label className="inline-flex items-center gap-1.5">
           {t("perPage")}{" "}
           <Choice
             id={`${scope}-page-size`}
@@ -45,7 +45,7 @@ export function Pagination({
               onPage(1);
             }}
           />
-        </label>
+        </label>}
         <div className="inline-flex items-center gap-1">
           <button
             type="button"

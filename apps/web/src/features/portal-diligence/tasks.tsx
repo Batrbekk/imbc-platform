@@ -1,13 +1,14 @@
 import type { PortalDiligenceTask } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import type { Me } from "@/lib/session";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { Field, linkClass } from "@/portal/ui/field";
+import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
 import { Tabs } from "@/portal/ui/tabs";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
@@ -117,11 +118,21 @@ function Queue({ me }: { me: Me }) {
     origin = useRefreshOrigin(),
     f = usePortalFormat(),
     small = useSmallScreen(),
-    [status, select] = useState<"pending" | "completed">("pending"),
+    [search, setSearch] = useSearchParams(),
+    status = search.get("status") === "completed" ? "completed" : "pending",
+    size = 50,
+    offsetText = search.get("offset") ?? "0",
+    offset = /^\d{1,7}$/.test(offsetText) ? Math.min(2000000, Math.floor(Number(offsetText) / size) * size) : 0,
     [task, setTask] = useState<PortalDiligenceTask | null>(null);
+  const pageKey = status + ":" + offset;
+  const [previousPage, setPreviousPage] = useState(pageKey);
+  if (previousPage !== pageKey) {
+    setPreviousPage(pageKey);
+    setTask(null);
+  }
   const q = useQuery({
-    queryKey: ["portal-diligence", "tasks", client.owner, client.instance, status],
-    queryFn: ({ signal }) => client.tasks(status, signal, origin.passive.current),
+    queryKey: ["portal-diligence", "tasks", client.owner, client.instance, status, offset, size],
+    queryFn: ({ signal }) => client.tasks(status, offset, size, signal, origin.passive.current),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -131,6 +142,13 @@ function Queue({ me }: { me: Me }) {
   useLiveRefresh(!task && !q.isError, WORKFLOW_REFRESH_MS, () =>
     origin.run(() => q.refetch({ throwOnError: true, cancelRefetch: false })),
   );
+  if (q.isSuccess && !q.isError && offset > 0 && offset >= q.data.total) {
+    const next = new URLSearchParams(search),
+      last = Math.max(0, Math.floor((q.data.total - 1) / size) * size);
+    if (last) next.set("offset", String(last));
+    else next.delete("offset");
+    return <Navigate replace to={{ search: next.toString() }} />;
+  }
   const actions = (item: PortalDiligenceTask) => (
     <div className="profile-review-actions">
       <ThreadLink threadId={item.threadId} />
@@ -150,7 +168,10 @@ function Queue({ me }: { me: Me }) {
           ["completed", t("completed")],
         ]}
         onChange={(v) => {
-          select(v === "completed" ? "completed" : "pending");
+          const next = new URLSearchParams(search);
+          next.set("status", v === "completed" ? "completed" : "pending");
+          next.delete("offset");
+          setSearch(next);
           setTask(null);
         }}
       />
@@ -207,7 +228,22 @@ function Queue({ me }: { me: Me }) {
           </table>
         </div>
       )}
-      {task && !small && !q.isError ? (
+      {q.isSuccess && !q.isError && (q.data.total > size || offset > 0) && (
+        <Pagination
+          scope="diligence-tasks"
+          page={1 + offset / size}
+          pageSize={size}
+          total={q.data.total}
+          onPage={(page) => {
+            const next = new URLSearchParams(search);
+            if (page > 1) next.set("offset", String(size * (page - 1)));
+            else next.delete("offset");
+            setTask(null);
+            setSearch(next);
+          }}
+        />
+      )}
+      {task && !small && q.isSuccess && !q.isError && q.data.items.some((item) => item.id === task.id) ? (
         <Review
           client={client}
           task={task}

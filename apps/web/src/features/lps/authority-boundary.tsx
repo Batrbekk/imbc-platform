@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { api, ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
 import { isLpsDenial, isLpsStaff, lpsIdentity, LpsAuthorityContext, useLpsCurrentIdentity } from "./authority";
 
 export function LpsStaffBoundary({ children }: { children: ReactNode }) {
-  const me = useMe();
-  return <ScopedBoundary key={lpsIdentity(me.data)} me={me}>{children}</ScopedBoundary>;
+  const me = useMe(), mobile=useSmallScreen(), readOnlyViewport=mobile && me.data?.user.role==="director";
+  return <ScopedBoundary key={lpsIdentity(me.data)+":"+readOnlyViewport} readOnlyViewport={readOnlyViewport} me={me}>{children}</ScopedBoundary>;
 }
 
-function ScopedBoundary({ me, children }: { me: ReturnType<typeof useMe>; children: ReactNode }) {
+function ScopedBoundary({ me, readOnlyViewport, children }: { me: ReturnType<typeof useMe>; readOnlyViewport:boolean; children: ReactNode }) {
   const client = useQueryClient(), identity = lpsIdentity(me.data), current = useLpsCurrentIdentity(identity);
   // A new visit or A -> B -> A transition never reuses a previous private cache or draft.
   const [epoch] = useState(() => crypto.randomUUID());
@@ -69,7 +70,7 @@ function ScopedBoundary({ me, children }: { me: ReturnType<typeof useMe>; childr
     }
   }
   async function write<T>(load: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted || !valid() || client.getQueryData(latchKey) !== null) throw aborted();
+    if (readOnlyViewport || (me.data?.user.role === "director" && window.matchMedia(SMALL_SCREEN_QUERY).matches) || signal?.aborted || !valid() || client.getQueryData(latchKey) !== null) throw aborted();
     const revision = runtime.current.revision;
     try {
       const result = await load();
@@ -107,5 +108,5 @@ function ScopedBoundary({ me, children }: { me: ReturnType<typeof useMe>; childr
       runtime.current.recoveries.delete(controller);
     }
   }
-  return <LpsAuthorityContext.Provider value={{ me: me.data, visible, error, key, read, write, recover }}>{children}</LpsAuthorityContext.Provider>;
+  return <LpsAuthorityContext.Provider value={{ readOnlyViewport, me: me.data, visible, error, key, read, write, recover }}>{children}</LpsAuthorityContext.Provider>;
 }

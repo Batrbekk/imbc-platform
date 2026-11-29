@@ -25,7 +25,7 @@ function ScopedCompaniesPage() {
   const authority = useLpsAuthority(), client = useQueryClient();
   const [editor, setEditor] = useState<LpsCompanyRead | null | undefined>(), [deleted, setDeleted] = useState<LpsCompanyRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false), [notice, setNotice] = useState("");
   const q = search.get("q") ?? "", parsed = lpsCompanyQuerySchema.safeParse({ q, offset: search.get("offset") ?? 0, locale }), offset = parsed.success ? parsed.data.offset : 0;
-  const allowed = authority.visible, editable = Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
+  const allowed = authority.visible, editable = !authority.readOnlyViewport && Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
   const queryKey = [...authority.key, "companies-page", locale, q, offset];
   const params = new URLSearchParams({ q, offset: String(offset), limit: "50", locale }).toString();
   const result = useQuery({ queryKey, enabled: allowed && parsed.success, gcTime: 0,

@@ -175,7 +175,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
     setNotice(message);
     void client.invalidateQueries({ queryKey: ["portal-projects", role, authority.identity] });
   };
-  const editing = !!staff?.visible && can("director", "lps.edit", "g_lps") === "all";
+  const editing = !!staff?.visible && !staff.readOnlyViewport && can("director", "lps.edit", "g_lps") === "all";
   const row = inner.data,
     title = <PageTitle title={p("title")} />;
   if (!allowed || denied(error))

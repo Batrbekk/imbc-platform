@@ -145,6 +145,45 @@ describe("OP-03 diligence / IMBC-09", () => {
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+  it("reaches the 51st SME task, preserves the actor and restores the filtered page on back", async () => {
+    const me = actor("expert"),
+      seen: string[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      ["GET " + queue]: (u, init) => {
+        expect(new Headers(init?.headers).get("x-imbc-diligence-context")).toBe(catalogDownloadContext(me.user));
+        seen.push(u.search);
+        const start = Number(u.searchParams.get("offset") ?? 0),
+          completed = u.searchParams.get("status") === "completed";
+        const rows = Array.from({ length: completed ? 1 : 51 }, (_, i) => ({
+          ...request,
+          id: id(i + 301),
+          profileId: p,
+          companyName: "Task " + (i + 1),
+          eligibleReportIds: [],
+          ...(completed ? { status: "completed", completedAt: request.createdAt, reportId: r } : {}),
+        }));
+        return Response.json({ items: rows.slice(start, start + 50), total: rows.length });
+      },
+    });
+    const { user, router } = show(true);
+    await screen.findByText("Task 50");
+    await user.click(screen.getByRole("button", { name: "Next Page" }));
+    await screen.findByText("Task 51");
+    expect(screen.queryByText("Task 1")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Completed" }));
+    await screen.findByText("Task 1");
+    await act(() => router.navigate(-1));
+    await screen.findByText("Task 51");
+    await user.click(screen.getByRole("button", { name: "Previous Page" }));
+    await screen.findByText("Task 50");
+    expect(
+      seen.some((q) => {
+        const sp = new URLSearchParams(q);
+        return sp.get("status") === "pending" && sp.get("offset") === "50" && sp.get("limit") === "50";
+      }),
+    ).toBe(true);
+  });
   it("lets the specialist select an existing report, answer once and revisit the same inquiry", async () => {
     const done = { ...request, status: "completed", completedAt: "2026-11-22T11:00:00Z", reportId: r };
     let saved = false;
@@ -156,12 +195,12 @@ describe("OP-03 diligence / IMBC-09", () => {
     stubApi({
       "GET /api/auth/me": { body: actor("expert") },
       ["GET " + path]: { body: staff },
-      ["GET " + queue + "?status=pending"]: () =>
+      ["GET " + queue + "?status=pending&offset=0&limit=50"]: () =>
         Response.json({
           total: saved ? 0 : 1,
           items: saved ? [] : [{ ...request, profileId: p, companyName: "Visible company", eligibleReportIds: [r] }],
         }),
-      ["GET " + queue + "?status=completed"]: {
+      ["GET " + queue + "?status=completed&offset=0&limit=50"]: {
         body: { total: 1, items: [{ ...done, profileId: p, companyName: "Visible company", eligibleReportIds: [] }] },
       },
       ["POST " + queue + "/" + task + "/complete"]: post,
@@ -269,7 +308,7 @@ describe("OP-03 diligence / IMBC-09", () => {
     stubApi({
       "GET /api/auth/me": { body: actor("expert") },
       ["GET " + path]: { body: staff },
-      ["GET " + queue + "?status=pending"]: {
+      ["GET " + queue + "?status=pending&offset=0&limit=50"]: {
         body: {
           total: 1,
           items: [{ ...request, profileId: p, companyName: "Visible company", eligibleReportIds: [] }],

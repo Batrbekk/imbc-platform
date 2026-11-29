@@ -32,7 +32,7 @@ function ScopedLpsPage() {
   const [editor, setEditor] = useState<LpsEntryRead | null | undefined>(), [deleted, setDeleted] = useState<LpsEntryRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false), [notice, setNotice] = useState("");
   const [details, setDetails] = useState<{ id: string; rowNumber: number } | null>(null), detailsTrigger = useRef<HTMLElement | null>(null);
   const parsed = readLpsParams(search, locale), query = parsed.success ? parsed.data : null, view = search.get("view") === "dashboard" ? "dashboard" : "table";
-  const allowed = authority.visible, editable = Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
+  const allowed = authority.visible, editable = !authority.readOnlyViewport && Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
   const tableKey = [...authority.key, "entries", query], dashboardKey = [...authority.key, "dashboard", query && lpsRequestParams(query, true)];
   const table = useQuery({ queryKey: tableKey, enabled: allowed && Boolean(query) && view === "table", gcTime: 0,
     queryFn: ({ signal }) => authority.read(signal, () => lpsApi.entries(lpsRequestParams(query!), signal)) });

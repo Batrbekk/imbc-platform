@@ -108,9 +108,19 @@ export function useClient(me: Me) {
         if (dto.profileId !== p || (version && dto.report?.id !== version)) throw new ApiError(404, "not_found", "");
         return dto;
       },
-      async tasks(status: "pending" | "completed", signal: AbortSignal, passive: boolean) {
+      async tasks(
+        status: "pending" | "completed",
+        offset: number,
+        limit: number,
+        signal: AbortSignal,
+        passive: boolean,
+      ) {
         return portalDiligenceTasksSchema.parse(
-          await request("/v1/portal-diligence/tasks?status=" + status, { signal, passive }),
+          await request(
+            "/v1/portal-diligence/tasks?" +
+              new URLSearchParams({ status, offset: String(offset), limit: String(limit) }),
+            { signal, passive },
+          ),
         );
       },
       async create(p: string, json: unknown, key: string) {

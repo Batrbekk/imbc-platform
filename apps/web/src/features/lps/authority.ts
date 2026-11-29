@@ -21,6 +21,7 @@ export function isLpsDenial(error: unknown) {
 export interface LpsAuthority {
   me: Me | undefined;
   visible: boolean;
+  readOnlyViewport?: boolean;
   error: unknown;
   key: readonly string[];
   read: <T>(signal: AbortSignal, load: () => Promise<T>) => Promise<T>;

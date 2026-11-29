@@ -68,7 +68,7 @@ function SourceDecisions({ entryId, rowId, onBusy }: {
   entryId: string; rowId: string; onBusy: (busy: boolean) => void;
 }) {
   const t = useTranslations("lps.sourceEvidence"), format = useFormat(), authority = useLpsAuthority();
-  const editable = Boolean(authority.me && can(authority.me.user.role, "lps.edit"));
+  const editable = !authority.readOnlyViewport && Boolean(authority.me && can(authority.me.user.role, "lps.edit"));
   const [visit] = useState(() => crypto.randomUUID());
   const [offset, setOffset] = useState(0);
   const [draft, setDraft] = useState<{ value: string; supersedesId: string | null }>();
