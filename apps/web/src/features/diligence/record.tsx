@@ -74,6 +74,18 @@ export function DiligenceRecord({ data }: { data: DiligenceRead }) {
               {record.sourceIsTestData && <Badge variant="outline">{t("testData")}</Badge>}
               {record.overriddenAt && <Badge variant="outline">{t("manualResult")}</Badge>}
             </div>
+            {/* IMBC-08, EXT-03: say whose result this is — Adata's or one an IMBC specialist set by hand. */}
+            <p className="text-sm" data-diligence-source={record.overriddenAt ? "specialist" : record.adataResult ? "adata" : "none"}>
+              <span className="text-muted-foreground">{t("resultSource")}: </span>
+              {record.overriddenAt
+                ? t("sourceSpecialist", {
+                    name: record.overriddenByName ?? t("unknownActor"),
+                    date: format.dateTime(record.overriddenAt),
+                  })
+                : record.adataResult
+                  ? t("sourceAdata", { date: record.checkedAt ? format.dateTime(record.checkedAt) : format.date(record.checkedOn) })
+                  : t("sourceNone")}
+            </p>
             <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">{t("checkedAt")}</dt>

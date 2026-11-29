@@ -1,5 +1,5 @@
 import { can, DILIGENCE_RUN_STATES, MAX_FILE_BYTES, ROLES, type DiligenceRead, type ProfileFile } from "@imbc/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v8";
 import { DiligencePage } from "@/routes/app/diligence";
@@ -276,6 +276,32 @@ describe("Due diligence business screen", () => {
       { expectedUpdatedAt: DD_TIME, result: "red", comment: "Demo intended decision", reportFileId: ddId(20) },
       { expectedUpdatedAt: DD_NEW_TIME, result: "red", comment: "Demo intended decision", reportFileId: ddId(20) },
     ]);
+  });
+  it("IMBC-08: the current result names its source — Adata, or the IMBC specialist who set it and when", async () => {
+    stubDiligence("expert");
+    const first = renderRoute(DD_URL, { routes, locale: "ru" });
+    const adata = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>("[data-diligence-source]");
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(adata.getAttribute("data-diligence-source")).toBe("adata");
+    expect(adata.textContent).toContain(ru.diligence.resultSource);
+    expect(adata.textContent).toContain("Adata");
+    first.router.dispose();
+    cleanup();
+    stubDiligence("expert", {
+      ...DD_DATA,
+      record: { ...DD_DATA.record!, result: "amber", overriddenBy: ddId(90), overriddenByName: "Айгерим SME", overriddenAt: DD_NEW_TIME },
+    });
+    renderRoute(DD_URL, { routes, locale: "ru" });
+    const manual = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>('[data-diligence-source="specialist"]');
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(manual.textContent).toContain("Специалист IMBC Айгерим SME");
+    expect(manual.textContent).not.toContain("Adata,");
   });
   it("first manual result has an exact null token and requires a deliberate result choice", async () => {
     const calls = stubDiligence(

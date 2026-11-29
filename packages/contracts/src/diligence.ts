@@ -72,6 +72,8 @@ export const diligenceRecordReadSchema = z
     reportFileVersionNumber: z.number().int().positive().nullable(),
     report: profileFileSchema.nullable(),
     overriddenBy: uuid.nullable(),
+    /** IMBC-08: the name of the IMBC specialist who set the result by hand, for the source line. */
+    overriddenByName: nullableText,
     overriddenAt: diligenceTimestampSchema.nullable(),
     enhanced: z.enum(ENHANCED_DILIGENCE_STATES),
     enhancedComment: nullableText,

@@ -874,6 +874,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
         checkedOn: completedAt.slice(0, 10),
         sourceSnapshotId: snapshotId,
         overriddenBy: null,
+        overriddenByName: null,
         overriddenAt: null,
       });
       expect(current.checks).toMatchObject([{ checkName: name, mark }]);
@@ -895,7 +896,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
     const cleared = await http.send('PUT', `${path}/override`, 'expert', clearance);
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toMatchObject({
-      record: { result: 'amber', adataResult: 'green', overriddenBy: expert.id },
+      record: { result: 'amber', adataResult: 'green', overriddenBy: expert.id, overriddenByName: 'expert DD reviewer' },
     });
     const visibility = `${path}/visibility`;
     for (const role of ['operator', 'observer'] as const) expect((await http.get(visibility, role)).status).toBe(403);

@@ -43,6 +43,7 @@ export const DD_DATA: DiligenceRead = {
     reportFileVersionNumber: 2,
     report: ddFile(),
     overriddenBy: null,
+    overriddenByName: null,
     overriddenAt: null,
     enhanced: "not_done",
     enhancedComment: null,

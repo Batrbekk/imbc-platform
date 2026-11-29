@@ -92,6 +92,7 @@ export async function readDiligence(tx: Database, scope: Scope): Promise<Diligen
         'reportFileVersionNumber',(select version_number from file_version where id=r.report_file_version_id and file_object_id=r.report_file_id),
         'report',${diligenceFileDescriptor(sql`r.report_file_id`,sql`r.report_file_version_id`,sql`r.organization_id`,sql`'due_diligence_report'`)},
         'overriddenBy',r.overridden_by,
+        'overriddenByName',(select nullif(btrim(u.full_name),'') from user_accounts u where u.id=r.overridden_by),
         'overriddenAt',case when r.overridden_at is null then null else
           to_char(r.overridden_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end,
         'enhanced',r.enhanced,'enhancedComment',r.enhanced_comment,'enhancedReportFileId',r.enhanced_report_file_id,
