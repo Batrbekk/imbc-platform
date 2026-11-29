@@ -59,10 +59,12 @@ function fields(s: Projection, selectedContactRoles: readonly Ref[], t: Text, lo
     case "main_information": {
       const d = s.data.editable;
       record("", "", [
+        ["manufacturerProfileWorkspace.description", d.description ?? null],
         [e + "companyPhone", d.companyPhone],
         [e + "contactEmail", d.contactEmail],
         [e + "website", d.website],
       ]);
+      fileFacts("logo", "", "manufacturerProfileWorkspace.logo", [s.data.logo ?? null]);
       d.sites.forEach((r, i) =>
         record("site" + (r.identityId ?? i), nth(e + "siteNumber", i), [
           [e + "productionAddress", r.address],

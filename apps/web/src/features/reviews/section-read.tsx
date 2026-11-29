@@ -90,6 +90,7 @@ export function ReviewSectionView({ section, graph }: { section: ReviewSectionRe
     format = useFormat();
   const e = useTranslations("profileEditor"),
     p = useTranslations("profilePersonnel"),
+    brand = useTranslations("manufacturerProfileWorkspace"),
     products = useTranslations("profileProducts"),
     production = useTranslations("profileProduction"),
     cert = useTranslations("profileCertificates"),
@@ -148,6 +149,7 @@ export function ReviewSectionView({ section, graph }: { section: ReviewSectionRe
           <ReadCard title={e("sections.main_information")}>
             <ReadFields
               fields={[
+                [brand("description"), data.editable.description],
                 [e("companyPhone"), data.editable.companyPhone],
                 [e("contactEmail"), data.editable.contactEmail],
                 [e("website"), data.editable.website],
@@ -159,6 +161,9 @@ export function ReviewSectionView({ section, graph }: { section: ReviewSectionRe
               ]}
             />
           </ReadCard>
+          {data.editable.logoFileId || data.logo ? (
+            <ReviewFiles label={brand("logo")} files={[data.logo ?? null]} />
+          ) : null}
           {data.editable.sites.map((site, index) => (
             <ReadCard key={site.identityId ?? index} title={e("siteNumber", { number: format.number(index + 1) })}>
               <ReadFields

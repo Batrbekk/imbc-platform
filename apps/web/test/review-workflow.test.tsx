@@ -14,6 +14,7 @@ import {
   REVIEW_TIME,
   REVIEW_URL,
   reviewFixture,
+  reviewFile,
   stubReview,
 } from "./support/review-workflow";
 import { uuid } from "./support/profile-fixtures";
@@ -40,6 +41,67 @@ async function choose(
   await user.click(await screen.findByRole("option", { name: value }));
 }
 describe("exact submitted SME workbench REV05–09", () => {
+  it("shows the captured description and pinned logo and refuses an acceptance when those logo bytes are unavailable", async () => {
+    const f = reviewFixture(),
+      main = f.sections.main_information;
+    if (main.kind !== "main_information") throw Error();
+    const logo = {
+      ...reviewFile(983),
+      originalName: "company-mark.png",
+      mediaType: "image/png",
+      contentAvailable: false,
+      canDownload: false,
+    };
+    main.data.editable.description = "Submitted manufacturer description";
+    main.data.editable.logoFileId = logo.fileId;
+    main.data.logo = logo;
+    const api = stubReview("expert", {}, f);
+    const { user } = mount();
+    await screen.findByText("Submitted manufacturer description");
+    expect(await screen.findByText("company-mark.png")).toBeTruthy();
+    expect(document.querySelector('a[href*="' + logo.fileId + '"]')).toBeNull();
+    await user.click(screen.getByRole("button", { name: en.smeReview.accept }));
+    expect(
+      api.mock.calls.some(([path, init]) => String(path).endsWith("/section-decision") && init?.method === "POST"),
+    ).toBe(false);
+  });
+  it("compares two frozen brand descriptions and keeps the accepted and submitted logo versions distinct", async () => {
+    const f = reviewFixture(),
+      s = f.sections.main_information;
+    if (s.kind !== "main_information") throw Error();
+    f.workbench.hasPendingChanges = true;
+    for (const row of f.workbench.sections) {
+      row.reviewRequired = row.kind === "main_information";
+      if (!row.reviewRequired) row.retainedDecisionId = uuid(1701);
+    }
+    s.data.editable.description = "Submitted brand";
+    s.data.logo = { ...reviewFile(983), originalName: "new-mark.png", mediaType: "image/png" };
+    s.data.editable.logoFileId = s.data.logo.fileId;
+    const old = structuredClone(s.data);
+    old.editable.description = "Accepted brand";
+    old.logo = { ...reviewFile(984), originalName: "old-mark.png", mediaType: "image/png" };
+    old.editable.logoFileId = old.logo.fileId;
+    stubReview(
+      "expert",
+      {
+        [`GET ${REVIEW_API}/sections/main_information`]: {
+          body: { ...s, accepted: { revisionId: uuid(1770), data: old } },
+        },
+      },
+      f,
+    );
+    mount();
+    expect(await screen.findByText("Accepted brand")).toBeTruthy();
+    const before = [...document.querySelectorAll(".review-value[data-version=before]")]
+      .map((e) => e.textContent)
+      .join(" ");
+    const after = [...document.querySelectorAll(".review-value[data-version=after]")]
+      .map((e) => e.textContent)
+      .join(" ");
+    expect(before).toContain("old-mark.png");
+    expect(after).toContain("new-mark.png");
+    expect(after).toContain("Submitted brand");
+  });
   it("compares the accepted and submitted versions of one field, with unchanged sections behind the context toggle", async () => {
     const fixture = reviewFixture();
     fixture.workbench.hasPendingChanges = true;

@@ -23,6 +23,8 @@ export function reviewItemTitle(label: ProfileOwnReviewItemLabel | null, locale:
 }
 export function reviewSectionFiles(section: ReviewSectionRead): ProfileFile[] {
   switch (section.kind) {
+    case "main_information":
+      return section.data.logo ? [section.data.logo] : [];
     case "personnel":
       return [...section.data.organisationCharts, ...section.data.cvs];
     case "products":
@@ -62,6 +64,9 @@ export function reviewUnverifiableItems(section: ReviewSectionRead) {
 export function reviewSectionFileBlocked(section: ReviewSectionRead) {
   let ids: (string | null)[] = [];
   switch (section.kind) {
+    case "main_information":
+      ids = [section.data.editable.logoFileId ?? null];
+      break;
     case "personnel":
       ids = [...section.data.editable.organisationChartIds, ...section.data.editable.cvFileIds];
       break;
