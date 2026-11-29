@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkOperatorPanel, matchesLpsGet, searchAndSortProject } from './lps-portal-ui.mjs';
+import { checkOperatorPanel, matchesLpsGet, searchAndSortProject } from './lps-director.mjs';
 
 const dir = fileURLToPath(new URL('../../apps/web/dist/', import.meta.url));
 const t = JSON.parse(await readFile(new URL('../../apps/web/messages/en.json', import.meta.url), 'utf8'));
