@@ -443,9 +443,21 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
     );
     expect(issued.filter((item) => item.issued)).toHaveLength(1);
     expect(issued.filter((item) => !item.issued && item.reason === 'too_soon')).toHaveLength(11);
+    // AUTH-03: only the sign-in that received the code holds an active one; the others must wait.
+    const holder = issued.findIndex((item) => item.issued) % 3;
+    for (const [index, entry] of attempts.entries())
+      expect(await sessions.issueOtp(entry.id, user.id)).toMatchObject({
+        issued: false,
+        reason: 'too_soon',
+        codeActive: index === holder,
+      });
     for (const entry of attempts) await sessions.destroy(entry.id);
     const next = await session(user);
-    expect(await sessions.issueOtp(next.id, user.id)).toMatchObject({ issued: false, reason: 'too_soon' });
+    expect(await sessions.issueOtp(next.id, user.id)).toMatchObject({
+      issued: false,
+      reason: 'too_soon',
+      codeActive: false,
+    });
   });
 
   it('does not lose attempt increments when many wrong codes arrive concurrently', async () => {

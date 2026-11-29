@@ -334,6 +334,29 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
     expect(sends).toBe(2);
   });
 
+  it("AUTH-03: второй вход меньше чем через минуту — код этого входа ещё не выдан, виден отсчёт; устаревший код назван так", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      stubApi({
+        "GET /api/auth/me": { body: me({ mfa: false, responsibility: false }) },
+        "POST /api/auth/otp/send": () => Response.json({ sent: false, reason: "too_soon", retryAfter: 42, codeActive: false }),
+        "POST /api/auth/otp/verify": problem(400, "otp_expired"),
+      });
+      const { user } = renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "ru" });
+      expect(await screen.findByText(ru.verify.sentElsewhereWait.replace("{seconds}", "42"))).toBeTruthy();
+      const resend = screen.getByRole("button", { name: ru.verify.resendIn.replace("{seconds}", "42") });
+      expect((resend as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(await screen.findByText(ru.verify.sentElsewhereWait.replace("{seconds}", "40"))).toBeTruthy();
+      await user.type(screen.getByRole("textbox", { name: ru.verify.codeLabel }), "123456");
+      await user.click(screen.getByRole("button", { name: ru.verify.button }));
+      expect(await screen.findByText(ru.verify.expired)).toBeTruthy();
+      expect(ru.verify.expired).toBe("Код устарел, запросите новый.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("/auth/verify с пройденным вторым фактором и ответственностью → стартовая страница роли", async () => {
     stubApi({ "GET /api/auth/me": { body: me({ mfa: true, responsibility: true }) } });
     const { router } = renderRoute("/auth/verify?returnTo=/catalog");

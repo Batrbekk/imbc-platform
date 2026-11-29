@@ -229,7 +229,10 @@ export class AuthController {
     await this.rates.enforce('otp-send-ip', req.ip ?? 'unknown', 120, 3600);
     await this.rates.enforce('otp-send-user', auth.user.id, 60, 3600);
     const issued = await this.sessions.issueOtp(auth.sessionId, auth.user.id);
-    if (!issued.issued) return { sent: false, reason: issued.reason, retryAfter: issued.retryAfter };
+    if (!issued.issued)
+      return issued.reason === 'too_soon'
+        ? { sent: false, reason: issued.reason, retryAfter: issued.retryAfter, codeActive: issued.codeActive }
+        : { sent: false, reason: issued.reason, retryAfter: issued.retryAfter };
     if (issued.delivery === 'development_code')
       return {
         sent: false,

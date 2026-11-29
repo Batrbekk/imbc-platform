@@ -14,7 +14,12 @@ import { AuthField } from "@/portal/auth/auth-field";
 import { AuthSubmit } from "@/portal/auth/auth-parts";
 import { Icon } from "@/portal/ui/icon";
 
-type SendResult = { sent: boolean; reason?: string; retryAfter?: number; expiresAt?: string };
+/**
+ * `codeActive` (AUTH-03): with `too_soon`, whether this sign-in already holds a valid code. A code is
+ * bound to the sign-in that requested it; after a second sign-in within a minute the earlier e-mail
+ * does not work here, and the user has to wait for the countdown.
+ */
+type SendResult = { sent: boolean; reason?: string; retryAfter?: number; expiresAt?: string; codeActive?: boolean };
 
 export function VerifyForm({ returnTo }: { returnTo: string }) {
   const t = useTranslations("verify");
@@ -120,7 +125,11 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
                 : send.data?.sent
                   ? t("sent")
                   : send.data?.reason === "too_soon"
-                    ? t("alreadyRequested")
+                    ? send.data.codeActive === false
+                      ? cooldown.seconds > 0
+                        ? t("sentElsewhereWait", { seconds: format.number(cooldown.seconds) })
+                        : t("sentElsewhere")
+                      : t("alreadyRequested")
                     : t("preparing")}
         </p>
       </div>

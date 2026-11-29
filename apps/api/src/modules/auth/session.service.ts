@@ -374,7 +374,8 @@ export class SessionService {
         retryAfter: number;
         delivery: 'email' | 'development_code';
       }
-    | { issued: false; reason: 'too_soon' | 'not_required'; retryAfter: number }
+    | { issued: false; reason: 'not_required'; retryAfter: number }
+    | { issued: false; reason: 'too_soon'; retryAfter: number; codeActive: boolean }
   > {
     return this.db.transaction(async (tx) => {
       // Account lock serializes issuance across all sessions and API replicas.
@@ -394,7 +395,17 @@ export class SessionService {
       const retryAfter = account.lastOtpIssuedAt
         ? Math.ceil((account.lastOtpIssuedAt.getTime() + OTP_RESEND_MS - Date.now()) / 1000)
         : 0;
-      if (retryAfter > 0) return { issued: false, reason: 'too_soon', retryAfter };
+      if (retryAfter > 0) {
+        // AUTH-03: a code is bound to the sign-in that requested it. Within the resend pause a second
+        // sign-in gets no code of its own; say so, so the screen does not invite the earlier e-mail.
+        const current = await tx.query.otpCodes.findFirst({
+          where: eq(otpCodes.sessionId, sessionId),
+          orderBy: desc(otpCodes.createdAt),
+        });
+        const codeActive =
+          !!current && !current.consumedAt && current.expiresAt > new Date() && current.attempts < OTP_MAX_ATTEMPTS;
+        return { issued: false, reason: 'too_soon', retryAfter, codeActive };
+      }
       await tx
         .update(otpCodes)
         .set({ consumedAt: new Date() })
