@@ -132,3 +132,19 @@
   gap: 0.2rem;
   flex-wrap: wrap;
 }
+
+[data-manufacturer-profile] .mfr-contact-header > div {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+[data-manufacturer-profile] .mfr-contact-header > button {
+  flex: 0 0 auto;
+}
+[data-manufacturer-profile] .mfr-contact-table [data-slot="input"]:not([aria-invalid="true"]):not(:focus) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+[data-manufacturer-profile] .mfr-contact-table [data-slot="input"]:hover {
+  border-color: var(--border);
+}

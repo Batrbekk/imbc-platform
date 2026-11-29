@@ -9,7 +9,8 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/field";
 import { useFormat } from "@/i18n/format";
-import { ProfileChoiceField, ProfileRowActions, ProfileTextField } from "./form-fields";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { ProfileChoiceField, ProfileTextField } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
 
 type Contact = ContactsWrite["contacts"][number];
@@ -74,7 +75,7 @@ export function ContactsForm({
       aria-labelledby={titleId}
       aria-describedby={hintId}
     >
-      <header className="profile-card-header">
+      <header className="profile-card-header mfr-contact-header">
         <div>
           <h2 id={titleId} className="text-base font-medium">
             {t("contactsTitle")}
@@ -263,7 +264,26 @@ function ContactRow({
             {t("contactNumber", { number: format.number(index + 1) })}
           </span>
           {!disabled && (
-            <ProfileRowActions index={index} count={count} disabled={disabled} onMove={onMove} onRemove={onRemove} />
+            <RowMenu
+              name={value.fullName || t("contactNumber", { number: format.number(index + 1) })}
+              fa="manufacturer-profile-row-menu"
+              fv={String(index + 1)}
+              items={[
+                {
+                  id: "edit",
+                  icon: "pencil-simple",
+                  label: t("edit"),
+                  onSelect: () => document.getElementById(fieldId(path + ".fullName"))?.focus(),
+                },
+                ...(index > 0
+                  ? [{ id: "up", icon: "arrow-up", label: t("moveUp"), onSelect: () => onMove(index - 1) }]
+                  : []),
+                ...(index < count - 1
+                  ? [{ id: "down", icon: "arrow-down", label: t("moveDown"), onSelect: () => onMove(index + 1) }]
+                  : []),
+                { id: "remove", icon: "trash", label: t("remove"), danger: true, onSelect: onRemove },
+              ]}
+            />
           )}
         </div>
       </td>

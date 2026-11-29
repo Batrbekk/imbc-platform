@@ -364,10 +364,12 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     await user.click(screen.getByRole("button", { name: t.addContact }));
     await user.type(screen.getAllByRole("textbox", { name: t.fullName })[1], "Second");
     await user.type(screen.getAllByRole("textbox", { name: t.email })[1], "second@demo.local");
-    await user.click(within(contactGroups()[0]).getByRole("button", { name: t.moveDown }));
+    await user.click(within(contactGroups()[0]).getByRole("button"));
+    await user.click(screen.getByRole("menuitem",{name:t.moveDown}));
     expect(screen.getAllByRole("textbox", { name: t.fullName }).map(valueOf)).toEqual(["Second", "Existing"]);
     expect(screen.getAllByRole("textbox", { name: t.position }).map(valueOf)).toEqual(["", "Инженер"]);
-    await user.click(within(contactGroups()[0]).getByRole("button", { name: t.remove }));
+    await user.click(within(contactGroups()[0]).getByRole("button"));
+    await user.click(screen.getByRole("menuitem",{name:t.remove}));
     expect(valueOf(screen.getByRole("textbox", { name: t.fullName }))).toBe("Existing");
     expect(valueOf(screen.getByRole("textbox", { name: t.position }))).toBe("Инженер");
     await user.click(screen.getByRole("button", { name: t.save }));
