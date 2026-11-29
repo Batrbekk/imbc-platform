@@ -66,6 +66,9 @@ def wait_ready(app, mail, project, environment):
 def main():
     if sys.argv[1:] or os.environ.get('PORTAL_WRITE_CASE') != 'manufacturer-request':
         raise RuntimeError('Set PORTAL_WRITE_CASE=manufacturer-request to opt in')
+    revision = os.environ.get('PORTAL_MFR_MATRIX_REVISION', '')
+    if revision and not re.fullmatch(r'[a-f0-9]{40}', revision):
+        raise RuntimeError('Expected the full immutable local candidate revision')
     copy = os.environ.get('PORTAL_QA_TEST_IMBC_COPY', '0')
     if copy not in ('0', '1'):
         raise RuntimeError('PORTAL_QA_TEST_IMBC_COPY must be 0 or 1')
@@ -113,8 +116,17 @@ def main():
             values[key] = secrets.token_hex(24)
         private_file(env_file, ''.join(key + '=' + value + '\n' for key, value in values.items()))
         private_file(proxy, PROXY)
+        candidate = ''
+        if revision:
+            for service in ('api','web'):
+                tag = f'imbc/{service}:mfr-ui-{revision[:12]}'
+                labels = json.loads(command(['docker','image','inspect','--format','{{json .Config.Labels}}',tag],environment).stdout)
+                if labels.get('org.opencontainers.image.revision') != revision or labels.get('imbc.purpose') != 'local-manufacturer-ui':
+                    raise RuntimeError('Immutable local image identity mismatch')
+            candidate = ''.join(f'  {service}:\n    image: imbc/{image}:mfr-ui-{revision[:12]}\n' for service,image in
+                                (('api','api'),('worker','api'),('migrate','api'),('web','web')))
         private_file(config, f'''services:
-  ingress:
+{candidate}  ingress:
     image: nginx:1.29-alpine
     networks: [default, ingress]
     ports: ["127.0.0.1:{app_port}:8080", "127.0.0.1:{mail_port}:8025"]
@@ -143,9 +155,9 @@ networks:
             playground = {
                 **environment, 'PORTAL_WRITE_CASE': 'manufacturer-request', 'PORTAL_QA_SCOPE': 'isolated-local',
                 'PORTAL_QA_PROJECT': project, 'PORTAL_BASE': app, 'PORTAL_MAIL': mail, 'PORTAL_ENV_FILE': str(env_file),
-                'PORTAL_CHROME': str(chrome), 'PORTAL_PLAYWRIGHT_MODULE': module, 'PORTAL_QA_TEST_IMBC_COPY': copy,
+                'PORTAL_CHROME': str(chrome), 'PORTAL_PLAYWRIGHT_MODULE': module, 'PORTAL_MFR_MATRIX_REVISION': revision, 'PORTAL_QA_TEST_IMBC_COPY': copy,
             }
-            result = command(['node', str(HERE / 'run.mjs')], playground, check=False, timeout=360)
+            result = command(['node', str(HERE / 'run.mjs')], playground, check=False, timeout=1100 if revision else 360)
             receipt = json.loads(result.stdout.strip().splitlines()[-1]) if result.stdout.strip() else {'passed': 0}
         finally:
             command([*compose, 'down', '-v', '--remove-orphans'], environment, check=False, timeout=120)

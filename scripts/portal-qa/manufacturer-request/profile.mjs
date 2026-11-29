@@ -7,7 +7,7 @@ const dictionary = '/api/v1/dictionaries/';
 const iso = ['ISO 9001', 'ISO 14001', 'ISO 45001'];
 const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function pdf(label) {
+export function pdf(label) {
   const content = 'BT /F1 11 Tf 16 58 Td (SYNTHETIC QA ' + label + ') Tj ET\n';
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -26,7 +26,7 @@ function pdf(label) {
     offsets.map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n').join('') +
     'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + file.length + '\n%%EOF\n', 'ascii');
 }
-const photo = Buffer.from(
+export const photo = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC', 'base64',
 );
 

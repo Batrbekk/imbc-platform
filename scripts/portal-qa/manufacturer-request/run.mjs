@@ -269,6 +269,12 @@ try {
     rehearseStageSubject(project, identity, action.sub, 'activated');
     receipt.localUsedSubjectRefused = 1;
   }
+  const matrix=process.env.PORTAL_MFR_MATRIX_REVISION;
+  if(matrix){
+    assert(!isStaging&&/^[a-f0-9]{40}$/.test(matrix));
+    const {runLocalCases}=await import('../producer-cases/local.mjs');
+    await runLocalCases({runner,api,owner,expert,administrator,operator,other,info,identity,mark,receipt,project});
+  }else{
   const recipients = await prepareProfile({ api, owner, expert, administrator, info, identity, receipt, mark,
     commodityCode: stage?.commodityCode });
 
@@ -429,6 +435,7 @@ try {
   });
   Object.assign(receipt, facts);
 
+  }
   mark('block-qa-account');
   await blockRegisteredAccount();
   mark('sign-out');
@@ -439,7 +446,9 @@ try {
 } catch (error) {
   receipt.failed = phase;
   const source = (error?.stack ?? '').match(/\/(?:manufacturer-request)\/([a-z]+\.mjs):(\d+):\d+/);
-  if (source) receipt.check = source[1] + ':' + source[2];
+  const ownCheck=!isStaging&&(error?.stack??'').match(/\/producer-cases\/([a-z-]+\.mjs):(\d+):\d+/);
+  if(ownCheck) {receipt.check=ownCheck[1]+':'+ownCheck[2];receipt.failureType=error?.name==='TimeoutError'?'timeout':'assertion_or_browser';}
+  else if(source) receipt.check=source[1]+':'+source[2];
   if (!isStaging && error?.safeFactCheck) receipt.factCheck = error.safeFactCheck;
   if (apiFailure) receipt.apiFailure = apiFailure;
   process.exitCode = 1;
