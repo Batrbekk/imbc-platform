@@ -33,6 +33,7 @@ export * from './profile-review-details.js';
 export * from './current-nda.js';
 export * from './nda-publication.js';
 export * from './portal-nda.js';
+export * from './portal-forecast-editions.js';
 export * from './lps.js';
 export * from './diligence.js';
 export * from './site-survey.js';

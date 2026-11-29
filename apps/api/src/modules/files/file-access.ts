@@ -111,6 +111,7 @@ export const FILE_READ_RULES: Record<FilePurpose, FileReadRule> = {
   enhanced_due_diligence_report: diligenceReportReadRule,
   operator_visit_file: operatorVisitFileReadRule,
   technical_requirements: denyAll,
+  forecast_commodity_pdf: denyAll,
   agar_cdp_report: agarCdpReportReadRule,
   organisation_chart_sample: orgChartSampleReadRule,
   export: denyAll,

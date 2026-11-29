@@ -42,6 +42,7 @@
       "test/admin-organizations.integration.test.ts",
       "test/admin-portal-overview.integration.test.ts",
       "test/portal-nda-editions.integration.test.ts",
+      "test/portal-forecast-editions.integration.test.ts",
       "test/agar-cdp-nonempty-upgrade.integration.test.ts",
       "test/agar-cdp-tier3.integration.test.ts",
       "test/agar-cdp-upload.integration.test.ts",

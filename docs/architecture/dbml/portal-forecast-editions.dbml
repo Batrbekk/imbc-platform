@@ -1,0 +1,31 @@
+// ADM-12–14 / FC-02, FC-06. Additive delta to the signed forecast model; SQL/Drizzle 0090.
+// The runtime file_purpose enum gains forecast_commodity_pdf. Every such object is private class F;
+// generic /files download is denied. STR and KTRE mappings remain separate and unchanged.
+Table portal_forecast_edition {
+  version_id uuid [pk, ref: > forecast_version.id]
+  title text [not null]
+  notes text [not null, default: '']
+  revision integer [not null, note: 'Positive compare-and-swap revision; locks the source workbook.']
+}
+Table portal_forecast_document {
+  version_id uuid [not null, ref: > portal_forecast_edition.version_id]
+  commodity_id uuid [not null, ref: > dictionary_entry.id]
+  file_object_id uuid [not null, ref: > file_object.id]
+  file_version_id uuid [not null]
+  indexes { (version_id, commodity_id) [pk] }
+  Note: 'One storage-verified PDF per actual commodity in the prepared rows. Approved before publication; immutable afterwards.'
+}
+Ref: portal_forecast_document.(file_version_id,file_object_id) > file_version.(id,file_object_id)
+Table portal_forecast_release {
+  id uuid [pk]
+  number bigint [unique, not null, increment]
+  version_id uuid [not null, ref: > forecast_version.id]
+  operation_key uuid [not null, unique]
+  previous_id uuid [ref: > portal_forecast_release.id]
+  restored_from uuid [ref: > portal_forecast_release.id]
+  actor_id uuid [not null, ref: > user_accounts.id]
+  audit_id uuid [not null, unique, ref: > audit_entries.id]
+  created_at timestamptz [not null]
+  reason text
+  Note: 'An immutable release log. Restore is a new audited publication of an existing sealed payload. Exact existing XLSX decisions, classifier labels and documents remain with the source edition.'
+}

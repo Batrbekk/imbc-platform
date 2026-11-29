@@ -28,6 +28,7 @@ export const FILE_PURPOSES = [
   'organisation_chart_sample',
   'export',
   'company_logo',
+  'forecast_commodity_pdf',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 

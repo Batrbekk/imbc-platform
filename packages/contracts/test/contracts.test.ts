@@ -94,6 +94,7 @@ describe('файлы и справочники (DBML, ADM-08, DATA-05)', () => {
       'organisation_chart_sample',
       'export',
       'company_logo',
+      'forecast_commodity_pdf',
     ]);
     expect(DATA_CLASSES).toEqual([
       'a_register',
