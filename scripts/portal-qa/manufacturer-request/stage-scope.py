@@ -75,7 +75,10 @@ def main_facts(sql):
 def identity(run,bin):
     check(isinstance(run,str) and re.fullmatch(UUID,run) and valid_bin(bin))
     return {'run':run,'bin':bin,'email':'qa-manufacturer-'+run+'@cabinet-qa.local','name':'Portal QA SYNTHETIC Manufacturer '+run}
-OWN="from user_accounts u join organizations o on o.id=u.organization_id join manufacturer_profile p on p.organization_id=o.id where u.email=:'email' and u.role='manufacturer' and o.type='manufacturer' and o.name=:'name' and o.bin=:'bin'"
+ACCOUNT_FROM="from user_accounts u join organizations o on o.id=u.organization_id"
+ACCOUNT_SCOPE="u.email=:'email' and u.role='manufacturer' and o.type='manufacturer' and o.name=:'name' and o.bin=:'bin'"
+OWN_ACCOUNT=ACCOUNT_FROM+" where "+ACCOUNT_SCOPE
+OWN=ACCOUNT_FROM+" join manufacturer_profile p on p.organization_id=o.id where "+ACCOUNT_SCOPE
 KC="from user_entity k join realm r on r.id=k.realm_id where r.name='imbc' and r.enabled and lower(k.username)=:'email' and lower(k.email)=:'email'"
 STAMP="encode(sha256(convert_to(%s,'UTF8')),'hex')=:'hash'"
 def absent(sql,p):
@@ -84,7 +87,14 @@ def absent(sql,p):
       and not exists(select from organizations where id=:'run'::uuid)""",p)=='t' and sql('keycloak',"""select not exists(select from user_entity k join realm r on r.id=k.realm_id where r.name='imbc' and (lower(k.username)=:'email' or lower(k.email)=:'email' or k.id=:'run'))""",p)=='t'
 def subject(sql,p,hashed):
     check(isinstance(hashed,str) and re.fullmatch('[0-9a-f]{64}',hashed));p={**p,'hash':hashed}
-    return sql('imbc',"select count(*)=1 "+OWN+" and u.state='invited' and u.last_sign_in_at is null and u.credentials_changed_at is null and "+STAMP%'u.idp_subject',p)=='t' and sql('keycloak',"select count(*)=1 "+KC+" and k.enabled and "+STAMP%'k.id'+" and not exists(select from credential c where c.user_id=k.id and c.type='password') and exists(select from user_required_action a where a.user_id=k.id and a.required_action='UPDATE_PASSWORD')",p)=='t'
+    # Public registration commits the identity and its audit only. The first manufacturer
+    # login creates the profile, so pre-activation proof must not join that future row.
+    invited=("select count(*)=1 "+OWN_ACCOUNT+
+      " and u.state='invited' and u.last_sign_in_at is null and u.credentials_changed_at is null and u.inactive_since is null"+
+      " and not exists(select from manufacturer_profile p where p.organization_id=o.id)"+
+      " and exists(select from audit_entries a where a.user_id=u.id and a.organization_id=o.id and a.action='registration.created'"+
+      " and a.object_type='organization' and a.object_id=o.id::text and a.outcome='ok') and "+STAMP%'u.idp_subject')
+    return sql('imbc',invited,p)=='t' and sql('keycloak',"select count(*)=1 "+KC+" and k.enabled and "+STAMP%'k.id'+" and not exists(select from credential c where c.user_id=k.id and c.type='password') and exists(select from user_required_action a where a.user_id=k.id and a.required_action='UPDATE_PASSWORD')",p)=='t'
 def counts(sql,p,req):
     check(isinstance(req,str) and re.fullmatch(ANY_UUID,req));p={**p,'req':req,'contactb':'qa-contact-2-'+p['run']+'@cabinet-qa.local','contactc':'qa-contact-3-'+p['run']+'@cabinet-qa.local'}
     stmt="""with target as (select q.id from operator_request q join operator_request_party party on party.operator_request_id=q.id join user_accounts op on op.id=party.sender_user_id and op.organization_id=party.operator_organization_id join organizations oo on oo.id=op.organization_id

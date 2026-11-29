@@ -4,7 +4,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { closeSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepareProfile } from './profile.mjs';
-import { attest, readSQL } from './scope.mjs';
+import { attest, readSQL, rehearseStageSubject } from './scope.mjs';
 
 const runId = randomUUID();
 const company = 'Portal QA SYNTHETIC Manufacturer ' + runId;
@@ -184,9 +184,11 @@ try {
   const action = JSON.parse(Buffer.from(segments[1], 'base64url').toString('utf8'));
   assert(id.test(action.sub));
   if (stage) assert(await stage.checkActionSubject({ ...identity, subject: action.sub }));
-  else assert.equal(action.sub, readSQL(project,
-    "select u.idp_subject from user_accounts u join organizations o on o.id=u.organization_id" +
-    " where u.email='" + email + "' and u.role='manufacturer' and o.name='" + company + "' and o.bin='" + bin + "';"));
+  else {
+    rehearseStageSubject(project, identity, action.sub, 'invited');
+    receipt.localSubjectPositive = 1;
+    receipt.localWrongSubjectRefused = 1;
+  }
   assert.equal(action.iss, base + '/kc/realms/imbc');
   assert.equal(action.typ, 'execute-actions');
   if (action.email !== undefined) assert.equal(action.email, email);
@@ -244,6 +246,11 @@ try {
   assert.equal(info.status, 'draft');
   assert(id.test(info.profileId));
   assert.equal(my.manufacturerProfilePublished, false);
+  if (!stage) {
+    mark('used-activation-refusal');
+    rehearseStageSubject(project, identity, action.sub, 'activated');
+    receipt.localUsedSubjectRefused = 1;
+  }
   const recipients = await prepareProfile({ api, owner, expert, administrator, info, identity, receipt, mark,
     commodityCode: stage?.commodityCode });
 
@@ -398,6 +405,7 @@ try {
   receipt.failed = phase;
   const source = (error?.stack ?? '').match(/\/(?:manufacturer-request)\/([a-z]+\.mjs):(\d+):\d+/);
   if (source) receipt.check = source[1] + ':' + source[2];
+  if (!isStaging && error?.safeSubjectCheck) receipt.subjectCheck = error.safeSubjectCheck;
   if (apiFailure) receipt.apiFailure = apiFailure;
   process.exitCode = 1;
 } finally {

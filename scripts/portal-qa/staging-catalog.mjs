@@ -27,6 +27,12 @@ async function go(p,action,path,params={}){
 }
 const search='/api/v1/catalog/search',overview='/api/v1/dashboard/overview';
 async function dashboard(p){return go(p,()=>p.goto(helper.base+'/dashboard'),overview,{lang:'en'});}
+async function leaveCard(s){
+  // A downward scroll hides and inerts the desktop account bar until the user scrolls up.
+  await s.page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await s.page.locator('#portal-header[data-compact="false"] #shell-account-btn').waitFor();
+  await helper.signOut(s);
+}
 function exactHit(list,c){
   const exact=list.items.filter(i=>[i.nameRu,i.nameEn].includes(c.name));
   assert(exact.length===1&&exact[0].profileId===c.id&&exact[0].bin===c.bin);
@@ -111,7 +117,7 @@ async function run(){
     assert(refs.length===4&&c.files.every(f=>refs.some(r=>r?.fileId===f.id)));proof.exactProfiles++;
     step='file-reads';for(const f of c.files)await download(p,f,refs.find(r=>r?.fileId===f.id));
   }
-  step='logout';await helper.signOut(session);session=null;proof.logout=true;proof.passed=true;
+  step='logout';await leaveCard(session);session=null;proof.logout=true;proof.passed=true;
 }
 try{await run();}catch(err){
   proof.failedAt=step;
@@ -121,7 +127,7 @@ try{await run();}catch(err){
 }
 finally{
   if(session){
-    try{await session.page.keyboard.press('Escape');await helper.signOut(session);proof.logout=true;}
+    try{await session.page.keyboard.press('Escape');await leaveCard(session);proof.logout=true;}
     catch{await session.context.close().catch(()=>{});}
   }
   if(helper)await helper.browser.close().catch(()=>{});

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const opts = { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, maxBuffer: 1024 * 1024 };
 const docker = (...args) => execFileSync('docker', args, opts).trim();
@@ -103,4 +104,19 @@ export function readSQL(project, sql) {
   return execFileSync('docker', [
     'exec', '-i', project + '-postgres-1', 'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'imbc', '-d', 'imbc',
   ], { ...opts, input: 'begin read only;\n' + sql + '\nrollback;\n' }).trim();
+}
+
+export function rehearseStageSubject(project, { runId, bin }, subject, phase) {
+  assert(/^portalmfrqa_[0-9a-f]{12}$/.test(project));
+  const script = fileURLToPath(new URL('./rehearse-subject.py', import.meta.url));
+  let result;
+  try {
+    result = execFileSync('python3', ['-B', script], {
+      ...opts, timeout: 40000, input: JSON.stringify({ project, runId, bin, subject, phase }),
+    }).trim();
+  } catch (error) {
+    const check = error.stderr?.match(/^Local staging subject fact failed: ([A-Za-z0-9_]{1,72})\n$/)?.[1];
+    throw Object.assign(new Error('Local activation subject verification failed'), { safeSubjectCheck: check });
+  }
+  assert.equal(result, 'ok');
 }
