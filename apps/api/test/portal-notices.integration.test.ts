@@ -1,4 +1,10 @@
 import 'reflect-metadata';
+import {seedSubmissionProfile} from './support/profile-submit.js';
+import {createVerifiedFixtureWorkflow} from './support/verified-fixture.js';
+import {CurrentNdaService} from '../src/modules/registration/current-nda.service.js';
+import {NdaPublicationService} from '../src/modules/registration/nda-publication.service.js';
+import {AuditService} from '../src/common/audit.service.js';
+import {preparedTechnicalRequirementsStatement} from '@imbc/contracts';
 import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
@@ -54,5 +60,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('personal notifications on nativ
  await expect(app.query('select * from portal_notice')).rejects.toMatchObject({code:'42501'});
  await expect(app.query('select * from portal_notice_preference')).rejects.toMatchObject({code:'42501'});
  await pool.query('delete from sessions where idp_session_id=$1',[b.sid]);expect((await req(b)).status).toBe(401);
+ });
+ it('sends a new STR only to verified manufacturers with current consent and removes access on withdrawal',async()=>{
+   await migrateThrough(pool,'0080_portal_notice_destinations');await applyAppRoleGrants(pool,restricted);
+   const maker=await seedSubmissionProfile(pool),draft=await seedSubmissionProfile(pool),wf=await createVerifiedFixtureWorkflow(pool);
+   try{await wf.verify(maker)}finally{await wf.close()}
+   const audit=new AuditService(drizzle(app,{schema,casing:'snake_case'}) as Database),legal=new NdaPublicationService(app,audit),consent=new CurrentNdaService(app,audit),admin=byRole.administrator.user,ip="192.0.2.101";
+   const existing=(await pool.query('select version_number n from nda_version where is_current')).rows[0]?.n??null;
+   const doc=await legal.publish(admin,{operationKey:randomUUID(),previousVersionNumber:existing,body:'Synthetic NDA for notices.'},ip);
+   for(const u of [maker.actor,draft.actor])await consent.accept(u,{versionNumber:doc.versionNumber,accepted:true},ip);
+   const group=(await pool.query("insert into dictionary_entry(dictionary_id,code) select id,$1 from dictionary where code='commodity_group' returning id",['NOTICE_'+randomUUID()])).rows[0].id;
+   const product=(await app.query("select public.technical_requirements_admin_product($1,$2,null,'create',$3,'Synthetic valve',null,null,null,null) result",[admin.id,admin.organizationId,group])).rows[0].result.id;
+   const oid=(await pool.query("insert into file_object(organization_id,purpose,data_class) values($1,'technical_requirements','f_forecast') returning id",[admin.organizationId])).rows[0].id;
+   const version=(await pool.query("insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at,uploaded_by) values($1,1,'test.pdf',123,'application/pdf','application/pdf',$2,$3,now(),$4) returning id",[oid,'a'.repeat(64),randomUUID(),admin.id])).rows[0].id;
+   const attached=(await app.query("select public.technical_requirements_admin_file($1,$2,$3,'str',null,$4,$5,$6,null) result",[admin.id,admin.organizationId,product,oid,version,preparedTechnicalRequirementsStatement])).rows[0].result.file.id;
+   const affected=async()=> (await pool.query("select user_id,public.portal_notice_destination(n) dest from portal_notice n where n.target_id=$1",[attached])).rows;
+   expect(await affected()).toEqual([{user_id:maker.actor.id,dest:'/technical-requirements?groupId='+group}]);
+   await pool.query('update file_version set storage_verified_at=null where id=$1',[version]);expect(await affected()).toEqual([{user_id:maker.actor.id,dest:null}]);
  });
 });

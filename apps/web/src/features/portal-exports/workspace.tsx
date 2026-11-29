@@ -1,6 +1,7 @@
 import type { PortalExportJob, PortalSubscriptionView } from "@imbc/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
+import {useSearchParams} from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import {
@@ -42,13 +43,14 @@ const job = (row: Row): row is PortalExportJob => "source" in row;
 export function ExportWorkspacePage() {
   const t = useTranslations("portalExports"),
     me = useMe({ revalidateSensitiveView: true });
+  const [route]=useSearchParams();
   const scope = ownerScope(me.data);
   return (
     <section data-screen="OP-06" className="space-y-5">
       <PageTitle title={t("title")} />
       {scope && me.data ? (
         <Workspace
-          key={ownerKey(scope).join(":")}
+          key={ownerKey(scope).join(":")+":"+(route.get("tab")==="history"?"history":"subscriptions")}
           scope={scope}
           me={me.data}
           confirmed={me.isSuccess && me.fetchStatus === "idle"}
@@ -79,8 +81,8 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     long = useFormat(),
     client = useQueryClient(),
     mobile = useSmallScreen();
-  const [tab, setTab] = useState<Tab>("subscriptions"),
-    [q, setQ] = useState<Filters>(defaults("subscriptions")),
+  const [params,setParams]=useSearchParams(),tab:Tab=params.get("tab")==="history"?"history":"subscriptions";
+  const [q, setQ] = useState<Filters>(()=>defaults(tab)),
     [view, show] = useState<View | null>(null);
   const [saved, setSaved] = useState<Filters | null>(null),
     [denied, deny] = useState(false);
@@ -131,7 +133,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
   const update = (patch: Partial<Filters>) => setQ((prev) => ({ ...prev, offset: 0, ...patch }));
   const switchTab = (value: string) => {
     const v = value === "history" ? "history" : "subscriptions";
-    setTab(v);
+    setParams(prev=>{const p=new URLSearchParams(prev);p.set("tab",v);return p});
     setQ(defaults(v));
     show(null);
     write.reset();
