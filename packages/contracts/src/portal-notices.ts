@@ -1,0 +1,10 @@
+import {z} from 'zod';
+export const noticeCategories=['inquiries','exports','reviews','programme','publications','accounts'] as const;
+export const noticeEvents=['incoming','reply','exportReady','subscription','review','assignment','reviewResult','diligence','programme','news','forecast','standard','account'] as const;
+export const noticeRecord=z.strictObject({id:z.uuid(),category:z.enum(noticeCategories),event:z.enum(noticeEvents),createdAt:z.iso.datetime({offset:true}),read:z.boolean(),emailDelivered:z.boolean(),destination:z.string().startsWith('/')});
+export const noticePage=z.strictObject({items:z.array(noticeRecord),unread:z.int().nonnegative(),total:z.int().nonnegative()});
+export const noticePreference=z.strictObject({category:z.enum(noticeCategories),inApp:z.boolean(),email:z.boolean(),emailConfigurable:z.boolean(),version:z.int().nonnegative()});
+export const noticeSettings=z.strictObject({items:z.array(noticePreference)});
+export const noticePrefWrite=z.strictObject({expectedVersion:z.int().nonnegative(),inApp:z.boolean(),email:z.boolean()});
+export type NoticeEvent=typeof noticeEvents[number];
+export type NoticeCategory=typeof noticeCategories[number];

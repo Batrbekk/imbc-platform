@@ -1,0 +1,58 @@
+import 'reflect-metadata';
+import {createHash,randomUUID} from 'node:crypto';
+import pg from 'pg';
+import {drizzle} from 'drizzle-orm/node-postgres';
+import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {ROLES,catalogDownloadContext,noticePage,noticeSettings,type Role} from '@imbc/contracts';
+import {applyAppRoleGrants} from '../src/database/app-role.js';
+import type {Database} from '../src/database/database.module.js';
+import * as schema from '../src/database/schema/index.js';
+import {PortalNoticesController} from '../src/modules/portal-notices/portal-notices.controller.js';
+import {SessionService} from '../src/modules/auth/session.service.js';
+import {randomToken} from '../src/modules/auth/crypto.js';
+import type {AuthUser} from '../src/modules/auth/auth.types.js';
+import {startHttp,type HttpStand} from './support/http.js';
+import {openTestPool,resetDatabase,migrateThrough} from './support/database.js';
+import {ORGANIZATION_TYPE} from './support/organization-type.js';
+describe.skipIf(!process.env.TEST_DATABASE_URL)('personal notifications on native PostgreSQL',()=>{
+ let pool:pg.Pool,app:pg.Pool,http:HttpStand,installed=false;
+ const restricted='notice_'+randomUUID().replaceAll('-','');
+ type Account={user:AuthUser;token:string;sid:string};
+ const byRole={} as Record<Role,Account>;let colleague:Account;
+ async function account(role:Role,shared?:string):Promise<Account>{
+ const organizationType=ORGANIZATION_TYPE[role], organizationId=shared??(await pool.query('select id from organizations where type=$1 limit 1',[organizationType])).rows[0]?.id??(await pool.query('insert into organizations(type,name) values($1,$2) returning id',[organizationType,randomUUID()])).rows[0].id,email=randomUUID()+'@notice.local';
+ const id=(await pool.query("insert into user_accounts(organization_id,role,state,email) values($1,$2,'active',$3) returning id",[organizationId,role,email])).rows[0].id,token=randomToken(),sid=randomUUID();
+ await pool.query("insert into sessions(token_hash,user_id,auth_version,idp_session_id,idp_auth_time,mfa_passed,expires_at) select $1,id,auth_version,$3,now(),true,now()+interval '1 hour' from user_accounts where id=$2",[createHash('sha256').update(token).digest('hex'),id,sid]);
+ await pool.query("insert into responsibility_acceptances(user_id,text_version) values($1,'1')",[id]);
+ return {token,sid,user:{id,email,organizationId,organizationType,role,locale:'en',fullName:null}};
+ }
+ function req(a:Account,path='',method='GET',payload?:unknown,context=catalogDownloadContext(a.user)){return fetch(http.base+'/api/v1/notifications'+path,{method,headers:{cookie:'imbc-session='+a.token,origin:'https://imbc.example.kz','x-imbc-notice-context':context,...(payload?{'content-type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined})}
+ async function list(a:Account){const r=await req(a);expect(r.status).toBe(200);return noticePage.parse(await r.json())}
+ async function publish(){const copy=JSON.stringify({kk:'Хабар',ru:'Новость',en:'News'});return (await pool.query("insert into portal_news_item(category,title_i18n,body_i18n,state,published_by,published_at)values('company',$1,$1,'published',$2,now()) returning id",[copy,byRole.administrator.user.id])).rows[0].id as string}
+ beforeAll(async()=>{pool=openTestPool('portal-notice');await resetDatabase(pool);await migrateThrough(pool,'0077_portal_personal_notifications');
+ for(const role of ROLES)byRole[role]=await account(role);colleague=await account('operator',byRole.operator.user.organizationId);
+ await pool.query('create role '+restricted+' nologin');installed=true;await applyAppRoleGrants(pool,restricted);
+ app=new pg.Pool({...pool.options,options:'-c role='+restricted});const db=drizzle(app,{schema,casing:'snake_case'}) as Database;
+ http=await startHttp({controllers:[PortalNoticesController],sessions:new SessionService(db,{} as never)});},120000);
+ afterAll(async()=>{await http?.close();await app?.end();try{if(installed)await pool.query('drop owned by '+restricted+';drop role '+restricted)}finally{await pool?.end()}});
+ it('uses published events, role-specific settings, rechecks object visibility, keeps individual read receipts and optional mail separate',async()=>{
+ const a=byRole.operator,b=colleague;
+ for(const role of ROLES){expect((await list(byRole[role])).unread,role).toBe(0);const r=await req(byRole[role],'/settings');expect(r.status).toBe(200);expect(noticeSettings.parse(await r.json()).items.length).toBeGreaterThan(0)}
+ const item=await publish();const first=await list(a);expect(first).toMatchObject({unread:1,total:1,items:[{event:'news',destination:'/news',read:false,emailDelivered:false}]});
+ expect((await list(byRole.observer)).unread).toBe(1);expect((await list(byRole.director)).unread).toBe(0);
+ expect((await req(b,'/'+first.items[0]!.id+'/read','POST')).status).toBe(404);
+ expect((await req(a,'/'+first.items[0]!.id+'/read','POST')).status).toBe(200);expect((await list(a)).unread).toBe(0);expect((await list(b)).unread).toBe(1);
+ expect((await req(a,'/settings/publications','PUT',{expectedVersion:0,inApp:false,email:true})).status).toBe(200);
+ expect((await req(a,'/settings/publications','PUT',{expectedVersion:0,inApp:true,email:true})).status).toBe(409);
+ await publish();expect((await list(a)).total).toBe(1);expect((await list(b)).unread).toBe(2);
+ await pool.query("update portal_news_item set state='hidden' where id=$1",[item]);expect((await list(a)).total).toBe(0);expect((await req(a,'/'+first.items[0]!.id+'/read','POST')).status).toBe(404);
+ expect((await req(b,'/read-all','POST')).status).toBe(200);expect((await list(b)).unread).toBe(0);
+ expect((await req(a,'/settings/inquiries','PUT',{expectedVersion:0,inApp:true,email:false})).status).toBe(200);
+ const allowed=async(actor:Account,rule:string)=>(await app.query('select public.portal_notice_email_allowed($1,$2) ok',[actor.user.id,rule])).rows[0].ok;
+ expect(await allowed(a,'NOT-08')).toBe(false);expect(await allowed(b,'NOT-08')).toBe(true);expect(await allowed(a,'NOT-02')).toBe(true);
+ expect((await req(a,'','GET',undefined,catalogDownloadContext(b.user))).status).toBe(409);
+ await expect(app.query('select * from portal_notice')).rejects.toMatchObject({code:'42501'});
+ await expect(app.query('select * from portal_notice_preference')).rejects.toMatchObject({code:'42501'});
+ await pool.query('delete from sessions where idp_session_id=$1',[b.sid]);expect((await req(b)).status).toBe(401);
+ });
+});

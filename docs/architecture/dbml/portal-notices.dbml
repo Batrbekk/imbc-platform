@@ -1,0 +1,32 @@
+// NOT / portal shell: independent of the existing outbound SMTP delivery journal.
+Table portal_notice {
+  id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, ref: > user_accounts.id]
+  org_id uuid [not null, ref: > organizations.id]
+  role role [not null]
+  category text [not null]
+  event text [not null]
+  dedup_key text [not null]
+  target_id uuid
+  created_at timestamptz [not null, default: `now()`]
+  read_at timestamptz
+  mail_id uuid [ref: > notification.id]
+  indexes {
+    (user_id,dedup_key) [unique, name: 'notice_user_event_key']
+    (user_id,org_id,role,created_at,id) [name: 'notice_recipient_cursor']
+  }
+  Note: 'Recipient and target belong to a real business event. Each read or action rechecks the session and current target visibility. No raw message, address, or historic synthetic backfill.'
+}
+Table portal_notice_preference {
+  user_id uuid [not null, ref: > user_accounts.id]
+  org_id uuid [not null, ref: > organizations.id]
+  role role [not null]
+  category text [not null]
+  in_app boolean [not null]
+  email boolean [not null]
+  version integer [not null, default: 1]
+  indexes {
+    (user_id,org_id,role,category) [pk]
+  }
+  Note: 'Per-account delivery preferences. Existing mandatory notices are unaffected. No row means default channels.'
+}

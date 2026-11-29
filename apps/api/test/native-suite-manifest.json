@@ -36,6 +36,7 @@
       "test/native-exclusive-reset.integration.test.ts",
       "test/portal-news.integration.test.ts",
       "test/portal-help.integration.test.ts",
+      "test/portal-notices.integration.test.ts",
       "test/portal-diligence.integration.test.ts",
       "test/portal-director-overview.integration.test.ts",
       "test/portal-director-audit.integration.test.ts",

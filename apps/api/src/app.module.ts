@@ -1,3 +1,4 @@
+import { PortalNoticesController } from './modules/portal-notices/portal-notices.controller.js';
 import { PortalHelpModule } from './modules/portal-help/portal-help.module.js';
 import { PortalNewsModule } from './modules/portal-news/portal-news.module.js';
 import { OwnImbcRequestsController, OwnManufacturerRequestsController, SendManufacturerRequestController, StaffImbcRequestsController, StaffOperatorRequestsController, ManufacturerRequestsController, RequestReconciliationController } from './modules/operator-requests/operator-requests.controller.js';
@@ -189,6 +190,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ForecastAdministrationModule,
   ],
   controllers: [
+    PortalNoticesController,
     PrivateWorkController,
     OperatorCooperationController, OperatorCooperationReviewsController,
     ProfileFreshnessController,

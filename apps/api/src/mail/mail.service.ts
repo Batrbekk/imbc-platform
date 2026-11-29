@@ -78,7 +78,7 @@ export class MailService implements OnApplicationBootstrap {
     const to = entry.to.trim();
     return this.db.transaction(async (tx) => {
       const proof = await guard(tx as unknown as Database);
-      if (!proof) return 'skipped';
+      if (!proof || !(await optionalPortalMail(tx as unknown as Database,entry))) return 'skipped';
       const currentEntry = typeof proof === 'boolean' ? entry : { ...entry, language: proof.language };
       const currentMail = typeof proof === 'boolean' ? mail : proof.mail;
       const [claimed] = await tx
@@ -114,7 +114,8 @@ export class MailService implements OnApplicationBootstrap {
   /** Migration recipient receipt, current-language rendering and SMTP journal share the caller transaction. */
   async sendOnceInTransaction(
     tx: Database, entry: NotificationEntry, send: RenderedMail | (() => Promise<void>),
-  ): Promise<'sent' | 'duplicate'> {
+  ): Promise<'sent' | 'duplicate' | 'skipped'> {
+    if (!(await optionalPortalMail(tx,entry))) return 'skipped';
     const to = entry.to.trim();
     const [claimed] = await tx.insert(notification).values(journalRow(entry, to))
       .onConflictDoNothing({ target: notification.dedupKey }).returning({ id: notification.id });
@@ -156,4 +157,12 @@ export class MailService implements OnApplicationBootstrap {
       headers: { 'X-IMBC-Notification': entry.ruleCode },
     });
   }
+}
+
+// Preserve historical migration boundaries and mandatory security mail. A preference is evaluated inside the send transaction.
+async function optionalPortalMail(tx:Database,entry:NotificationEntry):Promise<boolean>{
+  if(!entry.accountId||!['NOT-08','NOT-14','NOT-09','NOT-17'].includes(entry.ruleCode))return true;
+  const installed=await tx.execute(sql`SELECT to_regprocedure('public.portal_notice_email_allowed(uuid,text)') IS NOT NULL AS yes`);
+  if(!installed.rows[0]?.yes)return true;
+  return (await tx.execute(sql`select public.portal_notice_email_allowed(${entry.accountId},${entry.ruleCode}) ok`)).rows[0]?.ok===true;
 }

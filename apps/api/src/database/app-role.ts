@@ -100,6 +100,10 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     );
     if (surveyPolicyLock.rows[0]?.exists)
       await client.query(`GRANT EXECUTE ON FUNCTION site_survey_lock_notification_policy() TO ${name}`);
+    if ((await client.query("select to_regclass('public.portal_notice') is not null as present")).rows[0]?.present) {
+      await client.query(`REVOKE ALL ON portal_notice,portal_notice_preference FROM ${name}`);
+      await client.query(`GRANT EXECUTE ON FUNCTION public.portal_notice_page(uuid,uuid,uuid,text,integer,integer),public.portal_notice_mark(uuid,uuid,uuid,text,uuid,boolean),public.portal_notice_settings(uuid,uuid,uuid,text,text,boolean,boolean,int),public.portal_notice_email_allowed(uuid,text) TO ${name}`);
+    }
     const help = await client.query("SELECT to_regclass('public.help_articles') IS NOT NULL AS present");
     if (help.rows[0]?.present) {
       await client.query(`REVOKE DELETE, TRUNCATE ON help_articles, portal_help_contact FROM ${name}`);
