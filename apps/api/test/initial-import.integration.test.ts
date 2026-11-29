@@ -410,6 +410,47 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ).status,
       ).toBe(409);
     });
+    it('MIG-03, MIG-09: accepts IMBC priority and KPVED references by their actual dictionary codes', async () => {
+      // Дефект стенда: ссылки проверялись по несуществующим справочникам `priority` и `kp_ved`, поэтому любая
+      // строка с приоритетом IMBC или кодом КПВЭД получала migration_reference_unapproved.
+      const entry = async (dictionary: string, code: string) => {
+        const d =
+          (await pool.query('select id from dictionary where code=$1', [dictionary])).rows[0]?.id ??
+          (await pool.query('insert into dictionary(code,name)values($1,$1)returning id', [dictionary])).rows[0].id;
+        return (
+          (await pool.query('select id from dictionary_entry where dictionary_id=$1 and code=$2', [d, code])).rows[0]
+            ?.id ??
+          (await pool.query('insert into dictionary_entry(dictionary_id,code)values($1,$2)returning id', [d, code]))
+            .rows[0].id
+        );
+      };
+      const priority = await entry('imbc_priority', '1'),
+        kpved = await entry('kpved', '25.11'),
+        region = await entry('region', '75');
+      const withCodes = (priorityId: string, kpvedId: string) => {
+        const p = plan(3);
+        p.manufacturer!.products[0]!.priorityId = priorityId;
+        p.manufacturer!.products[0]!.kpved = [{ code: '25.11', entryId: kpvedId, sourceName: null }];
+        return p;
+      };
+      const post = async (body: ReturnType<typeof plan>) => {
+        const prior =
+          (
+            await pool.query('select id from import_resolution where row_id=$1 order by resolved_at desc limit 1', [
+              rowIds[1],
+            ])
+          ).rows[0]?.id ?? null;
+        return http.send('POST', path() + `/rows/${rowIds[1]}/resolutions`, 'expert', { supersedesId: prior, plan: body });
+      };
+      // Значение чужого справочника по-прежнему отклоняется: проверка не ослаблена.
+      const wrongPriority = await post(withCodes(region, kpved));
+      expect(wrongPriority.status).toBe(409);
+      expect(await wrongPriority.json()).toMatchObject({ code: 'migration_reference_unapproved' });
+      const wrongKpved = await post(withCodes(priority, region));
+      expect(wrongKpved.status).toBe(409);
+      expect(await wrongKpved.json()).toMatchObject({ code: 'migration_reference_unapproved' });
+      await response(await post(withCodes(priority, kpved)));
+    });
     it('appends SME resolutions and refuses stale supersedes IDs; dry-run writes no targets', async () => {
       for (let n = 0; n < rowIds.length; n++) {
         const prior =
