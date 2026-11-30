@@ -278,15 +278,16 @@ describe("меню строки (GEN-08)", () => {
   const open = async (actor: ReturnType<typeof renderRoute>["user"]) =>
     actor.click(await screen.findByRole("button", { name: ru.portal.ui.rowActions.forRow.replace("{name}", "ТОО Сталь") }));
 
-  it("оператор: «Запросить данные» ведёт на запрос по профилю", async () => {
+  it("оператор: «Запросить данные» открывает шторку запроса поверх каталога (OPR-26)", async () => {
     stub(OPERATOR);
     const { router, user: actor } = renderRoute("/catalog?region=KZ-ATY", { locale: "ru" });
     await open(actor);
     expect(screen.getByRole("menuitem", { name: ru.portal.ui.rowActions.profile })).toBeTruthy();
     await actor.click(screen.getByRole("menuitem", { name: ru.portal.ui.rowActions.requestData }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/operator/requests/manufacturer"));
-    expect(router.state.location.search).toBe(`?profile=${ID}`);
-    expect(router.state.location.state).toEqual({ from: "/catalog?region=KZ-ATY" });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(ru.portalInquiries.newManufacturer)).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.location.search).toBe("?region=KZ-ATY");
   });
 
   it("«Открыть профиль» возвращает фильтры через state.from", async () => {

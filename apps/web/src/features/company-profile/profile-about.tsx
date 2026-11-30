@@ -13,6 +13,7 @@ import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 import { ContactLink, Kv, KvNote, ProfileCard } from "./profile-card";
+import { ClarifySection } from "./profile-header";
 import { ProfileFile } from "./profile-documents";
 import { useFileSize } from "./use-file-size";
 import { fileUrl, joinParts, refLabel, type ProfileView } from "./profile-data";
@@ -223,7 +224,9 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
 
   return (
     <div className="profile-info-grid">
-      <ProfileCard title={t("card.company")}>{companyBody}</ProfileCard>
+      <ProfileCard title={t("card.company")} action={<ClarifySection profileId={company.profileId} section="main_information" />}>
+        {companyBody}
+      </ProfileCard>
       <div className="profile-column">
         <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>
         <DiligenceCard profileId={company.profileId} companyName={view.name} bin={company.bin} />

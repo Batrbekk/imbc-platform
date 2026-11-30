@@ -5,10 +5,11 @@ import { useLocale, useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 
 import { Kv, KvNote, ProfileCard } from "./profile-card";
+import { ClarifySection } from "./profile-header";
 import { galleryImages, joinParts, lineName, type ProfileView, refLabel } from "./profile-data";
 import { ProfileGallery } from "./profile-gallery";
 
-export function ProfileProduction({ view }: { view: ProfileView }) {
+export function ProfileProduction({ view, profileId }: { view: ProfileView; profileId: string }) {
   const t = useTranslations("portal.company");
   const production = useTranslations("profileProduction");
   const locale = useLocale() as Locale;
@@ -21,7 +22,7 @@ export function ProfileProduction({ view }: { view: ProfileView }) {
   };
   const images = galleryImages(verified, production("photos"));
   return (
-    <ProfileCard title={t("card.production")}>
+    <ProfileCard title={t("card.production")} action={<ClarifySection profileId={profileId} section="production" />}>
       <div className="profile-production-grid">
         {data ? (
           <div>

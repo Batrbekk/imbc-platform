@@ -6,6 +6,8 @@ import { Missing } from "@/features/catalogue/catalogue-cells";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
 import { CopyValue } from "@/portal/ui/copy-value";
+import { useProfileRequest } from "@/features/portal-inquiries/profile-request-context";
+import { Button } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
 import { Property } from "@/portal/ui/property";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
@@ -15,13 +17,17 @@ import { type ProductRow, joinParts, lineName, type ProfileView, refLabel, TIER_
 export function ProfileProductDetails({
   row,
   view,
+  profileId,
   onClose,
 }: {
   row: ProductRow | undefined;
   view: ProfileView;
+  profileId: string;
   onClose: () => void;
 }) {
   const t = useTranslations("portal.company");
+  const ui = useTranslations("portal.ui");
+  const request = useProfileRequest();
   const catalogue = useTranslations("portal.catalogue");
   const products = useTranslations("profileProducts");
   const locale = useLocale() as Locale;
@@ -49,7 +55,32 @@ export function ProfileProductDetails({
   const optional = (label: string, value: string | null) => (value ? <Property label={label}>{value}</Property> : null);
 
   return (
-    <Panel open title={t("productDetails")} icon="package" onClose={onClose}>
+    <Panel
+      open
+      title={t("productDetails")}
+      icon="package"
+      onClose={onClose}
+      footer={
+        <>
+          <Button label={ui("close")} data-fa="panel-close" />
+          {/* `profileProductDetails`: «Запросить данные» по разделу «Продукция» — только у Оператора (GEN-08). */}
+          {request ? (
+            <Button
+              label={t("requestData")}
+              primary
+              icon="paper-plane-tilt"
+              data-fa="profile-request"
+              data-fv={`${profileId}|products`}
+              data-mobile-desktop-only=""
+              onClick={() => {
+                onClose();
+                request(profileId, "products");
+              }}
+            />
+          ) : null}
+        </>
+      }
+    >
       <div className="profile-product-detail">
         <h3 className="text-base font-semibold text-slate-900 leading-relaxed">{name}</h3>
         <div className="flex flex-wrap gap-2 mt-3">

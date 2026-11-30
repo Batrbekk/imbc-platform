@@ -83,6 +83,32 @@
   font-size: 28px;
 }
 
+/* MAN-06/MAN-09: пометка «Название не подтверждено источником» под строкой БИН и плашек профиля компании (OP-03).
+   В прототипе такой строки нет; в `.profile-meta` (nowrap + скрытая прокрутка) она выталкивала плашки статуса и Tier
+   за край, поэтому вынесена отдельной строкой. Строка плашек переносится, если не помещается (у Оператора рядом две
+   кнопки — «Запросить данные» и PDF, OPR-13), вместо скрытой прокрутки. На телефоне длинные плашки (обследование)
+   переносятся внутри карточки, а не выходят за неё. */
+[data-screen="OP-03"] .profile-meta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  overflow-x: visible;
+}
+.profile-name-unconfirmed {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--palette-amber-800);
+}
+@media (max-width: 768px) {
+  :is([data-screen="OP-03"], [data-read-profile]) .profile-statuses > span {
+    height: auto;
+    min-height: 22px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 [data-screen="OP-01"] a.agar-kpi:hover { background: var(--surface-muted); }
 [data-screen="OP-01"] .agar-dashboard a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 [data-screen="OP-01"] a.agar-segment { display: block; }

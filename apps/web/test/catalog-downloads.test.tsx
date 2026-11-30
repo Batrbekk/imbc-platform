@@ -290,7 +290,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
   it.each([
     ["operator", "operator", "csv", csv],
     ["expert", "imbc", "xlsx", xlsx],
-    ["director", "imbc", "csv", csv],
+    ["expert", "imbc", "csv", csv],
   ] as const)("%s downloads the bound current filtered search", async (role, type, format, mime) => {
     const api = stubApi({
       ...catalog,
@@ -430,7 +430,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       selectedSections: SECTION_KINDS.map(section => ({ kind: section, revisionId: null, basis: "missing", state: null, data: null })),
     });
     stubApi({
-      "GET /api/auth/me": { body: me(kind === "public" ? "operator" : "director") },
+      "GET /api/auth/me": { body: me(kind === "public" ? "operator" : "expert") },
       [`GET ${companyApi()}`]: { body: card },
     });
     renderRoute(companyPath(), { locale: "en" });
@@ -483,7 +483,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
   });
 
   it("keeps a scope-specific export 403 local to the download control", async () => {
-    const actor = me("director");
+    const actor = me("expert");
     let attempts = 0;
     stubApi({
       ...catalog,
@@ -508,7 +508,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
 
   it.each(["csv", "pdf"] as const)("hides old content immediately on a stale %s response and confirms the new same-role owner", async format => {
     const binary = format === "csv" ? exportApi : pdfApi();
-    const actor = me(format === "csv" ? "director" : "operator");
+    const actor = me(format === "csv" ? "expert" : "operator");
     const next = { ...actor, user: { ...actor.user, id: other } };
     const old = "Old private display", recent = "New verified display";
     let stale = false;
@@ -555,7 +555,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     let reads = 0, rechecks = 0;
     stubApi({
       ...catalog,
-      "GET /api/auth/me": () => { if (reads) rechecks++; return Response.json(me("director")); },
+      "GET /api/auth/me": () => { if (reads) rechecks++; return Response.json(me("expert")); },
       "GET /api/v1/catalog/search": () => {
         reads++;
         return Response.json({ code: status === 401 ? "session_expired" : "catalog_context_changed" }, { status });
@@ -641,7 +641,9 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it.each(["operator", "administrator", "director"] as const)(
+  // The director has no catalogue export any more (prototype `rbac.js`), so a switch to another director is not an
+  // export case; the IMBC export itself is covered by «expert downloads the bound current filtered search».
+  it.each(["operator", "administrator"] as const)(
     "never reuses director rows and region facets after switching to %s",
     async (role) => {
       const next = me(role);

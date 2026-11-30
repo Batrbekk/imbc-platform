@@ -38,12 +38,14 @@ export function useAuditLabels() {
         ? t("unknownAction")
         : actions[code] && t.has("action." + actions[code])
           ? t("action." + actions[code])
-          : t("recorded", { value: code }),
+          : /^[a-z_]+(\.[a-z_]+)+$/.test(code) && t.has("actionCode." + code.replaceAll(".", "_"))
+            ? t("actionCode." + code.replaceAll(".", "_"))
+            : t("recorded", { value: code }),
     role: (role: string | null) => (role && role !== "unknown" && r.has(role) ? r(role) : t("unknownRole")),
     object: (type: string) =>
       type === "lps_entry"
         ? t("type.lpsEntry")
-        : t.has("type." + type)
+        : /^[a-z_]+$/.test(type) && t.has("type." + type)
           ? t("type." + type)
           : t("recordedObject", { value: type }),
     field: (code: string) => (t.has("field." + code) ? t("field." + code) : code),

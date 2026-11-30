@@ -324,13 +324,29 @@ describe("OP-05 profile and navigation contracts", () => {
       nameRu: "Условный завод",
     };
     const fetch = wire({ ["GET " + target]: { body: safe }, ["POST " + base]: { body: detail } });
-    const { user } = renderRoute("/operator/requests/manufacturer?profile=" + profile, { locale: "en" });
+    const { user, router } = renderRoute("/operator/requests/manufacturer?profile=" + profile, { locale: "en" });
     const dialog = within(await screen.findByRole("dialog"));
     await dialog.findByText("Fixture plant");
+    // `newRequest`: карточка получателя с подписью «Получатель» и «БИН …».
+    expect(dialog.getByText("Recipient")).toBeTruthy();
+    expect(dialog.getByText("BIN 000000000000")).toBeTruthy();
     expect(dialog.getByRole("checkbox")).toHaveProperty("checked", true);
-    await user.type(dialog.getByRole("textbox"), "Please confirm the pressure");
+    // Пустое сообщение: ошибка у поля, фокус на нём, запроса нет.
     await user.click(dialog.getByRole("button", { name: "Send inquiry" }));
-    await screen.findByText(message.body);
+    const box = dialog.getByRole("textbox");
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(box);
+    expect(document.getElementById("final-request-message-error")?.textContent).toBe("Describe what needs clarification");
+    await user.click(dialog.getByRole("checkbox"));
+    expect(document.getElementById("final-request-private-hint")?.textContent).toMatch(/can see your name/);
+    await user.click(dialog.getByRole("checkbox"));
+    await user.type(box, "Please confirm the pressure");
+    expect(box.getAttribute("aria-invalid")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Send inquiry" }));
+    // `submitRequest`: шторка закрывается, вкладка «Исходящие», тост «Запрос отправлен».
+    await screen.findByText("Inquiry sent");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(new URLSearchParams(router.state.location.search).get("direction")).toBe("outgoing");
     const writes = fetch.mock.calls.filter(([u, o]) => String(u).endsWith(base) && o?.method === "POST");
     expect(writes).toHaveLength(1);
     expect(JSON.parse(String(writes[0]![1]!.body))).toEqual({

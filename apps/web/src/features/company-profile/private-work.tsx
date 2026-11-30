@@ -226,7 +226,7 @@ function Record({ r }: { r: WorkRow }) {
     </article>
   );
 }
-export function WorkHistory() {
+export function WorkHistory({ legacy }: { legacy?: ReactNode }) {
   const w = usePrivateWork(),
     t = useTranslations("privateWork");
   if (!w) return null;
@@ -296,6 +296,7 @@ export function WorkHistory() {
           {render("visit")}
           {render("note")}
         </div>
+        {legacy}
       </div>
     </>
   );

@@ -11,6 +11,7 @@ import { EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
 
 import { ContactLink, ProfileCard } from "./profile-card";
+import { ClarifySection } from "./profile-header";
 import { contactHref, joinParts, type ProfileRights, type ProfileView, personInitials, refLabel } from "./profile-data";
 import { Missing } from "@/features/catalogue/catalogue-cells";
 
@@ -97,6 +98,7 @@ export function ProfileContacts({
         <h2>{t("tab.contacts")}</h2>
         <span>{t("contactCount", { count: contacts.length, total: format.number(contacts.length) })}</span>
       </div>
+      <ClarifySection profileId={company.profileId} section="contacts" />
     </div>
   );
   if (!contacts.length)

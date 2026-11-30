@@ -211,7 +211,7 @@ describe("действия только для компьютера помече
     mockSmallScreen(true);
     openProfile("operator");
     await screen.findByRole("heading", { level: 1 });
-    const request = screen.getAllByRole("link", { name: en.portal.company.requestData })[0]!;
+    const request = screen.getAllByRole("button", { name: en.portal.company.requestData })[0]!;
     expect(request.classList.contains("profile-primary")).toBe(true);
     expect(request.getAttribute("data-fa")).not.toBe("profile-pdf-download");
     const pdf = screen.getAllByRole("button", { name: en.portal.company.downloadPdf, hidden: true })[0]!;

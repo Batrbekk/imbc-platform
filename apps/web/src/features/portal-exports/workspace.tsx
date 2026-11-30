@@ -681,13 +681,16 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
         <Panel
           open
           alert
-          title={t("delete")}
+          kind="subscription-delete"
+          icon="trash"
+          title={t("deleteTitle")}
           onClose={() => show(null)}
           footer={
             <>
               <Button label={old("cancel")} data-fa="close-panel" />
               <Button
                 danger
+                icon="trash"
                 label={t("delete")}
                 disabled={write.isPending}
                 onClick={() => write.mutate({ id: selected.id, state: "deleted" })}
@@ -695,7 +698,13 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
             </>
           }
         >
-          <p>{t("deleteConfirm", { name: selected.name })}</p>
+          {/* `subscription-delete` прототипа: название жирным и строка о сохранении готовых файлов. */}
+          <div className="space-y-3">
+            <p className="text-[13px] leading-relaxed text-slate-700">
+              {t.rich("deleteLead", { name: selected.name, b: (chunks) => <strong className="text-slate-900">{chunks}</strong> })}
+            </p>
+            <p className="text-xs text-slate-500">{t("deleteKeep")}</p>
+          </div>
         </Panel>
       )}
     </>

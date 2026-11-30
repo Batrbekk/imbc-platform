@@ -11,6 +11,7 @@ import { ownerKey, ownerScope } from "@/features/export-subscriptions/api";
 import { CreateSubscriptionAction } from "@/features/export-subscriptions/create-action";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
+import { ProfileRequestProvider } from "@/features/portal-inquiries/profile-request";
 import { meKey, useMe, type Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { ErrorState } from "@/portal/ui/error-state";
@@ -58,8 +59,13 @@ export function CataloguePage() {
   // Preserve same-owner write intent through a transient Me check; each new proof rereads private data.
   const authority = me.isSuccess && me.fetchStatus === "idle" && !invalidated;
   const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
-  return <CatalogueWorkspace key={identity} identity={identity} session={session} refresh={me.refetch}
-    authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />;
+  // «Запросить данные» из меню строки открывает шторку запроса поверх каталога (`profile-request`, OPR-26).
+  return (
+    <ProfileRequestProvider me={session}>
+      <CatalogueWorkspace key={identity} identity={identity} session={session} refresh={me.refetch}
+        authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />
+    </ProfileRequestProvider>
+  );
 }
 
 function CatalogueWorkspace({ identity, session, refresh, authority, sessionError, proof }: {
@@ -99,14 +105,19 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   // стиль прототипа по `data-mobile-desktop-only` (NFR-14).
   const actions = (
     <>
-      {authority && <Button icon="link-simple" label={portal("copyLink")} onClick={copyLink} disabled={!valid} />}
+      {/* У наблюдателя и директора действий в шапке прототипа нет (`canSubscribe`/`canExport` = false, `rbac.js`). */}
+      {authority && role !== "observer" && role !== "director" && (
+        <Button icon="link-simple" label={portal("copyLink")} onClick={copyLink} disabled={!valid} />
+      )}
       {subscriptionOwner && (
         // Keep mutation state and its operation key while Me is unresolved; this action renders nothing then.
         <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))} trigger="portal"
           scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent={authority} />
       )}
       {/* Выше проверки `authority`: окно выгрузки переживает повторное подтверждение сеанса того же владельца. */}
-      <CatalogueExportButton session={session} authority={requestAuthority} confirmed={authority} target={query} ready={ready} />
+      {role !== "director" && (
+        <CatalogueExportButton session={session} authority={requestAuthority} confirmed={authority} target={query} ready={ready} />
+      )}
     </>
   );
 
@@ -118,7 +129,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
       {!authority && (sessionError ? (
         <ErrorState title={common("error")} onRetry={() => void refresh()} />
       ) : <p role="status">{common("loading")}</p>)}
-      {authority && <CatalogueToolbar canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
+      {authority && <CatalogueToolbar canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
         view={view} onViewChange={(next) => void setView(next)} />}
       {authority && !valid && (
         <p role="alert" className="text-xs text-red-700">

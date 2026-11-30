@@ -1,6 +1,5 @@
 // Ячейки строки каталога (OP-02): разметка функции `catalogueTable` и `catalogueCard` прототипа над строкой выдачи (OPR-06).
 import {
-  can,
   type CatalogPage,
   type CatalogProductSummary,
   entryDisplayName,
@@ -11,6 +10,7 @@ import {
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
+import { useProfileRequest } from "@/features/portal-inquiries/profile-request-context";
 import { Badge } from "@/portal/ui/badge";
 import { buttonClass } from "@/portal/ui/button";
 import { CopyValue } from "@/portal/ui/copy-value";
@@ -121,6 +121,7 @@ function RegionCellContent({ row, labels }: { row: CatalogueRow; labels: Catalog
 export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow; search: string; role: Role; small: boolean }) {
   const t = useTranslations("portal.ui.rowActions");
   const navigate = useNavigate();
+  const request = useProfileRequest();
   const items: RowMenuItem[] = [
     {
       id: "company-open",
@@ -129,13 +130,12 @@ export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow
       onSelect: () => void navigate(profilePath(row), { state: { from: search } }),
     },
   ];
-  if (role === "operator" && can(role, "operator_request.send") && !small)
+  if (role === "operator" && request && !small)
     items.push({
       id: "profile-request",
       label: t("requestData"),
       icon: "chat-circle-text",
-      onSelect: () =>
-        void navigate(`/operator/requests/manufacturer?profile=${row.profileId}`, { state: { from: `/catalog${search}` } }),
+      onSelect: () => request(row.profileId, "main_information"),
     });
   return <RowMenu fa="company-menu" fv={row.profileId} name={row.nameRu} items={items} />;
 }
@@ -308,8 +308,10 @@ function nameIsBin(row: Pick<CatalogueRow, "nameRu" | "nameEn" | "bin">) {
 function NameUnconfirmed({ row }: { row: Pick<CatalogueRow, "nameRu" | "nameEn" | "bin"> }) {
   const t = useTranslations("portal.catalogue");
   return nameIsBin(row) ? (
-    <div className="text-xs text-amber-700 mt-0.5" data-name-unconfirmed="">
-      {t("nameUnconfirmed")}
+    // One short line (the row and the card keep the prototype's height); the full reason is the hint and is read out.
+    <div className="text-xs text-amber-700 mt-0.5 truncate" title={t("nameUnconfirmed")} data-name-unconfirmed="">
+      <span aria-hidden="true">{t("nameUnconfirmedShort")}</span>
+      <span className="sr-only">{t("nameUnconfirmed")}</span>
     </div>
   ) : null;
 }

@@ -115,7 +115,7 @@ export function InquiryRows({
         {
           id: "request-detail",
           label: t("openAction"),
-          icon: "arrow-square-out",
+          icon: "chat-circle-text",
           onSelect: () => open(r.id),
         },
         {
@@ -194,8 +194,9 @@ export function InquiryRows({
                   </button>
                 </th>
               ))}
+              {/* `F.rowActionsHeader`: заголовок «Действия» виден, как в прототипе. */}
               <th scope="col" className="row-actions-cell">
-                <span className="sr-only">{u("rowActions.heading")}</span>
+                {u("rowActions.heading")}
               </th>
             </tr>
           </thead>

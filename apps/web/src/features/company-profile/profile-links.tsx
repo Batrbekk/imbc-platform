@@ -68,3 +68,37 @@ export function ProfileLinks({ company, role }: { company: { profileId: string }
     </section>
   );
 }
+
+/**
+ * Оператор: ссылки на прежние страницы заметок, визитов и сотрудничества — тихой строкой под разделом «Работа с
+ * компанией». Записи этих страниц лежат в прежних таблицах и в новый раздел не перенесены; блока кнопок
+ * `section.sme-block` у Оператора прототипа нет (OPR-09, GEN-08: права решает сервер).
+ */
+export function OperatorLegacyLinks({ profileId }: { profileId: string }) {
+  const t = useTranslations("portal.company");
+  const notes = useTranslations("operatorNotes");
+  const cooperation = useTranslations("operatorCooperation");
+  const visits = useTranslations("operatorVisits");
+  const origin = useLocation();
+  const from = `/companies/${profileId}`;
+  const items = [
+    can("operator", "operator_notes.read") !== null
+      ? { key: "notes", label: notes("title"), to: `${from}/operator-notes`, state: { from, companyFrom: (origin.state as { from?: unknown } | null)?.from } }
+      : null,
+    can("operator", "operator_marks.write") !== null ? { key: "visits", label: visits("title"), to: `${from}/operator-visits`, state: { from } } : null,
+    can("operator", "operator_marks.write") !== null
+      ? { key: "cooperation", label: cooperation("title"), to: `${from}/operator-cooperation`, state: { from } }
+      : null,
+  ].filter((item) => item !== null);
+  if (!items.length) return null;
+  return (
+    <nav className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500" aria-label={t("legacyRecords")} data-operator-legacy-links="">
+      <span>{t("legacyRecords")}:</span>
+      {items.map((item) => (
+        <Link key={item.key} className="hover:underline text-primary" to={item.to} state={item.state}>
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}

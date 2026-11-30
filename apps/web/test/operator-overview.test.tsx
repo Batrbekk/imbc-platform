@@ -1,6 +1,6 @@
 import { catalogPublicPageSchema } from "@imbc/contracts";
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, type CatalogOverview } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Me } from "@/lib/session";
@@ -125,5 +125,78 @@ describe("operator overview OP-01", () => {
 
     await user.click(chip);
     await waitFor(() => expect(router.state.location.search).toBe(""));
+  });
+});
+
+describe("OP-01: нижний ряд «Запросы / Подписки / Новости» (`op01-operational-summary`)", () => {
+  const ID = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
+  const when = "2026-11-20T08:00:00.000Z";
+  const inquiry = (n: number, status: "open" | "received_reply", anonymous: boolean) => ({
+    id: ID(n), displayId: `INQ-00${n}`, subject: "Synthetic", direction: "outgoing", counterparty: "manufacturer",
+    counterpartyName: `Synthetic plant ${n}`, authorName: "Synthetic operator", authorRole: "operator",
+    profile: { id: ID(90), organizationName: `Synthetic plant ${n}` }, sectionKind: null, status, anonymous,
+    isRead: true, createdAt: when, updatedAt: when, version: 1, attachmentCount: 0,
+  });
+  const subscription = {
+    id: ID(20), name: "Synthetic valves", filters: {}, format: "xlsx", period: "weekly", state: "active", pauseReason: null,
+    createdAt: when, nextRunAt: null, version: 1, groupAndType: "same-product",
+  };
+
+  it("показывает KPI, полосу и последние записи из API разделов; переходы ведут в разделы", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/dashboard/overview": { body: OVERVIEW },
+      "GET /api/v1/inquiries": {
+        body: {
+          items: [inquiry(1, "open", true), inquiry(2, "received_reply", false)], total: 9, offset: 0, limit: 2,
+          tabs: { all: 9, incoming: 0, outgoing: 9 }, kpis: { all: 9, waiting: 6, replied: 3, private: 1 },
+          unreadCount: 0, unreadRepliedCount: 0, authors: [], asOf: when,
+        },
+      },
+      "GET /api/v1/catalog/subscriptions/workspace": { body: { total: 1, unfilteredTotal: 1, asOf: when, items: [subscription] } },
+      "GET /api/v1/catalog/subscriptions/history": { body: { total: 4, unfilteredTotal: 4, asOf: when, items: [] } },
+      "GET /api/v1/news": {
+        body: {
+          items: [{ id: ID(30), category: "products", trigger: "products", source: "auto", company: { id: ID(31), name: "Synthetic plant 1" },
+            target: "products", title: "New product line", body: "", publishedAt: when }],
+          total: 1, offset: 0, limit: 3, nextCursor: null, companies: [], categories: [],
+        },
+      },
+    });
+    const { user, router } = renderRoute("/dashboard", { locale: "en" });
+    const region = await screen.findByRole("region", { name: en.portal.overview.operational.region });
+    const requests = within(region.querySelector('[data-operational-card="requests"]') as HTMLElement);
+    await requests.findByText("Synthetic plant 1");
+    expect(requests.getByText("6")).toBeTruthy();
+    expect(requests.getByText("3")).toBeTruthy();
+    expect(requests.getByText("9")).toBeTruthy();
+    expect(requests.getByRole("img").getAttribute("aria-label")).toBe(`${en.portalInquiries.open}: 6, ${en.portalInquiries.received_reply}: 3`);
+    expect(requests.getByText(en.portalInquiries.private)).toBeTruthy();
+    const inquiryCall = api.mock.calls.find(([url]) => String(url).startsWith("/api/v1/inquiries"))!;
+    expect(new Headers(inquiryCall[1]?.headers).get("x-imbc-inquiry-context")).toBe(catalogDownloadContext(OPERATOR.user));
+    const subscriptions = within(region.querySelector('[data-operational-card="subscriptions"]') as HTMLElement);
+    await subscriptions.findByText("Synthetic valves");
+    expect(subscriptions.getByText("4")).toBeTruthy();
+    const news = within(region.querySelector('[data-operational-card="news"]') as HTMLElement);
+    await news.findByText("New product line");
+    expect(within(region).getByRole("link", { name: en.portal.overview.operational.allNews }).getAttribute("href")).toBe("/news");
+    await user.click(news.getByText("New product line"));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/companies/${ID(31)}`));
+    expect(router.state.location.search).toBe("?tab=products");
+  });
+
+  it("пустые разделы — тексты прототипа; у наблюдателя ряда нет", async () => {
+    stubApi({ "GET /api/auth/me": { body: OPERATOR }, "GET /api/v1/dashboard/overview": { body: OVERVIEW } });
+    renderRoute("/dashboard", { locale: "en" });
+    const region = await screen.findByRole("region", { name: en.portal.overview.operational.region });
+    for (const text of [en.portal.overview.operational.requestsEmpty, en.portal.overview.operational.subscriptionsEmpty, en.portal.overview.operational.newsEmpty])
+      expect(await within(region).findByText(text)).toBeTruthy();
+    cleanup();
+    const observer: Me = { ...OPERATOR, user: { ...OPERATOR.user, role: "observer", organizationType: "observer" } };
+    stubApi({ "GET /api/auth/me": { body: observer }, "GET /api/v1/dashboard/overview": { body: OVERVIEW } });
+    renderRoute("/dashboard", { locale: "en" });
+    await screen.findByRole("heading", { level: 1 });
+    await screen.findByText(en.portal.overview.agar.title);
+    expect(screen.queryByRole("region", { name: en.portal.overview.operational.region })).toBeNull();
   });
 });

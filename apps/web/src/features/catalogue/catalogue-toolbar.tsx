@@ -50,8 +50,8 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, view, onViewChange }: {
-  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean;
+export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, view, onViewChange }: {
+  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean;
   view: CatalogueView; onViewChange: (view: CatalogueView) => void;
 }) {
   const t = useTranslations("portal.catalogue");
@@ -276,7 +276,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
                 </span>
               </button>
             </div>
-            <CatalogueAdvanced canReadWork={canReadWork} search={search} open={open} write={write} writeText={writeText} />
+            <CatalogueAdvanced canReadWork={canReadWork} canFilterCooperation={canFilterCooperation} search={search} open={open} write={write} writeText={writeText} />
           </>
         )}
       </MobileFilterDrawer>

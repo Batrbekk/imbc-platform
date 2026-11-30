@@ -421,7 +421,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
 });
 
 describe("«Продукция» (OPR-09, IMBC-22, GEN-08)", () => {
-  it("сортировка, плашки групп и Tier 3 только у оператора", async () => {
+  it("сортировка, плашки групп и Tier 3 у оператора и директора", async () => {
     const { user } = open("operator", operatorCard());
     await ready();
     const products = section("products");
@@ -455,6 +455,10 @@ describe("«Продукция» (OPR-09, IMBC-22, GEN-08)", () => {
       expect(within(section("products")).getByText("Alpha valve")).toBeTruthy();
       cleanup();
     }
+    // Директор — как `showProductTier` прототипа (`manufacturer:read-all`).
+    open("director", internalCard(operatorCard()));
+    await ready();
+    expect(Array.from(rowOf("Alpha valve").cells[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
   });
 
   it("диалог продукции показывает все поля позиции и закрывается с возвратом фокуса", async () => {
@@ -603,7 +607,9 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(iso.textContent).toContain("2 MB");
     expect(items[1]!.textContent).toContain(en.catalogCompany.certificateValidity.expired);
     expect(items[2]!.textContent).toContain("DOCX");
-    expect(docs.querySelector(".profile-documents-toolbar")?.textContent).toBe("9 documents");
+    // `profileDocuments`: не все файлы доступны — «Доступно для скачивания: N из M» и «Уточнить данные».
+    expect(docs.querySelector(".profile-documents-toolbar > span")?.textContent).toBe("Available to download: 5 of 9");
+    expect(docs.querySelector(".profile-documents-toolbar > button.profile-section-clarify")?.textContent).toBe(P.clarify);
     expect(items[8]!.textContent).toContain("01.09.2026 — 03.09.2026");
     expect(items[8]!.textContent).toContain("survey.pdf");
     expect(items[8]!.textContent).toContain("9/4/26");
@@ -871,12 +877,13 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
     expect(kvValue(cardOf(P.card.company), P.kv.leader).querySelector(".catalogue-missing")).toBeTruthy();
   });
 
-  it("права: Tier 3 — только оператор организации-оператора; контакт — по матрице", () => {
+  it("права: Tier 3 — оператор организации-оператора и директор IMBC (`showProductTier`); контакт — по матрице", () => {
     const card = operatorCard();
     expect(profileRights(card, { role: "operator", organizationType: "operator" })).toEqual({ focalPoint: true, tier3: true });
     expect(profileRights(card, { role: "operator", organizationType: "imbc" }).tier3).toBe(false);
     expect(profileRights(card, { role: "expert", organizationType: "imbc" })).toEqual({ focalPoint: true, tier3: false });
-    expect(profileRights(card, { role: "director", organizationType: "imbc" }).tier3).toBe(false);
+    expect(profileRights(card, { role: "director", organizationType: "imbc" }).tier3).toBe(true);
+    expect(profileRights(card, { role: "director", organizationType: "operator" }).tier3).toBe(false);
     expect(profileRights(card, undefined)).toEqual({ focalPoint: false, tier3: false });
     const observer = observerCard();
     expect(profileRights(observer, { role: "observer", organizationType: "observer" })).toEqual({ focalPoint: false, tier3: false });

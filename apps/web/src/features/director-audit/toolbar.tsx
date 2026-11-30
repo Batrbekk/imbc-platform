@@ -7,6 +7,7 @@ import { Choice } from "@/portal/ui/choice";
 import { PeriodFilter } from "@/portal/ui/period-filter";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { Button } from "@/portal/ui/button";
+import { SortGlyph } from "@/portal/ui/data-table";
 import { facets } from "./params";
 import { useAuditLabels } from "./labels";
 import type { directorAuditQuerySchema } from "@imbc/contracts";
@@ -90,7 +91,8 @@ export function AuditToolbar({
       {(field) => (
         <div className="flex flex-wrap items-center gap-2">
           {field}
-          {facets.map((k) => (
+          {/* `auditToolbar` прототипа: роль, тип события, статус — фильтра «Категория» нет (значение из адреса действует). */}
+          {facets.filter((k) => k !== "categories").map((k) => (
             <Filter
               key={k}
               id={"director-audit-" + k}
@@ -110,7 +112,8 @@ export function AuditToolbar({
           />
           <Choice
             id="director-audit-sort"
-            prefix={t("filter.sort")}
+            ariaLabel={t("filter.sort")}
+            iconSvg={<SortGlyph direction={single("sort") === "oldest" ? "asc" : "desc"} size={14} />}
             value={single("sort")}
             options={["recent", "oldest", "person", "object"].map((v) => ({ value: v, label: t("sort." + v) }))}
             onChange={(sort) => write({ sort: String(sort) })}
