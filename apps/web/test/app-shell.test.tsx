@@ -311,7 +311,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
 
     await screen.findByRole("heading", { level: 1, name: en.adminUsers.title });
     expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.users,en.portal.shell.catalog,en.portal.shell.content,en.portal.shell.systemApi,en.portal.shell.auditLog]);
-    expect(menuHrefs()).toEqual(["/admin/overview","/admin/accounts","/admin/catalog","/admin/forecast","/admin/system","/admin/audit"]);
+    expect(menuHrefs()).toEqual(["/admin/overview","/admin/accounts","/admin/catalog","/admin/content/news","/admin/system","/admin/audit"]);
     expect(activeHrefs()).toEqual(["/admin/accounts"]);
 
     // «Мой профиль» (аккаунт) по-прежнему открыт администратору — из меню аккаунта; пунктов роли на нём не подсвечено.
@@ -497,7 +497,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
-      ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/admin/forecast", "/admin/system", "/admin/audit"]],
+      ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/admin/content/news", "/admin/system", "/admin/audit"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     const PROTOTYPE: Record<Me["user"]["role"], string[]> = {
@@ -529,7 +529,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         standards: role === "manufacturer" && can(role, "forecast.read", "f_forecast") && "/technical-requirements",
         catalog: role==="administrator" && can(role,"accounts.manage") && "/admin/catalog",
         users: can(role, "accounts.manage") && "/admin/accounts",
-        content: role === "administrator" && organizationType === "imbc" && can(role, "forecast.manage", "f_forecast") && "/admin/forecast",
+        content: role === "administrator" && organizationType === "imbc" && can(role, "forecast.manage", "f_forecast") && "/admin/content/news",
         system: can(role, "pull_api.manage") && "/admin/system",
         audit: organizationType === "imbc" && can(role, "audit.read", "e_administration") && "/admin/audit",
       };

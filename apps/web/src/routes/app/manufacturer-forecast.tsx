@@ -70,11 +70,11 @@ export function ManufacturerForecastPage() {
   return <ForecastPage reader="manufacturer" />;
 }
 
-export function StaffForecastPage({embedded=false}:{embedded?:boolean}={}) {
-  return <ForecastPage reader="staff" embedded={embedded} />;
+export function StaffForecastPage({embedded=false,onEdition}:{embedded?:boolean;onEdition?:(value:string|undefined)=>void}={}) {
+  return <ForecastPage reader="staff" embedded={embedded} onEdition={onEdition} />;
 }
 
-function ForecastPage({ reader,embedded=false }: { reader: ForecastReader;embedded?:boolean }) {
+function ForecastPage({ reader,embedded=false,onEdition }: { reader: ForecastReader;embedded?:boolean;onEdition?:(value:string|undefined)=>void }) {
   const t = useTranslations("manufacturerForecast");
   const staff = reader === "staff";
   const me = useMe({ revalidateSensitiveView: staff });
@@ -108,6 +108,7 @@ function ForecastPage({ reader,embedded=false }: { reader: ForecastReader;embedd
           role={user.role}
           documents={!!me.data?.portalForecastDocuments}
           embedded={embedded}
+          onEdition={onEdition}
           checking={checking}
           expected={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
           refreshIdentity={me.refetch}
@@ -126,6 +127,7 @@ function ForecastContent({
   role,
   documents,
   embedded,
+  onEdition,
   checking,
   expected,
   refreshIdentity,
@@ -133,6 +135,7 @@ function ForecastContent({
   reader: ForecastReader;
   documents:boolean;
   embedded:boolean;
+  onEdition?:(value:string|undefined)=>void;
   role: Me["user"]["role"];
   checking: boolean;
   expected: Expectation;
@@ -210,6 +213,8 @@ function ForecastContent({
   }
   const result = forecast.data;
   const editionId = result?.edition?.id;
+  const visiblePublication = forecast.isSuccess && !checking && !staffAccess.denied ? result?.edition?.publishedAt : undefined;
+  useEffect(() => { onEdition?.(visiblePublication); }, [onEdition,visiblePublication]);
   const obsoleteChoices = forecast.isSuccess && classification !== null && classification.editionId !== editionId;
   useEffect(() => {
     if (invalidScope && staffAccess.denied !== "options") void refreshIdentity();

@@ -50,9 +50,9 @@ export function AdminForecastVersionPage() {
       <PageTitle title={t("versionTitle")} />
       <header className="flex flex-wrap items-start justify-between gap-2">
         <h1 className="font-heading text-2xl font-semibold">{t("versionTitle")}</h1>
-        <Link to="/admin/forecast" className={cn(buttonVariants({ variant: "outline" }))}>{t("backToImport")}</Link>
+        <Link to="/imbc/forecast/publication" className={cn(buttonVariants({ variant: "outline" }))}>{t("backToImport")}</Link>
       </header>
-      {user?.role === "administrator" && user.organizationType === "imbc" && versionId.success ? (
+      {user?.role === "expert" && user.organizationType === "imbc" && versionId.success ? (
         <VersionReview key={JSON.stringify([user.id, user.organizationId, versionId.data])}
           docs={!!me.data?.portalForecastDocuments} scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
           versionId={versionId.data} refreshIdentity={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
@@ -70,7 +70,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity,doc
   const format = useFormat();
   const small=useSmallScreen();
   const ids = useId();
-  const endpoint = `/v1/admin/forecast/versions/${versionId}`;
+  const endpoint = `/v1/imbc/forecast/versions/${versionId}`;
   const queryKey = ["forecast-admin-version", scope.expectedAccountId, scope.expectedOrganizationId, versionId];
   const [kind, setKind] = useState<"eligible" | "issues">("issues");
   const [cursors, setCursors] = useState<number[]>([1]);

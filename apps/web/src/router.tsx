@@ -132,12 +132,12 @@ export const routes: RouteObject[] = [
           { path: "news", handle: { title: "portalNews.title" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/feed"), m=>m.NewsPage) },
           { path: "admin/content/news", handle: { title: "portalNews.manager" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/editorial"), m=>m.NewsEditorialPage) },
           {
-            path: "admin/forecast",
+            path: "imbc/forecast/publication",
             handle: { title: "forecastAdmin.title" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/admin-forecast-import"), (m) => m.AdminForecastImportPage),
           },
           {
-            path: "admin/forecast/:versionId",
+            path: "imbc/forecast/publication/:versionId",
             handle: { title: "forecastAdmin.versionTitle" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/admin-forecast-version"), (m) => m.AdminForecastVersionPage),
           },
@@ -240,7 +240,7 @@ export const routes: RouteObject[] = [
             lazy: lazyPage(() => import("@/routes/app/admin-nda"), (m) => m.DirectorComponent),
           },
           {
-            path: "admin/technical-requirements/:productId?",
+            path: "imbc/forecast/standards/:productId?",
             handle: { title: "technicalRequirementsAdmin.title" } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/admin-technical-requirements"), (m) => m.Component),
           },
@@ -283,7 +283,7 @@ export const routes: RouteObject[] = [
           {
             path: "imbc/forecast",
             handle: { title: "manufacturerForecast.title" } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/manufacturer-forecast"), (m) => m.StaffForecastPage),
+            lazy: lazyPage(() => import("@/features/forecast/expert-workspace"), (m) => m.StaffForecastWorkspace),
           },
           {path:"manufacturer/requests",handle:{title:"operatorRequests.titleManufacturer",preserveTransientSession:true}satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/routes/app/operator-requests"),m=>m.ManufacturerRequestsPage)},
           {

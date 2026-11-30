@@ -14,14 +14,14 @@ import { mockSmallScreen } from "./support/media";
 const id = (offset: number) => `00000000-0000-4000-8000-${String(offset).padStart(12, "0")}`;
 const scope = { expectedAccountId: id(1), expectedOrganizationId: id(2) };
 const session: Me = {
-  user: { id: scope.expectedAccountId, role: "administrator", email: "administrator@forecast.local",
+  user: { id: scope.expectedAccountId, role: "expert", email: "administrator@forecast.local",
     organizationId: scope.expectedOrganizationId, organizationType: "imbc", fullName: null, locale: "en" },
-  gates: { mfa: true, responsibility: true }, homePath: "/admin",
+  gates: { mfa: true, responsibility: true }, homePath: "/imbc/overview",
 };
 const sourceSha256 = "a".repeat(64);
 const referenceSha256 = "b".repeat(64);
-const route = "/admin/forecast";
-const endpoint = `/api/v1${route}`;
+const route = "/imbc/forecast/publication";
+const endpoint = "/api/v1/imbc/forecast";
 const versionId = id(3);
 const versionPath = `${endpoint}/versions/${versionId}`;
 const edition = { versionId, scopeSha256: "f".repeat(64), horizonEndYear: 2031, sourceRows: 1,

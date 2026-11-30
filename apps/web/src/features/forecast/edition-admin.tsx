@@ -22,7 +22,7 @@ import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { PdfRows, PdfPanel, fh, polling, type ForecastScope } from "./edition-documents";
-const ep = "/v1/admin/forecast/editions";
+const ep = "/v1/imbc/forecast/editions";
 const hist = (scope: ForecastScope, offset = 0) => ["portal-forecast-history", scope, offset] as const;
 function useHistory(scope: ForecastScope, off = 0) {
   return useQuery({
@@ -209,7 +209,7 @@ export function ForecastAdminHome({
           </div>
           {active.notes && <p>{active.notes}</p>}
           <ForecastEditionDesk scope={scope} version={active.versionId} readOnly />
-          <Link to={"/admin/forecast/" + active.versionId}>{t("review")}</Link>
+          <Link to={"/imbc/forecast/publication/" + active.versionId}>{t("review")}</Link>
         </Panel>
       )}
       {active && view?.restore && !small && (
@@ -285,7 +285,7 @@ export function ForecastEditionDesk({
   const review = useQuery({
     queryKey: ["portal-forecast-preview", scope, version],
     queryFn: ({ signal }) =>
-      api<unknown>("/v1/admin/forecast/versions/" + version + "/preview?" + new URLSearchParams(scope), {
+      api<unknown>("/v1/imbc/forecast/versions/" + version + "/preview?" + new URLSearchParams(scope), {
         signal,
         passive: true,
       }).then((v) => forecastAdminPreviewSchema.parse(v)),

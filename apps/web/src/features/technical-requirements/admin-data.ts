@@ -26,8 +26,8 @@ export type Maintenance =
   | { type: "upload"; product: Product; kind: TechnicalRequirementsKind; file: File }
   | { type: "remove"; product: Product; kind: TechnicalRequirementsKind };
 
-export const adminRequirementsRoute = "/admin/technical-requirements";
-const endpoint = "/v1/admin/technical-requirements/products";
+export const adminRequirementsRoute = "/imbc/forecast/standards";
+const endpoint = "/v1/imbc/technical-requirements/products";
 export const currentAdminView = {
   staleTime: 0,
   refetchOnMount: "always",

@@ -26,7 +26,7 @@ const resultNodes = {
   'v1/imbc/operator-requests': 'requests-staff-manufacturer',
   'v1/imbc/request-reconciliation': 'requests-reconciliation',
   'v1/admin/accounts': 'admin-accounts',
-  'v1/admin/forecast/versions': 'admin-forecast-versions',
+  'v1/imbc/forecast/versions': 'admin-forecast-versions',
   'v1/admin/migration-invitations': 'admin-migration-invitations',
   'v1/help':'role-help', 'v1/admin/help':'admin-help',
   'v1/news': 'news-feed',
@@ -35,7 +35,7 @@ const resultNodes = {
   'v1/forecast': 'forecast-manufacturer',
   'v1/staff/technical-requirements': 'technical-requirements-staff',
   'v1/technical-requirements': 'technical-requirements-manufacturer',
-  'v1/admin/technical-requirements/products': 'admin-technical-requirements',
+  'v1/imbc/technical-requirements/products': 'admin-technical-requirements',
 };
 
 // Compare the response to the visible page. Unknown routes have no default "ready" condition.

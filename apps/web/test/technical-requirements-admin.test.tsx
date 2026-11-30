@@ -11,15 +11,15 @@ import ru from "../messages/ru.json";
 import { stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 
-const route = "/admin/technical-requirements";
-const api = "/api/v1/admin/technical-requirements/products";
+const route = "/imbc/forecast/standards";
+const api = "/api/v1/imbc/technical-requirements/products";
 const dictionary = "/api/v1/dictionaries/commodity_group/choices";
 const id = (suffix: number) => `00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`;
 const session: Me = {
   user: {
     id: id(1),
     organizationId: id(2),
-    role: "administrator",
+    role: "expert",
     organizationType: "imbc",
     fullName: null,
     email: "administration@requirements.local",
@@ -64,7 +64,7 @@ const detail = (product: typeof initial, history: TechnicalRequirementsAdminDeta
 afterEach(() => focusManager.setFocused(undefined));
 
 describe("technical requirements administration", () => {
-  it("reloads history from its first page if a second administrator replaces the live STR", async () => {
+  it("reloads history from its first page if a second expert replaces the live STR", async () => {
     const newer = { ...str, id: id(14), uploadedAt: "2026-11-19T00:00:00Z" };
     const oldNowRemoved = { ...str, removedAt: newer.uploadedAt };
     const cursors: Array<string | null> = [];
@@ -322,15 +322,19 @@ describe("technical requirements administration", () => {
     expect(calls.mock.calls.every(([, options]) => options?.method !== "POST")).toBe(true);
   });
 
-  it("does not request administrator products or history when a manufacturer opens the administrator address", async () => {
+  it.each([
+    ["manufacturer", "manufacturer", "/manufacturer/overview"],
+    ["administrator", "imbc", "/admin/overview"],
+    ["director", "imbc", "/dashboard"],
+  ] as const)("does not read expert-only document history when %s opens the editor URL", async (role, organizationType, homePath) => {
     const manufacturer: Me = {
       ...session,
-      user: { ...session.user, role: "manufacturer", organizationType: "manufacturer" },
-      homePath: "/manufacturer/overview",
+      user: { ...session.user, role, organizationType },
+      homePath,
     };
     const calls = stubApi({ "GET /api/auth/me": { body: manufacturer } });
     const { router } = renderRoute(`${route}/${initial.id}`, { locale: "en" });
-    await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
+    await waitFor(() => expect(router.state.location.pathname).toBe(homePath));
     expect(screen.queryByRole("link", { name: en.technicalRequirementsAdmin.title })).toBeNull();
     expect(calls.mock.calls.some(([url]) => String(url).includes(api))).toBe(false);
   });

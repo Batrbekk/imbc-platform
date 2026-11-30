@@ -164,8 +164,8 @@ const NAV: Record<Role, Entry[]> = {
       id: "content",
       labelKey: "portal.shell.content",
       icon: "books",
-      to: "/admin/forecast",
-      active: ["/admin/forecast","/admin/content/news","/admin/content/help","/admin/nda","/admin/technical-requirements"],
+      to: "/admin/content/news",
+      active: ["/admin/content/news","/admin/content/help","/admin/nda"],
       show: (role, ctx) =>
         role === "administrator" && ctx.organizationType === "imbc" && !!can(role, "forecast.manage", "f_forecast"),
     },

@@ -5,13 +5,12 @@ import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Tabs } from "@/portal/ui/tabs";
 
 const paths = {
-  forecast: "/admin/forecast",
   nda: "/admin/nda",
   help: "/admin/content/help",
   news: "/admin/content/news",
 } as const;
 export type ContentTab = keyof typeof paths;
-/** ADM-04 tabs point to the four existing independent, authorized workspaces. */
+/** ADM-04 tabs point to the existing independent, authorized workspaces. */
 export function AdminContentFrame({ current, children }: { current: ContentTab; children: ReactNode }) {
   const t = useTranslations("adminContent"),
     navigate = useNavigate();
