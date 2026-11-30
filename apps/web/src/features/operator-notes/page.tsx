@@ -1,3 +1,4 @@
+import { StaffOperatorActivity } from "@/features/company-profile/staff-operator-activity";
 import { can, type OperatorNoteRead } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -250,6 +251,7 @@ function NotesWorkbench({
         {t(back === companyPath ? "backCompany" : "backCatalog")}
       </Link>
       <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
+      {valid && !blocked && actor.role !== "operator" && <StaffOperatorActivity profileId={profileId} actor={actor} kind="note" />}
       {!valid ? (
         <NotesFailure error={new ApiError(404, "not_found", "")} />
       ) : blocked ? (

@@ -623,7 +623,7 @@ describe.skipIf(!databaseUrl)('files: completed private registration and exact a
     expect(await counts()).toEqual(before);
   });
 
-  it.each(['owner-password.pdf', 'zip64-local.docx', 'zip64-local.xlsx', 'zip64-directory.docx'])('accepts supported outer %s with completed private201 and no scanner job', async (name) => {
+  it.each(['zip64-local.docx', 'zip64-local.xlsx', 'zip64-directory.docx'])('accepts supported outer %s with completed private201 and no scanner job', async (name) => {
     const bytes = fixture(name), form = new FormData();
     form.append('file', new Blob([new Uint8Array(bytes)]), name);
     const result = await http.upload('/api/test/files', 'manufacturer', form);

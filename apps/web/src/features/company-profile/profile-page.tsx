@@ -144,7 +144,8 @@ function InternalProfile({ company, back, showDiligence, session, adminSections 
   const records = useTranslations("imbcRecords");
   const published = useTranslations("catalogCompany");
   const format = useFormat();
-  const name = internalProfileName(company) ?? t("title");
+  const locale = useLocale();
+  const name = internalProfileName(company, locale) ?? t("title");
   const status = PROFILE_STATUSES.find((value) => value === company.profileStatus);
   const rows: [string, ReactNode][] = [
     [t("bin"), company.bin],

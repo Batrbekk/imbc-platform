@@ -273,6 +273,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     const list = directorAuditPageSchema.parse(await (await get('administrator', '?kinds=users&objectId=' + actors.operator.id)).json());
     expect(list.items.map((x) => x.id)).toEqual([secretEvent]);
     expect(list.items[0]).toMatchObject({ kind: 'users', ip: '192.0.2.44', object: { type: 'account', name: 'Audit operator' } });
+    const byObjectAndAction = directorAuditPageSchema.parse(await (await get(
+      'administrator', '?q=' + encodeURIComponent('account.blocked Audit operator'),
+    )).json());
+    expect(byObjectAndAction.items.map((x) => x.id)).toContain(secretEvent);
     const detail = directorAuditDetailSchema.parse(await (await get('administrator', '/' + secretEvent)).json());
     expect(detail.before).toEqual({ state: 'active' });
     expect(detail.after).toEqual({ state: 'blocked' });

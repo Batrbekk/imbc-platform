@@ -47,8 +47,8 @@ describe('check-upload: проверка каталога файлов', () => {
         'ole-native.docx\taccepted\t-',
         'ole-package-zip64.docx\taccepted\t-',
         'ole-zip-stream.docx\taccepted\t-',
-        // Шифрованный PDF и вложения допустимы; неподтверждённый внешний тип CFB не является DOCX/XLSX.
-        'owner-password.pdf\taccepted\t-',
+        // Зашифрованный PDF отклоняется до загрузки.
+        'owner-password.pdf\tfile_encrypted\t-',
         'plain.zip\tfile_type_not_allowed\t-',
         'program.exe\tfile_type_not_allowed\t-',
         'sample-deflated.docx\taccepted\t-',

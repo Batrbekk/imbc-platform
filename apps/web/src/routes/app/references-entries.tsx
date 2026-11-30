@@ -204,7 +204,7 @@ function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & RowContext
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
-          {!closed && (
+          {!closed && entry.canDelete !== false && (
             <>
               {/* Удаление необратимо — отдельно и красным. */}
               <DropdownMenuSeparator />

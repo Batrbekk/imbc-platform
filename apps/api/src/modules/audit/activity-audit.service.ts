@@ -57,11 +57,11 @@ export class ActivityAuditService {
    if(q.userId)where.push(sql`a.user_id=${q.userId}::uuid`);if(q.organizationId)where.push(sql`a.organization_id=${q.organizationId}::uuid`);
    if(q.outcome)where.push(sql`a.outcome=${q.outcome}`);if(q.from)where.push(sql`a.at>=${q.from}::timestamptz`);if(q.to)where.push(sql`a.at<=${q.to}::timestamptz`);
    const {rows}=await tx.execute<{value:unknown}>(sql`with scoped as(select a.* from audit_entries a where ${sql.join(where,sql` and `)}),page as(select * from scoped order by at desc,id desc offset ${q.offset} limit ${q.limit})
-    select jsonb_build_object('total',(select count(*) from scoped),'items',coalesce((select jsonb_agg(jsonb_build_object('id',id,'at',at,'userId',user_id,'organizationId',organization_id,'action',action,'objectType',object_type,'objectId',object_id,'outcome',outcome,'diff',${diff},'isAccountEvent',is_account_event,'ip',${role==='administrator'?sql`ip`:sql`null::inet`}) order by at desc,id desc) from page),'[]'::jsonb)) value`);
+    select jsonb_build_object('total',(select count(*) from scoped),'items',coalesce((select jsonb_agg(jsonb_build_object('id',id,'at',at,'userId',user_id,'organizationId',organization_id,'userName',ctx.actor_name,'organizationName',ctx.organization_name,'action',action,'objectType',object_type,'objectId',object_id,'outcome',outcome,'diff',${diff},'isAccountEvent',is_account_event,'ip',${role==='administrator'?sql`ip`:sql`null::inet`}) order by at desc,id desc) from page left join audit_event_actor_context ctx on ctx.event_id=page.id),'[]'::jsonb)) value`);
    const result=auditPageSchema.parse(rows[0]?.value);
    for (const item of result.items) {
-    if (role==='director') item.diff=legacyDirectorDiff(item.action,item.objectType,item.diff,canReadLink);
-    if (role==='administrator') {
+    if (role==='director' || lpsOnly) item.diff=legacyDirectorDiff(item.action,item.objectType,item.diff,canReadLink);
+    else if (role==='administrator') {
      const safe = auditDiff(item.action,item.diff,canReadLink&&item.objectType==='lps_entry');
      item.diff = safe.before || safe.after ? safe : null;
     }

@@ -57,7 +57,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     activity: 'snapshot.created',
     dictionary: 'entry_created entry_deleted entry_mandatory_changed entry_restored entry_retired entry_updated',
     reference: 'loaded manage read',
-    news: 'read manage created updated published unpublished withdrawn hidden deleted',
+    news: 'read manage create edit visibility remove created updated published unpublished withdrawn hidden deleted',
     help: 'contact_updated created deleted manage read updated published hidden',
     portal: 'settings_changed',
   }),
@@ -92,7 +92,7 @@ function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
 const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
-  ...'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file'.split(
+  ...'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file works_with'.split(
     ' ',
   )];
 const map = Object.fromEntries(
@@ -135,7 +135,8 @@ export function adminKind(action: string): AdminAuditKind {
   return kindByCategory[category ?? 'other'];
 }
 const kinds = Object.fromEntries(Object.keys(map).map((code) => [code, adminKind(code)]));
-export const publicRow = (admin: boolean) => sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,c.organization_name,c.actor_role::text as actor_role,
+export const publicRow = (admin: boolean) => sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,
+coalesce(c.organization_name,case when a.action='pull_api.use' then (select left(o.name,512) from organizations o where o.id=a.organization_id) end) as organization_name,c.actor_role::text as actor_role,
 case when dict.value is not null then a.action else 'unclassified' end as action,coalesce(dict.value,'other') as category,
 coalesce(${JSON.stringify(kinds)}::jsonb->>a.action,'moderation') as kind,${admin ? sql`host(a.ip)` : sql`null::text`} as ip,
 case a.outcome when 'ok' then 'success' when 'success' then 'success' when 'denied' then 'denied' when 'failed' then 'failed' else 'other' end as result,
@@ -188,12 +189,20 @@ function directorEvent(r: PublicRow): DirectorAuditEvent {
 }
 /** Display names for the objects the administrator manages; others stay unnamed. */
 export const objectName = sql`case p.object_type
-  when 'manufacturer_profile' then (select o.name from manufacturer_profile mp join organizations o on o.id=mp.organization_id where mp.id::text=p.object_id)
-  when 'account' then (select coalesce(nullif(u.full_name,''),u.email) from user_accounts u where u.id::text=p.object_id)
-  when 'organization' then (select o.name from organizations o where o.id::text=p.object_id)
+  when 'manufacturer_profile' then (select o.name from manufacturer_profile mp join organizations o on o.id=mp.organization_id where mp.id=p.object_id::uuid)
+  when 'account' then (select coalesce(nullif(u.full_name,''),u.email) from user_accounts u where u.id=p.object_id::uuid)
+  when 'organization' then (select o.name from organizations o where o.id=p.object_id::uuid)
+  when 'news' then (select coalesce(n.title_i18n->>'ru',n.title_i18n->>'kk',n.title_i18n->>'en') from portal_news_item n where n.id=p.object_id::uuid)
+  when 'help_article' then (select coalesce(h.title_i18n->>'ru',h.title_i18n->>'kk',h.title_i18n->>'en') from help_articles h where h.id=p.object_id::uuid)
+  when 'dictionary' then (select d.name from dictionary d where d.id=p.object_id::uuid)
+  when 'dictionary_entry' then coalesce(
+    (select coalesce((select t.name from dictionary_entry_translation t where t.dictionary_entry_id=e.id
+      order by (t.language='ru') desc,(t.language='kk') desc limit 1),e.code) from dictionary_entry e where e.id=p.object_id::uuid),
+    (select coalesce(a.diff#>>'{names,ru}',a.diff#>>'{names,kk}',a.diff#>>'{names,en}',a.diff->>'code')
+      from audit_entries a where a.id=p.id and a.action='dictionary.entry_deleted'))
   end`;
 const states = new Set(
-  'active inactive blocked invited pending draft working submitted under_review verified rejected published archived deleted open waiting replied closed approved superseded uploaded unverified green amber red under_assessment ceased'.split(
+  'active inactive blocked invited pending draft working submitted under_review verified rejected published archived deleted open waiting replied closed approved superseded uploaded unverified green amber red under_assessment ceased planning in_process localized on_hold planned cancelled'.split(
     ' ',
   ),
 );
@@ -249,7 +258,8 @@ export function auditDiff(action: string, raw: unknown, includeLpsProfileLink = 
     const out: Values = {};
     for (const [key, check] of Object.entries(rules)) {
       if (!Object.hasOwn(side, key)) continue;
-      const v = side[key];
+      const rawValue = side[key];
+      const v = action === 'lps.edit' && key === 'status' && record(rawValue) ? rawValue.code : rawValue;
       if (v === null || ((typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && check(v))) out[key] = v;
     }
     return Object.keys(out).length ? out : null;
@@ -287,7 +297,7 @@ export function legacyDirectorDiff(action: string, objectType: string, raw: unkn
   const before: Record<string, string | null> = {},
     after: Record<string, string | null> = {};
   const cat = map[action] as DirectorAuditEvent['category'] | undefined;
-  for (const change of changes(cat ?? 'other', raw)) {
+  for (const change of changes(cat ?? 'other', action === 'lps.edit' ? auditDiff(action, raw) : raw)) {
     before[change.field] = change.before;
     after[change.field] = change.after;
   }

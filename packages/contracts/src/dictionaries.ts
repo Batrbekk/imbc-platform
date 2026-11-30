@@ -223,6 +223,7 @@ export const dictionaryEntrySchema = z
     customNameAllowed: z.boolean(),
     sortOrder: z.number().int(),
     retiredAt: z.string().nullable(),
+    canDelete: z.boolean().optional(),
   })
   .strict();
 export type DictionaryEntry = z.infer<typeof dictionaryEntrySchema>;

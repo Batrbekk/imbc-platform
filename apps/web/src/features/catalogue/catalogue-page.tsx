@@ -155,7 +155,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
       {!authority && (sessionError ? (
         <ErrorState title={common("error")} onRetry={() => void refresh()} />
       ) : <p role="status">{common("loading")}</p>)}
-      {authority && <CatalogueToolbar canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
+      {authority && <CatalogueToolbar canFilterPublication={role === "administrator"} canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
         view={view} onViewChange={(next) => void setView(next)} />}
       {authority && !valid && (
         <p role="alert" className="text-xs text-red-700">

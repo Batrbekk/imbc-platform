@@ -45,7 +45,7 @@ export function RoleProjectsPage() {
     invalid = useCatalogSessionInvalidated(client),
     [search] = useSearchParams(),
     t = useTranslations("lpsOperator");
-  if (!me.data || me.isError || me.isFetching || invalid)
+  if (!me.data || me.isError || invalid || (me.isFetching && me.data.user.role !== "director"))
     return <SessionStatus error={me.isError || invalid} retry={() => void me.refetch()} />;
   const { user, gates } = me.data;
   if (user.role !== "director" && user.role !== "observer") return <LpsPage />;
@@ -60,18 +60,20 @@ export function RoleProjectsPage() {
   const a = { identity: catalogDownloadContext(user), proof: client.getQueryState(meKey)?.dataUpdateCount ?? 0 };
   return user.role === "director" ? (
     <LpsStaffBoundary>
-      <DirectorWorkspace key={a.identity + ":" + a.proof} authority={a} />
+      <DirectorWorkspace key={a.identity} authority={a} verifying={me.isFetching} />
     </LpsStaffBoundary>
   ) : (
     <Workspace key={a.identity + ":" + a.proof} role="observer" authority={a} />
   );
 }
-function DirectorWorkspace({ authority }: { authority: CatalogAuthority }) {
+function DirectorWorkspace({ authority, verifying }: { authority: CatalogAuthority; verifying: boolean }) {
   const staff = useLpsAuthority();
-  return <Workspace role="director" authority={authority} staff={staff} />;
+  return <Workspace role="director" authority={authority} staff={staff} verifying={verifying} />;
 }
 
-function Workspace({ role, authority, staff }: { role: Role; authority: CatalogAuthority; staff?: LpsAuthority }) {
+function Workspace({ role, authority, staff, verifying = false }: {
+  role: Role; authority: CatalogAuthority; staff?: LpsAuthority; verifying?: boolean;
+}) {
   const locale = useLocale(),
     t = useTranslations("lpsOperator"),
     p = useTranslations("lpsProjects"),
@@ -107,7 +109,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
     facetParams = new URLSearchParams({ locale }).toString();
   const list = useQuery({
     queryKey: [...scope, "list", listParams],
-    enabled: allowed && !!query,
+    enabled: !verifying && allowed && !!query,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -122,7 +124,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
   });
   const figures = (params: string) => ({
     queryKey: [...scope, "graph", params],
-    enabled: allowed && !!query,
+    enabled: !verifying && allowed && !!query,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -134,7 +136,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
     facets = useQuery(figures(facetParams));
   const details = useQuery({
     queryKey: [...scope, "project", selected, locale],
-    enabled: allowed && !!query && !!selected,
+    enabled: !verifying && allowed && !!query && !!selected,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }): Promise<ProjectDisplay> => {
@@ -146,7 +148,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
   });
   const inner = useQuery({
     queryKey: [...scope, "staff", selected, locale],
-    enabled: !!staff?.visible && !!query && !!selected && details.isSuccess,
+    enabled: !verifying && !!staff?.visible && !!query && !!selected && details.isSuccess,
     gcTime: 0,
     retry: false,
     queryFn: ({ signal }) => staff!.read(signal, () => lpsApi.entry(selected!, locale, signal)),
@@ -178,7 +180,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
   const editing = !!staff?.visible && !staff.readOnlyViewport && can("director", "lps.edit", "g_lps") === "all";
   const row = inner.data,
     title = <PageTitle title={p("title")} />;
-  if (!allowed || denied(error))
+  if (!allowed || (!verifying && denied(error)))
     return (
       <>
         {title}
@@ -200,7 +202,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
       {title}
       {staff && <LpsLeaveGuard dirty={dirty} pending={pending} />}
       {notice && <p role="status">{notice}</p>}
-      <LocalizationProjects
+      {verifying ? <SessionStatus /> : <LocalizationProjects
         query={query}
         items={list.data?.items ?? []}
         total={list.data?.total}
@@ -234,8 +236,8 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
             </div>
           ) : null
         }
-      />
-      {selected && !remove && editor === undefined && (
+      />}
+      {!verifying && selected && !remove && editor === undefined && (
         <ProjectDetails
           row={details.data ?? null}
           close={close}
@@ -268,6 +270,7 @@ function Workspace({ role, authority, staff }: { role: Role; authority: CatalogA
           }
         />
       )}
+      {/* Same-session revalidation refreshes the register, but must never replace the active form. */}
       {editing && editor !== undefined && (
         <LpsEntryEditor
           retry={retry}

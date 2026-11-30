@@ -64,6 +64,19 @@ describe("personal notifications",()=>{
  expect(urls.at(-1)?.searchParams.get("qEvents")?.split(",")).toContain("reply");
  expect(fetch.mock.calls.every(([,i])=>i?.method!=="POST")).toBe(true);
  });
+ it("distinguishes the standard publications and shows the actual earliest certificate expiry",async()=>{
+ mockSmallScreen(false);
+ const notices=[
+  {...item, id:"a0000000-0000-4000-8000-000000000010",category:"reviews",event:"certificate",destination:"/profile",titles:null,count:2,reference:"2027-01-28"},
+  {...item, id:"a0000000-0000-4000-8000-000000000011",event:"standard",kind:"str",titles:null,destination:"/technical-requirements"},
+  {...item, id:"a0000000-0000-4000-8000-000000000012",event:"standard",kind:"ktre",titles:null,destination:"/technical-requirements"},
+ ];
+ stubApi({"GET /api/auth/me":{body:meOf("manufacturer")},[FEED]:{body:{items:notices,total:3,unread:3}}});
+ renderRoute("/notifications",{locale:"en"});
+ await screen.findByText(/Earliest expiry: 28.01.2027/);
+ expect(screen.getByRole("heading",{name:"New STR published"})).toBeTruthy();
+ expect(screen.getByRole("heading",{name:"New KTRE published"})).toBeTruthy();
+ });
  it("manufacturer, director and observer pages follow their prototype templates",async()=>{
  mockSmallScreen(false);
  stubApi({"GET /api/auth/me":{body:meOf("manufacturer")},[FEED]:{body:{items:[{...item,category:"reviews",event:"certificate",destination:"/profile",titles:null,count:2}],total:1,unread:1}}});

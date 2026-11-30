@@ -89,7 +89,6 @@ export function TaskDrawer({
       open
       title={r?.company ?? t("details")}
       kind="task-details"
-      eyebrow={r?.id}
       icon="list-checks"
       onClose={close}
       dirty={!small && (!!note || !!choice)}

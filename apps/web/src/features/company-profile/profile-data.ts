@@ -48,9 +48,9 @@ export function companyNames(company: CompanyPage, locale: string): [string, str
   return locale === "en" ? [company.nameEn, company.nameRu] : [company.nameRu, company.nameEn];
 }
 
-/** Название внутренней карточки без публикации — юридическое наименование из выбранного `main_information`. */
-export function internalProfileName(company: CatalogInternalCompany): string | undefined {
-  return company.selectedSections.find((section) => section.kind === "main_information")?.data?.legalInformation
+/** Внутренняя карточка использует те же поля названия, что и каталог. */
+export function internalProfileName(company: CatalogInternalCompany, locale: string): string | undefined {
+  return (locale === "en" ? company.nameEn : company.nameRu) ?? company.selectedSections.find((section) => section.kind === "main_information")?.data?.legalInformation
     .legalName ?? undefined;
 }
 

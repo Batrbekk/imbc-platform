@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
-import { workRowSchema, workListSchema, type WorkCreate } from '@imbc/contracts';
+import { workRowSchema, workListSchema, staffWorkPageSchema, staffWorkPageSize, type WorkCreate } from '@imbc/contracts';
 import { ActorDenied, notFound } from '../../common/actor-transaction.js';
 import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
@@ -27,6 +27,23 @@ export async function listWork(tx: Database, a: AuthUser, p: string) {
     legacyPending: facts?.pending ?? false,
     review: facts?.review ?? null,
   });
+}
+export async function listStaffWork(tx: Database, profileId: string, kind: 'note' | 'visit', offset: number) {
+  const result = await tx.execute(sql`
+    select e.id,e.kind,u.full_name "authorName",o.name "organizationName",e.event_date::text date,e.body text,
+    case when e.kind='visit' then coalesce((
+      select jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'mimeType',f.media_type,'sizeBytes',f.size_bytes)
+        order by f.created_at,f.id)
+      from operator_relation_files f where f.entry_id=e.id and f.removed_at is null
+    ),'[]'::jsonb) else '[]'::jsonb end attachments
+    from operator_company_relations r
+    join operator_relation_entries e on e.relation_id=r.id
+    join user_accounts u on u.id=e.author_user_id
+    join organizations o on o.id=r.operator_organization_id and o.type='operator'
+    where r.profile_id=${profileId} and e.kind=${kind} and e.deleted_at is null
+    order by e.event_date desc,e.created_at desc,e.id desc limit ${staffWorkPageSize + 1} offset ${offset}
+  `);
+  return staffWorkPageSchema.parse({ items: result.rows.slice(0, staffWorkPageSize), hasMore: result.rows.length > staffWorkPageSize });
 }
 export async function relation(tx: Database, a: AuthUser, p: string, ensure: boolean) {
   if (ensure)

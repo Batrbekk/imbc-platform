@@ -21,8 +21,8 @@ with chosen as (
  left join review_decision fd on fd.id=profile_review_effective_decision(c.profile_id,c.organization_id,null,null,null,cap.file_version_id)
  where c.kind='certificates'
 ), catalog_visible as (
- select p.id as profile_id,p.organization_id,o.bin,coalesce(m.legal_name,o.name,o.bin) as name_ru,m.name_en,
- regexp_replace(translate(lower(concat_ws(' ',m.legal_name,m.name_en,o.name)),'қғәіңөұүһ','кгаиноуух'),'[^[:alnum:]]+',' ','g') as name_normalized,
+ select p.id as profile_id,p.organization_id,o.bin,names.name_ru,coalesce(nullif(nullif(btrim(m.name_en),''),o.bin),names.name_ru) as name_en,
+ regexp_replace(translate(lower(normalize(concat_ws(' ',names.name_ru,m.name_en,o.name))),'қғәіңөұүһё','кгаиноуухе'),'[^[:alnum:]]+',' ','g') as name_normalized,
  coalesce(regions.codes[1],'') as region,coalesce(regions.codes,'{}'::text[]) as regions,
  coalesce((select array_agg(distinct parent.code::commodity_group) from products line join dictionary_entry e on e.id=line.commodity_type_id
    join dictionary_entry parent on parent.id=e.parent_entry_id join dictionary d on d.id=parent.dictionary_id and d.code='commodity_group' where line.profile_id=p.id),'{}'::commodity_group[]) as commodity_groups,
@@ -41,6 +41,7 @@ with chosen as (
  from manufacturer_profile p join organizations o on o.id=p.organization_id
  left join chosen main on main.profile_id=p.id and main.organization_id=p.organization_id and main.kind='main_information'
  left join main_information m on m.section_revision_id=main.revision_id and m.organization_id=main.organization_id
+ cross join lateral(select coalesce(nullif(nullif(btrim(m.legal_name),''),o.bin),nullif(btrim(o.name),''),o.bin) as name_ru) names
  left join chosen personnel on personnel.profile_id=p.id and personnel.organization_id=p.organization_id and personnel.kind='personnel'
  left join personnel n on n.section_revision_id=personnel.revision_id and n.organization_id=personnel.organization_id
  left join public.catalog_visible published on published.profile_id=p.id and published.organization_id=p.organization_id and catalog_projection_current(p.id)

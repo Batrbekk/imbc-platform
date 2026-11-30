@@ -35,7 +35,7 @@ import { ExportSubscriptionDownloadService } from '../src/modules/catalog/export
 import { CatalogController } from '../src/modules/catalog/catalog.controller.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { OperatorCooperationReviewsController } from '../src/modules/operator-cooperation/operator-cooperation.controller.js';
-import { PrivateWorkController } from '../src/modules/operator-private-work/controller.js';
+import { PrivateWorkController, StaffOperatorActivityController } from '../src/modules/operator-private-work/controller.js';
 import { PrivateWorkService } from '../src/modules/operator-private-work/service.js';
 import { openTestPool, resetDatabase, migrateThrough } from './support/database.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
@@ -133,6 +133,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     http = await startHttp({
       controllers: [
         PrivateWorkController,
+        StaffOperatorActivityController,
         CatalogDeliveryController,
         CatalogController,
         OperatorCooperationReviewsController,
@@ -233,7 +234,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     const draft = await req('operator', '/attachments', 'POST', form);
     expect(draft.status).toBe(201);
     const f = workFileSchema.parse(await draft.json());
-    const input = { kind: 'note', text: 'Fixture file', attachmentIds: [f.id] };
+    const input = { kind: 'visit', date: '2020-02-12', text: 'Fixture file', attachmentIds: [f.id] };
     expect((await req('colleague', '', 'POST', input, randomUUID())).status).toBe(404);
     const first = await req('operator', '', 'POST', input, randomUUID());
     expect(first.status).toBe(201);
@@ -254,6 +255,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     expect((await req('operator', '/' + note.id, 'PATCH', { ...input, expectedVersion: 2 }, randomUUID())).status).toBe(
       404,
     );
+  });
+  it('OPR-22–24: scopes existing work entries to the approved IMBC roles and preserves immutable notes', async () => {
+    const notes = '/api/v1/profiles/' + profile + '/operator-activity';
+    const input = { kind: 'note', text: 'Synthetic operator note', attachmentIds: [] };
+    const note = workRowSchema.parse(await (await req('operator', '', 'POST', input, randomUUID())).json());
+    const org = (await pool.query('select name from organizations where id=$1', [actors.operator!.organizationId])).rows[0].name;
+    for (const actor of ['expert', 'director'] as const) {
+      const response = await http.get(notes + '?kind=note', actor);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        items: [{ id: note.id, kind: 'note', date: note.date, text: input.text,
+          authorName: actors.operator!.fullName, organizationName: org, attachments: [] }],
+        hasMore: false,
+      });
+    }
+    for (const actor of ['operator', 'manufacturer', 'observer', 'administrator'] as const)
+      expect((await http.get(notes + '?kind=note', actor)).status).toBe(403);
+    expect(await (await req('other')).json()).toMatchObject({ items: [] });
+    expect((await req('operator', '/' + note.id, 'PATCH', { ...input, expectedVersion: 1 }, randomUUID())).status).toBe(400);
+    expect((await req('colleague', '/' + note.id, 'DELETE', { expectedVersion: 1 }, randomUUID())).status).toBe(403);
+    expect((await req('operator', '/' + note.id, 'DELETE', { expectedVersion: 1 }, randomUUID())).status).toBe(200);
+    expect(await (await http.get(notes + '?kind=note', 'expert')).json()).toEqual({ items: [], hasMore: false });
+
+    const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url)), form = new FormData();
+    form.append('file', new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), 'fixture.pdf');
+    const attached = workFileSchema.parse(await (await req('operator', '/attachments', 'POST', form)).json());
+    const visitInput = { kind: 'visit', date: '2020-02-12', text: 'Synthetic visit', attachmentIds: [attached.id] };
+    const visit = workRowSchema.parse(await (await req('operator', '', 'POST', visitInput, randomUUID())).json());
+    const response = await http.get(notes + '?kind=visit', 'expert');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ items: [{ id: visit.id, date: visitInput.date, attachments: [attached] }] });
+    expect((await http.get(notes + '?kind=visit', 'director')).status).toBe(403);
+    const attachmentUrl = notes + '/' + visit.id + '/attachments/' + attached.id;
+    expect((await http.get(attachmentUrl, 'director')).status).toBe(403);
+    const attachment = await http.get(attachmentUrl, 'expert');
+    expect(attachment.status).toBe(200);
+    expect(Buffer.from(await attachment.arrayBuffer())).toEqual(bytes);
   });
   it('uses the previous validated private baseline after deleting new entries; a waiting request never appears approved', async () => {
     const a = actors.operator!,

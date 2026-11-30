@@ -266,6 +266,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     expect((await mainRead()).data.editable).toEqual(next.data.editable);
   });
 
+  it('rejects a second site with the same normalized address, city and region', async () => {
+    const input = main(1);
+    const first = ownMainInformationSchema.parse(await (await mainSave(input)).json());
+    const original = first.data.editable.sites[0]!;
+    const response = await mainSave({ ...first.data.editable, sites: [
+      original, { ...original, identityId: null, address: ' PRODUCTION   ADDRESS 0 ' },
+    ] }, first.editVersion);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ errors: [{ path: 'sites.1.address', code: 'duplicate_site' }] });
+    expect((await mainRead()).data.editable.sites).toEqual([original]);
+  });
+
   it('partial drafts save; source fields, BIN/login, OKED and founders are refused rather than overwritten', async () => {
     const partial: MainInformationWrite = {
       website: null,

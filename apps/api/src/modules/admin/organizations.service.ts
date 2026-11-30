@@ -63,6 +63,7 @@ export class OrganizationsService {
     route: string,
     ip: string | null,
     run: (tx: Database) => Promise<T>,
+    major?: { action: string; targetId: string | null },
   ): Promise<T> {
     return auditActorDenial(this.audit, actor, route, ip, async () => {
       try {
@@ -75,12 +76,22 @@ export class OrganizationsService {
           return run(tx);
         });
       } catch (error) {
-        if (databaseErrorSummary(error)?.constraint === 'major_operator_not_canonical')
-          throw notCanonicalMajor();
+        const constraint = databaseErrorSummary(error)?.constraint;
+        const refusal = constraint === 'major_operator_not_canonical' ? notCanonicalMajor()
+          : constraint === 'major_operator_limit'
+            ? new ProblemException(409, 'major_operator_limit', 'Основных операторов может быть не больше трёх')
+            : error;
+        if (major && refusal instanceof ProblemException &&
+          ['major_operator_not_canonical', 'major_operator_limit', 'not_operator'].includes(refusal.code)) {
+          await this.audit.record({
+            userId: actor.id, organizationId: actor.organizationId, action: major.action,
+            objectType: 'organization', objectId: major.targetId, outcome: 'denied', ip, isAccountEvent: true,
+          }).catch(() => undefined);
+          throw refusal;
+        }
         if (databaseErrorSummary(error)?.constraint === 'canonical_major_operator_alias')
           throw new ProblemException(409, 'organization_exists', 'Название относится к существующему основному оператору');
-        if (databaseErrorSummary(error)?.constraint === 'major_operator_limit')
-          throw new ProblemException(409, 'major_operator_limit', 'Основных операторов может быть не больше трёх');
+        if (refusal !== error) throw refusal;
         if (lockWaitExceeded(error)) throw busy();
         throw error;
       }
@@ -167,7 +178,7 @@ export class OrganizationsService {
           tx,
         );
         return row!;
-      });
+      }, input.isMajorOperator ? { action: 'organization.created', targetId: null } : undefined);
       return parseResponse(adminOrganizationResultSchema, { organization }, 'организация');
     } catch (error) {
       if (uniqueViolation(error) === 'organizations_name_uq')
@@ -217,7 +228,7 @@ export class OrganizationsService {
         tx,
       );
       return updated!;
-    });
+    }, { action: 'organization.major_operator_changed', targetId: id });
     return parseResponse(adminOrganizationResultSchema, { organization }, 'организация');
   }
 

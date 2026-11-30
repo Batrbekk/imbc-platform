@@ -64,9 +64,8 @@ export function PersonnelForm({
               {mobile ? (
                 <output id={fieldId("totalHeadcount")}>{total === null ? "—" : format.number(total)}</output>
               ) : (
-                <Textarea
+                <Input
                   id={fieldId("totalHeadcount")}
-                  rows={1}
                   readOnly
                   value={total === null ? "—" : format.number(total)}
                 />

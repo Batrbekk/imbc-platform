@@ -1,3 +1,4 @@
+import { catalogCompanyNames } from '../catalog/catalog-company-name.js';
 import { COMMODITY_GROUPS, SECTION_KINDS, normalizeCompanyName, type SectionKind } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
@@ -42,12 +43,13 @@ export async function rebuildVerifiedCatalogProjection(
       updateStatus: string;
       pendingChanges: boolean;
       bin: string;
+      organizationName: string;
       checkedOn: string | null;
       enhancedDone: boolean;
       profileRegisteredAt: string;
     }>(sql`
     select p.registered_at as "profileRegisteredAt",p.status,d.result,to_char(p.verified_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "verifiedAt",
-      coalesce(p.update_status,'active') as "updateStatus",p.has_pending_changes as "pendingChanges",o.bin,
+      coalesce(p.update_status,'active') as "updateStatus",p.has_pending_changes as "pendingChanges",o.bin,o.name as "organizationName",
       d.checked_on::text as "checkedOn",coalesce(d.enhanced='done',false) as "enhancedDone"
     from manufacturer_profile p join organizations o on o.id=p.organization_id
     left join due_diligence_record d on d.profile_id=p.id and d.organization_id=p.organization_id
@@ -101,8 +103,8 @@ export async function rebuildVerifiedCatalogProjection(
     ? (await tx.execute<{ worksWithCount: number }>(sql`select works_with_major_count(${scope.profileId}) as "worksWithCount"`)).rows[0]!
     : { worksWithCount: 0 };
   const focal = contacts.contacts.find((c) => c.isFocalPoint);
-  const nameRu = main.legalInformation.legalName ?? main.legalInformation.alternativeName ?? profile.bin;
-  const nameEn = main.legalInformation.alternativeName ?? nameRu;
+  const {nameRu,nameEn} = catalogCompanyNames(profile.bin,profile.organizationName,
+    main.legalInformation.legalName,main.legalInformation.alternativeName);
   const normalizedNames = [...new Set([nameRu, nameEn].map(normalizeCompanyName))].join(' ');
   const mainTnved = products.lines.find((line) => line.tnVedCode?.trim())?.tnVedCode ?? null;
   const region = main.selectedRegions[0]?.code ?? '';
@@ -138,7 +140,7 @@ export async function rebuildVerifiedCatalogProjection(
       diligence:{checkedOn:profile.checkedOn,enhancedDone:profile.enhancedDone},siteSurveySummary:survey.summary,
       profileRegisteredAt:new Date(profile.profileRegisteredAt).toISOString(),legalName:main.legalInformation.legalName,
       suppliedNameEn:main.legalInformation.alternativeName,verifiedRevisionIds:revisions,verifiedSections:sections};
-    const header={bin:profile.bin,name_en:nameEn,name_ru:nameRu,name_normalized:normalizeCompanyName(`${nameRu} ${nameEn}`),region:regions[0]??'',
+    const header={bin:profile.bin,name_en:nameEn,name_ru:nameRu,name_normalized:normalizedNames,region:regions[0]??'',
       commodity_groups:commodityGroups,commodity_types:unique(products.selectedReferences.commodityTypes.map(t=>t.code)),
       tnved_codes:unique(products.lines.map(p=>p.tnVedCode)),kpved_codes:unique(products.lines.flatMap(p=>p.kpved.map(k=>k.code))),
       oked_codes:unique(main.legalInformation.oked.map(o=>o.code)),certificate_types:types,certificates_valid_until:dates,

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
+import { z } from "zod";
 
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useAuditLabels } from "@/features/director-audit/labels";
 import { almatyDateBoundary, almatyIsoDate, useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe, type Me } from "@/lib/session";
@@ -76,6 +78,29 @@ function AuditScreen({ view }: { view: View }) {
       )}
     </section>
   );
+}
+
+const diffSide = z.record(z.string(), z.string().nullable()).nullable().optional();
+const lpsDiff = z.object({ before: diffSide, after: diffSide });
+
+function LpsAuditChanges({ value }: { value: unknown }) {
+  const t = useTranslations("directorAudit.detail"), label = useAuditLabels();
+  const stage = useTranslations("lpsProjects.stages");
+  const diff = lpsDiff.safeParse(value);
+  if (!diff.success) return empty;
+  const before = diff.data.before ?? {}, after = diff.data.after ?? {};
+  const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((field) => before[field] !== after[field]);
+  if (!fields.length) return empty;
+  const render = (field: string, value: string | null | undefined) =>
+    field === "status" && value && stage.has(value) ? stage(value) : label.value(value ?? null);
+  return <dl className="space-y-2">
+    {fields.map((field) => <div key={field}>
+      <dt className="font-medium">{label.field(field)}</dt>
+      <dd>{t("before")}: {render(field, before[field])}</dd>
+      <dd>{t("after")}: {render(field, after[field])}</dd>
+    </div>)}
+  </dl>;
 }
 
 function AuditContent({
@@ -225,8 +250,8 @@ function AuditContent({
                     <TableCell>
                       <time dateTime={item.at}>{format.dateTime(item.at)}</time>
                     </TableCell>
-                    <TableCell>{item.userId ?? empty}</TableCell>
-                    <TableCell>{item.organizationId ?? empty}</TableCell>
+                    <TableCell>{item.userName ?? (view === "lps" ? empty : item.userId ?? empty)}</TableCell>
+                    <TableCell>{item.organizationName ?? (view === "lps" ? empty : item.organizationId ?? empty)}</TableCell>
                     <TableCell>{item.action}</TableCell>
                     <TableCell className="max-w-80 whitespace-normal break-all">
                       <span className="block">{item.objectType}</span>
@@ -236,7 +261,7 @@ function AuditContent({
                       <Badge variant={item.outcome === "ok" ? "secondary" : "outline"}>{t(item.outcome)}</Badge>
                     </TableCell>
                     <TableCell>
-                      {item.diff === null ? (
+                      {view === "lps" ? <LpsAuditChanges value={item.diff} /> : item.diff === null ? (
                         empty
                       ) : (
                         <details>

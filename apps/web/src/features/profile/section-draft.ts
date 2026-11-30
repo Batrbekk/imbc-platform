@@ -75,6 +75,7 @@ export function useSectionDraft<Read, Write>(
     setDraft(value);
     setSaved(false);
     setErrors({});
+    setFailure(null);
   }
   function reset(value: SectionRead<Read>) {
     setServer(value);
@@ -107,7 +108,8 @@ export function useSectionDraft<Read, Write>(
       await cache.invalidateQueries({ queryKey: ["profile"], exact: false });
     } catch (error) {
       const problem = error instanceof ApiError ? error : null;
-      setFailure(problem?.code ?? "internal");
+      setFailure(problem?.fieldErrors.some(({code}) => code === "duplicate_product")
+        ? "duplicate_product" : (problem?.code ?? "internal"));
       setErrors(Object.fromEntries((problem?.fieldErrors ?? []).map(({ path, code }) => [path, code])));
     } finally {
       setSaving(false);

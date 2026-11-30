@@ -46,7 +46,7 @@ export const catalogFilterFields = {
     /** Operator-only selection. No private field is included in catalogue rows or exports. */
     work: csv(z.enum(CATALOG_PRIVATE_WORK)),
     /** Explicitly narrow a staff catalogue to the same published facts as its dashboard. */
-    register: z.literal('published').optional(),
+    register: z.enum(['published','unpublished']).optional(),
     // Обычные фильтры
     q: z.string().trim().max(200).optional(),
     region: csv(z.string().max(32)),

@@ -78,16 +78,24 @@ describe("AUD-03 / AUD-04 read-only audit", () => {
     expect(calls.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
   });
 
-  it("uses only the expert LPS projection without a link to activity snapshots", async () => {
+  it.each(["expert", "director"] as const)("presents LPS changes and recorded names for %s without raw JSON or identifiers", async role => {
     const calls = stubApi({
-      "GET /api/auth/me": { body: actor("expert") },
-      "GET /api/v1/lps/audit": { body: { total: 1, items: [event] } },
+      "GET /api/auth/me": { body: actor(role) },
+      "GET /api/v1/lps/audit": { body: { total: 1, items: [{ ...event,
+        userName: "Fixture author", organizationName: "Fixture organization",
+        diff: { before: { status: "in_process" }, after: { status: "on_hold" } },
+      }] } },
     });
     renderRoute("/lps/audit", { routes, locale: "en" });
-    await screen.findByText(event.objectId);
+    await screen.findByText("Fixture author");
+    expect(screen.getByText("Fixture organization")).toBeTruthy();
+    expect(screen.getByText("Before: " + en.lpsProjects.stages.in_process)).toBeTruthy();
+    expect(screen.getByText("After: " + en.lpsProjects.stages.on_hold)).toBeTruthy();
+    expect(screen.queryByText(userId)).toBeNull();
+    expect(screen.queryByText(organizationId)).toBeNull();
+    expect(document.querySelector("pre")).toBeNull();
     expect(calls.mock.calls.some(([url]) => String(url).includes("/api/v1/lps/audit?"))).toBe(true);
     expect(calls.mock.calls.some(([url]) => String(url).includes("/api/v1/audit"))).toBe(false);
-    expect(screen.queryByRole("link", { name: t.snapshots })).toBeNull();
   });
 
   it.each([

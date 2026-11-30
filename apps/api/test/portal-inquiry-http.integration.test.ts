@@ -232,11 +232,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     const makerView = portalInquiryDetailSchema.parse(await (await req('producer', '/' + id)).json());
     expect(makerView.thread).toMatchObject({ anonymous: true, authorName: null, counterpartyName: null });
     expect(makerView.messages[0]?.authorName).toBeNull();
+    expect(makerView.canReply).toBe(true);
+    expect(subject.canReply).toBe(false);
     expect((await req('manufacturer', '/' + id)).status).toBe(404);
-    const sends = () =>
-      req('producer', '/' + id + '/messages', 'POST', { body: 'Confirmed' }, { 'idempotency-key': replyKey });
-    expect((await sends()).status).toBe(200);
-    expect((await sends()).status).toBe(200);
+    const append = (actor: string, body: string, key = randomUUID()) =>
+      req(actor, '/' + id + '/messages', 'POST', { body }, { 'idempotency-key': key });
+    expect((await append('operator', 'A follow-up')).status).toBe(409);
+    const response = await append('producer', 'Confirmed', replyKey);
+    expect(response.status).toBe(200);
+    expect(portalInquiryDetailSchema.parse(await response.json()).canReply).toBe(false);
+    expect((await append('producer', 'Confirmed', replyKey)).status).toBe(200);
+    expect((await append('producer', 'Second reply')).status).toBe(409);
+    expect((await append('operator', 'A follow-up after a reply')).status).toBe(409);
     const got = portalInquiryDetailSchema.parse(await (await req('operator', '/' + id)).json());
     expect(got.messages.map((m) => m.body)).toEqual(['Confirm dimensions', 'Confirmed']);
     const jobs = (

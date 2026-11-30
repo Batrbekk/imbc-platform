@@ -102,10 +102,11 @@ export async function catalogCompanyPdf(input: CatalogPublicCompany, locale: Cat
   const company = catalogPublicCompanySchema.parse(input), s = company.verifiedSections;
   const index = { kk: 0, ru: 1, en: 2 }[locale], l = (key: Key) => labels[key][index];
   const ref = (value: Reference | null | undefined) => {const text=value?.names[locale] ?? value?.names.ru ?? value?.names.en ?? value?.names.kk ?? value?.code ?? null;return text&&/^[0-9a-f]{8,}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)?null:text;};
+  const companyName=locale==='en'?company.nameEn:company.nameRu;
   const productName = (id: string) => { const p=s.products.lines.find(p=>p.identityId===id);return p ? (locale==='en'?p.nameEn??p.nameRu:p.nameRu??p.nameEn) : null; };
   const certificateName = (id: string) => { const c=s.certificates.certificates.find(c=>c.identityId===id);return c?[ref(c.certificateType)??c.customTypeName,c.number].filter(Boolean).join(' - '):null; };
   return new Promise((resolve, reject) => {
-    const pdf = new PDFDocument({size:'A4',margins:{top:42,bottom:48,left:42,right:42},bufferPages:true,info:{Title:company.legalName??company.nameRu,Author:'IMBC'}});
+    const pdf = new PDFDocument({size:'A4',margins:{top:42,bottom:48,left:42,right:42},bufferPages:true,info:{Title:companyName,Author:'IMBC'}});
     const chunks:Buffer[]=[];pdf.on('data',b=>chunks.push(Buffer.from(b)));pdf.once('error',reject);pdf.once('end',()=>resolve(Buffer.concat(chunks)));
     pdf.font(font).fillColor('#263D4A');
     const heading=(key:Key,number?:number)=>{if(pdf.y+70>pdf.page.height-48)pdf.addPage();pdf.moveDown(0.7).fontSize(13).fillColor('#132D3C').text(`${number?`${number}. `:''}${l(key)}`).moveDown(0.25).fontSize(9.5).fillColor('#263D4A');};
@@ -115,7 +116,7 @@ export async function catalogCompanyPdf(input: CatalogPublicCompany, locale: Cat
     const files=(key:Key,values:readonly FileView[])=>{if(!values.length)row(key,l('empty'));else values.forEach(value=>file(key,value));};
     const contact=(value:{fullName:string|null;position:string|null;email:string|null;phone:string|null})=>{row('fullName',value.fullName);row('position',value.position);row('contactEmail',value.email);row('companyPhone',value.phone);};
     const siteName=(id:string|null)=>{const site=s.main_information.sites.find(site=>site.identityId===id);return site?[ref(s.main_information.regions.find(r=>r.id===site.regionId))??site.regionCode,site.city,site.address].filter(Boolean).join(' | '):null;};
-    pdf.fontSize(19).text(company.legalName??company.nameRu,{lineGap:4}).moveDown(0.6).fontSize(9.5);
+    pdf.fontSize(19).text(companyName,{lineGap:4}).moveDown(0.6).fontSize(9.5);
     row('BIN',company.bin);row('profileRegisteredAt',company.profileRegisteredAt);row('verifiedAt',company.verifiedAt);row('updateStatus',l(company.updateStatus));
     row('pendingChanges',company.pendingChanges);row('tier',company.tier.replace('tier_',''));row('siteSurveyed',company.siteSurveyed);row('worksWithCount',company.worksWithCount);
     if(company.diligence){row('checkedOn',company.diligence.checkedOn);row('enhancedDone',company.diligence.enhancedDone);}

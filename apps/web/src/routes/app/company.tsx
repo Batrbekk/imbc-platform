@@ -60,7 +60,7 @@ export function CompanyPage() {
   // Без обёртки: `section[data-screen="OP-03"]` — прямой потомок `#view-final`, как в прототипе (во всю ширину содержимого).
   return (
     <>
-      <PageTitle title={company ? companyNames(company, locale)[0] : internal ? internalProfileName(internal) ?? t("title") : t("title")} />
+      <PageTitle title={company ? companyNames(company, locale)[0] : internal ? internalProfileName(internal, locale) ?? t("title") : t("title")} />
       {company || internal ? (
         <ProfilePage company={company ?? undefined} internal={internal} session={session} back={back} onCardUnavailable={onCardUnavailable} />
       ) : notFound ? (

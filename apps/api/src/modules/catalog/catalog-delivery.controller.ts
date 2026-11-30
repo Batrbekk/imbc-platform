@@ -14,6 +14,7 @@ import {ENV,type Env} from '../../config/env.js';
 import type {Database} from '../../database/database.module.js';
 import {adminSessionScope} from '../auth/admin-session-scope.js';
 import {SessionService} from '../auth/session.service.js';
+import {auditIp} from '../../common/audit-ip.js';
 import {AuditService} from '../../common/audit.service.js';
 import {contentDisposition} from '../files/files.controller.js';
 import {CatalogDeliveryService} from './catalog-delivery.service.js';
@@ -74,7 +75,7 @@ export class CatalogPullAdminController{
    if(error instanceof ProblemException&&error.getStatus()===403)await this.audit.record({
     userId:auth.user.id,organizationId:auth.user.organizationId,action:'pull_api.manage',objectType:'route',
     objectId:req.method==='DELETE'?'/v1/admin/pull-api/:organizationId/:id':'/v1/admin/pull-api/:organizationId',
-    outcome:'denied',
+    outcome:'denied',ip:auditIp(req),
    }).catch(()=>undefined);
    throw error;
   }
@@ -98,7 +99,7 @@ export class CatalogPullAdminController{
   const {expiresAt,purpose}=parseOrThrow(pullAdminIssueInputSchema,input);
   // A credential may be disclosed only after its write transaction commits.
   const issued=await this.current(auth,req,async tx=>pullResponse(pullAdminIssuedSchema,{
-   ...await this.pull.issue(auth.user,organizationId,expiresAt??null,tx,...(purpose?[purpose]:[])),organizationId,sessionScope:adminSessionScope(auth.sessionId),
+   ...await this.pull.issue(auth.user,organizationId,expiresAt??null,tx,purpose,auditIp(req)),organizationId,sessionScope:adminSessionScope(auth.sessionId),
   }));
   try{
    await this.current(auth,req,async (tx,live)=>{
@@ -118,7 +119,7 @@ export class CatalogPullAdminController{
   const organizationId=parseOrThrow(z.uuid(),org),credentialId=parseOrThrow(z.uuid(),id);
   return this.current(auth,req,async tx=>{
    const result=pullResponse(pullAdminRevokedSchema,{
-    ...await this.pull.revoke(auth.user,organizationId,credentialId,tx),organizationId,sessionScope:adminSessionScope(auth.sessionId),
+    ...await this.pull.revoke(auth.user,organizationId,credentialId,tx,auditIp(req)),organizationId,sessionScope:adminSessionScope(auth.sessionId),
    });
    if(result.id!==credentialId)throw new Error('Revoked pull API response does not match its scope');
    return result;
@@ -133,19 +134,19 @@ export class CatalogPullController{
  @Get()
  @ApiOperation({summary:'Search verified companies visible to the operator',description:'Filters are ANDed across fields. Minimum headcount cannot exceed maximum; verifiedFrom cannot be later than verifiedTo.'})
  @pullSearchQuery() @pullPageResponse()
- search(@Headers('authorization')authorization:string|undefined,@Query()q:Record<string,unknown>){return this.pull.search(authorization,parseOrThrow(catalogFilterSchema,q));}
+ search(@Headers('authorization')authorization:string|undefined,@Query()q:Record<string,unknown>,@Req()req:Request){return this.pull.search(authorization,parseOrThrow(catalogFilterSchema,q),auditIp(req));}
  @Get('files/:id/content')
  @ApiOperation({summary:'Download an authorized file version'})
  @ApiParam({name:'id',schema:{type:'string',format:'uuid'},description:'File identifier returned by a company-card response.'})
  @pullVersionQuery() @pullFileResponse() @pullFileProblems()
  async file(@Headers('authorization')authorization:string|undefined,@Param('id')id:string,@Query()q:Record<string,unknown>,@Req()req:Request){
   const {version}=parseOrThrow(fileContentQuerySchema,q),abort=new AbortController(),aborted=()=>abort.abort();req.once('aborted',aborted);req.res?.once('close',aborted);
-  let f;try{f=await this.pull.file(authorization,parseOrThrow(z.uuid(),id),version??null,req.method==='HEAD',abort.signal);}finally{req.removeListener('aborted',aborted);req.res?.removeListener('close',aborted);}
+  let f;try{f=await this.pull.file(authorization,parseOrThrow(z.uuid(),id),version??null,req.method==='HEAD',abort.signal,auditIp(req));}finally{req.removeListener('aborted',aborted);req.res?.removeListener('close',aborted);}
   return new StreamableFile(f.stream??Readable.from([]),{type:f.mediaType,length:f.byteSize,disposition:contentDisposition(f.originalName)});
  }
  @Get(':id')
  @ApiOperation({summary:'Read a verified company card'})
  @ApiParam({name:'id',schema:{type:'string',format:'uuid'},description:'Company profile identifier.'})
  @pullCompanyResponse() @pullNotFound('Company is missing or not visible to this operator.')
- company(@Headers('authorization')authorization:string|undefined,@Param('id')id:string){return this.pull.company(authorization,parseOrThrow(z.uuid(),id));}
+ company(@Headers('authorization')authorization:string|undefined,@Param('id')id:string,@Req()req:Request){return this.pull.company(authorization,parseOrThrow(z.uuid(),id),auditIp(req));}
 }

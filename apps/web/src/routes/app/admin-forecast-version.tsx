@@ -181,7 +181,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity,doc
   return (
     <>
       <Card>
-        <CardHeader><CardTitle>{t(edition.state === "superseded" ? "supersededEdition" : isPublished ? "published" : "editionSummary", { year: format.number(edition.horizonEndYear) })}</CardTitle>
+        <CardHeader><CardTitle>{t(edition.state === "superseded" ? "supersededEdition" : isPublished ? "published" : "editionSummary", { year: String(edition.horizonEndYear) })}</CardTitle>
           {edition.publishedAt && <p className="text-sm text-muted-foreground">{t("publishedOn", { date: format.dateTime(edition.publishedAt) })}</p>}
         </CardHeader>
         <CardContent>

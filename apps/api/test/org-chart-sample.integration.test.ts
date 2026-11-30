@@ -161,18 +161,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         (await http.get(ROUTES.currentContent, "manufacturer")).status,
       ).toBe(404);
     });
-    it("encrypted PDF is accepted and activated only after private bytes and audit commit", async () => {
-      const saved = await upload(
-        "protected.pdf",
-        fixture("owner-password.pdf"),
-      );
-      expect(saved.contentAvailable).toBe(true);
-      const response = await http.get(content(saved.fileId), "manufacturer");
-      expect(response.status).toBe(200);
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(
-        fixture("owner-password.pdf"),
-      );
-    });
     it("registers exact immutable metadata, administrative owner and current flag without scan jobs", async () => {
       const saved = await upload();
       const version = await row(saved.fileId);

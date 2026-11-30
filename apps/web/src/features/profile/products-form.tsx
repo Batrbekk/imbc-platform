@@ -117,6 +117,7 @@ export function ProductsForm({
       rawKpved = stored?.kpved.filter((item) => item.entryId === null) ?? [];
     return (
       <div id={fieldId(path)} className="mfr-product-section grid gap-4">
+        <ProfileGroupError path={path} errors={errors} />
         <ProfileGroupError path={`${path}.identityId`} errors={errors} />
         {row.kind === "manual" ? (
           <>
@@ -399,7 +400,7 @@ export function ProductsForm({
               const stored = storedById.get(row.identityId),
                 manual = row.kind === "manual" ? row : null;
               return [
-                title(row, index),
+                <>{title(row, index)}<ProfileGroupError path={`products.${index}`} errors={errors} /></>,
                 siteChoices.find((site)=>site.value===row.productionSiteIdentityId)?.label ?? (row.productionSiteIdentityId?t("linkedSite"):"—"),
                 manual
                   ? (source.selectedReferences.tnVed.find((entry) => entry.id === manual.tnVedEntryId)?.code ??

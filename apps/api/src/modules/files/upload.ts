@@ -20,6 +20,7 @@ import { ProblemException } from '../../common/problem.js';
 import { detectMediaType } from './file-type.js';
 import { UPLOAD_SLOTS, UploadSlots } from './upload-slots.js';
 import { supportedFormat } from './file-format.js';
+import { isEncryptedPdf } from './pdf-encryption.js';
 
 /** Длина имени файла в символах (кодовых точках), как её хранит `file_version.original_name`. */
 export const MAX_FILE_NAME_LENGTH = 255;
@@ -31,6 +32,8 @@ const fileEmpty = () => new ProblemException(400, 'file_empty', 'Файл пус
 const fileTooLarge = () => new ProblemException(413, 'file_too_large', 'Файл больше 25 МБ');
 const typeNotAllowed = () =>
   new ProblemException(415, 'file_type_not_allowed', 'Тип файла не допускается', 'Допустимы PDF, JPG, PNG, DOCX, XLSX');
+const fileEncrypted = () =>
+  new ProblemException(415, 'file_encrypted', 'Документ защищён паролем', 'Снимите защиту с PDF и загрузите его снова');
 const structureUnsupported = () =>
   new ProblemException(
     415,
@@ -206,7 +209,7 @@ export function cleanFileName(name: string): string {
   );
 }
 
-export type InspectRefusal = 'file_type_not_allowed' | 'file_type_mismatch' | 'file_structure_unsupported';
+export type InspectRefusal = 'file_type_not_allowed' | 'file_type_mismatch' | 'file_structure_unsupported' | 'file_encrypted';
 export type InspectResult = { ok: true; mediaType: AllowedMediaType } |
   { ok: false; code: InspectRefusal; reason: null };
 
@@ -216,11 +219,13 @@ export async function inspectFile(bytes: Buffer, originalName: string): Promise<
   if (!mediaType) return { ok: false, code: 'file_type_not_allowed', reason: null };
   if (!fileExtensionMatches(originalName, mediaType)) return { ok: false, code: 'file_type_mismatch', reason: null };
   if (!supportedFormat(bytes, mediaType)) return { ok: false, code: 'file_structure_unsupported', reason: null };
+  if (mediaType === 'application/pdf' && isEncryptedPdf(bytes)) return { ok: false, code: 'file_encrypted', reason: null };
   return { ok: true, mediaType };
 }
 
 const REFUSALS: Record<InspectRefusal, () => ProblemException> = {
   file_type_not_allowed: typeNotAllowed, file_type_mismatch: typeMismatch, file_structure_unsupported: structureUnsupported,
+  file_encrypted: fileEncrypted,
 };
 
 /** Объявленный клиентом тип — только для записи (DATA-05): без управляющих символов, до 255 символов. */

@@ -1,3 +1,4 @@
+import { catalogCompanyNames } from './catalog-company-name.js';
 import {
   directorSummarySchema, type CatalogFilter, type CatalogProductMatch,
   type CatalogPage,
@@ -117,6 +118,7 @@ export class CatalogService {
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
   buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true): SQL[] {
     const where: SQL[] = [];
+    if (f.register === 'unpublished' && mode === 'internal') where.push(sql`not catalog_visible.published`);
     if (f.work?.length) where.push(privateWorkSelection(f.work,workOwner,sql`${t.profileId}`));
     if (f.q) {
       const digits = f.q.replace(/\s+/g, '');
@@ -198,7 +200,7 @@ export class CatalogService {
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       const productScope=!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register'));
       const observerAgar=v2 && actor?.role==='observer' && actual==='visible' && auth?.policy.can(actor.role,'dashboard.read','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible';
-      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar);
+      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator');
       const workOwner=privateWorkTenant(f,actor,auth?.policy);
       const roster=rosterMetadata && f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){
@@ -217,7 +219,7 @@ export class CatalogService {
       const where=conditions.length?and(...conditions):undefined;
       const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
       const rows=await tx.select({profileId:t.profileId,bin:t.bin,nameEn:t.nameEn,nameRu:t.nameRu,region:t.region,
-        ...(v2?{regions:sql<string[]>`array(select code from catalog_profile_facet f where f.profile_id=${t.profileId} and f.facet='region' order by code)`}:{}),
+        ...(v2?{regions:sql<string[]>`array(select f.code from catalog_profile_facet f where f.profile_id=catalog_visible.profile_id and f.facet='region' order by f.code)`}:{}),
         ...(v2?{productSummary:sql<CatalogProductSummary>`(select jsonb_build_object('count',coalesce(jsonb_array_length(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines}')='array' then ${t.card} #> '{verifiedSections,products,lines}' end),0),
           'first',case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines,0}')='object' then jsonb_build_object('nameRu',${t.card} #> '{verifiedSections,products,lines,0,nameRu}','nameEn',${t.card} #> '{verifiedSections,products,lines,0,nameEn}',
             'commodityType',(select jsonb_build_object('code',ct->'code','names',ct->'names') from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}')='array' then ${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}' else '[]'::jsonb end) ct
@@ -277,8 +279,8 @@ export class CatalogService {
   private async internalCompany(tx:Database,profileId:string,actor:AuthUser):Promise<CatalogInternalCompany>{
     const policy=await policyForTransaction(tx);
     if(!policy.can(actor.role,'profile.read','b_manufacturer'))throw new ProblemException(403,'forbidden','Нет прав на это действие');
-    const p=(await tx.execute<{organizationId:string;bin:string;profileStatus:string;profileRegisteredAt:Date;verifiedAt:Date|null}>(sql`
-      select p.organization_id as "organizationId",o.bin,p.status as "profileStatus",p.registered_at as "profileRegisteredAt",p.verified_at as "verifiedAt"
+    const p=(await tx.execute<{organizationId:string;bin:string;organizationName:string;profileStatus:string;profileRegisteredAt:Date;verifiedAt:Date|null}>(sql`
+      select p.organization_id as "organizationId",o.bin,o.name as "organizationName",p.status as "profileStatus",p.registered_at as "profileRegisteredAt",p.verified_at as "verifiedAt"
       from manufacturer_profile p join organizations o on o.id=p.organization_id where p.id=${profileId}
       and not exists(select from public.admin_registry_state archive where archive.profile_id=p.id and archive.archived)`)).rows[0];
     if(!p)throw new ProblemException(404,'not_found','Компания не найдена');
@@ -288,15 +290,19 @@ export class CatalogService {
       from profile_section s left join section_revision r on r.profile_section_id=s.id and r.organization_id=s.organization_id
       where s.profile_id=${profileId} and s.organization_id=${p.organizationId}`)).rows;
     const selectedSections=[];
+    let legal: {legalName:string|null; alternativeName:string|null}|undefined;
     for(const kind of SECTION_KINDS){
       const c=current.find(c=>c.kind===kind),r=c?.revisionId?sources.find(r=>r.sectionId===c.sectionId&&r.revisionId===c.revisionId):null;
       if(c?.revisionId&&!r)throw new ProblemException(404,'not_found','Компания не найдена');
       const basis=!r?'missing':r.revisionId===r.working?'working':r.revisionId===r.pending?'pending':r.revisionId===c?.candidateRevisionId?'candidate':'verified';
-      selectedSections.push({kind,revisionId:r?.revisionId??null,basis,state:r?.state??null,
-        data:r?await readCatalogSection(tx,{profileId,organizationId:p.organizationId,sectionId:c!.sectionId,revisionId:r.revisionId},kind,false):null});
+      const data=r?await readCatalogSection(tx,{profileId,organizationId:p.organizationId,sectionId:c!.sectionId,revisionId:r.revisionId},kind,false):null;
+      if(kind==='main_information' && data && 'legalInformation' in data) legal=data.legalInformation;
+      selectedSections.push({kind,revisionId:r?.revisionId??null,basis,state:r?.state??null,data});
     }
     const visible=(await tx.execute<{visible:boolean}>(sql`select catalog_projection_current(${profileId}) as visible`)).rows[0]?.visible;
-    return catalogInternalCompanySchema.parse({contractVersion:2,view:'internal',profileId,...p,profileRegisteredAt:new Date(p.profileRegisteredAt).toISOString(),
+    const {organizationName,...fields}=p;
+    const names=catalogCompanyNames(p.bin,organizationName,legal?.legalName,legal?.alternativeName);
+    return catalogInternalCompanySchema.parse({contractVersion:2,view:'internal',profileId,...fields,...names,profileRegisteredAt:new Date(p.profileRegisteredAt).toISOString(),
       verifiedAt:p.verifiedAt?new Date(p.verifiedAt).toISOString():null,selectedSections,published:visible?await this.publicCompany(tx,profileId,actor.role,actor):null});
   }
 

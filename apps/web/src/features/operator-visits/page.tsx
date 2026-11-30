@@ -1,3 +1,4 @@
+import { StaffOperatorActivity } from "@/features/company-profile/staff-operator-activity";
 import { visitReturn } from "./return";
 import { useFormat } from "@/i18n/format";
 import { can, type ProfileFile, type OperatorVisitDecision } from "@imbc/contracts";
@@ -352,6 +353,7 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
         {t(back.label)}
       </Link>
       <p className="text-sm text-muted-foreground">{t(staff ? "staffHint" : "operatorHint")}</p>
+      {valid && !blocked && staff && actor.role === "expert" && <StaffOperatorActivity profileId={profileId} actor={actor} kind="visit" />}
       {!valid ? (
         <VisitFailure error={new ApiError(404, "not_found", "")} />
       ) : blocked ? (

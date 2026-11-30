@@ -116,4 +116,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('personal notifications on nativ
    await expect(app.query("select public.portal_notice_context(n,'ru') from portal_notice n limit 1")).rejects.toMatchObject({code:'42501'});
    void news;
  });
+ it('adds the standard kind to existing publication notices on upgrade',async()=>{
+   await migrateThrough(pool);
+   const publication=(await pool.query(`select public.portal_notice_context(n,'en') context from portal_notice n
+     where n.event='standard' order by created_at desc limit 1`)).rows[0];
+   expect(publication?.context).toEqual({subject:'Synthetic valve',kind:'str'});
+ });
 });

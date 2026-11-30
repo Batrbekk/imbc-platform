@@ -201,6 +201,26 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
     const old = await this.editable(tx, context);
     if (input.logoFileId) await validateProfileFileBindings(tx, context, [{ fileId: input.logoFileId, purposes: ['company_logo'], path: 'logoFileId' }]);
     const oldSites = new Map(old.sites.map((site) => [site.identityId, site]));
+    const normalized = (value: string | null) => value?.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
+    const locationKey = (site: MainInformationWrite['sites'][number]) => {
+      const address = normalized(site.address), city = normalized(site.city);
+      return site.regionId && city && address ? JSON.stringify([site.regionId, city, address]) : null;
+    };
+    const sameLocation = (site: MainInformationWrite['sites'][number], key: string) => {
+      const previous = oldSites.get(site.identityId);
+      return !!previous && locationKey(previous) === key;
+    };
+    // Tolerate already-imported duplicates until one is edited. Never flag the unchanged original.
+    const locations = new Set(input.sites.flatMap(site => {
+      const key = locationKey(site);
+      return key && sameLocation(site, key) ? [key] : [];
+    }));
+    for (const [index, site] of input.sites.entries()) {
+      const key = locationKey(site);
+      if (!key || sameLocation(site, key)) continue;
+      if (locations.has(key)) throw sectionFieldError(`sites.${index}.address`, 'duplicate_site');
+      locations.add(key);
+    }
     const suppliedIds = input.sites.flatMap((site) => (site.identityId ? [site.identityId] : []));
     const identities = new Set(
       suppliedIds.length

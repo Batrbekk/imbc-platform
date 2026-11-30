@@ -118,3 +118,11 @@
 @media (max-width: 360px) {
   [data-screen="OP-06"] .pagination > div { column-gap: 8px; }
 }
+
+/* Поля объявления занимают ширину формы и сохраняют видимую границу. */
+.editorial-form .final-input {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}

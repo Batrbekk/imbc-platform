@@ -871,6 +871,11 @@ describe.skipIf(!databaseUrl)('справочники: API администра�
       ),
     ).toEqual({ status: 409, code: 'entry_in_use' });
 
+    const { entry: unusedRegion } = await service.create(admin, 'region', createInput('KZ-UUS'), IP);
+    const page = await service.entries('region', { q: '', status: 'all', page: 1, pageSize: 100 });
+    expect(page.items.find(item => item.id === region.id)).toMatchObject({ canDelete: false });
+    expect(page.items.find(item => item.id === unusedRegion.id)).toMatchObject({ canDelete: true });
+
     // Строка занята дольше lock_timeout — 503 busy, повтор безопасен.
     expect(
       await lockedDuring(

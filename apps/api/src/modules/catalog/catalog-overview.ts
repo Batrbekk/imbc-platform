@@ -5,8 +5,8 @@ import type { Database } from '../../database/database.module.js';
 import { selectedTierSql } from '../profiles/profile-tier.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
-export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products) {
-  if ((!products && f.productTier3 !== undefined) || (!publicAgar && f.agarYear !== undefined))
+export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false) {
+  if ((!products && f.productTier3 !== undefined) || (!publicAgar && f.agarYear !== undefined) || (!unpublished && f.register === 'unpublished'))
     throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
 }
 

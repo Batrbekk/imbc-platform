@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   StreamableFile,
   UploadedFile,
@@ -93,17 +94,43 @@ export class PrivateWorkController {
     @Param('fileId') f: string,
     @Req() r: Request,
   ) {
-    const c = new AbortController(),
-      abort = () => c.abort();
-    r.once('aborted', abort);
-    r.res?.once('close', abort);
-    if (r.readableAborted || r.res?.destroyed) abort();
-    try {
-      const x = await this.s.download(a.user, p, id, f, auditIp(r), r.method === 'HEAD', c.signal);
-      return new StreamableFile(x.stream, { type: x.mime, length: x.size, disposition: contentDisposition(x.name) });
-    } finally {
-      r.off('aborted', abort);
-      r.res?.off('close', abort);
-    }
+    return downloadPrivateWork(this.s, a.user, p, id, f, r, 'operator');
+  }
+}
+
+@Controller('v1/profiles/:profileId/operator-activity')
+@UseGuards(PrivateWorkContext)
+export class StaffOperatorActivityController {
+  constructor(private readonly s: PrivateWorkService) {}
+  @Get() @Can('operator_notes.read') list(
+    @Auth() a: AuthContext, @Param('profileId') p: string, @Query() q: unknown, @Req() r: Request,
+  ) {
+    return this.s.listStaff(a.user, p, q, auditIp(r));
+  }
+  @Get(':id/attachments/:fileId') @Can('operator_notes.read')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  download(
+    @Auth() a: AuthContext, @Param('profileId') p: string, @Param('id') id: string,
+    @Param('fileId') f: string, @Req() r: Request,
+  ) {
+    return downloadPrivateWork(this.s, a.user, p, id, f, r, 'staff');
+  }
+}
+
+async function downloadPrivateWork(
+  service: PrivateWorkService, actor: AuthContext['user'], p: string, id: string, f: string,
+  r: Request, audience: 'operator' | 'staff',
+) {
+  const c = new AbortController(), abort = () => c.abort();
+  r.once('aborted', abort);
+  r.res?.once('close', abort);
+  if (r.readableAborted || r.res?.destroyed) abort();
+  try {
+    const x = await service.download(actor, p, id, f, auditIp(r), r.method === 'HEAD', c.signal, audience);
+    return new StreamableFile(x.stream, { type: x.mime, length: x.size, disposition: contentDisposition(x.name) });
+  } finally {
+    r.off('aborted', abort);
+    r.res?.off('close', abort);
   }
 }

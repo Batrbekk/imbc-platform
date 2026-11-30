@@ -78,6 +78,7 @@ export const catalogSelectedSectionSchema = z.discriminatedUnion('kind', [
 export const catalogInternalCompanySchema = z.strictObject({contractVersion:z.literal(2),
   view: z.literal('internal'), profileId: z.uuid(), organizationId: z.uuid(), bin: z.string(), profileStatus: z.string(),
   profileRegisteredAt: z.iso.datetime(), verifiedAt: z.iso.datetime().nullable(),
+  nameRu: z.string().optional(), nameEn: z.string().optional(),
   selectedSections: z.array(catalogSelectedSectionSchema).length(SECTION_KINDS.length).superRefine((sections,ctx)=>{if(new Set(sections.map(s=>s.kind)).size!==SECTION_KINDS.length)ctx.addIssue({code:'custom',message:'Exactly one selected section of every kind is required'});for(const [i,s]of sections.entries()){if((s.basis==='missing')!==(s.revisionId===null&&s.state===null&&s.data===null))ctx.addIssue({code:'custom',path:[i],message:'Missing provenance must preserve absence'});if(s.basis!=='missing'&&(s.revisionId===null||s.state===null||s.data===null))ctx.addIssue({code:'custom',path:[i],message:'Selected provenance requires actual revision facts'});if(s.basis==='verified'&&s.state!=='verified')ctx.addIssue({code:'custom',path:[i,'state'],message:'Verified basis requires a verified revision'});}}), published: catalogPublicCompanySchema.nullable(),
 });
 export type CatalogInternalCompany = z.infer<typeof catalogInternalCompanySchema>;

@@ -223,17 +223,28 @@ describe('загрузка файла: предел, тип по содержи�
     expect(long.body.originalName).toMatch(/^Құрылым.*\.pdf$/);
   });
 
-  it('valid ZIP64, nested archives, embedded files and encrypted PDF are accepted under DATA06', async () => {
+  it('valid ZIP64, nested archives, embedded files and PDF attachments are accepted under DATA06', async () => {
     for (const name of ['zip64-local.docx', 'zip64-local.xlsx', 'zip64-directory.docx', 'sample.docx',
       'sample.xlsx', 'sample-deflated.docx', 'nested.docx', 'nested-deep.docx', 'nested-zip64.docx',
       'descriptor.xlsx', 'ole-native.docx', 'ole-package-zip64.docx', 'ole-zip-stream.docx',
-      'ole-encrypted.docx', 'ole-equation.docx', 'owner-password.pdf', 'attachment.pdf',
+      'ole-encrypted.docx', 'ole-equation.docx', 'attachment.pdf',
       'attachment-annotation.pdf', 'attachment-escaped.pdf', 'attachment-objstm.pdf']) {
       expect(await upload(form(['file', fixture(name), name])), name).toMatchObject({ status: 200 });
     }
   });
+  it('rejects classic PDF trailer encryption and accepts an ordinary title mentioning /Encrypt', async () => {
+    const objects = '%PDF-1.7\n1 0 obj\n<< /Title (Example with /Encrypt 2 0 R) >>\nendobj\n';
+    const pdf = (extra: string) => Buffer.from(objects + 'xref\n0 2\n0000000000 65535 f \n' +
+      '0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R ' + extra +
+      ' >>\nstartxref\n' + Buffer.byteLength(objects) + '\n%%EOF\n');
+    expect(await upload(form(['file', pdf('/Encr#79pt 2 0 R'), 'classic.pdf']))).toMatchObject({
+      status: 415, body: { code: 'file_encrypted' },
+    });
+    expect(await upload(form(['file', pdf(''), 'classic.pdf']))).toMatchObject({ status: 200 });
+  });
   it('malformed necessary outer structure and unsupported CFB are refused without leaking the name', async () => {
     for (const [file, name, code] of [
+      ['owner-password.pdf', 'protected.pdf', 'file_encrypted'],
       ['truncated.docx', 'Секретный план.docx', 'file_structure_unsupported'],
       ['encrypted.docx', 'Секретный план.docx', 'file_type_not_allowed'],
       ['encrypted.docx', 'Секретный план.xlsx', 'file_type_not_allowed'],
@@ -627,7 +638,7 @@ describe('коды ошибок маршрутов файлов — контра
     // validation — ZodError схемы и разбор multipart, internal — непредвиденная ошибка (500).
     const expected = new Set<string>([...thrown, 'validation', 'internal']);
     // Retired DATA06 errors remain in R1 contract inventory only; no current source throws them.
-    const legacyAdmissionOnly = ['file_encrypted', 'file_has_attachments', 'file_too_complex'];
+    const legacyAdmissionOnly = ['file_has_attachments', 'file_too_complex'];
     expect([...expected].sort()).toEqual(FILE_PROBLEM_CODES.filter((code) => !legacyAdmissionOnly.includes(code)).sort());
     expect(legacyAdmissionOnly.every((code) => FILE_PROBLEM_CODES.includes(code as typeof FILE_PROBLEM_CODES[number]))).toBe(true);
   });

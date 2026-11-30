@@ -19,7 +19,9 @@ const org = uuid(4), id = uuid(5), keyPrefix = 'abc001abc001', key = keyPrefix +
 const issuedAt = '2026-11-11T00:00:00.000Z';
 const metadata = { id, keyPrefix, issuedAt, expiresAt: null, revokedAt: null, lastUsedAt: null };
 const tokenFor = (auth = admin) => adminSessionScope(auth.sessionId);
+const ip = "192.0.2.41";
 const request = (scope = tokenFor()) => ({
+  ip,
   header: (name: string) => name === PULL_ADMIN_SESSION_HEADER ? scope : undefined,
   cookies: { 'imbc-session': 'synthetic-session-fixture' },
 }) as unknown as Request;
@@ -95,7 +97,7 @@ describe('administrator pull API HTTP handoff', () => {
     const a = stand();
     await a.controller.issue(admin, org, {}, request(), a.response);
     expect(a.events).toEqual(['issue write', 'transaction committed', 'confirm disclosure', 'disclose', 'transaction committed']);
-    expect(a.pull.issue).toHaveBeenCalledWith(admin.user, org, null, a.tx);
+    expect(a.pull.issue).toHaveBeenCalledWith(admin.user, org, null, a.tx, undefined, ip);
     expect(a.pull.confirmIssued).toHaveBeenCalledWith(admin.user, org, { id, keyPrefix }, a.tx);
     expect(a.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
     expect(a.res.status).toHaveBeenCalledWith(201);
@@ -120,7 +122,7 @@ describe('administrator pull API HTTP handoff', () => {
     const a = stand();
     expect(await a.controller.list(admin, org, request())).toEqual({ organizationId: org, sessionScope: tokenFor(), credentials: [metadata] });
     expect(await a.controller.revoke(admin, org, id, request())).toEqual({ organizationId: org, sessionScope: tokenFor(), id, revokedAt: issuedAt });
-    expect(a.pull.revoke).toHaveBeenCalledWith(admin.user, org, id, a.tx);
+    expect(a.pull.revoke).toHaveBeenCalledWith(admin.user, org, id, a.tx, ip);
     const b = stand();
     b.pull.list.mockResolvedValueOnce([{ ...metadata, key } as never]);
     await expect(b.controller.list(admin, org, request())).rejects.toThrow('Pull API response does not match its contract');
@@ -133,7 +135,7 @@ describe('administrator pull API HTTP handoff', () => {
     expect(a.events).toEqual(['transaction rolled back', 'denial audited']);
     expect(a.audit.record).toHaveBeenCalledExactlyOnceWith({ userId: admin.user.id,
       organizationId: admin.user.organizationId, action: 'pull_api.manage', objectType: 'route',
-      objectId: '/v1/admin/pull-api/:organizationId', outcome: 'denied' });
+      objectId: '/v1/admin/pull-api/:organizationId', outcome: 'denied', ip });
     expect(a.res.json).not.toHaveBeenCalled();
     const b = stand();
     b.pull.confirmIssued.mockRejectedValueOnce(new ProblemException(403, 'forbidden', 'Нет прав на это действие'));

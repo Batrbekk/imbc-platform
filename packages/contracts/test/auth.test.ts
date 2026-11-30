@@ -89,7 +89,7 @@ describe('страница после входа: destinationFor', () => {
 
   it.each(ROLES)('страница по праву матрицы: %s на /catalog, /dashboard, /profile, /reviews, /admin/accounts, /references', (role) => {
     for (const [path, action] of guarded) {
-      const allowed = can(role, action) !== null;
+      const allowed = can(role, action) !== null && !(path === '/lps/companies' && role === 'operator');
       for (const saved of [path, `${path}?q=steel&page=2#results`, `${path}/`, `${path}//`, `${path}/123?tab=docs`])
         expect(destinationFor(role, saved), saved).toBe(adminShared(role, path, saved) ?? (allowed ? saved : roleHome(role)));
     }
@@ -227,12 +227,23 @@ describe('страница после входа: destinationFor', () => {
 
   it('LPS route intent separates open observer projects from the privileged subroutes', () => {
     for (const role of ROLES) {
-      const allowed = ['expert', 'administrator', 'operator', 'director'].includes(role);
+      const allowed = ['expert', 'administrator', 'director'].includes(role);
       for (const saved of ['/lps', '/lps/', '/lps?programme=LC&programme=LPS#results', '/lps/companies/x', '/%6cps/companies/?page=2'])
         expect(destinationFor(role, saved), `${role} ${saved}`).toBe(allowed || (role==='observer' && /^\/lps(?:\/?$|\?)/.test(saved)) ? saved : roleHome(role));
     }
     expect(destinationFor('manufacturer', '/lps-more')).toBe('/lps-more');
     expect(destinationFor('observer', '/lps%2Fcompanies')).toBe('/lps%2Fcompanies');
+  });
+
+  it('routes bookmarked pages closed to the current role back to the role home', () => {
+    for (const [role, path] of [
+      ['operator', '/lps/companies'], ['operator', '/lps'],
+      ['expert', '/news'], ['expert', '/lps/operator'], ['expert', '/admin/nda'],
+      ['director', '/admin/nda'], ['director', '/admin/content/news'], ['director', '/admin/forecast'],
+      ['administrator', '/news'], ['administrator', '/companies/sample/operator-notes'],
+    ] as const) expect(destinationFor(role, path + '?from=bookmark')).toBe(roleHome(role));
+    expect(destinationFor('operator', '/lps/operator?q=steel')).toBe('/lps/operator?q=steel');
+    expect(destinationFor('director', '/news')).toBe('/news');
   });
 
   it('страница сравнивается по сегментам: вложенный путь — та же страница, похожее имя — нет', () => {

@@ -76,6 +76,7 @@ export function EditorResult({
     "section_unavailable",
     "request_too_large",
     "validation",
+    "duplicate_product",
     "forbidden",
     "busy",
     "file_content_unavailable",

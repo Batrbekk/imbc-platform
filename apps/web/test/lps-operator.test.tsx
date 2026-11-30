@@ -122,6 +122,19 @@ describe('Human-approved LPS7 operator route',()=>{
     await user.click(await screen.findByRole("menuitem",{name:en.portal.ui.rowActions.companyProfile}));
     await waitFor(()=>expect(router.state.location.pathname).toBe("/companies/"+id));
   });
+  it("shows the project match count in the heading and total tile while searching", async () => {
+    stub("operator", { ...projectEndpoints,
+      "GET /api/v1/lps/operator/projects": { body: { ...list, items: [project], total: 1 } },
+      "GET /api/v1/lps/operator/projects/overview": {
+        body: { ...projectEndpoints["GET /api/v1/lps/operator/projects/overview"].body, totalEntries: 12 },
+      },
+    });
+    renderRoute("/lps/operator?q=Fixture", { locale: "en" });
+    const total = (await screen.findByText(en.lpsProjects.total)).closest("button");
+    expect(total?.querySelector(".kpi-number")?.textContent).toBe("1");
+    expect(document.querySelector("#op04-project-count")?.textContent).toMatch(/1/);
+    expect(document.querySelector("#op04-project-count")?.textContent).not.toMatch(/12/);
+  });
   it("can reset a filtered empty project portfolio from its empty state",async()=>{
     stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[],total:0}}});
     const {user,router}=renderRoute("/lps/operator?q=Nothing",{locale:"en"});

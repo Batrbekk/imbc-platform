@@ -1,9 +1,10 @@
 // GEN-08/13, LPS-03/09, OPR-39–43: the same project can be read without gaining staff permissions.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { renderRoute } from "./support/render";
 import { type ApiReply } from "./support/api";
 import { LPS_COMPANY, LPS_ENTRY, lpsId, lpsMe, stubLps } from "./support/lps";
+import { meKey } from "../src/lib/session";
 import { mockSmallScreen } from "./support/media";
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
@@ -142,6 +143,35 @@ describe("Phase B localization projects", () => {
     expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.delete })).toBeTruthy();
+  });
+  it("keeps a director's selections and text across a same-session refresh", async () => {
+    let release: (() => void) | undefined;
+    const refreshing = new Promise<void>((resolve) => { release = resolve; });
+    let pause = false;
+    setup("director", {
+      "GET /api/auth/me": async () => {
+        if (pause) await refreshing;
+        return Response.json(lpsMe("director"));
+      },
+    });
+    const { user, queryClient } = renderRoute("/lps", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    const dialog = screen.getByRole("dialog", { name: en.lps.newEntry });
+    const status = await within(dialog).findByRole("combobox", { name: en.lps.statusRequired });
+    await waitFor(() => expect(status.hasAttribute("disabled")).toBe(false));
+    await user.click(status);
+    await user.click(await screen.findByRole("option", { name: "planning — Planning" }));
+    const scope = within(dialog).getByRole("textbox", { name: en.lps.scopeRequired });
+    await user.type(scope, "Unsaved scope");
+    pause = true;
+    let refetch: Promise<void> | undefined;
+    await act(async () => { refetch = queryClient.refetchQueries({ queryKey: meKey, exact: true }); });
+    expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("fetching");
+    expect(screen.getByRole("dialog", { name: en.lps.newEntry })).toBe(dialog);
+    await act(async () => { release?.(); await refetch; });
+    expect(screen.getByRole("dialog", { name: en.lps.newEntry })).toBe(dialog);
+    expect((scope as HTMLTextAreaElement).value).toBe("Unsaved scope");
+    expect(status.textContent).toContain("Planning");
   });
   it("a director cannot open or resume a mutation from the phone, its archive or the direct company editor", async () => {
     const size = mockSmallScreen(false);

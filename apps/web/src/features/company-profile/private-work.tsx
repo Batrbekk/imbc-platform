@@ -208,7 +208,7 @@ function Record({ r }: { r: WorkRow }) {
       </div>
       {w.editable && r.own ? (
         <div className="profile-work-record-actions">
-          {[false, true].map((del) => (
+          {(r.kind === "note" ? [true] : [false, true]).map((del) => (
             <button
               type="button"
               key={String(del)}

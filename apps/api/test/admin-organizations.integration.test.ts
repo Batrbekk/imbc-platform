@@ -278,7 +278,7 @@ describe.skipIf(!databaseUrl)(
       expect(
         await problem(controller.setMajorOperator(admin, ordinary.id, { isMajorOperator: true }, REQUEST)),
       ).toEqual({ status: 409, code: 'major_operator_not_canonical' });
-      expect(await audits('organization.major_operator_changed', ordinary.id)).toEqual([]);
+      expect(await audits('organization.major_operator_changed', ordinary.id)).toMatchObject([{ outcome: 'denied' }]);
       const operator = (
         await pool.query(
           'select o.id,o.name,o.type,o.is_major_operator as "isMajorOperator" from canonical_major_operator c join organizations o on o.id=c.organization_id where c.code=\'NCOC\'',
@@ -331,7 +331,7 @@ describe.skipIf(!databaseUrl)(
           code: 'not_found',
         });
       await expect(controller.setMajorOperator(admin, operator.id, {}, REQUEST)).rejects.toBeInstanceOf(ZodError);
-      expect(await audits('organization.major_operator_changed', observer.id)).toEqual([]);
+      expect(await audits('organization.major_operator_changed', observer.id)).toMatchObject([{ outcome: 'denied' }]);
     });
 
     it('ящик IMBC: адрес в нижнем регистре, null снимает, неверный — 400; аудит from/to; в списке аккаунтов — imbcMailbox (раздел 8.2)', async () => {

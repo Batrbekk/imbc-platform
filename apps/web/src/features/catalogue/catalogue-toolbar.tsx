@@ -50,11 +50,12 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, view, onViewChange }: {
-  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean;
+export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, view, onViewChange }: {
+  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; canFilterPublication?: boolean;
   view: CatalogueView; onViewChange: (view: CatalogueView) => void;
 }) {
   const t = useTranslations("portal.catalogue");
+  const registry = useTranslations("adminRegistry");
   const format = useFormat();
   const { filters, set, setText } = search;
   // Панель открыта, если в адресе есть расширенный ключ (кроме актуальности: её пишет и переключатель списка) — при входе и
@@ -148,6 +149,14 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
         />
       </div>
       <div className="catalogue-view-controls">
+        {canFilterPublication && <Choice
+          id="catalogue-publication-filter"
+          label={registry("status")}
+          value={filters.register ?? "all"}
+          options={[{ value: "all", label: registry("allPublicationStatuses") },
+            { value: "published", label: registry("published") }, { value: "unpublished", label: registry("unpublished") }]}
+          onChange={value => write({ register: value === "published" || value === "unpublished" ? value : null })}
+        />}
         <Choice
           id="catalogue-sort-select"
           value={filters.sort}

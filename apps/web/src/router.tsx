@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { createBrowserRouter, type DataRouter, type RouteObject } from "react-router";
+import { createBrowserRouter, Navigate, type DataRouter, type RouteObject } from "react-router";
 
 import type { AppRouteHandle } from "@/components/app/app-shell";
 import { AuthLayout, type AuthRouteHandle } from "@/routes/auth/layout";
@@ -130,6 +130,7 @@ export const routes: RouteObject[] = [
           { path: "help", handle: { title: "portalHelp.helpTitle" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-help/reader"), m=>m.HelpPage) },
           { path: "admin/content/help", handle: { title: "portalHelp.centre" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-help/editor"), m=>m.HelpEditor) },
           { path: "news", handle: { title: "portalNews.title" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/feed"), m=>m.NewsPage) },
+          { path: "admin/forecast", element: <Navigate to="/" replace /> },
           { path: "admin/content/news", handle: { title: "portalNews.manager" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/editorial"), m=>m.NewsEditorialPage) },
           {
             path: "imbc/forecast/publication",

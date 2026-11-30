@@ -73,13 +73,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const type=kind==='operator'||kind==='observer'?kind:'imbc';
   let org=(await pool.query('select id from organizations where type=$1 limit 1',[type])).rows[0]?.id;
   if(!org)org=(await pool.query('insert into organizations(type,name)values($1,$2)returning id',[type,'Catalogue '+kind])).rows[0].id;
-  const a=(await pool.query("insert into user_accounts(organization_id,role,state,email)values($1,$2,'active',$3)returning id",[org,kind,`${randomUUID()}@catalog.local`])).rows[0];
+  const a=(await pool.query("insert into user_accounts(organization_id,role,state,email,full_name)values($1,$2,'active',$3,$4)returning id",[org,kind,`${randomUUID()}@catalog.local`,`QA ${kind}`])).rows[0];
   actors[kind]={id:a.id,organizationId:org,organizationType:type,role:kind,email:`${kind}@catalog.local`,fullName:null,locale:'en'} as AuthUser;
  }
  async function rebuild(){await db.transaction(async raw=>{const tx=raw as unknown as Database;await tx.execute((await import('drizzle-orm')).sql`select id from manufacturer_profile where id=${g.profile} for no key update`);await rebuildVerifiedCatalogProjection(tx,{profileId:g.profile,organizationId:g.org});});}
  beforeAll(async()=>{
   pool=openTestPool();await resetDatabase(pool);await migrateThrough(pool,'0037_operator_cooperation');
   g=await seedSubmissionProfile(pool);draft=await seedSubmissionProfile(pool);
+  await pool.query('update organizations set name=$1 where id=$2',['Verified catalogue fixture',g.org]);
   const main=g.rows.main_information!.id,baseSite=(await pool.query('select * from production_site where id=$1',[g.rows.production_site!.id])).rows[0],line=g.rows.product_line!,cert=g.rows.certificate!;
   const region2=(await pool.query("insert into dictionary_entry(dictionary_id,code)select id,'catalog_R2' from dictionary where code='region' returning id")).rows[0].id;
   for(const code of ['catalog_R1dup','catalog_R2site']){const identity=(await pool.query('insert into production_site_identity(profile_id,organization_id)values($1,$2)returning id',[g.profile,g.org])).rows[0].id;
@@ -413,12 +414,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   }
  });
  it('E03 separate authenticated org pull ignores UI cookie, returns wider7 and revoke removes access',async()=>{
-  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),key=String(credential.key),url=http.base+'/api/v1/pull/catalog';
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null,undefined,undefined,'198.51.100.3'),key=String(credential.key),url=http.base+'/api/v1/pull/catalog';
   // A Pull key can read the public catalog but never the portal's personal activity filter, even with a browser cookie.
   const privateSelection=await fetch(url+'?work=notes',{headers:{authorization:'Bearer '+key,cookie:'imbc-session=operator'}});
   expect(privateSelection.status).toBe(403);
   const response=await fetch(url,{headers:{authorization:'Bearer '+key,cookie:'imbc-session=administrator'}});expect(response.status).toBe(200);const body=catalogPullPageSchema.parse(await response.json());expect(body.total).toBe(1);expect(Object.keys(body.items[0]!.verifiedSections)).toHaveLength(7);expect(JSON.stringify(body)).not.toContain('selectedSections');
-  await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));expect((await fetch(url,{headers:{authorization:'Bearer '+key}})).status).toBe(401);
+  await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id),undefined,'198.51.100.4');expect((await fetch(url,{headers:{authorization:'Bearer '+key}})).status).toBe(401);
+  const audit = (await pool.query(`select action,outcome,host(ip) ip,user_id,organization_id,c.actor_name,c.actor_role,c.organization_name,a.diff
+    from audit_entries a left join audit_event_actor_context c on c.event_id=a.id where object_type='api_access' and object_id=$1 order by at`,[credential.id])).rows;
+  expect(audit.map(({action,outcome})=>[action,outcome])).toEqual([
+    ['pull_api.issued','ok'], ['pull_api.use','denied'], ['pull_api.use','ok'], ['pull_api.revoked','ok'], ['pull_api.use','denied'],
+  ]);
+  for(const row of audit) expect(row.organization_id).toBe(actors.operator.organizationId);
+  expect(audit[0]).toMatchObject({user_id:actors.administrator.id,actor_role:'administrator', actor_name:expect.any(String),organization_name:expect.any(String),ip:'198.51.100.3'});
+  expect(audit[3]).toMatchObject({user_id:actors.administrator.id,actor_role:'administrator',ip:'198.51.100.4'});
+  expect(audit[4]).toMatchObject({user_id:null,ip:expect.any(String),diff:{route:'/v1/pull/catalog'}});
+  expect(JSON.stringify(audit)).not.toContain(key);
+ });
+ it('ADM-03 publication filter is checked by the server and restricted to administrators', async () => {
+  const unpublished = await http.get('/api/v1/catalog/search?register=unpublished','administrator');
+  expect(unpublished.status).toBe(200);
+  expect(await unpublished.json()).toMatchObject({ view:'internal',items:expect.arrayContaining([
+    expect.objectContaining({profileId:draft.profile,published:false}),
+  ]) });
+  const published = await http.get('/api/v1/catalog/search?register=published','administrator');
+  expect(published.status).toBe(200);
+  expect(await published.json()).toMatchObject({ view:'public',items:expect.arrayContaining([
+    expect.objectContaining({profileId:g.profile}),
+  ]) });
+  for(const actor of ['expert','operator','observer','director'] as const)
+    expect((await http.get('/api/v1/catalog/search?register=unpublished',actor)).status).toBe(403);
  });
  it('N01 restricted runtime cannot inject raw map/card values',async()=>{await expect(app.query("update catalog_visible set card='{}' where profile_id=$1",[g.profile])).rejects.toMatchObject({code:'42501'});await expect(app.query('delete from catalog_projection_section where profile_id=$1',[g.profile])).rejects.toMatchObject({code:'42501'});});
  const waitFor=async(predicate:()=>Promise<boolean>)=>{for(let i=0;i<150;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,10));}throw new Error('Causal barrier not reached');};
@@ -605,8 +630,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  it('G01 G03 Q01 two real verified producers prove region distinctness, stable nonblank TN and combined query semantics',async()=>{
   const q=await seedSubmissionProfile(pool),region2=(await pool.query("select id from dictionary_entry where code='catalog_R2'")).rows[0].id;
   await pool.query('update production_site set region_id=$1 where id=$2',[region2,q.rows.production_site!.id]);
-  await pool.query("update main_information set legal_name='ТОО КазМунайГаз',name_en='KazMunayGas' where id=$1",[q.rows.main_information!.id]);
-  await pool.query("update organizations set bin='000123456789' where id=$1",[q.org]);
+  await pool.query("update main_information set legal_name='000123456789',name_en='ImaginaryPipes' where id=$1",[q.rows.main_information!.id]);
+  await pool.query("update organizations set bin='000123456789',name='ТОО Киял Кубыр' where id=$1",[q.org]);
   for(const[identityId,rowId,name,tn]of[['00000000-0000-4000-8000-000000000001','ffffffff-ffff-4fff-8fff-fffffffffff0','Blank first',null],['00000000-0000-4000-8000-000000000002','ffffffff-ffff-4fff-8fff-fffffffffff1','Stable second','0012300000']]as const){
    await pool.query('insert into product_line_identity(id,profile_id,organization_id)values($1,$2,$3)',[identityId,q.profile,q.org]);
    await pool.query('insert into product_line(id,section_revision_id,organization_id,identity_id,source,name_en,name_ru,commodity_type_id,tn_ved_code,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list)select $1,section_revision_id,organization_id,$2,\'e_ondiris\',$3,$3,commodity_type_id,$4,capacity_quantity,capacity_unit_id,production_site_identity_id,position_in_list from product_line where id=$5',[rowId,identityId,name,tn,q.rows.product_line!.id]);
@@ -615,8 +640,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const r2=await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator);expect(ids(r2).sort()).toEqual([g.profile,q.profile].sort());const r1=(await catalogPublicCompanySchema.parseAsync(await catalog.company(g.profile,'operator',actors.operator))).regions.find(r=>r!=='catalog_R2')!;
   expect(ids(await catalog.search(filter({region:r1}),'visible',actors.operator))).toEqual([g.profile]);const dashboard=await catalog.dashboard(filter(),actors.director);expect(dashboard.total).toBe(2);expect(dashboard.byRegion.find(b=>b.region==='catalog_R2')!.count).toBe(2);expect(dashboard.byRegion.find(b=>b.region===r1)!.count).toBe(1);
   const internalPage=catalogSearchReadSchema.parse(await catalog.search(filter({q:'000123'}),'all',actors.expert));expect(internalPage.view).toBe('internal');expect(internalPage.contractVersion).toBe(2);expect(internalPage.items).toHaveLength(1);
-  const all=await catalog.search(filter(),'visible',actors.operator);expect(all.items.find(i=>i.profileId===q.profile)!.mainTnved).toBe('0012300000');expect((await catalog.search(filter({tnved:'001234'}),'visible',actors.operator)).items.find(i=>i.profileId===q.profile)!.mainTnved).toBe('0012300000');
-  for(const search of ['ҚазМұнайГаз','КазМунайГаз','KazMunayGas','000123'])expect(ids(await catalog.search(filter({q:search}),'visible',actors.operator))).toEqual([q.profile]);
+  const names={nameRu:'ТОО Киял Кубыр',nameEn:'ImaginaryPipes'};
+  expect(internalPage.items[0]).toMatchObject(names);
+  expect(await catalog.company(q.profile,'expert',actors.expert)).toMatchObject(names);
+  expect(await catalog.company(q.profile,'operator',actors.operator)).toMatchObject(names);
+  const all=await catalog.search(filter(),'visible',actors.operator);
+  expect(all.items.find(i=>i.profileId===q.profile)).toMatchObject({mainTnved:'0012300000',regions:['catalog_R2']});
+  expect(all.items.find(i=>i.profileId===g.profile)).toMatchObject({regions:['catalog_R2',r1].sort()});expect((await catalog.search(filter({tnved:'001234'}),'visible',actors.operator)).items.find(i=>i.profileId===q.profile)!.mainTnved).toBe('0012300000');
+  const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null);
+  try{
+   const authorization='Bearer '+credential.key;
+   expect(await pull.search(authorization,filter({q:'Қиял Құбыр'}))).toMatchObject({items:[names]});
+   expect(await pull.company(authorization,q.profile)).toMatchObject(names);
+  }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
+  for(const search of ['Қиял Құбыр','Киял Кубыр','ImaginaryPipes','000123'])expect(ids(await catalog.search(filter({q:search}),'visible',actors.operator))).toEqual([q.profile]);
   expect(ids(await catalog.search(filter({q:'000123',region:['bad-region','catalog_R2'],group:['E','A'],tnved:'001',kpved:'001',cert:'CERT-type-does-not-exist'}),'visible',actors.operator))).toEqual([]);
   expect(ids(await catalog.search(filter({q:'000123',region:['bad-region','catalog_R2'],group:['E','A'],tnved:'001',headcountMin:0,headcountMax:0,updateStatus:['active','outdated']}),'visible',actors.operator))).toEqual([q.profile]);
   const diligence=new DiligenceService(pool,new AuditService(w.db));for(const result of ['red','amber','green']as const){const current=await diligence.read({actor:w.expert},q.profile);await diligence.override({actor:w.expert},q.profile,{result,comment:'Private transition sentinel',reportFileId:null,expectedUpdatedAt:current.record!.updatedAt});const page=await catalog.search(filter({q:'000123'}),'visible',actors.operator);expect(page.total).toBe(result==='red'?0:1);const internal=catalogInternalCompanySchema.parse(await catalog.company(q.profile,'expert',actors.expert));expect(internal.published!==null).toBe(result!=='red');}

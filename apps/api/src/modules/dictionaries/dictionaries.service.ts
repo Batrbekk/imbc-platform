@@ -197,12 +197,19 @@ export class DictionariesService {
       .orderBy(...rank, asc(dictionaryEntry.sortOrder), asc(dictionaryEntry.code))
       .limit(query.pageSize)
       .offset((query.page - 1) * query.pageSize);
+    const referenced = dict === 'region' && rows.length ? new Set((await this.db.execute<{id:string}>(sql`
+      select e.id from dictionary_entry e where e.id=any(${sql.param(rows.map(row=>row.id))}::uuid[]) and (
+        exists (select 1 from production_site s where s.region_id=e.id)
+        or exists (select 1 from lps_location l where l.region_id=e.id)
+        or exists (select 1 from catalog_visible c where c.region=e.code)
+      )
+    `)).rows.map(row=>row.id)) : null;
     const [summary] = await this.summaries(dict);
     return parseResponse(
       dictionaryEntriesPageSchema,
       {
         dictionary: summary,
-        items: rows.map((row) => this.toEntry(row)),
+        items: rows.map((row) => ({ ...this.toEntry(row), ...(referenced ? { canDelete: !referenced.has(row.id) } : {}) })),
         total: await this.count(condition),
         page: query.page,
         pageSize: query.pageSize,

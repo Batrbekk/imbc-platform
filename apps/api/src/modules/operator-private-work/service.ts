@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import {
+  staffWorkQuerySchema,
   workCreateSchema,
   workUpdateSchema,
   workVersionSchema,
@@ -14,7 +15,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { AuditService } from '../../common/audit.service.js';
 import { ActorDenied, isUuid, notFound } from '../../common/actor-transaction.js';
-import { ProblemException } from '../../common/problem.js';
+import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { policyForTransaction } from '../../common/policy.js';
 import { transactionWasRolledBack } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -24,7 +25,8 @@ import { runCooperationAction, type CooperationScope } from '../operator-coopera
 import { acceptInquiryFile } from '../operator-requests/portal-inquiry-files.validation.js';
 import { PRIVATE_FILE_READ_BUDGET, verifyStoredContent, StoredContentCorrupt } from '../files/file-content.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../files/object-storage.js';
-import { conflict, invalid, listWork, only, relation, writeEntry } from './store.js';
+import { conflict, invalid, listStaffWork, listWork, only, relation, writeEntry } from './store.js';
+import { runOperatorNotes } from '../operator-notes/operator-notes-scope.js';
 const path = '/api/v1/operator/companies/:profileId/work';
 const unavailable = () => new ProblemException(503, 'storage_unavailable', 'Хранилище недоступно');
 @Injectable()
@@ -58,6 +60,22 @@ export class PrivateWorkService {
   }
   list(a: AuthUser, p: string, ip: string | null) {
     return this.run(a, p, ip, false, (tx) => listWork(tx, a, p));
+  }
+  private runStaff<T>(a: AuthUser, p: string, ip: string | null, kind: 'note' | 'visit',
+    fn: (tx: Database) => Promise<T>, attachment = false) {
+    const route = '/v1/profiles/:profileId/operator-activity' + (attachment ? '/:id/attachments/:fileId' : '');
+    return runOperatorNotes(this.pool, this.audit, a, p, false, route, ip, async (tx, scope) => {
+      // The existing notes boundary admits operators through their own organisation. This surface is staff only.
+      if (scope.operatorOrganizationId !== null || (kind === 'visit' && a.role !== 'expert'))
+        throw new ActorDenied();
+      if (kind === 'visit' && !(await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc'))
+        throw new ActorDenied();
+      return fn(tx);
+    });
+  }
+  listStaff(a: AuthUser, p: string, raw: unknown, ip: string | null) {
+    const {kind,offset} = parseOrThrow(staffWorkQuerySchema, raw);
+    return this.runStaff(a, p, ip, kind, tx => listStaffWork(tx, p, kind, offset));
   }
   mutate(
     a: AuthUser,
@@ -207,17 +225,21 @@ export class PrivateWorkService {
     ip: string | null,
     head: boolean,
     signal?: AbortSignal,
+    audience: 'operator' | 'staff' = 'operator',
   ) {
     if (!isUuid(id) || !isUuid(file)) throw notFound();
+    const run = <T>(fn: (tx: Database) => Promise<T>) =>
+      audience === 'staff' ? this.runStaff(a, p, ip, 'visit', fn, true) : this.run(a, p, ip, false, fn);
+    const access = audience === 'staff' ? sql`e.kind='visit'` : sql`r.operator_organization_id=${a.organizationId}`;
     const load = async (tx: Database) => {
       const r = await only<{ id: string; name: string; mime: string; size: number; digest: string }>(
         tx,
-        sql`select f.id,f.name,f.media_type as mime,f.size_bytes as size,f.digest from operator_relation_files f join operator_relation_entries e on e.id=f.entry_id and e.deleted_at is null join operator_company_relations r on r.id=e.relation_id where r.profile_id=${p} and r.operator_organization_id=${a.organizationId} and e.id=${id} and f.id=${file} and f.removed_at is null`,
+        sql`select f.id,f.name,f.media_type as mime,f.size_bytes as size,f.digest from operator_relation_files f join operator_relation_entries e on e.id=f.entry_id and e.deleted_at is null join operator_company_relations r on r.id=e.relation_id where r.profile_id=${p} and ${access} and e.id=${id} and f.id=${file} and f.removed_at is null`,
       );
       if (!r) throw notFound();
       return r;
     };
-    const before = await this.run(a, p, ip, false, load),
+    const before = await run(load),
       release = PRIVATE_FILE_READ_BUDGET.acquire(a.id, before.size);
     try {
       let bytes: Buffer | null;
@@ -235,7 +257,7 @@ export class PrivateWorkService {
           throw new ProblemException(409, 'file_content_corrupt', 'Файл повреждён');
         throw unavailable();
       }
-      await this.run(a, p, ip, false, async (tx) => {
+      await run(async (tx) => {
         const now = await load(tx);
         if (now.digest !== before.digest || now.size !== before.size || signal?.aborted) throw unavailable();
         if (!head)

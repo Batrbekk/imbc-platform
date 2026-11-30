@@ -58,8 +58,15 @@ export function FreshnessBadge({ row }: { row: CatalogueRow }) {
   return row.updateStatus ? <FreshnessStatusBadge status={row.updateStatus} /> : null;
 }
 
+function PublicationBadge({ row, role }: { row: CatalogueRow; role: Role }) {
+  const t = useTranslations("adminRegistry");
+  if (role !== "administrator") return null;
+  const published = "published" in row ? row.published : row.view === "public";
+  return <Badge label={t(published ? "published" : "unpublished")} tone={published ? "success" : "neutral"} />;
+}
+
 /** Desktop `catalogueCards`: the reference shows a large company logo when the row has no preview image. */
-export function CatalogueGridCard({ row, search, labels }: { row: CatalogueRow; search: string; labels: CatalogueLabels }) {
+export function CatalogueGridCard({ row, search, labels, role }: { row: CatalogueRow; search: string; labels: CatalogueLabels; role: Role }) {
   const t = useTranslations("portal.catalogue");
   const action = useTranslations("portal.ui.rowActions");
   const { number } = usePortalFormat();
@@ -81,6 +88,7 @@ export function CatalogueGridCard({ row, search, labels }: { row: CatalogueRow; 
           {isVerified(row) ? <Badge label={t("verified")} tone="success" /> : null}
           {row.tier ? <Badge label={t(`tier.${row.tier}`)} tone="info" /> : null}
           <FreshnessBadge row={row} />
+          <PublicationBadge row={row} role={role} />
         </div>
         <div className="flex items-center gap-1.5 text-xs text-slate-500">
           <Icon name="map-pin" />{codes.length ? codes.map(labels.region).join(", ") : <Missing />}
@@ -225,6 +233,7 @@ export function CatalogueRowCells({
               <div className="text-xs text-slate-500 mt-0.5">{row.nameEn}</div>
             ) : null}
             <NameUnconfirmed row={row} />
+            {role === "administrator" && <div className="mt-1"><PublicationBadge row={row} role={role} /></div>}
             <div className="mt-1">
               <CopyValue value={row.bin} copyLabel={t("copyBin")} />
             </div>
@@ -313,6 +322,7 @@ export function CatalogueCard({
       avatar={<CompanyLogo name={row.nameRu} />}
       open={{ to: profilePath(row), state: { from: search }, fa: "company-open", fv: `${row.profileId}|about` }}
       badges={[
+        role === "administrator" ? <PublicationBadge key="publication" row={row} role={role} /> : null,
         row.updateStatus ? <FreshnessBadge key="fresh" row={row} /> : null,
         // Второй значок — первый `.badge` ячейки проверки: «Проверен», а у непроверенной внутренней строки — Tier.
         isVerified(row) ? (

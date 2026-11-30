@@ -18,6 +18,7 @@ export function VisitFailure({ error, retry }: { error: unknown; retry?: () => v
     "file_type_not_allowed",
     "file_type_mismatch",
     "file_structure_unsupported",
+    "file_encrypted",
     "file_empty",
     "busy",
     "internal",

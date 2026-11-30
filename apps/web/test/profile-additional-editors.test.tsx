@@ -148,6 +148,28 @@ describe("additional profile editors", () => {
     expect((api.writes[0].data.products as Record<string, unknown>[])[0]).toHaveProperty("inCountryValueShare", "57.25");
   });
 
+  it("MAN-23: identifies the duplicate in the row submitted for correction", async () => {
+    const original: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null,
+      commodityTypeId: null, tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null,
+      productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
+    sectionApi("products", { ...emptyProducts, editable: {
+      ...emptyProducts.editable, products: [original, { ...original, nameEn: "Pump", identityId: second }],
+    } }, { ...productReplies, "PUT /api/v1/profiles/own/sections/products": () => Response.json({
+      type: "about:blank", status: 400, title: "Validation", code: "validation",
+      errors: [{ path: "products.1", code: "duplicate_product" }],
+    }, { status: 400, headers: { "content-type": "application/problem+json" } }) });
+    const { user } = renderRoute("/profile/products", { locale: "en" });
+    const edited = await screen.findByRole("row", { name: /Pump/ });
+    await user.click(within(edited).getByRole("button"));
+    await user.click(await screen.findByRole("menuitem", { name: en.manufacturerProfileWorkspace.rowEdit }));
+    await user.type(within(screen.getByRole("dialog")).getByRole("textbox", { name: en.profileProducts.nameEn }), "{Backspace} corrected");
+    await commitRow(user);
+    await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
+    const message = en.profileEditor.errors.duplicate_product;
+    expect(await within(edited).findByText(message)).toBeTruthy();
+    expect(within(screen.getByRole("row", { name: /^Valve/ })).queryByText(message)).toBeNull();
+  });
+
   it("MAN-23: the site hint appears only while there is no saved site and names the section as in the navigation", async () => {
     const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null, commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };

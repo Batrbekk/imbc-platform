@@ -17,7 +17,6 @@ export const workVersionSchema = z.strictObject({ expectedVersion: z.int().posit
 export const workUpdateSchema = z.discriminatedUnion('kind', [
   kinds[0].extend(workVersionSchema.shape),
   kinds[1].extend(workVersionSchema.shape),
-  kinds[2].extend(workVersionSchema.shape),
 ]);
 export const workFileSchema = portalInquiryAttachmentSchema;
 export const workRowSchema = z.strictObject({
@@ -56,3 +55,23 @@ export type WorkList = z.infer<typeof workListSchema>;
 export type WorkKind = z.infer<typeof workKindSchema>;
 export type WorkCreate = z.infer<typeof workCreateSchema>;
 export type WorkFile = z.infer<typeof workFileSchema>;
+
+/** Read-only IMBC view. Note attachments and operator cooperation comments stay out of this projection. */
+export const staffWorkKindSchema = z.enum(['note', 'visit']);
+export const staffWorkPageSize = 50;
+export const staffWorkQuerySchema = z.strictObject({
+  kind: staffWorkKindSchema,
+  offset: z.coerce.number().int().min(0).max(1000000).default(0),
+});
+export const staffWorkPageSchema = z.strictObject({
+  items: z.array(z.strictObject({
+    id: z.uuid(),
+    kind: staffWorkKindSchema,
+    authorName: z.string().nullable(),
+    organizationName: z.string(),
+    date: z.iso.date(),
+    text: z.string(),
+    attachments: z.array(workFileSchema),
+  })),
+  hasMore: z.boolean(),
+});

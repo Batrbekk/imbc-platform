@@ -45,10 +45,10 @@ function where(f: DirectorAuditFilters, admin: boolean): SQL {
   if (f.to) w.push(sql`at<((${f.to}::date+1)::timestamp at time zone 'Asia/Almaty')`);
   for (const term of f.q.split(/\s+/u).filter(Boolean))
     w.push(
-      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,ip)))>0`,
+      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,ip,${admin ? objectName : sql`null`})))>0`,
     );
   // Filter only the reader's projection: rows, counts, facets and CSV membership disclose the same fields.
-  return sql`with public_events as (${publicRow(admin)}), scoped as (select * from public_events where ${sql.join(w, sql` and `)})`;
+  return sql`with public_events as (${publicRow(admin)}), scoped as (select p.* from public_events p where ${sql.join(w, sql` and `)})`;
 }
 const orders = {
   recent: sql`at desc,id desc`,
@@ -133,7 +133,7 @@ export class DirectorAuditService {
       if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');
       return directorAuditDetailSchema.parse({
         ...toEvent(r, admin),
-        changes: changes(r.category, r.diff),
+        changes: changes(r.category, r.action === 'lps.edit' ? auditDiff(r.action, r.diff) : r.diff),
         ...(admin ? auditDiff(r.action, r.diff,
           r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role)) : {}),
       });

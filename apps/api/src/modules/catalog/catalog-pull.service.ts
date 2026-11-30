@@ -18,6 +18,8 @@ import type {PolicyEngine} from '../../common/policy.js';
 import {CatalogService,catalogOrder} from './catalog.service.js';
 import type {AuthUser} from '../auth/auth.types.js';
 import type {CatalogFilter} from '@imbc/contracts';
+type PullRequest = { route: string; ip: string | null };
+const pullRequest = (route: string, ip: string | null): PullRequest => ({route, ip});
 const utc=(column:SQL)=>sql`to_char(${column} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 @Injectable()
 export class CatalogPullService{
@@ -47,7 +49,7 @@ export class CatalogPullService{
      from api_access where organization_id=${organizationId} order by issued_at desc,id`)).rows;
   });
  }
- async issue(actor:AuthUser,organizationId:string,expiresAt:string|null,tx?:Database,purpose?:string){
+ async issue(actor:AuthUser,organizationId:string,expiresAt:string|null,tx?:Database,purpose?:string,ip?:string|null){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
    await this.operator(db,organizationId,true);
    if(expiresAt&&new Date(expiresAt)<=new Date())throw new ProblemException(400,'invalid_input','Срок должен быть в будущем');
@@ -65,19 +67,19 @@ export class CatalogPullService{
      returning id,key_prefix as "keyPrefix",${utc(sql`issued_at`)} as "issuedAt",${utc(sql`expires_at`)} as "expiresAt"`)).rows[0]!;
    await this.audit.record({
     userId:actor.id,organizationId,action:'pull_api.issued',objectType:'api_access',objectId:receipt.id,
-    diff:{slot},
+    diff:{slot},ip,
    },db);
    return {...receipt,key};
   },true);
  }
- async revoke(actor:AuthUser,organizationId:string,id:string,tx?:Database){
+ async revoke(actor:AuthUser,organizationId:string,id:string,tx?:Database,ip?:string|null){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId/:id',tx,async db=>{
    await this.operator(db,organizationId,true);
    const row=(await db.execute(sql`update api_access set revoked_at=current_timestamp,revoked_by=${actor.id}
      where id=${id} and organization_id=${organizationId} and revoked_at is null
      returning id,${utc(sql`revoked_at`)} as "revokedAt"`)).rows[0];
    if(row){
-    await this.audit.record({userId:actor.id,organizationId,action:'pull_api.revoked',objectType:'api_access',objectId:id},db);
+    await this.audit.record({userId:actor.id,organizationId,action:'pull_api.revoked',objectType:'api_access',objectId:id,ip},db);
     return row;
    }
    const already=(await db.execute(sql`select id,${utc(sql`revoked_at`)} as "revokedAt"
@@ -96,32 +98,44 @@ export class CatalogPullService{
    if(!current)throw new ProblemException(409,'pull_api_issuance_unconfirmed','Новый ключ недоступен. Проверьте список ключей.');
   });
  }
- private async read<T>(authorization:string|undefined,run:(tx:Database,organizationId:string,policy:PolicyEngine)=>Promise<T>):Promise<T>{
+ private async read<T>(authorization:string|undefined,request:PullRequest,run:(tx:Database,organizationId:string,policy:PolicyEngine)=>Promise<T>):Promise<T>{
   const key=authorization?.match(/^Bearer ([a-f0-9]{12}\.[a-f0-9]{64})$/)?.[1];
-  if(!key)throw new ProblemException(401,'unauthenticated','Требуется API ключ');
-  let organizationId:string|null=null;
-  try{return await catalogPolicySnapshot(this.db,async tx=>{
-    const credential=(await tx.execute<{id:string;organizationId:string}>(sql`
-      select k.id,k.organization_id as "organizationId" from api_access k join organizations o on o.id=k.organization_id and o.type='operator'
-      where k.key_prefix=${key.slice(0,12)} and k.key_hash=${createHash('sha256').update(key).digest('hex')} and k.revoked_at is null and k.slot_released_at is null
-      and (k.expires_at is null or k.expires_at>clock_timestamp()) for share of k,o`)).rows[0];
-    if(!credential)throw new ProblemException(401,'unauthenticated','Недействительный API ключ');
-    organizationId=credential.organizationId;
+  let identity:{id:string;organizationId:string}|undefined;
+  const event=()=>({
+    userId:null,organizationId:identity?.organizationId,action:'pull_api.use',
+    objectType:identity?'api_access':'route',objectId:identity?.id??request.route,ip:request.ip,
+    diff:{route:request.route},
+  });
+  try{
+   if(!key)throw new ProblemException(401,'unauthenticated','Требуется API ключ');
+   return await catalogPolicySnapshot(this.db,async tx=>{
+    const credential=(await tx.execute<{id:string;organizationId:string;active:boolean}>(sql`
+      select k.id,k.organization_id as "organizationId",
+        (k.revoked_at is null and k.slot_released_at is null and (k.expires_at is null or k.expires_at>clock_timestamp())) as active
+      from api_access k join organizations o on o.id=k.organization_id and o.type='operator'
+      where k.key_prefix=${key.slice(0,12)} and k.key_hash=${createHash('sha256').update(key).digest('hex')} for share of k,o`)).rows[0];
+    identity=credential;
+    if(!credential?.active)throw new ProblemException(401,'unauthenticated','Недействительный API ключ');
 
     const policy=await policyForTransaction(tx);
     if(policy.can('operator','pull_api.use','d_operator')!=='own'||policy.can('operator','catalog.search','a_register')!=='visible')
       throw new ProblemException(403,'forbidden','Нет прав на это действие');
     const result=await run(tx,credential.organizationId,policy);
-    // This is an API organisation credential, never an impersonated web account or UI session.
+    // The verified organization and credential identify the caller; a Pull API call has no web user.
+    await this.audit.record(event(),tx);
     return result;
-  });}catch(error){
-    if(organizationId&&error instanceof ProblemException&&[401,403].includes(error.getStatus()))await this.audit.record({userId:null,organizationId,
-      action:'pull_api.use',objectType:'route',objectId:'/v1/pull/catalog',outcome:'denied'}).catch(()=>undefined);
+   });
+  }catch(error){
+    if(error instanceof ProblemException&&[401,403,404].includes(error.getStatus()))
+      await this.audit.record({...event(),outcome:'denied'}).catch(()=>undefined);
     throw error;
   }
  }
- company(authorization:string|undefined,id:string){return this.read(authorization,tx=>this.catalog.publicCompany(tx,id,'operator'));}
- search(authorization:string|undefined,f:CatalogFilter){return this.read(authorization,async (tx,_organizationId,policy)=>{
+ company(authorization:string|undefined,id:string,ip:string|null=null){
+  return this.read(authorization,pullRequest('/v1/pull/catalog/:id',ip),tx=>this.catalog.publicCompany(tx,id,'operator'));
+ }
+ search(authorization:string|undefined,f:CatalogFilter,ip:string|null=null){
+  return this.read(authorization,pullRequest('/v1/pull/catalog',ip),async (tx,_organizationId,policy)=>{
    assertOverviewFiltersAllowed(f,!!policy.can('operator','tier.read_products','a_register'));
    const where=and(...this.catalog.buildConditions(f,'public','independent'),sql`catalog_projection_current(catalog_visible.profile_id)`)!;
    const total=(await tx.execute<{total:number}>(sql`select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
@@ -132,8 +146,8 @@ export class CatalogPullService{
    });
    return {contractVersion:2,items,total,page:f.page,pageSize:f.pageSize};
  });}
- async file(authorization:string|undefined,fileId:string,version:number|null,head:boolean,signal?:AbortSignal){let retained:Awaited<ReturnType<typeof openCatalogObject>>|undefined;
-  try{return await this.read(authorization,async(tx,organizationId)=>{
+ async file(authorization:string|undefined,fileId:string,version:number|null,head:boolean,signal?:AbortSignal,ip:string|null=null){let retained:Awaited<ReturnType<typeof openCatalogObject>>|undefined;
+  try{return await this.read(authorization,pullRequest('/v1/pull/catalog/files/:id/content',ip),async(tx,organizationId)=>{
    const file=(await tx.execute<{id:string;organizationId:string|null;purpose:FilePurpose;dataClass:DataClass}>(sql`select id,organization_id as "organizationId",purpose,data_class as "dataClass" from file_object where id=${fileId} and purge_requested_at is null`)).rows[0];
    if(!file)throw new ProblemException(404,'not_found','Файл не найден');
    const decision=file.purpose==='site_survey_report'?await catalogPublicSurveyReportDecision(tx,file):await catalogManufacturerFileDecision(tx,file);
@@ -143,7 +157,7 @@ export class CatalogPullService{
    if(!row)throw new ProblemException(404,'not_found','Файл не найден');
    if(!row.available)throw new ProblemException(409,'file_content_unavailable','Содержимое файла недоступно.');
    retained=await openCatalogObject(this.storage,this.env.S3_BUCKET_FILES,row.key,{byteSize:Number(row.byteSize),checksum:row.checksum},'pull:'+organizationId,signal);
-   if(head){retained.destroy();retained=undefined;}else await this.audit.record({userId:null,organizationId,action:'file.downloaded',objectType:'file_version',objectId:row.id},tx);
+   if(head){retained.destroy();retained=undefined;}else await this.audit.record({userId:null,organizationId,action:'file.downloaded',objectType:'file_version',objectId:row.id,ip},tx);
    return {stream:retained,originalName:row.originalName,mediaType:row.mediaType,byteSize:Number(row.byteSize)};
   });}catch(error){retained?.destroy();throw error;}
  }

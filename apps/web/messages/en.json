@@ -430,6 +430,8 @@
     "unknown": "Unknown",
     "recorded": "Recorded action: {value}",
     "type": {
+      "unknown": "Unknown object",
+      "works_with": "Operator relationship",
       "lpsEntry": "Localization project",
       "account": "Account",
       "account_nda_acceptance": "NDA acceptance",
@@ -507,6 +509,11 @@
     "unknownAction": "Unclassified action",
     "recordedObject": "Recorded object: {value}",
     "actionCode": {
+      "news_create": "News created",
+      "news_edit": "News updated",
+      "news_visibility": "News visibility changed",
+      "news_remove": "News deleted",
+      "help_created": "Help article created",
       "accounts_manage": "Account management",
       "account_invited": "Invitation sent",
       "account_invitation_resent": "Invitation resent",
@@ -2296,6 +2303,7 @@
     }
   },
   "adminRegistry": {
+    "allPublicationStatuses": "All statuses",
     "title": "Manufacturer catalog",
     "subtitle": "Manufacturer register: publication and record status.",
     "manufacturers": "Manufacturers",
@@ -4103,7 +4111,7 @@
       "planning": "Planning",
       "in_process": "In Progress",
       "localized": "Localized",
-      "on_hold": "Stopped"
+      "on_hold": "On hold"
     },
     "definitions": {
       "high": "Strong prospects for localization",
@@ -4242,6 +4250,7 @@
       "file_too_large": "The file exceeds 25 MB.",
       "file_type_not_allowed": "This file type is unsupported.",
       "file_type_mismatch": "The file extension does not match its content.",
+      "file_encrypted": "This PDF is password protected. Remove the protection and upload it again.",
       "file_structure_unsupported": "This file format is unsupported.",
       "file_empty": "The file is empty.",
       "busy": "The request is temporarily unavailable. Reload to verify access.",
@@ -4472,7 +4481,7 @@
     "roles": {
       "operator": "Operator",
       "observer": "Observer",
-      "director": "IMBC General Director",
+      "director": "IMBC director",
       "manufacturer": "Manufacturer",
       "expert": "IMBC SME",
       "administrator": "IMBC Administrator"
@@ -5065,14 +5074,16 @@
     "addAttachment": "Add attachment",
     "fileTooLarge": "{name}: the file exceeds 25 MB",
     "fileNotAllowed": "{name}: allowed formats: PDF, JPG, PNG, DOCX, XLSX, PPTX",
+    "fileEncrypted": "This PDF is password protected. Remove the protection and upload it again.",
+    "fileEncryptedNamed": "{name}: This PDF is password protected. Remove the protection and upload it again.",
     "fileSaveError": "{name}: could not save the file. Try again",
     "fileLimit": "You can attach up to {max} files",
     "removeAttachment": "Remove {name}"
   },
   "privateWork": {
     "section": "Company activity",
-    "audience": "Operators only",
-    "audiencePrivate": "Operators only · private",
+    "audience": "Your organisation and IMBC",
+    "audiencePrivate": "Your organisation and IMBC",
     "quickTitle": "Your organisation’s activity",
     "yes": "Working together",
     "no": "Not working together",
@@ -5084,7 +5095,7 @@
     "edited": "edited {date}",
     "delete": "Delete entry",
     "edit": "Edit entry",
-    "banner": "Only your organisation can see your notes, visits, comments and files. IMBC receives the cooperation status; the catalogue shows only the total.",
+    "banner": "Your organisation and IMBC can see your notes. Your organisation and IMBC experts can see visits and their files. Cooperation comments stay within your organisation; the catalogue shows only the total.",
     "current": "Current status",
     "unavailable": "Could not load your organisation’s records.",
     "retry": "Retry",
@@ -5097,13 +5108,23 @@
     "deleteHint": "This entry will be removed from the company history.",
     "bin": "BIN",
     "visitDate": "Visit date",
-    "noteHint": "Only your organisation can see this note",
+    "noteHint": "Your organisation and IMBC can see this note.",
     "comment": "Comment",
     "visitPlaceholder": "Meeting or audit results",
     "coopPlaceholder": "Reason for the change or details of the cooperation",
     "validation": "Check the required fields and visit date.",
     "conflict": "This entry has changed. Reload the history before continuing.",
     "failed": "Could not save. Please try again.",
+    "staff": {
+      "note": "Notes from Company activity",
+      "visit": "Visits from Company activity",
+      "unavailable": "Could not load operator records.",
+      "retry": "Retry",
+      "loading": "Loading operator records…",
+      "empty": "No operator records yet.",
+      "previous": "Previous",
+      "next": "Next"
+    },
     "short": {
       "cooperation": "Status",
       "visit": "Visit",
@@ -5117,7 +5138,7 @@
     "desc": {
       "cooperation": "Your organisation’s relationship with this manufacturer and its history",
       "visit": "Site audits and meetings at the production facility",
-      "note": "Working notes visible only to your organisation"
+      "note": "Working notes visible to your organisation and IMBC"
     },
     "add": {
       "cooperation": "Change status",
@@ -5336,6 +5357,8 @@
       }
     },
     "titles": {
+      "str": "New STR published",
+      "ktre": "New KTRE published",
       "operatorRequest": "New inquiry from an operator",
       "imbcMessage": "New message from IMBC",
       "imbcRequest": "New request to IMBC",
@@ -5370,6 +5393,7 @@
       "apiRevoked": "API key revoked"
     },
     "bodies": {
+      "certificateDate": "Earliest expiry: {date}",
       "certificate": "{count, plural, one {{n} certificate is nearing or past its expiry date} other {{n} certificates are nearing or past their expiry date}}",
       "freshness": "Without a confirmation within 7 days the data status becomes Outdated",
       "freshnessSecond": "Without a confirmation within 7 days the profile becomes Unresponsive and moves lower in search",
@@ -5448,14 +5472,20 @@
     },
     "roles": {
       "manufacturer": "Manufacturer",
-      "expert": "IMBC Specialist",
+      "expert": "IMBC expert",
       "administrator": "Administrator",
-      "director": "IMBC General Director",
+      "director": "IMBC director",
       "operator": "Operator",
       "observer": "Observer",
       "unknown": "Role not recorded"
     },
     "action": {
+      "news_create": "News created",
+      "news_edit": "News updated",
+      "news_visibility": "News visibility changed",
+      "news_remove": "News deleted",
+      "help_created": "Help article created",
+      "help_deleted": "Help article deleted",
       "account_invited": "Invitation sent",
       "account_invitation_resent": "Invitation resent",
       "account_blocked": "User blocked",

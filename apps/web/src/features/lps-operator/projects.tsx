@@ -62,8 +62,8 @@ function CompanyName({ row }: { row: ProjectDisplay }) {
     : <span>{row.company.name}</span>;
 }
 
-function ProjectOverview({ overview, facets, query, change, clear }: {
-  overview: ProjectFigures; facets: ProjectFigures; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
+function ProjectOverview({ overview, facets, total, query, change, clear }: {
+  overview: ProjectFigures; facets: ProjectFigures; total: number; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
 }) {
   const t = useTranslations("lpsProjects"), locale = useLocale(), format = useFormat(), mobile=useSmallScreen();
   const groups = stages.map(([code, icon]) => {
@@ -80,7 +80,7 @@ function ProjectOverview({ overview, facets, query, change, clear }: {
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
     <div id="op04-kpi-strip" className="lps-kpi-grid">
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
-        <span className="project-kpi-label"><span>{t("total")}</span><Icon name="stack"/></span><span className="kpi-number">{format.number(facets.totalEntries)}</span>
+        <span className="project-kpi-label"><span>{t("total")}</span><Icon name="stack"/></span><span className="kpi-number">{format.number(total)}</span>
       </button>
       {groups.map(({code, icon, status, count})=><button key={code} type="button" data-interactive="true" className="lps-kpi-tile project-kpi" disabled={!status||!count} aria-pressed={active(status?.id)} onClick={()=>status&&choose(status.id)}>
         <span className="project-kpi-label"><span>{status?operatorLpsName(status, locale):t(`stages.${code}`)}</span><Icon name={icon}/></span>
@@ -231,9 +231,9 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     }
   };
   return <section data-screen="OP-04" id="view-op04" className="space-y-5">
-    <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{facets?t("count",{count:facets.totalEntries,total:format.number(facets.totalEntries)}):t("subtitle")}</p></div>{headerActions}</div>
+    <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{total!==undefined?t("count",{count:total,total:format.number(total)}):t("subtitle")}</p></div>{headerActions}</div>
     {error}
-    {overview&&facets&&<ProjectOverview overview={overview} facets={facets} query={query} change={change} clear={clear}/>}
+    {overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
     <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
     <div className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&<p className="p-4 text-sm text-slate-600" role="status">{legacy("loading")}</p>}

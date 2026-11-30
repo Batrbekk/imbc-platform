@@ -105,7 +105,7 @@ export function CatalogueTable({
       <>
         {data.items.length ? (
           <div className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5${busy ? " opacity-70 transition-opacity" : ""}`} aria-busy={busy || undefined}>
-            {data.items.map((row) => <CatalogueGridCard key={row.profileId} row={row} search={search} labels={labels} />)}
+            {data.items.map((row) => <CatalogueGridCard key={row.profileId} row={row} search={search} labels={labels} role={role} />)}
           </div>
         ) : empty}
         <div className="imbc-card">{footer}</div>

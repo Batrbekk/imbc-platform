@@ -76,7 +76,11 @@ describe("portal messages", () => {
     expect(portal.ru["shell.language"]).toBe("Язык");
     expect(portal.ru["shell.navigation"]).toBe("Меню");
     expect(portal.ru["shell.help"]).toBe("Справка");
-    expect(portal.ru["roles.expert"]).toBe("Специалист IMBC");
+  });
+
+  it("названия сотрудника и директора IMBC совпадают с глоссарием учётных записей", () => {
+    expect(portal.ru["roles.expert"]).toBe("Эксперт IMBC");
+    expect(portal.ru["roles.director"]).toBe("Директор IMBC");
   });
 
   describe("portal.catalogue и portal.company — тексты каталога и профиля (LANG-02, OPR-06, OPR-10)", () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import type { PortalInquiryAttachment } from "@imbc/contracts";
+import { ApiError } from "@/lib/api";
 import { useFormat } from "@/i18n/format";
 import { Field, inputClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
@@ -40,7 +41,7 @@ export function Uploads({
     size = useFileSize(),
     input = useRef<HTMLInputElement>(null),
     alive = useRef<AbortController | null>(null),
-    [err, setErr] = useState(false),
+    [err, setErr] = useState<"fileError" | "fileEncrypted" | null>(null),
     [failures, setFailures] = useState<string[]>([]),
     format = useFormat();
   useEffect(
@@ -53,12 +54,12 @@ export function Uploads({
     if (!selected?.length || alive.current || locked) return;
     const batch = Array.from(selected);
     if (files.length + batch.length > maxFiles || batch.some((f) => !f.size || f.size > 25 * 1024 * 1024)) {
-      setErr(true);
+      setErr("fileError");
       return;
     }
     const op = new AbortController();
     alive.current = op;
-    setErr(false);
+    setErr(null);
     onBusy(true);
     const next = [...files];
     try {
@@ -68,10 +69,10 @@ export function Uploads({
         next.push(item);
       }
       change(next);
-    } catch {
+    } catch (error) {
       if (!op.signal.aborted) {
         change(next);
-        setErr(true);
+        setErr(error instanceof ApiError && error.code === "file_encrypted" ? "fileEncrypted" : "fileError");
       }
     } finally {
       if (!op.signal.aborted) {
@@ -116,9 +117,10 @@ export function Uploads({
           const item = await client.upload(f, op.signal);
           if (op.signal.aborted) return;
           next.push(item);
-        } catch {
+        } catch (error) {
           if (op.signal.aborted) return;
-          problems.push(t("fileSaveError", { name: f.name }));
+          problems.push(error instanceof ApiError && error.code === "file_encrypted"
+            ? t("fileEncryptedNamed", { name: f.name }) : t("fileSaveError", { name: f.name }));
         }
       }
       change(next);
@@ -192,7 +194,7 @@ export function Uploads({
           {t(busy ? "uploading" : "chooseFileHint")}
         </p>
         <p role="alert" id={id + "-error"} data-mfr-file-error="" className="text-xs text-red-700">
-          {err ? t("fileError") : ""}
+          {err ? t(err) : ""}
         </p>
         <div className="space-y-2" data-mfr-attachment-list="">
           {files.map((f) => (
@@ -238,7 +240,7 @@ export function Uploads({
         <small>{t(busy ? "uploading" : "chooseFileHint")}</small>
       </div>
       <p className="conversation-error" role="alert" data-upload-error="">
-        {err ? t("fileError") : ""}
+        {err ? t(err) : ""}
       </p>
       <div className="conversation-drafts" data-drafts="">
         {files.map((f) => (

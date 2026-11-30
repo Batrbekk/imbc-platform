@@ -31,7 +31,7 @@ import * as schema from '../src/database/schema/index.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { ForecastIntakeService } from '../src/modules/forecast/forecast-intake.service.js';
 import { ForecastPublicationService } from '../src/modules/forecast/forecast-publication.service.js';
-it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX→scope→PDF→release→restore, serialization, and no general file read', async () => {
+it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX→scope→PDF→release→restore, serialization, and no general file read', async () => {
   const owner = openTestPool(),
     name = 'fcdocs_' + randomUUID().replaceAll('-', '');
   let runtime: pg.Pool | undefined;

@@ -102,6 +102,25 @@ async function editor(user: ReturnType<typeof renderRoute>["user"]) {
   return within(await screen.findByRole("dialog"));
 }
 describe("Operator notes immutable text and current private scope", () => {
+  it.each(["expert", "director"] as const)("shows current operator work alongside legacy notes for %s", async role => {
+    const path = `/api/v1/profiles/${PROFILE}/operator-activity`;
+    const requests = fixture(role, {
+      [`GET ${path}`]: url => {
+        expect(url.searchParams.get("kind")).toBe("note");
+        return Response.json({ items: [{ id: NOTE, kind: "note", authorName: "Fixture author",
+          organizationName: "Fixture operator", date: "2026-11-16", text: "Current operator note", attachments: [] }],
+          hasMore: false });
+      },
+    });
+    const { user } = renderRoute(URL, { locale: "en" });
+    await screen.findByText("Colleague private note");
+    expect(requests.mock.calls.some(([url]) => String(url).startsWith(path))).toBe(false);
+    await user.click(screen.getByRole("button", { name: en.privateWork.staff.note }));
+    await screen.findByText("Current operator note");
+    expect(screen.getByText(/Fixture author · Fixture operator/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: en.operatorNotes.createTitle })).toBeNull();
+  });
+
   it.each(["en", "ru", "kk"] as const)("shows author/date/group scope and only author delete in %s", async (locale) => {
     const mock = fixture();
     renderRoute(URL, { locale });

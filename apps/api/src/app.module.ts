@@ -6,7 +6,7 @@ import { OwnImbcRequestsController, OwnManufacturerRequestsController, SendManuf
 import { PortalInquiriesController } from './modules/operator-requests/thread-controller.js';
 import { PortalInquiriesService } from './modules/operator-requests/thread-service.js';
 import { InquiryContextGuard } from './modules/operator-requests/thread-access.js';
-import { PrivateWorkController, PrivateWorkContext } from './modules/operator-private-work/controller.js';
+import { PrivateWorkController, PrivateWorkContext, StaffOperatorActivityController } from './modules/operator-private-work/controller.js';
 import { PrivateWorkService } from './modules/operator-private-work/service.js';
 import { PortalInquiryFilesController } from './modules/operator-requests/portal-inquiry-files.controller.js';
 import { PortalInquiryFilesService } from './modules/operator-requests/portal-inquiry-files.service.js';
@@ -199,7 +199,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
   controllers: [
     PortalNoticesController,
     AdminPortalOverviewController,
-    PrivateWorkController,
+    PrivateWorkController, StaffOperatorActivityController,
     OperatorCooperationController, OperatorCooperationReviewsController,
     ProfileFreshnessController,
     ActivityAuditController,LpsAuditController,DirectorAuditController,

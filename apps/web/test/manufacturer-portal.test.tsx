@@ -82,6 +82,15 @@ describe("MFR-01 · own lifecycle and protected development", () => {
     expect(await screen.findByText("Preview mode: your profile is awaiting publication")).toBeTruthy();
     expect(document.querySelector('[data-screen="MFR-PREVIEW"]')?.textContent).toContain("Synthetic Works");
   });
+  it("keeps the published status on overview while rejected edits still need correction", async () => {
+    stub({ ...portal, published: true, visibleToOperators: true, lifecycle: "needs_revision",
+      remarks: [{ kind: "contacts", comment: "Synthetic correction" }] });
+    renderRoute("/manufacturer/overview", { locale: "en" });
+    const status = await statusCard();
+    expect(within(status).getByText(en.manufacturerPortal.published)).toBeTruthy();
+    expect(screen.getByText(/Synthetic correction/)).toBeTruthy();
+    expect(screen.queryByText(en.manufacturerPortal.state.needs_revision)).toBeNull();
+  });
   it("keeps the last publication separate from a returned review and hides unrelated development data on a direct link", async () => {
     mockSmallScreen(true);
     const api = stub({

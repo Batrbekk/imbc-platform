@@ -149,7 +149,7 @@ describe("IMBC forecast administration", () => {
     expect(button().disabled).toBe(true);
     await user.click(checkbox());
     await user.click(button());
-    await screen.findByText(label.published.replace("{year}", "2,031"));
+    await screen.findByText(label.published.replace("{year}", "2031"));
     const expected = { ...scope, expectedCurrentVersionId: preview.expectedCurrentVersionId, statement: forecastPublicationStatement };
     expect(writes).toEqual([
       { ...expected, operationKey: expect.any(String), reviewedScopeSha256: edition.scopeSha256 },
@@ -196,7 +196,7 @@ describe("IMBC forecast administration", () => {
       expect(writes).toEqual([]);
       await user.click(checkbox());
       await user.click(button());
-      await screen.findByText(label.published.replace("{year}", "2,031"));
+      await screen.findByText(label.published.replace("{year}", "2031"));
       expect(writes).toEqual([{ ...scope, expectedCurrentVersionId: currentId, statement: forecastPublicationStatement,
         operationKey: expect.any(String), reviewedScopeSha256: edition.scopeSha256 }]);
     } finally {
@@ -234,7 +234,7 @@ describe("IMBC forecast administration", () => {
     await user.click(screen.getByRole("button", { name: label.next }));
     await screen.findByText(label.versionStates.superseded);
     await user.click(screen.getByRole("link", { name: /Open forecast through/ }));
-    await screen.findByText(label.supersededEdition.replace("{year}", "2,031"));
+    await screen.findByText(label.supersededEdition.replace("{year}", "2031"));
     await screen.findByText("Synthetic unresolved unit");
     expect(screen.queryByRole("button", { name: label.publishVersion })).toBeNull();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: label.withhold }).disabled).toBe(true);

@@ -119,6 +119,12 @@ export function destinationFor(role: Role, saved: unknown): string {
   // The historical bookmark now opens the caller's own audit journal (AUD-03). No snapshot API is consulted.
   if (pathname === '/admin/audit/snapshots') return can(role, 'audit.read', 'e_administration') ? '/admin/audit' : home;
   if (pathname.startsWith('/admin/audit/snapshots/') && role !== 'director') return home;
+  if (pathname === '/news' && !can(role, 'news.read')) return home;
+  if (pathname === '/admin/content/news' && !can(role, 'news.manage')) return home;
+  if (pathname === '/admin/nda' && role !== 'administrator') return home;
+  if (pathname === '/lps/operator') return role === 'operator' && can(role, 'lps.read', 'g_lps') ? target : home;
+  if (role === 'operator' && (pathname === '/lps' || /^\/lps\/companies(?:\/|$)/.test(pathname))) return home;
+  if (/^\/companies\/[^/]+\/operator-notes$/.test(pathname) && !can(role, 'operator_notes.read', 'd_operator')) return home;
   // GEN-13: the observer's open projects are a separate route, never a grant to staff or operator subroutes.
   if (role === 'observer' && pathname === '/lps') return can(role, 'lps.read_open_projects', 'g_lps') ? target : home;
   if ((pathname === '/lps/audit' || pathname.startsWith('/lps/audit/')) && (role === 'operator' || !can(role, 'lps.read', 'g_lps'))) return home;

@@ -48,6 +48,7 @@ function titleKey(n:Pick<NoticeFeedItem,"event"|"kind"|"subject">,role:Role):str
   case "assignment":return "titles."+(n.kind==="site_inspection"?"surveyTask":n.kind==="agar_assessment"?"agarTask":n.kind==="due_diligence"?"diligenceTask":"assignment");
   case "reviewResult":return "titles."+(n.kind==="verified"?"approved":n.kind==="returned"?"revision":n.kind==="changes"?"changesChecked":"approved");
   case "programme":return "titles."+(role==="director"?"agarProgramme":"agarStatus");
+  case "standard":return n.kind==="str"?"titles.str":n.kind==="ktre"?"titles.ktre":"titles.standard";
   case "freshness":return n.kind==="second_notice"?"titles.freshnessSecond":n.kind==="unresponsive_notice"?"titles.freshnessUnresponsive":"events.freshness";
   case "account":return n.kind&&ACCOUNT_TITLES[n.kind]?"titles."+ACCOUNT_TITLES[n.kind]:"events.account";
   default:return (TITLED.has(n.event)?"titles.":"events.")+n.event;
@@ -55,7 +56,7 @@ function titleKey(n:Pick<NoticeFeedItem,"event"|"kind"|"subject">,role:Role):str
 }
 /** Все заголовки, которыми событие может показаться роли: по ним поиск находит события на любой странице. */
 function titleKeys(event:NoticeEvent,role:Role):string[]{
- const kinds:Record<string,(string|null)[]>={review:["profile","changes"],assignment:["site_inspection","agar_assessment","due_diligence",null],reviewResult:["verified","returned","changes"],freshness:["quarter_notice","second_notice","unresponsive_notice"],account:[...Object.keys(ACCOUNT_TITLES),null]};
+ const kinds:Record<string,(string|null)[]>={standard:["str","ktre",null],review:["profile","changes"],assignment:["site_inspection","agar_assessment","due_diligence",null],reviewResult:["verified","returned","changes"],freshness:["quarter_notice","second_notice","unresponsive_notice"],account:[...Object.keys(ACCOUNT_TITLES),null]};
  const subjects=event==="incoming"||event==="reply"?["IMBC",null]:[null];
  return [...new Set((kinds[event]??[null]).flatMap(kind=>subjects.map(subject=>titleKey({event,kind,subject},role))))];
 }
@@ -67,7 +68,12 @@ function useNoticeText(role:Role){
   if(n.event==="incoming"||n.event==="reply"||n.event==="diligence")return n.detail??"";
   if(n.event==="exportReady"||n.event==="subscription")return [n.subject,n.reference].filter(Boolean).join(", ");
   if(n.event==="standard")return n.subject??"";
-  if(n.event==="certificate")return n.count?t("bodies.certificate",{count:n.count,n:f.number(n.count)}):"";
+  if(n.event==="certificate") {
+   if(!n.count)return "";
+   const text=t("bodies.certificate",{count:n.count,n:f.number(n.count)});
+   const deadline=n.reference && /^\d{4}-\d{2}-\d{2}$/.test(n.reference) ? f.dateNumeric(n.reference) : null;
+   return deadline ? text+" · "+t("bodies.certificateDate",{date:deadline}) : text;
+  }
   if(n.event==="freshness")return t(n.kind==="second_notice"?"bodies.freshnessSecond":n.kind==="unresponsive_notice"?"bodies.freshnessUnresponsive":"bodies.freshness");
   if(n.event==="critical")return t("critical."+(n.kind&&["account.blocked","pull_api.revoked","auth.locked_out","failed"].includes(n.kind)?n.kind.replaceAll(".","_"):"failed"));
   if(n.event==="surveyed"||n.event==="unlocked"||n.event==="subscriptionPause")return t("bodies."+n.event);

@@ -95,7 +95,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
   const eligible = view.expanded;
   // IMBC-11, REV-07: "Published" only when operators see the company; a verified profile without a
   // green or amber due-diligence result is "Verified" with a neutral note (no check details, GEN-08).
-  const live = eligible && view.visibleToOperators;
+  const live = view.published && view.visibleToOperators;
   const first = view.remarks[0];
   return (
     <section className="space-y-5" data-screen="MFR-01" data-lifecycle={lifecycle}>
@@ -103,7 +103,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
       {lifecycle === "needs_revision" && (
         <section className="rounded-[8px] border border-amber-200 bg-amber-50 p-4 space-y-3" data-manufacturer-remarks>
           <div className="flex items-center gap-2">
-            <Badge tone="warning" label={t("state.needs_revision")} />
+            {!view.published && <Badge tone="warning" label={t("state.needs_revision")} />}
             <h2 className="section-title">{t(view.remarks.length ? "remarksTitle" : "allRemarksFixed")}</h2>
           </div>
           <ul className="space-y-2">
@@ -150,11 +150,11 @@ function Overview({ view }: { view: ManufacturerPortal }) {
               </h2>
               <div className="flex flex-wrap gap-2">
                 <Badge
-                  label={t(live ? "published" : eligible ? "verifiedHidden" : "state." + lifecycle)}
+                  label={t(live ? "published" : view.published ? "verifiedHidden" : "state." + lifecycle)}
                   tone={
                     live
                       ? "success"
-                      : eligible
+                      : view.published
                         ? "info"
                         : lifecycle === "under_review"
                           ? "info"
@@ -166,7 +166,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
                 {eligible && view.tier && <Badge tone="info" label={tierLabel(view.tier)} />}{" "}
                 {eligible && view.surveyed && <Badge tone="success" label={t("surveyed")} />}
               </div>
-              {eligible && !view.visibleToOperators && (
+              {view.published && !view.visibleToOperators && (
                 <p className="text-sm text-slate-600" data-manufacturer-visibility>
                   {t("verifiedHiddenNotice")}
                 </p>
