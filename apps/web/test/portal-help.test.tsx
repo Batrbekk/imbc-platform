@@ -72,8 +72,9 @@ describe("Role help", () => {
     const { user } = renderRoute("/admin/content/help", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: "Add article" }));
     const d = await screen.findByRole("dialog");
-    await user.type(within(d).getByLabelText("Title"), "New title");
-    await user.selectOptions(within(d).getByLabelText("Status"), "published");
+    // 01.12.2026: статус — чипы-переключатели прототипа (`editorial-check`), а не нативный select.
+    await user.type(within(d).getByRole("textbox", { name: "Title *" }), "New title");
+    await user.click(within(d).getByRole("radio", { name: "Published" }));
     await user.click(within(d).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(within(d).getByRole("alert").textContent).toContain("all three languages"));
     expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);

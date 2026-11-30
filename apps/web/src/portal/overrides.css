@@ -213,3 +213,12 @@
   .profile-document-item--details > :is(a, .profile-file-unavailable) { margin-left: auto; }
   .profile-document-details-label { display: inline; }
 }
+
+/* 01.12.2026: выбор в форме статьи и объявления (`Choice` вместо нативного select) — во всю ширину поля, как
+ * `.admin-form .filter-btn` прототипа; список под ним той же ширины (ChoicePanel). */
+.editorial-form .form-field > .filter-btn,
+.editorial-form .form-field > .toolbar-search {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}

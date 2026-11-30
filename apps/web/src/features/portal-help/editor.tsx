@@ -22,16 +22,14 @@ import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
 import { Filter } from "@/portal/ui/filter";
 import { SearchInput } from "@/portal/ui/search-input";
+import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
+import { Choice } from "@/portal/ui/choice";
 import { DataTable } from "@/portal/ui/data-table";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { EmptyState } from "@/portal/ui/empty-state";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 const langs = ["ru", "kk", "en"] as const;
 type Lang = (typeof langs)[number];
 type Modal =
@@ -66,6 +64,7 @@ function Manager({ context }: { context: string }) {
     [states, S] = useState<string[]>([]),
     [roles, R] = useState<string[]>([]),
     [modal, M] = useState<Modal | null>(null);
+  const snapshot = useRef<{ categories: string[]; roles: string[]; states: string[] } | null>(null);
   const query = useQuery({
     queryKey: ["help", "manager", context],
     queryFn: async ({ signal }) =>
@@ -145,35 +144,48 @@ function Manager({ context }: { context: string }) {
         </div>
         {!phone&&<Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />}
       </header>
-      <div className="filter-panel admin-toolbar">
-        <SearchInput value={q} onChange={v=>{P(1);Q(v)}} placeholder={t("search")} />
-        <Filter
-          id="ed-help-category"
-          label={t("category")}
-          value={categories}
-          options={helpTopics.map((c) => ({ value: c, label: t("topic." + c) }))}
-          onChange={(v) => {P(1);C(v.map(String))}}
-        />
-        <Filter
-          id="ed-help-role"
-          label={t("role")}
-          value={roles}
-          options={ROLES.map((r) => ({ value: r, label: roleNames(r) }))}
-          onChange={(v) => {P(1);R(v.map(String))}}
-        />
-        <Filter
-          id="ed-help-status"
-          label={t("status")}
-          value={states}
-          options={helpStates.map((s) => ({ value: s, label: t(s) }))}
-          onChange={(v) => {P(1);S(v.map(String))}}
-        />
-        {!!(q || roles.length || states.length || categories.length) && <Button label={t("reset")} onClick={reset} />}
-      </div>
+      {/* 01.12.2026: на телефоне поиск и кнопка «Фильтры» над шторкой, как в прототипе (`ui.filterPanel`). */}
+      <MobileFilterDrawer
+        scope="editorialHelp"
+        count={categories.length + roles.length + states.length}
+        search={<SearchInput value={q} onChange={v=>{P(1);Q(v)}} placeholder={t("search")} />}
+        onOpen={() => { snapshot.current = { categories, roles, states }; }}
+        onApply={() => { snapshot.current = null; }}
+        onCancel={() => { if (snapshot.current) { C(snapshot.current.categories); R(snapshot.current.roles); S(snapshot.current.states); } snapshot.current = null; }}
+        onReset={() => { P(1); C([]); R([]); S([]); }}
+      >
+        {(searchControl) => (
+          <div className="admin-toolbar">
+            {searchControl}
+            <Filter
+              id="ed-help-category"
+              label={t("category")}
+              value={categories}
+              options={helpTopics.map((c) => ({ value: c, label: t("topic." + c) }))}
+              onChange={(v) => {P(1);C(v.map(String))}}
+            />
+            <Filter
+              id="ed-help-role"
+              label={t("role")}
+              value={roles}
+              options={ROLES.map((r) => ({ value: r, label: roleNames(r) }))}
+              onChange={(v) => {P(1);R(v.map(String))}}
+            />
+            <Filter
+              id="ed-help-status"
+              label={t("status")}
+              value={states}
+              options={helpStates.map((s) => ({ value: s, label: t(s) }))}
+              onChange={(v) => {P(1);S(v.map(String))}}
+            />
+            {!phone && !!(q || roles.length || states.length || categories.length) && <Button small icon="x" label={t("reset")} onClick={reset} />}
+          </div>
+        )}
+      </MobileFilterDrawer>
       {!filtered.length ? (
         <EmptyState title={t("empty")} action={<Button label={t("reset")} onClick={reset} />} />
       ) : phone ? (
-        <div className="imbc-card overflow-hidden">
+        <>
           <MobileCardList label={t("centre")}>
             {visible.map((a) => (
               <MobileRowCard
@@ -190,7 +202,7 @@ function Manager({ context }: { context: string }) {
               />
             ))}
           </MobileCardList>{pager}
-        </div>
+        </>
       ) : (
         <DataTable<HelpArticle>
           rows={visible} footer={pager}
@@ -302,6 +314,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
   return (
     <Panel
       open
+      icon={kind === "delete" ? "trash" : kind === "contact" ? "envelope-simple" : "article"}
       title={t(verb)}
       onClose={() => {
         if (!busyRef.current) close();
@@ -331,7 +344,8 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
     >
       {kind === "contact" ? (
         <Field label={t("supportEmail")} id="public-help-email">
-          <Input
+          <input
+            className={inputClass}
             id="public-help-email"
             type="email"
             maxLength={254}
@@ -344,95 +358,135 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
       ) : kind === "visibility" ? (
         <p>{a.title[tab] || t("draft")}</p>
       ) : (
-        <div className="space-y-4">
-          <Tabs value={tab} onValueChange={(v) => T(v as Lang)}>
-            <TabsList aria-label={t("languages")}>
-              {langs.map((l) => (
-                <TabsTrigger key={l} value={l}>
-                  {l.toUpperCase()}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {langs.map((l) => (
-              <TabsContent key={l} value={l}>
-                {editing ? (
-                  <div className="space-y-4">
-                    <Field id={"ed-title-" + l} label={t("title")}>
-                      <Input
-                        id={"ed-title-" + l}
-                        value={a.title[l]}
-                        maxLength={240}
-                        onChange={(e) => set({ ...a, title: { ...a.title, [l]: e.target.value } })}
-                      />
-                    </Field>
-                    <Field id={"ed-body-" + l} label={t("body")}>
-                      <Textarea
-                        id={"ed-body-" + l}
-                        rows={7}
-                        value={a.content[l]}
-                        maxLength={12000}
-                        onChange={(e) => set({ ...a, content: { ...a.content, [l]: e.target.value } })}
-                      />
-                    </Field>
-                  </div>
-                ) : (
-                  <>
-                    <h2 className="section-title">{a.title[l] || t("draft")}</h2>
-                    <p className="whitespace-pre-line">{a.content[l]}</p>
-                  </>
-                )}
-              </TabsContent>
-            ))}
-          </Tabs>
+        // 01.12.2026: форма статьи по `editorial-form` прототипа — категория выбором портала, роли и статус чипами,
+        // языки вкладками портала, поля — классами `F.input`, без нативных select и чекбоксов shadcn.
+        <form
+          id="editorial-form"
+          className="editorial-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
           {editing ? (
             <>
-              <Field label={t("category")} id="ed-help-topic">
-                <select
-                  className={inputClass}
+              <Field label={t("category") + " *"} id="ed-help-topic">
+                <Choice
                   id="ed-help-topic"
+                  name="category"
+                  ariaLabel={t("category")}
                   value={a.category}
-                  onChange={(e) => set({ ...a, category: e.target.value as HelpFields["category"] })}
-                >
-                  {helpTopics.map((c) => (
-                    <option key={c} value={c}>
-                      {t("topic." + c)}
-                    </option>
-                  ))}
-                </select>
+                  options={helpTopics.map((c) => ({ value: c, label: t("topic." + c) }))}
+                  onChange={(v) => {
+                    const next = helpTopics.find((c) => c === v);
+                    if (next) set({ ...a, category: next });
+                  }}
+                />
               </Field>
-              <fieldset>
-                <legend>{t("roles")}</legend>
-                {ROLES.map((role) => (
-                  <label key={role} className="flex items-center gap-2 py-1">
-                    <Checkbox
-                      checked={a.roles.includes(role)}
-                      onCheckedChange={(v) =>
-                        set({ ...a, roles: v ? [...a.roles, role] : a.roles.filter((x) => x !== role) })
-                      }
-                    />
-                    {r(role)}
-                  </label>
-                ))}
+              <fieldset className="editorial-field">
+                <legend>{t("roles")} *</legend>
+                <div className="editorial-chips">
+                  {ROLES.map((role) => (
+                    <label key={role} className="editorial-check">
+                      <input
+                        type="checkbox"
+                        name="roles"
+                        value={role}
+                        checked={a.roles.includes(role)}
+                        onChange={(e) =>
+                          set({ ...a, roles: e.target.checked ? [...a.roles, role] : a.roles.filter((x) => x !== role) })
+                        }
+                      />
+                      {r(role)}
+                    </label>
+                  ))}
+                </div>
               </fieldset>
-              <Field label={t("status")} id="ed-help-state">
-                <select
-                  className={inputClass}
-                  id="ed-help-state"
-                  value={a.state}
-                  onChange={(e) => set({ ...a, state: e.target.value as HelpFields["state"] })}
-                >
-                  {helpStates.map((s) => (
-                    <option key={s} value={s}>
-                      {t(s)}
-                    </option>
+              <fieldset className="editorial-field">
+                <legend>{t("status")} *</legend>
+                <div className="editorial-chips">
+                  {helpStates.map((state) => (
+                    <label key={state} className="editorial-check">
+                      <input
+                        type="radio"
+                        name="status"
+                        value={state}
+                        checked={a.state === state}
+                        onChange={() => set({ ...a, state })}
+                      />
+                      {t(state)}
+                    </label>
                   ))}
-                </select>
-              </Field>
+                </div>
+              </fieldset>
             </>
           ) : null}
-        </div>
+          <div role="tablist" aria-label={t("languages")} className="final-tabs editorial-languages">
+            {langs.map((l, i) => (
+              <button
+                type="button"
+                key={l}
+                id={"ed-help-tab-" + l}
+                role="tab"
+                aria-controls={"ed-help-fields-" + l}
+                aria-selected={tab === l}
+                tabIndex={tab === l ? 0 : -1}
+                data-ed-language={l}
+                onClick={() => T(l)}
+                onKeyDown={(e) => {
+                  const n = e.key === "ArrowRight" ? (i + 1) % 3 : e.key === "ArrowLeft" ? (i + 2) % 3 : e.key === "Home" ? 0 : e.key === "End" ? 2 : -1;
+                  if (n >= 0) {
+                    e.preventDefault();
+                    T(langs[n]!);
+                    document.getElementById("ed-help-tab-" + langs[n])?.focus();
+                  }
+                }}
+              >
+                {{ ru: "РУС", kk: "ҚАЗ", en: "ENG" }[l]}
+                {editing && (
+                  <i className="ph ph-check-circle" data-ed-complete="" hidden={!a.title[l].trim() || !a.content[l].trim()} aria-hidden="true" />
+                )}
+              </button>
+            ))}
+          </div>
+          {langs.map((l) => (
+            <section key={l} role="tabpanel" aria-labelledby={"ed-help-tab-" + l} id={"ed-help-fields-" + l} className="editorial-fields" hidden={tab !== l}>
+              {editing ? (
+                <>
+                  <Field id={"ed-title-" + l} label={t("title") + " *"}>
+                    <input
+                      id={"ed-title-" + l}
+                      className={inputClass}
+                      lang={l}
+                      value={a.title[l]}
+                      maxLength={240}
+                      onChange={(e) => set({ ...a, title: { ...a.title, [l]: e.target.value } })}
+                    />
+                  </Field>
+                  <Field id={"ed-body-" + l} label={t("body") + " *"}>
+                    <textarea
+                      id={"ed-body-" + l}
+                      className={inputClass + " admin-textarea"}
+                      lang={l}
+                      rows={7}
+                      value={a.content[l]}
+                      maxLength={12000}
+                      onChange={(e) => set({ ...a, content: { ...a.content, [l]: e.target.value } })}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <div className="editorial-preview">
+                  <h3 className="section-title">{a.title[l] || t("draft")}</h3>
+                  <p>{a.content[l]}</p>
+                </div>
+              )}
+            </section>
+          ))}
+        </form>
       )}
-      {failure && <p role="alert">{t(failure)}</p>}
+      {failure && <p className="admin-error" role="alert">{t(failure)}</p>}
     </Panel>
   );
 }

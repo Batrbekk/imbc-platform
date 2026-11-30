@@ -27,6 +27,8 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { SearchInput } from "@/portal/ui/search-input";
 import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { Pagination } from "@/portal/ui/pagination";
+import { Choice } from "@/portal/ui/choice";
+import { Field, inputClass } from "@/portal/ui/field";
 const langs = ["ru", "kk", "en"] as const;
 type Lang = (typeof langs)[number];
 type Modal = { kind: "edit" | "preview" | "delete" | "visibility"; item: PortalNewsEditorialEntry } | { kind: "new" };
@@ -303,6 +305,7 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
         if (!busy) close();
       }}
       kind={initial.kind === "preview" ? "news-preview" : "ed-news"}
+      icon={initial.kind === "delete" ? "trash" : "newspaper"}
       dirty={dirty}
       footer={
         <>
@@ -419,84 +422,83 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
               className="editorial-fields"
               hidden={l !== v}
             >
-              <label>
-                {t("headline")} *
+              <Field id={"ed-news-title-" + v} label={t("headline") + " *"}>
                 <input
-                  className="final-input"
+                  id={"ed-news-title-" + v}
+                  className={inputClass}
                   lang={v}
                   value={p.title[v]}
                   maxLength={240}
                   onChange={(e) => change("title", { ...p.title, [v]: e.target.value })}
                 />
-              </label>
-              <label>
-                {t("body")} *
+              </Field>
+              <Field id={"ed-news-body-" + v} label={t("body") + " *"}>
                 <textarea
+                  id={"ed-news-body-" + v}
                   rows={5}
-                  className="final-input admin-textarea"
+                  className={inputClass + " admin-textarea"}
                   lang={v}
                   value={p.body[v]}
                   maxLength={10000}
                   onChange={(e) => change("body", { ...p.body, [v]: e.target.value })}
                 />
-              </label>
+              </Field>
             </section>
           ))}
           {old?.source !== "auto" && (
             <>
-              <label>
-                {t("category")}
-                <select
-                  className="final-input"
+              {/* 01.12.2026: выбор категории, компании и раздела профиля — `Choice` портала шириной с поле, не нативный select. */}
+              <Field id="ed-news-category" label={t("category")}>
+                <Choice
+                  id="ed-news-category"
+                  name="category"
+                  ariaLabel={t("category")}
+                  fieldPopover
                   value={p.category}
-                  onChange={(e) => change("category", e.target.value as PortalNewsWrite["category"])}
-                >
-                  {PORTAL_NEWS_CATEGORIES.map((v) => (
-                    <option value={v} key={v}>
-                      {t("categories." + v)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <SearchInput value={cq} onChange={Q} placeholder={t("search")} />
-              <label>
-                {t("company")}
-                <select
-                  className="final-input"
+                  options={PORTAL_NEWS_CATEGORIES.map((v) => ({ value: v, label: t("categories." + v) }))}
+                  onChange={(v) => {
+                    const next = PORTAL_NEWS_CATEGORIES.find((c) => c === v);
+                    if (next) change("category", next);
+                  }}
+                />
+              </Field>
+              <Field id="ed-news-company" label={t("company")}>
+                <SearchInput value={cq} onChange={Q} placeholder={t("search")} />
+                <Choice
+                  id="ed-news-company"
+                  name="profileId"
+                  ariaLabel={t("company")}
+                  fieldPopover
                   value={p.profileId ?? ""}
-                  onChange={(e) => {
-                    const id = e.target.value;
+                  options={[
+                    { value: "", label: t("notSelected") },
+                    ...(old?.profileId && !choices.data?.some((c) => c.id === old.profileId)
+                      ? [{ value: old.profileId, label: old.companyName ?? "IMBC" }]
+                      : []),
+                    ...(choices.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                  onChange={(id) => {
                     set((v) => ({ ...v, profileId: id || null, target: id ? "about" : null }));
                     D(true);
                   }}
-                >
-                  <option value="">{t("notSelected")}</option>
-                  {old?.profileId && !choices.data?.some((c) => c.id === old.profileId) && (
-                    <option value={old.profileId}>{old.companyName ?? "IMBC"}</option>
-                  )}
-                  {choices.data?.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </Field>
               {choices.isError && <ErrorState title={t("error")} onRetry={() => void choices.refetch()} />}
               {p.profileId && (
-                <label>
-                  {t("openProfile")}
-                  <select
-                    className="final-input"
+                <Field id="ed-news-target" label={t("openProfile")}>
+                  <Choice
+                    id="ed-news-target"
+                    name="target"
+                    ariaLabel={t("openProfile")}
+                    fieldPopover
                     value={p.target ?? "about"}
-                    onChange={(e) => change("target", e.target.value as PortalNewsWrite["target"])}
-                  >
-                    {PORTAL_NEWS_TARGETS.map((v) => (
-                      <option value={v} key={v}>
-                        {t("targets." + v)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={PORTAL_NEWS_TARGETS.map((v) => ({ value: v, label: t("targets." + v) }))}
+                    onChange={(v) => {
+                      const next = PORTAL_NEWS_TARGETS.find((x) => x === v);
+                      if (next) change("target", next);
+                    }}
+                  />
+                </Field>
               )}
             </>
           )}
