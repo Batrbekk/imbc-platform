@@ -198,7 +198,8 @@
       "test/native-cohort.test.ts",
       "test/freshness-calendar.test.ts",
       "test/confirmed-deadlock-retry.test.ts",
-      "test/identity-create-problem.test.ts"
+      "test/identity-create-problem.test.ts",
+      "test/adata-prototype-snapshot.test.ts"
     ],
     "release2_forecast": [
       "test/forecast-foundation.integration.test.ts"
@@ -252,6 +253,9 @@
     ],
     "migration_invites": [
       "test/migration-invites.integration.test.ts"
+    ],
+    "adata_snapshot": [
+      "test/adata-prototype-snapshot.integration.test.ts"
     ]
   },
   "separateSeed31Process": "Immutable175-member archive, actual old source and original policy76; no-reset phase preserves all hashes and exactly approved policy4",
