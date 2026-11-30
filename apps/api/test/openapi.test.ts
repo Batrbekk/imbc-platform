@@ -161,7 +161,7 @@ describe('OpenAPI 3.1: Operator Pull API', () => {
       in: 'query', description: expect.stringContaining('returns 403'), schema: { type: 'array', items: { enum: ['cooperation', 'visits', 'notes'] } },
     });
     expect(parameters?.find(({ name }) => name === 'tier')).toMatchObject({
-      in: 'query', style: 'form', explode: false, schema: { type: 'array', items: { enum: ['tier_1', 'tier_2'] } },
+      in: 'query', style: 'form', explode: false, schema: { type: 'array', items: { enum: ['tier_1', 'tier_2', 'tier_3'] } },
     });
     expect(parameters?.find(({ name }) => name === 'surveyed')?.schema)
       .toEqual({ type: 'string', enum: ['true', 'false', '1', '0'] });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { csv } from './catalog.js';
-import { PROFILE_STATUSES } from './enums.js';
+import { PROFILE_STATUSES, PROFILE_TIERS } from './enums.js';
 import { SECTION_KINDS, SECTION_REVISION_STATES } from './profile-sections.js';
 import { profileReviewDecisionSchema, profileReviewSubjectSchema } from './profile-submission.js';
 import { profileOwnReviewDecisionSchema, profileOwnReviewItemLabelSchema } from './profile-review-details.js';
@@ -224,7 +224,13 @@ export const reviewSectionDecisionResultSchema = z.strictObject({
   decisions: z.array(profileReviewDecisionSchema).min(1),
 });
 export type ReviewSectionDecisionResult = z.infer<typeof reviewSectionDecisionResultSchema>;
-export const reviewSubmitResultInputSchema = z.strictObject({});
+/**
+ * Решение владельца 30.11.2026: в «Одобрить и опубликовать» первичной анкеты эксперт выбирает уровень Tier
+ * (вместо вычисления по IMBC-19…21). Ключ необязателен для совместимости с прежним клиентом (NFR-06); у правок
+ * опубликованного профиля уровень не передаётся (сервер отвечает 422); при возврате первичной анкеты он не записывается.
+ */
+export const reviewSubmitResultInputSchema = z.strictObject({ tier: z.enum(PROFILE_TIERS).optional() });
+export type ReviewSubmitResultInput = z.infer<typeof reviewSubmitResultInputSchema>;
 export const reviewSubmitResultSchema = z.strictObject({
   profileId: uuid,
   assignmentId: uuid,

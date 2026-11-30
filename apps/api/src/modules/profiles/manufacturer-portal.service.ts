@@ -1,4 +1,4 @@
-import { manufacturerPortalSchema, manufacturerPreviewSchema } from '@imbc/contracts';
+import { manufacturerPortalSchema, manufacturerPreviewSchema, type ProfileTier } from '@imbc/contracts';
 import { Controller, Get, Inject, Injectable, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'drizzle-orm';
@@ -12,6 +12,7 @@ import { PG_POOL } from '../../database/database.module.js';
 import { Auth, Can } from '../auth/guards.js';
 import type { AuthContext, AuthUser } from '../auth/auth.types.js';
 import { siteSurveyedPredicate } from '../site-survey/survey-state.js';
+import { effectiveTier, selectedTierSql } from './profile-tier.js';
 import { runOwnProfileAction } from './own-profile-action.js';
 import { selectedCandidateRevisionId } from './profile-candidate.js';
 
@@ -39,6 +40,7 @@ export class ManufacturerPortalService {
             visible: boolean;
             currentNda: boolean;
             surveyed: boolean;
+            selectedTier: ProfileTier | null;
             agarProgramme: unknown;
             lastConfirmedAt: string | null;
             asOfDate: string;
@@ -65,7 +67,7 @@ export class ManufacturerPortalService {
             where v.is_current and v.body ~ '[^[:space:]]' and a.user_account_id=${actor.id} and a.organization_id=o.id and
               (exists(select 1 from public.nda_acceptance n where n.account_nda_acceptance_id=a.id and n.profile_id=${p.id} and n.organization_id=o.id and n.nda_version_id=v.id)
               or exists(select 1 from public.nda_acceptance_bridge b where b.account_nda_acceptance_id=a.id and b.profile_id=${p.id} and b.organization_id=o.id and b.nda_version_id=v.id))) as "currentNda",
-          ${siteSurveyedPredicate(p.id, p.organizationId)} as surveyed,
+          ${siteSurveyedPredicate(p.id, p.organizationId)} as surveyed,${selectedTierSql(sql`${p.id}`)} as "selectedTier",
           (select max(received_at) from assignments) as "submittedAt",
           (select jsonb_build_object('year',a.program_year,'status',a.status) from public.agar_program_participant a where a.profile_id=${p.id} and a.program_year<=extract(year from current_timestamp at time zone 'Asia/Almaty') order by a.program_year desc limit 1) as "agarProgramme",
           (select to_char(max(c.confirmed_at) at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from public.update_confirmation c where c.profile_id=${p.id} and c.organization_id=o.id and c.kind='quarter') as "lastConfirmedAt",
@@ -95,7 +97,7 @@ export class ManufacturerPortalService {
             visibleToOperators: verified && r!.visible,
             expanded: ['verified', 'pending_changes'].includes(r!.lifecycle),
             currentNdaAccepted: r!.currentNda,
-            tier: verified ? (r!.surveyed ? 'tier_2' : 'tier_1') : null,
+            tier: verified ? effectiveTier(r!.selectedTier, r!.surveyed) : null,
             surveyed: verified && r!.surveyed,
             updatedAt: p.updatedAt.toISOString(),
             submittedAt: r!.submittedAt ? new Date(r!.submittedAt).toISOString() : null,

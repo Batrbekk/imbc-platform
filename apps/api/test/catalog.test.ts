@@ -44,14 +44,26 @@ describe('условия фильтров каталога (OPR-02, OPR-04)', ()
 
     const [tier, ...rest] = conditions({ tier: 'tier_2' });
     expect(rest).toEqual([]);
-    expect(tier!.sql).toContain('"tier"');
+    // Решение владельца 30.11.2026: уровень — выбор эксперта, не ниже Tier 2 при обследовании; не сгенерированная колонка.
+    expect(tier!.sql).toContain('profile_tier_selection');
+    expect(tier!.sql).not.toContain('"catalog_visible"."tier"');
     expect(tier!.params).toEqual(['tier_2']);
   });
 
   it('несколько тиров — одно условие с OR внутри фильтра (OPR-04)', () => {
     const [tier, ...rest] = conditions({ tier: 'tier_1,tier_2' });
     expect(rest).toEqual([]);
-    expect(tier!.sql).toMatch(/"catalog_visible"\."tier" in \(\$1, \$2\)/);
+    expect(tier!.sql).toMatch(/^greatest\(coalesce\(\(select s\.tier from profile_tier_selection s where s\.profile_id="catalog_visible"\."profile_id"\),'tier_1'::profile_tier\),case when "catalog_visible"\."site_surveyed" then 'tier_2'::profile_tier else 'tier_1'::profile_tier end\) in \(\$1, \$2\)$/);
     expect(tier!.params).toEqual(['tier_1', 'tier_2']);
+  });
+
+  it('«Tier 3» прототипа: уровень компании Tier 3 или продукция Tier 3 — одно условие с OR (tierMatches)', () => {
+    const [either, ...rest] = conditions({ tier: 'tier_3', productTier3: 'true' });
+    expect(rest).toEqual([]);
+    expect(either!.sql).toMatch(/^\(.* in \(\$1\) or \(\s*catalog_projection_current\("catalog_visible"\."profile_id"\) and exists/s);
+    expect(either!.params).toEqual(['tier_3']);
+    // Без tier_3 в списке фильтры по-прежнему через AND (OPR-04).
+    expect(conditions({ tier: 'tier_2', productTier3: 'true' })).toHaveLength(2);
+    expect(conditions({ productTier3: 'false' })).toHaveLength(1);
   });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { catalogVerifiedSectionsSchema } from './catalog-company.js';
 import { SECTION_KINDS } from './profile-sections.js';
+import { PROFILE_TIERS } from './enums.js';
 
 /** MFR-01: the private workspace follows its review; publication stays per section (REV-08). */
 export const manufacturerPortalSchema = z.strictObject({
@@ -18,7 +19,7 @@ export const manufacturerPortalSchema = z.strictObject({
   visibleToOperators: z.boolean(),
   expanded: z.boolean(),
   currentNdaAccepted: z.boolean(),
-  tier: z.enum(['tier_1', 'tier_2']).nullable(),
+  tier: z.enum(PROFILE_TIERS).nullable(),
   surveyed: z.boolean(),
   agarProgramme: z
     .strictObject({

@@ -56,6 +56,7 @@ export * from './portal-diligence.js';
 export * from './sme-diligence-journal.js';
 export * from './sme-tasks.js';
 export * from './sme-agar-field.js';
+export * from './profile-tier.js';
 
 export * from './operator-private-work.js';
 export * from './audit-event-context.js';

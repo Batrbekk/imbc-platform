@@ -62,8 +62,8 @@ export class ReviewActionsController {
   @Post('submit-result')
   @Can('profile.verify')
   submitResult(@Auth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
-    parseOrThrow(reviewSubmitResultInputSchema, body);
-    return this.workbench.submitResult(auth.user, id, auditIp(req));
+    const input = parseOrThrow(reviewSubmitResultInputSchema, body);
+    return this.workbench.submitResult(auth.user, id, auditIp(req), input.tier);
   }
 }
 

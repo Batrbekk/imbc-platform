@@ -53,7 +53,12 @@ export function effectiveSurveyState(
   };
 }
 
-/** IMBC-19/20: verification is tier 1; the survey mark makes tier 2. Visibility is a separate DD rule. */
-export function profileSurveyTier(verified: boolean, surveyed: boolean): 1 | 2 | null {
-  return verified ? surveyed ? 2 : 1 : null;
+/**
+ * IMBC-19/20: verification is tier 1; the survey mark makes tier 2. Visibility is a separate DD rule.
+ * Решение владельца 30.11.2026: `selected` — уровень, выбранный экспертом; действующее обследование держит не ниже 2.
+ */
+export function profileSurveyTier(verified: boolean, surveyed: boolean, selected: 1 | 2 | 3 | null = null): 1 | 2 | 3 | null {
+  if (!verified) return null;
+  const base = selected ?? 1;
+  return surveyed && base < 2 ? 2 : base;
 }

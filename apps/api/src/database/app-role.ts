@@ -99,6 +99,9 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE UPDATE,DELETE,TRUNCATE ON public.sme_planned_inspection_site FROM ${name}`);
     if((await client.query("select to_regclass('public.sme_diligence_run') is not null as ok")).rows[0]?.ok)
       await client.query(`REVOKE DELETE,TRUNCATE ON public.sme_diligence_run FROM ${name}`);
+    // Решение владельца 30.11.2026: выбор Tier экспертом — одна текущая строка на профиль (upsert), история — в аудите.
+    if((await client.query("select to_regclass('public.profile_tier_selection') is not null as ok")).rows[0]?.ok)
+      await client.query(`REVOKE DELETE,TRUNCATE ON public.profile_tier_selection FROM ${name}`);
     const surveyPolicyLock = await client.query<{ exists: boolean }>(
       "SELECT to_regprocedure('site_survey_lock_notification_policy()') IS NOT NULL AS exists",
     );

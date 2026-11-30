@@ -1,6 +1,7 @@
 import { catalogPublicCompanySchema, productCapacitySchema, type CatalogPublicCompany } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
+import { effectiveTierSql } from '../profiles/profile-tier.js';
 import { fileJoins, fileMetadata, itemIsVerified, reportMetadata, verifiedFile } from './catalog-company-batch-sql.js';
 
 type PublicAccess = { focal: boolean; tier3: boolean };
@@ -52,7 +53,7 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
     SELECT jsonb_build_object(
       'contractVersion',2,'view','public','profileId',p.profile_id,'bin',p.bin,'nameEn',p.name_en,'nameRu',p.name_ru,
       'region',p.region,'commodityGroups',p.commodity_groups,'tnvedCodes',p.tnved_codes,'mainTnved',p.main_tnved,
-      'headcountTotal',p.headcount_total,'siteSurveyed',survey.report IS NOT NULL,'tier',CASE WHEN survey.report IS NULL THEN 'tier_1' ELSE 'tier_2' END,
+      'headcountTotal',p.headcount_total,'siteSurveyed',survey.report IS NOT NULL,'tier',${effectiveTierSql(sql`p.profile_id`,sql`survey.report IS NOT NULL`)},
       'siteSurvey',survey.report,'unifiedRegister',p.unified_register,'worksWithCount',works_with_major_count(p.profile_id),
       'updateStatus',p.update_status,'pendingChanges',p.pending_changes,
       'verifiedAt',to_char(p.verified_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),

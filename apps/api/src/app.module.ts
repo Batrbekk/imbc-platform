@@ -163,6 +163,7 @@ import {
   ImbcRecordsOptionsController,
 } from './modules/imbc-records/imbc-records.controller.js';
 import { ImbcRecordsService } from './modules/imbc-records/imbc-records.service.js';
+import { ProfileTierController, ProfileTierService } from './modules/profiles/profile-tier.service.js';
 import { FilePublicationReconciliationService } from './modules/site-survey/file-publication-reconciliation.service.js';
 import { AgarCdpController } from './modules/agar-cdp/agar-cdp.controller.js';
 import { AgarRequestsController } from './modules/agar-cdp/agar-requests.controller.js';
@@ -258,6 +259,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     SiteSurveyRequestsController,
     SiteSurveyUploadController,
     ImbcNotesController,
+    ProfileTierController,
     ImbcEngagementController,
     ImbcProductContextController,
     ImbcRecordsOptionsController,
@@ -307,6 +309,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     SiteSurveyUploadService,
     SiteSurveyUploadGuard,
     ImbcRecordsService,
+    ProfileTierService,
     AgarCdpService,
     AgarRequestsService,
     AgarCdpUploadService,

@@ -12,6 +12,7 @@ import {
   type ReviewSectionDecisionInput,
   type ReviewSectionDecisionResult,
   type Action,
+  type ProfileTier,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
@@ -36,6 +37,7 @@ import { ownSections, type StoredSection } from './profile-store.js';
 import { validateFrozenSubmissionFiles } from './submission-file-evidence.js';
 import { rebuildVerifiedCatalogProjection } from '../due-diligence/catalog-projection.js';
 import { ReviewScopeDenied, runReviewAction } from '../reviews/review-scope.js';
+import { writeTierSelection } from './profile-tier.service.js';
 import { buildReviewResultNotificationParams } from '../reviews/review-result-notification.js';
 
 const forbidden = () => new ReviewScopeDenied();
@@ -559,6 +561,8 @@ export class ProfileReviewService {
     actor: AuthUser,
     assignmentId: string,
     options: ProfileReviewOptions = {},
+    /** Решение владельца 30.11.2026: Tier из «Одобрить и опубликовать» первичной анкеты; без него — прежнее правило. */
+    tier?: ProfileTier,
   ): Promise<ProfileReviewResult> {
     return this.run(actor, assignmentId, 'submit-result', options, async (tx, queueDb, graph) => {
       const evidence = await profileReviewEvidence(tx, graph);
@@ -604,6 +608,11 @@ export class ProfileReviewService {
           'Принятые разделы не образуют согласованный профиль.',
         );
       const status = initial && !allAccepted ? 'returned' : 'verified';
+      // Уровень выбирают только при первой публикации: у правок опубликованного профиля — 422. Если первичная
+      // анкета всё же возвращается (сохранённое отклонение раздела без новой проверки), выбор не записывается.
+      if (tier !== undefined && !initial)
+        throw new ProblemException(422, 'tier_not_applicable', 'Уровень Tier выбирают только при публикации первичной анкеты.');
+      const chosenTier = status === 'verified' ? tier : undefined;
       const newAccepted = await tx.execute<{ id: string }>(sql`select quarterly_review_new_decisions(${assignmentId}::uuid,${JSON.stringify(verified)}::jsonb) id`);
       const acceptedChanges = !initial && newAccepted.rows.length > 0;
       const closedAt = new Date();
@@ -670,8 +679,20 @@ export class ProfileReviewService {
                   : (graph.profile.quarterAnchorAt ?? localDate(graph.profile.createdAt)),
             verifiedBefore: verified,
             verifiedAfter: publication.revisions ?? verified,
+            ...(chosenTier !== undefined ? { tier: chosenTier } : {}),
           },
         }).returning({ id: auditEntries.id });
+      if (chosenTier !== undefined)
+        await writeTierSelection(tx, {
+          profileId: graph.profile.id,
+          organizationId: graph.profile.organizationId,
+          tier: chosenTier,
+          actor,
+          source: 'initial_review',
+          ip: options.ip ?? null,
+          assignmentId,
+          changedAt: closedAt,
+        });
       await acceptProfileFreshnessReview(tx, assignmentId, finalAudit!.id);
       await rebuildVerifiedCatalogProjection(tx, {
         profileId: graph.profile.id,

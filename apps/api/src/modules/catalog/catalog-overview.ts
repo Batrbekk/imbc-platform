@@ -2,6 +2,7 @@ import type { CatalogFilter, Locale } from '@imbc/contracts';
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
+import { selectedTierSql } from '../profiles/profile-tier.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
 export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products) {
@@ -13,6 +14,7 @@ export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean
 export const lacksPublishedRegion=(profile:SQLWrapper)=>sql`not exists(select from catalog_profile_facet rf where rf.profile_id=${profile} and rf.facet='region')`;
 
 /** Current qualification is both in the public projection and in the exact verified producer graph. */
+// «Tier 3: N» на обзоре (прототип metrics.tier3) — продукция Tier 3 или уровень компании Tier 3, выбранный экспертом.
 export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
   catalog_projection_current(${profile}) and exists (
     select 1 from catalog_tier3_product t
@@ -55,7 +57,7 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
         from(select "group",count(*)::int as count from lines where "group" is not null group by "group") g) as groups,
       (select coalesce(jsonb_agg(t order by t.count desc,t.code),'[]'::jsonb)
         from(select code,"group",label,count(distinct profile_id)::int as count from lines where code is not null group by code,"group",label) t) as types
-      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasCurrentTier3(sql`m.profile_id`)}) as "tier3Manufacturers"`:sql``}
+      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasCurrentTier3(sql`m.profile_id`)} or ${selectedTierSql(sql`m.profile_id`)}='tier_3') as "tier3Manufacturers"`:sql``}
     `)).rows;
   if (!production) throw new Error('Missing overview aggregate');
   const { tier3Manufacturers, ...facts } = production;

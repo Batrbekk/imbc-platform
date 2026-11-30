@@ -58,6 +58,8 @@ import {
   REFERENCE_PROBLEM_CODES,
   referenceFileSchema,
   ROLES,
+  profileTierChangeInputSchema,
+  reviewSubmitResultInputSchema,
   UPDATE_STATUSES,
   updateDictionaryEntrySchema,
 } from '../src/index.js';
@@ -69,8 +71,9 @@ describe('перечисления v1.3 (раздел 3.1, UPD-06)', () => {
     expect(UPDATE_STATUSES).toEqual(['active', 'outdated', 'unresponsive']);
   });
 
-  it('тир профиля — tier_1 и tier_2; tier 3 принадлежит продукту (IMBC-19, IMBC-20, IMBC-21)', () => {
-    expect(PROFILE_TIERS).toEqual(['tier_1', 'tier_2']);
+  it('уровень компании — Tier 1/2/3 по выбору эксперта (решение владельца 30.11.2026 вместо IMBC-19…21)', () => {
+    // tier_3 добавлен последним: порядок перечисления в PostgreSQL — по возрастанию уровня (greatest()).
+    expect(PROFILE_TIERS).toEqual(['tier_1', 'tier_2', 'tier_3']);
   });
 });
 
@@ -711,8 +714,10 @@ describe('фильтры каталога (OPR-02…05)', () => {
   });
 
   it('неизвестный тир отклоняется, пустое значение — без фильтра', () => {
-    expect(() => catalogFilterSchema.parse({ tier: 'tier_3' })).toThrow();
-    expect(() => catalogFilterSchema.parse({ tier: 'tier_1,tier_3' })).toThrow();
+    // Tier 3 компании теперь задаёт эксперт (решение владельца 30.11.2026) — значение фильтра допустимо.
+    expect(catalogFilterSchema.parse({ tier: 'tier_3' }).tier).toEqual(['tier_3']);
+    expect(() => catalogFilterSchema.parse({ tier: 'tier_4' })).toThrow();
+    expect(() => catalogFilterSchema.parse({ tier: 'tier_1,tier_4' })).toThrow();
     expect(catalogFilterSchema.parse({ tier: '' }).tier).toBeUndefined();
     expect(catalogFilterSchema.parse({}).tier).toBeUndefined();
   });
@@ -763,7 +768,7 @@ describe('строка результата каталога (OPR-06)', () => {
     expect(() =>
       catalogItemSchema.parse({
         ...item,
-        tier: 'tier_3',
+        tier: 'tier_4',
         updateStatus: 'active',
       }),
     ).toThrow();
@@ -890,7 +895,8 @@ describe('свой профиль производителя (MAN-41, MAN-46, IM
       verifiedAt: null,
     };
     expect(ownProfileSchema.parse(draft)).toEqual(draft);
-    expect(ownProfileSchema.safeParse({ ...verified, tier: 'tier_3' }).success).toBe(false);
+    expect(ownProfileSchema.safeParse({ ...verified, tier: 'tier_3' }).success).toBe(true);
+    expect(ownProfileSchema.safeParse({ ...verified, tier: 'tier_4' }).success).toBe(false);
     expect(ownProfileSchema.safeParse({ ...verified, completenessPct: 101 }).success).toBe(false);
   });
 });
@@ -953,10 +959,12 @@ describe('дашборд (OPR-31…35)', () => {
   };
 
   it('счётчики по тирам (OPR-32, IMBC-22)', () => {
+    // Прежний кеш и прежний сервер без tier_3 читаются (решение владельца 30.11.2026).
     expect(dashboardSchema.parse(dashboard).tier).toEqual({
       tier_1: 3,
       tier_2: 2,
     });
+    expect(dashboardSchema.parse({ ...dashboard, tier: { tier_1: 3, tier_2: 1, tier_3: 1 } }).tier.tier_3).toBe(1);
     const { tier: _tier, ...withoutTier } = dashboard;
     expect(() => dashboardSchema.parse(withoutTier)).toThrow();
   });
@@ -1217,5 +1225,22 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
   it('ни одна роль не имеет всех прав (GEN-03)', () => {
     const allActions = new Set(Object.values(POLICY_MATRIX).flatMap((r) => Object.keys(r)));
     for (const role of ROLES) expect(Object.keys(POLICY_MATRIX[role]).length).toBeLessThan(allActions.size);
+  });
+});
+
+describe('ручной Tier компании (решение владельца 30.11.2026)', () => {
+  it('«Изменить Tier» принимает только Tier 1/2/3 и без лишних ключей', () => {
+    expect(profileTierChangeInputSchema.parse({ tier: 'tier_3' })).toEqual({ tier: 'tier_3' });
+    expect(profileTierChangeInputSchema.safeParse({ tier: 'tier_4' }).success).toBe(false);
+    expect(profileTierChangeInputSchema.safeParse({}).success).toBe(false);
+    expect(profileTierChangeInputSchema.safeParse({ tier: 'tier_1', profileId: 'x' }).success).toBe(false);
+  });
+  it('итог проверки: Tier необязателен (прежний клиент шлёт {}, NFR-06)', () => {
+    expect(reviewSubmitResultInputSchema.parse({})).toEqual({});
+    expect(reviewSubmitResultInputSchema.parse({ tier: 'tier_2' })).toEqual({ tier: 'tier_2' });
+    expect(reviewSubmitResultInputSchema.safeParse({ tier: 'Tier 2' }).success).toBe(false);
+  });
+  it('запись Tier — только эксперт IMBC (tier.edit, c_imbc, GEN-08)', () => {
+    for (const role of ROLES) expect(can(role, 'tier.edit', 'c_imbc')).toBe(role === 'expert' ? 'all' : null);
   });
 });

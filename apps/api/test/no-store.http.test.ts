@@ -109,7 +109,7 @@ describe('Cache-Control: no-store на ответах API и BFF (NFR-11)', () =
   });
 
   it('400 ошибки проверки и 404 неизвестного адреса — no-store', async () => {
-    const invalid = await fetch(`${base}/api/v1/catalog/search?tier=tier_3`, withSession);
+    const invalid = await fetch(`${base}/api/v1/catalog/search?tier=tier_4`, withSession);
     expect(invalid.status).toBe(400);
     expect(invalid.headers.get('cache-control')).toBe('no-store');
 

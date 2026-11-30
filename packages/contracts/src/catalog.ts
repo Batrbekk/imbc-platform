@@ -172,7 +172,8 @@ const count = z.number().int().min(0);
 /**
  * Дашборд видимых верифицированных производителей (OPR-31…35). Счётчики по статусу
  * актуальности включают все три статуса, unresponsive тоже остаётся на карте (OPR-33, UPD-06).
- * Счётчики по тиру — tier 1 и tier 2 профиля (OPR-32, IMBC-22).
+ * Счётчики по тиру — уровень компании (OPR-32, IMBC-22); tier_3 — выбор эксперта (решение владельца 30.11.2026),
+ * у прежнего кеша и прежнего сервера ключа нет.
  */
 export const dashboardSchema = z.object({
   total: count,
@@ -181,7 +182,7 @@ export const dashboardSchema = z.object({
   siteSurveyed: count,
   unifiedRegister: count,
   updateStatus: z.object({ active: count, outdated: count, unresponsive: count }),
-  tier: z.object({ tier_1: count, tier_2: count }),
+  tier: z.object({ tier_1: count, tier_2: count, tier_3: count.optional() }),
   generatedAt: z.iso.datetime(),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;

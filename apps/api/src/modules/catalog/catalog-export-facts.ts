@@ -3,6 +3,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import type { CatalogExportRow } from './catalog-export.js';
 import { catalogInternalCte } from './catalog-internal-query.js';
+import { effectiveTierSql } from '../profiles/profile-tier.js';
 
 export type CatalogExportWorkBudget = { rows: number; factBytes: number };
 export class CatalogExportWorkLimit extends Error {
@@ -40,6 +41,8 @@ type Facts = {
   headcount: number | null;
   certificates: string;
   visitOn: string | null;
+  /** Уровень компании: выбор эксперта, не ниже Tier 2 при действующем обследовании (решение владельца 30.11.2026). */
+  tier: 'tier_1' | 'tier_2' | 'tier_3';
   tier3: boolean;
   unifiedRegister: boolean;
   worksWithCount: number;
@@ -118,6 +121,7 @@ export async function readCatalogExportRows(
         coalesce(oked.codes,'') AS oked, n.workshop_count AS "workshopCount",n.utilisation_percent::text AS utilisation,
         (people.managers_count::bigint+people.engineers_count::bigint+people.production_workers_count::bigint)::float8 AS headcount,
         coalesce(cert.pairs,'') AS certificates,survey.visit_started_on::text AS "visitOn",
+        ${effectiveTierSql(sql`p.id`,sql`survey.visit_started_on IS NOT NULL`)}::text AS tier,
         coalesce(m.unified_register_registered,false) AS "unifiedRegister",works_with_major_count(p.id) AS "worksWithCount",
         diligence.checked_on::text AS "checkedOn"
       FROM verified p
@@ -170,7 +174,7 @@ export async function readCatalogExportRows(
       c."focalEmail",c."focalPhone",c.oked,commodity_group.code AS "commodityGroup",commodity_type.label AS "commodityType",
       l.name_en AS "productNameEn",l.name_ru AS "productNameRu",l.tn_ved_code AS "tnVed",coalesce(k.codes,'') AS kpved,
       l.capacity_quantity::text AS "capacityQuantity",unit.label AS "capacityUnit",l.capacity_text AS "capacityText",
-      c."workshopCount",c.utilisation,c.headcount,c.certificates,c."visitOn",t.product_line_identity_id IS NOT NULL AS tier3,
+      c."workshopCount",c.utilisation,c.headcount,c.certificates,c."visitOn",c.tier,t.product_line_identity_id IS NOT NULL AS tier3,
       c."unifiedRegister",c."worksWithCount",c.verified_at AS "verifiedAt",c."checkedOn",c.has_pending_changes AS "pendingChanges"
     FROM lines l JOIN company c ON c.id=l.profile_id
     LEFT JOIN production_site site ON site.identity_id=l.production_site_identity_id AND site.main_information_id=c.main_id
@@ -199,7 +203,7 @@ export async function readCatalogExportRows(
     return [r.bin,r.companyNameEn,r.legalName,r.region,r.city,r.legalAddress,r.productionAddress,r.website,r.companyEmail,
       r.companyPhone,r.focalName,r.focalPosition,r.focalEmail,r.focalPhone,r.oked,r.commodityGroup,r.commodityType,
       r.productNameEn,r.productNameRu,r.tnVed,r.kpved,capacity,r.workshopCount,productCapacitySchema.parse(r.utilisation),
-      r.headcount,r.certificates,r.visitOn!==null,day(r.visitOn),r.visitOn===null?'tier_1':'tier_2',r.tier3,
+      r.headcount,r.certificates,r.visitOn!==null,day(r.visitOn),r.tier,r.tier3,
       r.unifiedRegister,r.worksWithCount,new Date(r.verifiedAt),day(r.checkedOn),r.pendingChanges];
   });
   return { rows, eligibleIds: [...eligibleIds] };
