@@ -2568,6 +2568,10 @@
     "page": "Page {page} of {pages} · {total} values"
   },
   "profileProducts": {
+    "link": "Link",
+    "externalRows": "Registry products",
+    "manualRows": "Manually entered products",
+    "productName": "Product",
     "title": "Products",
     "add": "Add product",
     "empty": "No products added.",
@@ -2607,6 +2611,8 @@
     }
   },
   "profileProduction": {
+    "base": "Production facilities",
+    "emptyEquipment": "No equipment yet.",
     "gallery": "Production gallery",
     "galleryCount": "{count} of {limit} photos",
     "addPhoto": "Add photo",

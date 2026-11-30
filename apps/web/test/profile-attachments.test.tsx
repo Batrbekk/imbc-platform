@@ -370,7 +370,8 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       },
     });
     const { user, queryClient } = renderRoute("/profile/production", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: en.profileProduction.name });
+    const table=await screen.findByRole("table",{name:en.profileProduction.equipment});await user.click(within(table).getAllByRole("button")[1]!);
+    await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit}));
     await user.upload(
       within(equipmentCard(1)).getByLabelText(chooseLabel(en.profileProduction.equipmentPhoto)),
       new File(["image fixture"], "Lathe.png", { type: "image/png" }),
@@ -387,7 +388,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ["profile", "sections", "production"] });
     });
-    expect(within(equipmentCard(0)).getByText(en.profileAttachments.state.available)).toBeTruthy();
+    expect((within(screen.getByRole("dialog")).getByRole("button",{name:en.manufacturerProfileWorkspace.rowApply}) as HTMLButtonElement).disabled).toBe(true);
     expect(within(equipmentCard(1)).getByRole("button", { name: en.profileAttachments.uploading })).toBe(uploadButton);
     const name = within(equipmentCard(1)).getByRole("textbox", { name: en.profileProduction.name });
     await act(async () => {
@@ -400,6 +401,9 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     expect(
       (within(equipmentCard(1)).getByRole("textbox", { name: en.profileProduction.name }) as HTMLInputElement).value,
     ).toBe("Lathe with revised name");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:en.manufacturerProfileWorkspace.rowApply}));
+    await user.click(within(table).getAllByRole("button")[1]!);await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
+    expect(within(screen.getByRole("dialog")).getByText("Lathe.png")).toBeTruthy();await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
     expect(api.writes).toEqual([

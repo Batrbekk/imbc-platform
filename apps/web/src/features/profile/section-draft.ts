@@ -16,6 +16,7 @@ export function useSectionDraft<Read, Write>(
   editable: (data: Read) => Write,
   schema: z.ZodType<Write>,
   uploading = false,
+  staging = false,
 ) {
   const cache = useQueryClient();
   const mobile = useSmallScreen(),
@@ -44,28 +45,28 @@ export function useSectionDraft<Read, Write>(
   const dirty = JSON.stringify(draft) !== JSON.stringify(editable(server.data));
   const disabled = mobile || reviewLocked || initial.readOnly || !editing || saving || !scope.allowed;
   useLayoutEffect(() => {
-    reportChanges(dirty || uploading || saving);
+    reportChanges(dirty || uploading || staging || saving);
     return () => reportChanges(false);
-  }, [reportChanges, dirty, uploading, saving]);
+  }, [reportChanges, dirty, uploading, staging, saving]);
   // Sync a clean draft when a new server value arrives; dirty input keeps its original editVersion.
-  if (!dirty && !uploading && !saving && initial !== server) {
+  if (!dirty && !uploading && !staging && !saving && initial !== server) {
     setServer(initial);
     const refreshed = editable(initial.data);
     // An availability-only refresh must keep equivalent equipment row objects and their in-flight upload controls.
     if (JSON.stringify(refreshed) !== JSON.stringify(draft)) setDraft(refreshed);
   }
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => (dirty || uploading) && currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }) => (dirty || uploading || staging) && currentLocation.pathname !== nextLocation.pathname,
   );
   useBeforeUnload(
     useCallback(
       (event) => {
-        if (dirty || uploading) {
+        if (dirty || uploading || staging) {
           event.preventDefault();
           event.returnValue = "";
         }
       },
-      [dirty, uploading],
+      [dirty, uploading, staging],
     ),
   );
 
@@ -82,7 +83,7 @@ export function useSectionDraft<Read, Write>(
     setFailure(null);
   }
   async function save() {
-    if (saving || uploading || disabled || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
+    if (saving || uploading || staging || disabled || window.matchMedia(SMALL_SCREEN_QUERY).matches) return;
     const parsed = schema.safeParse(draft);
     if (!parsed.success) {
       setErrors(Object.fromEntries(parsed.error.issues.map((issue) => [issue.path.join("."), issue.message])));

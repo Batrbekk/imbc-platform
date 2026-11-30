@@ -1,6 +1,6 @@
 import { entryDisplayName, type DictionaryCode, type DictionaryChoicesPage, type ProductReference } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import {ProfileEntryReferences,type DraftReference} from "./entry-activity";
 import { commodityTypeLabel } from "./commodity-label";
 import { useProfileFieldId } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError } from "./form-fields";
@@ -21,6 +22,7 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileRecords"); const locale = useLocale() as "en" | "ru" | "kk"; const format = useFormat();
   const [search, setSearch] = useState(""); const [query, setQuery] = useState(""); const [page, setPage] = useState(1);
+  const memory=useContext(ProfileEntryReferences);
   const [chosen, setChosen] = useState<ProductReference[]>([]);
   useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [search]);
   // MAN-23: a manufacturer is offered only types under a current group A–E, named "D · Name".
@@ -31,12 +33,12 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   });
   const name = (item: ProductReference) => {
     const group = (item as ProductReference & { group?: ProductReference | null }).group;
-    if (commodity) return commodityTypeLabel({ ...item, group }, locale);
+    if (commodity) return commodityTypeLabel({ ...item, group }, locale, group?.code ?? (item as DraftReference).groupCode ?? null);
     return `${item.code} — ${entryDisplayName(item.names, locale, item.code)}${group ? ` (${group.code} — ${entryDisplayName(group.names, locale, group.code)})` : ""}`;
   };
   const choices = (result.data?.items ?? []).filter((item) => !allowedCodes || allowedCodes.includes(item.code))
     .map((item) => ({ value: item.id, label: commodity ? (item.parentCode ? `${item.parentCode} · ${item.name}` : item.name) : `${item.code} — ${item.name}${item.parentCode ? ` (${item.parentCode})` : ""}`, disabled: false }));
-  const metadata = new Map([...chosen, ...selected].map((item) => [item.id, item]));
+  const metadata = new Map([...chosen, ...Object.values(memory?.items[kind]??{}).filter((item)=>item.id===value), ...selected].map((item) => [item.id, item]));
   for (const item of metadata.values()) if (!choices.some((choice) => choice.value === item.id))
     choices.push({ value: item.id, label: name(item), disabled: item.retired || Boolean(allowedCodes && !allowedCodes.includes(item.code)) });
   const pages = Math.max(1, Math.ceil((result.data?.total ?? 0) / 100));
@@ -51,9 +53,10 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
     <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors}
       disabled={result.isPending || result.isError} onChange={(id) => {
         const item = result.data?.items.find((item) => item.id === id);
-        const reference: ProductReference | undefined = item ? { id: item.id, code: item.code, retired: false,
-          names: { en: null, ru: null, kk: null, [locale]: item.name } } : id ? metadata.get(id) : undefined;
+        const reference: DraftReference | undefined = item ? { id: item.id, code: item.code, retired: false,
+          names: { en: null, ru: null, kk: null, [locale]: item.name }, groupCode:item.parentCode } : id ? metadata.get(id) : undefined;
         if (reference) setChosen((previous) => [...previous.filter((item) => item.id !== reference.id), reference]);
+        if(reference) memory?.remember(kind,reference);
         onChange(id, reference);
       }} />
     {result.isError ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{t("referenceError")}</p>
@@ -72,7 +75,8 @@ export function ProfileReferenceList({ kind, path, label, ids, selected, onChang
 }) {
   const locale = useLocale() as "en" | "ru" | "kk"; const t = useTranslations("profileRecords");
   const [added, setAdded] = useState<ProductReference[]>([]);
-  const known = new Map([...added, ...selected].map((item) => [item.id, item]));
+  const memory=useContext(ProfileEntryReferences);
+  const known = new Map([...added, ...Object.values(memory?.items[kind]??{}), ...selected].map((item) => [item.id, item]));
   const fieldId = useProfileFieldId();
   return <section id={fieldId(path)} aria-label={label} className="space-y-3 rounded-lg border p-3">
     <h3 className="text-sm font-medium">{label}</h3>

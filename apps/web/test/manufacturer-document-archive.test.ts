@@ -8,7 +8,7 @@ const file = (n:number, data:Partial<ProfileFile>={}) => ({fileId:`11111111-1111
 afterEach(()=>vi.unstubAllGlobals());
 it("zips the exact permitted versions sequentially, with safe distinct filenames and actual file bytes",async()=>{
   const files=archiveParts([file(1),file(2,{canDownload:false}),file(3)])[0]!;
-  const fetchMock=vi.fn(async()=>new Response(new Uint8Array([1,2,3]),{headers:{"content-type":"application/pdf"}}));
+  const fetchMock=vi.fn(async(_url:RequestInfo | URL)=>new Response(new Uint8Array([1,2,3]),{headers:{"content-type":"application/pdf"}}));
   vi.stubGlobal("fetch",fetchMock);
   const archive=await makeArchive(files,new AbortController().signal,()=>true);
   const data=await new Promise<ArrayBuffer>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result as ArrayBuffer);reader.onerror=reject;reader.readAsArrayBuffer(archive);});

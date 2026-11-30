@@ -156,6 +156,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
     expect(stored?.inCountryValueShare).toBe('57.25');
     const oldClient = ownProductsSchema.parse(await (await save({ ...saved.data.editable, products: [{ ...row, note: 'updated' }] }, second.editVersion)).json());
     expect(oldClient.data.lines[0]?.inCountryValueShare).toBe('57.25');
+    const noOp = ownProductsSchema.parse(await (await save({ ...oldClient.data.editable, products: [{...row,note:'updated'}] }, oldClient.editVersion)).json());
+    expect(noOp.editVersion).toBe(oldClient.editVersion);
   });
   it('does not embed huge catalogues in the product read payload', async () => {
     const { row, tn } = await complete();

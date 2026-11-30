@@ -1,3 +1,4 @@
+import { ProfileEntryFiles } from "./entry-activity";
 import { ProfileReviewNote } from "./review-notes";
 import { ALLOWED_FILE_TYPES, profileUploadSchema, type ProfileFile, type ProfileUploadTarget } from "@imbc/contracts";
 import { DownloadIcon, LoaderCircleIcon, UploadIcon } from "lucide-react";
@@ -87,11 +88,13 @@ export function ProfileAttachments({
     };
   }, []);
   const error = useFieldMessage(errors[path]);
-  const known = new Map(Object.values(uploads).map((file) => [file.fileId, file]));
+  const entries=useContext(ProfileEntryFiles);
+  const localFiles={...entries?.files,...uploads};
+  const known = new Map(Object.values(localFiles).map((file) => [file.fileId, file]));
   for (const file of files) known.set(file.fileId, file);
   // MAN-40: a file uploaded here is bound to the section only by "Save draft"; until then it is marked.
   const saved = new Set(files.map((file) => file.fileId));
-  const unsaved = ids.filter((id) => id in uploads && !saved.has(id));
+  const unsaved = ids.filter((id) => id in localFiles && !saved.has(id));
   const hasUnsaved = !disabled && unsaved.length > 0;
   useLayoutEffect(() => {
     reportUnsaved(activityId, hasUnsaved);
@@ -118,6 +121,7 @@ export function ProfileAttachments({
           await api(`/v1/profiles/own/sections/${target.kind}/files/${target.purpose}`, { method: "POST", body: form }),
         );
         if (!mounted.current || current.current.disabled || !isOwnProfileScopeCurrent(cache, scope.identity)) break;
+        entries?.added(result.upload);
         setUploads((previous) => ({ ...previous, [result.upload.fileId]: result.upload }));
         if (replacing && !current.current.ids.includes(replacing)) break;
         const next = replacing
