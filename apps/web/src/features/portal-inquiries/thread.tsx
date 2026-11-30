@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PortalInquiryDetail, PortalInquiryRow, PortalInquiryAttachment } from "@imbc/contracts";
 import { ApiError } from "@/lib/api";
+import { meKey, type Me } from "@/lib/session";
 import { useFormat } from "@/i18n/format";
 import { REQUEST_REFRESH_MS, useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import { Badge } from "@/portal/ui/badge";
@@ -40,6 +41,9 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
     [readError, setReadError] = useState(false);
   const marked = useRef(false),
     refresh = useRefreshOrigin();
+  // `request-detail.js` open({operatorOrg}): an operator reads their own organisation under their messages;
+  // the supervising expert reads the operator of a direct inquiry. Nobody else learns the operator (OPR-28).
+  const ownOrganization = useQueryClient().getQueryData<Me>(meKey)?.organizationName ?? null;
   const detail = useQuery({
     queryKey: ["portal-inquiry", sessionKey, id],
     queryFn: ({ signal }) => client.detail(id, signal, refresh.passive.current),
@@ -234,7 +238,17 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
             {record.messages.map((m) => {
               const hidden = row.anonymous && role === "manufacturer" && m.senderRole === "operator",
                 staff = m.senderRole === "expert";
-              const org = staff ? "IMBC" : m.senderRole === "manufacturer" ? row.profile?.organizationName : null;
+              const org = staff
+                ? "IMBC"
+                : m.senderRole === "manufacturer"
+                  ? row.profile?.organizationName
+                  : m.senderRole === "operator"
+                    ? role === "operator"
+                      ? ownOrganization
+                      : role === "expert"
+                        ? (row.staffDirect?.operator ?? null)
+                        : null
+                    : null;
               return (
                 <li
                   key={m.id}

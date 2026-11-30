@@ -125,6 +125,8 @@ describe("OP-03 diligence / IMBC-09", () => {
       expect(document.body.textContent).not.toContain("Internal review name");
       expect(document.body.textContent).not.toContain("Source register");
       expect(document.querySelector("[data-report-risk]")).toBeNull();
+      // Индикаторы реестров — только читателям полного отчёта (IMBC-09).
+      expect(document.querySelector(".profile-review-check")).toBeNull();
       expect(screen.queryByRole("button", { name: /open.*report/i })).toBeNull();
       if (role !== "operator") expect(screen.queryByRole("button", { name: /request.*(check|update)/i })).toBeNull();
     },
@@ -140,6 +142,10 @@ describe("OP-03 diligence / IMBC-09", () => {
   it("opens all four report tabs, keeps missing different from zero and drops detail immediately on role change", async () => {
     stubApi({ "GET /api/auth/me": { body: actor("director") }, ["GET " + path]: { body: staff } });
     const { user, queryClient } = show();
+    // Карточка прототипа (`diligenceMeta`, `diligenceIndicators`): источник и худшая отметка по группе реестров.
+    const card = (await screen.findByRole("button", { name: /open.*report/i })).closest("[data-profile-diligence]") as HTMLElement;
+    expect(within(card).getByText("Source").nextElementSibling?.textContent).toBe("Adata");
+    expect(Array.from(card.querySelectorAll(".profile-review-check")).map((row) => row.textContent)).toEqual(["EnterpriseNo answer"]);
     await user.click(await screen.findByRole("button", { name: /open.*report/i }));
     expect(screen.getAllByRole("tab")).toHaveLength(4);
     await screen.findByText("Internal review name");

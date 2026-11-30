@@ -92,7 +92,8 @@ export function ProfileProducts({
                     badges={badges(row).filter(Boolean)}
                     menu={openable(row) ? menu(row, name) : undefined}
                     fields={[
-                      { label: t("kv.productCategory"), value: <Category row={row} /> },
+                      // Карточка телефона (`mobile-cards.js`): подпись «Категория», коды ТН ВЭД/КПВЭД — в значении.
+                      { label: t("kv.productCategoryShort"), value: <Category row={row} /> },
                       { label: labels.capacity, value: row.capacity },
                     ]}
                   />

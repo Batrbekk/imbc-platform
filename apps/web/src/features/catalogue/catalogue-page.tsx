@@ -133,7 +133,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
     <>
       {/* У наблюдателя и директора действий в шапке прототипа нет (`canSubscribe`/`canExport` = false, `rbac.js`). */}
       {authority && role !== "observer" && role !== "director" && (
-        <Button icon="link-simple" label={portal("copyLink")} onClick={copyLink} disabled={!valid} />
+        // На телефоне шапка прототипа без кнопок: ссылку даёт адресная строка браузера (OP-02, delta v1.4).
+        <Button icon="link-simple" label={portal("copyLink")} onClick={copyLink} disabled={!valid} data-mobile-desktop-only="" />
       )}
       {subscriptionOwner && (
         // Keep mutation state and its operation key while Me is unresolved; this action renders nothing then.

@@ -55,11 +55,16 @@ export function ProfileFile({ file, name }: { file: FileRef | null; name: string
   );
 }
 
-/** Карточка файла: заголовок, подпись (первая строка — в `p`, остальные — `span.block`) и действие. */
-function DocumentCard({ title, lines, file }: { title: string; lines: ReactNode[]; file: FileRef | null }) {
+/**
+ * Карточка файла `profileDocuments`: заголовок, строка срока или формата и строка размера (две строки, как в
+ * прототипе). Подробности Release 2 (выдавшая организация, даты, группа, проверка, имя файла) — в подсказке `title`
+ * карточки, чтобы карточка не росла в 2–3 раза (OPR-10, delta v1.4).
+ */
+function DocumentCard({ title, lines, file, details }: { title: string; lines: ReactNode[]; file: FileRef | null; details?: (string | null)[] }) {
   const [first, ...rest] = lines.filter(Boolean);
+  const hint = details?.filter(Boolean).join("\n") || undefined;
   return (
-    <article className="profile-document-item">
+    <article className="profile-document-item" title={hint}>
       <span className="profile-document-icon">
         <Icon name="file-pdf" />
       </span>
@@ -93,7 +98,8 @@ function Item({ item }: { item: DocumentItem }) {
   const portal = usePortalFormat();
   const size = useFileSize();
   const yesNo = (value: boolean) => (value ? common("yes") : common("no"));
-  const fileLines = (file: FileRef) => [<span key="name">{file.originalName ?? attachments("unnamed")}</span>, size(file)];
+  const fileLines = (file: FileRef) => [fileFormat(file), size(file)];
+  const fileName = (file: FileRef) => [file.originalName ?? attachments("unnamed")];
 
   switch (item.kind) {
     case "certificate": {
@@ -110,12 +116,15 @@ function Item({ item }: { item: DocumentItem }) {
           title={title}
           file={c.file}
           lines={[
-            validity,
-            joinParts([c.issuingBody ? `${certificates("issuer")}: ${c.issuingBody}` : null, c.issuedOn ? `${certificates("issuedOn")}: ${portal.date(c.issuedOn)}` : null], " · "),
-            c.validity !== "valid" && c.expiresOn ? `${certificates("expiresOn")}: ${portal.date(c.expiresOn)}` : null,
+            c.validity !== "valid" && c.expiresOn ? joinParts([validity, `${certificates("expiresOn")}: ${portal.date(c.expiresOn)}`], " · ") : validity,
+            c.file ? joinParts([fileFormat(c.file), size(c.file)], " · ") : null,
+          ]}
+          details={[
+            c.issuingBody ? `${certificates("issuer")}: ${c.issuingBody}` : null,
+            c.issuedOn ? `${certificates("issuedOn")}: ${portal.date(c.issuedOn)}` : null,
             c.group ? `${certificates("groupLabel")}: ${certificates(`group.${c.group}`)}` : null,
             `${card("verified")}: ${yesNo(c.verified)}`,
-            ...(c.file ? [<span key="name">{c.file.originalName ?? attachments("unnamed")}</span>, joinParts([fileFormat(c.file), size(c.file)])] : []),
+            c.file ? (c.file.originalName ?? attachments("unnamed")) : null,
           ]}
         />
       );
@@ -127,25 +136,23 @@ function Item({ item }: { item: DocumentItem }) {
         <DocumentCard
           title={title}
           file={d.file}
-          lines={[
-            ...(d.file ? [<span key="name">{d.file.originalName ?? attachments("unnamed")}</span>, fileFormat(d.file)] : []),
-            `${card("verified")}: ${yesNo(d.verified)}`,
-            d.file ? size(d.file) : null,
-          ]}
+          lines={[d.file ? fileFormat(d.file) : null, d.file ? size(d.file) : null]}
+          details={[`${card("verified")}: ${yesNo(d.verified)}`, d.file ? (d.file.originalName ?? attachments("unnamed")) : null]}
         />
       );
     }
     case "chart":
     case "cv":
-      return <DocumentCard title={item.kind === "chart" ? personnel("organisationCharts") : personnel("cvs")} file={item.file} lines={fileLines(item.file)} />;
+      return <DocumentCard title={item.kind === "chart" ? personnel("organisationCharts") : personnel("cvs")} file={item.file} lines={fileLines(item.file)} details={fileName(item.file)} />;
     case "photo":
-      return <DocumentCard title={production("photos")} file={item.file} lines={fileLines(item.file)} />;
+      return <DocumentCard title={production("photos")} file={item.file} lines={fileLines(item.file)} details={fileName(item.file)} />;
     case "equipmentPhoto":
       return (
         <DocumentCard
           title={production("equipmentPhoto")}
           file={item.file}
-          lines={[item.name, ...fileLines(item.file)]}
+          lines={[item.name, joinParts(fileLines(item.file), " · ")]}
+          details={fileName(item.file)}
         />
       );
     case "survey": {
@@ -154,9 +161,11 @@ function Item({ item }: { item: DocumentItem }) {
         <DocumentCard
           title={survey("report")}
           file={s.report}
+          // Подписанный отчёт обследования — точная версия файла (OPR-10, GEN-13): имя и время загрузки остаются на виду.
           lines={[
             `${portal.date(s.visitStartedOn)}${s.visitEndedOn ? ` — ${portal.date(s.visitEndedOn)}` : ""}`,
-            ...fileLines(s.report),
+            <span key="name">{s.report.originalName ?? attachments("unnamed")}</span>,
+            joinParts(fileLines(s.report), " · "),
             s.report.uploadedAt ? format.dateTime(s.report.uploadedAt) : null,
           ]}
         />

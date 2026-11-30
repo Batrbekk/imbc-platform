@@ -339,7 +339,8 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(Array.from(kvValue(about, k.productGroups).querySelectorAll(".badge")).map((b) => b.textContent)).toEqual([
       "Group A", "Group C",
     ]);
-    expect(within(about).queryByText(ABSENT.ownedSites)).toBeNull();
+    // «Собственные площадки, шт.» — число площадок основного раздела; описания в данных нет — строки нет.
+    expect(kvValue(cardOf(P.card.company), k.ownSites).textContent).toBe("1");
     expect(within(about).queryByText(ABSENT.about)).toBeNull();
     // Юридические сведения: ОПФ, ОКЭД, руководитель, учредители, сноска.
     const legalCard = cardOf(P.card.legal);
@@ -351,8 +352,17 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     // e-Ondiris.
     expect(kvValue(about, k.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
     expect(kvValue(about, k.includedOn).textContent).toBe("02.01.2024");
-    for (const absent of [ABSENT.source, ABSENT.recordNumber, ABSENT.codes, ABSENT.binStatus])
-      expect(within(about).queryByText(absent)).toBeNull();
+    // Строки прототипа по позициям e-Ondiris подтверждённой «Продукции» (номер записи, коды) и по БИН.
+    const registry = cardOf(P.card.eondiris);
+    expect(kvValue(registry, k.registrySource).textContent).toBe(k.registrySourceValue);
+    expect(Array.from(registry.querySelectorAll(".kv-label")).map((label) => label.textContent)).toEqual(
+      [k.registrySource, k.recordNumber, k.includedOn, k.recordStatus, k.codes, k.binStatus],
+    );
+    expect(kvValue(registry, k.recordNumber).textContent).toBe("REG-77");
+    expect(kvValue(registry, k.codes).textContent).toContain("8481800000");
+    expect(kvValue(registry, k.codes).textContent).toContain("28.14");
+    expect(kvValue(registry, k.binStatus).textContent).toContain("900000000001");
+    expect(kvValue(registry, k.binStatus).textContent).toContain(k.recordConfirmed);
     const extract = about.querySelector(".profile-doc-row") as HTMLElement;
     expect(extract.textContent).toContain("extract.pdf");
     expect(within(extract).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(103)}/content?version=3`);
@@ -605,8 +615,11 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(hidden.querySelector(".profile-file-unavailable")?.getAttribute("title")).toBe(P.fileUnavailableHint);
     const iso = items[0]!;
     expect(iso.textContent).toContain("Valid until 12.11.2027");
-    expect(iso.textContent).toContain(`${en.profileCertificates.issuer}: Issuer Body`);
-    expect(iso.textContent).toContain(`${en.profileCertificates.issuedOn}: 02.01.2025`);
+    // Подробности Release 2 — в подсказке карточки, видимых строк две, как в прототипе (delta v1.4).
+    expect(iso.querySelectorAll("p > span.block").length).toBe(1);
+    expect(iso.getAttribute("title")).toContain(`${en.profileCertificates.issuer}: Issuer Body`);
+    expect(iso.getAttribute("title")).toContain(`${en.profileCertificates.issuedOn}: 02.01.2025`);
+    expect(iso.getAttribute("title")).toContain("iso.pdf");
     expect(iso.textContent).toContain("PDF");
     expect(iso.textContent).toContain("2 MB");
     expect(items[1]!.textContent).toContain(en.catalogCompany.certificateValidity.expired);
@@ -743,7 +756,8 @@ describe("телефон (NFR-14)", () => {
     const cards = Array.from(viewport.querySelectorAll("li.mobile-row-card"));
     expect(cards.length).toBe(3);
     expect(cards[0]!.textContent).toContain(P.capacity);
-    expect(cards[0]!.textContent).toContain(P.kv.productCategory);
+    // Подпись карточки телефона — «Категория», как в `mobile-cards.js` прототипа.
+    expect(cards[0]!.textContent).toContain(P.kv.productCategoryShort);
     expect(cards[0]!.textContent).toContain("Valves");
     expect(Array.from(cards[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
     expect(cards[0]!.querySelector("button.mobile-card-open")?.getAttribute("data-fa")).toBe("profile-product-details");
@@ -777,8 +791,8 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
       v.documents.documents[0]!.file = { ...v.documents.documents[0]!.file!, originalName: null } as never;
     }));
     await ready();
-    expect(docItem("ISO 9001 · C-1").textContent).toContain("iso.pdf");
-    expect(docItem("Charter doc").textContent).toContain(en.profileAttachments.unnamed);
+    expect(docItem("ISO 9001 · C-1").getAttribute("title")).toContain("iso.pdf");
+    expect(docItem("Charter doc").getAttribute("title")).toContain(en.profileAttachments.unnamed);
     const link = docItem("ISO 9001 · C-1").querySelector("a")!;
     expect(link.textContent).toBe(P.download);
     expect(link.getAttribute("aria-label")).toBe(`${en.profileAttachments.download.replace("{version}", "8")}: ISO 9001 · C-1`);

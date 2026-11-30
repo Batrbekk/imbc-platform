@@ -6,6 +6,7 @@ import { Uploads } from "@/features/portal-inquiries/files";
 import { ApiError } from "@/lib/api";
 import { useLiveRefresh, useRefreshOrigin, REQUEST_REFRESH_MS } from "@/lib/live-refresh";
 import type { Me } from "@/lib/session";
+import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
 import { Field, inputClass, linkClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
@@ -206,6 +207,44 @@ export function VersionSelect({
     </Field>
   );
 }
+const REGISTRY_GROUPS = ["enterprise", "finance", "procurement"] as const;
+const MARK_LABELS = { clear: "report.clear", finding: "finding", shown_only: "shownOnly", no_answer: "report.noAnswer" } as const;
+const MARK_TONES = { clear: "success", finding: "warning", shown_only: "info", no_answer: "neutral" } as const;
+/**
+ * `diligenceIndicators` прототипа по тому, что есть в опубликованной версии отчёта: по группе реестров Adata —
+ * худшая отметка группы («Выявлено», «Нет ответа», «Справочная запись», «Без замечаний»). Только читателям полного отчёта (эксперт, директор); оператор и
+ * наблюдатель видят дату и признак расширенной проверки (IMBC-09, DATA-13). Строк «Суды», «Бенефициары» в данных нет.
+ */
+function ReportIndicators({ report }: { report: NonNullable<PortalDiligenceView["report"]> }) {
+  const t = useTranslations("portalDiligence");
+  const groups = REGISTRY_GROUPS.map((group) => {
+    const rows = report.registries.filter((row) => row.code.startsWith(`company_${group}.`));
+    if (!rows.length) return null;
+    // Метки и тона — как во вкладке «Обзор» отчёта (`report.tsx`): худшая отметка группы.
+    const status: keyof typeof MARK_LABELS = rows.some((row) => row.mark === "finding")
+      ? "finding"
+      : rows.some((row) => row.mark === "no_answer")
+        ? "no_answer"
+        : rows.some((row) => row.mark === "shown_only")
+          ? "shown_only"
+          : "clear";
+    return { group, status };
+  }).filter((row) => row !== null);
+  if (!groups.length) return null;
+  return (
+    <ul className="profile-review-indicators">
+      {groups.map(({ group, status }) => (
+        <li key={group}>
+          <div className="profile-review-check">
+            <span>{t(`report.${group}`)}</span>
+            <Badge label={t(MARK_LABELS[status])} tone={MARK_TONES[status]} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Card({
   me,
   profileId,
@@ -254,11 +293,18 @@ function Card({
                   {v.checkedAt ? <time dateTime={v.checkedAt}>{f.date(v.checkedAt)}</time> : t("unknown")}
                 </dd>
               </div>
+              {full && v.report ? (
+                <div>
+                  <dt>{t("review.source")}</dt>
+                  <dd>Adata</dd>
+                </div>
+              ) : null}
               <div>
                 <dt>{t("enhanced")}</dt>
                 <dd>{t(v.enhanced === null ? "unknown" : v.enhanced ? "report.yes" : "report.no")}</dd>
               </div>
             </dl>
+            {full && v.report ? <ReportIndicators report={v.report} /> : null}
             {full && !v.report ? <p className="text-sm text-slate-500">{t("noReport")}</p> : null}
             {full && v.reports.length > 1 ? (
               <VersionSelect versions={v.reports} value={version || v.report?.id || ""} onChange={setVersion} />

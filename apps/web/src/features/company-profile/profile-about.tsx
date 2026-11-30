@@ -153,6 +153,8 @@ export function ProfileAbout({ company, view, work, cooperation = true }: {
           </span>
         ) : null}
       </Kv>
+      {/* «Собственные площадки, шт.» прототипа — число производственных площадок основного раздела. */}
+      {main ? <Kv label={t("kv.ownSites")}>{format.number(sites.length)}</Kv> : null}
       {verified ? <Kv label={old("tnved")}>{tnved.length ? tnved.join(", ") : null}</Kv> : null}
     </>
   );
@@ -205,14 +207,34 @@ export function ProfileAbout({ company, view, work, cooperation = true }: {
     </>
   ) : null;
 
+  // Строки `registryBody` прототипа по позициям подтверждённой «Продукции» из e-Ondiris или с номером записи реестра: номера записей и коды без повторов.
+  const registryLines = (verified?.products.lines ?? []).filter((line) => line.source === "e_ondiris" || !!line.unifiedRegisterRegistrationNumber);
+  const distinct = (values: (string | null | undefined)[]) => [...new Set(values.filter((value): value is string => !!value))];
+  const recordNumbers = distinct(registryLines.map((line) => line.unifiedRegisterRegistrationNumber));
+  const registryTnved = distinct(registryLines.map((line) => line.tnVedCode));
+  const registryKpved = distinct(registryLines.flatMap((line) => line.kpved.map((item) => item.code)));
   const registryBody: ReactNode = (
     <>
+      {registered ? <Kv label={t("kv.registrySource")}>{t("kv.registrySourceValue")}</Kv> : null}
+      {recordNumbers.length ? <Kv label={t("kv.recordNumber")}><span translate="no">{recordNumbers.join(", ")}</span></Kv> : null}
+      {main ? <Kv label={t("kv.includedOn")}>{main.registry.firstInclusionOn ? portal.date(main.registry.firstInclusionOn) : null}</Kv> : null}
       <Kv label={t("kv.recordStatus")}>
         {registered === null ? null : (
           <Badge label={registered ? catalogue("unifiedIn") : catalogue("unifiedNo")} tone={registered ? "success" : "neutral"} />
         )}
       </Kv>
-      {main ? <Kv label={t("kv.includedOn")}>{main.registry.firstInclusionOn ? portal.date(main.registry.firstInclusionOn) : null}</Kv> : null}
+      {registryTnved.length || registryKpved.length ? (
+        <Kv label={t("kv.codes")}>
+          {registryTnved.length ? <span className="block">{t("kv.tnvedLine", { code: registryTnved.join(", ") })}</span> : null}
+          {registryKpved.length ? <KvNote>{t("kv.kpvedLine", { code: registryKpved.join(", ") })}</KvNote> : null}
+        </Kv>
+      ) : null}
+      {registered ? (
+        <Kv label={t("kv.binStatus")}>
+          <CopyValue value={company.bin} copyLabel={catalogue("copyBin")} />
+          <KvNote>{t("kv.recordConfirmed")}</KvNote>
+        </Kv>
+      ) : null}
       {verified?.products.extract ? (
         <div className="profile-doc-row">
           <span className="inline-flex items-center gap-2 min-w-0">
