@@ -235,7 +235,7 @@ describe("оболочка портала", () => {
     expect(byId("shell-account-btn").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("меню аккаунта: имя, роль SME, адрес; «Мой профиль», «Обзор», «Выйти»", async () => {
+  it("меню аккаунта: имя, роль SME, адрес; «Мой профиль», «Обзор», «Справка», «Выйти»", async () => {
     stub(me("expert", "Айгерим Сапарова"), {
       "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
       "GET /api/v1/reviews/queue/experts": { body: [] },
@@ -256,18 +256,21 @@ describe("оболочка портала", () => {
     expect(options.map((o) => [o.dataset.shellAction, o.textContent])).toEqual([
       ["profile", ru.portal.shell.myProfile],
       ["home", ru.portal.shell.overview],
+      ["help", ru.portal.shell.help],
       ["logout", ru.portal.shell.logout],
     ]);
     expect(options.map((o) => o.querySelector("i")?.className)).toEqual([
       "ph ph-user-circle",
       "ph ph-squares-four",
+      "ph ph-question",
       "ph ph-sign-out",
     ]);
 
     await user.click(options[0]!);
-    const identity=await screen.findByRole("dialog",{name:ru.portal.shell.myProfile});expect(within(identity).getByText("Айгерим Сапарова")).toBeTruthy();
+    // sme.js account: заголовок панели — ФИО, в теле роль и Email.
+    const identity=await screen.findByRole("dialog",{name:"Айгерим Сапарова"});expect(within(identity).getByText("expert@expert.local")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/reviews");
-    await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog",{name:ru.portal.shell.myProfile})).toBeNull());
+    await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Айгерим Сапарова"})).toBeNull());
     expect(byId("account-menu").hidden).toBe(true);
 
     await user.click(byId("shell-account-btn"));

@@ -9,7 +9,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {ROLES,catalogDownloadContext,noticePage,noticeSettings,type Role} from '@imbc/contracts';
+import {ROLES,catalogDownloadContext,noticeFeedPage,noticePage,noticeSettings,type Role} from '@imbc/contracts';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -77,5 +77,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('personal notifications on nativ
    const affected=async()=> (await pool.query("select user_id,public.portal_notice_destination(n) dest from portal_notice n where n.target_id=$1",[attached])).rows;
    expect(await affected()).toEqual([{user_id:maker.actor.id,dest:'/technical-requirements?groupId='+group}]);
    await pool.query('update file_version set storage_verified_at=null where id=$1',[version]);expect(await affected()).toEqual([{user_id:maker.actor.id,dest:null}]);
+ });
+ it('feed: context of a notice, in-app copy of a sent email, unread mark, filters, search and audit events; the previous reader keeps its events (0094, NFR-06)',async()=>{
+   await migrateThrough(pool,'0094_portal_notice_feed');await applyAppRoleGrants(pool,restricted);
+   const op=await account('operator'),dir=byRole.director,adm=byRole.administrator;
+   const feed=async(a:Account,query='')=>{const r=await req(a,'/feed'+query);expect(r.status,query).toBe(200);return noticeFeedPage.parse(await r.json())};
+   await pool.query('update portal_notice set read_at=now()');
+   // NOT-17 sent to the operator: the journal row creates the in-app copy with the Email mark.
+   const warning=(await pool.query("insert into export_subscription_pause_warning(account_id,cycle_anchor,sent_at) values($1,now(),now()) returning id",[op.user.id])).rows[0].id;
+   await pool.query("insert into notification(rule_code,recipient_email,user_account_id,language,dedup_key,related_object_type,related_object_id) values('NOT-17',$1,$2,'ru',$3,'export_subscription_pause_warning',$4)",[op.user.email,op.user.id,'NOT-17\n'+warning+'\n'+op.user.email,warning]);
+   const news=await publish();
+   const all=await feed(op,'?lang=ru');
+   expect(all.unread).toBe(2);
+   const pause=all.items.find(i=>i.event==='subscriptionPause')!;
+   expect(pause).toMatchObject({category:'exports',read:false,emailDelivered:true,destination:'/catalog/subscriptions?tab=subscriptions'});
+   expect(all.items.find(i=>i.event==='news')).toMatchObject({titles:{kk:'Хабар',ru:'Новость',en:'News'},subject:null});
+   // The previous release sees only its own thirteen events.
+   expect((await list(op)).items.map(i=>i.event)).not.toContain('subscriptionPause');
+   expect((await req(op,'/'+pause.id+'/read','PUT',{read:true})).status).toBe(200);
+   expect((await feed(op,'?unread=true')).items.map(i=>i.event)).toEqual(['news']);
+   expect((await req(op,'/'+pause.id+'/read','PUT',{read:false})).status).toBe(200);
+   expect((await feed(op,'?unread=true')).total).toBe(2);
+   expect((await req(byRole.observer,'/'+pause.id+'/read','PUT',{read:true})).status).toBe(404);
+   expect((await feed(op,'?events=subscriptionPause,exportReady')).items.map(i=>i.id)).toEqual([pause.id]);
+   expect((await feed(op,'?q=%D0%BD%D0%BE%D0%B2%D0%BE%D1%81%D1%82%D1%8C&lang=ru')).items.map(i=>i.event)).toEqual(['news']);
+   expect((await feed(op,'?q=zzz-none&qEvents=subscriptionPause')).items.map(i=>i.event)).toEqual(['subscriptionPause']);
+   expect((await feed(op,'?q=%25')).total).toBe(0);
+   expect((await feed(op,'?sort=oldest')).items.map(i=>i.event)).toEqual((await feed(op)).items.map(i=>i.event).reverse());
+   expect((await feed(op,'?from=2000-01-01&to=2000-01-02')).total).toBe(0);
+   expect((await req(op,'/feed?events=unknown')).status).toBe(400);
+   // A blocked account: administrators see who, the director gets a critical audit event; the actor gets none.
+   await pool.query("update user_accounts set full_name='Синтетический Пользователь' where id=$1",[byRole.observer.user.id]);
+   await pool.query("insert into audit_entries(user_id,organization_id,action,object_type,object_id) values($1,$2,'account.blocked','account',$3)",[adm.user.id,adm.user.organizationId,byRole.observer.user.id]);
+   expect((await feed(dir)).items[0]).toMatchObject({event:'critical',kind:'account.blocked',subject:'Синтетический Пользователь',destination:'/admin/audit'});
+   await pool.query("insert into audit_entries(user_id,organization_id,action,object_type,object_id) values($1,$2,'pull_api.issued','api_access',null)",[dir.user.id,dir.user.organizationId]);
+   expect((await feed(adm)).items[0]).toMatchObject({event:'account',kind:'pull_api.issued',destination:'/admin/system'});
+   expect((await feed(adm)).items.some(i=>i.kind==='account.blocked')).toBe(false);
+   await expect(app.query("select public.portal_notice_context(n,'ru') from portal_notice n limit 1")).rejects.toMatchObject({code:'42501'});
+   void news;
  });
 });

@@ -9,6 +9,8 @@ import { useMe } from "@/lib/session";
 import { Icon } from "@/portal/ui/icon";
 import { GhostButton, Button } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
+import { ErrorState } from "@/portal/ui/error-state";
+import { SkeletonCards } from "@/portal/ui/skeleton";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 const icons = {
   catalogue: "buildings",
@@ -31,7 +33,8 @@ const screens = {
 export function HelpPage() {
   const me = useMe({ revalidateSensitiveView: true }),
     t = useTranslations("portalHelp");
-  if (me.isError || !me.data) return <p role="status">{t(me.isError ? "error" : "loading")}</p>;
+  if (me.isError) return <ErrorState title={t("error")} onRetry={() => void me.refetch()} />;
+  if (!me.data) return <SkeletonCards />;
   const context = catalogDownloadContext(me.data.user);
   return <Reader key={context} context={context} role={me.data.user.role} />;
 }
@@ -60,13 +63,8 @@ function Reader({ role, context }: { role: Role; context: string }) {
   const home = destinationFor(role, null),
     from = destinationFor(role, loc.state?.from),
     back = from.split(/[?#]/)[0] === "/help" ? home : from;
-  if (read.isError || !read.data)
-    return (
-      <div role="status">
-        {t(read.isError ? "error" : "loading")}
-        {read.isError && <Button label={t("retry")} onClick={() => void read.refetch()} />}
-      </div>
-    );
+  if (read.isError) return <ErrorState title={t("error")} onRetry={() => void read.refetch()} />;
+  if (!read.data) return <SkeletonCards />;
   const items = read.data.items,
     email = read.data.supportEmail,
     categories = [...new Set(items.map((a) => a.category))],
@@ -245,7 +243,7 @@ function Reader({ role, context }: { role: Role; context: string }) {
                 </div>
               </>
             ) : (
-              <p>{t("unconfigured")}</p>
+              <p className="help-support-status">{t("unconfigured")}</p>
             )}
             {role === "operator" && !small ? (
               <Link to="/operator/requests?compose=imbc" className="help-primary">

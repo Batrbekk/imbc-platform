@@ -20,7 +20,8 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { InlineReset } from "@/portal/ui/filter-chips";
 import { Filter } from "@/portal/ui/filter";
 import { PeriodFilter } from "@/portal/ui/period-filter";
-import { EmptyFiltered } from "@/portal/ui/empty-state";
+import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
+import { SkeletonCards } from "@/portal/ui/skeleton";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
@@ -76,7 +77,8 @@ export function NewsCard({ item: n, open }: { item: PortalNewsEntry; open: (id: 
 export function NewsPage() {
   const me = useMe({ revalidateSensitiveView: true }),
     t = useTranslations("portalNews");
-  if (!me.data || me.isError) return <p role="status">{t(me.isError ? "denied" : "loading")}</p>;
+  if (me.isError) return <p role="status">{t("denied")}</p>;
+  if (!me.data) return <SkeletonCards />;
   const a = me.data.user;
   if (!["operator", "director", "observer"].includes(a.role)) return <p role="alert">{t("denied")}</p>;
   return <Feed key={a.id + ":" + a.organizationId + ":" + a.role} role={a.role} actor={a.id} />;
@@ -231,7 +233,7 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
       {data.isError ? (
         <ErrorState title={t("error")} onRetry={() => void data.refetch()} />
       ) : !value ? (
-        <p role="status">{t("loading")}</p>
+        <SkeletonCards />
       ) : (
         <>
           {value.items.length ? (
@@ -246,7 +248,7 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
                   <article key={n.id} className="imbc-card admin-news-item">
                     <div className="admin-inline">
                       <Badge label={t("triggers." + n.trigger)} tone="info" />
-                      <time dateTime={n.publishedAt}>{format.date(n.publishedAt)}</time>
+                      <time dateTime={n.publishedAt}>{format.dateNumeric(n.publishedAt)}</time>
                     </div>
                     <h2>{n.title}</h2>
                     <p>{n.body}</p>
@@ -258,12 +260,18 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
                 ),
               )}
             </div>
-          ) : (
+          ) : role === "operator" ? (
             <div className="imbc-card" data-cabinet-result="news-feed">
               <EmptyFiltered scope="news" title={t("empty")} subtitle={t("emptyHint")} onReset={reset} />
             </div>
+          ) : (
+            // `newsFeed` прототипа: у наблюдателя и ГД фильтров нет — пустая лента без «Сбросить».
+            <div className="admin-feed" data-cabinet-result="news-feed">
+              <EmptyState title={t("empty")} />
+            </div>
           )}
-          <div className="imbc-card overflow-hidden">
+          {/* У наблюдателя и ГД прототип выводит ленту без пагинации; она появляется, только если записей больше страницы. */}
+          {(role === "operator" || value.total > limit || offset > 0) && <div className="imbc-card overflow-hidden">
             <Pagination
               scope="news"
               total={value.total}
@@ -272,7 +280,7 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
               onPage={(n) => update({ offset: String((n - 1) * limit) })}
               onPageSize={(n) => update({ limit: String(n) })}
             />
-          </div>
+          </div>}
         </>
       )}
       <Panel
@@ -280,17 +288,18 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
         onClose={() => setActive(null)}
         title={article.data && !article.isError ? article.data.title : t("title")}
         kind="news-preview"
+        icon="newspaper"
         dirty={false}
       >
         {article.isError ? (
           <ErrorState title={t("error")} onRetry={() => void article.refetch()} />
         ) : !article.data || (article.isFetching && !article.isFetchedAfterMount) ? (
-          <p role="status">{t("loading")}</p>
+          <SkeletonCards cards={1} />
         ) : (
           <div className="space-y-4 editorial-preview">
             <Badge label={t("triggers." + article.data.trigger)} tone="info" />
             <div className="admin-secondary">
-              {article.data.company?.name ?? "IMBC"}, {format.date(article.data.publishedAt)}
+              {article.data.company?.name ?? "IMBC"}, {format.dateNumeric(article.data.publishedAt)}
             </div>
             <p>{article.data.body}</p>
           </div>

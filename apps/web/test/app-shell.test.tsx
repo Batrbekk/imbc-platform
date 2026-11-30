@@ -123,7 +123,9 @@ const apiCalls = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/"));
 
 /** Запросы стартовой страницы роли: после перехода с закрытой страницы других запросов к /api/v1 нет. */
-const BELL_READ = "/api/v1/notifications?limit=5&offset=0";
+/** Колокольчик читает ленту уведомлений на языке интерфейса (0094). */
+const bellRead = (locale = "kk") => `/api/v1/notifications/feed?limit=12&offset=0&lang=${locale}`;
+const BELL_READ = bellRead();
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
   expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
@@ -132,8 +134,8 @@ const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
   observer: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
 };
-async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
-  await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role],BELL_READ].sort()));
+async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string, locale = "kk") {
+  await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role],bellRead(locale)].sort()));
 }
 const DASHBOARD: Dashboard = {
   total: 0,
@@ -284,7 +286,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       await waitFor(() => expect(router.state.location.pathname, entry).toBe("/admin/overview"));
       expect(await screen.findByRole("heading", { level: 1, name: ru.adminPortal.overview })).toBeTruthy();
       expect(document.title).toBe(`${ru.adminPortal.overview} · ${ru.common.appName}`);
-      await expectStartRequestsOnly(api, "administrator", entry);
+      await expectStartRequestsOnly(api, "administrator", entry, "ru");
       cleanup();
     }
   });
@@ -559,7 +561,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     published = false;
     await act(async () => { await queryClient.invalidateQueries({ queryKey: ["auth", "me"] }); });
     await waitFor(() => expect(menuHrefs()).toEqual(["/manufacturer/overview","/profile", "/manufacturer/requests"]));
-    expect(apiCalls(api).sort()).toEqual(["/api/v1/inquiries/badge",BELL_READ].sort());
+    expect(apiCalls(api).sort()).toEqual(["/api/v1/inquiries/badge",bellRead("ru")].sort());
   });
 
   it("шапка оболочки по-русски: кнопки меню, языка, аккаунта и бренда переведены, знак декоративный (LANG-02)", async () => {
@@ -598,6 +600,20 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(within(panel).getByRole("link", { name: ru.portal.shell.manufacturers }).getAttribute("href")).toBe("/catalog");
     expect(within(panel).getByRole("button", { name: ru.portal.shell.close })).toBeTruthy();
     expect(screen.queryByText("Sidebar")).toBeNull();
+    // «Новости» наблюдателя — только в меню аккаунта, как в прототипе (index.html #mobile-nav-sheet).
+    expect(within(panel).queryByRole("link", { name: ru.portalNews.title })).toBeNull();
+  });
+
+  it("меню аккаунта: организация в сводке, «Справка» ведёт на /help и подсвечивает «?» (renderShell, syncActiveNavigation)", async () => {
+    stubWorkspace({ ...me("operator"), organizationName: "ТОО Синтетика" });
+    const { router, user } = renderRoute("/dashboard", { locale: "ru" });
+
+    await screen.findByRole("heading", { name: ru.portal.overview.title });
+    const account = await openAccountMenu(user);
+    expect(within(account).getByText("ТОО Синтетика")).toBeTruthy();
+    await user.click(within(account).getByRole("button", { name: ru.portal.shell.help }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/help"));
+    expect(document.getElementById("shell-help-btn")?.getAttribute("aria-current")).toBe("page");
   });
 
   it("меню наблюдателя: производители и обзор, аккаунт — в меню аккаунта; без профиля компании", async () => {

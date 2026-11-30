@@ -1,49 +1,222 @@
-import {type Role} from "@imbc/contracts";
-import {useEffect,useRef,useState} from "react";
+import {noticeEvents,type NoticeCategory,type NoticeEvent,type NoticeFeedItem,type NoticeSort,type Role} from "@imbc/contracts";
+import {useDeferredValue,useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {Link,useLocation,useSearchParams} from "react-router";
-import {useTranslations} from "use-intl";
-import {Switch} from "@/components/ui/switch";
-import {useFormat} from "@/i18n/format";
+import {Link,useLocation,useNavigate,useSearchParams} from "react-router";
+import {useLocale,useTranslations} from "use-intl";
+import {almatyIsoDate,useFormat} from "@/i18n/format";
 import {useMe,type Me} from "@/lib/session";
+import {Badge} from "@/portal/ui/badge";
+import {Button,GhostButton,buttonClass} from "@/portal/ui/button";
+import {Choice} from "@/portal/ui/choice";
+import {SortGlyph} from "@/portal/ui/data-table";
+import {EmptyState} from "@/portal/ui/empty-state";
+import {ErrorState} from "@/portal/ui/error-state";
+import {InlineReset,ResetButton} from "@/portal/ui/filter-chips";
 import {Icon} from "@/portal/ui/icon";
-import {Button,buttonClass} from "@/portal/ui/button";
+import {MobileFilterDrawer} from "@/portal/ui/mobile-filter-drawer";
 import {PortalPageTitle} from "@/portal/ui/page-title";
+import {Pagination} from "@/portal/ui/pagination";
+import {Panel} from "@/portal/ui/panel";
+import {PeriodFilter} from "@/portal/ui/period-filter";
+import {SearchInput} from "@/portal/ui/search-input";
+import {SkeletonCards} from "@/portal/ui/skeleton";
+import {toast} from "@/portal/ui/toast-store";
 import {useSmallScreen} from "@/portal/ui/use-small-screen";
-import {scope,useStream,useNoticeActions,useSettings} from "./stream";
+import {scope,useStream,useNoticeActions,useSettings,type FeedQuery} from "./stream";
+
+/**
+ * Уведомления портала по утверждённому прототипу (28.11.2026): у оператора — `js/roles/operator.js`
+ * (вкладки, поиск, период, сортировка, «прочитано / непрочитано»), у производителя — `js/manufacturer-requests.js`,
+ * у остальных ролей — `js/notifications.js` (business bell и страница). Текст события и объект приходят с сервера
+ * (`GET /v1/notifications/feed`, 0094) и уже проверены правами получателя.
+ */
 const code:Record<Role,string>={operator:"OP",expert:"SME",director:"GD",administrator:"ADM",observer:"OBS",manufacturer:"MFR"};
-export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onToggle:()=>void;onClose:()=>void}){
- const t=useTranslations("portalNotices"),f=useFormat(),feed=useStream(me,5,0,true),actions=useNoticeActions(me),panel=useRef<HTMLElement>(null),loc=useLocation();
- const data=feed.isError?undefined:feed.data,small=useSmallScreen(),ts=useTranslations("portal.shell"),drawer=useRef<HTMLDialogElement>(null);
- useEffect(()=>{const dialog=drawer.current;if(small&&dialog){if(open&&!dialog.open)dialog.showModal();else if(!open&&dialog.open)dialog.close()}if(open)panel.current?.querySelector<HTMLElement>("button,a")?.focus({preventScroll:true})},[open,small]);
- const content=( <section id="notifications-popover" className="notification-popover" hidden={!open} ref={panel} role={small?undefined:"dialog"} aria-label={t("title")}>
- <div className="notification-header"><div className="notification-header-line"><h2 id={small?"mobile-notification-title":undefined} className="notification-title">{t("title")}</h2>{small&&<button type="button" className="button button--ghost mobile-notification-close" aria-label={ts("close")} onClick={onClose}><Icon name="x"/></button>}</div></div>
- <div className="notification-list thin-scroll" role="list">{data?.items.map(n=><div role="listitem" key={n.id}><button type="button" className="notification-row" data-read={String(n.read)} disabled={actions.busy} onClick={()=>void actions.mark(n.id,n.destination).then(ok=>{if(ok)onClose()})}><span className={n.read?"notification-dot-slot":"notification-dot"} aria-hidden="true"/><span><span className="notification-row-title">{t("events."+n.event)}</span><span className="notification-row-sub">{t("categories."+n.category)}</span><span className="notification-row-date">{f.dateNumeric(n.createdAt)} {n.emailDelivered&&t("sent")}</span></span></button></div>)}
- {!data?.items.length&&<p className="notification-empty" role="status">{t(feed.isError?"error":!data?"loading":"empty")}</p>}</div>
- {actions.failed&&<p role="alert">{t("openError")}</p>}
- <div className="notification-footer"><Link className={buttonClass({small:true})} onClick={onClose} to="/notifications">{t("all")} <Icon name="arrow-right"/></Link></div></section>);
- return <div id="notifications-anchor" className="notifications-anchor">
- <button id="notification-bell-btn" className="shell-utility-button relative" type="button" aria-label={data?.unread?t("unread",{count:data.unread}):t("title")} aria-haspopup="dialog" aria-controls="notifications-popover" aria-expanded={open} aria-current={loc.pathname==="/notifications"?"page":undefined} onClick={onToggle}>
- <Icon name="bell"/><span id="notification-count" className={"shell-notification-badge"+(data?.unread?"":" hidden")} aria-hidden="true">{data?.unread??0}</span></button>
- {small?createPortal(<dialog ref={drawer} className="mobile-notification-drawer" aria-labelledby="mobile-notification-title" onCancel={onClose}
- onClick={e=>{if(e.target===e.currentTarget)onClose()}}>{content}</dialog>,document.body):content}</div>;
+type Variant="operator"|"manufacturer"|"business";
+const variantOf=(role:Role):Variant=>role==="operator"?"operator":role==="manufacturer"?"manufacturer":"business";
+type Tab="all"|"request"|"company"|"export"|"unread";
+const TABS:readonly Tab[]=["all","request","company","export","unread"];
+const GROUPS:Partial<Record<Tab,readonly NoticeEvent[]>>={request:["incoming","reply","diligence"],company:["surveyed"],export:["exportReady","subscription","subscriptionPause"]};
+const ACCOUNT_TITLES:Record<string,string>={"account.invited":"invited","account.blocked":"blocked","nda.published":"nda","registration.created":"registration","pull_api.issued":"apiIssued","pull_api.revoked":"apiRevoked"};
+const TITLED=new Set(["exportReady","subscription","news","forecast","standard"]);
+/** Ключ заголовка (`portalNotices.…`) — как `notificationMatrix` прототипа для роли получателя. */
+function titleKey(n:Pick<NoticeFeedItem,"event"|"kind"|"subject">,role:Role):string{
+ switch(n.event){
+  case "incoming":return "titles."+(role==="manufacturer"?(n.subject==="IMBC"?"imbcMessage":"operatorRequest"):role==="expert"?"imbcRequest":"imbcMessage");
+  case "reply":return "titles."+(role==="operator"?"reply":role==="expert"?"followed":n.subject==="IMBC"?"imbcMessage":"requestMessage");
+  case "diligence":return "titles."+(role==="expert"?"diligenceRequest":"diligenceReady");
+  case "review":return "titles."+(n.kind==="changes"?"changesReview":"profileReview");
+  case "assignment":return "titles."+(n.kind==="site_inspection"?"surveyTask":n.kind==="agar_assessment"?"agarTask":n.kind==="due_diligence"?"diligenceTask":"assignment");
+  case "reviewResult":return "titles."+(n.kind==="verified"?"approved":n.kind==="returned"?"revision":n.kind==="changes"?"changesChecked":"approved");
+  case "programme":return "titles."+(role==="director"?"agarProgramme":"agarStatus");
+  case "freshness":return n.kind==="second_notice"?"titles.freshnessSecond":n.kind==="unresponsive_notice"?"titles.freshnessUnresponsive":"events.freshness";
+  case "account":return n.kind&&ACCOUNT_TITLES[n.kind]?"titles."+ACCOUNT_TITLES[n.kind]:"events.account";
+  default:return (TITLED.has(n.event)?"titles.":"events.")+n.event;
+ }
 }
-export function NoticesPage(){const me=useMe({revalidateSensitiveView:true}),t=useTranslations("portalNotices");return me.isError||!me.data?<p role="status">{t(me.isError?"error":"loading")}</p>:<Inbox key={scope(me.data)} me={me.data}/>}
-function Inbox({me}:{me:Me}){
- const t=useTranslations("portalNotices"),f=useFormat(),small=useSmallScreen(),[search,set]=useSearchParams(),[offset,O]=useState(0),limit=20,feed=useStream(me,limit,offset),actions=useNoticeActions(me),settings=search.get("settings")==="1";
- const data=feed.isError?undefined:feed.data;
- return <section className="notification-page space-y-4" data-screen={code[me.user.role]+"-notifications"}><PortalPageTitle title={t(settings?"settings":"title")} actions={<>
- {!settings&&!small&&!!data?.unread&&<Button label={t("readAll")} icon="checks" disabled={actions.busy} onClick={()=>void actions.mark()}/>}
- <Button label={t(settings?"all":"settings")} icon={settings?"arrow-left":"gear"} onClick={()=>set(settings?{}:{settings:"1"})}/></>}/>
- {settings?<Preferences me={me}/>:<>
+/** Все заголовки, которыми событие может показаться роли: по ним поиск находит события на любой странице. */
+function titleKeys(event:NoticeEvent,role:Role):string[]{
+ const kinds:Record<string,(string|null)[]>={review:["profile","changes"],assignment:["site_inspection","agar_assessment","due_diligence",null],reviewResult:["verified","returned","changes"],freshness:["quarter_notice","second_notice","unresponsive_notice"],account:[...Object.keys(ACCOUNT_TITLES),null]};
+ const subjects=event==="incoming"||event==="reply"?["IMBC",null]:[null];
+ return [...new Set((kinds[event]??[null]).flatMap(kind=>subjects.map(subject=>titleKey({event,kind,subject},role))))];
+}
+function useNoticeText(role:Role){
+ const t=useTranslations("portalNotices"),f=useFormat(),locale=useLocale();
+ const title=(n:NoticeFeedItem)=>t(titleKey(n,role));
+ const body=(n:NoticeFeedItem):string=>{
+  if(n.event==="news")return n.titles?.[locale]??n.titles?.ru??"";
+  if(n.event==="incoming"||n.event==="reply"||n.event==="diligence")return n.detail??"";
+  if(n.event==="exportReady"||n.event==="subscription")return [n.subject,n.reference].filter(Boolean).join(", ");
+  if(n.event==="standard")return n.subject??"";
+  if(n.event==="certificate")return n.count?t("bodies.certificate",{count:n.count,n:f.number(n.count)}):"";
+  if(n.event==="freshness")return t(n.kind==="second_notice"?"bodies.freshnessSecond":n.kind==="unresponsive_notice"?"bodies.freshnessUnresponsive":"bodies.freshness");
+  if(n.event==="critical")return t("critical."+(n.kind&&["account.blocked","pull_api.revoked","auth.locked_out","failed"].includes(n.kind)?n.kind.replaceAll(".","_"):"failed"));
+  if(n.event==="surveyed"||n.event==="unlocked"||n.event==="subscriptionPause")return t("bodies."+n.event);
+  return "";
+ };
+ /** `notification-card-meta` оператора: компания и номер запроса или «Выгрузки». */
+ const meta=(n:NoticeFeedItem):string=>{
+  if(n.event==="incoming"||n.event==="reply"||n.event==="diligence")return [n.subject,n.reference].filter(Boolean).join(", ");
+  if(n.event==="exportReady"||n.event==="subscription"||n.event==="subscriptionPause")return t("group.export");
+  if(n.event==="news"||n.event==="standard")return "";
+  return n.subject??"";
+ };
+ /** Одна строка описания (`r.detail` прототипа) для ролей без отдельной строки объекта. */
+ const copy=(n:NoticeFeedItem)=>{const b=body(n),m=meta(n);return b&&m&&m!==b&&!(n.event==="exportReady"||n.event==="subscription")?b+" · "+m:b||m};
+ const full=(at:string)=>f.dateNumeric(at)+", "+f.time(at);
+ /** `shortDate` оператора: «Только что», «N мин назад», «Сегодня, 10:25», «Вчера, 10:25», иначе дата и время. */
+ const short=(at:string)=>{
+  const instant=Date.parse(at),now=Date.now(),day=almatyIsoDate(instant),today=almatyIsoDate(now),minutes=Math.floor((now-instant)/60000);
+  if(day===today&&minutes>=0&&minutes<60)return minutes===0?t("justNow"):t("minutesAgo",{count:minutes,minutes:f.number(minutes)});
+  if(day===today)return t("today",{time:f.time(at)});
+  if(day===almatyIsoDate(now-86400000))return t("yesterday",{time:f.time(at)});
+  return full(at);
+ };
+ /** События, чьи переведённые заголовки содержат текст поиска. */
+ const matching=(q:string)=>{const needle=q.trim().toLocaleLowerCase(locale);return needle?noticeEvents.filter(e=>titleKeys(e,role).some(k=>t(k).toLocaleLowerCase(locale).includes(needle))):[]};
+ return {title,body,meta,copy,full,short,matching,date:(at:string)=>f.dateNumeric(at),number:f.number};
+}
+function EmailBadge(){const t=useTranslations("portalNotices");return <span className="notice-email" title={t("emailCopy")}><Icon name="envelope-simple"/>{t("emailBadge")}</span>}
+
+export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onToggle:()=>void;onClose:()=>void}){
+ const t=useTranslations("portalNotices"),variant=variantOf(me.user.role),[tab,setTab]=useState<"all"|"unread">("all");
+ const feed=useStream(me,{limit:12,offset:0,unread:tab==="unread"},true),actions=useNoticeActions(me),text=useNoticeText(me.user.role),panel=useRef<HTMLElement>(null),loc=useLocation(),navigate=useNavigate();
+ const data=feed.isError?undefined:feed.data,small=useSmallScreen(),ts=useTranslations("portal.shell"),drawer=useRef<HTMLDialogElement>(null),[settings,setSettings]=useState(false);
+ const seen=useRef<Set<string>|null>(null);
+ useEffect(()=>{const dialog=drawer.current;if(small&&dialog){if(open&&!dialog.open)dialog.showModal();else if(!open&&dialog.open)dialog.close()}if(open){const p=panel.current;(p?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')??p?.querySelector<HTMLElement>(".mobile-notification-close")??p?.querySelector<HTMLElement>("button,a"))?.focus({preventScroll:true})}},[open,small]);
+ // `announced` прототипа: новое непрочитанное событие после первой загрузки — важный тост с «Открыть».
+ useEffect(()=>{if(!data||tab!=="all")return;const known=seen.current;if(!known){seen.current=new Set(data.items.map(n=>n.id));return}
+  for(const n of data.items.filter(n=>!n.read&&!known.has(n.id)).slice(0,3).reverse())toast(text.title(n),{important:true,type:"info",email:n.emailDelivered,open:()=>void actions.mark(n.id,n.destination)});
+  for(const n of data.items)known.add(n.id)},[data,tab,text,actions]);
+ const items=(data?.items??[]).slice(0,variant==="manufacturer"?6:12),unread=data?.unread??0;
+ const openNotice=(n:NoticeFeedItem)=>void actions.mark(n.id,n.destination).then(ok=>{if(ok)onClose()});
+ const tabs=variant!=="business"&&<div className="notification-tabs" role="tablist" aria-label={t(variant==="operator"?"listLabel":"title")}>{(["all","unread"] as const).map(k=><button key={k} type="button" role="tab" aria-selected={tab===k} tabIndex={tab===k?0:-1} onClick={()=>setTab(k)}>{t("tabs."+k)}</button>)}</div>;
+ const header=<div className="notification-header"><div className="notification-header-line"><h2 id={small?"mobile-notification-title":undefined} className="notification-title">{t("title")}</h2>
+  {variant!=="business"&&<div className="notification-header-actions">
+   {variant==="operator"&&<button type="button" className="notification-read-all" disabled={!unread||actions.busy} onClick={()=>void actions.mark().then(ok=>{if(ok)toast(t("allRead"))})}><Icon name="checks"/><span>{t("readAll")}</span></button>}
+   <GhostButton icon="gear-six" label={t("settings")} onClick={()=>{onClose();setSettings(true)}}/></div>}
+  {small&&<button type="button" className="button button--ghost mobile-notification-close" aria-label={ts("close")} onClick={onClose}><Icon name="x"/></button>}</div>{tabs}</div>;
+ const empty=t(variant==="operator"?"noUnread":variant==="manufacturer"?(tab==="unread"?"noUnread":"empty"):"emptyYet");
+ const content=( <section id="notifications-popover" className="notification-popover" hidden={!open} ref={panel} role={small?undefined:"dialog"} aria-label={t("title")} data-business-bell={variant==="business"?"":undefined}>
+ {header}
+ <div className="notification-list thin-scroll" role="list">{items.map(n=>variant==="manufacturer"
+  // renderBell производителя: Email рядом с заголовком. Его `notification-row-time` третьей колонкой в CSS прототипа
+  // не описан и переносится крупной строкой; дата стоит в `notification-row-date`, как у остальных ролей.
+  ?<div role="listitem" key={n.id}><button type="button" className="notification-row" data-read={String(n.read)} disabled={actions.busy} onClick={()=>openNotice(n)}><span className={n.read?"notification-dot-slot":"notification-dot"} aria-hidden="true"/><span><span className="notification-row-title">{text.title(n)} {n.emailDelivered&&<EmailBadge/>}</span>{text.copy(n)&&<span className="notification-row-sub">{text.copy(n)}</span>}<span className="notification-row-date tabular-nums">{text.date(n.createdAt)}</span></span></button></div>
+  :<div role="listitem" key={n.id}><button type="button" className="notification-row" data-read={String(n.read)} disabled={actions.busy} onClick={()=>openNotice(n)}><span className={n.read?"notification-dot-slot":"notification-dot"} aria-hidden="true"/><span><span className="notification-row-title">{text.title(n)}</span>
+   {variant==="operator"?<>{text.body(n)&&<span className="notification-row-sub">{text.body(n)}</span>}{text.meta(n)&&<span className="notification-row-context">{text.meta(n)}</span>}</>:text.copy(n)&&<span className="notification-row-sub">{text.copy(n)}</span>}
+   <span className="notification-row-date">{variant==="operator"?text.short(n.createdAt):text.date(n.createdAt)} {n.emailDelivered&&<EmailBadge/>}</span></span></button></div>)}
+ {!items.length&&<p className="notification-empty" role="status">{feed.isError?t("error"):!data?t("loading"):empty}</p>}</div>
  {actions.failed&&<p role="alert">{t("openError")}</p>}
- {!data?<div role="status">{t(feed.isError?"error":"loading")} {feed.isError&&<Button label={t("retry")} onClick={()=>void feed.refetch()}/>}</div>:
- <><div className="notification-page-list" data-cabinet-result="personal-notices">{data.items.map(n=><article key={n.id} className="notification-card" data-read={String(n.read)} data-notification-id={n.id}><span aria-hidden="true" className={n.read?"notification-dot-slot":"notification-dot"}/><div className="min-w-0"><div className="notification-card-heading"><h2>{t("events."+n.event)}</h2>{n.emailDelivered&&<span className="notification-card-meta">{t("sent")}</span>}</div><p className="notification-card-copy">{t("categories."+n.category)}</p></div><div className="notification-card-tools"><time className="notification-card-time" dateTime={n.createdAt}>{f.dateNumeric(n.createdAt)}</time><Button small disabled={actions.busy} label={t("open")} icon="arrow-right" onClick={()=>void actions.mark(n.id,n.destination)}/></div></article>)}{!data.items.length&&<p className="notification-empty">{t("empty")}</p>}</div>
- {(offset>0||data.total>limit)&&<div className="notification-toolbar"><Button label={t("prev")} disabled={!offset} onClick={()=>O(Math.max(0,offset-limit))}/><Button label={t("next")} disabled={offset+limit>=data.total} onClick={()=>O(offset+limit)}/></div>}</>}</>}
+ <div className="notification-footer">{variant==="operator"
+  ?<button type="button" className="section-nav-btn" onClick={()=>{onClose();void navigate("/notifications")}}><span>{t("all")}</span><Icon name="arrow-right"/></button>
+  :<Link className={buttonClass()} onClick={onClose} to="/notifications"><span>{t("all")}</span><Icon name="arrow-right"/></Link>}</div></section>);
+ return <div id="notifications-anchor" className="notifications-anchor">
+ <button id="notification-bell-btn" className="shell-utility-button relative" type="button" aria-label={unread?t("unread",{count:unread}):t("title")} aria-haspopup="dialog" aria-controls="notifications-popover" aria-expanded={open} aria-current={loc.pathname==="/notifications"?"page":undefined} onClick={onToggle}>
+ <Icon name="bell"/><span id="notification-count" className={"shell-notification-badge"+(unread?"":" hidden")} aria-hidden="true">{unread}</span></button>
+ {small?createPortal(<dialog ref={drawer} className="mobile-notification-drawer" aria-labelledby="mobile-notification-title" onCancel={onClose}
+ onClick={e=>{if(e.target===e.currentTarget)onClose()}}>{content}</dialog>,document.body):content}
+ {settings&&<SettingsPanel me={me} onClose={()=>setSettings(false)}/>}</div>;
+}
+
+export function NoticesPage(){const me=useMe({revalidateSensitiveView:true}),t=useTranslations("portalNotices");
+ return me.isError?<ErrorState title={t("error")} onRetry={()=>void me.refetch()}/>:!me.data?<SkeletonCards/>:<Inbox key={scope(me.data)} me={me.data}/>}
+
+const PAGE=100;
+type Filters={tab:Tab;q:string;from:string;to:string;sort:NoticeSort};
+const DEFAULTS:Filters={tab:"all",q:"",from:"",to:"",sort:"recent"};
+function Inbox({me}:{me:Me}){
+ const t=useTranslations("portalNotices"),role=me.user.role,variant=variantOf(role),small=useSmallScreen(),[search,setSearch]=useSearchParams(),text=useNoticeText(role);
+ const [filters,setFilters]=useState<Filters>(DEFAULTS),[draft,setDraft]=useState<Filters|null>(null),[page,setPage]=useState(1),deferred=useDeferredValue(filters.q);
+ const settings=search.get("settings")==="1",closeSettings=()=>setSearch(p=>{p.delete("settings");return p},{replace:true}),openSettings=()=>setSearch(p=>{p.set("settings","1");return p});
+ const query:FeedQuery=variant==="operator"?{limit:PAGE,offset:(page-1)*PAGE,events:GROUPS[filters.tab],unread:filters.tab==="unread",from:filters.from||undefined,to:filters.to||undefined,sort:filters.sort,q:deferred,qEvents:text.matching(deferred)}:{limit:PAGE,offset:(page-1)*PAGE};
+ const feed=useStream(me,query),actions=useNoticeActions(me),data=feed.isError?undefined:feed.data;
+ const change=(next:Partial<Filters>)=>{setPage(1);setFilters(f=>({...f,...next}))};
+ const selected=!!(filters.q.trim()||filters.from||filters.to||filters.sort!=="recent"||filters.tab!=="all");
+ const reset=()=>{setPage(1);setFilters(DEFAULTS);setDraft(d=>d?DEFAULTS:d)};
+ const unread=data?.unread??0;
+ const actionsBar=variant==="operator"?<><Button label={t("settingsShort")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/><Button primary label={t("markAllRead")} icon="checks" data-mobile-desktop-only="" disabled={!unread||actions.busy} onClick={()=>void actions.mark().then(ok=>{if(ok)toast(t("allRead"))})}/></>
+  :variant==="manufacturer"?<Button label={t("settings")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/>
+  :<>{!small&&!!unread&&<Button label={t("readAll")} icon="checks" disabled={actions.busy} onClick={()=>void actions.mark()}/>}<Button label={t("settings")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/></>;
+ const sortOptions=(["recent","oldest","unread"] as const).map(value=>({value,label:t("sort."+value)}));
+ const f=draft??filters,patch=(next:Partial<Filters>)=>draft?setDraft({...draft,...next}):change(next);
+ const toolbar=variant==="operator"&&<MobileFilterDrawer scope="notificationsPage" count={Number(!!(filters.from||filters.to))+Number(filters.sort!=="recent")} desktopPanelClass="filter-panel notification-toolbar"
+  search={<SearchInput value={filters.q} placeholder={t("search")} onChange={q=>change({q})}/>}
+  onOpen={()=>setDraft({...filters})} onApply={()=>{if(draft)change({...draft,q:filters.q});setDraft(null)}} onCancel={()=>setDraft(null)} onReset={reset}>
+  {searchField=><>{searchField}<PeriodFilter scope="notificationsPage" value={{from:f.from,to:f.to}} onChange={p=>patch(p)}/>
+   <Choice id="notifications-sort" value={f.sort} options={sortOptions} label={f.sort==="recent"?t("sort.label"):t("sort."+f.sort)} iconSvg={<SortGlyph direction={f.sort==="oldest"?"asc":"desc"} size={14}/>} onChange={v=>{const s=sortOptions.find(o=>o.value===v)?.value;if(s)patch({sort:s})}}/>
+   <InlineReset scope="notificationsPage" active={selected} onReset={reset}/></>}
+ </MobileFilterDrawer>;
+ const empty=variant==="operator"
+  ?<div className="imbc-card"><EmptyState title={t(filters.tab==="unread"&&!unread?"noUnread":"notFound")} subtitle={selected&&unread?t("changeFilters"):""} action={selected?<ResetButton scope="notificationsPage" onReset={reset}/>:undefined}/></div>
+  :variant==="manufacturer"?<div className="imbc-card"><EmptyState title={t("empty")}/></div>:<EmptyState title={t("emptyYet")}/>;
+ return <section className={variant==="manufacturer"?"notification-page space-y-5":"notification-page space-y-4"} data-screen={variant==="operator"?"NOTIFICATIONS":variant==="manufacturer"?"MFR-04":code[role]+"-notifications"}>
+ <PortalPageTitle title={t("title")} subtitle={variant==="business"?undefined:t("subtitle."+variant)} actions={actionsBar}/>
+ {variant==="operator"&&<div className="notification-page-controls"><TabsBar current={filters.tab} onChange={tab=>change({tab})}/><p className="notification-unread-total" role="status">{t("unreadTotal")} <strong>{text.number(unread)}</strong></p></div>}
+ {toolbar}
+ {actions.failed&&<p role="alert">{t("openError")}</p>}
+ {!data?(feed.isError?<ErrorState title={t("error")} onRetry={()=>void feed.refetch()}/>:<SkeletonCards/>):
+ <><div className="notification-page-list" data-cabinet-result="personal-notices">{data.items.map(n=><NoticeCard key={n.id} n={n} variant={variant} text={text} busy={actions.busy} onOpen={()=>void actions.mark(n.id,n.destination)} onToggle={()=>void actions.toggle(n.id,!n.read)}/>)}{!data.items.length&&empty}</div>
+ {data.total>PAGE&&<Pagination scope="notificationsPage" page={page} pageSize={PAGE} total={data.total} onPage={setPage}/>}</>}
+ {settings&&<SettingsPanel me={me} onClose={closeSettings}/>}
  </section>
 }
-function Preferences({me}:{me:Me}){const t=useTranslations("portalNotices"),{read,busy,error,save}=useSettings(me),small=useSmallScreen();if(read.isError||!read.data)return <p role="status">{t(read.isError?"error":"loading")} {read.isError&&<Button label={t("retry")} onClick={()=>void read.refetch()}/>}</p>;
- return <div className="notification-page-list"><p className="section-subtitle">{t("settingsHint")}</p>{error&&<p role="alert">{t(error)}</p>}
- {read.data.items.map(p=><article key={p.category} className="panel p-4 space-y-3"><h2 className="font-semibold">{t("categories."+p.category)}</h2>
- {(["inApp","email"] as const).filter(c=>c==="inApp"||p.emailConfigurable).map(c=><label key={c} className="flex items-center gap-3"><Switch checked={p[c]} disabled={busy||small} aria-label={t(c)+" · "+t("categories."+p.category)} onCheckedChange={value=>void save(p.category,c==="inApp"?value:p.inApp,c==="email"?value:p.email,p.version)}/><span>{t(c)}</span></label>)}</article>)}</div>
+function TabsBar({current,onChange}:{current:Tab;onChange:(t:Tab)=>void}){
+ const t=useTranslations("portalNotices"),list=useRef<HTMLDivElement>(null);
+ return <div className="final-tabs" role="tablist" aria-label={t("listLabel")} ref={list} onKeyDown={e=>{const i=TABS.indexOf(current),n=e.key==="ArrowRight"?(i+1)%TABS.length:e.key==="ArrowLeft"?(i+TABS.length-1)%TABS.length:e.key==="Home"?0:e.key==="End"?TABS.length-1:-1;if(n<0)return;e.preventDefault();onChange(TABS[n]!);list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[n]?.focus()}}>
+ {TABS.map(v=><button key={v} type="button" role="tab" data-final-tab="" aria-selected={v===current} tabIndex={v===current?0:-1} onClick={()=>onChange(v)}>{t("tabs."+v)}</button>)}</div>
+}
+function NoticeCard({n,variant,text,busy,onOpen,onToggle}:{n:NoticeFeedItem;variant:Variant;text:ReturnType<typeof useNoticeText>;busy:boolean;onOpen:()=>void;onToggle:()=>void}){
+ const t=useTranslations("portalNotices"),body=variant==="operator"?text.body(n):text.copy(n),meta=variant==="operator"?text.meta(n):"";
+ // Значок прочитанности: у оператора открытый конверт у прочитанного, у производителя — наоборот (как в прототипе).
+ const icon=variant==="operator"?(n.read?"envelope-open":"envelope-simple"):(n.read?"envelope-simple":"envelope-open");
+ return <article className="notification-card" data-read={String(n.read)} data-notification-id={n.id}><span aria-hidden="true" className={n.read?"notification-dot-slot":"notification-dot"}/>
+ <div className="min-w-0"><div className="notification-card-heading"><h2>{text.title(n)}</h2>{n.emailDelivered&&<EmailBadge/>}{variant!=="business"&&<Badge label={t(n.read?"badgeRead":"badgeNew")} tone={n.read?"neutral":"info"}/>}</div>
+ {body&&<p className="notification-card-copy">{body}</p>}{meta&&<p className="notification-card-meta">{meta}</p>}</div>
+ <div className="notification-card-tools"><time className="notification-card-time" dateTime={n.createdAt}>{variant==="operator"?text.full(n.createdAt):text.date(n.createdAt)}</time>
+ <Button small disabled={busy} label={t("open")} icon="arrow-right" onClick={onOpen}/>
+ {variant!=="business"&&<GhostButton icon={icon} label={t(n.read?"markUnread":"markRead")} disabled={busy} onClick={onToggle}/>}</div></article>;
+}
+
+/** Панель `notification-settings` прототипа: сетка «событие × В портале / Email», сохранение одной кнопкой. */
+function SettingsPanel({me,onClose}:{me:Me;onClose:()=>void}){
+ const t=useTranslations("portalNotices"),{read,busy,error,save}=useSettings(me),role=me.user.role,[draft,setDraft]=useState<Record<string,{inApp:boolean;email:boolean}>>({});
+ const items=read.data?.items??[],withEmail=role==="operator"||role==="manufacturer";
+ const value=(c:NoticeCategory,k:"inApp"|"email")=>draft[c]?.[k]??items.find(p=>p.category===c)?.[k]??true;
+ const label=(c:NoticeCategory)=>role==="operator"?t("labels.operator."+c):t("categories."+c);
+ const changes=items.filter(p=>draft[p.category]&&(draft[p.category]!.inApp!==p.inApp||draft[p.category]!.email!==p.email)).map(p=>({category:p.category,version:p.version,...draft[p.category]!}));
+ const flip=(c:NoticeCategory,k:"inApp"|"email")=>setDraft(d=>({...d,[c]:{inApp:value(c,"inApp"),email:value(c,"email"),[k]:!value(c,k)}}));
+ const submit=async()=>{if(!changes.length){onClose();return}if(await save(changes)){setDraft({});onClose();toast(t("panel.saved"))}};
+ const toggle=(c:NoticeCategory,k:"inApp"|"email")=><button type="button" className="notification-setting-toggle" role="switch" aria-checked={value(c,k)} disabled={busy} aria-label={t(k)+" · "+label(c)} onClick={()=>flip(c,k)}><span className="notification-switch-track" aria-hidden="true"><span className="notification-switch-thumb"/></span></button>;
+ const footer=<><Button label={t(role==="operator"?"panel.cancel":"panel.close")} data-fa="close-panel"/><Button primary label={t(role==="operator"?"panel.save":"panel.saveShort")} disabled={busy||!read.data} onClick={()=>void submit()}/></>;
+ return <Panel open title={t("settings")} kind="notification-settings" icon="bell-ringing" dirty={changes.length>0} onClose={onClose} footer={footer}>
+ {read.isError?<ErrorState title={t("error")} onRetry={()=>void read.refetch()}/>:!read.data?<SkeletonCards cards={1}/>:
+ <div className="notification-settings-content"><section className="notification-events-block" aria-labelledby="notification-events-label"><h3 id="notification-events-label">{t("panel.events")}</h3>
+ <p className="notification-events-description">{t(role==="manufacturer"?"panel.preferenceHint":"panel.eventsHint")}</p>
+ {error&&<p role="alert" className="text-xs text-red-700">{t(error==="changed"?"changed":"error")}</p>}
+ <div className="notification-event-list"><div className="notification-event-columns"><span aria-hidden="true"/><span id="notification-channel-inApp" title={t("panel.inAppHint")}>{t("panel.inApp")}</span>{withEmail&&<span id="notification-channel-email">{t("panel.email")}</span>}</div>
+ {items.map(p=><div key={p.category} className="notification-event-row" data-notification-event={p.category}><span className="notification-event-label">{label(p.category)}</span>
+  <div className="notification-event-channel" data-notification-channel="inApp"><span className="notification-channel-mobile" aria-hidden="true">{t("panel.inApp")}</span>{toggle(p.category,"inApp")}</div>
+  {withEmail&&<div className="notification-event-channel" data-notification-channel="email"><span className="notification-channel-mobile" aria-hidden="true">{t("panel.email")}</span>{p.emailConfigurable?toggle(p.category,"email"):<span className="text-xs text-slate-500" title={t("panel.alwaysHint")}>{t("panel.always")}</span>}</div>}
+ </div>)}</div></section></div>}
+ </Panel>;
 }
