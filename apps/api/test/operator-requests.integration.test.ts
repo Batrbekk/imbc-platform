@@ -42,6 +42,25 @@ function nativeRequestError(error: unknown): unknown {
   return error;
 }
 const uuid = () => randomUUID();
+type StoredPolicy = { id: string; role: string; data_class: string; action: string; condition: string; effect: string };
+
+/** AUD-03 replaces one key; every other historical row (including its UUID) must survive verbatim. */
+function expectCurrentPolicyUpgrade(before: StoredPolicy[], after: StoredPolicy[]) {
+  const audit = (row: StoredPolicy) => row.role === "administrator" && row.action === "audit.read";
+  const retired = before.filter(audit), introduced = after.filter(audit);
+  expect(retired).toEqual([{
+    id: expect.any(String), role: "administrator", data_class: "e_administration",
+    action: "audit.read", condition: "account_events", effect: "allow",
+  }]);
+  expect(introduced).toEqual([{ ...retired[0], id: expect.any(String), condition: "none" }]);
+  expect(introduced[0]!.id).not.toBe(retired[0]!.id);
+  const oldIds = new Set(before.map(row => row.id));
+  const retained = after.filter(row => oldIds.has(row.id));
+  const unchanged = before.filter(row => row.id !== retired[0]!.id);
+  expect(retained).toEqual(unchanged);
+  return { retained, unchanged, retired: retired[0]!, introduced: introduced[0]! };
+}
+
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
   "OPR25–30 IMBC17/18 Requests across the historical Release 1 boundary on the current journal",
   () => {
@@ -61,8 +80,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       pw = uuid();
     let roleCreated = false;
     const legacy: Record<string, unknown>[] = [];
-    let originalPolicies: unknown;
-    let firstRelease: unknown;
+    let originalPolicies: StoredPolicy[];
+    let firstRelease: StoredPolicy[];
     let accountTruncateDenial = "NDA evidence and links are append-only";
     const counts = async () =>
       (
@@ -112,7 +131,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const migrations = async () => (await pool.query<{ hash: string; created_at: string }>(
       'select hash,created_at from drizzle.__drizzle_migrations order by id',
     )).rows;
-    const policies = async () => (await pool.query<{ value: unknown }>(
+    const policies = async () => (await pool.query<{ value: StoredPolicy[] }>(
       'select jsonb_agg(to_jsonb(p) order by role,data_class,action,condition) value from policy_rule p',
     )).rows[0]!.value;
     const legacyEvidence = async () => (await pool.query(`select
@@ -218,8 +237,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const historical = JSON.parse(await readFile(new URL("./fixtures/operator-requests/policy80.json", import.meta.url), "utf8")) as {rows: unknown[]};
       originalPolicies = await policies();
       const ordered = (rows: unknown[]) => rows.map(row => JSON.stringify(Object.entries(row as Record<string,unknown>).filter(([key])=>key!=="id").sort(([a],[b])=>a.localeCompare(b)))).sort();
-      expect(ordered(originalPolicies as unknown[])).toEqual(ordered(historical.rows));
-      expect((originalPolicies as unknown[]).length).toBe(80);
+      expect(ordered(originalPolicies)).toEqual(ordered(historical.rows));
+      expect(originalPolicies).toHaveLength(80);
       const oldJournal = await migrations();
       expect(oldJournal).toHaveLength(38);
       const journal = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8')) as {
@@ -239,6 +258,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(releaseOneJournal.slice(0, oldJournal.length)).toEqual(oldJournal);
       firstRelease = await policies();
       expect(firstRelease).toHaveLength(83);
+      const originalIds = new Set(originalPolicies.map(row => row.id));
+      expect(firstRelease.filter(row => originalIds.has(row.id))).toEqual(originalPolicies);
       const releaseOneEvidence = await legacyEvidence();
       expect(releaseOneEvidence.captures).toHaveLength(legacy.length);
       expect(releaseOneEvidence.mappings).toHaveLength(legacy.length);
@@ -256,13 +277,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const currentJournal = await migrations();
         expect(currentJournal).toEqual(expectedJournal);
         expect(currentJournal.slice(0, releaseOneLength)).toEqual(releaseOneJournal);
-        const fullPolicy = await policies() as { id: string }[];
-        // Later portal releases add explicit grants. Preserve the original rows and UUIDs, and
-        // independently reject any extra grant or missing grant against today's released policy.
+        const fullPolicy = await policies();
+        // Independently reject every extra or missing current grant before comparing historical row identities.
         const expectedPolicy = RELEASE_POLICY_RULES.map(({dataClass, ...row}) => ({data_class: dataClass, ...row}));
         expect(ordered(fullPolicy)).toEqual(ordered(expectedPolicy));
-        const releaseOneIds = new Set((firstRelease as {id:string}[]).map(row => row.id));
-        expect(fullPolicy.filter(row => releaseOneIds.has(row.id))).toEqual(firstRelease);
+        const transition = expectCurrentPolicyUpgrade(firstRelease, fullPolicy);
         expect(await legacyEvidence()).toEqual(releaseOneEvidence);
         await migrateOperatorRequests(pool);
         expect(await migrations()).toEqual(currentJournal);
@@ -273,7 +292,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           accountTruncateDenial = "Published NDA versions cannot be changed or deleted";
         writeNativeArtifact('requests-current-journal.json', JSON.stringify({
           before: releaseOneJournal.length, after: currentJournal.length,
-          exactReleaseOnePrefix: true, exactReplay: true, policyAndLegacyEvidenceUnchanged: true,
+          exactReleaseOnePrefix: true, exactReplay: true, legacyEvidenceUnchanged: true,
+          unchangedPolicyRows: transition.retained.length,
+          auditReadTransition: { retired: transition.retired, introduced: transition.introduced },
           appliedSuffix: journal.entries.slice(releaseOneLength).map(entry => entry.tag),
         }, null, 2) + '\n');
       }
@@ -334,20 +355,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         (await pool.query("select count(*)::int n from request_legacy_mapping"))
           .rows[0].n,
       ).toBe(legacy.length);
-      const currentPolicy = await policies() as { id: string }[];
+      const currentPolicy = await policies();
       expect(currentPolicy).toHaveLength(RELEASE_POLICY_RULES.length);
-      const retain = (snapshot: unknown) => {
-        const ids = new Set((snapshot as {id:string}[]).map(row => row.id));
-        return currentPolicy.filter(row => ids.has(row.id));
-      };
-      const retained = retain(originalPolicies);
-      expect(retained).toEqual(originalPolicies);
-      const replay = retain(firstRelease);
-      expect(replay).toEqual(firstRelease);
+      const originalUpgrade = expectCurrentPolicyUpgrade(originalPolicies, currentPolicy);
+      const firstUpgrade = expectCurrentPolicyUpgrade(firstRelease, currentPolicy);
       {
         const sha=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
         const added=(await pool.query("select to_jsonb(p)r from policy_rule p where (role='operator'and data_class='d_operator'and action in('imbc_request.read','operator_request.read'))or(role='manufacturer'and data_class='b_manufacturer'and action='operator_request.read')order by role,data_class,action")).rows.map(x=>x.r);
-        writeNativeArtifact('policy-upgrade.json',JSON.stringify({beforeCount:80,afterCount:83,currentCount:currentPolicy.length,beforeRawSha256:sha(originalPolicies),retainedRawSha256:sha(retained),first83RawSha256:sha(firstRelease),replay83RawSha256:sha(replay),added},null,2)+'\n');
+        writeNativeArtifact('policy-upgrade.json',JSON.stringify({
+          beforeCount:80, afterCount:83, currentCount:currentPolicy.length,
+          beforeRawSha256:sha(originalPolicies), first83RawSha256:sha(firstRelease),
+          originalUnchangedSha256:sha(originalUpgrade.unchanged), retainedOriginalSha256:sha(originalUpgrade.retained),
+          firstReleaseUnchangedSha256:sha(firstUpgrade.unchanged), retainedFirstReleaseSha256:sha(firstUpgrade.retained),
+          auditReadTransition:{retired:firstUpgrade.retired,introduced:firstUpgrade.introduced}, added,
+        },null,2)+'\n');
       }
       for (const original of legacy) {
         const capture = (
