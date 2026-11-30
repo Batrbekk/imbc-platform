@@ -53,6 +53,7 @@ const lifecycle = {
   unblock: vi.fn(async () => structuredClone(ACCOUNT)),
   changeRole: vi.fn(async () => structuredClone(ACCOUNT)),
   changeEmail: vi.fn(async () => structuredClone(ACCOUNT)),
+  sendPasswordReset: vi.fn(async () => structuredClone(ACCOUNT)),
 };
 const accounts = { list: vi.fn() };
 
@@ -174,6 +175,16 @@ const ROUTES: Route[] = [
     response: ACCOUNT,
     service: lifecycle.changeEmail,
     args: [ACCOUNT_ID, 'new.login@maker.local'],
+  },
+  // Решение владельца 30.11.2026 (AUTH-08): ссылка сброса пароля; в ответе — только аккаунт, без ссылки.
+  {
+    method: 'POST',
+    path: `/api/v1/admin/accounts/${ACCOUNT_ID}/password-reset`,
+    template: ADMIN_ROUTES.passwordReset,
+    status: 202,
+    response: ACCOUNT,
+    service: lifecycle.sendPasswordReset,
+    args: [ACCOUNT_ID],
   },
 ];
 

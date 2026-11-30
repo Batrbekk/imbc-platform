@@ -29,6 +29,8 @@ export const QUEUES = {
   adataDispatch: 'adata-dispatch',
   identitySync: 'identity-sync',
   inactivityReset: 'inactivity-reset',
+  // Ссылка сброса пароля по действию администратора (решение владельца 30.11.2026, AUTH-08).
+  adminPasswordReset: 'admin-password-reset',
   eOndirisDaily: 'eondiris-daily-copy',
   eOndirisProfileRefresh: 'eondiris-profile-refresh',
   mainSourceRefresh: 'main-source-refresh',
@@ -109,7 +111,7 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
     note: 'три месяца без входа → inactive и ссылка сброса (AUTH-07, NOT-26)',
   },
   { queue: QUEUES.updateStatus, cron: '0 9 * * *', note: 'квартальный цикл актуализации (UPD-01…05)' },
-  { queue: QUEUES.adataDispatch, cron: '*/15 * * * *', note: 'проверки Adata после принятого импорта и повторные проверки по профилям (IMBC-07)' },
+  { queue: QUEUES.adataDispatch, cron: '*/15 * * * *', note: 'проверки Adata после принятого импорта, повторные проверки по профилям и квартальный прогон по всем компаниям (IMBC-07)' },
   {
     queue: QUEUES.eOndirisDaily,
     cron: '0 4 * * *',

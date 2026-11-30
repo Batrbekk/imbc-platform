@@ -156,6 +156,7 @@ export class WorkerModule implements OnApplicationBootstrap {
       [QUEUES.cleanupIdentity]: (d) => h.cleanupIdentity(d),
       // Очередь письма сброса создаётся раньше задания неактивности, которое её наполняет (AUTH-07).
       [QUEUES.inactivityReset]: (d) => h.sendInactivityReset(d),
+      [QUEUES.adminPasswordReset]: (d) => h.sendAdminPasswordReset(d),
       // Без аргумента: «сейчас» — часы worker; данные задания расписания в run не передаются.
       [QUEUES.accountInactivity]: async () => {
         await this.inactivity.run();
@@ -207,7 +208,8 @@ export class WorkerModule implements OnApplicationBootstrap {
                     queue === QUEUES.migrationProvision ||
                     queue === QUEUES.migrationDeliver ||
                     queue === QUEUES.cleanupIdentity ||
-                    queue === QUEUES.inactivityReset
+                    queue === QUEUES.inactivityReset ||
+                    queue === QUEUES.adminPasswordReset
                       ? 10
                       : 5,
                   retryBackoff: true,

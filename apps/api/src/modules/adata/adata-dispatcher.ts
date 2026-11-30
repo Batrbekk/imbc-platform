@@ -40,7 +40,9 @@ const checksumValid = sql`case when o.bin ~ '^[0-9]{12}$' then (
 ) else false end`;
 
 /** The last real check is independent of NOT-31 and of the external check's latest attempt pointer. */
-async function eligible(tx: Database, at: DispatchTime, limit: number, profileId?: string): Promise<Candidate[]> {
+async function eligible(
+  tx: Database, at: DispatchTime, limit: number, profileId?: string, importOnly = false,
+): Promise<Candidate[]> {
   const { rows } = await tx.execute<Candidate>(sql`
     with evidence as (
       select p.id profile_id,p.organization_id,o.bin,c.id check_id,c.latest_attempt_id,
@@ -87,6 +89,8 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
       order by a.requested_at desc,a.id desc limit 1
     ) a on true
     where d.since<=${at.instant}::timestamptz
+      -- With the calendar-quarter sweep on, it alone renews checked profiles: no second read in the same quarter.
+      ${importOnly ? sql`and d.trigger='import'` : sql``}
       and not ${pendingAnswered(sql`d.profile_id`, sql`d.organization_id`, sql`d.latest_attempt_id`)}
       and not exists (
         select 1 from external_check_attempt pending where pending.external_check_id=d.check_id
@@ -105,6 +109,65 @@ async function eligible(tx: Database, at: DispatchTime, limit: number, profileId
   return rows;
 }
 
+const almatyParts = new Intl.DateTimeFormat('en-US', { timeZone: PLATFORM_TZ, year: 'numeric', month: 'numeric' });
+
+/** Начало календарного квартала `YYYY-MM-01` по Asia/Almaty (DATA-08): 1 января, 1 апреля, 1 июля, 1 октября. */
+export function quarterStart(at: Date, offset = 0): string {
+  const part = (type: 'year' | 'month') => Number(almatyParts.formatToParts(at).find((p) => p.type === type)!.value);
+  const index = part('year') * 4 + Math.floor((part('month') - 1) / 3) + offset;
+  return `${Math.floor(index / 4)}-${String((index % 4) * 3 + 1).padStart(2, '0')}-01`;
+}
+
+/**
+ * Companies of the quarterly sweep (owner decision 30.11.2026, IMBC-07): every manufacturer profile with a valid BIN
+ * of a live, not deactivated company that has had no Adata request sent since the quarter began (any trigger counts:
+ * the profile_created check, an SME or administrator run). `dispatch` adds the dispatcher's gates — nothing in flight,
+ * no pending answered evidence, unsent retries paced as in `eligible` — and the row locks; `count` gives the carried-over
+ * remainder and the attempts still in flight.
+ */
+function quarterScope(at: DispatchTime, quarter: string, mode: 'dispatch' | 'count', limit: number, profileId?: string) {
+  const gated = mode === 'dispatch';
+  return sql`
+    with scope as (
+      select p.id profile_id,p.organization_id,o.bin,c.id check_id,c.latest_attempt_id,
+        ((${quarter}::date)::timestamp at time zone ${PLATFORM_TZ}) since
+      from manufacturer_profile p
+      join organizations o on o.id=p.organization_id and o.type='manufacturer'
+      left join external_check c on c.profile_id=p.id and c.connector='adata'
+      where p.bin_check_digit_valid and ${checksumValid}
+        and (c.id is null or (c.organization_id=p.organization_id and not c.is_mock))
+        and not exists (select 1 from admin_organization_deletion x where x.organization_id=o.id)
+        and not exists (select 1 from admin_registry_state r where r.profile_id=p.id and r.archived)
+        ${profileId ? sql`and p.id=${profileId}::uuid` : sql``}
+    )
+    select ${gated ? sql`s.profile_id as "profileId",s.organization_id as "organizationId",s.bin,a.id as "retryId"`
+      : sql`count(*) filter (where a.id is null or a.state in ('not_configured','quota_exhausted'))::int as remaining,
+        count(*) filter (where a.state in ('queued','polling'))::int as inflight`}
+    from scope s
+    join manufacturer_profile p on p.id=s.profile_id and p.organization_id=s.organization_id
+    join organizations o on o.id=s.organization_id and o.bin=s.bin
+    left join lateral (
+      select a.id,a.bin,a.request_sent_at,a.state,a.completed_at,a.is_test_data
+      from external_check_attempt a
+      where a.external_check_id=s.check_id and a.trigger='quarterly' and a.requested_at>=s.since
+      order by a.requested_at desc,a.id desc limit 1
+    ) a on true
+    where not exists (
+        select 1 from external_check_attempt sent where sent.external_check_id=s.check_id and sent.request_sent_at>=s.since)
+      -- A quarter attempt with another scope stays quarantined for SME reconciliation, as in \`eligible\`.
+      and (a.id is null or (a.bin=s.bin and not a.is_test_data and a.request_sent_at is null and ${gated ? sql`(
+        (a.state='not_configured' and a.completed_at<=${at.instant}::timestamptz-interval '1 hour')
+        or (a.state='quota_exhausted' and a.completed_at<(${at.period}::date::timestamp at time zone ${PLATFORM_TZ})))`
+        : sql`a.state in ('queued','polling','not_configured','quota_exhausted')`}))
+      ${gated ? sql`
+      and not exists (
+        select 1 from external_check_attempt pending where pending.external_check_id=s.check_id
+          and pending.state in ('queued','polling'))
+      and not ${pendingAnswered(sql`s.profile_id`, sql`s.organization_id`, sql`s.latest_attempt_id`)}
+    order by s.profile_id limit ${limit}
+      ${profileId ? sql`` : sql`for no key update of p skip locked for share of o skip locked`}` : sql``}`;
+}
+
 @Injectable()
 export class AdataDispatcher {
   constructor(
@@ -115,7 +178,8 @@ export class AdataDispatcher {
   ) {}
 
   async run(now = new Date()): Promise<number> {
-    if (this.env.PROCESS_ROLE !== 'worker' || !this.env.ADATA_AUTOMATIC_DISPATCH_ENABLED ||
+    const automatic = this.env.ADATA_AUTOMATIC_DISPATCH_ENABLED, quarterly = this.env.ADATA_QUARTERLY_SYNC_ENABLED === true;
+    if (this.env.PROCESS_ROLE !== 'worker' || !(automatic || quarterly) ||
         !this.env.ADATA_API_TOKEN || this.env.ADATA_MONTHLY_LIMIT <= 0) return 0;
     const at = { instant: now.toISOString(), period: allowancePeriodStart(now) };
     return withQueueTransaction(this.pool, async (tx, queueDb) => {
@@ -131,23 +195,53 @@ export class AdataDispatcher {
           + (select count(*) from external_check_attempt a join external_check c on c.id=a.external_check_id
              where c.connector='adata' and a.state='queued' and a.request_sent_at is null))::int occupied`);
       const capacity = Math.min(ADATA_DISPATCH_BATCH, this.env.ADATA_MONTHLY_LIMIT - usage!.occupied);
-      if (capacity <= 0) return 0;
 
       let count = 0;
       // Let PostgreSQL skip busy and invalid profiles before counting the bounded candidates.
-      for (const selected of await eligible(tx, at, ADATA_DISPATCH_BATCH * 3)) {
+      if (automatic && capacity > 0) for (const selected of await eligible(tx, at, ADATA_DISPATCH_BATCH * 3, undefined, quarterly)) {
         if (count >= capacity) break;
         // Candidate selection takes the same profile lock as password/login and explicit SME producers.
         // A fresh statement also sees attempts committed while the batch selection was in progress.
-        const [current] = await eligible(tx, at, 1, selected.profileId);
+        const [current] = await eligible(tx, at, 1, selected.profileId, quarterly);
         if (!current || !isValidBin(current.bin)) continue;
         if (await this.enqueue(tx, queueDb, current, at)) count++;
       }
+      // The sweep shares the lock and the allowance room; without room it still records the carried-over remainder.
+      if (quarterly) count += await this.sweep(tx, queueDb, at, quarterStart(now), Math.max(0, capacity - count));
       return count;
     });
   }
 
-  private async enqueue(tx: Database, queueDb: QueueDb, scope: Candidate, at: DispatchTime): Promise<boolean> {
+  /**
+   * Calendar-quarter sweep (owner decision 30.11.2026, IMBC-07): one `adata_quarterly_run` row per quarter. Each tick
+   * queues up to the free allowance room; the rest stays due and is carried to later ticks and allowance periods,
+   * never dropped. The run is complete when every company of the quarter had a request sent.
+   */
+  private async sweep(tx: Database, queueDb: QueueDb, at: DispatchTime, quarter: string, capacity: number): Promise<number> {
+    await tx.execute(sql`insert into adata_quarterly_run(quarter_start,started_at,updated_at)
+      values (${quarter}::date,${at.instant}::timestamptz,${at.instant}::timestamptz) on conflict (quarter_start) do nothing`);
+    const run = (await tx.execute<{ completed: boolean }>(sql`
+      select completed_at is not null completed from adata_quarterly_run where quarter_start=${quarter}::date for update`)).rows[0];
+    if (!run || run.completed) return 0;
+    let count = 0;
+    if (capacity > 0) for (const selected of (await tx.execute<Omit<Candidate, 'trigger'>>(
+      quarterScope(at, quarter, 'dispatch', ADATA_DISPATCH_BATCH * 3))).rows) {
+      if (count >= capacity) break;
+      const [current] = (await tx.execute<Omit<Candidate, 'trigger'>>(
+        quarterScope(at, quarter, 'dispatch', 1, selected.profileId))).rows;
+      if (!current || !isValidBin(current.bin)) continue;
+      if (await this.enqueue(tx, queueDb, { ...current, trigger: 'quarterly' }, at, quarter)) count++;
+    }
+    // `remaining` is still waiting for room; an in-flight attempt may still end unsent, so it also keeps the run open.
+    const left = (await tx.execute<{ remaining: number; inflight: number }>(quarterScope(at, quarter, 'count', 0))).rows[0];
+    const remaining = left?.remaining ?? 0, open = remaining + (left?.inflight ?? 0);
+    await tx.execute(sql`update adata_quarterly_run set dispatched=dispatched+${count},remaining=${remaining},
+      completed_at=case when ${open}::int=0 then ${at.instant}::timestamptz end,updated_at=${at.instant}::timestamptz
+      where quarter_start=${quarter}::date`);
+    return count;
+  }
+
+  private async enqueue(tx: Database, queueDb: QueueDb, scope: Candidate, at: DispatchTime, quarter?: string): Promise<boolean> {
     await tx.execute(sql`insert into external_check(profile_id,organization_id,connector)
       values (${scope.profileId},${scope.organizationId},'adata') on conflict(profile_id,connector) do nothing`);
     const check = (await tx.execute<{ id: string; latestAttemptId: string | null }>(sql`
@@ -185,7 +279,7 @@ export class AdataDispatcher {
       action: 'adata.read_requested',
       objectType: ADATA_ATTEMPT_AUDIT_OBJECT,
       objectId: attemptId,
-      diff: { origin: scope.trigger, requeued: scope.retryId !== null },
+      diff: { origin: scope.trigger, requeued: scope.retryId !== null, ...(quarter ? { quarter } : {}) },
     }, tx);
     return true;
   }

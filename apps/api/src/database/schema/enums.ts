@@ -57,6 +57,8 @@ export const externalCheckTrigger = pgEnum('external_check_trigger', [
   'quarterly',
   'sme_rerun',
   'import',
+  // Решение владельца 30.11.2026 (delta v1.4): ручной запуск администратора по одной компании.
+  'admin_sync',
 ]);
 export const externalCheckState = pgEnum('external_check_state', [
   'queued',

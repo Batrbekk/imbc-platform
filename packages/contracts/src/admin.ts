@@ -158,6 +158,9 @@ export const ADMIN_PROBLEM_CODES = [
   'email_invalid',
   'busy',
   'internal',
+  // Решение владельца 30.11.2026: ссылка сброса пароля от администратора (AUTH-08).
+  'not_active',
+  'password_reset_too_soon',
 ] as const;
 export type AdminProblemCode = (typeof ADMIN_PROBLEM_CODES)[number];
 

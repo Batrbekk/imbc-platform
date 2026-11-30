@@ -122,6 +122,8 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
     ]),
     // AUD-03 (delta v1.4): the administrator reads the full journal, not only account and LPS events.
     ...allow('administrator', 'none', ['audit.read']),
+    // Owner decision 30.11.2026 (delta v1.4): the administrator starts the Adata and e-Ondiris sync of one company.
+    ...allow('administrator', 'none', ['external_sync.run']),
     ...allow('director', 'none', [
       'profile.read',
       'imbc_records.read',
@@ -173,7 +175,7 @@ const redesignedAdminReads: ReadonlySet<string> = new Set([
   'catalog.search','dashboard.read','profile.read','external_checks.read','tier.read','tier.read_products','focal_point.read',
 ]);
 export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
-  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' &&
+  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' &&
     !(rule.role === 'administrator' && redesignedAdminReads.has(rule.action)))
     .map(rule => rule.role === 'administrator' && rule.action === 'audit.read'
       ? Object.freeze({ ...rule, condition: 'account_events' as const }) : rule),

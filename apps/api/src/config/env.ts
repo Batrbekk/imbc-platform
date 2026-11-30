@@ -115,6 +115,9 @@ const envSchema = z
     ),
     // Opt-in only for automatic imports and renewals; the existing interactive paths are independent.
     ADATA_AUTOMATIC_DISPATCH_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    // Решение владельца 30.11.2026: квартальный прогон Adata по всем компаниям (IMBC-07). Opt-in, по умолчанию выключен;
+    // на стенде не включается сам. API читает флаг только для показа на вкладке интеграций.
+    ADATA_QUARTERLY_SYNC_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   })
   .superRefine((env, context) => {
     const ids = new Set<string>();

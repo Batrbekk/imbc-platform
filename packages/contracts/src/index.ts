@@ -83,3 +83,4 @@ export * from './operator-private-work.js';
 export * from './portal-notices.js';
 
 export * from './admin-portal.js';
+export * from './admin-integrations.js';

@@ -162,6 +162,22 @@ export class JobHandlers {
     await this.keycloak.sendPasswordEmail(account.subject, ['UPDATE_PASSWORD']);
   }
 
+  /**
+   * Ссылка сброса пароля по действию администратора (решение владельца 30.11.2026, AUTH-08): письмо Keycloak
+   * execute-actions `UPDATE_PASSWORD` в теме IMBC (`executeActions.ftl`), срок ссылки — 72 часа (AUTH-01), язык —
+   * атрибут `locale`. Ссылку знает только Keycloak и ящик пользователя: ни администратору, ни в задание, ни в журнал
+   * она не попадает. Сеансы не завершаются и пароль не меняется до перехода по ссылке. Аккаунт уже не active
+   * (заблокирован, неактивен) или без субъекта — письма нет.
+   */
+  async sendAdminPasswordReset({ accountId }: AccountJob): Promise<void> {
+    const [account] = await this.db
+      .select({ subject: userAccounts.idpSubject, state: userAccounts.state })
+      .from(userAccounts)
+      .where(eq(userAccounts.id, accountId));
+    if (account?.state !== 'active' || !account.subject) return;
+    await this.keycloak.sendPasswordEmail(account.subject, ['UPDATE_PASSWORD']);
+  }
+
   /** Файлы выгрузок хранятся 90 дней (OPR-23); запись о запуске остаётся. */
   async purgeExportFiles(): Promise<void> {
     const result=await purgeLegacyCatalogExports(this.db,this.env.S3_BUCKET_EXPORTS,this.env.S3_BUCKET_FILES,async(bucket,key)=>{

@@ -25,7 +25,7 @@ import * as schema from '../../database/schema/index.js';
 import { organizations, sessions, trustedDevices, userAccounts } from '../../database/schema/index.js';
 import { withQueueTransaction } from '../../database/transaction.js';
 import { QUEUE } from '../../infra/infra.module.js';
-import { type IdentityJob, type IdentitySyncJob, QUEUES } from '../../jobs/queues.js';
+import { type AccountJob, type IdentityJob, type IdentitySyncJob, QUEUES } from '../../jobs/queues.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { KeycloakAdminService, KeycloakRequestError } from '../auth/keycloak-admin.service.js';
 import { ADMIN_ROUTES, auditActorDenial, busy, isUuid, lockActor, notFound } from './organizations.service.js';
@@ -72,6 +72,12 @@ const notManufacturer = () =>
 const identityNotBound = () =>
   new ProblemException(409, 'identity_not_bound', 'Аккаунт ещё не связан с учётной записью входа');
 const selfAction = () => new ProblemException(409, 'self_action', 'Нельзя заблокировать себя или сменить себе роль');
+const notActive = () =>
+  new ProblemException(409, 'not_active', 'Ссылку сброса пароля отправляют только активной учётной записи');
+/** Не чаще раза в минуту на одну учётную запись (решение владельца 30.11.2026). */
+export const PASSWORD_RESET_INTERVAL_SECONDS = 60;
+const resetTooSoon = () =>
+  new ProblemException(429, 'password_reset_too_soon', 'Ссылку уже отправили. Повторить можно через минуту.');
 
 /**
  * Блокировка, разблокировка, смена роли сотрудника IMBC и почты-логина производителя (ADM-02, ADM-05,
@@ -209,6 +215,31 @@ export class AccountLifecycleService {
         throw error;
       }
     });
+    return parseResponse(adminAccountResultSchema, { account }, 'аккаунт');
+  }
+
+  /**
+   * «Отправить ссылку сброса пароля» (решение владельца 30.11.2026, AUTH-08): только активной учётной записи, не чаще
+   * раза в минуту. Письмо отправляет worker через Keycloak execute-actions `UPDATE_PASSWORD` (тема писем IMBC); ответ
+   * и журнал аудита ссылки не содержат. Интервал проверяется под блокировкой строки цели — два одновременных запроса
+   * не дают двух писем.
+   */
+  async sendPasswordReset(actor: AuthUser, id: string, ip: string | null = null): Promise<AdminAccountResult> {
+    if (!isUuid(id)) throw notFound();
+    const account = await auditActorDenial(this.audit, actor, ADMIN_ROUTES.passwordReset, ip, () =>
+      this.transaction(async (tx, queueDb) => {
+        const target = await this.lockTarget(tx, actor, id);
+        if (target.state !== 'active') throw notActive();
+        if (!target.idpSubject) throw identityNotBound();
+        const recent = await tx.execute(sql`select 1 from audit_entries
+          where action='account.password_reset_sent' and object_type='account' and object_id=${id} and outcome='ok'
+            and at>clock_timestamp()-make_interval(secs=>${PASSWORD_RESET_INTERVAL_SECONDS}) limit 1`);
+        if (recent.rows.length) throw resetTooSoon();
+        await this.queue.send(QUEUES.adminPasswordReset, { accountId: id } satisfies AccountJob, { db: queueDb });
+        await this.record(tx, queueDb, actor, id, ip, { action: 'account.password_reset_sent', diff: { via: 'email' } });
+        return this.read(tx, id);
+      }),
+    );
     return parseResponse(adminAccountResultSchema, { account }, 'аккаунт');
   }
 
