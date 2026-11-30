@@ -267,9 +267,10 @@ describe("оболочка портала", () => {
     ]);
 
     await user.click(options[0]!);
-    const identity=await screen.findByRole("dialog",{name:ru.portal.shell.myProfile});expect(within(identity).getByText("Айгерим Сапарова")).toBeTruthy();
+    // sme.js account: заголовок панели — ФИО, в теле роль и Email.
+    const identity=await screen.findByRole("dialog",{name:"Айгерим Сапарова"});expect(within(identity).getByText("expert@expert.local")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/reviews");
-    await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog",{name:ru.portal.shell.myProfile})).toBeNull());
+    await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Айгерим Сапарова"})).toBeNull());
     expect(byId("account-menu").hidden).toBe(true);
 
     await user.click(byId("shell-account-btn"));
