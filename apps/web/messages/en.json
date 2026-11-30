@@ -5325,7 +5325,8 @@
       "sort": "Sort",
       "newest": "Newest first",
       "oldest": "Oldest first",
-      "name": "By name"
+      "name": "By name",
+      "viewOnly": "View only"
     },
     "tabDirect": "Direct conversations ({count})",
     "direct": "Operator ↔ Manufacturer",

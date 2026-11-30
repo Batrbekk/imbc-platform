@@ -78,7 +78,9 @@ export const allowed = (me?: Me) =>
     !me.gates.initialNdaRequired &&
     ((me.user.role === "operator" && me.user.organizationType === "operator") ||
       (me.user.role === "manufacturer" && me.user.organizationType === "manufacturer") ||
-      (me.user.role === "expert" && me.user.organizationType === "imbc")),
+      (me.user.role === "expert" && me.user.organizationType === "imbc") ||
+      // IMBC-18 / NOT-32: the IMBC General Director reads the SME mailbox; writes stay with the server's refusal.
+      (me.user.role === "director" && me.user.organizationType === "imbc")),
   );
 export const refused = (e: unknown) =>
   e instanceof ApiError && (e.status === 401 || e.status === 403 || e.code === "inquiry_context_changed");
@@ -97,6 +99,8 @@ export function transport(client: QueryClient, identity: string, lifetime: Abort
     current();
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
     const write = init.method && init.method !== "GET";
+    // IMBC-18: the director's mailbox is read-only; the server refuses these writes as well (GEN-08).
+    if (write && client.getQueryData<Me>(meKey)?.user.role === "director") throw new ApiError(403, "forbidden", "");
     if (write) {
       check(await api<Me>("/auth/me", { signal, passive: true }));
       current();
