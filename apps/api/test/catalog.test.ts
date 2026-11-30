@@ -35,8 +35,8 @@ describe('порядок выдачи каталога (UPD-04, OPR-01, OPR-33)'
 
 describe('условия фильтров каталога (OPR-02, OPR-04)', () => {
   const service = new CatalogService(null as never, null as never);
-  const conditions = (query: Record<string, string>) =>
-    service.buildConditions(catalogFilterSchema.parse(query)).map((c) => new PgDialect().sqlToQuery(c));
+  const conditions = (query: Record<string, string>, mode: 'public' | 'legacy' = 'public') =>
+    service.buildConditions(catalogFilterSchema.parse(query), mode).map((c) => new PgDialect().sqlToQuery(c));
 
   it('условие по тиру появляется только при заданном фильтре (OPR-02)', () => {
     expect(conditions({})).toEqual([]);
@@ -53,8 +53,17 @@ describe('условия фильтров каталога (OPR-02, OPR-04)', ()
   it('несколько тиров — одно условие с OR внутри фильтра (OPR-04)', () => {
     const [tier, ...rest] = conditions({ tier: 'tier_1,tier_2' });
     expect(rest).toEqual([]);
-    expect(tier!.sql).toMatch(/^coalesce\(\(select s\.tier from profile_tier_selection s where s\.profile_id="catalog_visible"\."profile_id"\),case when "catalog_visible"\."site_surveyed" then 'tier_2'::profile_tier else 'tier_1'::profile_tier end\) in \(\$1, \$2\)$/);
+    expect(tier!.sql).toMatch(/^coalesce\(\(select s\.tier from profile_tier_selection s where s\.profile_id="catalog_visible"\."profile_id"\),case when exists\s*\(/s);
+    expect(tier!.sql).toContain("r.visit_started_on is not null");
+    expect(tier!.sql).toMatch(/then 'tier_2'::profile_tier else 'tier_1'::profile_tier end\) in \(\$1, \$2\)$/);
     expect(tier!.params).toEqual(['tier_1', 'tier_2']);
+  });
+
+  it('the historical 0037 projection never reads later manual-tier tables and preserves multiple selections', () => {
+    const [legacy, ...rest] = conditions({ tier: 'tier_1,tier_2' }, 'legacy');
+    expect(rest).toEqual([]);
+    expect(legacy!.sql).toBe('"catalog_visible"."tier"::text in ($1, $2)');
+    expect(legacy!.params).toEqual(['tier_1', 'tier_2']);
   });
 
   it('«Tier 3» прототипа: уровень компании Tier 3 или продукция Tier 3 — одно условие с OR (tierMatches)', () => {
