@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe,type Me } from "@/lib/session";
+import { Panel } from "@/portal/ui/panel";
 
 const privateRead = { retry: false, gcTime: 0, staleTime: 0, refetchOnMount: "always" } as const;
 const lostSession = (e: unknown) =>
@@ -267,7 +268,7 @@ function Workspace({
 
   return (
     <div className="space-y-6">
-      {modern&&<NdaEditions scope={scope} legacyCurrent={current?{version:current.versionNumber,date:current.publishedAt,open:()=>select(current.versionNumber)}:undefined} verify={async()=>{
+      {modern&&<NdaEditions scope={scope} legacyCurrent={current?{version:current.versionNumber,date:current.publishedAt,open:()=>select(current.versionNumber)}:undefined} legacy={head.data?.items.map(v=>({version:v.versionNumber,publishedAt:v.publishedAt,current:v.isCurrent}))} openLegacy={select} verify={async()=>{
         const f=await api<Me>('/auth/me');
         return f.user.id===scope.accountId&&f.user.organizationId===scope.organizationId&&f.user.role==='administrator'&&f.user.organizationType==='imbc'&&f.gates.mfa&&f.gates.responsibility&&!f.gates.initialNdaRequired&&f.ndaPortalEditor===true;
       }}/>}
@@ -329,7 +330,19 @@ function Workspace({
           </CardContent>
         </Card>
       )}
-      <Card>
+      {modern && selected !== undefined && (
+        <Panel open kind="nda-legacy" icon="file-text" title={t("viewVersion", { version: format.number(selected) })} onClose={() => select(undefined)}>
+          {detail.isPending ? (
+            <p role="status">{t("loading")}</p>
+          ) : detail.isError ? (
+            <Failure retry={() => void detail.refetch()} />
+          ) : (
+            <p className="whitespace-pre-wrap break-words text-sm">{detail.data?.body}</p>
+          )}
+        </Panel>
+      )}
+      {/* В портальном редакторе (прототип) исторические версии — строки таблицы «Все версии NDA». */}
+      {!modern && <Card>
         <CardHeader>
           <CardTitle>{t("history")}</CardTitle>
         </CardHeader>
@@ -415,7 +428,7 @@ function Workspace({
               </div>
             ))}
         </CardContent>
-      </Card>
+      </Card>}
       {editable && (
         <AlertDialog
           open={!!proposal}

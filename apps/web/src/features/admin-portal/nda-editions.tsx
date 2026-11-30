@@ -17,6 +17,7 @@ import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
 import { DataTable } from "@/portal/ui/data-table";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Field, inputClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
@@ -57,14 +58,24 @@ const fields = (v: PortalNdaEdition): PortalNdaDraft => ({
   validFrom: v.validFrom,
   validUntil: v.validUntil,
 });
+/** Метка версии как в прототипе: номер «2.1» показывается «v2.1»; метка-текст не меняется. */
+const versionLabel = (label: string) => (/^\d/.test(label) ? "v" + label : label);
+type Legacy = { version: number; publishedAt: string; current: boolean };
+type Line = { kind: "edition"; row: Row } | { kind: "legacy"; row: Legacy; until: string | null };
+
 export function NdaEditions({
   scope,
   verify,
   legacyCurrent,
+  legacy = [],
+  openLegacy,
 }: {
   scope: NdaAdminScope;
   verify: () => Promise<boolean>;
   legacyCurrent?: { version: number; date: string; open: () => void };
+  /** Версии, опубликованные до редакций (ADM-10): строки той же таблицы, только просмотр текста. */
+  legacy?: readonly Legacy[];
+  openLegacy?: (version: number) => void;
 }) {
   const t = useTranslations("portalNda"),
     common = useTranslations("common"),
@@ -106,7 +117,14 @@ export function NdaEditions({
   const data = q.data,
     active = data.active,
     draft = data.items.find((d) => d.state === "draft"),
-    activeLabel = active?.label ?? (legacyCurrent ? fmt.number(legacyCurrent.version) : null),
+    activeLabel = active ? versionLabel(active.label) : legacyCurrent ? versionLabel(String(legacyCurrent.version)) : null,
+    // Историческая версия, совпавшая по номеру с редакцией, — та же публикация: строка одна.
+    published = new Set(data.items.flatMap((r) => (r.versionNumber === null ? [] : [r.versionNumber]))),
+    older = offset === 0 ? [...legacy].filter((v) => !published.has(v.version)).sort((a, b) => b.version - a.version) : [],
+    lines: Line[] = [
+      ...data.items.map((row): Line => ({ kind: "edition", row })),
+      ...older.map((row, i): Line => ({ kind: "legacy", row, until: i === 0 ? null : older[i - 1]!.publishedAt })),
+    ],
     pager = (
       <Pagination
         scope="nda"
@@ -133,6 +151,28 @@ export function NdaEditions({
       }))}
     />
   );
+  const legacyActive = (v: Legacy) => v.current && !active;
+  const lineKey = (l: Line) => (l.kind === "edition" ? l.row.id : "legacy-" + l.row.version);
+  const lineLabel = (l: Line) => (l.kind === "edition" ? versionLabel(l.row.label) : versionLabel(String(l.row.version)));
+  const lineBadge = (l: Line) =>
+    l.kind === "edition" ? badge(l.row) : <Badge key="state" tone={legacyActive(l.row) ? "success" : "neutral"} label={t(legacyActive(l.row) ? "active" : "archived")} />;
+  const linePeriod = (l: Line) =>
+    l.kind === "edition" ? period(l.row) : fmt.date(l.row.publishedAt) + (l.until ? " – " + fmt.date(l.until) : " —");
+  const lineSigned = (l: Line) =>
+    l.kind === "edition" ? fmt.number(l.row.signed) : legacyActive(l.row) ? fmt.number(data.activeCounts.signed) : "—";
+  const lineAuthor = (l: Line) => (l.kind === "edition" ? l.row.author || "—" : "—");
+  const openLine = (l: Line) => (l.kind === "edition" ? open("view", l.row.id) : openLegacy?.(l.row.version));
+  const lineMenu = (l: Line) =>
+    l.kind === "edition" ? (
+      menu(l.row)
+    ) : (
+      <RowMenu
+        name={lineLabel(l)}
+        fa="pub-nda-menu"
+        fv={"legacy-" + l.row.version}
+        items={[{ id: "pub-nda-view", label: t("view"), icon: "eye", onSelect: () => openLine(l) }]}
+      />
+    );
   return (
     <div className="space-y-4" data-publication="nda">
       <PortalPageTitle
@@ -201,21 +241,21 @@ export function NdaEditions({
         {small ? (
           <>
             <div className="pub-mobile-list" role="list" aria-label={t("ndaTable")}>
-              {data.items.length ? (
-                data.items.map((r) => (
-                  <article key={r.id} role="listitem" className="mobile-row-card card">
+              {lines.length ? (
+                lines.map((r) => (
+                  <article key={lineKey(r)} role="listitem" className="mobile-row-card card">
                     <header className="mobile-card-header">
                       <h3 className="mobile-card-heading">
-                        <button onClick={() => open("view", r.id)}>{r.label}</button>
+                        <button onClick={() => openLine(r)}>{lineLabel(r)}</button>
                       </h3>
-                      {menu(r)}
+                      {lineMenu(r)}
                     </header>
                     <dl className="mobile-card-fields">
                       {[
-                        { label: t("status"), value: badge(r) },
-                        { label: t("period"), value: period(r) },
-                        { label: t("signed"), value: fmt.number(r.signed) },
-                        { label: t("author"), value: r.author || "—" },
+                        { label: t("status"), value: lineBadge(r) },
+                        { label: t("period"), value: linePeriod(r) },
+                        { label: t("signed"), value: lineSigned(r) },
+                        { label: t("author"), value: lineAuthor(r) },
                       ].map((v) => (
                         <div key={v.label} className="mobile-card-field">
                           <dt className="mobile-card-label">{v.label}</dt>
@@ -226,34 +266,38 @@ export function NdaEditions({
                   </article>
                 ))
               ) : (
-                <p role="status">{t("empty")}</p>
+                <EmptyState title={t("empty")} />
               )}
             </div>
             {data.total > 25 && pager}
           </>
         ) : (
+          lines.length === 0 ? (
+            <EmptyState title={t("empty")} />
+          ) : (
           <DataTable
-            rows={data.items}
-            rowKey={(r) => r.id}
+            rows={lines}
+            rowKey={lineKey}
             columns={[
               {
                 id: "version",
                 header: t("version"),
                 cell: (r) => (
-                  <button className="admin-detail-link" onClick={() => open("view", r.id)}>
-                    {r.label}
+                  <button className="admin-detail-link" onClick={() => openLine(r)}>
+                    {lineLabel(r)}
                   </button>
                 ),
               },
-              { id: "status", header: t("status"), cell: badge },
-              { id: "period", header: t("period"), cell: period },
-              { id: "signed", header: t("signed"), cell: (r) => fmt.number(r.signed) },
-              { id: "author", header: t("author"), cell: (r) => r.author || "—" },
+              { id: "status", header: t("status"), cell: lineBadge },
+              { id: "period", header: t("period"), cell: linePeriod },
+              { id: "signed", header: t("signed"), cell: lineSigned },
+              { id: "author", header: t("author"), cell: lineAuthor },
             ]}
-            rowActions={menu}
+            rowActions={lineMenu}
             empty={t("empty")}
             footer={data.total > 25 ? pager : undefined}
           />
+          )
         )}
       </section>
       {target && (!small || target.mode === "view") && (
