@@ -151,6 +151,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
         'catalog.export', 'subscription_fixture', tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({}), 'visible', 'independent', { rows, factBytes }));
       await expect(prepareWithLimit(0, 1024 * 1024)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
       await expect(prepareWithLimit(1, 1)).rejects.toBeInstanceOf(CatalogExportWorkLimit);
+      // The saved selection and the generated cells must use the same pre-0095 survey-derived company Tier.
+      const previewTier = (tier: string) => catalogSnapshot(db, audit, subscriber, 'catalog.export', 'subscription_fixture',
+        tx => catalog.prepareExport(tx, subscriber, catalogFilterSchema.parse({ tier }), 'visible', 'independent'));
+      expect((await previewTier('tier_1')).eligibleIds).toEqual([product.profile]);
+      expect((await previewTier('tier_3')).rows).toEqual([]);
       expect((await prepareWithLimit(1, 1024 * 1024)).rows).toHaveLength(1);
       const csv = await due('csv', 'Scheduled CSV');
       const result = await Promise.all([worker.runDue(), worker.runDue()]);
@@ -180,6 +185,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('owned subscription execution an
       const csvText = bytes.toString('utf8');
       expect(csvText).toContain('"bin";"company_name_en"');
       expect(csvText.trim().split('\r\n')).toHaveLength(2);
+      const [columns, productRow] = csvText.trim().split('\r\n');
+      const tierColumn = columns!.split(';').indexOf('"profile_tier"');
+      expect(tierColumn).toBeGreaterThanOrEqual(0);
+      expect(productRow!.split(';')[tierColumn]).toBe('"tier_1"');
       expect(csvText).not.toContain('due_diligence_result');
       expect(csvText).not.toContain('operator_notes');
 

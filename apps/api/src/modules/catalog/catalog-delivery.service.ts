@@ -1,3 +1,4 @@
+import type { CatalogSelectionCapabilities } from './catalog-internal-query.js';
 import { privateWorkTenant } from './catalog-private-work.js';
 import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {catalogAuthorityStream} from './catalog-authority-stream.js';
@@ -33,14 +34,18 @@ export class CatalogDeliveryService{
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
    assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'));
    const selection = filters.register === 'published' ? 'visible' : scope;
-   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType,privateWorkTenant(filters,actor,policy));
+   // Subscription upgrades and processing share the same database. Determine the available projection
+   // inside this authority snapshot; neither an empty selection table nor revoked privileges are a fallback.
+   const snapshot=(await tx.execute<CatalogSelectionCapabilities & { now: Date }>(sql`
+     select current_timestamp as now, to_regclass('public.profile_tier_selection') is not null as "manualTier",
+       to_regclass('public.admin_registry_state') is not null as "registryArchive"`)).rows[0]!;
+   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType,privateWorkTenant(filters,actor,policy),snapshot.manualTier);
    if(selection==='visible')conditions.push(sql`catalog_projection_current(catalog_visible.profile_id)`);
    const where=conditions.length?and(...conditions)!:sql`true`;
-   const snapshot=(await tx.execute<{now:Date}>(sql`select current_timestamp as now`)).rows[0]!.now;
-   const result=await readCatalogExportRows(tx,selection,where,certificateToday(new Date(snapshot)),{
+   const result=await readCatalogExportRows(tx,selection,where,certificateToday(new Date(snapshot.now)),{
      focal:!!policy.can(actor.role,'focal_point.read','b_manufacturer'),tier3:!!policy.can(actor.role,'tier.read_products','a_register'),
-   },budget);
-   return {...result,snapshotTime:new Date(snapshot).toISOString(),selectionBasis:selection==='all'?'internal_matched_profiles_verified_products':'visible_verified_products'};
+   },budget,snapshot);
+   return {...result,snapshotTime:new Date(snapshot.now).toISOString(),selectionBasis:selection==='all'?'internal_matched_profiles_verified_products':'visible_verified_products'};
  }
  async preview(actor:AuthUser,filters:CatalogFilter){return catalogSnapshot(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports/preview',async(tx,auth)=>{
    const prepared=await this.prepareExport(tx,actor,filters,auth!.scope==='all'?'all':'visible','same-product');
