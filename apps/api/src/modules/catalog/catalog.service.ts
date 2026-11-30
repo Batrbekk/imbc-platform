@@ -74,7 +74,7 @@ function cachedDashboard(raw: string | null): Dashboard | null {
  */
 const publicSurvey = () => siteSurveyedPredicate(sql`${t.profileId}`,sql`${t.organizationId}`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`);
 /** Уровень компании: выбор эксперта, обследование определяет уровень только до первого ручного выбора (решение владельца 30.11.2026). */
-const publicTier = () => effectiveTierSql(sql`${t.profileId}`, publicSurvey());
+const publicTier = (manualTier = true) => effectiveTierSql(sql`${t.profileId}`, publicSurvey(), manualTier);
 const currentUpdate = () => sql`(select coalesce(p.update_status,'active') from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
 const currentPending = () => sql`(select p.has_pending_changes from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
 export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy'): SQL[] {
@@ -115,7 +115,7 @@ export class CatalogService {
   }
 
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
-  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null): SQL[] {
+  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true): SQL[] {
     const where: SQL[] = [];
     if (f.work?.length) where.push(privateWorkSelection(f.work,workOwner,sql`${t.profileId}`));
     if (f.q) {
@@ -159,7 +159,9 @@ export class CatalogService {
     // Клиент с правом tier.read_products шлёт tier=tier_3 и productTier3=true; без tier_3 фильтры — через AND (OPR-04).
     const tier3Either = f.productTier3 === true && !!f.tier?.includes('tier_3');
     if (f.tier?.length) {
-      const tier = inArray(sql`${mode==='public'?publicTier():mode==='internal'?t.tier:sql`${t.tier}::text`}`,f.tier);
+      const level = mode==='public' ? publicTier(manualTier) : t.tier;
+      // Pre-0095 enums contain only two labels; a saved Tier 3 filter cannot match those companies.
+      const tier = inArray(mode==='legacy' || !manualTier ? sql`${level}::text` : sql`${level}`, f.tier);
       where.push(tier3Either ? sql`(${tier} or ${hasCurrentTier3(t.profileId)})` : tier);
     }
     if (f.productTier3 !== undefined && !tier3Either) where.push(eq(hasCurrentTier3(t.profileId),f.productTier3));

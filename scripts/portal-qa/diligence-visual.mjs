@@ -2,6 +2,9 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import assert from 'node:assert/strict';
+import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, portalDiligenceViewSchema } from '../../packages/contracts/dist/index.js';
+import { companyCards } from './diligence-visual-fixtures.mjs';
 const root = process.cwd(),
   ref = path.join(root, 'design-reference/imbc-portal'),
   dist = path.join(root, 'apps/web/dist'),
@@ -53,19 +56,20 @@ const company = {
   companyPhone: null,
   companyEmail: null,
 };
-const me = {
-  user: {
-    id: id(10),
-    organizationId: id(11),
-    role: 'expert',
-    organizationType: 'imbc',
-    fullName: 'QA Specialist',
-    email: 'specialist@qa.local',
-    locale: 'ru',
-  },
-  gates: { mfa: true, responsibility: true },
-  homePath: '/dashboard',
-};
+const cards = companyCards(company, id);
+const staff = ['expert', 'director', 'administrator'];
+const publicRoles = ['operator', 'observer'];
+function session(role, locale) {
+  const index = [...staff, ...publicRoles].indexOf(role);
+  return {
+    user: {
+      id: id(100 + index), organizationId: id(publicRoles.includes(role) ? 120 + index : 110),
+      role, organizationType: publicRoles.includes(role) ? role : 'imbc', fullName: 'QA Reader',
+      email: role + '@qa.local', locale,
+    },
+    gates: { mfa: true, responsibility: true, initialNdaRequired: false }, homePath: '/dashboard',
+  };
+}
 const meta = { id: r, checkedAt: date },
   report = {
     ...meta,
@@ -75,7 +79,7 @@ const meta = { id: r, checkedAt: date },
     taxPayments: [{ year: 2025, tax: '1200', payroll: '500', total: '1700' }],
     contracts: { count: '0', total: '0' },
   };
-const view = {
+const view = portalDiligenceViewSchema.parse({
   profileId: p,
   checkedAt: date,
   enhanced: true,
@@ -85,7 +89,8 @@ const view = {
   canRequest: false,
   request: null,
   publication: { canPublish: false, sourceVersion: null },
-};
+});
+const summary = portalDiligenceViewSchema.parse({ ...view, access: 'summary', reports: [], report: null });
 const referenceCompany = {
   name: companyName,
   bin: company.bin,
@@ -121,11 +126,17 @@ async function serve(route, file) {
     await route.abort();
   }
 }
-const results = [],
+const results = [], access = [],
   browser = await chromium.launch({ channel: 'chrome', headless: true });
+const scenes = [
+  { side: 'reference', capture: true },
+  ...staff.map(role => ({ side: 'candidate', role, card: 'published', capture: true })),
+  ...['director', 'administrator'].map(role => ({ side: 'candidate', role, card: 'unpublished', capture: false })),
+  ...publicRoles.map(role => ({ side: 'candidate', role, card: role, capture: false })),
+];
 try {
   for (const locale of ['kk', 'ru', 'en'])
-    for (const width of [375, 1440]) {
+    for (const width of [375, 768, 1440]) {
       const ctx = await browser.newContext({
         viewport: { width, height: width === 375 ? 812 : 900 },
         deviceScaleFactor: 1,
@@ -146,56 +157,89 @@ try {
         },
         { R, locale },
       );
-      await ctx.route('**/*', async (route) => {
-        const u = new URL(route.request().url()),
-          f = u.pathname.slice(1);
-        if (route.request().method() !== 'GET' || f.includes('..') || /(^|\/)data[^/]*\.js$/.test(f))
-          return route.abort();
-        if (u.origin === R) {
-          if (f === 'ref')
-            return route.fulfill({
-              contentType: 'text/html',
-              body:
-                '<!doctype html><html lang="' +
-                locale +
-                '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-                css +
-                '</head><body><div id="final-overlay"></div><div id="final-popover"></div>' +
-                scripts.map((s) => '<script src="/' + s + '"></script>').join('') +
-                '</body></html>',
-            });
-          if (f === 'reference.js') return route.fulfill({ contentType: 'application/javascript', body: snippet });
-          return scripts.includes(f) || /^(styles|assets|vendor)\/[\w./@+-]+\.(css|woff2?|ttf)$/.test(f)
-            ? serve(route, path.join(ref, f))
-            : route.abort();
-        }
-        if (u.origin !== C) return route.abort();
-        if (f.startsWith('api/')) {
-          const value =
-            f === 'api/auth/me'
-              ? { ...me, user: { ...me.user, locale } }
-              : f === 'api/v1/catalog/companies/' + p
-                ? company
-                : f === 'api/v1/profiles/' + p + '/portal-diligence'
-                  ? view
-                  : undefined;
-          return value
-            ? route.fulfill({ json: value })
-            : route.fulfill({ status: 404, json: { status: 404, code: 'not_found' } });
-        }
-        return f === 'companies/' + p
-          ? serve(route, path.join(dist, 'index.html'))
-          : /^(assets|fonts|portal-assets)\/[\w./@+-]+$/.test(f)
-            ? serve(route, path.join(dist, f))
-            : route.abort();
-      });
-      for (const side of ['reference', 'candidate']) {
-        const page = await ctx.newPage();
+      for (const { side, role, card, capture } of scenes) {
+        const page = await ctx.newPage(), me = role && session(role, locale);
+        const label = [side, role, card, locale, width].filter(Boolean).join('/');
+        const problems = [];
+        page.on('pageerror', (e) => { problems.push(e.message); console.error(label, e.message); });
+        page.on('requestfailed', (req) => {
+          const url = new URL(req.url());
+          if (url.origin === C && /^\/assets\/.*\.js$/.test(url.pathname)) {
+            problems.push(url.pathname);
+            console.error(label, 'Candidate module failed:', url.pathname);
+          }
+        });
+        await page.route('**/*', async (route) => {
+          const u = new URL(route.request().url()),
+            f = u.pathname.slice(1);
+          if (route.request().method() !== 'GET' || f.includes('..')) return route.abort();
+          if (u.origin === R) {
+            // Only the prototype has dataset scripts. Vite may name a real portal chunk data-table-*.js.
+            if (/(^|\/)data[^/]*\.js$/.test(f)) return route.abort();
+            if (f === 'ref')
+              return route.fulfill({
+                contentType: 'text/html',
+                body:
+                  '<!doctype html><html lang="' +
+                  locale +
+                  '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+                  css +
+                  '</head><body><div id="final-overlay"></div><div id="final-popover"></div>' +
+                  scripts.map((s) => '<script src="/' + s + '"></script>').join('') +
+                  '</body></html>',
+              });
+            if (f === 'reference.js') return route.fulfill({ contentType: 'application/javascript', body: snippet });
+            return scripts.includes(f) || /^(styles|assets|vendor)\/[\w./@+-]+\.(css|woff2?|ttf)$/.test(f)
+              ? serve(route, path.join(ref, f))
+              : route.abort();
+          }
+          if (u.origin !== C || !me) return route.abort();
+          if (f.startsWith('api/')) {
+            const companyPath = 'api/v1/catalog/companies/' + p, diligencePath = 'api/v1/profiles/' + p + '/portal-diligence';
+            if (f === companyPath || f === diligencePath) {
+              const header = f === companyPath ? CATALOG_DOWNLOAD_CONTEXT_HEADER : 'x-imbc-diligence-context';
+              assert.equal(route.request().headers()[header], catalogDownloadContext(me.user), label + ': ' + header);
+            }
+            const value =
+              f === 'api/auth/me'
+                ? me
+                : f === companyPath
+                  ? cards[card]
+                  : f === diligencePath
+                    ? publicRoles.includes(role) ? { ...summary, canRequest: role === 'operator' } : view
+                    : undefined;
+            return value
+              ? route.fulfill({ json: value })
+              : route.fulfill({ status: 404, json: { status: 404, code: 'not_found' } });
+          }
+          return f === 'companies/' + p
+            ? serve(route, path.join(dist, 'index.html'))
+            : /^(assets|fonts|portal-assets)\/[\w./@+-]+$/.test(f)
+              ? serve(route, path.join(dist, f))
+              : route.abort();
+        });
         page.setDefaultTimeout(7000);
-        page.on('pageerror', (e) => console.error(side, e.message));
         await page.goto(side === 'reference' ? R + '/ref' : C + '/companies/' + p);
         if (side === 'reference') await page.evaluate((c) => window.renderReport(c), referenceCompany);
-        else await page.locator('[data-fa="profile-diligence-report"]').click();
+        else {
+          const profile = page.locator('[data-screen="OP-03"][data-company="' + p + '"]');
+          const diligence = profile.locator('[data-profile-diligence]');
+          await diligence.locator('time[datetime="' + date + '"]').waitFor();
+          const open = diligence.locator('[data-fa="profile-diligence-report"]');
+          assert.equal(await profile.locator('[data-profile-section="about"]').count(), card === 'unpublished' ? 0 : 1, label);
+          if (publicRoles.includes(role)) {
+            assert.equal(await open.count(), 0, label + ': summary exposed a report');
+            assert.equal(await page.locator('[data-panel-kind="diligence-report"],[data-report-risk]').count(), 0, label);
+            assert.ok(!(await profile.innerText()).includes(report.registries[0].label), label);
+            if (width <= 768 || role === 'observer')
+              assert.equal(await diligence.locator('[data-fa="profile-diligence-request"]').count(), 0, label);
+            assert.deepEqual(problems, [], label);
+            access.push({ locale, width, role, card, access: 'summary' });
+            await page.close();
+            continue;
+          }
+          await open.click();
+        }
         await page.evaluate(() => document.fonts.ready);
         for (const tab of ['overview', 'registries', 'taxes', 'contracts']) {
           await page.locator('[data-report-tab="' + tab + '"]').click();
@@ -219,10 +263,16 @@ try {
           });
           if (geometry.document > width || geometry.scroll > geometry.client + 1)
             throw Error('Unexpected horizontal overflow: ' + JSON.stringify(geometry));
-          const file = [locale, width, tab, side].join('-') + '.png';
-          await panel.screenshot({ path: path.join(out, file), animations: 'disabled' });
-          results.push({ locale, width, tab, side, file, ...geometry });
+          if (side === 'candidate' && tab === 'registries')
+            await panel.getByText(report.registries[0].label, { exact: true }).waitFor();
+          if (capture) {
+            const file = [locale, width, tab, side, role].filter(Boolean).join('-') + '.png';
+            await panel.screenshot({ path: path.join(out, file), animations: 'disabled' });
+            results.push({ locale, width, tab, side, role, file, ...geometry });
+          }
         }
+        assert.deepEqual(problems, [], label);
+        if (role) access.push({ locale, width, role, card, access: 'report', tabs: 4 });
         await page.close();
       }
       await ctx.close();
@@ -231,15 +281,23 @@ try {
   await browser.close();
 }
 await fs.writeFile(path.join(out, 'geometry.json'), JSON.stringify(results, null, 2));
+await fs.writeFile(path.join(out, 'access.json'), JSON.stringify(access, null, 2));
 const pairs = results
-  .filter((x) => x.side === 'reference')
-  .map((a) => [
-    a,
-    results.find((b) => b.locale === a.locale && b.width === a.width && b.tab === a.tab && b.side === 'candidate'),
-  ]);
+  .filter((x) => x.side === 'candidate')
+  .map((candidate) => {
+    const reference = results.find((r) => r.side === 'reference' && r.locale === candidate.locale &&
+      r.width === candidate.width && r.tab === candidate.tab);
+    assert.ok(reference, 'Missing reference for ' + candidate.file);
+    // The report bodies intentionally differ; compare the shared frame, toolbar and tab navigation.
+    for (const part of ['dialog', 'rail', 'tabs']) {
+      assert.ok(candidate[part].every((v, i) => Math.abs(v - reference[part][i]) <= 1),
+        candidate.file + ': ' + part + ' differs from the reference by more than one CSS pixel');
+    }
+    return [reference, candidate];
+  });
 await fs.writeFile(
   path.join(out, 'index.html'),
-  '<!doctype html><html lang="ru"><meta charset="utf-8"><title>OP-03 · Due Diligence</title><style>body{font:16px system-ui;background:#f7f9fb;color:#17303e;margin:2rem}article{display:flex;align-items:flex-start;gap:1rem}figure{margin:0;max-width:48%}img{max-width:100%;height:auto}figcaption{margin:.6rem 0}</style><h1>OP-03 · Due Diligence</h1><p>24 пары, четыре вкладки, три языка, две ширины. Слева оригинальные функции утверждённого HTML; справа — production bundle на локальных синтетических ответах. Отличия данных намеренны: клиент не присваивает индекс, отсутствующие суммы, сведения о физических лицах или санкциях.</p>' +
+  '<!doctype html><html lang="ru"><meta charset="utf-8"><title>OP-03 · Due Diligence</title><style>body{font:16px system-ui;background:#f7f9fb;color:#17303e;margin:2rem}article{display:flex;align-items:flex-start;gap:1rem}figure{margin:0;max-width:48%}img{max-width:100%;height:auto}figcaption{margin:.6rem 0}</style><h1>OP-03 · Due Diligence</h1><p>Пар: ' + pairs.length + '. Четыре вкладки, три языка, ширины 375, 768 и 1440 пикселей. Слева эталон; справа — портал на локальных синтетических ответах. Сведения о физических лицах и санкциях не имитируются.</p>' +
     pairs
       .map(
         ([a, b]) =>
@@ -248,7 +306,7 @@ await fs.writeFile(
           ' · ' +
           a.width +
           ' · ' +
-          a.tab +
+          a.tab + ' · ' + b.role +
           '</h2><article>' +
           [
             [a, 'Прототип'],
@@ -269,4 +327,4 @@ await fs.writeFile(
       )
       .join(''),
 );
-console.log(pairs.length + ' screenshot pairs; no page/dialog horizontal overflow');
+console.log(pairs.length + ' screenshot pairs; ' + access.length + ' role/card checks; no page/dialog horizontal overflow');

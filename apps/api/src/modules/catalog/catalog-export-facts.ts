@@ -2,7 +2,7 @@ import { productCapacitySchema } from '@imbc/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import type { CatalogExportRow } from './catalog-export.js';
-import { catalogInternalCte } from './catalog-internal-query.js';
+import { catalogInternalCte, currentCatalogCapabilities, type CatalogSelectionCapabilities } from './catalog-internal-query.js';
 import { effectiveTierSql } from '../profiles/profile-tier.js';
 
 export type CatalogExportWorkBudget = { rows: number; factBytes: number };
@@ -61,9 +61,10 @@ export async function readCatalogExportRows(
   today: string,
   permissions: { focal: boolean; tier3: boolean },
   budget?: CatalogExportWorkBudget,
+  capabilities: CatalogSelectionCapabilities = currentCatalogCapabilities,
 ): Promise<{ rows: CatalogExportRow[]; eligibleIds: string[] }> {
   const result = await tx.execute<Facts>(sql`
-    ${scope === 'all' ? sql`${catalogInternalCte()},` : sql`WITH`}
+    ${scope === 'all' ? sql`${catalogInternalCte(capabilities)},` : sql`WITH`}
     selected AS MATERIALIZED (
       SELECT p.id, p.organization_id, p.verified_at, p.has_pending_changes, o.bin
       FROM (SELECT profile_id,organization_id FROM catalog_visible WHERE ${where}) matched
@@ -121,7 +122,7 @@ export async function readCatalogExportRows(
         coalesce(oked.codes,'') AS oked, n.workshop_count AS "workshopCount",n.utilisation_percent::text AS utilisation,
         (people.managers_count::bigint+people.engineers_count::bigint+people.production_workers_count::bigint)::float8 AS headcount,
         coalesce(cert.pairs,'') AS certificates,survey.visit_started_on::text AS "visitOn",
-        ${effectiveTierSql(sql`p.id`,sql`survey.visit_started_on IS NOT NULL`)}::text AS tier,
+        ${effectiveTierSql(sql`p.id`,sql`survey.visit_started_on IS NOT NULL`,capabilities.manualTier)}::text AS tier,
         coalesce(m.unified_register_registered,false) AS "unifiedRegister",works_with_major_count(p.id) AS "worksWithCount",
         diligence.checked_on::text AS "checkedOn"
       FROM verified p
