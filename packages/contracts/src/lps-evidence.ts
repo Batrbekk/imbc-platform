@@ -55,26 +55,30 @@ const page = {
   offset: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
 };
+const sourceRow = {
+  rowId: uuid,
+  batchId: uuid,
+  sourceFilename: z.string(),
+  sourceSha256: sha256,
+  rawSha256: sha256,
+  raw: originalLpsRow,
+  acceptedPlan: z.strictObject({
+    id: uuid,
+    outcome: approvedOutcome,
+    reason: nullableText,
+    evidenceCells: z.array(z.string()),
+  }),
+};
 export const lpsEvidencePageSchema = z.strictObject({
   ...page,
-  items: z.array(
-    z.strictObject({
-      rowId: uuid,
-      batchId: uuid,
-      sourceFilename: z.string(),
-      sourceSha256: sha256,
-      rawSha256: sha256,
-      raw: originalLpsRow,
-      acceptedPlan: z.strictObject({
-        id: uuid,
-        outcome: approvedOutcome,
-        reason: nullableText,
-        evidenceCells: z.array(z.string()),
-      }),
-      currentResolution: lpsSourceResolutionSchema.nullable(),
-    }),
-  ),
+  items: z.array(z.strictObject({ ...sourceRow, currentResolution: lpsSourceResolutionSchema.nullable() })),
 });
+/**
+ * The project's attachments for the operator (owner decision 30.11.2026, delta v1.4): the original rows of the source
+ * workbook and the accepted import plan. The IMBC decision history on a row (its author account) stays with IMBC staff.
+ */
+export const lpsOperatorEvidencePageSchema = z.strictObject({ ...page, items: z.array(z.strictObject(sourceRow)) });
+export type LpsOperatorEvidencePage = z.infer<typeof lpsOperatorEvidencePageSchema>;
 export const lpsSourceResolutionPageSchema = z.strictObject({
   ...page,
   rowId: uuid,

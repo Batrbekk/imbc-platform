@@ -4369,7 +4369,10 @@
     "attachments": "Тіркемелер",
     "site": "Өндірістік алаң",
     "siteUnavailable": "Берілмеген",
-    "filesUnavailable": "Бұл көріністе тіркемелер туралы мәлімет қолжетімсіз."
+    "filesUnavailable": "Бұл көріністе тіркемелер туралы мәлімет қолжетімсіз.",
+    "emptyAttachments": "Жобаға әлі файл тіркелмеген",
+    "attachmentRow": "{sheet} парағы, {number} жол",
+    "attachmentsShown": "{total} ішінен {shown} көрсетілді"
   },
   "lpsOperator": {
     "title": "LPS тізілімі",

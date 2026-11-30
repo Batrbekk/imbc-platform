@@ -22,10 +22,19 @@ const ref={id:r,code:'A',names:{en:'Group Alpha',ru:'Группа Альфа',kk
 const row={id,company:{id:r,name:'Fixture permitted company'},scopeDescription:'Full permitted product description\n'+ 'Long scope text. '.repeat(35),status:{...ref,code:'planning'},commodityGroups:[ref],regions:[],plannedLaunch:'Q4 2027 / Q1 2028',lastUpdatedOn:'2026-11-01'};
 const list={items:[row],total:1,offset:0,limit:50},dashboard={totalEntries:1,totalCompanies:1,statuses:[{reference:row.status,count:1}],commodityGroups:[{reference:ref,count:1}],regions:[{reference:null,count:1}]};
 const project={...row,potential:'high',manufacturerProfileId:null,commodityTypes:[ref]};
+// Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): the operator's project card carries every field of the record.
+const details={sourceType:{...ref,code:'LC',names:{en:'Fixture programme',ru:'Программа',kk:'Бағдарлама'}},countries:[{...ref,code:'KZ',names:{en:'Fixture country',ru:'Страна',kk:'Ел'}}],
+  locations:[{city:'Fixture city',region:{...ref,code:'R1',names:{en:'Fixture region',ru:'Регион',kk:'Аймақ'}}}],investmentUsd:'1250000.5',newJobs:42,
+  contacts:[{fullName:'Fixture Contact',roleTitle:'Fixture manager',emails:['contact@fixture.local'],phones:['+77010000000']}],comment:'Fixture internal comment'};
+const projectDetail={...project,details};
+const sourceRow={rowId:r,batchId:id,sourceFilename:'Fixture LPS.xlsx',sourceSha256:'a'.repeat(64),rawSha256:'b'.repeat(64),
+  raw:{sheet:'LPS',row:7,cells:[{address:'B7',type:'s',value:'Fixture cell value',numericLexical:null,numberFormat:'',formula:null,comment:null,hyperlink:null}],flags:[],bin:null},
+  acceptedPlan:{id,outcome:'imported',reason:null,evidenceCells:['B7']}};
 const projectEndpoints={
  'GET /api/v1/lps/operator/projects':{body:{...list,items:[project]}},
  'GET /api/v1/lps/operator/projects/overview':{body:{...dashboard,commodityTypes:[{reference:ref,count:1}],potentialByStatus:[{statusId:row.status.id,potential:'high',count:1}]}},
- [`GET /api/v1/lps/operator/projects/${id}`]:{body:project},
+ [`GET /api/v1/lps/operator/projects/${id}`]:{body:projectDetail},
+ [`GET /api/v1/lps/operator/projects/${id}/source-evidence`]:{body:{entryId:id,total:1,offset:0,limit:50,items:[sourceRow]}},
 };
 const me=(role:Role='operator',patch={})=>({user:{id,email:'fixture@lps.local',fullName:null,role,organizationId:r,organizationType:role==='operator'?'operator':role==='manufacturer'?'manufacturer':role==='observer'?'observer':'imbc',locale:'en',...patch},gates:{mfa:true,responsibility:true},homePath:role==='operator'?'/dashboard':'/catalog'});
 const routes=[{path:'/lps/operator',Component:OperatorLpsPage}];
@@ -93,7 +102,7 @@ describe('Human-approved LPS7 operator route',()=>{
   });
   it.each([{locale:'ru',i18n:ru},{locale:'kk',i18n:kk}] as const)('OP-04 localizes undecided launches on rows and in details ($locale)',async({locale,i18n})=>{
     const undecided={...project,plannedLaunch:'TBD'};
-    stub('operator',{...projectEndpoints,'GET /api/v1/lps/operator/projects':{body:{...list,items:[undecided]}},[`GET /api/v1/lps/operator/projects/${id}`]:{body:undecided}});
+    stub('operator',{...projectEndpoints,'GET /api/v1/lps/operator/projects':{body:{...list,items:[undecided]}},[`GET /api/v1/lps/operator/projects/${id}`]:{body:{...undecided,details}}});
     const {user}=renderRoute('/lps/operator',{locale});
     const table=await screen.findByRole('table');
     expect(within(table).getByText(i18n.lps.tbd)).toBeTruthy();
@@ -101,16 +110,28 @@ describe('Human-approved LPS7 operator route',()=>{
     const detail=await screen.findByRole('dialog',{name:row.company.name});
     expect(within(detail).getByText(i18n.lps.tbd)).toBeTruthy();
   });
+  // Owner decision 30.11.2026 (delta v1.4): the server sums the financial fields for the operator too, so the tiles show.
+  it("shows the operator the portfolio tiles «Investment, USD» and «New jobs» from the server sums",async()=>{
+    const overview=projectEndpoints['GET /api/v1/lps/operator/projects/overview'].body;
+    stub("operator",{...projectEndpoints,'GET /api/v1/lps/operator/projects/overview':{body:{...overview,portfolio:{investmentUsd:'59000000',newJobs:350}}}});
+    renderRoute("/lps/operator",{locale:"en"});
+    const tile=await screen.findByText("350");
+    expect(tile.closest('[data-op04-metric="newJobs"]')).toBeTruthy();
+    expect(document.querySelector('[data-op04-metric="investmentUsd"] [data-op04-metric-value]')?.textContent).toContain("59");
+  });
   it("opens a project from the scope cell in the prototype detail panel and restores focus on Escape",async()=>{
     stub("operator",projectEndpoints);const {user}=renderRoute("/lps/operator",{locale:"en"});
     const table=await screen.findByRole("table");
     await user.click(within(table).getByText(/Full permitted product description/));
     const panel=await screen.findByRole("dialog",{name:row.company.name});
     expect(panel.getAttribute("data-panel-kind")).toBe("lps-detail");
-    // OP-04/LPS-09: keep the prototype's sections without implying the internal data is empty.
+    // Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): every field of the record and the project's attachments.
     expect(within(panel).getByRole("heading",{name:"Attachments"})).toBeTruthy();
-    expect(within(panel).getByText("Attachment information is not available in this view.")).toBeTruthy();
-    expect(within(panel).getByText("Production site")).toBeTruthy();
+    expect((await within(panel).findAllByText("Fixture LPS.xlsx")).length).toBeGreaterThan(0);
+    expect(within(panel).getByText("Sheet LPS, row 7")).toBeTruthy();
+    expect(within(panel).getByText("Production site").nextElementSibling?.textContent).toBe("Fixture city, Fixture region");
+    for(const text of ["Fixture programme","Fixture country","Fixture Contact","Fixture manager","contact@fixture.local","+77010000000","Fixture internal comment","42"])
+      expect(within(panel).getByText(text),text).toBeTruthy();
     expect(within(panel).getByText("01.11.2026")).toBeTruthy();
     expect(table.querySelector('th [data-op04-sort="updated"]')?.textContent).toBe("Updated");
     await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());

@@ -1,4 +1,4 @@
-import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
+import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectDetails, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
 import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -16,7 +16,7 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { operatorLpsName } from "./name";
+import { operatorLpsName, operatorProjectSite } from "./name";
 
 export type ProjectDisplay = Pick<LpsProject,"id"|"scopeDescription"|"status"|"regions"|"commodityTypes"|"potential"|"plannedLaunch"|"manufacturerProfileId"> & {
   company: {name:string}; lastUpdatedOn?:LpsProject["lastUpdatedOn"];
@@ -74,7 +74,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
   });
   const max = Math.max(1, ...groups.map(group=>group.count));
   // Portfolio tiles: sums of the selected projects from the server, only for readers of the projects' financial fields
-  // (LPS_STAFF_ROLES); the operator's and observer's answers have no `portfolio`, so they get no tiles at all.
+  // (IMBC staff and, by the owner decision 30.11.2026, the operator); the observer's answer has no `portfolio`.
   const portfolio = overview.portfolio;
   const investment = (value: string | null) => {
     const amount = value === null ? NaN : Number(value);
@@ -302,7 +302,11 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
   </div>;
 }
 
-export function ProjectDetails({ row, close, status, audience="operator", internal, actions }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode }) {
+/**
+ * `details` and `attachments` — the operator's full record (owner decision 30.11.2026, delta v1.4, instead of LPS-09):
+ * the production site from the record's locations and the project's attachments in the design's «Вложения» block.
+ */
+export function ProjectDetails({ row, close, status, audience="operator", internal, actions, details, attachments }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode; details?:LpsProjectDetails; attachments?:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
@@ -319,11 +323,11 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
         </div>
       </div>
       {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
-      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
+      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",details?operatorProjectSite(details,locale)||t("notSpecified"):t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
       {internal}
-      {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
+      {attachments??(audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
         <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><p className="p-4 text-xs text-slate-500">{t("filesUnavailable")}</p></div>
-      </section>}
+      </section>)}
     </div>:<p role="status">{legacy("loading")}</p>)}
   </Panel>;
 }

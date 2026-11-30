@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
-import { ROLES,lpsManufacturerLookupResponseSchema,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsProjectSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsListSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
+import { ROLES,lpsManufacturerLookupResponseSchema,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsOperatorProjectSchema,lpsOperatorEvidencePageSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsListSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll,afterEach,beforeAll,beforeEach,describe,expect,it } from 'vitest';
@@ -176,8 +177,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect(overview.potentialByStatus).toEqual(expect.arrayContaining([
       {statusId:refs.planning,potential:'high',count:1},{statusId:refs.localized,potential:null,count:1},
     ]));
-    const detail=lpsProjectSchema.parse(await body(await op.get(`${root}/projects/${first.id}`,'operator')));
+    const detail=lpsOperatorProjectSchema.parse(await body(await op.get(`${root}/projects/${first.id}`,'operator')));
     expect(detail.potential).toBe('high');
+    // Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): the operator's project card carries every field of the record.
+    expect(detail.details).toMatchObject({
+      comment:'HIDDEN_COMMENT',investmentUsd:'9007199254740993.0012',newJobs:700,sourceType:{id:first.sourceType.id},
+      countries:[expect.objectContaining({code:'KZ'})],
+      locations:expect.arrayContaining([{city:'HIDDEN_CITY_ONE',region:expect.objectContaining({code:'R2'})},{city:'HIDDEN_CITY_NULL',region:null}]),
+      contacts:[{fullName:'HIDDEN_PERSON',roleTitle:'HIDDEN_TITLE',emails:['hidden@fixture.local'],phones:['+77010000001']}],
+    });
+    expect(JSON.stringify(detail)).not.toMatch(/createdBy|updatedBy|createdAt|updatedAt|sortOrder|retiredAt/);
+    expect(JSON.stringify(detail)).not.toContain(accounts.expert);
+    // The observer's open projection and the IMBC staff grids keep their own shapes.
+    const observerDetail=await body(await roleProjects.get('/api/v1/lps/observer/projects/'+first.id,'observer'));
+    expect(JSON.stringify(observerDetail)).not.toMatch(/HIDDEN_|hidden@fixture\.local|details/);
+    expect(await body(await roleProjects.get('/api/v1/lps/director/projects/'+first.id,'director'))).not.toHaveProperty('details');
     expect(await list()).not.toMatchObject({items:expect.arrayContaining([expect.objectContaining({potential:'high'})])});
     expect((await op.get(`${root}/entries?potentials=high`,'operator')).status).toBe(400);
     expect((await op.get(`${root}/projects`,'observer')).status).toBe(403);
@@ -187,10 +201,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),potential:null}));
     expect((await projects('potentials=high')).total).toBe(0);
   });
-  it('portfolio tiles: staff readers get investment and new-job sums of the filtered selection; operator and observer answers have none',async()=>{
+  it('portfolio tiles: staff readers and the operator get investment and new-job sums of the filtered selection; the observer answer has none',async()=>{
     await body(await staff.send('PUT',`/api/v1/lps/entries/${second.id}`,'expert',{...write(second),investmentUsd:'7.5',newJobs:3}));
-    const overview=async(role:'director'|'expert'|'administrator',query='')=>lpsProjectOverviewSchema.parse(await body(await roleProjects.get(`/api/v1/lps/${role}/projects/overview?${query}`,role)));
-    for(const role of ['director','expert','administrator'] as const){
+    const overview=async(role:'director'|'expert'|'administrator'|'operator',query='')=>lpsProjectOverviewSchema.parse(await body(await roleProjects.get(`/api/v1/lps/${role}/projects/overview?${query}`,role)));
+    // Owner decision 30.11.2026 (delta v1.4): the operator reads the financial fields, so it also gets the tiles.
+    for(const role of ['director','expert','administrator','operator'] as const){
       // Exact PostgreSQL numeric: the sum exceeds the float range without rounding.
       expect((await overview(role)).portfolio,role).toEqual({investmentUsd:'9007199254741000.5012',newJobs:703});
       expect((await overview(role,`statusIds=${refs.localized}`)).portfolio,role).toEqual({investmentUsd:'7.5',newJobs:3});
@@ -198,7 +213,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
       // No project of the selection has a value: the tile shows «—», not 0.
       expect((await overview(role,`statusIds=${refs.on_hold}`)).portfolio,role).toEqual({investmentUsd:null,newJobs:null});
     }
-    for(const [path,role] of [[`${root}/projects/overview`,'operator'],[`${root}/projects/overview?q=Fixture%20pump`,'operator'],['/api/v1/lps/observer/projects/overview','observer'],['/api/v1/lps/observer/projects/overview?q=Fixture%20pump','observer']] as const){
+    for(const [path,role] of [['/api/v1/lps/observer/projects/overview','observer'],['/api/v1/lps/observer/projects/overview?q=Fixture%20pump','observer']] as const){
       const response=await roleProjects.get(path,role);
       expect(response.status,path).toBe(200);
       const text=await response.text();
@@ -266,13 +281,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect(await body(await staff.get(exact,'administrator'))).toEqual({items:[{id:profile,name,bin}]});
     expect(lpsEntryReadSchema.parse(await body(await staff.get('/api/v1/lps/entries/'+first.id,'administrator'))).manufacturerProfileId).toBe(profile);
   });
+  it('gives the operator the read-only project attachments and keeps the IMBC decision history and staff routes closed',async()=>{
+    const path=`${root}/projects/${first.id}/source-evidence`;
+    const page=lpsOperatorEvidencePageSchema.parse(await body(await op.get(path,'operator')));
+    expect(page).toMatchObject({entryId:first.id,total:0,items:[]});
+    for(const role of ROLES.filter(role=>role!=='operator'))expect((await op.get(path,role)).status,role).toBe(403);
+    expect((await op.get(`${root}/projects/${randomUUID()}/source-evidence`,'operator')).status).toBe(404);
+    // The staff evidence and its decision history stay with IMBC staff.
+    expect((await op.get(`/api/v1/lps/entries/${first.id}/source-evidence`,'operator')).status).toBe(403);
+    await pool.query("update policy_rule set effect='deny' where role='operator' and action='lps.read'");
+    expect((await op.get(path,'operator')).status).toBe(403);
+  });
   it('does not reveal the linked draft profile ID to an operator',async()=>{
     const manufacturer=(await pool.query("select organization_id from user_accounts where id=$1",[accounts.manufacturer])).rows[0].organization_id;
     const profile=(await pool.query("insert into manufacturer_profile(organization_id) values($1) returning id",[manufacturer])).rows[0].id;
     const revised=lpsEntryReadSchema.parse(await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),manufacturerProfileId:profile})));
     expect(revised.manufacturerProfileId).toBe(profile);
     const response=await body(await op.get(`${root}/projects/${first.id}`,'operator'));
-    expect(lpsProjectSchema.parse(response).manufacturerProfileId).toBeNull();
+    expect(lpsOperatorProjectSchema.parse(response).manufacturerProfileId).toBeNull();
     expect(JSON.stringify(response)).not.toContain(profile);
   });
   it('staff logical deletion removes compact rows and counts without revealing history or children',async()=>{

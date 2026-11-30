@@ -4369,7 +4369,10 @@
     "attachments": "Attachments",
     "site": "Production site",
     "siteUnavailable": "Not provided",
-    "filesUnavailable": "Attachment information is not available in this view."
+    "filesUnavailable": "Attachment information is not available in this view.",
+    "emptyAttachments": "This project has no attachments yet",
+    "attachmentRow": "Sheet {sheet}, row {number}",
+    "attachmentsShown": "Shown {shown} of {total}"
   },
   "lpsOperator": {
     "title": "LPS register",
