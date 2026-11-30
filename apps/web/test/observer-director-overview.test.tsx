@@ -86,6 +86,9 @@ describe("B: shared published overview / director metrics", () => {
       expect(section.querySelector('[data-executive-metric="verification"] .kpi-value')?.textContent).toBe("15"),
     );
     expect(section.querySelector('[data-executive-metric="inquiries"] .kpi-value')?.textContent).toBe("8");
+    // IMBC-18 (owner 01.12.2026): the tile title opens the read-only inquiry correspondence; no menu item is added.
+    expect(section.querySelector('[data-executive-link="inquiries"]')?.getAttribute("href")).toBe("/imbc/requests");
+    expect(section.querySelector('[data-executive-link="verification"]')).toBeNull();
     expect(section.querySelector('[data-executive-metric="surveys"] .kpi-value')?.textContent).toBe("7");
     expect(
       within(section as HTMLElement)

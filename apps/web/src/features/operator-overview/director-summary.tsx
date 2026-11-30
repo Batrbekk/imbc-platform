@@ -24,10 +24,26 @@ export function DirectorSummary({ authority }: { authority: CatalogAuthority }) 
   if (q.error instanceof ApiError && [401, 403, 404].includes(q.error.status)) return null;
   const data = q.isError ? undefined : q.data;
   const number = (x: number | null) => (x === null ? "—" : fmt.number(x));
-  const stat = (key: string, title: string, value: number | null, icon: string, fields: [string, number | null][]) => (
+  const stat = (
+    key: string,
+    title: string,
+    value: number | null,
+    icon: string,
+    fields: [string, number | null][],
+    to?: string,
+  ) => (
     <article className="imbc-card p-4 space-y-3 min-w-0" data-executive-metric={key}>
       <div className="flex items-start justify-between gap-2">
-        <h3 className="font-heading font-semibold text-slate-900">{t(title)}</h3>
+        <h3 className="font-heading font-semibold text-slate-900">
+          {/* IMBC-18: the prototype tile opens the read-only inquiry correspondence (owner's decision 01.12.2026). */}
+          {to ? (
+            <Link to={to} className="hover:underline" data-executive-link={key}>
+              {t(title)}
+            </Link>
+          ) : (
+            t(title)
+          )}
+        </h3>
         <span className="text-primary shrink-0" aria-hidden="true">
           <Icon name={icon} />
         </span>
@@ -72,10 +88,17 @@ export function DirectorSummary({ authority }: { authority: CatalogAuthority }) 
               ["verified", data.verification.verified],
               ["unverified", data.verification.unverified],
             ])}
-            {stat("inquiries", "inquiries", data.inquiries.total, "envelope-simple", [
-              ["waiting", data.inquiries.waiting],
-              ["replied", data.inquiries.replied],
-            ])}
+            {stat(
+              "inquiries",
+              "inquiries",
+              data.inquiries.total,
+              "envelope-simple",
+              [
+                ["waiting", data.inquiries.waiting],
+                ["replied", data.inquiries.replied],
+              ],
+              "/imbc/requests",
+            )}
             {stat(
               "surveys",
               "surveyHistory",
