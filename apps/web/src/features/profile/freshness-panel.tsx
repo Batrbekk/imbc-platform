@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CalendarClockIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 import type { z } from "zod";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,17 +31,24 @@ export function FreshnessPanel({ profileId }: { profileId: string }) {
   const heading = useId();
   const confirmation = useFreshnessConfirmation(profileId);
   const { view, busy, canConfirm } = confirmation;
+  // MFR-02: в прототипе на странице профиля блока нет — подтверждение актуальности живёт в «Развитии»
+  // («Актуальность профиля»). Здесь панель появляется, только когда нужно действие (данные устарели или
+  // профиль не отвечает, UPD-03…05), и остаётся до ухода со страницы, чтобы показать результат подтверждения.
+  // Ссылка «Вернуться к подтверждению» (`/profile#profile-freshness`) тоже открывает панель.
+  const requested = useLocation().hash === "#profile-freshness";
+  const [needed, setNeeded] = useState(false);
+  if (view && (view.state !== "active" || requested) && !needed) setNeeded(true);
+  if (!needed) return null;
   return (
-    <section aria-labelledby={heading} id="profile-freshness">
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-semibold" id={heading}>
+    <section aria-labelledby={heading} id="profile-freshness" className="profile-card mfr-card">
+      <header className="profile-card-header">
+          <h3 className="flex items-center gap-2" id={heading}>
             <CalendarClockIcon className="size-5 text-primary" aria-hidden="true" />
             {t("title")}
-          </h2>
+          </h3>
           {view && <Badge variant={badgeVariant[view.state]}>{catalog(`status.${view.state}`)}</Badge>}
-        </CardHeader>
-        <CardContent className="grid gap-4">
+      </header>
+      <div className="profile-card-body grid gap-4">
           <FreshnessFeedback confirmation={confirmation} />
           {view && (
             <>
@@ -72,8 +79,7 @@ export function FreshnessPanel({ profileId }: { profileId: string }) {
               <FreshnessHistory profileId={profileId} />
             </>
           )}
-        </CardContent>
-      </Card>
+      </div>
     </section>
   );
 }

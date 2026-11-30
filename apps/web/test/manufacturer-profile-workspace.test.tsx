@@ -1,5 +1,5 @@
 import { SECTION_KINDS, type SectionKind } from "@imbc/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import en from "../messages/en.json";
 import { stubApi, type ApiReply } from "./support/api";
@@ -114,7 +114,8 @@ describe("MFR-02 real section workspace", () => {
     const requests = fixture();
     renderRoute("/profile/" + kind.replaceAll("_", "-"), { locale: "en" });
     const article = await screen.findByRole("article", { name: en.profileEditor.sections[kind] });
-    await waitFor(() => expect(article.querySelector("form")).not.toBeNull());
+    // MFR-02: the read view is the prototype's cards of properties, not a disabled form.
+    await waitFor(() => expect(article.querySelector("[data-profile-view]")).not.toBeNull());
     const nav = screen.getByRole("navigation", { name: w.sections });
     expect(within(nav).getAllByRole("link")).toHaveLength(7);
     expect(nav.querySelector("[aria-current=location]")?.getAttribute("href")).toBe(
@@ -129,7 +130,7 @@ describe("MFR-02 real section workspace", () => {
     ).toBeNull();
     expect(screen.queryByRole("button", { name: en.profileSubmission.send })).toBeNull();
     expect(screen.queryByRole("button", { name: en.profileEditor.save })).toBeNull();
-    fireEvent.submit(article.querySelector("form")!);
+    expect(article.querySelector("form")).toBeNull();
     expect(requests.mock.calls.filter(([, i]) => i?.method && i.method !== "GET")).toHaveLength(0);
   });
   it.each(["pending_changes", "under_review"] as const)(
@@ -139,14 +140,15 @@ describe("MFR-02 real section workspace", () => {
       renderRoute("/profile", { locale: "en" });
       await screen.findByText(stage === "pending_changes" ? w.pending : w.waiting);
       const article = screen.getByRole("article", { name: en.profileEditor.sections.main_information });
-      await waitFor(() => expect(article.querySelector("form")).not.toBeNull());
+      // MFR-02: the read view is the prototype's cards of properties, not a disabled form.
+    await waitFor(() => expect(article.querySelector("[data-profile-view]")).not.toBeNull());
       expect(screen.queryByRole("button", { name: en.profileEditor.save })).toBeNull();
       expect(
         article.querySelector(
           "input:not([disabled]):not([readonly]):not([type=hidden]),textarea:not([readonly]):not([disabled])",
         ),
       ).toBeNull();
-      fireEvent.submit(article.querySelector("form")!);
+      expect(article.querySelector("form")).toBeNull();
       expect(req.mock.calls.filter(([, i]) => i?.method && i.method !== "GET")).toHaveLength(0);
     },
   );
@@ -156,7 +158,7 @@ describe("MFR-02 real section workspace", () => {
       { user } = renderRoute("/profile", { locale: "en" });
     const description = await screen.findByRole("textbox", { name: w.description });
     const send = screen.getByRole("button", { name: en.profileSubmission.send }) as HTMLButtonElement;
-    expect(await screen.findByText("6 of 6 required sections complete")).toBeTruthy();
+    expect(await screen.findByText("6 of 7 sections complete")).toBeTruthy();
     expect(send.disabled).toBe(false);
     await user.type(description, "Private local text");
     expect(send.disabled).toBe(true);

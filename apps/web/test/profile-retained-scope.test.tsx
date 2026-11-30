@@ -65,11 +65,13 @@ describe("Astra retained private data after actual endpoint refusal", () => {
       },
     });
     const { queryClient } = renderRoute("/profile", { locale: "en" });
-    await screen.findByText(old.organizationName);
+    // MFR-02: the profile page has no separate company summary; the retained workspace (rail, completeness) is what must go.
+    await screen.findByRole("navigation", { name: en.manufacturerProfileWorkspace.sections });
     denied = true;
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ["profile", "own"] });
     });
-    await waitFor(() => expect(screen.queryByText(old.organizationName)).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: en.manufacturerProfileWorkspace.sections })).toBeNull());
+    expect(screen.queryByText(old.organizationName)).toBeNull();
   });
 });

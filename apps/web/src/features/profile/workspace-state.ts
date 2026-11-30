@@ -13,5 +13,10 @@ export const ProfileReviewLockContext = createContext(false);
  * и она остаётся включённой при переходе между разделами и после «Сохранить черновик».
  * `null` — раздел показан вне рабочей области профиля: решение о правке остаётся у раздела.
  */
-export type ProfileEditMode = { editing: boolean; setEditing: (editing: boolean) => void };
+export type ProfileEditMode = {
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+  /** «Редактировать профиль» доступно сейчас (опубликован, не на проверке, компьютер). */
+  canBegin?: boolean;
+};
 export const ProfileEditModeContext = createContext<ProfileEditMode | null>(null);

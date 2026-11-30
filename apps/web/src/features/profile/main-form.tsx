@@ -1,4 +1,5 @@
 import { ProfileFieldRemark } from "./review-notes";
+import { LegalDetailsCard } from "./section-views";
 import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
 import type { MainInformationRead, MainInformationWrite } from "@imbc/contracts";
 import { ProfileAttachments } from "./attachments";
@@ -14,10 +15,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/i18n/format";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
-import { DataTable } from "@/portal/ui/data-table";
 import { Icon } from "@/portal/ui/icon";
 import { Property } from "@/portal/ui/property";
-import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 export function MainInformationForm({
   value,
@@ -25,28 +24,20 @@ export function MainInformationForm({
   onChange,
   disabled,
   errors,
-  view = false,
 }: {
   value: MainInformationWrite;
   source: MainInformationRead;
   onChange: (value: MainInformationWrite) => void;
   disabled: boolean;
   errors: SectionFieldErrors;
-  /** Режим просмотра (PP:267, ветка `!editable()`): значения через Property и таблица площадок без полей ввода. */
-  view?: boolean;
 }) {
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileEditor");
   const format = useFormat();
   const w = useTranslations("manufacturerProfileWorkspace");
+  const v = useTranslations("profileView");
   const brandError = useFieldMessage(errors.description);
   const regions = useProfileChoices("region", source.selectedRegions);
-  const mobile = useSmallScreen();
-  const ui = useTranslations("portal.ui");
-  const regionName = (id: string | null) =>
-    (id && regions.choices.find((choice) => choice.value === id)?.label) || ui("notSpecified");
-  const siteText = (site: MainInformationWrite["sites"][number]) =>
-    [site.city, site.address].filter(Boolean).join(", ") || ui("notSpecified");
   const set = (field: "website" | "companyPhone" | "contactEmail", text: string) =>
     onChange({ ...value, [field]: text });
   return (
@@ -67,7 +58,7 @@ export function MainInformationForm({
                   src={`/api/v1/files/${source.logo.fileId}/content?version=${source.logo.versionNumber}`}
                 />
               )}
-            {!view && <div className="mfr-brand-files">
+            <div className="mfr-brand-files">
               <ProfileAttachments
                 multiple={false}
                 path="logoFileId"
@@ -79,13 +70,9 @@ export function MainInformationForm({
                 errors={errors}
                 onChange={(ids) => onChange({ ...value, logoFileId: ids[0] ?? null })}
               />
-            </div>}
+            </div>
           </div>
-          {view ? (
-            <Property label={w("description")}>
-              <span id={fieldId("description")} className="whitespace-pre-wrap">{value.description}</span>
-            </Property>
-          ) : <Field>
+          <Field>
             <FieldLabel htmlFor={fieldId("description")}>{w("description")}</FieldLabel>
             {disabled ? (
               <p id={fieldId("description")} className="mfr-read-value">
@@ -105,71 +92,30 @@ export function MainInformationForm({
             )}
             <ProfileFieldRemark path="description"/>
             {brandError && <FieldError id={`${fieldId("description")}-error`}>{brandError}</FieldError>}
-          </Field>}
+          </Field>
         </div>
       </section>
-      <LegalInformationCard data={source} />
-      {view ? (
-        <section className="profile-card mfr-card">
-          <header className="profile-card-header">
-            <h3>{w("connection")}</h3>
-          </header>
-          <div className="profile-card-body">
-            <div className="mfr-field-grid">
-              <Property label={t("companyPhone")}><span className="tabular-nums">{value.companyPhone}</span></Property>
-              <Property label={t("contactEmail")}>{value.contactEmail}</Property>
-              <Property label={t("website")}>{value.website}</Property>
-            </div>
-            <div className="mfr-subheader">
-              <div>
-                <h4 id={fieldId("sites-heading")}>{t("sitesTitle")}</h4>
-                <p className="section-subtitle">{t("sitesHint")}</p>
-              </div>
-            </div>
-            <div id={fieldId("sites")} aria-labelledby={fieldId("sites-heading")} role="group">
-              {!value.sites.length ? (
-                <p className="section-subtitle">{t("noSites")}</p>
-              ) : mobile ? (
-                <ul className="grid gap-2.5" data-manufacturer-mobile-cards="sites">
-                  {value.sites.map((site, index) => (
-                    <li key={site.identityId ?? index} className="mobile-row-card card">
-                      <header className="mobile-card-header">
-                        <h3 className="mobile-card-heading">{regionName(site.regionId)}</h3>
-                      </header>
-                      <dl className="mobile-card-fields">
-                        <div className="mobile-card-field">
-                          <dt className="mobile-card-label">{t("siteCityAddress")}</dt>
-                          <dd className="mobile-card-value">{siteText(site)}</dd>
-                        </div>
-                      </dl>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <DataTable
-                  rows={value.sites.map((site, index) => ({ site, index }))}
-                  rowKey={({ site, index }) => site.identityId ?? String(index)}
-                  columnWidths={[36, 64]}
-                  columns={[
-                    { id: "region", header: t("region"), cell: ({ site }) => regionName(site.regionId), className: "font-medium text-slate-900" },
-                    { id: "address", header: t("siteCityAddress"), cell: ({ site }) => siteText(site) },
-                  ]}
-                  empty={null}
-                />
-              )}
-            </div>
-          </div>
-        </section>
-      ) : (
+      <LegalDetailsCard data={source} />
       <section className="profile-card mfr-card">
         <header className="profile-card-header">
           <h3>{w("connection")}</h3>
         </header>
         <div className="profile-card-body">
+          {/* PP:458: сайт, телефон и контактный email компании — в порядке прототипа. */}
           <div className="mfr-field-grid">
             <ProfileTextField
+              path="website"
+              label={v("website")}
+              value={value.website}
+              onChange={(next) => set("website", next)}
+              disabled={disabled}
+              errors={errors}
+              type="url"
+              hint="https://example.com"
+            />
+            <ProfileTextField
               path="companyPhone"
-              label={t("companyPhone")}
+              label={v("companyPhone")}
               value={value.companyPhone}
               onChange={(next) => set("companyPhone", next)}
               disabled={disabled}
@@ -179,23 +125,13 @@ export function MainInformationForm({
             />
             <ProfileTextField
               path="contactEmail"
-              label={t("contactEmail")}
+              label={v("companyEmail")}
               value={value.contactEmail}
               onChange={(next) => set("contactEmail", next)}
               disabled={disabled}
               errors={errors}
               type="email"
               hint={t("contactEmailHint")}
-            />
-            <ProfileTextField
-              path="website"
-              label={t("website")}
-              value={value.website}
-              onChange={(next) => set("website", next)}
-              disabled={disabled}
-              errors={errors}
-              type="url"
-              hint="https://example.com"
             />
           </div>
           <section
@@ -205,10 +141,10 @@ export function MainInformationForm({
             className="flex flex-col gap-3"
           >
             <div>
-              <h2 id={fieldId("sites-heading")} className="text-lg font-semibold">
-                {t("sitesTitle")}
-              </h2>
-              <p className="text-sm text-muted-foreground">{t("sitesHint")}</p>
+              <h4 id={fieldId("sites-heading")} className="text-sm font-semibold">
+                {v("sites")}
+              </h4>
+              <p className="section-subtitle">{v("sitesHint")}</p>
             </div>
             <ProfileGroupError path="sites" errors={errors} />
             {regions.isError && (
@@ -300,7 +236,6 @@ export function MainInformationForm({
           </section>
         </div>
       </section>
-      )}
     </div>
   );
 }

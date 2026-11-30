@@ -148,3 +148,19 @@
 [data-manufacturer-profile] .mfr-contact-table [data-slot="input"]:hover {
   border-color: var(--border);
 }
+
+/* PP:404: в таблицах раздела профиля заголовок «Действия» выровнен вправо (`row-actions-cell text-right`). */
+[data-profile-view] th.row-actions-cell {
+  text-align: right;
+}
+/* Карточка «Файлы и история проверки» в режиме правки: свёрнутые списки без собственной рамки. */
+[data-manufacturer-profile] .mfr-editor-tools > details {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: var(--space-3) 0 0;
+}
+[data-manufacturer-profile] .mfr-editor-tools > details:first-child {
+  border-top: 0;
+  padding-top: 0;
+}

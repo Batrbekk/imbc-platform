@@ -4,16 +4,18 @@ import { DownloadIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
+import { Button as PortalButton } from "@/portal/ui/button";
 import { useFormat } from "@/i18n/format";
 import { archiveParts, makeArchive, type Available } from "./document-archive-data";
 import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
 
-export function DocumentArchive({ files }: { files: readonly ProfileFile[] }) {
+/** `label` — подпись кнопки прототипа («Скачать все (ZIP)», PP:528) в просмотре раздела. */
+export function DocumentArchive({ files, label }: { files: readonly ProfileFile[]; label?: string }) {
   const scope=useOwnProfileScope(), parts=archiveParts(files);
   const key=JSON.stringify([scope.identity,parts.map((part)=>part.map((file)=>file.versionId))]);
-  return <ArchiveDownload key={key} parts={parts}/>;
+  return <ArchiveDownload key={key} parts={parts} label={label}/>;
 }
-function ArchiveDownload({parts}:{parts:Available[][]}) {
+function ArchiveDownload({parts,label}:{parts:Available[][];label?:string}) {
   const t=useTranslations("profileDocuments"),format=useFormat(), scope=useOwnProfileScope(),client=useQueryClient();
   const job = useRef<AbortController | null>(null),
     [busy, setBusy] = useState(false),
@@ -56,22 +58,22 @@ function ArchiveDownload({parts}:{parts:Available[][]}) {
   }
   return (
     <div className="space-y-2">
-      {(parts.length ? parts : [[]]).map((part, index) => (
-        <Button
-          key={index}
-          type="button"
-          variant="outline"
-          disabled={!part.length || !scope.allowed || busy}
-          onClick={() => void download(part, index)}
-        >
-          <DownloadIcon />
-          {busy
-            ? t("archiveBusy")
-            : parts.length > 1
-              ? t("archivePart", { part: format.number(index + 1), total: format.number(parts.length) })
-              : t("archive")}
-        </Button>
-      ))}
+      {(parts.length ? parts : [[]]).map((part, index) => {
+        const caption = busy
+          ? t("archiveBusy")
+          : parts.length > 1
+            ? t("archivePart", { part: format.number(index + 1), total: format.number(parts.length) })
+            : (label ?? t("archive"));
+        const disabled = !part.length || !scope.allowed || busy;
+        return label ? (
+          <PortalButton key={index} icon="download-simple" label={caption} disabled={disabled} onClick={() => void download(part, index)} />
+        ) : (
+          <Button key={index} type="button" variant="outline" disabled={disabled} onClick={() => void download(part, index)}>
+            <DownloadIcon />
+            {caption}
+          </Button>
+        );
+      })}
       {error && (
         <p className="text-sm text-destructive" role="alert">
           {t("archiveFailed")}

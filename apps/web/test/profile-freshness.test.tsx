@@ -155,8 +155,8 @@ it("lists exactly seven unresponsive sections, confirms the last from its prefil
   await screen.findByText("ТОО «Adata Металл»");
   const section = within(await screen.findByRole("region", { name: t.sectionTitle }));
   expect(writes).toHaveLength(0);
-  // The working value is shown in the read view (Property, PP:267), not as a field.
-  const workingField = await screen.findByText("+77001111111");
+  // The working value is shown in the read view (Property, PP:267), not as a field; the phone is formatted as in the prototype.
+  const workingField = await screen.findByText("+7 (700) 111-11-11");
   expect(section.queryByRole("button", { name: t.confirmSection })).toBeNull();
   await user.click(section.getByRole("button", { name: t.showVerified }));
   const reviewedField = await section.findByLabelText(en.profileEditor.companyPhone, { selector: "textarea" }) as HTMLTextAreaElement;
@@ -164,7 +164,7 @@ it("lists exactly seven unresponsive sections, confirms the last from its prefil
   expect(reviewedField.readOnly).toBe(true);
   await user.click(section.getByText(en.profileEditor.companyPhone, { selector: "label" }));
   expect(document.activeElement).toBe(reviewedField);
-  expect(workingField.textContent).toBe("+77001111111");
+  expect(workingField.textContent).toBe("+7 (700) 111-11-11");
   expect(section.queryByDisplayValue("+77001111111")).toBeNull();
   await user.click(await section.findByRole("button", { name: t.confirmSection }));
   await waitFor(() => expect(writes).toEqual([{ ...EXPECTED, operationKey: expect.any(String), generation: "12", version: 34, sectionKind: "main_information" }]));
@@ -187,7 +187,8 @@ it("lists exactly seven unresponsive sections, confirms the last from its prefil
 });
 
 it("requires a new explicit click after a stale round changes to unresponsive", async () => {
-  let latest = state();
+  // MFR-02: the profile page shows this panel only when action is needed (outdated or unresponsive).
+  let latest = state({ state: "outdated", missedQuarters: 1 });
   const writes: ProfileFreshnessConfirm[] = [];
   currentApi({
     [`GET ${FRESHNESS}`]: () => Response.json(latest),
@@ -212,7 +213,8 @@ it("requires a new explicit click after a stale round changes to unresponsive", 
 it("refreshes the signed-in account after a conflict and requires a new confirmation", async () => {
   const otherAccount = { ...MANUFACTURER, user: { ...MANUFACTURER.user, id: uuid(705) } };
   const otherSession = deferred<void>();
-  let latest = state();
+  // MFR-02: the profile page shows this panel only when action is needed (outdated or unresponsive).
+  let latest = state({ state: "outdated", missedQuarters: 1 });
   const writes: ProfileFreshnessConfirm[] = [];
   currentApi({
     "GET /api/auth/me": () => writes.length === 0 ? Response.json(MANUFACTURER) : otherSession.promise.then(() => Response.json(otherAccount)),
@@ -233,7 +235,7 @@ it("refreshes the signed-in account after a conflict and requires a new confirma
   await user.click(await oldCard.findByRole("button", { name: t.confirmProfile }));
   await oldCard.findByText(t.scopeChanged);
   expect(oldCard.queryByRole("button", { name: t.confirmProfile })).toBeNull();
-  latest = state({ accountId: otherAccount.user.id });
+  latest = state({ state: "outdated", missedQuarters: 1, accountId: otherAccount.user.id });
   await act(async () => otherSession.resolve());
   const card = within(await panel());
   const confirm = await card.findByRole("button", { name: t.confirmProfile });
@@ -246,7 +248,8 @@ it("refreshes the signed-in account after a conflict and requires a new confirma
 });
 
 it("retries a transport failure with exactly the same idempotency key and observed state", async () => {
-  let latest = state();
+  // MFR-02: the profile page shows this panel only when action is needed (outdated or unresponsive).
+  let latest = state({ state: "outdated", missedQuarters: 1 });
   const writes: ProfileFreshnessConfirm[] = [];
   currentApi({
     [`GET ${FRESHNESS}`]: () => Response.json(latest),
@@ -269,7 +272,8 @@ it("retries a transport failure with exactly the same idempotency key and observ
 });
 
 it("keeps the profile read-only when the latest permission is absent or the write is refused", async () => {
-  let latest = state();
+  // MFR-02: the profile page shows this panel only when action is needed (outdated or unresponsive).
+  let latest = state({ state: "outdated", missedQuarters: 1 });
   let writes = 0;
   currentApi({
     [`GET ${FRESHNESS}`]: () => Response.json(latest),
@@ -294,14 +298,15 @@ it("keeps the profile read-only when the latest permission is absent or the writ
 it("does not load or offer confirmations on a non-verified profile", async () => {
   const requests = currentApi({ [`GET ${FRESHNESS}`]: { body: state() } }, "draft");
   renderRoute("/profile", { locale: "en" });
-  await screen.findByText(ownProfile().organizationName);
+  await screen.findByRole("navigation", { name: en.manufacturerProfileWorkspace.sections });
   expect(screen.queryByRole("region", { name: t.title })).toBeNull();
   expect(requests.mock.calls.some(([url]) => String(url).includes(FRESHNESS))).toBe(false);
 });
 
 for (const [locale, messages, date] of [["kk", kk, "23.11.2026"], ["ru", ru, /23 нояб./]] as const) {
   it(`uses the server's read-only state and localized dates and history in ${locale}`, async () => {
-    const active = state({ canConfirm: false });
+    // MFR-02: the profile page shows this panel only when action is needed.
+    const active = state({ state: "outdated", missedQuarters: 1, canConfirm: false });
     currentApi({
       [`GET ${FRESHNESS}`]: { body: active },
       [`GET ${FRESHNESS}/history?offset=0&limit=25`]: { body: {

@@ -515,21 +515,20 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
           { profileStatus: "verified", revisionState: "verified", readOnly: false },
         ),
       );
-      renderRoute("/profile/personnel", { locale });
-      const region = await screen.findByRole("region", { name: messages.profilePersonnel.organisationCharts });
+      const { user } = renderRoute("/profile/personnel", { locale });
+      // MFR-02 read view (PP:495): the chart is a file row with «View»; the viewer offers the captured version.
+      const region = await screen.findByRole("region", { name: messages.profileView.orgChart });
+      expect(within(region).queryByRole("button", { name: messages.profileAttachments.upload })).toBeNull();
       expect(
-        within(region)
+        within(region).queryByLabelText(chooseLabel(messages.profilePersonnel.organisationCharts, messages.profileAttachments.choose)),
+      ).toBeNull();
+      await user.click(within(region).getByRole("button", { name: messages.profileView.view }));
+      const viewer = await screen.findByRole("dialog");
+      expect(
+        within(viewer)
           .getByRole("link", { name: downloadLabel(3, messages.profileAttachments.download) })
           .getAttribute("href"),
       ).toBe(`/api/v1/files/${OLD_FILE}/content?version=3`);
-      expect(within(region).queryByRole("button", { name: messages.profileAttachments.upload })).toBeNull();
-      expect(
-        (
-          within(region).getByLabelText(
-            chooseLabel(messages.profilePersonnel.organisationCharts, messages.profileAttachments.choose),
-          ) as HTMLInputElement
-        ).disabled,
-      ).toBe(true);
       expect(
         requestCount(api.requests, "GET", "/api/v1/profiles/own/sections/personnel/files/organisation_chart/"),
       ).toBe(0);

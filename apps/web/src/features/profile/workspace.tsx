@@ -1,4 +1,4 @@
-import { COMPLETENESS_SECTIONS, displayCompleteness, type OwnProfile, type SectionKind } from "@imbc/contracts";
+import { displayCompleteness, type OwnProfile, type SectionKind } from "@imbc/contracts";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
@@ -15,9 +15,9 @@ import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { FreshnessPanel } from "./freshness-panel";
 import { sectionPath, useOwnSections, useSubmissionState } from "./profile-data";
 import { useOwnProfileAuthority } from "./scope";
+import { FreshnessPanel } from "./freshness-panel";
 import { SubmissionWorkflow } from "./submission-workflow";
 import {
   ProfileChangesContext,
@@ -25,7 +25,6 @@ import {
   ProfileReturnedContext,
   ProfileReviewLockContext,
 } from "./workspace-state";
-import { ProfileView } from "./workspace-summary";
 import "./workspace.css";
 
 const WORKSPACE_SECTIONS = [
@@ -50,7 +49,6 @@ export function ProfileWorkspace({
   const t = useTranslations("manufacturerProfileWorkspace"),
     e = useTranslations("profileEditor"),
     p = useTranslations("profile"),
-    nav = useTranslations("nav"),
     common = useTranslations("common"),
     format = useFormat();
   const mobile = useSmallScreen(),
@@ -126,13 +124,12 @@ export function ProfileWorkspace({
     client.setQueryData(["profile", "edit-mode", summary.profileId], true);
   }, [begin, canBeginEdit, mobile, summary, client, location.key]);
   // Without the sections summary there is no sidebar: the section keeps its own Edit button.
-  const editMode = summary && !mobile ? { editing, setEditing } : null;
+  const editMode = summary && !mobile ? { editing, setEditing, canBegin: canBeginEdit } : null;
   const percent = summary ? displayCompleteness(summary.completenessPct) : null;
+  // PP:574 `completedCount`: «N из 7 секций заполнено» — по всем семи разделам рабочей области, как в прототипе;
+  // процент остаётся серверным (обязательные разделы, COMPLETENESS_SECTIONS).
   const done = summary?.sections.filter(
-    (s) =>
-      (COMPLETENESS_SECTIONS as readonly SectionKind[]).includes(s.kind) &&
-      s.available &&
-      s.completeness.percent >= 100,
+    (s) => (WORKSPACE_SECTIONS as readonly SectionKind[]).includes(s.kind) && s.available && s.completeness.percent >= 100,
   ).length;
   const active = summary?.sections.find((s) => s.kind === kind);
   useEffect(() => {
@@ -278,7 +275,7 @@ export function ProfileWorkspace({
                           <span className="bg-primary" style={{ width: percent + "%" }} />
                         </div>
                         <p className="text-xs text-slate-500">
-                          {t("count", { count: done ?? 0, total: COMPLETENESS_SECTIONS.length })}
+                          {t("count", { count: format.number(done ?? 0), total: format.number(WORKSPACE_SECTIONS.length) })}
                         </p>
                       </div>
                     )}
@@ -328,20 +325,8 @@ export function ProfileWorkspace({
                   </ProfileReviewLockContext.Provider>
                 </ProfileReturnedContext.Provider>
               )}
-              {home && summary && profile.data && (
-                <>
-                  <details className="mfr-summary">
-                    <summary>{t("additional")}</summary>
-                    <ProfileView profile={profile.data} overview={summary} state={state} />
-                    <p className="text-sm text-muted-foreground">{p("accountHint")}</p>
-                    <Link className={buttonClass({})} to="/account">
-                      {nav("account")}
-                    </Link>
-                  </details>
-                  {profile.data.status === "verified" && summary.profileStatus === "verified" && (
-                    <FreshnessPanel profileId={profile.data.profileId} />
-                  )}
-                </>
+              {home && summary && profile.data?.status === "verified" && summary.profileStatus === "verified" && (
+                <FreshnessPanel profileId={profile.data.profileId} />
               )}
             </article>
           </div>

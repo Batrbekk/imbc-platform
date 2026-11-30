@@ -48,6 +48,15 @@ import { ProfileFileHistory } from "@/features/profile/file-history";
 import { FreshnessSectionConfirmation } from "@/features/profile/freshness-panel";
 import { mergeFileObservations } from "@/features/profile/file-observations";
 import { CertificatesForm } from "@/features/profile/certificates-form";
+import {
+  CertificatesView,
+  ContactsView,
+  DocumentsView,
+  MainInformationView,
+  PersonnelView,
+  ProductionView,
+  ProductsView,
+} from "@/features/profile/section-views";
 import { routeSection, useSubmissionState } from "@/features/profile/profile-data";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useSectionDraft } from "@/features/profile/section-draft";
@@ -133,7 +142,6 @@ function ProfileSectionContent({kind,detailedFreshness}:{kind:SectionKind;detail
           <FreshnessSectionConfirmation key={`${submission.data.profileId}:${kind}`} profileId={submission.data.profileId}
             kind={kind} fields={(section) => <VerifiedSectionFields section={section} />} />
         )}
-      {data && <ProfileReviewDetails key={kind+String(returned)} kind={kind} returned={returned} />}
     </ReviewAnnotations>
   );
 }
@@ -169,6 +177,7 @@ function PersonnelEditor({ initial }: { initial: SectionRead<PersonnelRead> }) {
       editable={personnelEditable}
       schema={personnelWriteSchema}
       form={(props) => <PersonnelForm {...props} />}
+      view={(data) => <PersonnelView data={data} />}
     />
   );
 }
@@ -180,6 +189,7 @@ function DocumentsEditor({ initial }: { initial: SectionRead<DocumentsRead> }) {
       editable={documentsEditable}
       schema={documentsWriteSchema}
       form={(props) => <DocumentsForm {...props} />}
+      view={(data) => <DocumentsView data={data} />}
     />
   );
 }
@@ -191,6 +201,7 @@ function CertificatesEditor({ initial }: { initial: SectionRead<CertificatesRead
       editable={certificatesEditable}
       schema={certificatesWriteSchema}
       form={(props) => <CertificatesForm {...props} />}
+      view={(data) => <CertificatesView data={data} />}
     />
   );
 }
@@ -202,6 +213,7 @@ function ProductsEditor({ initial }: { initial: SectionRead<ProductsRead> }) {
       editable={productsEditable}
       schema={productsWriteSchema}
       form={(props) => <ProductsForm {...props} />}
+      view={(data) => <ProductsView data={data} />}
     />
   );
 }
@@ -213,6 +225,7 @@ function ProductionEditor({ initial }: { initial: SectionRead<ProductionRead> })
       editable={productionEditable}
       schema={productionWriteSchema}
       form={(props) => <ProductionForm {...props} />}
+      view={(data) => <ProductionView data={data} />}
     />
   );
 }
@@ -222,6 +235,7 @@ function AdditionalEditor<Read, Write>({
   editable,
   schema,
   form,
+  view,
 }: {
   kind: SectionKind;
   initial: SectionRead<Read>;
@@ -234,6 +248,8 @@ function AdditionalEditor<Read, Write>({
     disabled: boolean;
     errors: Record<string, string>;
   }) => ReactNode;
+  /** Просмотр раздела в карточках прототипа (MFR-02); форма — только в режиме правки. */
+  view: (data: Read) => ReactNode;
 }) {
   const [uploadIds, reportActivity] = useReportedIds();
   const [entryIds, reportEntry]=useReportedIds();
@@ -241,10 +257,17 @@ function AdditionalEditor<Read, Write>({
   const uploading = uploadIds.size > 0;
   const editor = useSectionDraft(kind, initial, editable, schema, uploading, entryIds.size>0);
   const label = useMissingLabel(kind);
+  const reading = editor.disabled && !editor.saving;
+  const source = mergeFileObservations(editor.server.data, initial.data);
   return (
     <>
       <EditorHeading kind={kind} section={editor.server} />
       <EditorState {...editor.server} editing={editor.editing} />
+      {reading ? (
+        <FieldRemarkScope kind={kind} editable={editable(editor.server.data)} original={editable(editor.server.data)} revisionId={editor.server.revisionId}>
+          {view(source)}
+        </FieldRemarkScope>
+      ) : (
       <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
@@ -257,7 +280,7 @@ function AdditionalEditor<Read, Write>({
             <FieldRemarkScope kind={kind} editable={editor.draft} original={editable(editor.server.data)} revisionId={editor.server.revisionId}>
             {form({
               value: editor.draft,
-              source: mergeFileObservations(editor.server.data, initial.data),
+              source,
               onChange: editor.change,
               disabled: editor.disabled,
               errors: editor.errors,
@@ -265,8 +288,9 @@ function AdditionalEditor<Read, Write>({
           </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider></ProfileEntryActivity>
       </form>
-      <EditorMissing section={editor.server} fieldLabel={label} />
-      <ProfileFileHistory kind={kind} />
+      )}
+      {!reading && <EditorMissing section={editor.server} fieldLabel={label} />}
+      {!reading && <EditorTools kind={kind} files status={initial.profileStatus} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
@@ -289,8 +313,13 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
     <>
       <EditorHeading kind="main_information" section={initial} />
       <EditorState {...initial} editing={editor.editing} />
-      {/* PP:598: the read view is not a form in the prototype; its CSS narrows `#mfr-profile-section-form` grids. */}
-      <form id={editor.disabled && !editor.saving ? undefined : "mfr-profile-section-form"} className="mfr-stack"
+      {/* PP:598: the read view is not a form in the prototype: cards of properties (MainInformationView). */}
+      {editor.disabled && !editor.saving ? (
+        <FieldRemarkScope kind="main_information" editable={editor.server.data.editable} original={editor.server.data.editable} revisionId={editor.server.revisionId}>
+          <MainInformationView data={{ ...initial.data, editable: editor.server.data.editable }} />
+        </FieldRemarkScope>
+      ) : (
+      <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -305,13 +334,13 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
               onChange={editor.change}
               disabled={editor.disabled}
               errors={editor.errors}
-              view={editor.disabled && !editor.saving}
             /></FieldRemarkScope>
           </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider>
       </form>
-      <EditorMissing section={editor.server} fieldLabel={label} />
-      <ProfileFileHistory kind="main_information"/>
+      )}
+      {!(editor.disabled && !editor.saving) && <EditorMissing section={editor.server} fieldLabel={label} />}
+      {!(editor.disabled && !editor.saving) && <EditorTools kind="main_information" files status={initial.profileStatus} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
@@ -332,6 +361,11 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
     <>
       <EditorHeading kind="contacts" section={initial} />
       <EditorState {...initial} editing={editor.editing} />
+      {editor.disabled && !editor.saving ? (
+        <FieldRemarkScope kind="contacts" editable={editor.server.data} original={editor.server.data} revisionId={editor.server.revisionId}>
+          <ContactsView data={editor.server.data} />
+        </FieldRemarkScope>
+      ) : (
       <form id="mfr-profile-section-form" className="mfr-stack"
         noValidate
         onSubmit={(event) => {
@@ -347,7 +381,9 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
           onPanelChange={setEntryOpen}
         /></FieldRemarkScope>
       </form>
-      <EditorMissing section={editor.server} fieldLabel={label} />
+      )}
+      {!(editor.disabled && !editor.saving) && <EditorMissing section={editor.server} fieldLabel={label} />}
+      {!(editor.disabled && !editor.saving) && <EditorTools kind="contacts" status={initial.profileStatus} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
@@ -357,5 +393,28 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
       />
       <UnsavedDialog {...editor.navigationGuard} />
     </>
+  );
+}
+
+/**
+ * История файлов раздела и решения по последней рассмотренной версии (MAN-44, REV-06…08). В прототипе этих блоков нет;
+ * в просмотре они скрыты, а в режиме правки собраны в одну карточку раздела в стиле прототипа (`profile-card`).
+ */
+function EditorTools({ kind, files = false, status }: { kind: SectionKind; files?: boolean; status: string }) {
+  const t = useTranslations("profileView");
+  const returned = useContext(ProfileReturnedContext) || status === "returned";
+  return (
+    <section className="profile-card mfr-card" data-profile-editor-tools={kind}>
+      <header className="profile-card-header">
+        <div>
+          <h3>{t("editorTools")}</h3>
+          <p className="section-subtitle">{t("editorToolsHint")}</p>
+        </div>
+      </header>
+      <div className="profile-card-body mfr-editor-tools">
+        {files && <ProfileFileHistory kind={kind} />}
+        <ProfileReviewDetails key={kind + String(returned)} kind={kind} returned={returned} />
+      </div>
+    </section>
   );
 }

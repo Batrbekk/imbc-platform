@@ -52,15 +52,17 @@ describe("additional profile editors", () => {
     const api = sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null }, lines: [line], relatedChoices: null,
       selectedReferences: { commodityTypes: [type], tnVed: [tnVed], kpved: [kpved], units: [unit] } }, {}, { profileStatus: "verified", revisionState: "verified" });
     const {user}=renderRoute("/profile/products", { locale: "en" });
-    const table=await screen.findByRole("table",{name:en.profileProducts.externalRows});
-    await user.click(within(table).getByRole("button"));expect(screen.queryByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit})).toBeNull();
-    await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
-    expect(await screen.findByText("0000000001 — Classified valve")).toBeTruthy();
-    expect(screen.getByText("25.11 — Metal structures")).toBeTruthy();
+    // MFR-02 read view (PP:538): the e-Ondiris card lists the line; «View» opens its details (PP:1005).
+    const card=await screen.findByRole("region",{name:en.profileView.registrySource});
+    await user.click(within(card).getByRole("button"));expect(screen.queryByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit})).toBeNull();
+    await user.click(await screen.findByRole("menuitem",{name:en.profileView.view}));
+    const dialog=within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("0000000001 — Classified valve")).toBeTruthy();
+    expect(dialog.getByText("25.11 — Metal structures")).toBeTruthy();
     // MAN-23: group code and the type name, not the internal type code.
-    expect(screen.getByText("A · Valves")).toBeTruthy();
-    expect(screen.getByText("pieces — Pieces")).toBeTruthy();
-    expect(within(screen.getByRole("dialog")).getByText("9,007,199,254,740,993.25")).toBeTruthy();
+    expect(dialog.getByText("A · Valves")).toBeTruthy();
+    // Exact numeric capacity with the unit name (no floating-point rounding).
+    expect(dialog.getByText("9,007,199,254,740,993.25 Pieces")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: en.profileProducts.nameEn })).toBeNull();
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/choices") || String(url).includes("/adata"))).toBe(false);
   });

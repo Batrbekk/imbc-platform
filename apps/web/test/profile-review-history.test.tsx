@@ -133,6 +133,8 @@ describe("historical review context and current editing requirements", () => {
   it("keeps past decisions separate from current edits without rendering technical identifiers", async () => {
     setup(false);
     const { user } = renderRoute("/profile/documents", { locale: "en" });
+    // MFR-02: the review history is an editing aid; the read view follows the prototype and has no such block.
+    await user.click(await screen.findByRole("button", { name: en.manufacturerProfileWorkspace.edit }));
     await user.click(await screen.findByText(en.profileReviewHistory.title));
     await screen.findByText(en.profileReviewHistory.previous);
     expect(screen.getByText("Previously accepted section.")).toBeTruthy();
@@ -145,6 +147,8 @@ describe("historical review context and current editing requirements", () => {
   it("labels an exact current reviewed revision explicitly", async () => {
     setup(true);
     const { user } = renderRoute("/profile/documents", { locale: "en" });
+    // MFR-02: the review history is an editing aid; the read view follows the prototype and has no such block.
+    await user.click(await screen.findByRole("button", { name: en.manufacturerProfileWorkspace.edit }));
     await user.click(await screen.findByText(en.profileReviewHistory.title));
     await screen.findByText(en.profileReviewHistory.current);
     expect(screen.queryByText(en.profileReviewHistory.previous)).toBeNull();
@@ -218,7 +222,9 @@ describe("historical review context and current editing requirements", () => {
       ];
       setup(false, kind, items);
       const { user } = renderRoute(`/profile/${kind}`, { locale: "en" });
-      await user.click(await screen.findByText(en.profileReviewHistory.title));
+      // MFR-02: the review history is an editing aid; the read view follows the prototype and has no such block.
+    await user.click(await screen.findByRole("button", { name: en.manufacturerProfileWorkspace.edit }));
+    await user.click(await screen.findByText(en.profileReviewHistory.title));
       await screen.findByText("Deleted old evidence");
       const deleted = screen.getByText("Deleted old evidence").closest("li")!;
       const first = screen.getByText("First old evidence").closest("li")!;

@@ -131,7 +131,8 @@ describe("manufacturer Send and Unlock", () => {
         document.dispatchEvent(new Event("visibilitychange"));
         await vi.advanceTimersByTimeAsync(100);
       });
-      expect(screen.getByText(en.profile.statusValue.returned)).toBeTruthy();
+      // MFR-02: the returned state is announced by the workspace notice (there is no separate profile summary).
+      expect(screen.getByRole("region", { name: en.manufacturerProfileWorkspace.returnedTitle })).toBeTruthy();
       // P:576: a returned profile is sent again with «Resubmit».
       expect(screen.getByRole("button", { name: en.profileSubmission.resubmit })).toBeTruthy();
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -491,11 +492,15 @@ describe("manufacturer Send and Unlock", () => {
   it("keeps all retained active sections read only when opening an editor", async () => {
     fixture({}, { profileStatus: "verified", activeAssignmentId: uuid(900) });
     const {user}=renderRoute("/profile/contacts", { locale: "en" });
-    const group=await screen.findByRole("group",{name:"Contact 1"});
-    await user.click(within(group).getByRole("button"));
+    // MFR-02 read view (PP:547): the contacts card lists rows; «View» opens read-only details.
+    const card=await screen.findByRole("region",{name:en.profileEditor.sections.contacts});
+    await user.click(within(card).getAllByRole("button")[0]);
     expect(screen.queryByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit})).toBeNull();
-    await user.click(screen.getByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
-    expect((await screen.findByRole("textbox", { name: en.profileEditor.fullName })).hasAttribute("readonly")).toBe(true);
+    await user.click(screen.getByRole("menuitem",{name:en.profileView.view}));
+    const details=within(await screen.findByRole("dialog"));
+    expect(details.getByText(en.profileView.contactName)).toBeTruthy();
+    expect(details.queryAllByRole("textbox")).toHaveLength(0);
+    expect(document.querySelector("#manufacturer-profile-active form")).toBeNull();
     expect(screen.queryByRole("button", { name: en.profileEditor.save })).toBeNull();
     expect(screen.queryByRole("button", { name: en.profileEditor.edit })).toBeNull();
   });

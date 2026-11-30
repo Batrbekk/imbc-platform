@@ -35,8 +35,11 @@ export function EditorState({
     locked = useContext(ProfileReviewLockContext),
     // Inside the workspace «Редактировать профиль» stands in the sidebar (prototype, PP:577) and the
     // workspace shows the review notices; the section adds only the "saved but not sent" status (MAN-46).
-    workspace = useContext(ProfileEditModeContext) !== null;
-  if (workspace) {
+    workspace = useContext(ProfileEditModeContext) !== null,
+    // На телефоне профиль только для просмотра: рабочая область уже показывает «Редактирование доступно в
+    // десктопной версии» (PP:584), подсказка «Нажмите «Редактировать»» там указывала бы на отсутствующую кнопку.
+    mobile = useSmallScreen();
+  if (workspace || mobile) {
     const label = readOnly || locked ? "locked" : profileStatus === "verified" && !returned && hasWorkingChanges ? "workingChanges" : null;
     return label ? (
       <div className="mfr-notice" role="status">

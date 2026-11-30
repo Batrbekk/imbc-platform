@@ -1,5 +1,6 @@
 // Real routes and BFF requests: partial saves, readonly source values and contact editing.
 import { type ContactsRead, type MainInformationRead, type SectionRead } from "@imbc/contracts";
+import { formatPhone } from "@/portal/ui/validate";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
@@ -178,7 +179,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await act(async () => {
       await router.navigate("/profile");
     });
-    await screen.findByText(ownProfile().organizationName);
+    await screen.findByRole("navigation", { name: en.manufacturerProfileWorkspace.sections });
     await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
     await screen.findByRole("textbox", { name: t.companyPhone });
     expect(screen.getAllByRole("textbox", { name: t.productionAddress }).map(valueOf)).toEqual([
@@ -203,7 +204,8 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const initial = mainSection();
     const api = sectionApi("main_information", initial);
     renderRoute("/profile/main-information", { locale });
-    const legal = await screen.findByRole("region", { name: messages.profileEditor.legalTitle });
+    // PP:458: «Юридические сведения» card of the prototype.
+    const legal = await screen.findByRole("region", { name: messages.profileView.legal });
     for (const value of [
       initial.data.bin,
       initial.data.loginEmail,
@@ -217,7 +219,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(within(legal).getByText("01120")).toBeTruthy();
     expect(within(legal).getByText("01120").parentElement?.textContent).toBe("01120 — Выращивание риса");
     expect(within(legal).getByText("28220")).toBeTruthy();
-    expect(within(legal).getByText(messages.profileEditor.adataReadOnly)).toBeTruthy();
+    expect(within(legal).getByText(messages.profileView.adataHint)).toBeTruthy();
     expect(within(legal).queryAllByRole("textbox")).toHaveLength(0);
     expect(within(legal).queryAllByRole("checkbox")).toHaveLength(0);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/adata"))).toBe(false);
@@ -243,10 +245,11 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     // PP:267: the read view shows values (Property) and a sites table, no fields.
     const view = await screen.findByRole("article", { name: en.profileEditor.sections.main_information });
-    await within(view).findByText("+442079460958");
+    // The phone is formatted as in the prototype (UI.formatPhone).
+    await within(view).findByText(formatPhone("+442079460958"));
     expect(within(view).queryAllByRole("textbox")).toHaveLength(0);
     const sites = within(view).getByRole("table");
-    expect(within(sites).getByRole("columnheader", { name: t.siteCityAddress })).toBeTruthy();
+    expect(within(sites).getByRole("columnheader", { name: en.profileView.siteAddress })).toBeTruthy();
     expect(within(sites).getByText("Алматы, Тестовая производственная площадка, 1")).toBeTruthy();
     expect(screen.queryByRole("button", { name: t.save })).toBeNull();
     // MAN-45, prototype PP:577: «Edit profile» is the primary action of the sidebar, not of the section.
@@ -269,7 +272,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await user.click(screen.getByRole("button", { name: t.cancel }));
     expect(await within(sidebar).findByRole("button", { name: t.edit })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: t.companyPhone })).toBeNull();
-    expect(screen.getByText("+493012345678")).toBeTruthy();
+    expect(screen.getByText(formatPhone("+493012345678"))).toBeTruthy();
     expect(api.writes).toHaveLength(1);
   });
 
@@ -289,8 +292,9 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const api = sectionApi("main_information", initial);
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     expect(await screen.findByText(t.sourceUnavailable)).toBeTruthy();
-    const legal = screen.getByRole("region", { name: t.legalTitle });
-    expect(within(legal).getByText(t.legalName).nextElementSibling?.textContent).toBe("—");
+    const legal = screen.getByRole("region", { name: en.profileView.legal });
+    // F.property: an empty value reads «Not specified».
+    expect(within(legal).getByText(en.profileView.legalName).nextElementSibling?.textContent).toBe(en.portal.ui.notSpecified);
     await user.type(screen.getByRole("textbox", { name: t.companyPhone }), "+442079460958");
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);

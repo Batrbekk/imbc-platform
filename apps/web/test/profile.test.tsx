@@ -19,7 +19,9 @@ const submissionFixture = (profile = ownProfile(), sections = overview()) => ({
   activeAssignmentId: sections.hasPendingChanges ? uuid(900) : null,
   hasUnsubmittedChanges: sections.sections.some((section) => section.hasWorkingChanges),
 });
-const field = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+const w = en.manufacturerProfileWorkspace;
+/** The workspace has loaded when its section rail is shown. */
+const loaded = () => screen.findByRole("navigation", { name: w.sections });
 const stubOverview = (body = ownProfile(), sections = overview()) => stubApi({
   "GET /api/auth/me": { body: MANUFACTURER },
   [`GET ${OWN}`]: { body },
@@ -36,20 +38,22 @@ describe("seven-section manufacturer overview", () => {
       revisionState: "verified", revisionOrigin: "manufacturer", completeness: { percent: 100, missing: [] } }));
     stubOverview(ownProfile(), sections);
     renderRoute("/profile", { locale: "en" });
-    await screen.findByText(ownProfile().organizationName);
+    await loaded();
     const page = within(screen.getByRole("main"));
     expect(within(page.getByRole("navigation",{name:en.manufacturerProfileWorkspace.sections})).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/profile/main-information", "/profile/contacts", "/profile/personnel", "/profile/certificates", "/profile/documents", "/profile/products", "/profile/production",
     ]);
     expect(page.queryByText(en.profileEditor.soon)).toBeNull();
-    expect(field(en.profile.completeness)).toMatch(/^100\s%$/);
+    // PP:574: «N из 7 секций заполнено» under the server's completeness percentage.
+    expect(page.getByRole("progressbar",{name:w.progress}).getAttribute("aria-valuenow")).toBe("100");
+    expect(page.getByText("7 of 7 sections complete")).toBeTruthy();
   });
 
 
   it("has seven sections, two editable entry links, five coming-soon sections and the six-section denominator", async () => {
     const mock = stubOverview();
     renderRoute("/profile", { locale: "en" });
-    await screen.findByText(ownProfile().organizationName);
+    await loaded();
     const page = within(screen.getByRole("main"));
     const rail=page.getByRole("navigation",{name:en.manufacturerProfileWorkspace.sections});
     expect(rail.children).toHaveLength(7);
@@ -57,68 +61,45 @@ describe("seven-section manufacturer overview", () => {
     expect(within(rail).getAllByRole("link").map(link=>link.getAttribute("href"))).toEqual(["/profile/main-information","/profile/contacts"]);
     expect(rail.querySelectorAll('[aria-disabled="true"]')).toHaveLength(5);
     expect(page.getByRole("progressbar",{name:en.manufacturerProfileWorkspace.progress}).getAttribute("aria-valuenow")).toBe("33");
-    expect(page.getByText("2 of 6 required sections complete")).toBeTruthy();
-    expect(field(en.profile.completeness)).toMatch(/^33\s%$/);
+    // The percentage keeps the six mandatory sections (33 %); the caption counts all seven, as in the prototype.
+    expect(page.getByText("2 of 7 sections complete")).toBeTruthy();
     expect(page.queryByText(/Shareholders|Акционеры/i)).toBeNull();
     expect(page.queryByRole("region", { name: en.profile.adata.title })).toBeNull();
     expect(mock.mock.calls.some(([url]) => String(url).includes("/adata"))).toBe(false);
   });
 
-  it("keeps company, BIN, status, tier and account link while rounding the overview value rather than stale profile metadata", async () => {
-    const profile = ownProfile({ completenessPct: 100 });
-    stubOverview(profile);
+  it("MFR-02: the profile page has no separate profile summary; status, tier and dates live on the overview", async () => {
+    // Owner's review of 30.11.2026: «Сведения о профиле» is not part of the approved profile page.
+    stubOverview(ownProfile({ completenessPct: 100 }));
     renderRoute("/profile", { locale: "ru" });
-    await screen.findByText(profile.organizationName);
-    expect(field(ru.profile.company)).toBe(profile.organizationName);
-    expect(field(ru.profile.bin)).toBe(profile.bin);
-    expect(field(ru.profile.status)).toBe(ru.profile.statusValue.verified);
-    expect(field(ru.profile.updateStatus)).toBe(ru.catalog.status.active);
-    expect(field(ru.profile.tier)).toBe(ru.catalog.tierValue.tier_2);
-    expect(field(ru.profile.completeness)).toMatch(/^33\s%$/);
+    await screen.findByRole("navigation", { name: ru.manufacturerProfileWorkspace.sections });
     const page = within(screen.getByRole("main"));
-    const account = page.getByRole("link", { name: ru.nav.account });
-    expect(account.getAttribute("href")).toBe("/account");
-    expect(account.classList.contains("button--secondary")).toBe(true);
-    expect(page.queryByRole("button", { name: ru.nav.account })).toBeNull();
-    expect(page.getByText(ru.profile.accountHint)).toBeTruthy();
+    expect(page.queryByText(ru.manufacturerProfileWorkspace.additional)).toBeNull();
+    expect(page.queryByText(ru.profile.accountHint)).toBeNull();
+    expect(page.queryByText(ru.profile.registeredAt)).toBeNull();
   });
 
-  it("Draft has no invented tier, update status or verification date", async () => {
-    stubOverview(ownProfile({ status: "draft", tier: null, updateStatus: null, verifiedAt: null }), overview({ profileStatus: "draft" }));
+  it("announces sent pending changes in the workspace and offers no editing", async () => {
+    stubOverview(ownProfile({ hasPendingChanges: true }), overview({ hasPendingChanges: true }));
     renderRoute("/profile", { locale: "en" });
-    await screen.findByText(ownProfile().organizationName);
-    expect(field(en.profile.status)).toBe(en.profile.statusValue.draft);
-    expect(field(en.profile.tier)).toBe(en.profile.notVerifiedYet);
-    expect(field(en.profile.updateStatus)).toBe(en.profile.notVerifiedYet);
-    expect(field(en.profile.verifiedAt)).toBe("—");
+    expect(await screen.findByText(w.pending)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: w.edit })).toBeNull();
   });
 
-  it("distinguishes unsubmitted working changes from changes actually sent for review", async () => {
+  it("does not announce review for saved but unsent working changes", async () => {
     const sections = overview();
     sections.sections[0].hasWorkingChanges = true;
     stubOverview(ownProfile(), sections);
     renderRoute("/profile", { locale: "en" });
-    expect(await screen.findByText(en.profileEditor.unsubmitted)).toBeTruthy();
-    expect(screen.queryByText(en.profile.pendingChanges)).toBeNull();
+    await loaded();
+    expect(screen.queryByText(w.pending)).toBeNull();
+    expect(screen.queryByText(w.waiting)).toBeNull();
   });
 
-  it("sent pending changes stay Verified", async () => {
-    stubOverview(ownProfile({ hasPendingChanges: true }), overview({ hasPendingChanges: true }));
-    renderRoute("/profile", { locale: "en" });
-    expect(await screen.findByText(en.profile.pendingChanges)).toBeTruthy();
-    expect(field(en.profile.status)).toContain(en.profile.statusValue.verified);
-  });
-
-  it.each([
-    ["kk", kk, "01.10.2026", "12.11.2026"],
-    ["ru", ru, "1 окт. 2026 г.", "12 нояб. 2026 г."],
-    ["en", en, "Oct 1, 2026", "Nov 12, 2026"],
-  ] as const)("uses %s date formatting and one page title", async (locale, messages, registered, verified) => {
+  it.each([["kk", kk], ["ru", ru], ["en", en]] as const)("uses one %s page title", async (locale, messages) => {
     stubOverview();
     renderRoute("/profile", { locale });
-    await screen.findByText(ownProfile().organizationName);
-    expect(field(messages.profile.registeredAt)).toBe(registered);
-    expect(field(messages.profile.verifiedAt)).toBe(verified);
+    await screen.findByRole("navigation", { name: messages.manufacturerProfileWorkspace.sections });
     expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual([messages.manufacturerProfileWorkspace.title]);
     await waitFor(() => expect(document.title).toBe(`${messages.manufacturerProfileWorkspace.title} · ${messages.common.appName}`));
     expect(document.querySelectorAll("title")).toHaveLength(1);
@@ -140,7 +121,7 @@ describe("seven-section manufacturer overview", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     fail = false;
     await user.click(screen.getByRole("button", { name: en.common.retry }));
-    await screen.findByText(ownProfile().organizationName);
+    await loaded();
     expect(screen.queryByText(en.profile.loadError)).toBeNull();
     for (const path of [OWN, SECTIONS]) expect(mock.mock.calls.filter(([url]) => String(url) === path)).toHaveLength(2);
   });
