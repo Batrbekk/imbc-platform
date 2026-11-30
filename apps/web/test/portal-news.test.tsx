@@ -86,6 +86,15 @@ function me(role: Me["user"]["role"]): Me {
   };
 }
 describe("OP-07 portal route and editorial UI", () => {
+  it("director: an empty feed shows the design's text without a reset (newsFeed)", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: me("director") },
+      "GET /api/v1/news": () => Response.json({ ...list, total: 0, items: [] }),
+    });
+    renderRoute("/news", { locale: "en" });
+    await screen.findByText(en.portalNews.emptyFeed);
+    expect(document.querySelector('[data-fa="reset-filters"]')).toBeNull();
+  });
   it("waits for a validated response, searches on the server, and resets a real empty result", async () => {
     stubApi({
       "GET /api/auth/me": { body: me("operator") },

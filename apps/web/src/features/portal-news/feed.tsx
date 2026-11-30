@@ -267,7 +267,7 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
           ) : (
             // `newsFeed` прототипа: у наблюдателя и ГД фильтров нет — пустая лента без «Сбросить».
             <div className="admin-feed" data-cabinet-result="news-feed">
-              <EmptyState title={t("empty")} />
+              <EmptyState title={t("emptyFeed")} />
             </div>
           )}
           {/* У наблюдателя и ГД прототип выводит ленту без пагинации; она появляется, только если записей больше страницы. */}
