@@ -225,7 +225,7 @@ export function RecordEditor<T>({
           </MobileCardList>
         ) : (
           <div className="w-full overflow-x-auto thin-scroll">
-            <table className="data-table w-full text-left" aria-label={title}>
+            <table className="data-table w-full text-left mfr-record-table" aria-label={title}>
               <thead>
                 <tr>
                   {[...columns, w("actions")].map((label) => (
