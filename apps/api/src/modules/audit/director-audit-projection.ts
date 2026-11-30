@@ -43,7 +43,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     audit: 'export',
   }),
   integration: group({
-    adata: 'read_completed read_requested',
+    // MIG-09/10: one load event of the analyst's Adata snapshot of 27.11.2026.
+    adata: 'read_completed read_requested snapshot_loaded',
     external_checks: 'run read',
     // Owner decision 30.11.2026: the administrator's Adata and e-Ondiris sync of one company.
     external_sync: 'requested run',
@@ -94,7 +95,7 @@ function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
 const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
-  ...'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file works_with'.split(
+  ...'account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file works_with'.split(
     ' ',
   )];
 const map = Object.fromEntries(

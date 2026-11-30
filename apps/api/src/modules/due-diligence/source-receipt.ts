@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   ADATA_DILIGENCE_SCHEMA_SHA256,
+  ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256,
   PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256,
   InvalidAdataDiligenceData,
   normalizeAdataCompanyInfo,
@@ -62,7 +63,8 @@ export function replayDiligenceSourceEvaluation(
   stored: DiligenceEvaluation,
 ): { evaluation: DiligenceEvaluation | null; reclassified: boolean } {
   const legacy = schemaSha256 === PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256;
-  if (!legacy && schemaSha256 !== ADATA_DILIGENCE_SCHEMA_SHA256)
+  // The 27.11.2026 prototype snapshot is scored by the current rules, exactly like a current receipt.
+  if (!legacy && schemaSha256 !== ADATA_DILIGENCE_SCHEMA_SHA256 && schemaSha256 !== ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256)
     throw new Error('Unknown diligence source schema');
   const original = legacy ? evaluateLegacyAdataDiligence(evidence) : evaluateReceivedDiligence(evidence);
   if (!original.checks.some(check => check.mark !== 'no_answer'))
