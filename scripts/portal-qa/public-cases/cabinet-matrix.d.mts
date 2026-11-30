@@ -8,3 +8,4 @@ export interface PublicCabinetRoute {
 }
 export const publicRoles: readonly string[];
 export function publicCabinetPlan(role: string, expanded?: boolean): PublicCabinetRoute[];
+export function matchesMatrixGet(url: URL, endpoint: string, params?: Record<string, string>): boolean;

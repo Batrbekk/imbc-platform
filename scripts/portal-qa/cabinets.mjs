@@ -96,11 +96,12 @@ try {
         // A timed-out navigation may still commit inside Chromium. Retire the whole context before another route.
         if (!check.passed && (check.failurePhase === 'navigation' || check.failure === 'TimeoutError'))
           throw new Error('Unfinished cabinet route');
-      }
-      if (r.routes.find((item) => item.path === '/account')?.passed) {
-        step = 'mobile-navigation';
-        await assertMobileAccountMenu(s.page, nav);
-        r.mobileNavigation = true;
+        if (path === '/account' && check.passed) {
+          step = 'mobile-navigation';
+          await assertMobileAccountMenu(s.page, nav);
+          r.mobileNavigation = true;
+          step = 'routes';
+        }
       }
       if (role === 'administrator' && (!group || paths.includes('/admin/audit'))) {
         step = 'legacy-audit-redirect';

@@ -5,7 +5,7 @@ import { routes } from "@/router";
 import { describe, expect, it } from "vitest";
 import { portalNav } from "@/portal/shell/portal-nav";
 import { sectionPath } from "@/features/profile/profile-data";
-import { publicCabinetPlan } from "../../../scripts/portal-qa/public-cases/cabinet-matrix.mjs";
+import { matchesMatrixGet, publicCabinetPlan } from "../../../scripts/portal-qa/public-cases/cabinet-matrix.mjs";
 
 const org: Record<Role, OrganizationType> = {
   operator: "operator",
@@ -43,5 +43,15 @@ describe("Независимая карта публичной приёмки (G
     expect(source("expert", "/lps")).toBe("/api/v1/lps/entries");
     expect(source("expert", "/imbc/forecast/publication")).toBe("/api/v1/imbc/forecast/editions");
     expect(source("administrator", "/admin/nda")).toBe("/api/v1/admin/nda/documents");
+  });
+  it("не засчитывает обычную выдачу вместо архива в каталоге администратора", () => {
+    const row = publicCabinetPlan("administrator", true).find(r => r.path === "/admin/catalog")!;
+    expect(row.api).toBe("/api/v1/catalog/search");
+    const archived = row.also![0]!;
+    expect(archived).toBe("/api/v1/admin/portal/manufacturers?state=archived");
+    const url = new URL("/api/v1/admin/portal/manufacturers?offset=0&state=archived", "https://portal.test");
+    expect(matchesMatrixGet(url, archived)).toBe(true);
+    url.searchParams.set("state", "active");
+    expect(matchesMatrixGet(url, archived)).toBe(false);
   });
 });

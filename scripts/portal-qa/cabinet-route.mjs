@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
+import { matchesMatrixGet } from './public-cases/cabinet-matrix.mjs';
 import { qaLoginPolicy } from './qa-target.mjs';
 import { assertRoleMenu } from './cabinet-navigation.mjs';
 
@@ -266,7 +267,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     firstData = Promise.withResolvers(),
     executiveData = directorSummary ? Promise.withResolvers() : null,
     additional = new Map(also.filter(p=>p!=='/api/v1/dashboard/director-summary').map(p=>[p,Promise.withResolvers()]));
-  const matches = (u) => u.pathname===api && Object.entries(params).every(([k,v])=>u.searchParams.get(k)===v) && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1');
+  const matches = (u) => matchesMatrixGet(u,api,params) && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1');
   const onFrame = (frame) => {
     if (frame === page.mainFrame()) committed = frame.url() === target.href;
   };
@@ -284,7 +285,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     const u = new URL(response.url());
     if (response.status() >= 400)
       record.failedApi.push({ path: u.pathname.replace(/[a-f0-9-]{36}/gi, ':id'), status: response.status() });
-    if (request.method()==='GET') additional.get(u.pathname)?.resolve(response);
+    if (request.method()==='GET') for (const [endpoint, deferred] of additional) if(matchesMatrixGet(u,endpoint)) deferred.resolve(response);
     if (executiveData && u.pathname === '/api/v1/dashboard/director-summary' && request.method() === 'GET')
       executiveData.resolve(response);
     if (matches(u) && request.method() === 'GET' && record.dataStatus === null) {
@@ -330,6 +331,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     for(const [path, deferred] of additional){
       const resp=await within(deferred.promise);assert.equal(resp.status(),200);assert.equal(await within(resp.finished()),null);
       if(path==='/api/v1/dashboard/overview'){const d=await within(resp.json());assert(Number.isSafeInteger(d.total)&&d.total>=0);markers.summaryTotal=d.total;}
+      if(path==='/api/v1/admin/portal/manufacturers?state=archived'){const d=await within(resp.json());assert(Array.isArray(d.items)&&Number.isSafeInteger(d.total)&&d.total>=d.items.length);markers.archivedTotal=d.total;}
       record.assertions.push('secondary-api');
     }
     if (executiveData) {
@@ -345,7 +347,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     phase = 'render';
     // A polling page need not become globally idle. Wait for actual content or an explicit rendered error.
     await page.waitForFunction(
-      ([{ selectors, count, entryCode, directorTotal, journalCounts, portalSelectors, summaryTotal }, problem]) => {
+      ([{ selectors, count, entryCode, directorTotal, journalCounts, portalSelectors, summaryTotal, archivedTotal }, problem]) => {
         const main = document.querySelector('#main-content');
         const visible = (el) => !!el?.getClientRects().length;
         if (Array.from(main?.querySelectorAll(problem) ?? []).some(visible)) return true;
@@ -355,6 +357,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
         )
           return false;
         if(portalSelectors && !portalSelectors.every(s=>Array.from(document.querySelectorAll('#final-overlay '+s)).some(visible)))return false;
+        if(archivedTotal!==undefined){const el=main.querySelector('[data-admin-archived]');if(archivedTotal?(!visible(el)||el.dataset.total!==String(archivedTotal)):visible(el))return false;}
         if(summaryTotal!==undefined){const el=main.querySelector('#kpi-manufacturers[data-cabinet-result=dashboard-total]');if(!visible(el)||Number(el.textContent.replace(/[,\s]/g,''))!==summaryTotal)return false;}
         if (
           entryCode !== undefined &&

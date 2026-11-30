@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { publicOrigin,publicSessions,checkPublicRevision } from './session.mjs';
-import { publicCabinetPlan,publicRoles } from './cabinet-matrix.mjs';
+import { matchesMatrixGet,publicCabinetPlan,publicRoles } from './cabinet-matrix.mjs';
 import { assertRoleMenu,expectedRoleMenu } from '../cabinet-navigation.mjs';
 import { helpPublication,subscriptionCsv } from './operator-admin.mjs';
 import { publicEnquiry } from './enquiry.mjs';
@@ -63,7 +63,7 @@ export async function runPublic({revision,accounts,fixed,operator,writeCases,out
         for(const row of plan){
           try{
             await checkPublicRevision(revision);
-            const match=(r,path,params)=>{const u=new URL(r.url());return u.origin===publicOrigin && u.pathname===path && r.request().method()==='GET' && Object.entries(params??{}).every(([k,v])=>u.searchParams.get(k)===v);};
+            const match=(r,path,params)=>{const u=new URL(r.url());return u.origin===publicOrigin && r.request().method()==='GET' && matchesMatrixGet(u,path,params);};
             const [html,...apis]=await Promise.all([p.goto(publicOrigin+row.path),p.waitForResponse(r=>match(r,row.api,row.params)),...(row.also??[]).map(path=>p.waitForResponse(r=>match(r,path)))]);
             assert.equal(html.status(),200);for(const r of apis)assert.equal(r.status(),200);
             const actual=new URL(p.url()),target=new URL(row.path,publicOrigin);assert.equal(actual.pathname,target.pathname);

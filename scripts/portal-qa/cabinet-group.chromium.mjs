@@ -10,7 +10,7 @@ const d = {
   siteSurveyed: 3,
   unifiedRegister: 1,
   updateStatus: { active: 3, outdated: 0, unresponsive: 1 },
-  tier: { tier_1: 1, tier_2: 2 },
+  tier: { tier_1: 5, tier_2: 6, tier_3: 1 },
   byRegion: [{ region: 'R1', count: 3 }],
   byCommodityGroup: [{ group: 'B', count: 1 }],
 };
@@ -21,15 +21,15 @@ const numbers = {
   'updateStatus=active': 3,
   'updateStatus=outdated': 0,
   'updateStatus=unresponsive': 1,
-  'tier=tier_1': 1,
-  'tier=tier_2': 2,
+  'tier=tier_1': 5,
+  'tier=tier_2': 6,
   'region=R1': 3,
   'group=B': 1,
 };
 async function fixture(role, run) {
   const source = {
     ...d,
-    ...(role === 'director' ? { tier3Manufacturers: 0 } : {}),
+    ...(role === 'director' ? { tier3Manufacturers: 2 } : {}),
     agar: {
       year: 2026,
       total: 2,
@@ -38,7 +38,7 @@ async function fixture(role, run) {
   };
   const scopedNumbers = {
     ...numbers,
-    ...(role === 'director' ? { 'productTier3=true': 0 } : {}),
+    ...(role === 'director' ? { 'productTier3=true&tier=tier_3': 2 } : {}),
     'agarYear=2026': 2,
     'agarStatus=recommendations_issued&agarYear=2026': 2,
   };
@@ -52,7 +52,7 @@ async function fixture(role, run) {
     }),
   );
   const counted = [],
-    state = { drift: false, badTotal: false, badFigure: false };
+    state = { drift: false, badTotal: false, badFigure: false, productOnly: false };
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     res.setHeader('Cache-Control', 'no-store');
@@ -71,7 +71,7 @@ async function fixture(role, run) {
         field
           ? { ...source, total: numbers[field + '=' + url.searchParams.get(field)] }
           : state.drift && String(req.headers.referer).includes('/catalog')
-            ? { ...source, total: 13 }
+            ? { ...source, total: 13, tier: { ...source.tier, tier_1: 6 } }
             : source,
       );
     }
@@ -121,7 +121,7 @@ async function fixture(role, run) {
         item(d.siteSurveyed) +
         '</a>' +
         (role === 'director'
-          ? '<a id="kpi-tier3-badge" href="' + href(scoped('productTier3=true')) + '">Tier 3: ' + item(0) + '</a>'
+          ? '<a id="kpi-tier3-badge" href="' + href(scoped(state.productOnly ? 'productTier3=true' : 'productTier3=true&tier=tier_3')) + '">Tier 3: ' + item(2) + '</a>'
           : '') +
         '<a data-agar-kpi="all" href="' +
         href(scoped('agarYear=2026')) +
@@ -191,6 +191,11 @@ for (const role of ['director', 'observer'])
       state.badTotal = true;
       await assert.rejects(segment(1, first.digest), { name: 'AssertionError' });
       state.badTotal = false;
+      if (role === 'director') {
+        state.productOnly = true;
+        await assert.rejects(segment(0), /destinations differ/);
+        state.productOnly = false;
+      }
       state.badFigure = true;
       await assert.rejects(segment(0), /Rendered figure/);
     });

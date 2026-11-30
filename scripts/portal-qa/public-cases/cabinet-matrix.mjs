@@ -127,7 +127,7 @@ const roleMenus = {
   administrator: () => [
     v('/admin/overview', 'admin/portal/overview', '[data-overview-lead] .admin-kpis', undefined, ['/api/v1/dashboard/overview']),
     v('/admin/accounts', 'admin/accounts', result('admin-accounts')),
-    v('/admin/catalog', 'admin/portal/manufacturers', screen('ADM-03') + '[data-register-total]'),
+    v('/admin/catalog', 'catalog/search', screen('OP-02') + ' [role=tablist] [role=tab][aria-selected=true]', undefined, ['/api/v1/admin/portal/manufacturers?state=archived']),
     v('/admin/content/news', 'admin/news', result('admin-news')),
     v('/admin/system', 'admin/portal/operators', result('admin-operator-list')),
     v('/admin/audit', 'audit/director/events', screen('ADM-06') + ' ' + result('admin-audit')),
@@ -219,4 +219,11 @@ export function publicCabinetPlan(role, expanded) {
   ];
   assert.equal(new Set(rows.map((r) => r.path)).size, rows.length);
   return rows;
+}
+
+// Secondary endpoints may include a required query, for example the administrator's archived registry.
+export function matchesMatrixGet(url, endpoint, params = {}) {
+  const expected = new URL(endpoint, url.origin);
+  return expected.origin === url.origin && expected.pathname === url.pathname &&
+    [...expected.searchParams, ...Object.entries(params)].every(([key, value]) => url.searchParams.get(key) === value);
 }

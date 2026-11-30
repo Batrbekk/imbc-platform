@@ -124,15 +124,16 @@ export function dashboardManifest(role, d) {
     assert(object && typeof object === 'object' && !Array.isArray(object));
     return Object.entries(object);
   }
-  // These eight tiles are fixed in the web/catalog contract, even at zero. A missing tile cannot shrink the ledger.
-  for (const [kind, obj, keys] of [
-    ['updateStatus', d.updateStatus, ['active', 'outdated', 'unresponsive']],
-    ['tier', d.tier, ['tier_1', 'tier_2']],
-  ]) {
-    const pairs = entries(obj);
-    assert.deepEqual(pairs.map(([k]) => k).sort(), keys);
-    for (const [value, n] of pairs) add({ [kind]: value }, n);
-  }
+  const updates = entries(d.updateStatus);
+  assert.deepEqual(updates.map(([k]) => k).sort(), ['active', 'outdated', 'unresponsive']);
+  for (const [updateStatus, count] of updates) add({ updateStatus }, count);
+  // The SQL partitions the published population by effective company tier. Only Tier 1 and 2
+  // have separate register tiles. The director's Tier 3 badge counts a different population.
+  const tiers = entries(d.tier);
+  assert.deepEqual(tiers.map(([k]) => k).sort(), ['tier_1', 'tier_2', 'tier_3']);
+  assert(tiers.every(([, n]) => Number.isSafeInteger(n) && n >= 0), 'Invalid company tier counts');
+  assert.equal(tiers.reduce((sum, [, n]) => sum + n, 0), d.total, 'Company tiers must partition the published register');
+  for (const tier of ['tier_1', 'tier_2']) add({ tier }, d.tier[tier]);
   assert(Array.isArray(d.byRegion) && Array.isArray(d.byCommodityGroup));
   for (const v of d.byRegion) add({ region: v.region }, v.count);
   for (const v of d.byCommodityGroup) {
@@ -141,7 +142,10 @@ export function dashboardManifest(role, d) {
   }
   if (role === 'observer')
     assert.equal(d.tier3Manufacturers, undefined, 'Observer response includes restricted product qualification');
-  if (role === 'director' && d.tier3Manufacturers !== undefined) add({ productTier3: 'true' }, d.tier3Manufacturers);
+  if (role === 'director') {
+    assert(d.tier3Manufacturers >= d.tier.tier_3 && d.tier3Manufacturers <= d.total, 'Tier 3 population must include every Tier 3 company');
+    add({ tier: 'tier_3', productTier3: 'true' }, d.tier3Manufacturers);
+  }
   if (d.agar?.total > 0) {
     assert(Number.isInteger(d.agar.year) && d.agar.year >= 2000 && d.agar.year <= 9999);
     const year = String(d.agar.year);
