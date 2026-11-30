@@ -4813,6 +4813,11 @@
       }
     },
     "company": {
+      "smePanel": {
+        "title": "Панель специалиста IMBC",
+        "published": "Опубликован",
+        "records": "Записи IMBC"
+      },
       "breadcrumbs": "Хлебные крошки",
       "root": "Производители",
       "sections": "Разделы профиля",

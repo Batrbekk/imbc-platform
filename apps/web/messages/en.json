@@ -4813,6 +4813,11 @@
       }
     },
     "company": {
+      "smePanel": {
+        "title": "IMBC specialist actions",
+        "published": "Published",
+        "records": "IMBC records"
+      },
       "breadcrumbs": "Breadcrumbs",
       "root": "Manufacturers",
       "sections": "Profile Sections",

@@ -156,3 +156,6 @@
  * they read as a muted footnote under the section navigation. */
 .review-workspace > .review-footnote { color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
 .review-workspace > .review-footnote p { margin: 0; }
+
+/* OP-03 «Панель специалиста IMBC»: links to the company's records (delta v1.4) sit as a quiet row under the prototype buttons. */
+[data-sme-panel] .sme-panel-links { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 20px 14px; font-size: 13px; }

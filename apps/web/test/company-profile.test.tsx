@@ -653,7 +653,25 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     expect(document.querySelector(`.profile-content a[href^="/operator/requests"]`)).toBeNull();
   });
 
-  it.each(["expert", "director"] as const)("%s: сотрудничество и визиты IMBC, due diligence, записи", async (role) => {
+  it("expert: «Панель специалиста IMBC» — статус, обследование и Tier, ссылки на записи строкой", async () => {
+    open("expert", internalCard(operatorCard()));
+    await screen.findByRole("heading", { level: 1 });
+    expect(within(block()!).getByRole("heading", { name: en.portal.company.smePanel.title })).toBeTruthy();
+    expect(within(block()!).getByText(en.portal.company.smePanel.published)).toBeTruthy();
+    expect(links()).toEqual([[en.smeField.recordAction, `/imbc/profiles/${ID}/inspections/new`]]);
+    expect(within(block()!).getByRole("button", { name: en.smeTier.title })).toBeTruthy();
+    const records = Array.from(block()!.querySelectorAll(".sme-panel-links > a")).map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(records).toEqual([
+      [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
+      [en.operatorCooperation.title, `/imbc/profiles/${ID}/operator-cooperation`],
+      [en.operatorVisits.title, `/imbc/profiles/${ID}/operator-visits`],
+      [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],
+      [en.siteSurvey.openSurveys, `/imbc/profiles/${ID}/site-surveys`],
+      [en.imbcRecords.open, `/imbc/profiles/${ID}/records`],
+      [en.agarCdp.open, `/imbc/profiles/${ID}/agar-cdp`],
+    ]);
+  });
+  it.each(["director"] as const)("%s: сотрудничество и визиты IMBC, due diligence, записи", async (role) => {
     open(role, internalCard(operatorCard()));
     await screen.findByRole("heading", { level: 1 });
     expect(links()).toEqual([

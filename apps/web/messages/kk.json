@@ -4813,6 +4813,11 @@
       }
     },
     "company": {
+      "smePanel": {
+        "title": "IMBC маманының панелі",
+        "published": "Жарияланған",
+        "records": "IMBC жазбалары"
+      },
       "breadcrumbs": "Навигация жолы",
       "root": "Өндірушілер",
       "sections": "Профиль бөлімдері",
