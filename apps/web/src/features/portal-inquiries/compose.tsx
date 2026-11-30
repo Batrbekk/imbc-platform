@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { useLocale, useTranslations } from "use-intl";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -54,8 +55,7 @@ export function Compose({
     [errors, setErrors] = useState({ company: "", subject: "", message: "" });
   const [q, setQ] = useState(""),
     [term, setTerm] = useState(""),
-    [chosen, setChosen] = useState<{ id: string; name: string; bin: string } | null>(null),
-    [focused, setFocused] = useState(false);
+    [chosen, setChosen] = useState<{ id: string; name: string; bin: string } | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setTerm(q.trim()), 250);
     return () => clearTimeout(timer);
@@ -75,8 +75,8 @@ export function Compose({
   });
   const search = useQuery({
     queryKey: ["inquiry-company-search", identity, term],
-    // `updateCombo`: список открывается при фокусе и без ввода (первые компании каталога).
-    enabled: !initialProfile && !chosen && focused,
+    // `updateCombo`: без ввода список показывает первые компании каталога.
+    enabled: !initialProfile && !chosen,
     retry: false,
     queryFn: async ({ signal }) =>
       catalogPublicPageSchema.parse(
@@ -128,7 +128,6 @@ export function Compose({
     </p>
   );
   const nameOf = (p: { nameRu: string; nameEn?: string | null }) => (locale === "en" ? p.nameEn : p.nameRu) || p.nameRu;
-  const open = !chosen && focused && q.trim() === term;
   const recipient = initialProfile ? (
     company ? (
       <div className="profile-recipient">
@@ -149,78 +148,31 @@ export function Compose({
       label={imbc ? t("optionalCompany") : t("manufacturer") + " *"}
       id="final-request-company"
     >
-      <div className="relative">
-        <input
-          id="final-request-company"
-          className={inputClass}
-          disabled={locked}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={open}
-          aria-controls="final-request-company-options"
-          aria-describedby="final-request-company-error"
-          aria-invalid={errors.company ? true : undefined}
-          value={chosen ? chosen.name : q}
-          placeholder={t("companyPlaceholder")}
-          onFocus={() => setFocused(true)}
-          onBlur={(e) => {
-            if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) setFocused(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && focused) {
-              e.stopPropagation();
-              setFocused(false);
-            }
-          }}
-          onChange={(e) => {
-            setChosen(null);
-            setQ(e.target.value);
-            clear("company");
-          }}
-          autoComplete="off"
-        />
-        {open ? (
-          <div
-            id="final-request-company-options"
-            role="listbox"
-            aria-label={t("companyPlaceholder")}
-            className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-border rounded-[10px] shadow-popover z-30 p-1.5 max-h-60 overflow-y-auto thin-scroll"
-          >
-            {search.isPending ? (
-              <p className="text-xs text-slate-500 p-3" role="status">{t("loading")}</p>
-            ) : search.isError ? (
-              <p className="text-xs text-slate-500 p-3" role="alert">{t("loadError")}</p>
-            ) : search.data?.items.length ? (
-              search.data.items.map((p) => (
-                <button
-                  type="button"
-                  role="option"
-                  aria-label={nameOf(p)}
-                  aria-selected={false}
-                  key={p.profileId}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[7px] text-xs text-slate-700 hover:bg-slate-50 text-left cursor-pointer"
-                  disabled={locked}
-                  onClick={() => {
-                    setChosen({ id: p.profileId, name: nameOf(p), bin: p.bin });
-                    setQ("");
-                    setFocused(false);
-                    clear("company");
-                  }}
-                >
-                  <CompanyLogo name={nameOf(p)} />
-                  {/* Название и БИН — двумя строками с отступом, как в карточке выбранной компании. */}
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-slate-800 break-words">{nameOf(p)}</span>
-                    <span className="block mt-0.5 text-slate-500 tabular-nums">{t("binValue", { bin: p.bin })}</span>
-                  </span>
-                </button>
-              ))
-            ) : (
-              <p className="text-xs text-slate-500 p-3">{t("noCompanies")}</p>
-            )}
-          </div>
-        ) : null}
-      </div>
+      {/* Общий выпадающий список с поиском (shadcn combobox): по ширине поля, не обрезается рамкой шторки. */}
+      <SearchCombobox<{ profileId: string; name: string; bin: string }>
+        id="final-request-company"
+        items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin }))}
+        value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin } : null}
+        inputValue={chosen ? chosen.name : q}
+        onInputValueChange={(next) => {
+          if (chosen && next === chosen.name) return;
+          setChosen(null);
+          setQ(next);
+          clear("company");
+        }}
+        onValueChange={(item) => {
+          setChosen(item ? { id: item.profileId, name: item.name, bin: item.bin } : null);
+          setQ("");
+          clear("company");
+        }}
+        itemKey={(item) => item.profileId}
+        itemLabel={(item) => item.name}
+        itemDescription={(item) => t("binValue", { bin: item.bin })}
+        placeholder={t("companyPlaceholder")}
+        empty={t(search.isPending ? "loading" : search.isError ? "loadError" : "noCompanies")}
+        disabled={locked}
+        invalid={!!errors.company}
+      />
       {errorLine("company")}
     </Field>
   );
