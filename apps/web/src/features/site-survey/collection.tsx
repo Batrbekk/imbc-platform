@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { useTranslations } from 'use-intl';
 import { PageTitle } from '@/components/app/page-title';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { PortalPageTitle } from '@/portal/ui/page-title';
+import { Icon } from '@/portal/ui/icon';
+import { buttonClass } from '@/portal/ui/button';
+import { Button } from '@/components/ui/button';
 import { useMe } from '@/lib/session';
 import { ApiError } from '@/lib/api';
-import { cn } from '@/lib/utils';
 import { readSurvey, readSurveys, surveyKeys } from './api';
 import {useSmallScreen,SMALL_SCREEN_QUERY} from '@/portal/ui/use-small-screen';
 import { SurveyEditor } from './editor';
@@ -68,10 +70,13 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
     catch (error) { if (mounted.current) setOpeningError(error); }
     finally { if (mounted.current) setOpening(false); }
   }
-  return <div className="mx-auto flex max-w-5xl flex-col gap-5">
-    <PageTitle title={t('title')} /><div className="flex min-w-0 flex-wrap items-start justify-between gap-3"><h1 className="wrap-anywhere text-2xl font-semibold">{t('title')}</h1>
-      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}{canEdit && search.get('archive')!=='1'&&<Link className={cn(buttonVariants({variant:'outline'}))} to={'/imbc/profiles/'+profileId+'/inspections/new'}>{field('recordAction')}</Link>}</div>
-    <Link className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-auto w-fit max-w-full whitespace-normal')} to={back.to}>{t(back.label)}</Link>
+  // Portal page frame (survey records of a company, IMBC-20; «Записать обследование» as in sme.js `inspectionAction`).
+  return <section className="space-y-5" data-screen="SME-SURVEYS">
+    <PageTitle title={t('title')} />
+    <PortalPageTitle title={t('title')} actions={<>
+      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}
+      {canEdit && search.get('archive')!=='1' && !small && <Link className={buttonClass({ primary: true })} to={'/imbc/profiles/'+profileId+'/inspections/new'}><Icon name="plus" /><span>{field('recordAction')}</span></Link>}
+      <Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link></>} />
     {!params.valid ? <><SurveyFailure error="invalid_filters" /><Button variant="outline" onClick={() => setSearch({ offset: '0', limit: '50' })}>{t('resetFilters')}</Button></> : <>
       {list.isPending && authority === null && <p role="status">{t('loading')}</p>}
       {authority !== null && <SurveyFailure error={authority} retry={() => { if (!editor) { setAuthority(null); void list.refetch(); } }} />}
@@ -93,5 +98,5 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
       close={() => setEditor(null)} saved={row => { setAck(row); setEditor(null); void client.invalidateQueries({ queryKey: ['site-surveys', profileId, actorId] }); }}
       reload={reload} reloadAccess={reloadAccess} authorityLost={loseAuthority} finalFocus={focus} />}
     {history && authority === null && <SurveyHistory profileId={profileId} recordId={history} actorId={actorId} close={() => setHistory(null)} finalFocus={focus} authorityLost={loseAuthority} />}
-  </div>;
+  </section>;
 }
