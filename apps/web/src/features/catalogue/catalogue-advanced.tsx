@@ -247,15 +247,19 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
               </div>
             </AdvancedField>
             <div className="catalogue-advanced-field">
-              <label className="inline-flex items-center gap-2 text-[13px] text-slate-800">
-                <input
-                  type="checkbox"
-                  className="w-3.5 h-3.5 accent-blue-600"
-                  checked={filters.certAnyStatus === true}
-                  onChange={(event) => set({ certAnyStatus: event.target.checked ? true : null })}
-                />
-                {filterText("certAnyStatus")}
-              </label>
+              {/* Not a direct child label: `.catalogue-advanced-field > label` is the small caption above a control
+                  (display: block) and glued the checkbox to its text. The row lines up with the controls next to it. */}
+              <div className="catalogue-advanced-check">
+                <label className="inline-flex items-center gap-2 text-[13px] text-slate-800">
+                  <input
+                    type="checkbox"
+                    className="w-3.5 h-3.5 accent-blue-600"
+                    checked={filters.certAnyStatus === true}
+                    onChange={(event) => set({ certAnyStatus: event.target.checked ? true : null })}
+                  />
+                  {filterText("certAnyStatus")}
+                </label>
+              </div>
             </div>
           </div>
           <div className="catalogue-advanced-footer">

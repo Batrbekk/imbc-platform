@@ -285,3 +285,6 @@ input[type="file"].form-input::file-selector-button {
   cursor: pointer;
 }
 input[type="file"].form-input:hover::file-selector-button { background: var(--muted); }
+/* Catalogue "more filters": the checkbox row sits on the control line of its neighbours (caption 11.5 px + 4 px). */
+.catalogue-advanced-check { display: flex; align-items: center; min-height: 36px; margin-top: 21px; }
+@media (max-width: 768px) { .catalogue-advanced-check { margin-top: 0; min-height: var(--control-mobile-height); } }
