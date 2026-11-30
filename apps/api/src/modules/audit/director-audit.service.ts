@@ -14,6 +14,7 @@ import type { PolicyEngine } from '../../common/policy.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { catalogSnapshot } from '../catalog/catalog-reader.js';
 import { catalogAuthorityStream } from '../catalog/catalog-authority-stream.js';
+import { canReadInternalProfileLink } from '../lps/lps-profile-visibility.js';
 import { toEvent, publicRow, changes, objectName, auditDiff, type PublicRow } from './director-audit-projection.js';
 const route = '/api/v1/audit/director/events';
 /** AUD-03: the director and, by delta v1.4, the administrator read the full journal. Returns whether it is the administrator. */
@@ -26,7 +27,7 @@ function guard(actor: AuthUser, policy?: PolicyEngine): boolean {
     throw new ProblemException(403, 'forbidden', 'Нет доступа к журналу.');
   return actor.role === 'administrator';
 }
-function where(f: DirectorAuditFilters): SQL {
+function where(f: DirectorAuditFilters, admin: boolean): SQL {
   const w = [sql`true`];
   for (const [vals, col] of [
     [f.roles, sql`coalesce(actor_role,'unknown')`],
@@ -46,7 +47,8 @@ function where(f: DirectorAuditFilters): SQL {
     w.push(
       sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,ip)))>0`,
     );
-  return sql`with public_events as (${publicRow}), scoped as (select * from public_events where ${sql.join(w, sql` and `)})`;
+  // Filter only the reader's projection: rows, counts, facets and CSV membership disclose the same fields.
+  return sql`with public_events as (${publicRow(admin)}), scoped as (select * from public_events where ${sql.join(w, sql` and `)})`;
 }
 const orders = {
   recent: sql`at desc,id desc`,
@@ -104,7 +106,7 @@ export class DirectorAuditService {
   list(actor: AuthUser, f: DirectorAuditFilters & { limit: number; offset: number }) {
     return catalogSnapshot(this.db, this.audit, actor, 'audit.read', route, async (tx, a) => {
       const admin = guard(actor, a?.policy);
-      const w = where(f);
+      const w = where(f, admin);
       const stats = (
         await tx.execute<{ summary: DirectorAuditPage['summary']; facets: DirectorAuditPage['facets'] }>(sql`${w}
     select jsonb_build_object('entries',count(*),'denied',count(*) filter(where result='denied'),'success',count(*)filter(where result='success'),'failed',count(*)filter(where result='failed'),'users',count(distinct user_id),'organizations',count(distinct organization_id)) summary,
@@ -125,14 +127,15 @@ export class DirectorAuditService {
       const admin = guard(actor, a?.policy);
       const r = (
         await tx.execute<PublicRow>(
-          sql`with public_events as (${publicRow}) select p.*,raw.diff,${admin ? objectName : sql`null`} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
+          sql`with public_events as (${publicRow(admin)}) select p.*,raw.diff,${admin ? objectName : sql`null`} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
         )
       ).rows[0];
       if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');
       return directorAuditDetailSchema.parse({
         ...toEvent(r, admin),
         changes: changes(r.category, r.diff),
-        ...(admin ? auditDiff(r.diff) : {}),
+        ...(admin ? auditDiff(r.action, r.diff,
+          r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role)) : {}),
       });
     });
   }
@@ -145,7 +148,7 @@ export class DirectorAuditService {
       route + '/export',
       async (tx, a) => {
         const admin = guard(actor, a.policy);
-        const w = where(f);
+        const w = where(f, admin);
         const count = (await tx.execute<{ n: number }>(sql`${w} select count(*)::int n from scoped`)).rows[0]!.n;
         if (count > 10000) throw tooLarge();
         const chunks = [Buffer.from('\uFEFF' + (admin ? adminHeader : header).map(cell).join(',') + '\r\n')];

@@ -1,6 +1,8 @@
 import { ADATA_ATTEMPT_AUDIT_OBJECT } from '../adata/attempt-status.js';
+import { ACCOUNT_STATES, ORGANIZATION_TYPES, PROFILE_TIERS, ROLES } from '@imbc/contracts';
 import type { AdminAuditKind, DirectorAuditEvent, DirectorAuditDetail } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
+import { z } from 'zod';
 
 /** Public event dictionary. The ledger may also contain technical/imported records: preserve the row but never display arbitrary strings as labels or identifiers. */
 const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
@@ -133,14 +135,13 @@ export function adminKind(action: string): AdminAuditKind {
   return kindByCategory[category ?? 'other'];
 }
 const kinds = Object.fromEntries(Object.keys(map).map((code) => [code, adminKind(code)]));
-const publicRow = sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,c.organization_name,c.actor_role::text as actor_role,
+export const publicRow = (admin: boolean) => sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,c.organization_name,c.actor_role::text as actor_role,
 case when dict.value is not null then a.action else 'unclassified' end as action,coalesce(dict.value,'other') as category,
-coalesce(${JSON.stringify(kinds)}::jsonb->>a.action,'moderation') as kind,host(a.ip) as ip,
+coalesce(${JSON.stringify(kinds)}::jsonb->>a.action,'moderation') as kind,${admin ? sql`host(a.ip)` : sql`null::text`} as ip,
 case a.outcome when 'ok' then 'success' when 'success' then 'success' when 'denied' then 'denied' when 'failed' then 'failed' else 'other' end as result,
 case when a.object_type=any(${sql.param(objects)}::text[]) then a.object_type else 'unknown' end as object_type,
 case when a.object_type=any(${sql.param(objects)}::text[]) and length(a.object_id)=36 and a.object_id~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then lower(a.object_id) end as object_id
 from audit_entries a left join audit_event_actor_context c on c.event_id=a.id left join jsonb_each_text(${JSON.stringify(map)}::jsonb) dict on dict.key=a.action`;
-export { publicRow };
 export interface PublicRow {
   id: string;
   at: Date;
@@ -191,36 +192,6 @@ export const objectName = sql`case p.object_type
   when 'account' then (select coalesce(nullif(u.full_name,''),u.email) from user_accounts u where u.id::text=p.object_id)
   when 'organization' then (select o.name from organizations o where o.id::text=p.object_id)
   end`;
-const secret = /secret|token|hash|password|passwd|otp|credential|cookie|session|api_?key|signature|salt/i;
-const fieldName = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/;
-/** «До» / «После» (AUD-03): flat scalar values only; nested values are summarised and secrets never leave the ledger. */
-export function auditValues(raw: unknown): Record<string, string | number | boolean | null> | null {
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw !== 'object' || Array.isArray(raw)) return { value: scalar(raw) };
-  const out: Record<string, string | number | boolean | null> = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (Object.keys(out).length >= 40) break;
-    if (!fieldName.test(key) || secret.test(key)) continue;
-    out[key] = scalar(value);
-  }
-  return out;
-}
-function scalar(value: unknown): string | number | boolean | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string') return value.length > 300 ? value.slice(0, 299) + '…' : value;
-  const text = JSON.stringify(value);
-  return text.length > 300 ? text.slice(0, 299) + '…' : text;
-}
-/** The stored diff has `before`/`after`, or is itself the recorded change. */
-export function auditDiff(raw: unknown): { before: ReturnType<typeof auditValues>; after: ReturnType<typeof auditValues> } {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw) && ('before' in raw || 'after' in raw)) {
-    const d = raw as { before?: unknown; after?: unknown };
-    return { before: auditValues(d.before), after: auditValues(d.after) };
-  }
-  return { before: null, after: auditValues(raw) };
-}
 const states = new Set(
   'active inactive blocked invited pending draft working submitted under_review verified rejected published archived deleted open waiting replied closed approved superseded uploaded unverified green amber red under_assessment ceased'.split(
     ' ',
@@ -235,6 +206,64 @@ const allowed: Partial<Record<DirectorAuditEvent['category'], Readonly<Record<st
   localization: { status: states, potential: levels, localization_potential: levels },
   diligence: { status: states, state: states },
 };
+
+type Values = Record<string, string | number | boolean | null>;
+type Check = (value: unknown) => boolean;
+const oneOf = (values: readonly string[]): Check => (v) => typeof v === 'string' && values.includes(v);
+const integer: Check = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const flag: Check = (v) => typeof v === 'boolean';
+const emailSchema = z.email().max(254), uuidSchema = z.uuid();
+const email: Check = (v) => emailSchema.safeParse(v).success;
+const uuid: Check = (v) => uuidSchema.safeParse(v).success;
+const state = oneOf(ACCOUNT_STATES), role = oneOf(ROLES), tier = oneOf(PROFILE_TIERS);
+const specific: Record<string, Record<string, Check>> = {
+  'account.blocked': { state }, 'account.unblocked': { state },
+  'account.role_changed': { role }, 'account.email_changed': { email },
+  'account.invited': { email, role }, 'account.invitation_resent': { queued: flag },
+  'organization.created': { type: oneOf(ORGANIZATION_TYPES), isMajorOperator: flag },
+  'organization.major_operator_changed': { isMajorOperator: flag }, 'organization.mailbox_changed': { email },
+  'manufacturer.archived': { archived: flag, version: integer }, 'manufacturer.restored': { archived: flag, version: integer },
+  'portal.settings_changed': { version: integer, maxFileMb: integer, idleMinutes: integer },
+  'review.submit_result': { tier }, 'review.decide': { outcome: oneOf(['verified', 'rejected']) },
+  'tier.edit': { tier, selected: tier, source: oneOf(['initial_review', 'manual']), surveyFloor: flag },
+};
+const transition: Record<string, string> = {
+  'account.blocked': 'state', 'account.unblocked': 'state', 'account.role_changed': 'role',
+  'account.email_changed': 'email', 'organization.mailbox_changed': 'email', 'organization.major_operator_changed': 'isMajorOperator',
+};
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** AUD-03: ledger payloads also contain private notes, the original row graph and technical metadata.
+ * Only named business fields with the value type for this action may cross the journal boundary. */
+export function auditDiff(action: string, raw: unknown, includeLpsProfileLink = false): { before: Values | null; after: Values | null } {
+  if (!Object.hasOwn(map, action) || !record(raw)) return { before: null, after: null };
+  const category = map[action] as DirectorAuditEvent['category'];
+  const rules: Record<string, Check> = Object.fromEntries(
+    Object.entries(allowed[category] ?? {}).map(([k, set]) => [k, (v: unknown) => typeof v === 'string' && set.has(v)]),
+  );
+  Object.assign(rules, specific[action]);
+  if (includeLpsProfileLink && action === 'lps.edit') rules.manufacturerProfileId = uuid;
+  const project = (side: unknown): Values | null => {
+    if (!record(side)) return null;
+    const out: Values = {};
+    for (const [key, check] of Object.entries(rules)) {
+      if (!Object.hasOwn(side, key)) continue;
+      const v = side[key];
+      if (v === null || ((typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && check(v))) out[key] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  };
+  if ('before' in raw || 'after' in raw) return { before: project(raw.before), after: project(raw.after) };
+  const field = transition[action];
+  if (field && ('from' in raw || 'to' in raw))
+    return { before: project({ [field]: raw.from }), after: project({ [field]: raw.to }) };
+  if (action === 'tier.edit') return {
+    before: project({ selected: raw.selectedBefore, tier: raw.tierBefore }),
+    after: project({ selected: raw.selectedAfter, tier: raw.tierAfter, source: raw.source, surveyFloor: raw.surveyFloor }),
+  };
+  return { before: null, after: project(raw) };
+}
 const safePart = (o: unknown, k: string, values: ReadonlySet<string>): string | null | undefined => {
   if (o == null) return null;
   if (typeof o !== 'object' || Array.isArray(o)) return undefined;
