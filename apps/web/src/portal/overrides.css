@@ -151,3 +151,8 @@
 [data-panel-kind="task-details"] .task-history .sme-list > li { padding: 6px 0; }
 [data-panel-kind="task-details"] .task-history .sme-cell p { margin-top: 2px; font-size: 13px; }
 [data-panel-kind="task-details"] .task-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 16px; font-size: 13px; }
+
+/* SME-REVIEW: the frozen-version notice, contact reminder and received date (REV-02) are outside the prototype;
+ * they read as a muted footnote under the section navigation. */
+.review-workspace > .review-footnote { color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.review-workspace > .review-footnote p { margin: 0; }
