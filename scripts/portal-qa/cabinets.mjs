@@ -17,7 +17,7 @@ import { publicCabinetPlan } from './public-cases/cabinet-matrix.mjs';
 const forbidden = {
   manufacturer: ['/lps', '/api/v1/lps/entries'],
   expert: ['/admin/accounts', '/api/v1/admin/accounts'],
-  administrator: ['/profile', '/api/v1/profiles/own'],
+  administrator: ['/imbc/overview', '/api/v1/sme/tasks'],
   director: ['/admin/accounts', '/api/v1/admin/accounts'],
   operator: ['/reviews', '/api/v1/lps/entries'],
   observer: ['/lps/companies', '/api/v1/lps/entries'],
@@ -119,13 +119,16 @@ try {
       step = 'boundaries';
       const [path, api] = forbidden[role];
       r.deniedApi = [];
-      for (const endpoint of role === 'operator' ? [api, '/api/v1/reviews/queue'] : [api]) {
+      const denials = [[api, 403]];
+      if (role === 'operator') denials.push(['/api/v1/reviews/queue', 403]);
+      if (role === 'administrator') denials.push(['/api/v1/profiles/own', 404]); // IMBC has no manufacturer's own profile.
+      for (const [endpoint, expectedStatus] of denials) {
         const denied = await s.page.evaluate(
           async (x) => (await fetch(x, { cache: 'no-store', redirect: 'error' })).status,
           endpoint,
         );
         r.deniedApi.push({ path: endpoint, status: denied });
-        assert.equal(denied, 403);
+        assert.equal(denied, expectedStatus);
       }
       await s.page.goto(base + path);
       await s.page.waitForURL((u) => u.origin === base && u.pathname === s.home);

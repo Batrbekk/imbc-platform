@@ -31,7 +31,7 @@ export function producerResult(k,v) {
 }
 const dictionary=(locale)=>JSON.parse(readFileSync(new URL('../../../apps/web/messages/'+locale+'.json',import.meta.url),'utf8'));
 function privatePath(path){const s=lstatSync(path);assert(path.startsWith('/')&&s.isFile()&&s.uid===process.getuid()&&!(s.mode & 0o077));return path;}
-const denied={manufacturer:'/api/v1/admin/accounts',director:'/api/v1/admin/accounts',observer:'/api/v1/admin/accounts',expert:'/api/v1/admin/accounts',operator:'/api/v1/admin/accounts',administrator:'/api/v1/profiles/own'};
+const denied={manufacturer:'/api/v1/admin/accounts',director:'/api/v1/admin/accounts',observer:'/api/v1/admin/accounts',expert:'/api/v1/admin/accounts',operator:'/api/v1/admin/accounts',administrator:'/api/v1/sme/tasks'};
 export async function runPublic({revision,accounts,fixed,operator,writeCases,out,fixtures,provision}){
   assert(/^[a-f0-9]{40}$/.test(revision));const root=out.slice(0,out.lastIndexOf('/'));const st=lstatSync(root);
   assert(out.startsWith('/')&&st.isDirectory()&&st.uid===process.getuid()&&!(st.mode&0o077),'Result requires a private output directory');
@@ -74,6 +74,7 @@ export async function runPublic({revision,accounts,fixed,operator,writeCases,out
           save();
         }
         step='проверка запрета';const d=await session.page.request.get(publicOrigin+denied[role],{maxRedirects:0});assert.equal(d.status(),403);report.login[role].negativeStatus=403;
+        if(role==='administrator'){const own=await session.page.request.get(publicOrigin+'/api/v1/profiles/own',{maxRedirects:0});assert.equal(own.status(),404);report.login[role].absentOwnProfileStatus=404;}
         step='выход';await ctx.signOut(session);session=null;report.login[role].logoutStatus=401;
       }catch(e){
         if(!session && step==='вход')for(const row of publicCabinetPlan(role,false))report.routes[role][row.path]=result('public',null,'Вход не пройден');
