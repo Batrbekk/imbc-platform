@@ -155,3 +155,21 @@ describe("Scoped director audit", () => {
     expect(api.mock.calls.some(([url]) => String(url).includes("/v1/audit"))).toBe(false);
   });
 });
+
+describe("Журнал директора по прототипу: подписи событий и объектов, панель фильтров", () => {
+  it("переводит коды действий и типов объектов; нет фильтра «Категория»; сортировка со значком", async () => {
+    const otp = { ...entry, id: lpsId(51), action: "auth.otp_verified", category: "access", object: { type: "account", id: lpsId(5) } };
+    stubApi({
+      ...routes,
+      ["GET " + base]: { body: { ...response, items: [otp], facets: { ...response.facets, actions: ["auth.otp_verified"] } } },
+    });
+    renderRoute("/admin/audit", { locale: "en" });
+    expect(await screen.findByText("Sign-in code verified")).toBeTruthy();
+    expect(screen.getByText("Account")).toBeTruthy();
+    expect(screen.queryByText(/Recorded action|auth\.otp_verified/)).toBeNull();
+    expect(document.getElementById("director-audit-categories")).toBeNull();
+    const sort = document.getElementById("director-audit-sort")!;
+    expect(sort.querySelector("svg.sort-glyph")?.getAttribute("data-direction")).toBe("desc");
+    expect(sort.textContent).toBe("Newest First");
+  });
+});
