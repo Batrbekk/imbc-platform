@@ -2656,6 +2656,12 @@
     }
   },
   "profileAttachments": {
+    "previewLoading": "Opening file…",
+    "previewUnavailable": "Preview is unavailable. Download this file to open it on your device.",
+    "officeHint": "This preview shows document text without formatting. Download the file for the full version.",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "pdfPage": "Page {page} of {total}",
     "imageHint": "JPEG or PNG, up to 25 MB.",
     "upload": "Upload file",
     "replace": "Replace file",
@@ -2716,6 +2722,7 @@
     "cvs": "CVs of key people (optional)"
   },
   "profileDocuments": {
+    "provided": "Provided",
     "additional": "Additional documents",
     "empty": "No additional documents yet.",
     "archive": "Download available files (ZIP)",

@@ -1,3 +1,4 @@
+import { StaffFilePreview } from "./staff-file-preview";
 import { ProfileEntryFiles } from "./entry-activity";
 import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
 import { ALLOWED_FILE_TYPES, profileUploadSchema, type ProfileFile, type ProfileUploadTarget } from "@imbc/contracts";
@@ -64,6 +65,7 @@ export function ProfileAttachments({
     activityId = useId();
   const editor = useTranslations("profileEditor");
   const format = useFormat();
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const replaceId = useRef<string | null>(null);
   function choose(id: string | null = null) {
@@ -91,8 +93,8 @@ export function ProfileAttachments({
     };
   }, []);
   const error = useFieldMessage(errors[path]);
-  const entries=useContext(ProfileEntryFiles);
-  const localFiles={...entries?.files,...uploads};
+  const entries = useContext(ProfileEntryFiles);
+  const localFiles = { ...entries?.files, ...uploads };
   const known = new Map(Object.values(localFiles).map((file) => [file.fileId, file]));
   for (const file of files) known.set(file.fileId, file);
   // MAN-40: a file uploaded here is bound to the section only by "Save draft"; until then it is marked.
@@ -194,6 +196,11 @@ export function ProfileAttachments({
             <p className="text-xs text-muted-foreground">{t("unsavedHint", { save: editor("save") })}</p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
+            {staff && canDownloadFile(file) && (
+              <Button type="button" size="sm" variant="outline" onClick={() => setPreviewId(id)}>
+                {workspace("rowView")}
+              </Button>
+            )}
             {canDownloadFile(file) && file && (
               <a
                 className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
@@ -275,6 +282,9 @@ export function ProfileAttachments({
       <ProfileFieldRemark path={path}/>
       {!ids.length && !renderRows && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
       {renderRows ? renderRows(list) : <ul className="space-y-3">{list.map(({ item }) => item)}</ul>}
+      {staff && previewId && ids.includes(previewId) && known.has(previewId) && (
+        <StaffFilePreview file={known.get(previewId)!} onClose={() => setPreviewId(null)} />
+      )}
       {error && <FieldError>{errors[path] === "gallery_limit" ? t("error.gallery_limit") : error}</FieldError>}
       {failure && (
         <p role="alert" className="text-sm text-destructive">

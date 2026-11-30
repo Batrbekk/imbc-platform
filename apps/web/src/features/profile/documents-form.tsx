@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/i18n/format";
 import { RequirementsLoading } from "./current-requirements";
 import { useCurrentRequirements } from "./current-requirements-data";
+import { hasFileContent } from "./file-capabilities";
 import { DocumentArchive } from "./document-archive";
 import { ProfileAttachments } from "./attachments";
 import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
@@ -151,18 +152,29 @@ export function DocumentsForm({
       <ProfileGroupError path="documents" errors={errors} />
       {requiredTypes.map((type, index) => {
         const matching = rows.filter(({ row }) => row.documentTypeId === type.id);
+        const provided = matching.some(({ row }) => {
+          const file = source.documents.find((item) => item.identityId === row.identityId)?.file;
+          return row.fileId === file?.fileId && hasFileContent(file);
+        });
+        const unsaved = matching.some(
+          ({ row }) =>
+            row.fileId &&
+            row.fileId !== source.editable.documents.find((item) => item.identityId === row.identityId)?.fileId,
+        );
         return (
           <section key={type.id} id={fieldId(`requiredTypes.${index}`)} className="profile-card mfr-card">
             <header className="profile-card-header">
               <h3>{entryDisplayName(type.names, locale, type.code)}</h3>
-              <span className="badge badge--neutral">{t("required")}</span>
+              <span className={"badge badge--" + (provided ? "success" : "neutral")}>
+                {provided ? t("provided") : unsaved ? records("status.unsaved") : records("status.missing")}
+              </span>
             </header>
             <div className="profile-card-body">
+              <p className="text-sm text-muted-foreground">{t("required")}</p>
               {matching.length ? (
                 matching.map(({ row, index }) => documentRow(row, index))
               ) : (
                 <>
-                  <p>{records("status.missing")}</p>
                   {!disabled && (
                     <Button type="button" variant="outline" onClick={() => add(type.id)}>
                       <PlusIcon />
