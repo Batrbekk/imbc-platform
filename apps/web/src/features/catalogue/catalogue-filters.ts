@@ -54,6 +54,7 @@ export function advancedCount(filters: CatalogueFilters): number {
 /** Пустые значения всех ключей выбора (без `q`, `sort`, `page`, `pageSize`): «Сбросить» шторки сохраняет поиск, сортировку и размер страницы. */
 export const EMPTY_FILTERS = {
   register: null,
+  profileStatus: [],
   region: [],
   group: [],
   type: [],

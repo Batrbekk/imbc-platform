@@ -4888,6 +4888,14 @@
       }
     },
     "catalogue": {
+      "profileStatuses": {
+        "under_review": "IMBC тексеріп жатыр",
+        "pending_changes": "Өзгерістер тексерілуде",
+        "returned": "Түзету қажет",
+        "verified": "Тексерілген",
+        "draft": "Нобай"
+      },
+      "profileStatus": "Профиль күйі",
       "subscriptionFilterUnavailable": "Tier 3 және AGAR сүзгілері әзірге бір реттік жүктеуге ғана қолжетімді.",
       "view": {
         "label": "Каталог көрінісі",

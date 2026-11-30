@@ -359,6 +359,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    await expect(catalog.company(draft.profile,role,actors[role])).rejects.toMatchObject({status:404});
   }
  });
+ it('A01c REV-04: IMBC roles filter the catalogue by profile status; operator and observer are refused',async()=>{
+  const status=(await pool.query('select status from manufacturer_profile where id=$1',[draft.profile])).rows[0].status as string;
+  const bucket=status==='submitted'||status==='under_review'?'under_review':status;
+  for(const actor of[actors.expert,actors.director,actors.administrator]){
+   const own=await catalog.search(filter({profileStatus:bucket}),'all',actor);expect(ids(own)).toContain(draft.profile);expect(ids(own)).not.toContain(g.profile);
+   const verified=await catalog.search(filter({profileStatus:'verified,pending_changes'}),'all',actor);expect(ids(verified)).toContain(g.profile);expect(ids(verified)).not.toContain(draft.profile);
+  }
+  for(const actor of[actors.operator,actors.observer]){
+   await expect(catalog.search(filter({profileStatus:'draft'}),'visible',actor)).rejects.toMatchObject({status:403});
+   expect((await http.get('/api/v1/catalog/search?profileStatus=draft',actor.role)).status).toBe(403);
+  }
+  await expect(delivery.preview(actors.operator,filter({profileStatus:'verified'}))).rejects.toMatchObject({status:403});
+  await expect(delivery.preview(actors.expert,filter({profileStatus:'verified'}))).resolves.toMatchObject({contractVersion:2});
+ });
  it('A02 stale blocked actor is denied before reads and storage IO',async()=>{
   const before={...storageCalls};await pool.query("update user_accounts set state='blocked' where id=$1",[actors.operator.id]);
   try{await expect(catalog.search(filter(),'visible',actors.operator)).rejects.toMatchObject({status:403});await expect(delivery.export(actors.operator,filter(),'csv')).rejects.toMatchObject({status:403});}finally{await pool.query("update user_accounts set state='active' where id=$1",[actors.operator.id]);}

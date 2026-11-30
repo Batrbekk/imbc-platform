@@ -1,7 +1,7 @@
 // Панель фильтров каталога OP-02: `F.views.op02` от `div.filter-panel[data-catalogue-toolbar]` до `catalogueSelectionChips()`
 // (shared-views.js:3217-3252). На телефоне (≤768 px) та же панель — нижняя шторка `MobileFilterDrawer` (NFR-14).
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
-import { COMMODITY_GROUPS } from "@imbc/contracts";
+import { CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS } from "@imbc/contracts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
@@ -50,8 +50,10 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, view, onViewChange }: {
+export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, canFilterProfileStatus, view, onViewChange }: {
   search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; canFilterPublication?: boolean;
+  /** REV-04: «Статус профиля» прототипа (`moderation`) — роли IMBC, читающие все профили. */
+  canFilterProfileStatus?: boolean;
   view: CatalogueView; onViewChange: (view: CatalogueView) => void;
 }) {
   const t = useTranslations("portal.catalogue");
@@ -227,6 +229,15 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
               />
             </div>
             <div className="filter-row-secondary" data-catalogue-toolbar-row="2">
+              {canFilterProfileStatus ? (
+                <Filter
+                  id="catalogue|profileStatus"
+                  label={t("profileStatus")}
+                  options={CATALOG_PROFILE_STATUSES.map((value) => ({ value, label: t(`profileStatuses.${value}`) }))}
+                  value={filters.profileStatus}
+                  onChange={(values) => write({ profileStatus: CATALOG_PROFILE_STATUSES.filter((value) => values.includes(value)) })}
+                />
+              ) : null}
               <FilterChoice
                 id="catalogue-cert-select"
                 value={cert}
@@ -291,6 +302,17 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
           </>
         )}
       </MobileFilterDrawer>
+      {canFilterProfileStatus && filters.profileStatus.length > 0 && (
+        <div className="catalogue-selection-chips" data-catalogue-profile-status="">
+          {filters.profileStatus.map((value) => (
+            <button key={value} type="button" className="catalogue-extra-condition"
+              aria-label={t("removeChip", { label: t(`profileStatuses.${value}`) })}
+              onClick={() => write({ profileStatus: filters.profileStatus.filter((item) => item !== value) })}>
+              {t(`profileStatuses.${value}`)}<Icon name="x" />
+            </button>
+          ))}
+        </div>
+      )}
       {filters.register === "published" && (
         <div className="catalogue-selection-chips">
           <button type="button" className="catalogue-extra-condition" aria-label={t("removeChip", { label: t("publishedRegister") })} onClick={() => write({ register: null })}>

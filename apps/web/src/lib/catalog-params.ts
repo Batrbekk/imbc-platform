@@ -1,4 +1,4 @@
-import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
+import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   type inferParserType,
@@ -18,6 +18,8 @@ import {
  */
 export const catalogParsers = {
   register: parseAsStringLiteral(["published", "unpublished"] as const),
+  // REV-04: «Статус профиля» — только у ролей IMBC со всеми профилями; другим ролям сервер отвечает 403.
+  profileStatus: parseAsArrayOf(parseAsStringLiteral(CATALOG_PROFILE_STATUSES)).withDefault([]),
   q: parseAsString.withDefault(""),
   region: parseAsArrayOf(parseAsString).withDefault([]),
   group: parseAsArrayOf(parseAsStringLiteral(COMMODITY_GROUPS)).withDefault([]),

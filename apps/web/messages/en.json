@@ -4888,6 +4888,14 @@
       }
     },
     "catalogue": {
+      "profileStatuses": {
+        "under_review": "Under IMBC review",
+        "pending_changes": "Changes under review",
+        "returned": "Needs revision",
+        "verified": "Verified",
+        "draft": "Draft"
+      },
+      "profileStatus": "Profile status",
       "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3 or AGAR filters. Use a one-off export.",
       "view": {
         "label": "Catalogue view",

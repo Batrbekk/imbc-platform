@@ -1,6 +1,6 @@
 import { catalogCompanyNames } from './catalog-company-name.js';
 import {
-  directorSummarySchema, type CatalogFilter, type CatalogProductMatch,
+  directorSummarySchema, type CatalogFilter, type CatalogProductMatch, type CatalogProfileStatus,
   type CatalogPage,
   type CompanyCardData,
   type CompanyPage,
@@ -78,6 +78,14 @@ const publicSurvey = () => siteSurveyedPredicate(sql`${t.profileId}`,sql`${t.org
 const publicTier = (manualTier = true) => effectiveTierSql(sql`${t.profileId}`, publicSurvey(), manualTier);
 const currentUpdate = () => sql`(select coalesce(p.update_status,'active') from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
 const currentPending = () => sql`(select p.has_pending_changes from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
+/** REV-04: значения «Статуса профиля» прототипа (`moderation`) поверх статуса анкеты и признака ожидающих правок. */
+const profileStatusMatch = (values: readonly CatalogProfileStatus[], status: SQL, pending: SQL) => sql`(${sql.join(values.map((value) => ({
+  under_review: sql`${status} in ('submitted','under_review')`,
+  pending_changes: sql`(${status}='verified' and ${pending})`,
+  returned: sql`${status}='returned'`,
+  verified: sql`(${status}='verified' and not ${pending})`,
+  draft: sql`${status}='draft'`,
+})[value]), sql` or `)})`;
 export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy'): SQL[] {
   const keys = {
     name: [asc(t.nameRu)],
@@ -119,6 +127,11 @@ export class CatalogService {
   buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true): SQL[] {
     const where: SQL[] = [];
     if (f.register === 'unpublished' && mode === 'internal') where.push(sql`not catalog_visible.published`);
+    // REV-04: «Статус профиля» (право проверяет вызывающий: assertOverviewFiltersAllowed). Во внутренней выборке — её
+    // столбцы, в опубликованной — текущая анкета профиля.
+    if (f.profileStatus?.length) where.push(mode==='internal'
+      ? profileStatusMatch(f.profileStatus,sql`catalog_visible.profile_status::text`,sql`catalog_visible.pending_changes`)
+      : sql`exists(select 1 from manufacturer_profile status_profile where status_profile.id=${t.profileId} and ${profileStatusMatch(f.profileStatus,sql`status_profile.status::text`,sql`status_profile.has_pending_changes`)})`);
     if (f.work?.length) where.push(privateWorkSelection(f.work,workOwner,sql`${t.profileId}`));
     if (f.q) {
       const digits = f.q.replace(/\s+/g, '');
@@ -200,7 +213,7 @@ export class CatalogService {
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       const productScope=!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register'));
       const observerAgar=v2 && actor?.role==='observer' && actual==='visible' && auth?.policy.can(actor.role,'dashboard.read','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible';
-      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator');
+      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator',v2 && actual==='all');
       const workOwner=privateWorkTenant(f,actor,auth?.policy);
       const roster=rosterMetadata && f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){

@@ -4888,6 +4888,14 @@
       }
     },
     "catalogue": {
+      "profileStatuses": {
+        "under_review": "На проверке IMBC",
+        "pending_changes": "Правки на проверке",
+        "returned": "Требует доработки",
+        "verified": "Проверен",
+        "draft": "Черновик"
+      },
+      "profileStatus": "Статус профиля",
       "subscriptionFilterUnavailable": "Фильтры Tier 3 и AGAR пока доступны только для разовой выгрузки.",
       "view": {
         "label": "Вид каталога",

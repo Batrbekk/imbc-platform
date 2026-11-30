@@ -6,7 +6,7 @@ import {
   type CompanyPage,
   type Dashboard,
 } from "@imbc/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -316,6 +316,29 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,C&pageSize=20"));
   });
 
+  it("REV-04: «Статус профиля» — у эксперта IMBC: выбор пишет адрес и запрос, снимается чипом; у оператора поля нет", async () => {
+    const EXPERT: Me = { ...OPERATOR, user: { ...OPERATOR.user, role: "expert", organizationType: "imbc", email: "sme@imbc.local" } };
+    const api = stubApi({
+      "GET /api/auth/me": { body: EXPERT },
+      "GET /api/v1/catalog/search": () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 }),
+    });
+    const { router, user } = renderRoute("/catalog", { locale: "en" });
+    const text = en.portal.catalogue;
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${text.profileStatus}`) }));
+    await user.click(await screen.findByRole("checkbox", { name: text.profileStatuses.returned }));
+    await user.click(await screen.findByRole("checkbox", { name: text.profileStatuses.draft }));
+    await waitFor(() => expect(router.state.location.search).toBe("?profileStatus=returned,draft"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?profileStatus=returned,draft&pageSize=20"));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.removeChip.replace("{label}", text.profileStatuses.draft) }));
+    await waitFor(() => expect(router.state.location.search).toBe("?profileStatus=returned"));
+    cleanup();
+    stubCatalog();
+    renderRoute("/catalog", { locale: "en" });
+    await screen.findByRole("button", { name: new RegExp(`^${text.group}`) });
+    expect(screen.queryByRole("button", { name: new RegExp(`^${text.profileStatus}`) })).toBeNull();
+  });
+
   it("«Сбросить» очищает адрес и повторяет поиск без фильтров", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?region=KZ-ATY&surveyed=false&sort=region");
@@ -606,6 +629,7 @@ const KEYS_WITHOUT_CONTROL: string[] = [
 /** Значение каждого ключа, который знает интерфейс, — не по умолчанию, в формате адреса. */
 const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   register: "published",
+  profileStatus: "under_review,returned",
   q: "металл",
   region: "KZ-ATY,KZ-MAN",
   group: "A,B",
