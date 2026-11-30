@@ -140,31 +140,32 @@ function quarterScope(at: DispatchTime, quarter: string, mode: 'dispatch' | 'cou
         and not exists (select 1 from admin_registry_state r where r.profile_id=p.id and r.archived)
         ${profileId ? sql`and p.id=${profileId}::uuid` : sql``}
     )
-    select ${gated ? sql`s.profile_id as "profileId",s.organization_id as "organizationId",s.bin,a.id as "retryId"`
+    select ${gated ? sql`q.profile_id as "profileId",q.organization_id as "organizationId",q.bin,a.id as "retryId"`
       : sql`count(*) filter (where a.id is null or a.state in ('not_configured','quota_exhausted'))::int as remaining,
         count(*) filter (where a.state in ('queued','polling'))::int as inflight`}
-    from scope s
-    join manufacturer_profile p on p.id=s.profile_id and p.organization_id=s.organization_id
-    join organizations o on o.id=s.organization_id and o.bin=s.bin
+    -- Alias q, not s: pendingAnswered names its snapshot s.
+    from scope q
+    join manufacturer_profile p on p.id=q.profile_id and p.organization_id=q.organization_id
+    join organizations o on o.id=q.organization_id and o.bin=q.bin
     left join lateral (
       select a.id,a.bin,a.request_sent_at,a.state,a.completed_at,a.is_test_data
       from external_check_attempt a
-      where a.external_check_id=s.check_id and a.trigger='quarterly' and a.requested_at>=s.since
+      where a.external_check_id=q.check_id and a.trigger='quarterly' and a.requested_at>=q.since
       order by a.requested_at desc,a.id desc limit 1
     ) a on true
     where not exists (
-        select 1 from external_check_attempt sent where sent.external_check_id=s.check_id and sent.request_sent_at>=s.since)
+        select 1 from external_check_attempt sent where sent.external_check_id=q.check_id and sent.request_sent_at>=q.since)
       -- A quarter attempt with another scope stays quarantined for SME reconciliation, as in \`eligible\`.
-      and (a.id is null or (a.bin=s.bin and not a.is_test_data and a.request_sent_at is null and ${gated ? sql`(
+      and (a.id is null or (a.bin=q.bin and not a.is_test_data and a.request_sent_at is null and ${gated ? sql`(
         (a.state='not_configured' and a.completed_at<=${at.instant}::timestamptz-interval '1 hour')
         or (a.state='quota_exhausted' and a.completed_at<(${at.period}::date::timestamp at time zone ${PLATFORM_TZ})))`
         : sql`a.state in ('queued','polling','not_configured','quota_exhausted')`}))
       ${gated ? sql`
       and not exists (
-        select 1 from external_check_attempt pending where pending.external_check_id=s.check_id
+        select 1 from external_check_attempt pending where pending.external_check_id=q.check_id
           and pending.state in ('queued','polling'))
-      and not ${pendingAnswered(sql`s.profile_id`, sql`s.organization_id`, sql`s.latest_attempt_id`)}
-    order by s.profile_id limit ${limit}
+      and not ${pendingAnswered(sql`q.profile_id`, sql`q.organization_id`, sql`q.latest_attempt_id`)}
+    order by q.profile_id limit ${limit}
       ${profileId ? sql`` : sql`for no key update of p skip locked for share of o skip locked`}` : sql``}`;
 }
 

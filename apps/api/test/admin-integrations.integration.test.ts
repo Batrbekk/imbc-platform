@@ -36,7 +36,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
     ADATA_AUTOMATIC_DISPATCH_ENABLED: false, ADATA_QUARTERLY_SYNC_ENABLED: true, ...over,
   } as Env);
   const dispatcher = (over: Partial<Env> = {}) => new AdataDispatcher(app, boss, env(over), audit);
-  const syncService = (over: Partial<Env> = {}) => new AdminCompanySyncService(app, db, boss, env({ PROCESS_ROLE: 'api', ...over }), audit);
+  const syncService = (over: Partial<Env> = {}) => new AdminCompanySyncService(app, db, boss, env({ PROCESS_ROLE: 'api', ADATA_QUARTERLY_SYNC_ENABLED: false, ...over }), audit);
 
   beforeAll(async () => {
     pool = openTestPool();
