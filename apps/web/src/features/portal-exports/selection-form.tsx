@@ -410,12 +410,14 @@ export function ExportSelectionForm({
             <div id={prefix + "-draft-facets"} className="subscription-draft-grid">
               {(["region", "group", "type", "cert", "tier", "updateStatus"] as const).map((k) => (
                 <div key={k} className="subscription-draft-facet">
-                  <span className="subscription-draft-label block text-[13px] font-medium text-slate-800 mb-1.5">
+                  <span id={prefix+"-label-"+k} className="subscription-draft-label block text-[13px] font-medium text-slate-800 mb-1.5">
                     {t(k)}
                   </span>
                   <Filter
                     id={prefix + "-" + k}
                     label={t(k)}
+                    descriptionId={prefix+"-label-"+k}
+                    idleText={cat("unifiedAny")}
                     query={k === "type" ? type.query : undefined}
                     status={k === "type" ? type.status : undefined}
                     options={options(k)}
