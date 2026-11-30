@@ -2516,11 +2516,11 @@
   },
   "adminCompanySync": {
     "title": "Sync Adata and e-Ondiris",
-    "intro": "The worker reads Adata for this company within the monthly limit and applies the local e-Ondiris copy again. The result appears here.",
+    "intro": "The platform reads Adata for this company within the monthly limit and applies the local e-Ondiris copy again. The result appears here.",
     "start": "Start sync",
     "running": "Sync in progress…",
     "queued": "The sync has been queued.",
-    "inProgress": "The worker is processing the sync. This panel updates automatically.",
+    "inProgress": "The platform is processing the sync. This panel updates automatically.",
     "requestedAt": "Requested {at}",
     "completedAt": "Finished {at}",
     "observedAt": "Local copy as of {at}",
