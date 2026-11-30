@@ -208,7 +208,7 @@ describe("LPS producer-independent register", () => {
     stubLps("administrator",{"GET /api/v1/lps/entries":{body:lpsList([entry])},[`GET /api/v1/lps/entries/${entry.id}`]:{body:entry},"GET /api/v1/lps/manufacturer-profiles":{body:{items:[]}}});
     const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     const dialog=await screen.findByRole("dialog");
-    expect(within(dialog).queryByText("Only an expert or director can change the project company or its manufacturer profile link.")).toBeNull();
+    expect(within(dialog).queryByText("Only an SME or the general director can change the project company or its manufacturer profile link.")).toBeNull();
     expect(within(dialog).getByRole("button",{name:en.lps.newCompany})).toHaveProperty("disabled",false);
   });
   it("a new entry reuses the chosen company, uses the LPS default and preserves unknown values", async () => {

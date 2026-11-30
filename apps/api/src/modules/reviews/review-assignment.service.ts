@@ -106,7 +106,7 @@ export class ReviewAssignmentService {
           where a.id=${input.expertId} and a.role='expert' and a.state='active' and o.type='imbc' for no key update of a`)
         ).rows[0];
         if (!expert)
-          throw new ProblemException(400, 'review_expert_unavailable', 'Выберите действующего эксперта IMBC.');
+          throw new ProblemException(400, 'review_expert_unavailable', 'Выберите действующего специалиста IMBC.');
         const { profile, assignment } = await this.lockTarget(tx, assignmentId);
         if (assignment.expertId !== input.expectedExpertId) throw changed();
         await this.assignIn(

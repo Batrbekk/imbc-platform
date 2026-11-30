@@ -46,9 +46,9 @@ class LpsScopeDenied extends ProblemException {
   }
 }
 const profileLinkRequiresCatalog = {
-  en: 'Only an expert or director can change the project company or its manufacturer profile link.',
-  ru: 'Изменить компанию проекта или его связь с профилем производителя могут только эксперт и директор.',
-  kk: 'Жобаның компаниясын немесе оның өндіруші профилімен байланысын тек сарапшы мен директор өзгерте алады.',
+  en: 'Only an SME or the general director can change the project company or its manufacturer profile link.',
+  ru: 'Изменить компанию проекта или его связь с профилем производителя могут только специалист и генеральный директор.',
+  kk: 'Жобаның компаниясын немесе оның өндіруші профилімен байланысын тек маман мен бас директор өзгерте алады.',
 } as const;
 const decisionSessionChanged = {
   kk: 'Ағымдағы сеанс шешім дайындалған аккаунтқа сәйкес келмейді.',

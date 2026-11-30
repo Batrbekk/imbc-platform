@@ -78,9 +78,11 @@ describe("portal messages", () => {
     expect(portal.ru["shell.help"]).toBe("Справка");
   });
 
-  it("названия сотрудника и директора IMBC совпадают с глоссарием учётных записей", () => {
-    expect(portal.ru["roles.expert"]).toBe("Эксперт IMBC");
-    expect(portal.ru["roles.director"]).toBe("Директор IMBC");
+  it("названия SME и генерального директора IMBC — по глоссарию v1.4 (Avoid: Expert, Director)", () => {
+    expect(portal.ru["roles.expert"]).toBe("Специалист IMBC");
+    expect(portal.ru["roles.director"]).toBe("Генеральный директор IMBC");
+    expect(portal.en["roles.expert"]).toBe("IMBC SME");
+    expect(portal.en["roles.director"]).toBe("IMBC general director");
   });
 
   describe("portal.catalogue и portal.company — тексты каталога и профиля (LANG-02, OPR-06, OPR-10)", () => {

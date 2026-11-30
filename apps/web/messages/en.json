@@ -729,7 +729,7 @@
       "migration_pdf_attached": "PDF attached to migration",
       "migration_pdf_map_staged": "PDF mapping staged",
       "migration_resolved": "Migration discrepancy resolved",
-      "migration_sme_seal": "Migration sealed by expert",
+      "migration_sme_seal": "Migration sealed by SME",
       "migration_staged": "Data migration staged",
       "news_created": "News created",
       "news_deleted": "News deleted",
@@ -1202,7 +1202,7 @@
     "checking": "Checking your session…",
     "loading": "Loading NDA versions…",
     "notAllowed": "Only an IMBC administrator can manage NDA versions.",
-    "directorNotAllowed": "Only an IMBC director can open this read-only view.",
+    "directorNotAllowed": "Only an IMBC general director can open this read-only view.",
     "sessionChanged": "Your session changed. Check your session before continuing.",
     "refresh": "Refresh",
     "loadFailed": "Could not load the NDA versions.",
@@ -1922,9 +1922,9 @@
   },
   "roles": {
     "manufacturer": "Manufacturer",
-    "expert": "IMBC expert",
+    "expert": "IMBC SME",
     "administrator": "IMBC administrator",
-    "director": "IMBC director",
+    "director": "IMBC general director",
     "operator": "Operator",
     "observer": "Observer"
   },
@@ -2735,9 +2735,9 @@
     "standardsLocked": "STR and KTRE open once you accept the NDA",
     "standardsLockedText": "IMBC shows the technical requirements to manufacturers who have accepted the current non-disclosure agreement",
     "forecastEmpty": "IMBC has not published the demand forecast yet",
-    "forecastEmptyText": "Items will appear here once an IMBC expert publishes the forecast",
+    "forecastEmptyText": "Items will appear here once an IMBC SME publishes the forecast",
     "standardsEmpty": "IMBC has not published STR and KTRE yet",
-    "standardsEmptyText": "Documents will appear here once an IMBC expert publishes them"
+    "standardsEmptyText": "Documents will appear here once an IMBC SME publishes them"
   },
   "manufacturerPortal": {
     "dateRestricted": "The internal IMBC record date is not shared with manufacturers.",
@@ -3482,7 +3482,7 @@
       "busy": "Another action is using this record. Try again shortly.",
       "reference": "Select valid current reference values. Existing retired choices can be retained in their original fields.",
       "childScope": "A location or contact no longer belongs to this entry. Check the form before saving again.",
-      "profileLinkRequiresCatalog": "Only an expert or director can change the project company or its manufacturer profile link.",
+      "profileLinkRequiresCatalog": "Only an SME or the general director can change the project company or its manufacturer profile link.",
       "companyInUse": "This company has active LPS entries. Delete those entries before deleting the company.",
       "defaultUnavailable": "The LPS reference values are not yet available. Contact IMBC.",
       "conflict": "The record changed or cannot be saved now. Your form changes have been kept.",
@@ -3951,7 +3951,7 @@
     "notes": "Notes",
     "engagement": "Interactions",
     "products": "Product context",
-    "privateHint": "Internal notes and historical context are available to IMBC experts and the director.",
+    "privateHint": "Internal notes and historical context are available to IMBC SMEs and the general director.",
     "readOnly": "Read-only access",
     "noNotes": "No notes recorded",
     "noEngagement": "Interaction context has not been recorded. Unknown values are kept as unknown.",
@@ -3998,7 +3998,7 @@
     "invalidUrl": "Use an HTTP or HTTPS link without a username or password",
     "invalidDates": "Use valid, distinct dates; retain all historical entries",
     "sources": {
-      "expert": "Recorded by an expert",
+      "expert": "Recorded by an SME",
       "migration": "Migrated historical context"
     },
     "noteKinds": {
@@ -4226,14 +4226,14 @@
     },
     "source": {
       "manufacturer_request": "Manufacturer request",
-      "expert": "IMBC expert",
+      "expert": "IMBC SME",
       "migration": "Migrated source"
     },
     "authorAccount": "Recorded account: {account}"
   },
   "operatorNotes": {
     "title": "Operator notes",
-    "privateHint": "Shared within the operator organisation and with IMBC experts and the general director.",
+    "privateHint": "Shared within the operator organisation and with IMBC SMEs and the general director.",
     "immutableHint": "Notes retain the author and date. Their text cannot be edited.",
     "createTitle": "Write a note",
     "deleteTitle": "Delete this note",
@@ -4709,7 +4709,7 @@
     "roles": {
       "operator": "Operator",
       "observer": "Observer",
-      "director": "IMBC director",
+      "director": "IMBC general director",
       "manufacturer": "Manufacturer",
       "expert": "IMBC SME",
       "administrator": "IMBC Administrator"
@@ -5365,7 +5365,7 @@
     "edited": "edited {date}",
     "delete": "Delete entry",
     "edit": "Edit entry",
-    "banner": "Your organisation and IMBC can see your notes. Your organisation and IMBC experts can see visits and their files. Cooperation comments stay within your organisation; the catalogue shows only the total.",
+    "banner": "Your organisation and IMBC can see your notes. Your organisation and IMBC SMEs can see visits and their files. Cooperation comments stay within your organisation; the catalogue shows only the total.",
     "current": "Current status",
     "unavailable": "Could not load your organisation’s records.",
     "retry": "Retry",
@@ -5742,9 +5742,9 @@
     },
     "roles": {
       "manufacturer": "Manufacturer",
-      "expert": "IMBC expert",
+      "expert": "IMBC SME",
       "administrator": "Administrator",
-      "director": "IMBC director",
+      "director": "IMBC general director",
       "operator": "Operator",
       "observer": "Observer",
       "unknown": "Role not recorded"
@@ -5835,7 +5835,7 @@
     "siteSurveyed": "This company has a current site inspection. The company tier is the one you select.",
     "notVerified": "Tier is set after the profile is published",
     "failed": "Tier was not saved. Try again.",
-    "forbidden": "Only an IMBC expert can change the tier.",
+    "forbidden": "Only an IMBC SME can change the tier.",
     "ddAction": "Run Due Diligence"
   },
   "internalProfileSections": {
