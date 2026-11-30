@@ -235,7 +235,7 @@ describe("оболочка портала", () => {
     expect(byId("shell-account-btn").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("меню аккаунта: имя, роль SME, адрес; «Мой профиль», «Обзор», «Выйти»", async () => {
+  it("меню аккаунта: имя, роль SME, адрес; «Мой профиль», «Обзор», «Справка», «Выйти»", async () => {
     stub(me("expert", "Айгерим Сапарова"), {
       "GET /api/v1/reviews/queue": { body: { items: [], total: 0, offset: 0, limit: 25 } },
       "GET /api/v1/reviews/queue/experts": { body: [] },
@@ -256,11 +256,13 @@ describe("оболочка портала", () => {
     expect(options.map((o) => [o.dataset.shellAction, o.textContent])).toEqual([
       ["profile", ru.portal.shell.myProfile],
       ["home", ru.portal.shell.overview],
+      ["help", ru.portal.shell.help],
       ["logout", ru.portal.shell.logout],
     ]);
     expect(options.map((o) => o.querySelector("i")?.className)).toEqual([
       "ph ph-user-circle",
       "ph ph-squares-four",
+      "ph ph-question",
       "ph ph-sign-out",
     ]);
 

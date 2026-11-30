@@ -570,7 +570,7 @@ describe("кабинет администратора: действия (ADM-01,
       expect(within(cardOf(name)).queryByText(t.majorOperator)).toBeNull();
       expect(accounts.organizations.filter((organization) => organization.isMajorOperator)).toHaveLength(2);
       expect([...new Set(api.mock.calls.map(([url]) => String(url)))].sort()).toEqual(
-        ["/api/auth/me", "/api/v1/notifications?limit=5&offset=0", ACCOUNTS_PATH, path, promotionPath].sort(),
+        ["/api/auth/me", `/api/v1/notifications/feed?limit=12&offset=0&lang=${locale}`, ACCOUNTS_PATH, path, promotionPath].sort(),
       );
     },
   );
@@ -883,8 +883,8 @@ describe("кабинет администратора: действия (ADM-01,
     // приходят единственным запросом списка организаций с ящиком IMBC;
     // запросов профилей, каталога и компаний нет ни при открытии, ни при открытии диалога приглашения.
     const requests = () => api.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`);
-    expect([...new Set(requests())].sort()).toEqual(["GET /api/auth/me", "GET /api/v1/notifications?limit=5&offset=0", `GET ${ACCOUNTS_PATH}`].sort());
-    expect(requests().filter(request => request !== "GET /api/auth/me").sort()).toEqual([`GET ${ACCOUNTS_PATH}`, "GET /api/v1/notifications?limit=5&offset=0"].sort());
+    expect([...new Set(requests())].sort()).toEqual(["GET /api/auth/me", "GET /api/v1/notifications/feed?limit=12&offset=0&lang=ru", `GET ${ACCOUNTS_PATH}`].sort());
+    expect(requests().filter(request => request !== "GET /api/auth/me").sort()).toEqual([`GET ${ACCOUNTS_PATH}`, "GET /api/v1/notifications/feed?limit=12&offset=0&lang=ru"].sort());
 
     const text = () => document.body.textContent ?? "";
     for (const forbidden of [
@@ -900,7 +900,7 @@ describe("кабинет администратора: действия (ADM-01,
     await user.click(screen.getByRole("button", { name: ru.adminAccounts.inviteUser }));
     const dialog = await screen.findByRole("dialog");
     expect(requests().filter((request) => /profile|catalog|compan/i.test(request))).toEqual([]);
-    expect(requests().filter(request => request !== "GET /api/auth/me").sort()).toEqual([`GET ${ACCOUNTS_PATH}`, "GET /api/v1/notifications?limit=5&offset=0"].sort());
+    expect(requests().filter(request => request !== "GET /api/auth/me").sort()).toEqual([`GET ${ACCOUNTS_PATH}`, "GET /api/v1/notifications/feed?limit=12&offset=0&lang=ru"].sort());
     expect(within(dialog).queryByText(ru.register.bin)).toBeNull();
     expect(
       within(dialog)

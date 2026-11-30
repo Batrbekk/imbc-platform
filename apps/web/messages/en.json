@@ -4816,7 +4816,14 @@
       "news": "News published",
       "forecast": "Forecast published",
       "standard": "Technical requirement updated",
-      "account": "Account administration update"
+      "account": "Account administration update",
+      "certificate": "Certificate expiry",
+      "freshness": "Confirm that your profile is current",
+      "unlocked": "Manufacturer withdrew the profile from review",
+      "surveyed": "Site inspection details updated",
+      "subscriptionPause": "Subscriptions will pause in 14 days",
+      "localization": "Localization project status changed",
+      "critical": "Critical audit event"
     },
     "categories": {
       "inquiries": "Inquiries",
@@ -4825,6 +4832,117 @@
       "programme": "Development programmes",
       "publications": "Publications",
       "accounts": "Administration"
+    },
+    "subtitle": {
+      "operator": "Replies to requests, export readiness and manufacturer events",
+      "manufacturer": "Incoming requests, profile review and certificate deadlines"
+    },
+    "settingsShort": "Settings",
+    "markAllRead": "Mark all as read",
+    "allRead": "All notifications are marked as read",
+    "unreadTotal": "Total unread:",
+    "tabs": {
+      "all": "All",
+      "request": "My requests",
+      "company": "Companies",
+      "export": "Exports",
+      "unread": "Unread"
+    },
+    "listLabel": "Notification list",
+    "search": "Search by text or company",
+    "sort": {
+      "label": "Sort",
+      "recent": "Newest first",
+      "oldest": "Oldest first",
+      "unread": "Unread first"
+    },
+    "notFound": "No notifications found",
+    "noUnread": "No unread notifications",
+    "changeFilters": "Change the search or filters",
+    "emptyYet": "No notifications yet",
+    "badgeNew": "New",
+    "badgeRead": "Read",
+    "markRead": "Mark as read",
+    "markUnread": "Mark as unread",
+    "emailBadge": "Email",
+    "emailCopy": "Also sent by email",
+    "justNow": "Just now",
+    "minutesAgo": "{count, plural, one {{minutes} min ago} other {{minutes} min ago}}",
+    "today": "Today, {time}",
+    "yesterday": "Yesterday, {time}",
+    "group": {
+      "export": "Exports"
+    },
+    "panel": {
+      "events": "Workspace events",
+      "eventsHint": "Instant alerts about new events in the system, with a copy by email",
+      "preferenceHint": "Choose where to receive notices about your profile and requests",
+      "inApp": "In the portal",
+      "inAppHint": "Bell and pop-up notices in the workspace",
+      "email": "Email",
+      "always": "Always",
+      "alwaysHint": "Required emails cannot be turned off",
+      "cancel": "Cancel",
+      "close": "Close",
+      "save": "Save settings",
+      "saveShort": "Save",
+      "saved": "Notification settings saved"
+    },
+    "labels": {
+      "operator": {
+        "inquiries": "Replies to requests",
+        "exports": "Export files and subscriptions ready",
+        "publications": "Site inspections and portal news"
+      }
+    },
+    "titles": {
+      "operatorRequest": "New inquiry from an operator",
+      "imbcMessage": "New message from IMBC",
+      "imbcRequest": "New request to IMBC",
+      "requestMessage": "New message on a request",
+      "reply": "Your request received a reply",
+      "followed": "New message in a followed conversation",
+      "diligenceRequest": "New due diligence request",
+      "diligenceReady": "Due Diligence Report ready",
+      "profileReview": "New profile for review",
+      "changesReview": "Profile changes for review",
+      "surveyTask": "New site inspection task",
+      "agarTask": "New AGAR assessment task",
+      "diligenceTask": "New due diligence task",
+      "assignment": "New task assigned to you",
+      "approved": "IMBC approved your profile",
+      "revision": "IMBC requested profile changes",
+      "changesChecked": "IMBC reviewed your profile changes",
+      "agarProgramme": "AGAR programme status changed",
+      "agarStatus": "AGAR status updated",
+      "freshnessSecond": "Second request to confirm your profile",
+      "freshnessUnresponsive": "Profile marked as unresponsive",
+      "exportReady": "Manufacturer export ready",
+      "subscription": "Subscription updates",
+      "news": "Important portal news published",
+      "forecast": "Demand Forecast published",
+      "standard": "New STR or KTRE published",
+      "registration": "Manufacturer registered",
+      "invited": "User invited",
+      "blocked": "User blocked",
+      "nda": "New NDA version published",
+      "apiIssued": "API key issued",
+      "apiRevoked": "API key revoked"
+    },
+    "bodies": {
+      "certificate": "{count, plural, one {{n} certificate is nearing or past its expiry date} other {{n} certificates are nearing or past their expiry date}}",
+      "freshness": "Without a confirmation within 7 days the data status becomes Outdated",
+      "freshnessSecond": "Without a confirmation within 7 days the profile becomes Unresponsive and moves lower in search",
+      "freshnessUnresponsive": "The profile appears lower in search. Confirm the data of each section",
+      "unlocked": "The profile was unlocked for editing and left the review queue",
+      "surveyed": "Production site inspection results are available",
+      "subscriptionPause": "Subscriptions pause after three months without sign-in"
+    },
+    "critical": {
+      "account_blocked": "An account was blocked",
+      "pull_api_revoked": "A Pull API key was revoked",
+      "auth_locked_out": "Sign-in locked after failed attempts",
+      "failed": "An operation failed"
     }
   },
   "portalStandards": {
