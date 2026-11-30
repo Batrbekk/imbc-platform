@@ -4853,6 +4853,7 @@
         "equipment": "Equipment",
         "productName": "Name and Group",
         "productCategory": "Category and HS/Product Codes",
+        "productCategoryShort": "Category",
         "tnved": "HS Code",
         "kpved": "Product Classification Code"
       },

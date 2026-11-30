@@ -618,8 +618,8 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(docs.querySelector(".profile-documents-toolbar > span")?.textContent).toBe("Available to download: 5 of 9");
     expect(docs.querySelector(".profile-documents-toolbar > button.profile-section-clarify")?.textContent).toBe(P.clarify);
     expect(items[8]!.textContent).toContain("01.09.2026 — 03.09.2026");
-    expect(items[8]!.getAttribute("title")).toContain("survey.pdf");
-    expect(items[8]!.getAttribute("title")).toContain("9/4/26");
+    expect(items[8]!.textContent).toContain("survey.pdf");
+    expect(items[8]!.textContent).toContain("9/4/26");
   });
 
   it("счётчики навигации равны числу позиций, документов и контактов", async () => {
@@ -746,7 +746,8 @@ describe("телефон (NFR-14)", () => {
     const cards = Array.from(viewport.querySelectorAll("li.mobile-row-card"));
     expect(cards.length).toBe(3);
     expect(cards[0]!.textContent).toContain(P.capacity);
-    expect(cards[0]!.textContent).toContain(P.kv.productCategory);
+    // Подпись карточки телефона — «Категория», как в `mobile-cards.js` прототипа.
+    expect(cards[0]!.textContent).toContain(P.kv.productCategoryShort);
     expect(cards[0]!.textContent).toContain("Valves");
     expect(Array.from(cards[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
     expect(cards[0]!.querySelector("button.mobile-card-open")?.getAttribute("data-fa")).toBe("profile-product-details");

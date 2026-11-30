@@ -161,11 +161,13 @@ function Item({ item }: { item: DocumentItem }) {
         <DocumentCard
           title={survey("report")}
           file={s.report}
+          // Подписанный отчёт обследования — точная версия файла (OPR-10, GEN-13): имя и время загрузки остаются на виду.
           lines={[
             `${portal.date(s.visitStartedOn)}${s.visitEndedOn ? ` — ${portal.date(s.visitEndedOn)}` : ""}`,
+            <span key="name">{s.report.originalName ?? attachments("unnamed")}</span>,
             joinParts(fileLines(s.report), " · "),
+            s.report.uploadedAt ? format.dateTime(s.report.uploadedAt) : null,
           ]}
-          details={[...fileName(s.report), s.report.uploadedAt ? format.dateTime(s.report.uploadedAt) : null]}
         />
       );
     }

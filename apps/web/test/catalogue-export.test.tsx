@@ -333,10 +333,10 @@ describe("кнопки шапки по ролям (GEN-08)", () => {
     await screen.findByText(portal.emptyTitle);
     const copy = screen.queryByRole("button", { name: portal.copyLink });
     expect(copy !== null).toBe(linking);
-    // Ссылка копируется как кнопка набора, без вложенных атрибутов «только компьютер».
+    // Ссылка копируется кнопкой набора; на телефоне её прячет `data-mobile-desktop-only`, как все кнопки шапки прототипа.
     if (copy) {
       expect(copy.classList.contains("button")).toBe(true);
-      expect(copy.hasAttribute("data-mobile-desktop-only")).toBe(false);
+      expect(copy.hasAttribute("data-mobile-desktop-only")).toBe(true);
     }
     expect(screen.queryByRole("button", { name: portal.export }) !== null).toBe(exporting);
     expect(screen.queryByRole("button", { name: portal.subscribe }) !== null).toBe(subscribing);

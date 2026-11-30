@@ -4853,6 +4853,7 @@
         "equipment": "Оборудование",
         "productName": "Наименование + группа",
         "productCategory": "Категория + коды ТН ВЭД/КПВЭД",
+        "productCategoryShort": "Категория",
         "tnved": "ТН ВЭД",
         "kpved": "КПВЭД"
       },
