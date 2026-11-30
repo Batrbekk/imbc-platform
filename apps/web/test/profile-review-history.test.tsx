@@ -113,12 +113,19 @@ describe("historical review context and current editing requirements", () => {
         kind,currentRevisionId:kind==="contacts"?contacts.revisionId:null,reviewedRevisionId:kind==="contacts"?sameRevision?contacts.revisionId:uuid(19):null,reviewRequired:kind==="contacts"?true:null,appliesToCurrentRevision:kind==="contacts"&&sameRevision,items:[],decision:kind==="contacts"?{id:uuid(25),outcome:"rejected",comment:"Please correct the contacts.",decidedAt:"2026-11-15T10:00:00Z",fieldRemarks:[{path:"contacts.1.email",text:"Replace the second email"}]}:null
       }))}}
     });
-    renderRoute("/profile/contacts",{locale:"en"});
+    const {user}=renderRoute("/profile/contacts",{locale:"en"});
     await screen.findByText("Please correct the contacts.", {}, {timeout:5000});
     const inline=document.querySelector('[data-review-field="contacts.1.email"]');
     if(sameRevision){
       expect(inline?.textContent).toContain("Replace the second email");
-      expect(inline?.closest("tr")?.querySelector('input[type=email]')?.getAttribute("value")).toBe(contacts.data.contacts[1]?.email);
+      const row = inline!.closest("tr")!;
+      expect(row.dataset.manufacturerProfileRow).toBe("1");
+      expect(inline?.closest("td")?.textContent).toContain(contacts.data.contacts[1]!.email);
+      await user.click(within(row).getByRole("button"));
+      await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
+      const panel = await screen.findByRole("dialog");
+      expect((within(panel).getByRole("textbox",{name:en.profileEditor.email}) as HTMLTextAreaElement).value).toBe(contacts.data.contacts[1]!.email);
+      expect(within(panel).getByRole("note").textContent).toContain("Replace the second email");
     } else expect(inline).toBeNull();
     expect(document.querySelector('[data-review-field="contacts.0.email"]')).toBeNull();
     expect(screen.getByText(/Contact 2.*Email/i)).toBeTruthy();
