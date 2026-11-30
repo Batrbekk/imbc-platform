@@ -1,4 +1,9 @@
-import { manufacturerPreviewSchema, type ManufacturerPreview, type SectionKind } from "@imbc/contracts";
+import {
+  manufacturerPreviewSchema,
+  type ManufacturerPortal,
+  type ManufacturerPreview,
+  type SectionKind,
+} from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -6,6 +11,9 @@ import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useOwnProfileAuthority } from "@/features/profile/scope";
 import { useManufacturerPortal } from "./data";
+import { OperatorCardPreview, PreviewBanner } from "./preview-card";
+import { operatorCard } from "./preview-data";
+import { useFreshnessConfirmation } from "@/features/profile/freshness-data";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { buttonClass } from "@/portal/ui/button";
@@ -49,12 +57,28 @@ export function ManufacturerPreviewPage() {
       ) : !q.data ? (
         <p role="status">{t("load")}</p>
       ) : (
-        <PreviewContent
-          view={q.data}
-          hidden={portal.view?.profileId === q.data.profileId && !portal.view.visibleToOperators}
-        />
+        <PreviewSwitch view={q.data} portal={portal.view} />
       )}
     </>
+  );
+}
+/** Published profile: the operator card OP-03 (P:187); otherwise, and while data is incomplete, the section list. */
+function PreviewSwitch({ view, portal }: { view: ManufacturerPreview; portal: ManufacturerPortal | undefined }) {
+  const hidden = portal?.profileId === view.profileId && !portal.visibleToOperators;
+  return portal && portal.profileId === view.profileId && view.published ? (
+    <PublishedPreview view={view} portal={portal} hidden={hidden} />
+  ) : (
+    <PreviewContent view={view} hidden={hidden} />
+  );
+}
+function PublishedPreview({ view, portal, hidden }: { view: ManufacturerPreview; portal: ManufacturerPortal; hidden: boolean }) {
+  const t = useTranslations("manufacturerPortal");
+  const freshness = useFreshnessConfirmation(portal.profileId).view;
+  const company = operatorCard(view, portal, freshness?.state ?? "active");
+  return company ? (
+    <OperatorCardPreview company={company} hidden={hidden} banner={<PreviewBanner text={t(hidden ? "previewHidden" : "previewPublished")} />} />
+  ) : (
+    <PreviewContent view={view} hidden={hidden} />
   );
 }
 export function PreviewContent({
