@@ -18,6 +18,7 @@ import { applyAppRoleGrants } from "../src/database/app-role.js";
 import { OperatorRequestsService } from "../src/modules/operator-requests/operator-requests.service.js";
 import * as controllers from "../src/modules/operator-requests/operator-requests.controller.js";
 import { resetDatabase } from "./support/database.js";
+import { expectCurrentPolicyUpgrade, type StoredPolicy } from "./support/policy-upgrade.js";
 import { writeNativeArtifact } from "./support/native-artifacts.js";
 import { assertNativeMailpit, assertNativeTestUrl } from "./support/native-cohort.js";
 import {
@@ -42,25 +43,6 @@ function nativeRequestError(error: unknown): unknown {
   return error;
 }
 const uuid = () => randomUUID();
-type StoredPolicy = { id: string; role: string; data_class: string; action: string; condition: string; effect: string };
-
-/** AUD-03 replaces one key; every other historical row (including its UUID) must survive verbatim. */
-function expectCurrentPolicyUpgrade(before: StoredPolicy[], after: StoredPolicy[]) {
-  const audit = (row: StoredPolicy) => row.role === "administrator" && row.action === "audit.read";
-  const retired = before.filter(audit), introduced = after.filter(audit);
-  expect(retired).toEqual([{
-    id: expect.any(String), role: "administrator", data_class: "e_administration",
-    action: "audit.read", condition: "account_events", effect: "allow",
-  }]);
-  expect(introduced).toEqual([{ ...retired[0], id: expect.any(String), condition: "none" }]);
-  expect(introduced[0]!.id).not.toBe(retired[0]!.id);
-  const oldIds = new Set(before.map(row => row.id));
-  const retained = after.filter(row => oldIds.has(row.id));
-  const unchanged = before.filter(row => row.id !== retired[0]!.id);
-  expect(retained).toEqual(unchanged);
-  return { retained, unchanged, retired: retired[0]!, introduced: introduced[0]! };
-}
-
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
   "OPR25–30 IMBC17/18 Requests across the historical Release 1 boundary on the current journal",
   () => {

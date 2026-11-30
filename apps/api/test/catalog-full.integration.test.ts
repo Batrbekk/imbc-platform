@@ -14,7 +14,7 @@ import {getTableConfig} from 'drizzle-orm/pg-core';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
-import {ownPersonnelSchema,catalogOverviewSchema,RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
+import {ownPersonnelSchema,catalogOverviewSchema,PRE_REQUESTS_POLICY_RULES,RELEASE_POLICY_RULES,catalogDownloadContext,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogSearchReadSchema,catalogFilterSchema,catalogPublicCompanySchema,catalogObserverCompanySchema,catalogInternalCompanySchema,catalogPullPageSchema,catalogPublicPageSchema,ownMainInformationSchema,ownProductsSchema} from '@imbc/contracts';
 import type {AuthUser} from '../src/modules/auth/auth.types.js';
 import type {Database} from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
@@ -33,6 +33,7 @@ import {createVerifiedFixtureWorkflow} from './support/verified-fixture.js';
 import {openTestPool,resetDatabase,migrateThrough} from './support/database.js';
 import {startHttp,type HttpStand} from './support/http.js';
 import {nativeContext} from './support/native-cohort.js';
+import {expectCurrentPolicyUpgrade,type StoredPolicy} from './support/policy-upgrade.js';
 import {writeNativeArtifact,nativeArtifactPath} from './support/native-artifacts.js';
 import ExcelJS from 'exceljs';
 import {catalogPolicySnapshot,authorizeCatalogReader} from '../src/modules/catalog/catalog-reader.js';
@@ -108,7 +109,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   storage.set(incoming.storage_key,incomingBytes);await pool.query('update file_version set checksum=$1,byte_size=$2 where id=$3',[createHash('sha256').update(incomingBytes).digest('hex'),incomingBytes.length,incoming.id]);
   const sourceBefore=(await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows,
     personnelBefore=(await pool.query('select to_jsonb(p) as row from personnel p order by id')).rows,
-    policyBefore=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows,
+    policyBefore=(await pool.query<{row:StoredPolicy}>('select to_jsonb(p) as row from policy_rule p order by id')).rows,
     journalBefore=(await pool.query('select * from drizzle.__drizzle_migrations order by id')).rows;
   await migrateThrough(pool,'0062_agar_program_participant');
   await pool.query(`create role ${pg.escapeIdentifier(role)} login password '${password}'`);
@@ -127,18 +128,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const releaseJournal=JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json',import.meta.url),'utf8')).entries as {tag:string;when:number}[];
   expect((await pool.query('select to_jsonb(m) as row from main_information m order by id')).rows).toEqual(sourceBefore.map(({row})=>({row:{...row,company_description:null,logo_file_id:null}})));
   expect((await pool.query('select to_jsonb(p) as row from personnel p order by id')).rows).toEqual(personnelBefore.map(({row})=>({row:{...row,citizen_count:null}})));
-  const policyAfter=(await pool.query('select to_jsonb(p) as row from policy_rule p order by id')).rows;
-  const existingPolicies=new Set(policyBefore.map(({row})=>row.id));
-  expect(policyAfter.filter(({row})=>existingPolicies.has(row.id))).toEqual(policyBefore);
-  // Exact current generation, including later portal policies; IDs and historic rows were checked above.
+  const policyAfter=(await pool.query<{row:StoredPolicy}>('select to_jsonb(p) as row from policy_rule p order by id')).rows;
+  const historic=policyBefore.map(({row})=>row), current=policyAfter.map(({row})=>row);
+  const transition=expectCurrentPolicyUpgrade(historic,current);
+  // Historical and current keys/effects must be exact, independently of the UUID continuity check.
   const normalizePolicy=(role:string,dataClass:string,action:string,condition:string,effect:string)=>[role,dataClass,action,condition,effect].join('|');
-  expect(policyAfter.map(({row:p})=>normalizePolicy(p.role,p.data_class,p.action,p.condition,p.effect)).sort())
-    .toEqual(RELEASE_POLICY_RULES.map(p=>normalizePolicy(p.role,p.dataClass,p.action,p.condition,p.effect)).sort());
+  const storedKeys=(rows:StoredPolicy[])=>rows.map(p=>normalizePolicy(p.role,p.data_class,p.action,p.condition,p.effect)).sort();
+  const expectedKeys=(rules:typeof RELEASE_POLICY_RULES)=>rules.map(p=>normalizePolicy(p.role,p.dataClass,p.action,p.condition,p.effect)).sort();
+  expect(storedKeys(historic)).toEqual(expectedKeys(PRE_REQUESTS_POLICY_RULES));
+  expect(storedKeys(current)).toEqual(expectedKeys(RELEASE_POLICY_RULES));
   expect(journalAfter.slice(0,journalBefore.length)).toEqual(journalBefore);
   expect(journalAfter.map(({hash,created_at})=>({hash,created_at}))).toEqual(releaseJournal.map(({tag,when})=>({
     hash:createHash('sha256').update(readFileSync(new URL(`../drizzle/${tag}.sql`,import.meta.url))).digest('hex'),created_at:String(when),
   })));
-  writeNativeArtifact('migration40-boundary.json',JSON.stringify({boundary:'actual joined PostgreSQL journal',sourceBefore:sha(sourceBefore),policyBefore:sha(policyBefore),journalBefore:sha(journalBefore),journalAfter:sha(journalAfter)}));
+  writeNativeArtifact('migration40-boundary.json',JSON.stringify({
+   boundary:'actual joined PostgreSQL journal',sourceBefore:sha(sourceBefore),policyBefore:sha(policyBefore),policyAfter:sha(policyAfter),
+   historicalPolicies:historic.length,unchangedPolicies:transition.retained.length,currentPolicies:current.length,
+   auditReadReplacement:{retired:transition.retired,introduced:transition.introduced},
+   journalBefore:sha(journalBefore),journalAfter:sha(journalAfter),
+  }));
   w=await createVerifiedFixtureWorkflow(pool);await w.verify(g);await w.green(g);
   for(const kind of ['operator','observer','director','expert','administrator']as const)await actor(kind);
   await applyAppRoleGrants(pool,role);
