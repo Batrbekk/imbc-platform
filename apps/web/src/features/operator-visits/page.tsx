@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { z } from "zod";
 import { PageTitle } from "@/components/app/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +20,6 @@ import {
 import { useMe, meKey, type Me } from "@/lib/session";
 import { ApiError } from "@/lib/api";
 import { discardIfCurrent, useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
-import { cn } from "@/lib/utils";
 import { sameVisitActor, visitTerminal } from "./authority";
 import {
   readVisitActor,
@@ -35,6 +34,13 @@ import {
 } from "./api";
 import { VisitEditor, type VisitDraft } from "./editor";
 import { VisitRecord } from "./record";
+import { SurveyReport } from "@/features/site-survey/report";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { DataTable } from "@/portal/ui/data-table";
+import { Badge } from "@/portal/ui/badge";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { Icon } from "@/portal/ui/icon";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { VisitFailure } from "./feedback";
 import { VisitDecision } from "./decision";
 export function OperatorVisitsPage({ profileId, staff }: { profileId: string; staff: boolean }) {
@@ -346,13 +352,14 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
   const busy = editing || selected !== null || opening,
     canCreate = !staff && !blocked && !list.isFetching && !list.isError && !!list.data;
   return (
-    <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4">
+    // Portal page frame (no prototype screen: SME reviews operator visits, OPR-22, IMBC-04, delta v1.4).
+    <section className="space-y-5" data-screen="SME-VISITS">
       <PageTitle title={t("title")} />
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")} to={back.to}>
-        {t(back.label)}
-      </Link>
-      <p className="text-sm text-muted-foreground">{t(staff ? "staffHint" : "operatorHint")}</p>
+      <PortalPageTitle
+        title={list.data?.organizationName ?? t("title")}
+        subtitle={t(staff ? "staffHint" : "operatorHint")}
+        actions={<Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link>}
+      />
       {valid && !blocked && staff && actor.role === "expert" && <StaffOperatorActivity profileId={profileId} actor={actor} kind="visit" />}
       {!valid ? (
         <VisitFailure error={new ApiError(404, "not_found", "")} />
@@ -365,30 +372,34 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
       ) : (
         list.data && (
           <>
-            <h2 className="text-lg font-medium wrap-anywhere">{list.data.organizationName}</h2>
+            <h2 className="section-title">{t("title")}</h2>
             {canCreate && (
               <Button className="w-fit" disabled={busy} onClick={(e) => void open(null, e.currentTarget)}>
                 {t("create")}
               </Button>
             )}
             {list.data.items.length === 0 ? (
-              <p>{t("empty")}</p>
+              <EmptyState title={t("empty")} />
             ) : (
-              <ul className="space-y-3">
-                {list.data.items.map((row) => (
-                  <li key={row.id} className="min-w-0 rounded-lg border p-4">
-                    <VisitRecord row={row} />
-                    <Button
-                      variant="outline"
-                      className="mt-3"
-                      disabled={busy}
-                      onClick={(e) => void open(row, e.currentTarget)}
-                    >
-                      {t("details")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <DataTable
+                rows={list.data.items}
+                rowKey={(row) => row.id}
+                empty={t("empty")}
+                columns={[
+                  ...(staff ? [{ id: "operator", header: t("operator"), cell: (row: VisitRow) => ("operatorOrganizationName" in row ? row.operatorOrganizationName : "—") }] : []),
+                  { id: "visited", header: t("visitedOn"), cell: (row: VisitRow) => format.date(row.visitedOn) },
+                  { id: "author", header: t("recordedBy"), cell: (row: VisitRow) => (
+                    <div className="sme-cell"><strong>{row.recordedByName ?? t("unknownAuthor")}</strong><small>{format.dateTime(row.recordedAt)}</small></div>) },
+                  { id: "file", header: t("file"), cell: (row: VisitRow) => <SurveyReport file={row.file} label={t("file")} /> },
+                  ...(staff ? [{ id: "decision", header: t("decision"), cell: (row: VisitRow) =>
+                    "decision" in row
+                      ? <Badge label={t(`states.${row.decision}`)} tone={row.decision === "validated" ? "success" : row.decision === "rejected" ? "danger" : "warning"} />
+                      : "—" }] : []),
+                ]}
+                rowActions={(row) => (
+                  <PortalButton small icon="arrow-right" label={t("details")} disabled={busy} onClick={(e) => void open(row, e.currentTarget)} />
+                )}
+              />
             )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -498,7 +509,7 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
           }
         />
       )}
-    </div>
+    </section>
   );
 }
 import { VisitHistory } from "./history";
