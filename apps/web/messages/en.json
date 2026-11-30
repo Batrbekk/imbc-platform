@@ -607,6 +607,7 @@
       "adata_read_completed": "Adata data received",
       "external_checks_read": "External checks viewed",
       "external_checks_run": "External check run",
+      "external_sync_run": "Adata and e-Ondiris sync",
       "file_downloaded": "File downloaded",
       "file_read": "File opened",
       "file_orphan_purged": "Unused file purged",

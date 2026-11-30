@@ -607,6 +607,7 @@
       "adata_read_completed": "Получены данные Adata",
       "external_checks_read": "Просмотр внешних проверок",
       "external_checks_run": "Запуск внешней проверки",
+      "external_sync_run": "Синхронизация Adata и e-Ondiris",
       "file_downloaded": "Скачан файл",
       "file_read": "Открыт файл",
       "file_orphan_purged": "Удалён неиспользуемый файл",

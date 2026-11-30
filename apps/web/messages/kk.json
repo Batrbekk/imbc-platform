@@ -607,6 +607,7 @@
       "adata_read_completed": "Adata деректері алынды",
       "external_checks_read": "Сыртқы тексерулерді қарау",
       "external_checks_run": "Сыртқы тексеруді іске қосу",
+      "external_sync_run": "Adata және e-Ondiris синхрондауы",
       "file_downloaded": "Файл жүктеп алынды",
       "file_read": "Файл ашылды",
       "file_orphan_purged": "Пайдаланылмаған файл жойылды",
