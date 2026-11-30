@@ -417,12 +417,14 @@ export function CreateOrganizationDialog() {
 
 type OrganizationInput = {
   name: string;
+  note?: string;
   type: (typeof CREATABLE_ORGANIZATION_TYPES)[number];
   isMajorOperator: boolean;
 };
 
 function OrganizationForm({ action, close }: { action: Action<OrganizationInput>; close: () => void }) {
-  const t = useTranslations("adminAccounts");
+  const t = useTranslations("adminAccounts"), detail=useTranslations("adminOrganizationDetail");
+  const [note,setNote]=useState("");
   const problem = useProblemMessage();
   const id = useId();
   const [name, setName] = useState("");
@@ -432,7 +434,7 @@ function OrganizationForm({ action, close }: { action: Action<OrganizationInput>
   const [focusRequest, setFocusRequest] = useState(0);
   const code = problemCode(action.error);
   const submit = () => {
-    const parsed = createOrganizationSchema.safeParse({ name, type, isMajorOperator: type === "operator" && major });
+    const parsed = createOrganizationSchema.safeParse({ name, type, isMajorOperator: type === "operator" && major, ...(note.trim()?{note}: {}) });
     if (!parsed.success) {
       setNameInvalid(issueFields(parsed.error.issues).has("name"));
       setFocusRequest((n) => n + 1);
@@ -469,6 +471,7 @@ function OrganizationForm({ action, close }: { action: Action<OrganizationInput>
         }}
         error={nameError}
       />
+      <TextField id={id+"-note"} label={detail("note")} maxLength={500} value={note} onChange={setNote}/>
       <SelectField
         id={`${id}-type`}
         label={t("organizationType")}

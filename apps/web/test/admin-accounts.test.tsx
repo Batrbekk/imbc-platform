@@ -1412,3 +1412,32 @@ describe("кабинет администратора: диалоги и стр�
     );
   });
 });
+
+it("ADM-03: open an organization, save an admin note, and reconcile a conflicting edit",async()=>{
+  const org=ACCOUNTS.organizations.find(o=>o.type==="observer")!;
+  const path="/api/v1/admin/organizations/"+org.id;
+  let value={id:org.id,name:org.name,type:org.type,isMajorOperator:false,note:"initial.local",members:org.accounts.length,canEdit:true,canRename:true};
+  let conflict=false;
+  const calls=stubAdmin({
+    ["GET "+path]:()=>new Response(JSON.stringify(value),{headers:{"content-type":"application/json"}}),
+    ["PUT "+path]:(_url,init)=>{
+      if(conflict){value={...value,note:"current.local"};return new Response(JSON.stringify({code:"organization_changed"}),{status:409,headers:{"content-type":"application/problem+json"}});}
+      const change=JSON.parse(String(init?.body));value={...value,name:change.name,note:change.note};
+      return new Response(JSON.stringify(value),{headers:{"content-type":"application/json"}});
+    },
+  });
+  const {user}=renderRoute("/admin/accounts?tab=organizations",{locale:"en"});
+  await user.click(await screen.findByRole("button",{name:org.name}));
+  const panel=within(await screen.findByRole("dialog"));
+  expect(await panel.findByText("initial.local")).toBeTruthy();
+  await user.click(panel.getByRole("button",{name:"Edit organization"}));
+  const field=panel.getByLabelText("Domain / note");
+  await user.clear(field); await user.type(field,"saved.local"); await user.click(panel.getByRole("button",{name:"Save"}));
+  expect(await panel.findByText("saved.local")).toBeTruthy();
+  expect(sent(calls,"PUT",path)).toEqual([{name:org.name,note:"saved.local",expected:{name:org.name,note:"initial.local"}}]);
+  conflict=true;
+  await user.click(panel.getByRole("button",{name:"Edit organization"}));
+  await user.type(panel.getByLabelText("Domain / note"),"x"); await user.click(panel.getByRole("button",{name:"Save"}));
+  expect(await panel.findByRole("alert")).toBeTruthy();
+  expect(await panel.findByText("current.local")).toBeTruthy();
+});

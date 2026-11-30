@@ -253,3 +253,9 @@ export const apiAccess = pgTable(
     check('api_access_purpose_ck',sql`${t.purpose} is null or char_length(btrim(${t.purpose})) between 1 and 160`),
   ],
 );
+
+/** ADM-03: private administrative note; it is displayed as text, never used as an email/domain access policy. */
+export const adminOrganizationNote = pgTable('admin_organization_note', {
+  organizationId: uuid('organization_id').primaryKey().references(() => organizations.id),
+  note: text('note').notNull(),
+}, t => [check('admin_organization_note_length_ck',sql`char_length(${t.note}) between 1 and 500`)]);

@@ -1,5 +1,5 @@
-import { createOrganizationSchema, imbcMailboxSchema, majorOperatorSchema } from '@imbc/contracts';
-import { Body, Controller, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
+import { editOrganizationSchema, createOrganizationSchema, imbcMailboxSchema, majorOperatorSchema } from '@imbc/contracts';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { auditIp } from '../../common/audit-ip.js';
@@ -19,6 +19,19 @@ export class OrganizationsController {
   @Can('accounts.manage')
   async create(@Auth() auth: AuthContext, @Body() body: unknown, @Req() req: Request) {
     return this.organizations.create(auth.user, parseOrThrow(createOrganizationSchema, body), auditIp(req));
+  }
+
+  @Get('organizations/:id')
+  @Header('Cache-Control', 'private, no-store')
+  @Can('accounts.manage')
+  detail(@Auth() auth: AuthContext, @Param('id') id: string, @Req() req: Request) {
+    return this.organizations.detail(auth.user,id,auditIp(req));
+  }
+
+  @Put('organizations/:id')
+  @Can('accounts.manage')
+  update(@Auth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    return this.organizations.update(auth.user,id,parseOrThrow(editOrganizationSchema,body),auditIp(req));
   }
 
   @Put('organizations/:id/major-operator')

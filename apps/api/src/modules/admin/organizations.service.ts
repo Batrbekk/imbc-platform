@@ -1,5 +1,5 @@
 import {
-  type AdminOrganizationResult,
+  type AdminOrganizationResult, type EditOrganizationInput, type OrganizationDetail, organizationDetailSchema,
   adminOrganizationResultSchema,
   type CreateOrganizationInput,
   createOrganizationSchema,
@@ -15,7 +15,7 @@ import { parseResponse } from '../../common/response.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
 import { databaseErrorSummary, uniqueViolation } from '../../database/pg-errors.js';
-import { organizations } from '../../database/schema/index.js';
+import { adminOrganizationNote, organizations, userAccounts } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 const notCanonicalMajor = () => new ProblemException(409, 'major_operator_not_canonical', 'Основными операторами могут быть только NCOC, TCO и KPO');
@@ -34,6 +34,7 @@ export { auditActorDenial, busy, isUuid, lockActor, notFound } from '../../commo
 /** Маршруты администратора, как их пишет в аудит отказ SessionGuard (`req.route.path`). */
 export const ADMIN_ROUTES = {
   createOrganization: '/api/v1/admin/organizations',
+  organization: '/api/v1/admin/organizations/:id',
   majorOperator: '/api/v1/admin/organizations/:id/major-operator',
   imbcMailbox: '/api/v1/admin/imbc-mailbox',
   invite: '/api/v1/admin/accounts',
@@ -93,6 +94,49 @@ export class OrganizationsService {
     return (await tx.execute(sql`select exists(select 1 from canonical_major_operator where organization_id=${id}) as member`)).rows[0]?.member === true;
   }
 
+  private async lockedDetail(tx: Database,id: string,mode: "share"|"update"="update"):Promise<OrganizationDetail> {
+    // Parent lock also serializes first-note creation and the compare-and-swap with another administrator.
+    const [org] = await tx.select(ORGANIZATION_COLUMNS).from(organizations).where(eq(organizations.id,id)).for(mode);
+    if(!org) throw notFound();
+    const [meta] = await tx.select({note:adminOrganizationNote.note}).from(adminOrganizationNote).where(eq(adminOrganizationNote.organizationId,id));
+    const [count] = await tx.select({value:sql<number>`count(*)::int`}).from(userAccounts).where(eq(userAccounts.organizationId,id));
+    const canEdit = org.type==='operator' || org.type==='observer';
+    return parseResponse(organizationDetailSchema,{...org,note:meta?.note??'',members:count!.value,canEdit,
+      canRename:canEdit && !(await this.canonicalMajorMember(tx,id))},'организация');
+  }
+
+  async detail(actor:AuthUser,id:string,ip:string|null):Promise<OrganizationDetail> {
+    if(!isUuid(id)) throw notFound();
+    return this.transaction(actor,ADMIN_ROUTES.organization,ip,tx=>this.lockedDetail(tx,id,"share"));
+  }
+
+  async update(actor:AuthUser,id:string,input:EditOrganizationInput,ip:string|null):Promise<OrganizationDetail> {
+    if(!isUuid(id)) throw notFound();
+    try {
+      return await this.transaction(actor,ADMIN_ROUTES.organization,ip,async tx=>{
+        const before=await this.lockedDetail(tx,id);
+        if(!before.canEdit || (!before.canRename && input.name!==before.name))
+          throw new ProblemException(409,'organization_identity_managed','Название системной организации менять нельзя');
+        if(before.name!==input.expected.name || before.note!==input.expected.note)
+          throw new ProblemException(409,'organization_changed','Организация изменилась. Обновите карточку.');
+        if(before.name===input.name && before.note===input.note) return before;
+        if(before.name!==input.name) await tx.update(organizations).set({name:input.name}).where(eq(organizations.id,id));
+        if(before.note!==input.note) {
+          if(input.note) await tx.insert(adminOrganizationNote).values({organizationId:id,note:input.note})
+            .onConflictDoUpdate({target:adminOrganizationNote.organizationId,set:{note:input.note}});
+          else await tx.delete(adminOrganizationNote).where(eq(adminOrganizationNote.organizationId,id));
+        }
+        await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'organization.updated',
+          objectType:'organization',objectId:id,diff:{oldName:before.name,newName:input.name,noteChanged:before.note!==input.note},
+          isAccountEvent:true,ip},tx);
+        return {...before,name:input.name,note:input.note};
+      });
+    } catch(error) {
+      if(uniqueViolation(error)==='organizations_name_uq') throw new ProblemException(409,'organization_exists','Организация с таким названием уже есть');
+      throw error;
+    }
+  }
+
   /** Новая организация оператора или наблюдателя (ADM-03); то же имя того же типа — 409 (`organizations_name_uq`). */
   async create(
     actor: AuthUser,
@@ -108,6 +152,7 @@ export class OrganizationsService {
           .insert(organizations)
           .values({ type: input.type, name: input.name, isMajorOperator: input.isMajorOperator })
           .returning(ORGANIZATION_COLUMNS);
+        if(input.note) await tx.insert(adminOrganizationNote).values({organizationId:row!.id,note:input.note});
         await this.audit.record(
           {
             userId: actor.id,

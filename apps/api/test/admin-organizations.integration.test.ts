@@ -158,6 +158,23 @@ describe.skipIf(!databaseUrl)(
       };
     }, 60000);
 
+    it('ADM-03: сохраняет карточку, не затирает одновременную правку и не меняет организацию производителя или IMBC', async()=>{
+      const ctrl=organizationsController();
+      const created=(await ctrl.create(admin,{type:'observer',name:'Org editor '+randomUUID(),note:'initial.local'},REQUEST)).organization;
+      const before=await ctrl.detail(admin,created.id,REQUEST);
+      expect(before).toMatchObject({members:0,canEdit:true,canRename:true,note:'initial.local'});
+      const expected={name:before.name,note:before.note},input={expected,name:'Renamed '+randomUUID(),note:'edited.local'};
+      const results=await Promise.allSettled([ctrl.update(admin,created.id,input,REQUEST),ctrl.update(admin,created.id,input,REQUEST)]);
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      expect(results.find(r=>r.status==='rejected')).toMatchObject({reason:{code:'organization_changed'}});
+      expect(await ctrl.detail(admin,created.id,REQUEST)).toMatchObject({name:input.name,note:'edited.local'});
+      expect(await audits('organization.updated',created.id)).toHaveLength(1);
+      const imbc=await ctrl.detail(admin,imbcId,REQUEST);
+      expect(imbc.canEdit).toBe(false);
+      expect((await problem(ctrl.update(admin,imbcId,{name:'Changed',note:'',expected:{name:imbc.name,note:imbc.note}},REQUEST))).code).toBe('organization_identity_managed');
+      expect(JSON.stringify(await audits('organization.updated',created.id))).not.toContain('edited.local');
+    });
+
     beforeEach(() => {
       keycloak = {
         createUser: vi.fn<Keycloak['createUser']>(async () => randomUUID()),

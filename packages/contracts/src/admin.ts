@@ -57,11 +57,14 @@ export const INVITABLE_ROLES = {
 } as const satisfies Record<Exclude<OrganizationType, 'manufacturer'>, readonly Role[]>;
 
 /** Новая организация (ADM-03): отметка major operator — только у оператора (GEN-05). */
+const adminOrganizationNoteText = z.string().trim().max(500).refine(v => !/[\u0000-\u001f\u007f]/.test(v));
+
 export const createOrganizationSchema = z
   .object({
     name: z.string().trim().min(2).max(300),
     type: z.enum(CREATABLE_ORGANIZATION_TYPES),
     isMajorOperator: z.boolean().default(false),
+    note: adminOrganizationNoteText.optional(),
   })
   .strict()
   .refine((v) => v.type === 'operator' || !v.isMajorOperator, {
@@ -126,6 +129,8 @@ export const ADMIN_PROBLEM_CODES = [
   'bad_origin',
   'not_found',
   'organization_exists',
+  'organization_changed',
+  'organization_identity_managed',
   'not_operator',
   'major_operator_limit',
   'major_operator_not_canonical',
@@ -144,3 +149,15 @@ export const ADMIN_PROBLEM_CODES = [
   'internal',
 ] as const;
 export type AdminProblemCode = (typeof ADMIN_PROBLEM_CODES)[number];
+
+const organizationEditorValues = z.strictObject({
+  name: z.string().trim().min(2).max(300).refine(v => !/[\u0000-\u001f\u007f]/.test(v)),
+  note: adminOrganizationNoteText,
+});
+export const editOrganizationSchema = organizationEditorValues.extend({ expected: organizationEditorValues });
+export type EditOrganizationInput = z.infer<typeof editOrganizationSchema>;
+export const organizationDetailSchema = z.strictObject({
+  id:z.uuid(), name:z.string(), type:z.enum(ORGANIZATION_TYPES), isMajorOperator:z.boolean(),
+  note:adminOrganizationNoteText, members:z.int().nonnegative(), canEdit:z.boolean(), canRename:z.boolean(),
+});
+export type OrganizationDetail = z.infer<typeof organizationDetailSchema>;

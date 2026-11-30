@@ -27,6 +27,8 @@ export const ADMIN_PROBLEM_MESSAGES: Record<AdminProblemCode, ProblemMessage> = 
   bad_origin: "requestError",
   not_found: "not_found",
   organization_exists: "organization_exists",
+  organization_changed: "organization_changed",
+  organization_identity_managed: "organization_identity_managed",
   not_operator: "not_operator",
   major_operator_not_canonical: "major_operator_not_canonical",
   major_operator_limit: "major_operator_limit",

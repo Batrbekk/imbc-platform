@@ -1,0 +1,6 @@
+// ADM-03. Administrative metadata is separate from the identity, mail routing and access policy.
+// Visible only through the account-management API; editing code rechecks session, role and expected values.
+Table admin_organization_note {
+  organization_id uuid [pk, ref: > organizations.id]
+  note text [not null, note: '1–500 characters; empty text removes the note.']
+}
