@@ -391,7 +391,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(searches(api)).toHaveLength(2);
   });
 
-  it("селект «Уровень»: профильные Tier 1/2 и отдельная квалификация продукции Tier 3 (OPR-02)", async () => {
+  it("селект «Уровень»: Tier 1/2/3; «Tier 3» — уровень компании или продукция Tier 3 (OPR-02, прототип tierMatches)", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?tier=tier_1", { locale: "en" });
 
@@ -415,14 +415,15 @@ describe("каталог (OPR-04, OPR-05)", () => {
     ]);
     await user.click(screen.getByRole("button", { name: `${en.portal.catalogue.tierLabel}: ${en.portal.catalogue.tier.tier_2}` }));
     await user.click(await screen.findByRole("option", { name: en.portal.catalogue.tier.tier_3 }));
-    await waitFor(() => expect(router.state.location.search).toBe("?productTier3=true"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?productTier3=true&pageSize=20"));
+    // Решение владельца 30.11.2026: у читателя продукции Tier 3 сервер объединяет оба признака через OR.
+    await waitFor(() => expect(router.state.location.search).toBe("?tier=tier_3&productTier3=true"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?tier=tier_3&productTier3=true&pageSize=20"));
 
   });
 
   it("неизвестный тир в адресе не ломает страницу: значение отбрасывается до запроса", async () => {
     const api = stubCatalog();
-    renderRoute("/catalog?tier=tier_3,tier_2&region=KZ-ATY", { locale: "en" });
+    renderRoute("/catalog?tier=tier_4,tier_2&region=KZ-ATY", { locale: "en" });
 
     expect(await screen.findByText("ТОО Сталь")).toBeTruthy();
     expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&tier=tier_2&pageSize=20"]);

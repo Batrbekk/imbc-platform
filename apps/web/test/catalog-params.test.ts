@@ -43,8 +43,10 @@ describe("фильтры каталога в адресе", () => {
   });
 
   it("неизвестный тир из адреса отбрасывается до запроса: API ответил бы 400", () => {
-    expect(serializeCatalog(loadCatalog("?tier=tier_3"))).toBe("");
-    expect(serializeCatalog(loadCatalog("?tier=tier_3,tier_2"))).toBe("?tier=tier_2");
+    // Tier 3 компании допустим (решение владельца 30.11.2026); неизвестное значение — tier_4.
+    expect(serializeCatalog(loadCatalog("?tier=tier_3"))).toBe("?tier=tier_3");
+    expect(serializeCatalog(loadCatalog("?tier=tier_4"))).toBe("");
+    expect(serializeCatalog(loadCatalog("?tier=tier_4,tier_2"))).toBe("?tier=tier_2");
   });
 
   it("размер страницы — один из 10, 20, 50, 100; другое значение отбрасывается, умолчания нет (OPR-06)", () => {

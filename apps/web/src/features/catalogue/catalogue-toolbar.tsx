@@ -112,6 +112,8 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
     { value: "", label: t("certificateAll") },
     ...withSelected(labels.certificateOptions, filters.cert.length === 1 ? filters.cert : []),
   ];
+  // «Tier 3» прототипа (`tierMatches`): уровень компании Tier 3 (выбор эксперта, решение владельца 30.11.2026) или,
+  // у читателя tier.read_products, продукция Tier 3 — сервер объединяет tier=tier_3 и productTier3=true через OR.
   const tier = filters.productTier3 === true && canReadProductTier ? "tier_3" : filters.tier.length === 1 ? filters.tier[0]! : "";
   const groups = COMMODITY_GROUPS.map((value) => ({ value, label: t("groupValue", { group: value }) }));
   const sort = SORTS.find((item) => item.value === filters.sort) ?? SORTS[0];
@@ -241,10 +243,10 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
                   { value: "", label: t("tierAll") },
                   { value: "tier_1", label: t("tier.tier_1") },
                   { value: "tier_2", label: t("tier.tier_2") },
-                  ...(canReadProductTier ? [{ value: "tier_3", label: t("tier.tier_3") }] : []),
+                  { value: "tier_3", label: t("tier.tier_3") },
                 ]}
                 onChange={(value) => write({
-                  tier: value === "tier_1" || value === "tier_2" ? [value] : [],
+                  tier: value === "tier_1" || value === "tier_2" || value === "tier_3" ? [value] : [],
                   productTier3: value === "tier_3" && canReadProductTier ? true : null,
                 })}
                 label={t("tierLabel")}

@@ -264,9 +264,10 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const pct = all ? t("percent", { value: fmt.decimal((100 * data.total / all).toFixed(1)) }) : "—";
-  const addFilter = (key: string, value: string) => {
+  const addFilter = (key: string, value: string, more: Record<string, string> = {}) => {
     const params = new URLSearchParams(query);
     params.set(key, value);
+    for (const [k, v] of Object.entries(more)) params.set(k, v);
     return `/catalog?${params}`;
   };
   const tiles = [
@@ -276,7 +277,7 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
     { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
     { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap gap-1">
       {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums"
-        to={addFilter("productTier3", "true")}>{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</Link>}
+        to={addFilter("productTier3", "true", { tier: "tier_3" })}>{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</Link>}
     </span>, icon: "shield-check" },
     { id: "catalogue-share", label: t("share"), value: pct, caption: t("shareOf", { total: fmt.number(all) }), icon: "chart-pie" },
   ];

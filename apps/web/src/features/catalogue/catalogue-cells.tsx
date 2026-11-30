@@ -8,6 +8,7 @@ import {
   type Locale,
   type Role,
 } from "@imbc/contracts";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -20,6 +21,8 @@ import { CompanyLogo } from "@/portal/ui/logo";
 import { MobileRowCard } from "@/portal/ui/mobile-cards";
 import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
+
+import { TierChangePanel } from "@/features/profile-tier/tier-change-panel";
 
 import type { CatalogueLabels } from "./catalogue-labels";
 import { FreshnessStatusBadge } from "./freshness-badge";
@@ -117,10 +120,16 @@ function RegionCellContent({ row, labels }: { row: CatalogueRow; labels: Catalog
   );
 }
 
-/** Меню строки: «Открыть профиль» и, у оператора на компьютере, «Запросить данные» (GEN-08: права проверяет сервер). */
+/**
+ * Меню строки: «Открыть профиль»; у оператора на компьютере — «Запросить данные»; у эксперта IMBC на компьютере —
+ * «Провести Due Diligence» и «Изменить Tier» (прототип `sme.js companyMenuItems`, на телефоне этих пунктов нет).
+ * GEN-08: права проверяет сервер, меню только прячет недоступное.
+ */
 export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow; search: string; role: Role; small: boolean }) {
   const t = useTranslations("portal.ui.rowActions");
+  const sme = useTranslations("smeTier");
   const navigate = useNavigate();
+  const [tierOpen, setTierOpen] = useState(false);
   const items: RowMenuItem[] = [
     {
       id: "company-open",
@@ -137,7 +146,41 @@ export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow
       onSelect: () =>
         void navigate(`/operator/requests/manufacturer?profile=${row.profileId}`, { state: { from: `/catalog${search}` } }),
     });
-  return <RowMenu fa="company-menu" fv={row.profileId} name={row.nameRu} items={items} />;
+  const expert = role === "expert" && !small;
+  if (expert && can(role, "external_checks.run") !== null)
+    items.push({
+      id: "sme-dd",
+      label: sme("ddAction"),
+      icon: "shield-check",
+      // Компания выбирается в панели «Запросить проверку» журнала DD (в адрес не попадает).
+      onSelect: () =>
+        void navigate("/imbc/due-diligence?new=1", {
+          state: { from: `/catalog${search}`, ddCompany: { profileId: row.profileId, bin: row.bin, name: row.nameRu } },
+        }),
+    });
+  // Решение владельца 30.11.2026: Tier выбирает эксперт; у неопубликованного профиля уровня ещё нет.
+  const published = row.view !== "internal" || row.profileStatus === "verified";
+  if (expert && can(role, "tier.edit", "c_imbc") !== null)
+    items.push({
+      id: "sme-status",
+      label: sme("title"),
+      icon: "sliders-horizontal",
+      ...(published ? {} : { disabledReason: sme("notVerified") }),
+      onSelect: () => setTierOpen(true),
+    });
+  return (
+    <>
+      <RowMenu fa="company-menu" fv={row.profileId} name={row.nameRu} items={items} />
+      <TierChangePanel
+        open={tierOpen}
+        profileId={row.profileId}
+        companyName={row.nameRu}
+        current={row.tier ?? null}
+        surveyed={row.siteSurveyed}
+        onClose={() => setTierOpen(false)}
+      />
+    </>
+  );
 }
 
 /** Ячейки строки таблицы: `<tr>` целиком. */

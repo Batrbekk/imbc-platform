@@ -1,7 +1,7 @@
 import { type SmeDiligenceRun } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { PortalPageTitle } from "@/portal/ui/page-title";
@@ -108,6 +108,7 @@ function Journal({ me }: { me: Me }) {
     origin = useRefreshOrigin(),
     nav = useNavigate(),
     [search, setSearch] = useSearchParams(),
+    location = useLocation(),
     [prior, setPrior] = useState<SmeDiligenceRun>();
   const values = (key: string, allowed: string[]) => [
       ...new Set(search.getAll(key).filter((v) => allowed.includes(v))),
@@ -428,6 +429,7 @@ function Journal({ me }: { me: Me }) {
           client={c}
           me={me}
           prior={prior}
+          preset={presetCompany(location.state)}
           request={request ?? undefined}
           close={close}
           saved={(v) => {
@@ -439,4 +441,12 @@ function Journal({ me }: { me: Me }) {
       ) : null}
     </section>
   );
+}
+
+/** Компания из меню ⋯ каталога («Провести Due Diligence»): только из состояния истории, не из адреса. */
+function presetCompany(state: unknown) {
+  const value = (state as { ddCompany?: unknown } | null)?.ddCompany as Record<string, unknown> | undefined;
+  return value && typeof value.profileId === "string" && typeof value.bin === "string" && typeof value.name === "string"
+    ? { profileId: value.profileId, bin: value.bin, name: value.name }
+    : undefined;
 }

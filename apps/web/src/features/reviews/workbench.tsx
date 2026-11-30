@@ -1,4 +1,4 @@
-import { can, SECTION_KINDS, type Locale, type ReviewSubmitResult, type SectionKind } from "@imbc/contracts";
+import { can, SECTION_KINDS, type Locale, type ProfileTier, type ReviewSubmitResult, type SectionKind } from "@imbc/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBeforeUnload, useBlocker, useLocation } from "react-router";
@@ -30,6 +30,7 @@ import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
 import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
+import { InitialApprovalPanel } from "./initial-approval-panel";
 import { reviewAuthorityLost, reviewSectionFileBlocked, reviewUnverifiableItems } from "./data";
 
 export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) {
@@ -120,7 +121,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     sections.flatMap((query) => (query.data ? [[query.data.kind, query.data]] : [])),
   );
   const submit = useMutation({
-    mutationFn: () => reviewsApi.submit(assignmentId),
+    mutationFn: (tier?: ProfileTier) => reviewsApi.submit(assignmentId, tier),
     retry: false,
     onSuccess: (data) => {
       setClosed(data);
@@ -199,6 +200,10 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     .map((v) => sectionName(v.kind))
     .join(", ");
   const resultKind = `${diffMode(exact?.hasPendingChanges)}_${confirm ?? "approve"}` as const;
+  // Решение владельца 30.11.2026: публикация первичной анкеты — панель с выбором Tier. Если сохранённое отклонение
+  // раздела вернёт анкету на доработку, остаётся прежнее окно подтверждения (уровня у возвращённой анкеты нет).
+  const keptRejection = exact?.sections.some((v) => v.decision?.outcome === "rejected") ?? false;
+  const initialApprove = confirm === "approve" && !diff && !keptRejection;
   const submitDisabled =
     !exact?.canSubmitResult || dirty || changed || unavailable || workbench.isFetching || submit.isPending;
   const nav = (v: NonNullable<typeof exact>["sections"][number]) => (
@@ -591,8 +596,19 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
           <p role="status">{t("loading")}</p>
         )}
       </Panel>
+      {/* Первичная анкета: панель прототипа с выбором Tier вместо окна подтверждения (решение владельца 30.11.2026). */}
+      <InitialApprovalPanel
+        open={initialApprove && !small}
+        pending={submit.isPending}
+        disabled={dirty || !exact?.canSubmitResult || changed || unavailable}
+        error={submit.isError ? <ReviewFailure error={submit.error} /> : undefined}
+        onCancel={() => setConfirm(null)}
+        onSubmit={(tier) => {
+          if (!window.matchMedia(SMALL_SCREEN_QUERY).matches) submit.mutate(tier);
+        }}
+      />
       <Dialog
-        open={confirm !== null && !small}
+        open={confirm !== null && !small && !initialApprove}
         onOpenChange={(value) => {
           if (!submit.isPending && !value) setConfirm(null);
         }}
