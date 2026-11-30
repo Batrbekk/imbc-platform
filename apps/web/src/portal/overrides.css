@@ -213,3 +213,27 @@
   .profile-document-item--details > :is(a, .profile-file-unavailable) { margin-left: auto; }
   .profile-document-details-label { display: inline; }
 }
+/* Search combobox (shadcn `combobox`, src/portal/ui/search-combobox.tsx) in the look of the prototype's `F.input` and
+ * `.sme-choice-list`: the field keeps the 36 px portal height; the list sits above dialogs (popover layer), is as wide as
+ * the field and shows each option as two lines (name, then BIN or country) instead of gluing them together. */
+.portal-combobox-input {
+  height: 36px;
+  border-radius: 8px;
+  border-color: var(--border);
+  background: var(--card);
+}
+.portal-combobox-input input { font-size: 13px; color: var(--foreground); }
+.portal-combobox-input input::placeholder { color: var(--muted-faint); }
+.portal-combobox-input:has(input:focus-visible) { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 20%, transparent); }
+.portal-combobox-input:has([aria-invalid="true"]) { border-color: var(--destructive); }
+:has(> .portal-combobox-content) { z-index: var(--layer-popover); }
+.portal-combobox-content {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: var(--shadow-lg);
+}
+.portal-combobox-content [data-slot="combobox-list"] { max-height: min(260px, calc(var(--available-height) - 8px)); padding: 4px; }
+.portal-combobox-item { padding: 7px 32px 7px 10px; border-radius: 5px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.portal-combobox-item[data-highlighted] { background: var(--muted); }
+.portal-combobox-content [data-slot="combobox-empty"] { padding: 8px 12px; font-size: 12px; color: var(--muted-foreground); }

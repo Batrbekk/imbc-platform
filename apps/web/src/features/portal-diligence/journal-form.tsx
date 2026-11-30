@@ -1,4 +1,3 @@
-import { Combobox } from "@base-ui/react/combobox";
 import {
   smeDiligenceRunInputSchema,
   isValidBin,
@@ -12,6 +11,7 @@ import { useTranslations } from "use-intl";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
+import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Button } from "@/portal/ui/button";
 import { useSmeClient } from "@/features/sme-tasks/client";
 import type { Me } from "@/lib/session";
@@ -184,44 +184,24 @@ export function JournalForm({
             )
           ) : mode === "profile" ? (
             <Field label={t("company")} id="sme-company">
-              <div className="sme-combo">
-                <Combobox.Root<Company>
-                  items={options}
-                  filter={null}
-                  value={chosen}
-                  inputValue={find}
-                  itemToStringLabel={(x) => x.name}
-                  isItemEqualToValue={(x, y) => x.profileId === y.profileId}
-                  onInputValueChange={(v) => {
-                    setFind(v);
-                    if (chosen && v !== chosen.name) choose(null);
-                  }}
-                  onValueChange={(v) => {
-                    choose(v);
-                    setFind(v?.name ?? "");
-                  }}
-                >
-                  <Combobox.Input id="sme-company" className={inputClass} placeholder={t("selectOne")} />
-                  <Combobox.Portal>
-                    <Combobox.Positioner sideOffset={3} className="z-[100]">
-                      <Combobox.Popup className="sme-choice-list !static !block">
-                        <Combobox.List>
-                          {(v: Company) => (
-                            <Combobox.Item
-                              key={v.profileId}
-                              value={v}
-                              className="cursor-pointer px-3 py-2 data-highlighted:bg-slate-100"
-                            >
-                              <strong>{v.name}</strong>
-                              <small>{v.bin}</small>
-                            </Combobox.Item>
-                          )}
-                        </Combobox.List>
-                      </Combobox.Popup>
-                    </Combobox.Positioner>
-                  </Combobox.Portal>
-                </Combobox.Root>
-              </div>
+              <SearchCombobox<Company>
+                id="sme-company"
+                items={options}
+                value={chosen}
+                inputValue={find}
+                itemKey={(x) => x.profileId}
+                itemLabel={(x) => x.name}
+                itemDescription={(x) => x.bin}
+                placeholder={t("selectOne")}
+                onInputValueChange={(v) => {
+                  setFind(v);
+                  if (chosen && v !== chosen.name) choose(null);
+                }}
+                onValueChange={(v) => {
+                  choose(v);
+                  setFind(v?.name ?? "");
+                }}
+              />
             </Field>
           ) : (
             <Field label={t("bin")} id="sme-bin">

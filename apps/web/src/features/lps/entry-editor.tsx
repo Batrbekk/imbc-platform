@@ -1,4 +1,3 @@
-import { Combobox } from "@base-ui/react/combobox";
 import { ManufacturerProfilePicker } from "./manufacturer-profile-picker";
 import { LPS_POTENTIALS, entryDisplayName, type DictionaryChoicesPage, type DictionaryCode } from "@imbc/contracts";
 import { lpsEntryWriteSchema, type LpsCompanyRead, type LpsEntryRead } from "@imbc/contracts";
@@ -9,6 +8,7 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
+import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Button } from "@/portal/ui/button";
 import { lpsApi } from "./api";
 import { useLpsAuthority, mayLinkProfile } from "./authority";
@@ -68,43 +68,26 @@ function RefCombo({ kind, id, value, known, disabled, invalid, onChange }: {
   const options = (result.data?.items ?? []).map((item) => toOption(item, locale));
   const selected = current ? { id: current.id, label: label(current), choice: current } : null;
   return (
-    <div className="sme-combo">
-      <Combobox.Root<Option>
-        items={options}
-        filter={null}
-        value={selected}
-        inputValue={input}
-        disabled={disabled}
-        itemToStringLabel={(x) => x.label}
-        isItemEqualToValue={(x, y) => x.id === y.id}
-        onInputValueChange={(v) => {
-          setInput(v);
-          if (!v) onChange(null);
-        }}
-        onValueChange={(v) => {
-          setInput(v?.label ?? "");
-          onChange(v?.id ?? null, v?.choice);
-        }}
-      >
-        <Combobox.Input id={id} className={inputClass} placeholder={t("selectOne")} aria-invalid={invalid || undefined} />
-        <Combobox.Portal>
-          <Combobox.Positioner sideOffset={3} className="z-[100]">
-            <Combobox.Popup className="sme-choice-list !static !block">
-              <Combobox.Empty>
-                <p className="px-3 py-2 text-xs text-slate-500">{t("noMatches")}</p>
-              </Combobox.Empty>
-              <Combobox.List>
-                {(v: Option) => (
-                  <Combobox.Item key={v.id} value={v} className="cursor-pointer px-3 py-2 data-highlighted:bg-slate-100">
-                    {v.label}
-                  </Combobox.Item>
-                )}
-              </Combobox.List>
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
-      </Combobox.Root>
-    </div>
+    <SearchCombobox<Option>
+      id={id}
+      items={options}
+      value={selected}
+      inputValue={input}
+      disabled={disabled}
+      invalid={invalid}
+      itemKey={(x) => x.id}
+      itemLabel={(x) => x.label}
+      placeholder={t("selectOne")}
+      empty={t("noMatches")}
+      onInputValueChange={(v) => {
+        setInput(v);
+        if (!v) onChange(null);
+      }}
+      onValueChange={(v) => {
+        setInput(v?.label ?? "");
+        onChange(v?.id ?? null, v?.choice);
+      }}
+    />
   );
 }
 
@@ -145,41 +128,24 @@ function CompanyCombo({ id, value, selected, disabled, invalid, onChange }: {
       : l("unknown");
   return (
     <>
-      <div className="sme-combo">
-        <Combobox.Root<LpsCompanyRead>
-          items={items}
-          filter={null}
-          value={selected && selected.id === value ? selected : null}
-          inputValue={input}
-          disabled={disabled || result.isError}
-          itemToStringLabel={(x) => x.name}
-          isItemEqualToValue={(x, y) => x.id === y.id}
-          onInputValueChange={(v) => setInput(v)}
-          onValueChange={(v) => {
-            setInput(v?.name ?? "");
-            onChange(v ?? null);
-          }}
-        >
-          <Combobox.Input id={id} className={inputClass} placeholder={t("selectOne")} aria-invalid={invalid || undefined} />
-          <Combobox.Portal>
-            <Combobox.Positioner sideOffset={3} className="z-[100]">
-              <Combobox.Popup className="sme-choice-list !static !block">
-                <Combobox.Empty>
-                  <p className="px-3 py-2 text-xs text-slate-500">{t("noMatches")}</p>
-                </Combobox.Empty>
-                <Combobox.List>
-                  {(v: LpsCompanyRead) => (
-                    <Combobox.Item key={v.id} value={v} className="cursor-pointer px-3 py-2 data-highlighted:bg-slate-100">
-                      <strong>{v.name}</strong>
-                      <small>{countries(v)}</small>
-                    </Combobox.Item>
-                  )}
-                </Combobox.List>
-              </Combobox.Popup>
-            </Combobox.Positioner>
-          </Combobox.Portal>
-        </Combobox.Root>
-      </div>
+      <SearchCombobox<LpsCompanyRead>
+        id={id}
+        items={items}
+        value={selected && selected.id === value ? selected : null}
+        inputValue={input}
+        disabled={disabled || result.isError}
+        invalid={invalid}
+        itemKey={(x) => x.id}
+        itemLabel={(x) => x.name}
+        itemDescription={countries}
+        placeholder={t("selectOne")}
+        empty={t("noMatches")}
+        onInputValueChange={(v) => setInput(v)}
+        onValueChange={(v) => {
+          setInput(v?.name ?? "");
+          onChange(v ?? null);
+        }}
+      />
       {result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : null}
     </>
   );
