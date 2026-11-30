@@ -527,6 +527,29 @@
       "other": "Басқа"
     },
     "exportTooLarge": "Таңдау тым үлкен. CSV жүктеу үшін мерзімді немесе сүзгілерді нақтылаңыз.",
+    "csv": {
+      "column": {
+        "event_id": "Оқиға ID",
+        "occurred_at": "Уақыт (UTC)",
+        "action": "Әрекет",
+        "category": "Санат",
+        "result": "Нәтиже",
+        "user_id": "Пайдаланушы ID",
+        "user_name": "Пайдаланушы",
+        "actor_role": "Рөл",
+        "organization_id": "Ұйым ID",
+        "organization_name": "Ұйым",
+        "identity_source": "Пайдаланушы туралы мәлімет көзі",
+        "object_type": "Нысан түрі",
+        "object_id": "Нысан ID",
+        "event_kind": "Оқиға түрі",
+        "object_name": "Нысан"
+      },
+      "source": {
+        "event": "Оқиғада жазылған",
+        "identifiers": "Тек идентификаторлар"
+      }
+    },
     "unknownAction": "Жіктелмеген әрекет",
     "recordedObject": "Тіркелген нысан: {value}",
     "actionCode": {
@@ -4268,9 +4291,10 @@
     "count": "{count, plural, other {{total} жоба}}",
     "total": "Барлық жоба",
     "investment": "Инвестициялар, USD",
-    "investmentValue": "$59M+",
+    "investmentAmount": "${amount}",
+    "investmentMillions": "${amount} млн",
+    "investmentBillions": "${amount} млрд",
     "jobs": "Жаңа жұмыс орындары",
-    "jobsValue": "350+",
     "progress": "Жұмыс барысы кезеңдер бойынша",
     "guide": "Жобаның әлеуеті",
     "status": "Саты",

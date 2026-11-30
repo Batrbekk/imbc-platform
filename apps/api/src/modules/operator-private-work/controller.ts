@@ -107,6 +107,12 @@ export class StaffOperatorActivityController {
   ) {
     return this.s.listStaff(a.user, p, q, auditIp(r));
   }
+  /** Counts for the director's «Взаимодействия»: no content, so no audit of contents (only a refusal is recorded). */
+  @Get('summary') @Can('operator_notes.read') summary(
+    @Auth() a: AuthContext, @Param('profileId') p: string, @Req() r: Request,
+  ) {
+    return this.s.summary(a.user, p, auditIp(r));
+  }
   @Get(':id/attachments/:fileId') @Can('operator_notes.read')
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')

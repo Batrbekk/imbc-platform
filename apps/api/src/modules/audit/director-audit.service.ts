@@ -45,7 +45,7 @@ function where(f: DirectorAuditFilters, admin: boolean): SQL {
   if (f.to) w.push(sql`at<((${f.to}::date+1)::timestamp at time zone 'Asia/Almaty')`);
   for (const term of f.q.split(/\s+/u).filter(Boolean))
     w.push(
-      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,ip,${admin ? objectName : sql`null`})))>0`,
+      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,ip,${objectName})))>0`,
     );
   // Filter only the reader's projection: rows, counts, facets and CSV membership disclose the same fields.
   return sql`with public_events as (${publicRow(admin)}), scoped as (select p.* from public_events p where ${sql.join(w, sql` and `)})`;
@@ -57,10 +57,9 @@ const orders = {
   object: sql`object_type,object_id nulls last,at desc,id desc`,
 };
 async function page(tx: Database, w: SQL, sort: DirectorAuditFilters['sort'], offset: number, limit: number, admin = false) {
-  const rows = admin
-    ? sql`${w}, picked as (select * from scoped order by ${orders[sort]} limit ${limit} offset ${offset})
-      select p.*,${objectName} as object_name from picked p order by ${orders[sort]}`
-    : sql`${w} select * from scoped order by ${orders[sort]} limit ${limit} offset ${offset}`;
+  // AUD-03: the director reads the whole journal, so the object's display name is given to both readers.
+  const rows = sql`${w}, picked as (select * from scoped order by ${orders[sort]} limit ${limit} offset ${offset})
+      select p.*,${objectName} as object_name from picked p order by ${orders[sort]}`;
   return (await tx.execute<PublicRow>(rows)).rows.map((r) => toEvent(r, admin));
 }
 function cell(v: string | null): string {
@@ -72,7 +71,8 @@ const header =
   'event_id occurred_at action category result user_id user_name actor_role organization_id organization_name identity_source object_type object_id'.split(
     ' ',
   );
-// AUD-03 (delta v1.4): the administrator's file adds the event type and object name. IP is not exported until the owner decides.
+// AUD-03 (delta v1.4): both files carry the object name; the administrator's also the event type. IP is not exported until the owner decides.
+const directorHeader = [...header, 'object_name'];
 const adminHeader = [...header, 'event_kind', 'object_name'];
 function csvLine(e: DirectorAuditEvent, admin = false) {
   return (
@@ -90,7 +90,7 @@ function csvLine(e: DirectorAuditEvent, admin = false) {
       e.actor.identitySource,
       e.object.type,
       e.object.id,
-      ...(admin ? [e.kind ?? null, e.object.name ?? null] : []),
+      ...(admin ? [e.kind ?? null, e.object.name ?? null] : [e.object.name ?? null]),
     ]
       .map(cell)
       .join(',') + '\r\n'
@@ -127,7 +127,7 @@ export class DirectorAuditService {
       const admin = guard(actor, a?.policy);
       const r = (
         await tx.execute<PublicRow>(
-          sql`with public_events as (${publicRow(admin)}) select p.*,raw.diff,${admin ? objectName : sql`null`} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
+          sql`with public_events as (${publicRow(admin)}) select p.*,raw.diff,${objectName} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
         )
       ).rows[0];
       if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');
@@ -151,7 +151,7 @@ export class DirectorAuditService {
         const w = where(f, admin);
         const count = (await tx.execute<{ n: number }>(sql`${w} select count(*)::int n from scoped`)).rows[0]!.n;
         if (count > 10000) throw tooLarge();
-        const chunks = [Buffer.from('\uFEFF' + (admin ? adminHeader : header).map(cell).join(',') + '\r\n')];
+        const chunks = [Buffer.from('\uFEFF' + (admin ? adminHeader : directorHeader).map(cell).join(',') + '\r\n')];
         let size = chunks[0]!.length;
         for (let offset = 0; offset < count; offset += 500) {
           if (signal.aborted) throw new ProblemException(503, 'request_aborted', 'Запрос прерван.');

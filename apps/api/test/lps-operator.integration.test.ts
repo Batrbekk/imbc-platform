@@ -187,6 +187,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),potential:null}));
     expect((await projects('potentials=high')).total).toBe(0);
   });
+  it('portfolio tiles: staff readers get investment and new-job sums of the filtered selection; operator and observer answers have none',async()=>{
+    await body(await staff.send('PUT',`/api/v1/lps/entries/${second.id}`,'expert',{...write(second),investmentUsd:'7.5',newJobs:3}));
+    const overview=async(role:'director'|'expert'|'administrator',query='')=>lpsProjectOverviewSchema.parse(await body(await roleProjects.get(`/api/v1/lps/${role}/projects/overview?${query}`,role)));
+    for(const role of ['director','expert','administrator'] as const){
+      // Exact PostgreSQL numeric: the sum exceeds the float range without rounding.
+      expect((await overview(role)).portfolio,role).toEqual({investmentUsd:'9007199254741000.5012',newJobs:703});
+      expect((await overview(role,`statusIds=${refs.localized}`)).portfolio,role).toEqual({investmentUsd:'7.5',newJobs:3});
+      expect((await overview(role,'q=Fixture%20pump')).portfolio,role).toEqual({investmentUsd:'9007199254740993.0012',newJobs:700});
+      // No project of the selection has a value: the tile shows «—», not 0.
+      expect((await overview(role,`statusIds=${refs.on_hold}`)).portfolio,role).toEqual({investmentUsd:null,newJobs:null});
+    }
+    for(const [path,role] of [[`${root}/projects/overview`,'operator'],[`${root}/projects/overview?q=Fixture%20pump`,'operator'],['/api/v1/lps/observer/projects/overview','observer'],['/api/v1/lps/observer/projects/overview?q=Fixture%20pump','observer']] as const){
+      const response=await roleProjects.get(path,role);
+      expect(response.status,path).toBe(200);
+      const text=await response.text();
+      expect(JSON.parse(text),path).not.toHaveProperty('portfolio');
+      expect(text,path).not.toMatch(/portfolio|investment|newJobs|9007199254740993|\b700\b/);
+    }
+  });
   it('M-6 denies a catalogue-free LPS editor both lookup and profile assignment, including create; staff can search by BIN',async()=>{
     // Delta v1.4 (owner decision 30.11.2026): the administrator now reads the catalogue. The M-6 rule is kept for a
     // catalogue-free editor, so this disposable database revokes the administrator's catalogue row for the case.

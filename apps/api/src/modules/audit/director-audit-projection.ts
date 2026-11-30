@@ -161,12 +161,13 @@ export interface PublicRow {
   object_name?: string | null;
   [key: string]: unknown;
 }
-/** The administrator's row adds the IP and the object's display name (AUD-03, delta v1.4); the director's stays as before. */
+/**
+ * AUD-03: the director reads the whole journal, so both readers get the object's display name; the administrator's
+ * row also adds the IP (delta v1.4). The director's IP and before/after stay closed until the owner decides.
+ */
 export function toEvent(r: PublicRow, admin = false): DirectorAuditEvent {
-  const base = directorEvent(r);
-  return admin
-    ? { ...base, object: { ...base.object, name: r.object_name ?? null }, ip: r.ip && r.ip.length <= 45 ? r.ip : null }
-    : base;
+  const base = directorEvent(r), named = { ...base, object: { ...base.object, name: r.object_name ?? null } };
+  return admin ? { ...named, ip: r.ip && r.ip.length <= 45 ? r.ip : null } : named;
 }
 function directorEvent(r: PublicRow): DirectorAuditEvent {
   return {
@@ -187,7 +188,7 @@ function directorEvent(r: PublicRow): DirectorAuditEvent {
     kind: r.kind,
   };
 }
-/** Display names for the objects the administrator manages; others stay unnamed. */
+/** Display names of the journal's objects for the director and the administrator (AUD-03); others stay unnamed. */
 export const objectName = sql`case p.object_type
   when 'manufacturer_profile' then (select o.name from manufacturer_profile mp join organizations o on o.id=mp.organization_id where mp.id=p.object_id::uuid)
   when 'account' then (select coalesce(nullif(u.full_name,''),u.email) from user_accounts u where u.id=p.object_id::uuid)

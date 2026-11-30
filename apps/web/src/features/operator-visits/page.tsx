@@ -360,7 +360,8 @@ function VisitWorkbench({ profileId, staff, actor }: { profileId: string; staff:
         subtitle={t(staff ? "staffHint" : "operatorHint")}
         actions={<Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link>}
       />
-      {valid && !blocked && staff && actor.role === "expert" && <StaffOperatorActivity profileId={profileId} actor={actor} kind="visit" />}
+      {/* Visits of the new operator section: the expert and, by the owner's decision of 30.11.2026, the director (read only). */}
+      {valid && !blocked && staff && (actor.role === "expert" || actor.role === "director") && <StaffOperatorActivity profileId={profileId} actor={actor} kind="visit" />}
       {!valid ? (
         <VisitFailure error={new ApiError(404, "not_found", "")} />
       ) : blocked ? (

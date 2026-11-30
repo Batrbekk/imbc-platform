@@ -281,7 +281,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
               <Button
                 primary
                 icon="plus"
-                label={role === "expert" ? p("addProject") : l("newEntry")}
+                label={p("addProject")}
                 onClick={() => {
                   setNotice("");
                   edit(null);

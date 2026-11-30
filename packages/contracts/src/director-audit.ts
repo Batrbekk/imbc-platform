@@ -81,7 +81,7 @@ export const directorAuditEventSchema = z.strictObject({
   object: z.strictObject({
     type: code,
     id: idLabel.nullable(),
-    /** Administrator only: display name of a company, account or organisation. */
+    /** Display name of a company, account, organisation or content item (AUD-03: director and administrator). */
     name: label.nullable().optional(),
   }),
   /** Design category (AUD-03, delta v1.4); optional so that an older API stays readable. */

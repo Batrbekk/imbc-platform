@@ -1,4 +1,4 @@
-import { lpsProjectSchema, type LpsPotential, type LpsProject, type LpsProjectOverviewQuery } from '@imbc/contracts';
+import { LPS_STAFF_ROLES, lpsProjectSchema, type LpsPotential, type LpsProject, type LpsProjectOverviewQuery } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { lpsOperatorReferences, lpsOperatorWhere, publicOperatorReference } from './lps-operator-query.js';
@@ -57,4 +57,21 @@ export async function readLpsProjectOverview(tx: Database, query: LpsProjectOver
   return { potentialByStatus, commodityTypes: types.map(type => ({
     reference: type.id ? publicOperatorReference(refs.get(type.id)!) : null, count: type.count,
   })) };
+}
+
+/**
+ * Portfolio figures of the «Инвестиции, USD» and «Новые рабочие места» tiles: sums over exactly the projects the list
+ * shows for the same query (all filters, as the «Всего» tile). Financial fields of a project are part of the full LPS
+ * record, so only its readers (LPS_STAFF_ROLES) get them; a filtered sum of one project would otherwise disclose that
+ * project's figures to the operator (roles-matrix 28.11, «Портфель»: closed for the operator). Projects without a value
+ * are not counted; `null` means no project of the selection has it.
+ */
+export async function readLpsPortfolio(tx: Database, query: LpsProjectOverviewQuery, reader: string) {
+  if (!(LPS_STAFF_ROLES as readonly string[]).includes(reader)) return undefined;
+  const { rows: [row] } = await tx.execute<{ investmentUsd: string | null; newJobs: string | null }>(sql`
+    select sum(e.investment_usd)::text "investmentUsd", sum(e.new_jobs)::text "newJobs"
+    from lps_entry e join lps_company c on c.id = e.lps_company_id
+    where ${lpsOperatorWhere(query)}
+  `);
+  return { investmentUsd: row?.investmentUsd ?? null, newJobs: row?.newJobs === null || row?.newJobs === undefined ? null : Number(row.newJobs) };
 }

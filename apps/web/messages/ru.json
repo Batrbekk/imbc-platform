@@ -527,6 +527,29 @@
       "other": "Другое"
     },
     "exportTooLarge": "Выборка слишком велика. Чтобы скачать CSV, сократите период или уточните фильтры.",
+    "csv": {
+      "column": {
+        "event_id": "ID события",
+        "occurred_at": "Время (UTC)",
+        "action": "Действие",
+        "category": "Категория",
+        "result": "Результат",
+        "user_id": "ID пользователя",
+        "user_name": "Пользователь",
+        "actor_role": "Роль",
+        "organization_id": "ID организации",
+        "organization_name": "Организация",
+        "identity_source": "Источник сведений о пользователе",
+        "object_type": "Тип объекта",
+        "object_id": "ID объекта",
+        "event_kind": "Тип события",
+        "object_name": "Объект"
+      },
+      "source": {
+        "event": "Записаны в событии",
+        "identifiers": "Только идентификаторы"
+      }
+    },
     "unknownAction": "Неклассифицированное действие",
     "recordedObject": "Тип объекта: {value}",
     "actionCode": {
@@ -4268,9 +4291,10 @@
     "count": "{count, plural, one {{total} проект} few {{total} проекта} many {{total} проектов} other {{total} проекта}}",
     "total": "Всего проектов",
     "investment": "Инвестиции, USD",
-    "investmentValue": "$59M+",
+    "investmentAmount": "${amount}",
+    "investmentMillions": "${amount} млн",
+    "investmentBillions": "${amount} млрд",
     "jobs": "Новые рабочие места",
-    "jobsValue": "350+",
     "progress": "Ход работ по стадиям",
     "guide": "Потенциал проекта",
     "status": "Стадия",

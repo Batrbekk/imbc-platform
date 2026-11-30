@@ -10,7 +10,7 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { LPS_AUDIT_ROUTES, type LpsAuditRoute } from './lps-audit-routes.js';
 import { lpsOperatorCounts, lpsOperatorPage, lpsOperatorReferences, publicOperatorReference } from './lps-operator-query.js';
-import { readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
+import { readLpsPortfolio, readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
 import { readLpsOperatorEntries } from './lps-operator-read.js';
 
 type Context={actor:AuthUser;ip:string|null};
@@ -89,7 +89,8 @@ export class LpsOperatorService {
     return this.run(c,'lps.dashboard',{operator:LPS_AUDIT_ROUTES.operatorProjectOverview,director:LPS_AUDIT_ROUTES.directorProjectOverview,expert:LPS_AUDIT_ROUTES.expertProjectOverview,administrator:LPS_AUDIT_ROUTES.administratorProjectOverview}[reader],async tx=>{
       await this.filterReferences(tx,query);
       const counts=await this.dashboardData(tx,{...query,statusIds:[],potentials:[]},query.locale);
-      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query)});
+      const portfolio=await readLpsPortfolio(tx,query,reader);
+      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query),...(portfolio?{portfolio}:{})});
     },reader);
   }
 }

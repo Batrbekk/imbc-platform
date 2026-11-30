@@ -1,8 +1,11 @@
-import { can, type Role } from "@imbc/contracts";
+import { can, catalogDownloadContext, staffWorkSummarySchema, type Role } from "@imbc/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { useFormat } from "@/i18n/format";
+import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { linkClass } from "@/portal/ui/field";
 
@@ -10,9 +13,10 @@ import { Kv, ProfileCard } from "./profile-card";
 
 /**
  * Раздел «Взаимодействия» директора IMBC: `directorProfile` прототипа (js/roles/director.js) — строки «Крупных
- * операторов», «Визиты операторов», «Заметки операторов» и «Правки на проверке». Заметки и визиты операторов директор
- * читает на их страницах (OPR-22, IMBC-04); счётчиков визитов и заметок в данных карточки нет, поэтому вместо числа —
- * ссылка «Открыть». Прежние внутренние страницы IMBC (проверка благонадёжности, обследования, записи, AGAR/CDP — ТЗ
+ * операторов», «Визиты операторов», «Заметки операторов» и «Правки на проверке». Число визитов и заметок — сводный
+ * показатель (матрица ролей 28.11: ГД «читает сводные показатели»): отдельный запрос
+ * `GET /v1/profiles/:id/operator-activity/summary` считает записи прежних страниц и нового раздела оператора, без текста
+ * и без события аудита. Сами записи директор читает на их страницах по ссылке «Открыть» (OPR-22, IMBC-04). Прежние внутренние страницы IMBC (проверка благонадёжности, обследования, записи, AGAR/CDP — ТЗ
  * IMBC-04…09, IMBC-15, IMBC-22) в макете не показаны: они собраны тихой строкой под разделом. Права решает сервер (GEN-08).
  */
 export function DirectorInteractions({
@@ -32,6 +36,31 @@ export function DirectorInteractions({
   const id = company.profileId;
   const from = `/companies/${id}`;
   const imbc = can(role, "imbc_records.read") !== null;
+  const notesVisible = can(role, "operator_notes.read") !== null;
+  const actor = useMe().data?.user;
+  const identity = actor ? catalogDownloadContext(actor) : null;
+  const summary = useQuery({
+    queryKey: ["staff-operator-activity-summary", identity, id],
+    enabled: !!identity && (imbc || notesVisible),
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      staffWorkSummarySchema.parse(
+        await api("/v1/profiles/" + encodeURIComponent(id) + "/operator-activity/summary", {
+          signal,
+          headers: { "x-imbc-work-context": identity! },
+        }),
+      ),
+  });
+  // Число из сводки; пока она загружается или недоступна — «—», ссылка «Открыть» остаётся.
+  const counted = (value: number | null | undefined, to: string, state?: unknown) => (
+    <span className="inline-flex items-center gap-3">
+      <span className="tabular-nums" data-director-count="">
+        {value === null || value === undefined ? "—" : format.number(value)}
+      </span>
+      {open(to, t("open"), state)}
+    </span>
+  );
   const open = (to: string, label: string, state: unknown = { from }) => (
     <Link className={linkClass} to={to} state={state}>
       {label}
@@ -57,10 +86,10 @@ export function DirectorInteractions({
             <span className="tabular-nums">{format.number(company.worksWithCount)}</span>
           )}
         </Kv>
-        {imbc ? <Kv label={t("visits")}>{open(`/imbc/profiles/${id}/operator-visits`, t("open"))}</Kv> : null}
-        {can(role, "operator_notes.read") !== null ? (
+        {imbc ? <Kv label={t("visits")}>{counted(summary.data?.visits, `/imbc/profiles/${id}/operator-visits`)}</Kv> : null}
+        {notesVisible ? (
           <Kv label={t("notes")}>
-            {open(`/companies/${id}/operator-notes`, t("open"), {
+            {counted(summary.data?.notes, `/companies/${id}/operator-notes`, {
               from,
               companyFrom: (origin.state as { from?: unknown } | null)?.from,
             })}
