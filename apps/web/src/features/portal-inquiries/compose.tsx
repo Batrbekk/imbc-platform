@@ -54,7 +54,8 @@ export function Compose({
     [errors, setErrors] = useState({ company: "", subject: "", message: "" });
   const [q, setQ] = useState(""),
     [term, setTerm] = useState(""),
-    [chosen, setChosen] = useState<{ id: string; name: string; bin: string } | null>(null);
+    [chosen, setChosen] = useState<{ id: string; name: string; bin: string } | null>(null),
+    [focused, setFocused] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setTerm(q.trim()), 250);
     return () => clearTimeout(timer);
@@ -74,11 +75,12 @@ export function Compose({
   });
   const search = useQuery({
     queryKey: ["inquiry-company-search", identity, term],
-    enabled: !initialProfile && !chosen && term.length > 0,
+    // `updateCombo`: список открывается при фокусе и без ввода (первые компании каталога).
+    enabled: !initialProfile && !chosen && focused,
     retry: false,
     queryFn: async ({ signal }) =>
       catalogPublicPageSchema.parse(
-        await client.request("/v1/catalog/search?" + new URLSearchParams({ q: term, page: "1", pageSize: "20" }), {
+        await client.request("/v1/catalog/search?" + new URLSearchParams({ ...(term ? { q: term } : {}), page: "1", pageSize: "10" }), {
           signal,
           headers: head,
         }),
@@ -126,7 +128,7 @@ export function Compose({
     </p>
   );
   const nameOf = (p: { nameRu: string; nameEn?: string | null }) => (locale === "en" ? p.nameEn : p.nameRu) || p.nameRu;
-  const open = !chosen && !!q.trim() && q.trim() === term;
+  const open = !chosen && focused && q.trim() === term;
   const recipient = initialProfile ? (
     company ? (
       <div className="profile-recipient">
@@ -160,6 +162,16 @@ export function Compose({
           aria-invalid={errors.company ? true : undefined}
           value={chosen ? chosen.name : q}
           placeholder={t("companyPlaceholder")}
+          onFocus={() => setFocused(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) setFocused(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && focused) {
+              e.stopPropagation();
+              setFocused(false);
+            }
+          }}
           onChange={(e) => {
             setChosen(null);
             setQ(e.target.value);
@@ -190,6 +202,7 @@ export function Compose({
                   onClick={() => {
                     setChosen({ id: p.profileId, name: nameOf(p), bin: p.bin });
                     setQ("");
+                    setFocused(false);
                     clear("company");
                   }}
                 >
