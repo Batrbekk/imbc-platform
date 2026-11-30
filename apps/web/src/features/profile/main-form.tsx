@@ -1,3 +1,4 @@
+import { ProfileFieldRemark } from "./review-notes";
 import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
 import type { MainInformationRead, MainInformationWrite } from "@imbc/contracts";
 import { ProfileAttachments } from "./attachments";
@@ -85,6 +86,7 @@ export function MainInformationForm({
                 aria-describedby={brandError ? `${fieldId("description")}-error` : undefined}
               />
             )}
+            <ProfileFieldRemark path="description"/>
             {brandError && <FieldError id={`${fieldId("description")}-error`}>{brandError}</FieldError>}
           </Field>
         </div>

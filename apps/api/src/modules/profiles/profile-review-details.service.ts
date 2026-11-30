@@ -73,7 +73,13 @@ export class ProfileReviewDetailsService {
                 reviewedRevisionId,
                 reviewRequired: mapped?.reviewRequired ?? null,
                 appliesToCurrentRevision: reviewedRevisionId !== null && reviewedRevisionId === currentRevisionId,
-                decision: decisionDto(evidence.find((item) => item.subject.kind === 'section')),
+                decision: (() => {
+                  const fact=evidence.find(item=>item.subject.kind==='section');
+                  const d=decisionDto(fact);
+                  if(!d || !fact?.fieldRemarks?.length)return d;
+                  // A draft SME decision and its generated summary are not feedback yet.
+                  return assignment?.closedAt ? {...d,fieldRemarks:fact.fieldRemarks}:null;
+                })(),
                 items: evidence
                   .filter(
                     (item) =>

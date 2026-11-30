@@ -1,3 +1,4 @@
+import { ProfileFieldRemark } from "./review-notes";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
@@ -33,7 +34,7 @@ export function ProfileTextField({
   const error = useFieldMessage(errors[path]);
   const format = useFormat();
   const mobile=useSmallScreen();
-  if(mobile&&disabled)return <div className="mfr-read-value"><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{(type==="date"?format.date(value):value)||"—"}</p></div>;
+  if(mobile&&disabled)return <div className="mfr-read-value"><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{(type==="date"?format.date(value):value)||"—"}</p><ProfileFieldRemark path={path}/></div>;
   return (
     <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
@@ -54,7 +55,7 @@ export function ProfileTextField({
         aria-describedby={error ? `${fieldId(path)}-error` : undefined}
       />}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      {error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+      <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
     </Field>
   );
 }
@@ -81,7 +82,7 @@ export function ProfileChoiceField({
   const error = useFieldMessage(errors[path]);
   const items = [{ value: null, label: t("selectPlaceholder") }, ...choices];
   const mobile=useSmallScreen();
-  if(mobile&&disabled)return <div className="mfr-read-value"><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{choices.find(choice=>choice.value===value)?.label??"—"}</p></div>;
+  if(mobile&&disabled)return <div className="mfr-read-value"><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{choices.find(choice=>choice.value===value)?.label??"—"}</p><ProfileFieldRemark path={path}/></div>;
   return (
     <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
@@ -106,7 +107,7 @@ export function ProfileChoiceField({
           ))}
         </SelectContent>
       </Select>
-      {error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+      <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
     </Field>
   );
 }
@@ -115,7 +116,7 @@ export function ProfileChoiceField({
 export function ProfileGroupError({ path, errors }: { path: string; errors: SectionFieldErrors }) {
   const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
-  return error ? <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError> : null;
+  return <>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}<ProfileFieldRemark path={path}/></>;
 }
 
 export function ProfileRowActions({

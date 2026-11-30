@@ -3,7 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import en from "../messages/en.json";
 import { stubApi } from "./support/api";
-import { MANUFACTURER, mainSection, uuid } from "./support/profile-fixtures";
+import { MANUFACTURER, mainSection, contactsSection, roleChoices, uuid } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
 
 type ReviewItem = ProfileOwnReviewDetails["sections"][number]["items"][number];
@@ -102,6 +102,27 @@ function setup(
   });
 }
 describe("historical review context and current editing requirements", () => {
+  it.each([true,false])("returns an ordinal contact remark next to the exact reviewed row only: %s",async(sameRevision)=>{
+    const contacts=contactsSection(undefined,{profileStatus:"returned"});
+    stubApi({
+      "GET /api/auth/me":{body:MANUFACTURER},
+      "GET /api/v1/profiles/own/sections/contacts":{body:contacts},
+      "GET /api/v1/profiles/own/submission":{body:{profileId:uuid(10),profileStatus:"returned",activeAssignmentId:null,hasUnsubmittedChanges:false}},
+      "GET /api/v1/dictionaries/contact_role/choices":{body:roleChoices},
+      "GET /api/v1/profiles/own/review":{body:{profileId:uuid(10),assignment:{id:uuid(900),receivedAt:"2026-11-14T10:00:00Z",closedAt:"2026-11-15T10:00:00Z",expertId:uuid(901)},sections:SECTION_KINDS.map(kind=>({
+        kind,currentRevisionId:kind==="contacts"?contacts.revisionId:null,reviewedRevisionId:kind==="contacts"?sameRevision?contacts.revisionId:uuid(19):null,reviewRequired:kind==="contacts"?true:null,appliesToCurrentRevision:kind==="contacts"&&sameRevision,items:[],decision:kind==="contacts"?{id:uuid(25),outcome:"rejected",comment:"Please correct the contacts.",decidedAt:"2026-11-15T10:00:00Z",fieldRemarks:[{path:"contacts.1.email",text:"Replace the second email"}]}:null
+      }))}}
+    });
+    renderRoute("/profile/contacts",{locale:"en"});
+    await screen.findByText("Please correct the contacts.", {}, {timeout:5000});
+    const inline=document.querySelector('[data-review-field="contacts.1.email"]');
+    if(sameRevision){
+      expect(inline?.textContent).toContain("Replace the second email");
+      expect(inline?.closest("tr")?.querySelector('input[type=email]')?.getAttribute("value")).toBe(contacts.data.contacts[1]?.email);
+    } else expect(inline).toBeNull();
+    expect(document.querySelector('[data-review-field="contacts.0.email"]')).toBeNull();
+    expect(screen.getByText(/Contact 2.*Email/i)).toBeTruthy();
+  });
   it("keeps past decisions separate from current edits without rendering technical identifiers", async () => {
     setup(false);
     const { user } = renderRoute("/profile/documents", { locale: "en" });

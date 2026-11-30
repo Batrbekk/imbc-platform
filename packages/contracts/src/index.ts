@@ -10,6 +10,7 @@ export * from './company.js';
 export * from './profile.js';
 export * from './prefill.js';
 export * from './review.js';
+export * from './review-field-remarks.js';
 export * from './admin.js';
 export * from './policy.js';
 export * from './policy-actions.js';

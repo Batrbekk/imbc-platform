@@ -1,5 +1,5 @@
 import {
-  entryDisplayName,
+  entryDisplayName, reviewFieldSpec,
   profileOwnReviewDetailsSchema,
   type ProfileOwnReviewDetails,
   type ProfileOwnReviewItemLabel,
@@ -56,7 +56,7 @@ export function ProfileReviewDetails({ kind, returned }: { kind: SectionKind; re
                   </p>
                 )}
                 {section.decision ? (
-                  <ReviewDecision decision={section.decision} />
+                  <ReviewDecision decision={section.decision} kind={kind} />
                 ) : (
                   <p className="text-sm">{t("pending")}</p>
                 )}
@@ -106,16 +106,25 @@ function ReviewItemLabel({ label }: { label: ProfileOwnReviewItemLabel }) {
     </div>
   );
 }
-function ReviewDecision({ decision }: { decision: Decision }) {
+function ReviewDecision({ decision,kind }: { decision: Decision;kind?:SectionKind }) {
   const t = useTranslations("profileReviewHistory");
-  const format = useFormat();
+  const format = useFormat(), msg=useTranslations();
+  function label(path:string){
+    if(!kind)return "";
+    const s=reviewFieldSpec[kind], [group,id,key]=path.split(".");
+    if(group && !key && s.scalars[group])return msg(s.scalars[group]);
+    if(!key || !s.group || group!==s.group.name || !s.group.fields[key])return "";
+    const field=msg(s.group.fields[key]);
+    return s.group.identity==="ordinal" ? msg(s.group.label,{number:format.number(Number(id)+1)})+" — "+field : field;
+  }
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={decision.outcome === "rejected" ? "destructive" : "secondary"}>{t(decision.outcome)}</Badge>
         <span className="text-xs text-muted-foreground">{format.dateTime(decision.decidedAt)}</span>
       </div>
-      {decision.comment && <p className="whitespace-pre-wrap break-words text-sm">{decision.comment}</p>}
+      {decision.fieldRemarks?.map(note=><aside className="review-note" key={note.path}><span><strong>{label(note.path)}: </strong>{note.text}</span></aside>)}
+      {decision.comment && decision.comment!==decision.fieldRemarks?.[0]?.text && <p className="whitespace-pre-wrap break-words text-sm">{decision.comment}</p>}
     </div>
   );
 }

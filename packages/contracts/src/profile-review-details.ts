@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reviewFieldRemarksSchema } from './review-field-remarks.js';
 import { SECTION_KINDS } from './profile-sections.js';
 import { profileReviewSubjectSchema } from './profile-submission.js';
 
@@ -29,6 +30,7 @@ export const profileOwnReviewDecisionSchema = z.strictObject({
   id: uuid,
   outcome: z.enum(['verified', 'rejected']),
   comment: z.string().nullable(),
+  fieldRemarks: reviewFieldRemarksSchema.optional(),
   decidedAt: z.iso.datetime(),
 });
 /** Historical comments remain attached to their exact reviewed row, even after a manufacturer COW. */

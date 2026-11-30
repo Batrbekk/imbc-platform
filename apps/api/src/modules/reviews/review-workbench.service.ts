@@ -1,5 +1,6 @@
 import {
   SECTION_KINDS,
+  reviewFieldTargets,
   manufacturerPreviewSchema,
   reviewWorkbenchSchema,
   reviewSectionReadSchema,
@@ -35,6 +36,7 @@ const decisionDto = (item: ReviewEvidence | undefined) =>
         id: item.decisionId,
         outcome: item.outcome,
         comment: item.comment,
+        ...(item.fieldRemarks?.length ? {fieldRemarks:item.fieldRemarks} : {}),
         decidedAt: new Date(item.decidedAt).toISOString(),
       }
     : null;
@@ -215,7 +217,15 @@ export class ReviewWorkbenchService {
         authorizationAction: 'profile.verify',
         route: 'v1/reviews/assignments/:id/section-decision',
         ip,
-        beforeMutation: async (_tx, _actor, graph) => requireOpened(graph),
+        beforeMutation: async (tx, _actor, graph) => {
+          requireOpened(graph);
+          if(!input.fieldRemarks?.length)return;
+          const mapped=graph.map.find(s=>s.revisionId===input.sectionRevisionId && s.reviewRequired);
+          if(!mapped)throw notFound();
+          const editable=await this.handlers.get(mapped.kind)!.editable(tx,{profileId:graph.profile.id,organizationId:graph.profile.organizationId,sectionId:mapped.sectionId,revisionId:mapped.revisionId});
+          const allowed=new Set(reviewFieldTargets(mapped.kind,editable).map(f=>f.path));
+          if(input.fieldRemarks.some(note=>!allowed.has(note.path))) throw new ProblemException(400,'validation','Недопустимое поле замечания.');
+        },
       }),
       'решение по разделу',
     );

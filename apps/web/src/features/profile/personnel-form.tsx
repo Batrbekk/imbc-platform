@@ -1,3 +1,4 @@
+import { ProfileFieldRemark } from "./review-notes";
 import { personnelCitizenShare, type PersonnelRead, type PersonnelWrite } from "@imbc/contracts";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
@@ -156,7 +157,7 @@ function CountField({
         <output id={fieldId(path)} className="block">
           {value === null ? "—" : format.number(value)}
         </output>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        <ProfileFieldRemark path={path}/>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </div>
     );
   return (
@@ -179,7 +180,7 @@ function CountField({
         />
       )}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      {error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+      <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
     </Field>
   );
 }

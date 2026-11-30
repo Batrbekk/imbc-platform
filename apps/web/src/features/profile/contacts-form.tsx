@@ -1,3 +1,4 @@
+import { ProfileFieldRemark, useFieldRemarkLookup } from "./review-notes";
 import { useProfileFieldId, moveRow, useFieldMessage, useProfileChoices } from "./form-data";
 import type { ContactsWrite } from "@imbc/contracts";
 import { PlusIcon } from "lucide-react";
@@ -37,6 +38,8 @@ export function ContactsForm({
   const roles = useProfileChoices("contact_role");
   const phoneView = useSmallScreen(),
     w = useTranslations("manufacturerProfileWorkspace");
+
+  const remarks=useFieldRemarkLookup();
 
   function changeRows(contacts: Contact[]) {
     onChange({ ...value, contacts });
@@ -126,11 +129,13 @@ export function ContactsForm({
                 fields={[
                   {
                     label: t("role"),
-                    value: roles.choices.find((choice) => choice.value === contact.roleId)?.label ?? "—",
+                    value: <>{roles.choices.find((choice) => choice.value === contact.roleId)?.label ?? "—"}<ProfileFieldRemark path={`contacts.${index}.roleId`}/></>,
                   },
-                  { label: t("position"), value: contact.position || "—" },
-                  { label: t("email"), value: contact.email || "—" },
-                  { label: t("phone"), value: contact.phone || "—" },
+                  { label: t("position"), value: <>{contact.position || "—"}<ProfileFieldRemark path={`contacts.${index}.position`}/></> },
+                  { label: t("email"), value: <>{contact.email || "—"}<ProfileFieldRemark path={`contacts.${index}.email`}/></> },
+                  { label: t("phone"), value: <>{contact.phone || "—"}<ProfileFieldRemark path={`contacts.${index}.phone`}/></> },
+                  { label: t("fullName"), value: remarks?.has(`contacts.${index}.fullName`) ? <ProfileFieldRemark path={`contacts.${index}.fullName`}/> : null },
+                  { label: t("focalPoint"), value: remarks?.has(`contacts.${index}.isFocalPoint`) ? <ProfileFieldRemark path={`contacts.${index}.isFocalPoint`}/> : null },
                 ]}
               />
             ))}
@@ -251,7 +256,7 @@ function ContactRow({
           />
           <FieldContent>
             <FieldLabel htmlFor={fieldId(focalPath)}>{t("focalPoint")}</FieldLabel>
-            {focalError && <FieldError id={focalErrorId}>{focalError}</FieldError>}
+            <ProfileFieldRemark path={focalPath}/>{focalError && <FieldError id={focalErrorId}>{focalError}</FieldError>}
           </FieldContent>
         </Field>
       </td>

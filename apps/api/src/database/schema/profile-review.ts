@@ -6,6 +6,7 @@ import {
   check,
   foreignKey,
   index,
+  jsonb,
   pgSequence,
   pgTable,
   primaryKey,
@@ -190,6 +191,7 @@ export const reviewDecision = pgTable(
     fileObjectId: uuid('file_object_id'),
     outcome: recordStatus('outcome').notNull(),
     comment: text('comment'),
+    fieldRemarks: jsonb('field_remarks').notNull().default(sql`'[]'::jsonb`),
     decidedAt: timestamp('decided_at', { withTimezone: true }).notNull(),
     /** Globally monotonic, assigned after the assignment lock; never controlled by decidedAt or client input. */
     decisionOrder: bigint('decision_order', { mode: 'bigint' })
@@ -197,6 +199,7 @@ export const reviewDecision = pgTable(
       .default(sql`0`),
   },
   (t) => [
+    check('review_decision_field_remarks_ck', sql`case when jsonb_typeof(${t.fieldRemarks}) = 'array' then jsonb_array_length(${t.fieldRemarks}) <= 64 and (${t.fieldRemarks} = '[]'::jsonb or (${t.sectionRevisionId} is not null and ${t.outcome} = 'rejected')) else false end`),
     uniqueIndex('review_decision_order_uq').on(t.decisionOrder),
     uniqueIndex('review_decision_id_org_uq').on(t.id, t.organizationId),
     uniqueIndex('review_decision_id_subject_org_uq').on(t.id, t.sectionRevisionId, t.organizationId),

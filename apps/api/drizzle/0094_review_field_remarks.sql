@@ -1,0 +1,2 @@
+ALTER TABLE "review_decision" ADD COLUMN "field_remarks" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "review_decision" ADD CONSTRAINT "review_decision_field_remarks_ck" CHECK (case when jsonb_typeof("review_decision"."field_remarks") = 'array' then jsonb_array_length("review_decision"."field_remarks") <= 64 and ("review_decision"."field_remarks" = '[]'::jsonb or ("review_decision"."section_revision_id" is not null and "review_decision"."outcome" = 'rejected')) else false end);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reviewFieldRemarksSchema } from './review-field-remarks.js';
 import { csv } from './catalog.js';
 import { PROFILE_STATUSES } from './enums.js';
 import { SECTION_KINDS, SECTION_REVISION_STATES } from './profile-sections.js';
@@ -197,6 +198,7 @@ export const reviewSectionDecisionInputSchema = z
   .strictObject({
     sectionRevisionId: uuid,
     expectedDecisionId: uuid.nullable(),
+    fieldRemarks: reviewFieldRemarksSchema.optional(),
     outcome: z.enum(['verified', 'rejected']),
     comment: text(10_000)
       .trim()
@@ -207,7 +209,8 @@ export const reviewSectionDecisionInputSchema = z
       .max(10_000),
   })
   .superRefine((value, context) => {
-    if ((value.outcome === 'rejected' || value.items.some((item) => item.outcome === 'rejected')) && !value.comment)
+    if (value.outcome === 'verified' && value.fieldRemarks?.length) context.addIssue({code:'custom',path:['fieldRemarks'],message:'verified_field_remarks'});
+    if (((value.outcome === 'rejected' && !value.fieldRemarks?.length) || value.items.some((item) => item.outcome === 'rejected')) && !value.comment)
       context.addIssue({ code: 'custom', path: ['comment'], message: 'rejected_comment_required' });
     const keys = new Set<string>();
     for (const item of value.items) {
