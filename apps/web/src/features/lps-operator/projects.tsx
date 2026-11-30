@@ -42,7 +42,7 @@ function PotentialBadge({ value }: { value: LpsPotential | null }) {
   const t = useTranslations("lpsProjects");
   return value
     ? <span className={`project-potential-badge project-potential-${value}`}><span className="project-potential-dot" aria-hidden="true"/>{t(`levels.${value}`)}</span>
-    : <span className="text-slate-500">{t("levels.none")}</span>;
+    : <span className="text-xs text-slate-500">{t("levels.none")}</span>;
 }
 
 function StageBadge({ status, detail=false }: { status: LpsOperatorReference; detail?:boolean }) {
