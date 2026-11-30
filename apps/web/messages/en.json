@@ -2364,7 +2364,8 @@
     "freshnessTerm": "Update cycle",
     "answerTerm": "Confirmation period",
     "quarterValue": "A calendar quarter from the profile date",
-    "answerValue": "7 days after the email to the manufacturer"
+    "answerValue": "7 days after the email to the manufacturer",
+    "copied": "Identifier copied"
   },
   "adminRegistry": {
     "allPublicationStatuses": "All statuses",

@@ -138,9 +138,9 @@ function Manager({ context }: { context: string }) {
     );
   return (
     <section className="space-y-4" data-editorial="help" data-cabinet-result="admin-help">
-      <header className="page-header flex flex-wrap justify-between gap-4">
+      <header className="editorial-heading">
         <div>
-          <h1 className="page-title">{t("centre")}</h1>
+          <h1 className="section-title">{t("centre")}</h1>
           <p className="section-subtitle">{t("centreHint")}</p>
         </div>
         {!phone&&<Button primary icon="plus" label={t("add")} onClick={() => M({ kind: "new" })} />}
@@ -201,10 +201,11 @@ function Manager({ context }: { context: string }) {
           columnWidths={[34, 19, 13, 13, 13, 8]}
         />
       )}
-      <div className="help-side-card flex flex-wrap items-center justify-between gap-2">
+      {/* Публичный адрес поддержки (раздел 8.2) — в прототипе его нет; карточка в стиле портала. */}
+      <div className="imbc-card admin-section help-side-card flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="section-title">{t("supportEmail")}</h2>
-          <p>{data.supportEmail ?? t("unconfigured")}</p>
+          <p className="admin-secondary">{data.supportEmail ?? t("unconfigured")}</p>
         </div>
         {!phone&&<Button
           label={t("edit")}

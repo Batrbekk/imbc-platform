@@ -81,3 +81,26 @@ it('saves the displayed policy revision after editing, reports a concurrent revi
  expect((screen.getByRole('checkbox',{name:'PNG'}) as HTMLInputElement).disabled).toBe(true);
  fireEvent.submit(document.querySelector('#admin-settings-form')!);expect(writes).toHaveLength(2);
 });
+it('issues a key in the portal panel with the organisation and a required purpose, then shows the secret once in its own panel (ADM-05, prototype admin-key-issue / api-secret)',async()=>{
+ const {fireEvent,waitFor}=await import('@testing-library/react');
+ const oid='00000000-0000-4000-9000-000000000355',scope='a'.repeat(64),prefix='cccccccccccc',secret=prefix+'.'+'d'.repeat(64);
+ let rows:unknown[]=[];const posts:unknown[]=[];
+ const credential={id:'00000000-0000-4000-9000-000000000356',keyPrefix:prefix,purpose:'Synthetic client',issuedAt:'2026-11-12T00:00:00.000Z',expiresAt:null,lastUsedAt:null,revokedAt:null};
+ stubApi({'GET /api/auth/me':{body:{user,gates:{responsibility:true,mfa:true},adminSessionScope:scope}},
+  'GET /api/v1/admin/portal/operators':{body:{items:[{id:oid,name:'Synthetic organization',type:'operator'}]}},
+  ['GET /api/v1/admin/pull-api/'+oid]:()=>Response.json({organizationId:oid,sessionScope:scope,credentials:rows}),
+  ['POST /api/v1/admin/pull-api/'+oid]:(_u,init)=>{posts.push(JSON.parse(String(init?.body)));rows=[credential];
+   return Response.json({organizationId:oid,sessionScope:scope,id:credential.id,keyPrefix:prefix,issuedAt:credential.issuedAt,expiresAt:null,key:secret},{status:201});}});
+ renderRoute('/admin/system',{locale:'en'});
+ fireEvent.click(await screen.findByRole('button',{name:'Issue key'}));
+ const panel=await screen.findByRole('dialog',{name:'Issue key'});
+ expect(within(panel).getByText('Synthetic organization')).toBeTruthy();
+ const send=within(panel).getByRole('button',{name:'Issue key'}) as HTMLButtonElement;expect(send.disabled).toBe(true);
+ fireEvent.change(within(panel).getByLabelText('Key purpose *'),{target:{value:'Synthetic client'}});
+ fireEvent.click(send);
+ const shown=await screen.findByRole('dialog',{name:'New API key'});
+ expect(within(shown).getByText(secret)).toBeTruthy();
+ expect(posts).toEqual([{purpose:'Synthetic client'}]);
+ fireEvent.click(within(shown).getByRole('button',{name:'Close'}));
+ await waitFor(()=>expect(screen.queryByText(secret)).toBeNull());
+});

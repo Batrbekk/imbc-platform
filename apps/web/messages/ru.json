@@ -2364,7 +2364,8 @@
     "freshnessTerm": "Срок актуальности",
     "answerTerm": "Срок подтверждения",
     "quarterValue": "Календарный квартал от даты профиля",
-    "answerValue": "7 дней после письма производителю"
+    "answerValue": "7 дней после письма производителю",
+    "copied": "Идентификатор скопирован"
   },
   "adminRegistry": {
     "allPublicationStatuses": "Все статусы",
