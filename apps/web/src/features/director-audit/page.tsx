@@ -27,6 +27,7 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { AuditPage } from "@/routes/app/audit";
+import { AdminAuditWorkspace } from "@/features/admin-audit/page";
 import { AuditEventPanel, AuditRows } from "./rows";
 import { AuditToolbar } from "./toolbar";
 import { auditParams, patchAuditParams, readAuditParams } from "./params";
@@ -72,7 +73,7 @@ export function PortalAuditPage() {
     return <SessionStatus error={me.isError || invalid} retry={() => void me.refetch()} />;
   const user = me.data.user,
     g = me.data.gates;
-  if (user.role !== "director") return <AuditPage />;
+  if (user.role !== "director" && user.role !== "administrator") return <AuditPage />;
   if (
     user.organizationType !== "imbc" ||
     !g.mfa ||
@@ -90,6 +91,9 @@ export function PortalAuditPage() {
     identity: catalogDownloadContext(user),
     proof: client.getQueryState(meKey)?.dataUpdateCount ?? 0,
   };
+  // AUD-03 (delta v1.4): the administrator reads the same journal in the design of js/roles/admin.js.
+  if (user.role === "administrator")
+    return <AdminAuditWorkspace key={authority.identity + ":" + authority.proof} authority={authority} />;
   return <Workspace key={authority.identity + ":" + authority.proof} authority={authority} />;
 }
 function Workspace({ authority }: { authority: CatalogAuthority }) {
