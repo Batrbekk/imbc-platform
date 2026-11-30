@@ -1,6 +1,7 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
 import { useCopyValue } from "@/portal/ui/copy-value";
@@ -254,13 +255,15 @@ function Overview({ report }: { report: Report }) {
           <>
             {list(factors.slice(0, 4))}
             {factors.length > 4 ? (
-              <details className="adata-more">
-                <summary>
+              // Collapsible shadcn/ui вместо нативного `<details>` (голый треугольник ▶): подпись и стрелка меняются при раскрытии.
+              <Collapsible className="adata-more">
+                <CollapsibleTrigger className="adata-more-trigger">
                   <span>{t("report.showFindings", { count: f.number(factors.length) })}</span>
                   <span>{t("report.fewerFindings")}</span>
-                </summary>
-                {list(factors.slice(4))}
-              </details>
+                  <Icon name="caret-down" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>{list(factors.slice(4))}</CollapsibleContent>
+              </Collapsible>
             ) : null}
           </>
         ) : (

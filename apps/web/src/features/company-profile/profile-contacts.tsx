@@ -54,7 +54,11 @@ function ContactCard({ contact }: { contact: Contact }) {
             </a>
           ) : null}
           {contact.phone ? (
-            <Button small icon="copy" label={t("copy")} data-fa="profile-contact-copy" data-fv={contact.phone} onClick={() => void copy(contact.phone!)} />
+            // Одна высота и кегль с «Написать» (`profile-contact-action`), как в макете.
+            <button type="button" className="profile-contact-action" data-fa="profile-contact-copy" data-fv={contact.phone} onClick={() => void copy(contact.phone!)}>
+              <Icon name="copy" />
+              <span>{t("copy")}</span>
+            </button>
           ) : null}
         </div>
       ) : null}

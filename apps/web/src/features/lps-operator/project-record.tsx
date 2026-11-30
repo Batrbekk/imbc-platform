@@ -2,6 +2,7 @@ import { lpsOperatorEvidencePageSchema, type LpsProjectDetails } from "@imbc/con
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { OriginalRow } from "@/features/lps/source-evidence";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
@@ -77,8 +78,8 @@ export function OperatorProjectAttachments({ entryId }: { entryId: string }) {
           <p className="p-4 text-xs text-slate-500">{t("emptyAttachments")}</p>
         ) : (
           rows.map((row) => (
-            <details key={row.rowId} className="group">
-              <summary className="flex cursor-pointer items-center gap-3 p-3">
+            <Collapsible key={row.rowId}>
+              <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-3 p-3 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&[data-panel-open]>i:last-child]:rotate-180">
                 <Icon name="file" className="text-[22px] text-slate-500 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-slate-800 break-words">{row.sourceFilename}</div>
@@ -86,12 +87,12 @@ export function OperatorProjectAttachments({ entryId }: { entryId: string }) {
                     {t("attachmentRow", { sheet: row.raw.sheet, number: format.number(row.raw.row) })}
                   </div>
                 </div>
-                <Icon name="caret-down" className="text-slate-500 shrink-0" />
-              </summary>
-              <div className="p-3 pt-0">
+                <Icon name="caret-down" className="text-slate-500 shrink-0 transition-transform" />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="p-3 pt-0">
                 <OriginalRow row={row} />
-              </div>
-            </details>
+              </CollapsibleContent>
+            </Collapsible>
           ))
         )}
       </div>

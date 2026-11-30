@@ -361,3 +361,29 @@ a:where([data-slot], .group\/button) {
   font-size: var(--text-xs);
   line-height: 1.4;
 }
+
+/* At 768 px and below `.profile-header-main` is a block: the header actions (PDF, request) followed the status badges
+ * with no gap and touched them (stand 01.12.2026, 375 px). One spacing step, as between the other header rows. */
+@media (max-width: 768px) {
+  .profile-header-main > .profile-header-context + * { margin-top: var(--space-3); }
+}
+/* OP-03 header of an operator: the prototype has one primary action, «Запросить данные». The PDF next to it is a
+ * secondary (outline) button, so two equal blue buttons do not compete; alone (observer) it stays primary. */
+[data-fa="profile-request"] + div > .profile-primary[data-fa="profile-pdf-download"] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+}
+[data-fa="profile-request"] + div > .profile-primary[data-fa="profile-pdf-download"]:hover { background: var(--muted); }
+/* «Показать все результаты» of the DD report is a Collapsible trigger, not `<details>`: the prototype's
+ * `.adata-more > summary` look (primary link, label swap) moved to the trigger, with a turning caret. */
+.adata-more-trigger { display: inline-flex; align-items: center; gap: 6px; padding-block: var(--space-2); color: var(--primary); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.adata-more-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+.adata-more-trigger > .ph { transition: transform .15s ease; }
+.adata-more-trigger[data-panel-open] > .ph { transform: rotate(180deg); }
+.adata-more-trigger:not([data-panel-open]) > span:nth-child(2), .adata-more-trigger[data-panel-open] > span:first-child { display: none; }
+/* OP-04 on a phone: the amount «$147,8 млн» is longer than the prototype's «$59M+» and broke over two lines, so the
+ * investment tile stood taller than its row neighbour. A smaller figure keeps it on one line in a 2-column grid. */
+@media (max-width: 768px) {
+  .project-kpi[data-op04-metric="investmentUsd"] .kpi-number { font-size: 22px; white-space: nowrap; }
+}

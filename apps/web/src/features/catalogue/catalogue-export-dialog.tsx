@@ -214,7 +214,8 @@ export function CatalogueExportButton({ session, authority, confirmed, target, r
     <>
       {confirmed && (
         // Обёртка нужна строке отказа; на телефоне прячется целиком, чтобы в шапке не оставалось пустого элемента.
-        <div ref={wrapper} className="flex flex-col items-end gap-1" data-mobile-desktop-only="">
+        // Строка отказа — под кнопкой поверх отступа шапки: кнопка «Выгрузить» не уезжает вверх от соседних кнопок.
+        <div ref={wrapper} className="relative flex flex-col items-end" data-mobile-desktop-only="">
           <Button
             primary
             icon="download-simple"
@@ -230,7 +231,7 @@ export function CatalogueExportButton({ session, authority, confirmed, target, r
             }}
           />
           {message && (
-            <p role="alert" className="text-xs text-red-700">
+            <p role="alert" className="absolute right-0 top-full mt-1 w-max max-w-[320px] text-right text-xs text-red-700">
               {download(message)}
             </p>
           )}

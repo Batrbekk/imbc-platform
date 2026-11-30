@@ -340,10 +340,12 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     expect(within(panel).getByRole("button", { name: en.catalog.filters.oked })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: en.catalog.filters.updateStatus })).toBeTruthy();
     expect((within(panel).getByLabelText(en.catalog.filters.headcountMin) as HTMLInputElement).value).toBe("5");
-    const expired = within(panel).getByLabelText(en.catalog.filters.certAnyStatus) as HTMLInputElement;
-    expect(expired.type).toBe("checkbox");
+    // Флажок — Checkbox shadcn/ui (Base UI): роль checkbox и подпись по `label`, без голого `<input>`.
+    const expired = within(panel).getByRole("checkbox", { name: en.catalog.filters.certAnyStatus });
+    expect(expired.getAttribute("aria-checked")).toBe("false");
     await user.click(expired);
     await waitFor(() => expect(param(router.state.location.search, "certAnyStatus")).toBe("true"));
+    await waitFor(() => expect(expired.getAttribute("aria-checked")).toBe("true"));
   });
 
   it("поиск: поле прототипа пишет q после задержки; фильтр региона — значения в сводке", async () => {

@@ -208,7 +208,11 @@ export function Compose({
                   }}
                 >
                   <CompanyLogo name={nameOf(p)} />
-                  <span>{nameOf(p)}</span>
+                  {/* Название и БИН — двумя строками с отступом, как в карточке выбранной компании. */}
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-slate-800 break-words">{nameOf(p)}</span>
+                    <span className="block mt-0.5 text-slate-500 tabular-nums">{t("binValue", { bin: p.bin })}</span>
+                  </span>
                 </button>
               ))
             ) : (

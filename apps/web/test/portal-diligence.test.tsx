@@ -234,8 +234,9 @@ describe("OP-03 diligence / IMBC-09", () => {
     const { user } = show(true);
     await user.click(await screen.findByRole("button", { name: "Review request" }));
     const panel = within(screen.getByRole("dialog"));
-    await panel.findByLabelText("Report version");
-    await user.selectOptions(panel.getByLabelText("Report version"), r);
+    // Версия отчёта — Select shadcn/ui: открыть список и выбрать единственную версию (№ 1).
+    await user.click(await panel.findByRole("combobox", { name: "Report version" }));
+    await user.click(await screen.findByRole("option", { name: /№ 1$/ }));
     await user.type(panel.getByLabelText("Reply"), "The check is complete.");
     await user.click(panel.getByRole("button", { name: "Send reply" }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -263,7 +264,9 @@ describe("OP-03 diligence / IMBC-09", () => {
       ["GET " + path + "?reportId=" + previous]: read,
     });
     const { user } = show();
-    await user.selectOptions(await screen.findByLabelText("Report version"), previous);
+    // Прежняя версия — последняя в списке (№ 1), Select shadcn/ui.
+    await user.click(await screen.findByRole("combobox", { name: "Report version" }));
+    await user.click(await screen.findByRole("option", { name: /№ 1$/ }));
     await user.click(screen.getByRole("button", { name: /open.*report/i }));
     await screen.findByText("Past legal name");
     expect(screen.queryByText("Internal review name")).toBeNull();
