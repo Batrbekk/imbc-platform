@@ -4,20 +4,21 @@ import { useLocale, useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 import { LpsSourceEvidenceDisclosure } from "@/features/lps/source-evidence";
 import { operatorLpsName } from "@/features/lps-operator/name";
+import { Property } from "@/portal/ui/property";
 
 /** GD project detail: only requested after opening the staff-authorized project. */
 export function DirectorFields({ row }: { row: LpsEntryRead }) {
   const t = useTranslations("lps"),
     fmt = useFormat(),
     locale = useLocale();
-  const field = (key: string, label: string, value: ReactNode) =>
+  // `lpsDetails` прототипа: `ui.property` — подпись над значением, пустые поля не выводятся.
+  const field = (key: string, label: string, value: ReactNode, numeric = false) =>
     value == null || value === "" ? null : (
-      <div key={key} className="kv-row">
-        <span className="kv-label">{label}</span>
-        <div className="kv-value whitespace-pre-wrap break-words" translate="no">
+      <Property key={key} label={label}>
+        <span className={numeric ? "tabular-nums" : "whitespace-pre-wrap break-words"} translate={numeric ? undefined : "no"}>
           {value}
-        </div>
-      </div>
+        </span>
+      </Property>
     );
   return (
     <div data-director-lps-details="" className="space-y-4">
@@ -38,10 +39,11 @@ export function DirectorFields({ row }: { row: LpsEntryRead }) {
         "investment",
         t("columns.investmentUsd"),
         row.investmentUsd === null ? null : fmt.decimal(row.investmentUsd),
+        true,
       )}
-      {field("jobs", t("columns.newJobs"), row.newJobs === null ? null : fmt.number(row.newJobs))}
+      {field("jobs", t("columns.newJobs"), row.newJobs === null ? null : fmt.number(row.newJobs), true)}
       {row.contacts.map((c) => (
-        <div key={c.id} className="space-y-2">
+        <div key={c.id} className="space-y-4">
           {field("name", t("columns.contactNames"), c.fullName)}
           {field("position", t("columns.contactTitles"), c.roleTitle)}
           {field("email", t("columns.emails"), c.emails.join(", "))}
