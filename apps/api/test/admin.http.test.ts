@@ -35,8 +35,12 @@ const ACCOUNT: AdminAccountResult = {
 };
 const MAILBOX: ImbcMailboxResult = { imbcMailbox: 'mail@imbc.local' };
 
+const ORG_DETAIL = {...ORGANIZATION.organization,note:'',members:0,canEdit:true,canRename:true};
+const editInput = {name:'QA operator',note:'staging.local',expected:{name:'Оператор',note:''}};
 const organizations = {
   create: vi.fn(async () => structuredClone(ORGANIZATION)),
+  update: vi.fn(async () => structuredClone(ORG_DETAIL)),
+  detail: vi.fn(async () => structuredClone(ORG_DETAIL)),
   setMajorOperator: vi.fn(async () => structuredClone(ORGANIZATION)),
   setImbcMailbox: vi.fn(async () => structuredClone(MAILBOX)),
 };
@@ -68,6 +72,9 @@ interface Route {
 }
 
 const ROUTES: Route[] = [
+  {method:'PUT', path:`/api/v1/admin/organizations/${ORGANIZATION_ID}`,template:ADMIN_ROUTES.organization,body:editInput,
+    invalid:{...editInput,type:'manufacturer'},status:200,response:ORG_DETAIL,service:organizations.update,args:[ORGANIZATION_ID,editInput]},
+
   {
     method: 'POST',
     path: '/api/v1/admin/organizations',
@@ -202,6 +209,14 @@ describe('действия администратора: организации,
     expect(ALLOWED).toEqual(['administrator']);
   });
 
+  it.each(ROLES)('ADM-03: карточка организации видна только администратору (%s)',async role=>{
+    const reply=await http.get('/api/v1/admin/organizations/'+ORGANIZATION_ID,role);
+    expect(reply.status).toBe(role==='administrator'?200:403);
+    if(role==='administrator') {
+      expect(reply.headers.get('cache-control')).toContain('no-store');
+      expect(await reply.json()).toEqual(ORG_DETAIL);
+    }
+  });
   it.each(ROUTES.flatMap((route) => ALLOWED.map((role) => [route.method, route.path, role, route] as const)))(
     '%s %s: администратор — сервис вызван (%s)',
     async (method, path, role, route) => {

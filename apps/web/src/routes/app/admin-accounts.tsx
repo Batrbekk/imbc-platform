@@ -33,6 +33,7 @@ import { useMe } from "@/lib/session";
 import { AccountActions, MajorOperatorToggle } from "./admin-account-actions";
 import { ActionStatus } from "./action-status";
 import { ADMIN_ACCOUNTS_KEY, AccountSurface, AnnounceContext, useActionStatus } from "./admin-actions";
+import { OrganizationDetailButton } from "@/features/admin-users/organization-detail";
 import { CreateOrganizationDialog, ImbcMailboxDialog, InviteDialog } from "./admin-dialogs";
 
 /**
@@ -228,18 +229,14 @@ function OrganizationCard({
   const count = organization.accounts.length;
   // После приглашения из пустой карточки кнопка-триггер исчезает (в карточке появляется аккаунт):
   // фокус уходит на заголовок карточки, а не теряется в body.
-  const title = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLButtonElement>(null);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle
-          ref={title}
-          tabIndex={-1}
-          className="rounded-sm wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {organization.name}
-        </CardTitle>
+        {me.data?.user.role==="administrator" ?
+          <OrganizationDetailButton key={me.data.user.id+":"+organization.id} org={organization} accountId={me.data.user.id} titleRef={title}/> :
+          <CardTitle tabIndex={-1}>{organization.name}</CardTitle>}
         <CardDescription>
           <span>{t(`typeValue.${organization.type}`)}</span>
           <span aria-hidden="true"> · </span>

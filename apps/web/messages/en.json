@@ -1916,6 +1916,28 @@
     "reset": "Clear filters",
     "noMatches": "No users found"
   },
+  "adminOrganizationDetail": {
+    "edit": "Edit organization",
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "loading": "Loading organization…",
+    "retry": "Retry",
+    "saved": "Organization saved.",
+    "invalid": "Enter a name (2–300 characters) and a note of up to 500 characters.",
+    "changed": "Another administrator changed the organization. Review its latest values before editing.",
+    "duplicate": "An organization with this name already exists.",
+    "managed": "The name of this organization is managed by IMBC.",
+    "unavailable": "Could not load or save this organization.",
+    "name": "Organization name",
+    "fixedName": "The canonical operator name is fixed.",
+    "note": "Domain / note",
+    "type": "Type",
+    "major": "Major operator",
+    "members": "Accounts",
+    "yes": "Yes",
+    "no": "No"
+  },
   "adminAccounts": {
     "title": "Organisations and accounts",
     "typeValue": {
@@ -2003,6 +2025,8 @@
       "session": "Your session has ended. Sign in again to continue.",
       "forbidden": "Your account can no longer do this. Sign in again or contact another administrator.",
       "not_found": "The organisation or account was not found. The list has been refreshed.",
+      "organization_changed": "Another administrator changed this organization.",
+      "organization_identity_managed": "IMBC manages this organization identity.",
       "organization_exists": "An organisation with this name already exists.",
       "not_operator": "Only an operator organisation can be marked as a major operator.",
       "major_operator_limit": "Only three operators can be marked as major. Remove the mark from another operator or leave this operator unmarked.",
