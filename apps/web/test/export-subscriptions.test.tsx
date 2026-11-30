@@ -9,6 +9,7 @@ import { routes } from "@/router";
 
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
+import { mockSmallScreen } from "./support/media";
 import { problem, stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 
@@ -27,7 +28,7 @@ const filePage = `${page}/files/${fileId}`;
 const download = `${root}/files/${fileId}/content`;
 const now = "2026-11-18T09:00:00.000Z", later = "2026-12-01T09:00:00.000Z";
 const label = en.exportSubscriptions;
-// Кнопка шапки каталога (портал); заголовок самого диалога остаётся `exportSubscriptions.subscribe`.
+// The catalogue opens the exact same form as the Subscriptions workspace.
 const subscribe = en.portal.catalogue.subscribe;
 const item: ExportSubscription = {
   id, name: "Pipes in Atyrau", filters: { q: "pipes", region: ["KZ-ATY"], sort: "name" }, format: "xlsx",
@@ -57,6 +58,49 @@ const refocusOffline = () => act(async () => {
 const reconnect = () => act(async () => onlineManager.setOnline(true));
 
 describe("export subscription workspace", () => {
+  it("opens the portal subscription panel with the captured catalogue filters, shows its live preview and submits the edited selection",async()=>{
+    const previews:Record<string,unknown>[]=[], writes:ReturnType<typeof createExportSubscriptionSchema.parse>[]=[];
+    stubApi({
+      "GET /api/auth/me":{body:me},
+      "GET /api/v1/catalog/search":{body:{items:[],total:0,page:2,pageSize:25}},
+      "GET /api/v1/dictionaries/region/choices":{body:{items:[{code:"KZ-ATY",name:"Atyrau"}],total:1,page:1,pageSize:100}},
+      "POST /api/v1/catalog/exports/preview":(_url,init)=>{
+        previews.push(JSON.parse(String(init?.body)));
+        return Response.json({contractVersion:2,profileCount:4,rowCount:7,snapshotTime:now,selectionBasis:"visible_verified_products"});
+      },
+      [`POST ${root}`]:(_url,init)=>{writes.push(createExportSubscriptionSchema.parse(JSON.parse(String(init?.body))));return Response.json(item);},
+      [`GET ${root}/workspace`]:{body:pageOf([listRow(item)])},
+    });
+    const {user,router}=renderRoute("/catalog?q=pipes&region=KZ-ATY&page=2",{locale:"en"});
+    await user.click(await screen.findByRole("button",{name:subscribe}));
+    const dialog=await screen.findByRole("dialog",{name:portal.create}),panel=within(dialog);
+    expect(dialog.classList.contains("final-dialog-subscription")).toBe(true);
+    expect(panel.getByText(me.user.email)).toBeTruthy();
+    expect((panel.getByLabelText(portal.q) as HTMLInputElement).value).toBe("pipes");
+    await waitFor(()=>expect(previews).toContainEqual({q:"pipes",region:["KZ-ATY"],sort:"name"}));
+    await panel.findByText(portal.preview.replace("{companies}","4").replace("{rows}","7"));
+    await user.click(panel.getByRole("button",{name:/Clear: Region:/}));
+    await user.click(panel.getByRole("radio",{name:"CSV"}));
+    await user.click(panel.getByRole("radio",{name:label.periods.monthly}));
+    await user.type(panel.getByLabelText(portal.subName+" *"),"Chosen suppliers");
+    await user.clear(panel.getByLabelText(portal.q));await user.type(panel.getByLabelText(portal.q),"valves");
+    expect(new URLSearchParams(router.state.location.search).get("q")).toBe("pipes");
+    await waitFor(()=>expect(previews).toContainEqual({q:"valves",sort:"name"}));
+    await user.click(panel.getByRole("button",{name:portal.save}));
+    await screen.findByRole("heading",{name:portal.title});
+    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",sort:"name"}}]);
+  });
+  it("does not open or post the desktop subscription form on a phone",async()=>{
+    mockSmallScreen(true);
+    const api=stubApi({"GET /api/auth/me":{body:me},"GET /api/v1/catalog/search":{body:{items:[],total:0,page:1,pageSize:25}}});
+    const {user}=renderRoute("/catalog",{locale:"en"});
+    const action=await screen.findByRole("button",{name:subscribe});
+    expect(action.closest("[data-mobile-desktop-only]")).toBeTruthy();
+    expect(action.hasAttribute("disabled")).toBe(true);
+    await user.click(action);
+    expect(screen.queryByRole("dialog",{name:portal.create})).toBeNull();
+    expect(api.mock.calls.some(([url,req])=>String(url).endsWith(root)&&req?.method==="POST")).toBe(false);
+  });
   it("snapshots the current catalog search and retries uncertain creation with the same operation and owner", async () => {
     const requests: unknown[] = [];
     const parsed = [] as ReturnType<typeof createExportSubscriptionSchema.parse>[];
@@ -74,11 +118,11 @@ describe("export subscription workspace", () => {
     });
     const { router, user } = renderRoute("/catalog?q=pipes&region=KZ-ATY&page=2", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(dialog).getByLabelText(label.name), item.name);
-    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(dialog).getByLabelText(portal.subName+" *"), item.name);
+    await user.click(within(dialog).getByRole("button", { name: portal.save }));
     await screen.findByText(label.retrySame);
-    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    await user.click(within(dialog).getByRole("button", { name: portal.save }));
     await screen.findByRole("heading", { name: portal.title });
     expect(router.state.location.pathname).toBe(page);
     expect(requests).toHaveLength(2);
@@ -202,18 +246,18 @@ describe("export subscription workspace", () => {
     });
     const { user, queryClient } = renderRoute("/catalog?q=pipes", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const first = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(first).getByLabelText(label.name), "A's private draft name");
+    const first = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(first).getByLabelText(portal.subName+" *"), "A's private draft name");
     await refocusOffline();
     await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
-    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
     expect(screen.queryByRole("button", { name: subscribe })).toBeNull();
     switched = true;
     await reconnect();
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const second = await screen.findByRole("dialog", { name: label.subscribe });
-    expect((within(second).getByLabelText(label.name) as HTMLInputElement).value).toBe("");
-    expect(calls.mock.calls.some(call => call[1]?.method === "POST")).toBe(false);
+    const second = await screen.findByRole("dialog", { name: portal.create });
+    expect((within(second).getByLabelText(portal.subName+" *") as HTMLInputElement).value).toBe("");
+    expect(calls.mock.calls.some(call => String(call[0]).endsWith(root) && call[1]?.method === "POST")).toBe(false);
   });
 
   it("keeps the new owner's draft when the previous owner's create finishes", async () => {
@@ -233,9 +277,9 @@ describe("export subscription workspace", () => {
     });
     const { user, router, queryClient } = renderRoute("/catalog?q=pipes", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const first = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(first).getByLabelText(label.name), item.name);
-    await user.click(within(first).getByRole("button", { name: label.create }));
+    const first = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(first).getByLabelText(portal.subName+" *"), item.name);
+    await user.click(within(first).getByRole("button", { name: portal.save }));
     await waitFor(() => expect(attempts).toHaveLength(1));
 
     await refocusOffline();
@@ -243,17 +287,17 @@ describe("export subscription workspace", () => {
     switched = true;
     await reconnect();
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const second = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(second).getByLabelText(label.name), secondName);
+    const second = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(second).getByLabelText(portal.subName+" *"), secondName);
     await act(async () => completeFirst(Response.json(item, { status: 201 })));
     await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.navigation.state).toBe("idle");
-    const current = screen.getByRole("dialog", { name: label.subscribe });
-    expect((within(current).getByLabelText(label.name) as HTMLInputElement).value).toBe(secondName);
+    const current = screen.getByRole("dialog", { name: portal.create });
+    expect((within(current).getByLabelText(portal.subName+" *") as HTMLInputElement).value).toBe(secondName);
     expect(attempts).toHaveLength(1);
 
-    await user.click(within(current).getByRole("button", { name: label.create }));
+    await user.click(within(current).getByRole("button", { name: portal.save }));
     await screen.findByRole("heading", { name: portal.title });
     await screen.findByText(secondName);
     expect(attempts).toHaveLength(2);
@@ -278,10 +322,10 @@ describe("export subscription workspace", () => {
       routes: [{ ...routes[0], index: false, children: [...routes[0]!.children!, { path: "pending-card", lazy: () => lazy }] }],
     });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(dialog).getByLabelText(label.name), item.name);
-    await user.click(within(dialog).getByRole("button", { name: label.create }));
-    await screen.findByRole("button", { name: label.saving });
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(dialog).getByLabelText(portal.subName+" *"), item.name);
+    await user.click(within(dialog).getByRole("button", { name: portal.save }));
+    await screen.findByRole("button", { name: portal.saving });
     let navigation!: Promise<void>;
     await act(async () => { navigation = router.navigate("/pending-card"); });
     expect(router.state.location.pathname).toBe("/catalog");
@@ -304,24 +348,24 @@ describe("export subscription workspace", () => {
     });
     const { user, router, queryClient } = renderRoute("/catalog", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(dialog).getByLabelText(label.name), item.name);
-    await user.click(within(dialog).getByRole("button", { name: label.create }));
-    await screen.findByRole("button", { name: label.saving });
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(dialog).getByLabelText(portal.subName+" *"), item.name);
+    await user.click(within(dialog).getByRole("button", { name: portal.save }));
+    await screen.findByRole("button", { name: portal.saving });
     await refocusOffline();
     await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
     await act(async () => complete(Response.json(item, { status: 201 })));
     await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.navigation.state).toBe("idle");
-    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
     await reconnect();
     await screen.findByRole("button", { name: subscribe });
-    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
     // Ссылки «Подписки» в шапке каталога больше нет: тот же переход — пункт меню Оператора.
     await user.click(screen.getByRole("link", { name: en.portal.shell.subscriptions }));
     await screen.findByText(item.name);
-    expect(calls.mock.calls.filter(call => call[1]?.method === "POST")).toHaveLength(1);
+    expect(calls.mock.calls.filter(call => String(call[0]).endsWith(root) && call[1]?.method === "POST")).toHaveLength(1);
   });
 
   it.each(["503", "lost response"] as const)("retains the same uncertain operation after the same owner reconnects (%s)", async outcome => {
@@ -346,13 +390,13 @@ describe("export subscription workspace", () => {
     });
     const { user, queryClient } = renderRoute("/catalog?q=pipes&region=KZ-ATY", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(dialog).getByLabelText(label.name), item.name);
-    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(dialog).getByLabelText(portal.subName+" *"), item.name);
+    await user.click(within(dialog).getByRole("button", { name: portal.save }));
     await screen.findByText(label.retrySame);
     await refocusOffline();
     await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
-    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
     expect(screen.queryByRole("button", { name: subscribe })).toBeNull();
     expect(attempts).toHaveLength(1);
     expect(screen.queryByRole("table")).toBeNull();
@@ -361,14 +405,14 @@ describe("export subscription workspace", () => {
     await reconnect();
     if (temporarilyUnavailable) {
       await waitFor(() => expect(queryClient.getQueryState(meKey)?.status).toBe("error"));
-      expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
       temporarilyUnavailable = false;
       await user.click(await screen.findByRole("button", { name: en.common.retry }));
     }
-    const retained = await screen.findByRole("dialog", { name: label.subscribe });
-    expect((within(retained).getByLabelText(label.name) as HTMLInputElement).value).toBe(item.name);
+    const retained = await screen.findByRole("dialog", { name: portal.create });
+    expect((within(retained).getByLabelText(portal.subName+" *") as HTMLInputElement).value).toBe(item.name);
     expect(within(retained).getByText(label.retrySame)).toBeTruthy();
-    await user.click(within(retained).getByRole("button", { name: label.create }));
+    await user.click(within(retained).getByRole("button", { name: portal.save }));
     await screen.findByRole("heading", { name: portal.title });
     expect(await screen.findByText(item.name)).toBeTruthy();
     expect(attempts).toHaveLength(2);
@@ -408,9 +452,9 @@ describe("export subscription workspace", () => {
     });
     const { user, queryClient, router } = renderRoute(`/catalog${filters}`, { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
-    const dialog = await screen.findByRole("dialog", { name: label.subscribe });
-    await user.type(within(dialog).getByLabelText(label.name), item.name);
-    await user.click(within(dialog).getByRole("button", { name: label.create }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await user.type(within(dialog).getByLabelText(portal.subName+" *"), item.name);
+    await user.click(within(dialog).getByRole("button", { name: portal.save }));
     await screen.findByText(label.retrySame);
 
     stage = "contradictory";
@@ -422,7 +466,7 @@ describe("export subscription workspace", () => {
     const retry = await screen.findByRole("button", { name: /^(Retry|Try again)$/ });
     expect(refusedReads).toBe(2);
     expect(automaticMeReads).toBe(1);
-    expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
     expect(screen.queryByRole("button", { name: subscribe })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     expect(attempts).toHaveLength(1);
@@ -432,23 +476,23 @@ describe("export subscription workspace", () => {
     await user.click(retry);
     if (outcome === "denied") {
       await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
-      expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
       expect(attempts).toHaveLength(1);
       return;
     }
     if (outcome === "different owner") {
       const start = await screen.findByRole("button", { name: subscribe });
-      expect(screen.queryByRole("dialog", { name: label.subscribe })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
       await user.click(start);
-      const fresh = await screen.findByRole("dialog", { name: label.subscribe });
-      expect((within(fresh).getByLabelText(label.name) as HTMLInputElement).value).toBe("");
+      const fresh = await screen.findByRole("dialog", { name: portal.create });
+      expect((within(fresh).getByLabelText(portal.subName+" *") as HTMLInputElement).value).toBe("");
       expect(attempts).toHaveLength(1);
       return;
     }
-    const retained = await screen.findByRole("dialog", { name: label.subscribe });
-    expect((within(retained).getByLabelText(label.name) as HTMLInputElement).value).toBe(item.name);
+    const retained = await screen.findByRole("dialog", { name: portal.create });
+    expect((within(retained).getByLabelText(portal.subName+" *") as HTMLInputElement).value).toBe(item.name);
     expect(within(retained).getByText(label.retrySame)).toBeTruthy();
-    await user.click(within(retained).getByRole("button", { name: label.create }));
+    await user.click(within(retained).getByRole("button", { name: portal.save }));
     await screen.findByRole("heading", { name: portal.title });
     expect(attempts).toHaveLength(2);
     expect(attempts[1]).toEqual(attempts[0]);
