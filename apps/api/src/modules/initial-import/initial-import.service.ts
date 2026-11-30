@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
+import type { DictionaryCode } from '@imbc/contracts';
 import { z } from 'zod';
 import { actorTransaction, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
@@ -437,8 +438,10 @@ export class InitialImportService {
   }
   private async references(tx: Database, kind: SourceKind, rows: ResolvedRow[]) {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(2146711107,3)`);
-    const references: { id: string; dictionary: string; code?: string }[] = [];
-    const add = (id: string | null, dictionary: string) => {
+    // Коды справочников — только из DICTIONARY_CODES: опечатка в коде (раньше `priority` и `kp_ved`)
+    // отклоняла каждую строку с приоритетом IMBC или КПВЭД как migration_reference_unapproved (MIG-03, MIG-09).
+    const references: { id: string; dictionary: DictionaryCode; code?: string }[] = [];
+    const add = (id: string | null, dictionary: DictionaryCode) => {
       if (id) references.push({ id, dictionary });
     };
     for (const r of rows) {
@@ -457,11 +460,11 @@ export class InitialImportService {
         for (const product of p.products) {
           add(product.commodityTypeId, 'commodity_type');
           add(product.programmeId, 'programme');
-          add(product.priorityId, 'priority');
+          add(product.priorityId, 'imbc_priority');
           if (product.tnved?.entryId)
             references.push({ id: product.tnved.entryId, dictionary: 'tn_ved', code: product.tnved.code });
           for (const c of product.kpved)
-            if (c.entryId) references.push({ id: c.entryId, dictionary: 'kp_ved', code: c.code });
+            if (c.entryId) references.push({ id: c.entryId, dictionary: 'kpved', code: c.code });
         }
         for (const id of p.engagement?.sourceEntryIds ?? []) add(id, 'acquisition_source');
         for (const claim of p.certificates) add(claim.typeId, 'certificate_type');

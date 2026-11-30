@@ -3,6 +3,7 @@
  * Учётные записи совпадают с пользователями realm-файла Keycloak (infrastructure/keycloak/imbc-realm.json).
  * Все компании вымышленные; БИН сгенерированы с правильной контрольной цифрой.
  */
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -10,7 +11,9 @@ import {
   computeBinCheckDigit,
   normalizeCompanyName,
   type CommodityGroup,
+  DICTIONARY_PARENT,
   type ProfileStatus,
+  referenceFileSchema,
   type Role,
   type UpdateStatus,
 } from '@imbc/contracts';
@@ -19,6 +22,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import {
   loadReferenceDirectory,
+  loadReferenceFile,
   REFERENCE_DATA_DIR,
   type ReferenceLoadResult,
   referenceLoadSummary,
@@ -357,6 +361,14 @@ export async function seedDemo(pool: pg.Pool): Promise<ReferenceLoadResult[]> {
     }
   });
 
+  // MAN-23: временные типы товара стоят под товарными группами A–E. Группы — список спецификации из `release`;
+  // его грузит migrate при каждом выкате, а seed догружает родительские справочники сам, чтобы не зависеть от того,
+  // загружен ли release в этой базе. Загрузка идемпотентна и правок администратора не трогает (ADM-08).
+  for (const parent of new Set(Object.values(DICTIONARY_PARENT))) {
+    const name = `${parent}.json`;
+    const raw: unknown = JSON.parse(await readFile(join(REFERENCE_DATA_DIR, 'release', name), 'utf8'));
+    await loadReferenceFile(db, referenceFileSchema.parse(raw), 'release', name);
+  }
   // Временные значения справочников — только на стенде: в продакшен их не кладёт ни миграция, ни seed.
   return loadReferenceDirectory(db, join(REFERENCE_DATA_DIR, 'provisional'), 'provisional');
 }

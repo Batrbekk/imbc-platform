@@ -8,9 +8,25 @@ export class KeycloakRequestError extends Error {
   constructor(
     readonly status: number,
     operation: string,
+    /**
+     * Поля пользователя, которые отклонил профиль Keycloak (`400`: `field` в ErrorRepresentation или в её `errors`).
+     * Только имена полей — значения и `params` ответа не хранятся: в них имя и почта человека.
+     */
+    readonly fields: readonly string[] = [],
   ) {
     super(`Keycloak ${operation}: ${status}`);
   }
+}
+
+/** Имена отклонённых полей из ответа `400` Admin API (ErrorRepresentation: одна ошибка или список `errors`). */
+async function rejectedFields(response: Response): Promise<string[]> {
+  if (response.status !== 400) return [];
+  const body: unknown = await response.json().catch(() => null);
+  const field = (v: unknown) =>
+    v !== null && typeof v === 'object' && 'field' in v && typeof v.field === 'string' ? [v.field] : [];
+  const nested =
+    body !== null && typeof body === 'object' && 'errors' in body && Array.isArray(body.errors) ? body.errors : [];
+  return [...field(body), ...nested.flatMap(field)];
 }
 
 export interface KeycloakEvent {
@@ -103,7 +119,7 @@ export class KeycloakAdminService {
         attributes: { locale: [input.locale], ...(input.provisioningKey ? { imbcMigrationProvisioning: [input.provisioningKey], imbcMigratedInvitation: ['true'] } : {}) },
       }),
     });
-    if (!response.ok) throw new KeycloakRequestError(response.status, 'create user');
+    if (!response.ok) throw new KeycloakRequestError(response.status, 'create user', await rejectedFields(response));
     const location = response.headers.get('location');
     const id = location?.split('/').pop();
     if (!id) throw new Error('Keycloak не вернул id пользователя');
@@ -234,7 +250,7 @@ export class KeycloakAdminService {
     patch: { email?: string; emailVerified?: boolean; enabled?: boolean; requiredActions?: string[] },
   ): Promise<void> {
     const response = await this.call(`/users/${subject}`, { method: 'PUT', body: JSON.stringify(patch) });
-    if (!response.ok) throw new KeycloakRequestError(response.status, 'update user');
+    if (!response.ok) throw new KeycloakRequestError(response.status, 'update user', await rejectedFields(response));
   }
 
   /** Завершить сеансы пользователя в IdP (AUTH-06); пользователя уже нет — завершать нечего. */

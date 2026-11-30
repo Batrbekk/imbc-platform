@@ -99,6 +99,8 @@ function ProfileFrame({
         {tabs.map((key) => (
           <section key={key} id={`sec-${key}`} className="profile-anchor-section" data-profile-section={key}
             aria-label={t(`tab.${key}`)}>
+            {/* IMBC-11, REV-07: видны ли компания операторам — и положительный ответ, не только причина скрытия. */}
+            {key === "about" && internal ? <div className="mb-4 empty:hidden"><CatalogVisibilityNotice profileId={company.profileId} /></div> : null}
             {key === "about" ? <ProfileAbout company={company} view={view} work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
             {key === "work" ? <WorkHistory /> : null}
             {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}

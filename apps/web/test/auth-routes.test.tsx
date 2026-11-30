@@ -357,6 +357,45 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
     }
   });
 
+  it("AUTH-03: тестовая учётка (код 000000) при повторном входе меньше чем через минуту сразу видит, что код этого входа не выдан, а не подсказку «код 000000»", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let codeActive = false;
+      stubApi({
+        "GET /api/auth/me": { body: { ...me({ mfa: false, responsibility: false }), otpDelivery: "development_code" } },
+        "POST /api/auth/otp/send": () =>
+          codeActive
+            ? Response.json({ sent: false, reason: "development_code", retryAfter: 60, expiresAt: new Date().toISOString() })
+            : Response.json({ sent: false, reason: "too_soon", retryAfter: 42, codeActive: false }),
+      });
+      const { user } = renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "ru" });
+      expect(
+        await screen.findByText(ru.verify.developmentSentElsewhereWait.replace("{seconds}", "42")),
+      ).toBeTruthy();
+      expect(screen.queryByText(ru.verify.developmentCode)).toBeNull();
+      const refresh = screen.getByRole("button", { name: ru.verify.developmentResendIn.replace("{seconds}", "42") });
+      expect((refresh as HTMLButtonElement).disabled).toBe(true);
+
+      // Пауза прошла: подсказка зовёт обновить код; после обновления код этого входа — 000000.
+      await act(async () => vi.advanceTimersByTimeAsync(43_000));
+      expect(await screen.findByText(ru.verify.developmentSentElsewhere)).toBeTruthy();
+      codeActive = true;
+      await user.click(screen.getByRole("button", { name: ru.verify.developmentResend }));
+      expect(await screen.findByText(ru.verify.developmentCode)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("AUTH-03: тестовая учётка с действующим кодом этого входа (too_soon, codeActive) — подсказка «код 000000»", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: { ...me({ mfa: false, responsibility: false }), otpDelivery: "development_code" } },
+      "POST /api/auth/otp/send": () => Response.json({ sent: false, reason: "too_soon", retryAfter: 30, codeActive: true }),
+    });
+    renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "kk" });
+    expect(await screen.findByText(kk.verify.developmentCode)).toBeTruthy();
+  });
+
   it("/auth/verify с пройденным вторым фактором и ответственностью → стартовая страница роли", async () => {
     stubApi({ "GET /api/auth/me": { body: me({ mfa: true, responsibility: true }) } });
     const { router } = renderRoute("/auth/verify?returnTo=/catalog");
@@ -929,6 +968,24 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     const recover = screen.getByRole("link", { name: kk.register.recoverAccount });
     expect(recover.tagName).toBe("A");
     expect(recover.getAttribute("href")).toBe("/api/auth/password-reset?returnTo=%2F&locale=kk");
+  });
+
+  it("MAN-01, AUTH-01: апостроф в почте-логине — ошибка поля до отправки; 400 email_invalid от службы входа — у поля почты, не «недоступна»", async () => {
+    const api = stubApi({ ...terms(), "POST /api/v1/registrations": problem(400, "email_invalid") });
+    const { user } = renderRoute("/register");
+
+    await fillRegistration(user, { email: "o'brien@company.local" });
+    expect(await screen.findByText(kk.register.errors.email_characters)).toBeTruthy();
+    expect(screen.getByLabelText(kk.register.email).getAttribute("aria-invalid")).toBe("true");
+    expect(registrationPosts(api)).toHaveLength(0);
+
+    await user.clear(screen.getByLabelText(kk.register.email));
+    await user.type(screen.getByLabelText(kk.register.email), "obrien@company.local");
+    await user.click(screen.getByRole("button", { name: kk.register.submit }));
+    expect(await screen.findByText(kk.register.errors.email_rejected)).toBeTruthy();
+    expect(screen.getByLabelText(kk.register.email).getAttribute("aria-invalid")).toBe("true");
+    expect(registrationPosts(api)).toHaveLength(1);
+    expect(screen.queryByText(kk.register.requestError)).toBeNull();
   });
 
   it("429 на повторной отправке письма запускает отсчёт и блокирует кнопку", async () => {

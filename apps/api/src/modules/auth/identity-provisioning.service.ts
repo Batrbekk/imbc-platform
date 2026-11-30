@@ -1,4 +1,4 @@
-import type { Locale } from '@imbc/contracts';
+import { PERSON_NAME_PROHIBITED_CHARACTERS, type Locale } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -16,6 +16,32 @@ import { registrationBinExists } from '../registration/registration-problems.js'
 
 const identityUnavailable = () =>
   new ProblemException(503, 'identity_unavailable', 'Сервис учётных записей временно недоступен. Попробуйте позже.');
+
+/**
+ * Отказ Keycloak при создании пользователя → ответ формы (ADM-01, MAN-01, AUTH-01). `409` — почта занята;
+ * `400` профиля по имени — ошибка поля «Имя» (`full_name_invalid`), по логину или почте — ошибка поля «Почта»
+ * (`email_invalid`): это исправляет сам человек, а не «служба недоступна». Остальное — `503 identity_unavailable`.
+ * Значения полей в ответ и журнал не попадают.
+ */
+export function identityCreateProblem(error: unknown): ProblemException {
+  if (error instanceof KeycloakRequestError && error.status === 409)
+    return new ProblemException(409, 'email_exists', 'Этот email уже используется');
+  if (error instanceof KeycloakRequestError && error.status === 400) {
+    if (error.fields.some((f) => f === 'firstName' || f === 'lastName'))
+      return new ProblemException(
+        400,
+        'full_name_invalid',
+        'Имя содержит недопустимые символы',
+        `Служба учётных записей не принимает в имени символы ${PERSON_NAME_PROHIBITED_CHARACTERS}`,
+        { field: 'fullName' },
+      );
+    if (error.fields.some((f) => f === 'username' || f === 'email'))
+      return new ProblemException(400, 'email_invalid', 'Служба учётных записей не приняла адрес почты', undefined, {
+        field: 'email',
+      });
+  }
+  return identityUnavailable();
+}
 
 /** Database scope must have been checked under the organization/account locks in the callback. */
 export interface InitialInvitationCandidate {
@@ -116,14 +142,7 @@ export class IdentityProvisioningService {
         locale: identity.locale,
       });
     } catch (error) {
-      if (error instanceof KeycloakRequestError && error.status === 409) {
-        throw new ProblemException(409, 'email_exists', 'Этот email уже используется');
-      }
-      throw new ProblemException(
-        503,
-        'identity_unavailable',
-        'Сервис учётных записей временно недоступен. Попробуйте позже.',
-      );
+      throw identityCreateProblem(error);
     }
     try {
       return await withQueueTransaction(this.pool, async (tx, queueDb) => {
@@ -195,9 +214,8 @@ export class IdentityProvisioningService {
             // Another provisioning path may have committed since the first lookup. Re-read exact scope.
             const committed = await existing(tx);
             if (committed) return resend(committed, queueDb);
-            throw new ProblemException(409, 'email_exists', 'Этот email уже используется');
           }
-          throw identityUnavailable();
+          throw identityCreateProblem(error);
         }
         await lockRegistrationIdentity(tx, createdSubject);
         await writeRows(tx, createdSubject);

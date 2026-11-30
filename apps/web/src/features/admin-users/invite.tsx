@@ -1,6 +1,8 @@
 import {
   INVITABLE_ROLES,
   inviteAccountSchema,
+  PERSON_NAME_PROHIBITED_CHARACTERS,
+  PROHIBITED_CHARACTERS_ISSUE,
   type AdminAccountResult,
   type AdminOrganization,
   type Role,
@@ -20,6 +22,8 @@ const eligibleRoles: FormRole[] = ["operator", "observer", "expert", "director",
 const allowed = (org: AdminOrganization, role: FormRole) =>
   org.type !== "manufacturer" && (INVITABLE_ROLES[org.type] as readonly Role[]).includes(role);
 type Issue = "fullName" | "email" | "organizationId" | "role";
+/** Неверное значение поля — длина или вид, либо символ, который не принимает служба учётных записей (ADM-01). */
+type IssueKind = "value" | "characters";
 
 /** Invite the account to the selected real organization. The identity service sends its one-use action to the recipient. */
 export function InviteAccount({ organizations }: { organizations: AdminOrganization[] }) {
@@ -44,28 +48,44 @@ function InviteForm({ organizations, close }: { organizations: AdminOrganization
     [email, setEmail] = useState(""),
     [role, setRole] = useState<FormRole>("operator"),
     [organizationId, select] = useState("");
-  const [invalid, errors] = useState<Set<Issue>>(new Set());
+  const [invalid, errors] = useState<Map<Issue, IssueKind>>(new Map());
   const action = useAdminAction({
     request: (input: Input) => api<AdminAccountResult>("/v1/admin/accounts", { method: "POST", json: input }),
     done: (r) => t("invited", { email: r.account.email }),
   });
   const changed = (k: Issue) => {
-    errors((old) => new Set([...old].filter((i) => i !== k)));
+    errors((old) => new Map([...old].filter(([i]) => i !== k)));
     if (action.isError) action.reset();
   };
   const candidates = organizations.filter((o) => allowed(o, role));
   const selected = candidates.some((o) => o.id === organizationId) ? organizationId : "";
-  const emailError = invalid.has("email")
-    ? t("fieldErrors.email")
-    : problemCode(action.error) === "email_exists"
-      ? t("errors.email_exists")
-      : undefined;
+  const serverCode = problemCode(action.error);
+  // Отказ Keycloak по имени или почте (400 full_name_invalid, email_invalid) — у своего поля, а не общим текстом.
+  const nameError =
+    invalid.get("fullName") === "characters" || serverCode === "full_name_invalid"
+      ? t("fieldErrors.fullNameCharacters", { characters: PERSON_NAME_PROHIBITED_CHARACTERS })
+      : invalid.has("fullName")
+        ? t("fieldErrors.fullName")
+        : undefined;
+  const emailError =
+    invalid.get("email") === "characters"
+      ? t("fieldErrors.emailCharacters")
+      : invalid.has("email")
+        ? t("fieldErrors.email")
+        : serverCode === "email_exists" || serverCode === "email_invalid"
+          ? t(`errors.${serverCode}`)
+          : undefined;
   function submit() {
     if (action.isPending || window.matchMedia("(max-width: 768px)").matches) return;
     const parsed = inviteAccountSchema.safeParse({ email, fullName: name, organizationId: selected, role });
     if (!parsed.success || !selected) {
-      const issues = new Set<Issue>(!parsed.success ? parsed.error.issues.map((i) => i.path[0] as Issue) : []);
-      if (!selected) issues.add("organizationId");
+      const issues = new Map<Issue, IssueKind>();
+      for (const i of parsed.success ? [] : parsed.error.issues) {
+        const kind: IssueKind = i.message === PROHIBITED_CHARACTERS_ISSUE ? "characters" : "value";
+        // Длина важнее символов: сначала то, что исправить проще всего.
+        if (!issues.has(i.path[0] as Issue) || kind === "value") issues.set(i.path[0] as Issue, kind);
+      }
+      if (!selected) issues.set("organizationId", "value");
       errors(issues);
       const bad = (["fullName", "email", "role", "organizationId"] as const).find((k) => issues.has(k));
       if (bad) document.getElementById(id + "-" + bad)?.focus();
@@ -74,7 +94,9 @@ function InviteForm({ organizations, close }: { organizations: AdminOrganization
     action.run(parsed.data, {
       onSuccess: close,
       onError: (e) => {
-        if (problemCode(e) === "email_exists") document.getElementById(id + "-email")?.focus();
+        const code = problemCode(e);
+        if (code === "email_exists" || code === "email_invalid") document.getElementById(id + "-email")?.focus();
+        if (code === "full_name_invalid") document.getElementById(id + "-fullName")?.focus();
       },
     });
   }
@@ -131,12 +153,12 @@ function InviteForm({ organizations, close }: { organizations: AdminOrganization
               changed("fullName");
               setName(e.target.value);
             }}
-            aria-invalid={invalid.has("fullName") || undefined}
-            aria-describedby={invalid.has("fullName") ? id + "-name-error" : undefined}
+            aria-invalid={Boolean(nameError) || undefined}
+            aria-describedby={nameError ? id + "-name-error" : undefined}
           />
-          {invalid.has("fullName") && (
+          {nameError && (
             <p id={id + "-name-error"} className="admin-error">
-              {t("fieldErrors.fullName")}
+              {nameError}
             </p>
           )}
         </Field>
@@ -209,7 +231,7 @@ function InviteForm({ organizations, close }: { organizations: AdminOrganization
             </p>
           )}
         </Field>
-        {action.isError && !emailError && (
+        {action.isError && !emailError && !nameError && (
           <p className="admin-error" role="alert">
             {problem(action.error)}
           </p>

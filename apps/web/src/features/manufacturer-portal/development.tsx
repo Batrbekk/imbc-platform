@@ -102,7 +102,13 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
   });
   const products = useQuery({
     queryKey: [...key(v), "products"],
-    queryFn: ({ signal }) => verifiedProducts(owner, v.profileId, signal),
+    // IMBC-25: 409 section_unavailable — у профиля ещё нет проверенной продукции. Это не сбой загрузки, а пустое
+    // состояние с подсказкой (null), иначе карточка AGAR показывала «Не удалось загрузить данные».
+    queryFn: ({ signal }) =>
+      verifiedProducts(owner, v.profileId, signal).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 409 && error.code === "section_unavailable") return null;
+        throw error;
+      }),
   });
   const records = useQuery({
     queryKey: [...key(v), "records", offset],
@@ -123,6 +129,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
   });
   const data = records.isSuccess ? records.data : undefined,
     lines = products.isSuccess ? products.data : undefined,
+    noVerifiedProducts = lines === null,
     survey = surveys.isSuccess ? surveys.data : undefined;
   const name = (r: OwnAgarCdpStatus) => {
     const p = lines?.items.find((p) => p.productLineIdentityId === r.productLineIdentityId);
@@ -222,14 +229,25 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             )}
           </div>
         </section>
-        {(!lines || lines.items.length > 0) && (
+        {(!lines || noVerifiedProducts || lines.items.length > 0) && (
           <section className="imbc-card">
             <header className="mfr-dev-table-head">
               <h2 className="section-title">{t("development.agar")}</h2>
               {v.agarProgramme && <Badge tone="info" label={roster(v.agarProgramme.status)} />}
             </header>
             <div className="mfr-dev-products">
-              {!lines ? (
+              {noVerifiedProducts ? (
+                <EmptyState
+                  title={t("development.noVerifiedProducts")}
+                  subtitle={t("development.noVerifiedProductsHint")}
+                  action={
+                    <Link className={buttonClass({ small: true })} to={sectionPath("products")}>
+                      {t("development.openProducts")}
+                      <Icon name="arrow-right" />
+                    </Link>
+                  }
+                />
+              ) : !lines ? (
                 products.isError ? (
                   <ErrorState onRetry={() => void products.refetch()} />
                 ) : (

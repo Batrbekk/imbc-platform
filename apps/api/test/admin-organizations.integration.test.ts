@@ -553,6 +553,40 @@ describe.skipIf(!databaseUrl)(
       expect(await accountRow(taken)).toBeUndefined();
     });
 
+    it('ADM-01, AUTH-01: Keycloak отклонил имя (400 firstName) — 400 full_name_invalid у поля, а не 503; имя со скобками отклоняется до Keycloak', async () => {
+      const operator = await createOrganization('operator');
+      const rejectedName = {
+        createUser: vi
+          .fn<Keycloak['createUser']>()
+          .mockRejectedValue(new KeycloakRequestError(400, 'create user', ['firstName'])),
+        deleteUser: vi.fn<Keycloak['deleteUser']>(),
+      };
+      const email = `${randomUUID()}@invite.local`;
+      expect(
+        await problem(
+          accountsController(rejectedName).invite(
+            admin,
+            { email, fullName: 'Имя Отказа', organizationId: operator.id, role: 'operator' },
+            REQUEST,
+          ),
+        ),
+      ).toEqual({ status: 400, code: 'full_name_invalid' });
+      expect(rejectedName.deleteUser).not.toHaveBeenCalled();
+      expect(await accountRow(email)).toBeUndefined();
+
+      // Тот же запрет на сервере до Keycloak: пользователь в службе учётных записей не создаётся.
+      rejectedName.createUser.mockClear();
+      await expect(
+        accountsController(rejectedName).invite(
+          admin,
+          { email, fullName: 'Имя (отдел)', organizationId: operator.id, role: 'operator' },
+          REQUEST,
+        ),
+      ).rejects.toBeInstanceOf(ZodError);
+      expect(rejectedName.createUser).not.toHaveBeenCalled();
+      expect(await accountRow(email)).toBeUndefined();
+    });
+
     it('повтор приглашения: invited — одно задание и при двух повторах подряд (singletonKey); active и blocked — 409 not_invited; аккаунт seed без субъекта — 409 identity_not_bound', async () => {
       const observer = await createOrganization('observer');
       const { account } = await invite(observer.id, 'observer');

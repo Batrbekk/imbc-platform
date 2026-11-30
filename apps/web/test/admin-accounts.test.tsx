@@ -1,5 +1,5 @@
 // Кабинет администратора: организации и аккаунты (ADM-01, ADM-02, ADM-03, ADM-05, ADM-06, GEN-05, AUTH-06, AUTH-07).
-import { ADMIN_PROBLEM_CODES, type AdminAccount, type AdminAccounts } from "@imbc/contracts";
+import { ADMIN_PROBLEM_CODES, type AdminAccount, type AdminAccounts, PERSON_NAME_PROHIBITED_CHARACTERS } from "@imbc/contracts";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -645,6 +645,47 @@ describe("кабинет администратора: действия (ADM-01,
     });
     // Перечитан после 409 и после приглашения.
     await waitFor(() => expect(listCalls(api)).toHaveLength(3));
+  });
+
+  it("приглашение: символы, запрещённые службой учётных записей, — ошибка у поля до запроса; 400 full_name_invalid и email_invalid — у своих полей, не «служба недоступна» (ADM-01, AUTH-01)", async () => {
+    const path = "/api/v1/admin/accounts";
+    let answer: "full_name_invalid" | "email_invalid" = "full_name_invalid";
+    const api = stubAdmin({
+      [`POST ${path}`]: () => Response.json({ code: answer, title: "invalid", status: 400 }, { status: 400 }),
+    });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "ru" });
+    const t = ru.adminAccounts;
+    const characters = fill(t.fieldErrors.fullNameCharacters, { characters: PERSON_NAME_PROHIBITED_CHARACTERS });
+
+    await user.click(await screen.findByRole("button", { name: t.inviteUser }));
+    const dialog = within(await screen.findByRole("dialog", { name: t.inviteUser }));
+    await choose(user, t.organization, "Оператор (демо)");
+    await user.type(dialog.getByLabelText(t.email), "o'brien@demo.local");
+    await user.type(dialog.getByLabelText(t.name), "Иван Петров (снабжение)");
+    await user.click(dialog.getByRole("button", { name: t.invite }));
+    const nameError = await dialog.findByText(characters);
+    expect(dialog.getByLabelText(t.name).getAttribute("aria-describedby")).toContain(nameError.id);
+    expect(dialog.getByText(t.fieldErrors.emailCharacters)).toBeTruthy();
+    expect(sent(api, "POST", path)).toEqual([]);
+
+    // Сервер (Keycloak) отклонил имя: ошибка у поля «Имя», общего «служба недоступна» нет.
+    await user.clear(dialog.getByLabelText(t.name));
+    await user.type(dialog.getByLabelText(t.name), "Иван Петров");
+    await user.clear(dialog.getByLabelText(t.email));
+    await user.type(dialog.getByLabelText(t.email), "obrien@demo.local");
+    expect(dialog.queryByText(characters)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: t.invite }));
+    expect(await dialog.findByText(characters)).toBeTruthy();
+    expect(dialog.queryByText(t.errors.identity_unavailable)).toBeNull();
+    expect(sent(api, "POST", path)).toHaveLength(1);
+
+    // Отклонён адрес-логин: ошибка у поля «Почта».
+    answer = "email_invalid";
+    await user.type(dialog.getByLabelText(t.name), "а");
+    await user.click(dialog.getByRole("button", { name: t.invite }));
+    const emailError = await dialog.findByText(t.errors.email_invalid);
+    expect(dialog.getByLabelText(t.email).getAttribute("aria-describedby")).toContain(emailError.id);
+    expect(dialog.queryByText(characters)).toBeNull();
   });
 
   it("действия по состоянию: invited — повтор приглашения; active — блокировка через подтверждение; blocked — разблокировка; IMBC — смена роли; производитель — смена почты; своя строка — без блокировки и смены роли", async () => {

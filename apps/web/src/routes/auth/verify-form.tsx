@@ -101,6 +101,9 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
           ? t("invalid")
           : t("verifyError");
   const developmentCode = me.data.otpDelivery === "development_code";
+  // Последний ответ отправки: у этого входа кода нет (его запросил другой вход меньше минуты назад).
+  const noCodeForThisSignIn =
+    !send.isPending && !send.isError && send.data?.reason === "too_soon" && send.data.codeActive === false;
   const sendMessage =
     send.error instanceof ApiError && send.error.status === 429
       ? t(developmentCode ? "developmentTooSoon" : "tooSoon")
@@ -117,7 +120,13 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
         </h3>
         <p>
           {developmentCode
-            ? t("developmentCode")
+            ? // AUTH-03: у тестовой учётки код тоже привязан к входу. Повторный вход меньше чем через минуту кода
+              // не получил (`too_soon`, `codeActive: false`) — сказать сразу, а не после «Код устарел» на 000000.
+              noCodeForThisSignIn
+              ? cooldown.seconds > 0
+                ? t("developmentSentElsewhereWait", { seconds: format.number(cooldown.seconds) })
+                : t("developmentSentElsewhere")
+              : t("developmentCode")
             : send.isPending
               ? t("sending")
               : send.isError
@@ -125,7 +134,7 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
                 : send.data?.sent
                   ? t("sent")
                   : send.data?.reason === "too_soon"
-                    ? send.data.codeActive === false
+                    ? noCodeForThisSignIn
                       ? cooldown.seconds > 0
                         ? t("sentElsewhereWait", { seconds: format.number(cooldown.seconds) })
                         : t("sentElsewhere")

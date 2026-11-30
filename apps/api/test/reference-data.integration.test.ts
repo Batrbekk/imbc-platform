@@ -645,6 +645,72 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('загрузка справоч
     expect(await counts()).toEqual({ entries: 0, translations: 0, audit: 0 });
   });
 
+  it('MAN-23, DATA-02: временные типы товара репозитория стоят под группой A–E и названы на kk, ru, en', async () => {
+    await loadReferenceDirectory(db, RELEASE, 'release');
+    await loadReferenceDirectory(db, PROVISIONAL, 'provisional');
+    // Продукция принимает только тип под группой A–E (products.handler.ts): без группы новый стенд не сохраняет товар.
+    expect((await entries('commodity_type')).map((e) => [e.code, e.parent, Object.keys(e.names ?? {}).sort()])).toEqual(
+      [
+        ['steel_structures', 'D', ['en', 'kk', 'ru']],
+        ['valves', 'A', ['en', 'kk', 'ru']],
+        ['pumps', 'A', ['en', 'kk', 'ru']],
+        ['cables', 'B', ['en', 'kk', 'ru']],
+        ['workwear', 'C', ['en', 'kk', 'ru']],
+      ],
+    );
+  });
+
+  it('MAN-23, ADM-08: повторная загрузка на действующем стенде добавляет kk/ru, но группу, поставленную вручную, не трогает', async () => {
+    await loadReferenceDirectory(db, RELEASE, 'release');
+    // Стенд, засеянный прежним файлом: пять типов без группы, только английские названия.
+    await loadReferenceFile(
+      db,
+      fixture('commodity_type', [
+        { code: 'steel_structures', names: { en: 'Steel structures' }, sortOrder: 0 },
+        { code: 'valves', names: { en: 'Valves' }, sortOrder: 1 },
+        { code: 'pumps', names: { en: 'Pumps' }, sortOrder: 2 },
+        { code: 'cables', names: { en: 'Cables' }, sortOrder: 3 },
+        { code: 'workwear', names: { en: 'Workwear' }, sortOrder: 4 },
+      ]),
+      'provisional',
+    );
+    // Администратор вручную поставил группы и поправил название — иначе, чем в новом файле.
+    await pool.query(
+      `update dictionary_entry v set parent_entry_id = g.id
+       from dictionary_entry g join dictionary gd on gd.id = g.dictionary_id and gd.code = 'commodity_group'
+       where v.code = 'valves' and g.code = 'E'`,
+    );
+    await pool.query(
+      `update dictionary_entry v set parent_entry_id = g.id
+       from dictionary_entry g join dictionary gd on gd.id = g.dictionary_id and gd.code = 'commodity_group'
+       where v.code = 'cables' and g.code = 'B'`,
+    );
+    await pool.query(
+      `update dictionary_entry_translation set name = 'Valves (IMBC)'
+       where language = 'en' and dictionary_entry_id = (select id from dictionary_entry where code = 'valves')`,
+    );
+
+    const [reload] = await loadReferenceDirectory(db, PROVISIONAL, 'provisional').then((r) =>
+      r.filter((x) => x.dictionary === 'commodity_type'),
+    );
+    // Новые значения не вставляются; недостающие kk и ru добавляются всем пяти.
+    expect(reload).toEqual({ dictionary: 'commodity_type', inserted: 0, translationsAdded: 10, skippedDeleted: 0 });
+    const after = await entries('commodity_type');
+    expect(after.map((e) => [e.code, e.parent])).toEqual([
+      ['steel_structures', null],
+      // Ручная группа сохранена, хотя файл называет A.
+      ['valves', 'E'],
+      ['pumps', null],
+      ['cables', 'B'],
+      ['workwear', null],
+    ]);
+    expect(after.find((e) => e.code === 'valves')!.names).toEqual({
+      kk: 'Құбыр арматурасы',
+      ru: 'Трубопроводная арматура',
+      en: 'Valves (IMBC)',
+    });
+  });
+
   it('коды закрытых справочников = enum_range(null::commodity_group) и enum_range(null::contact_role)', async () => {
     await loadReferenceDirectory(db, RELEASE, 'release');
     const range = async (type: string) =>
