@@ -166,8 +166,21 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
   ].map((rule) => Object.freeze(rule)),
 );
 
-/** Actual migration prefixes before 0039 do not install the three new read grants. */
-export const PRE_OBSERVER_PROJECTS_POLICY_RULES=Object.freeze(RELEASE_POLICY_RULES.filter(rule=>rule.action!=='lps.read_open_projects' && rule.action!=='forecast.publish'));
+/** Versions before the redesigned administrative portal kept the administrator out of the
+ * catalogue and limited audit reads to account events. Keep a real historical data set:
+ * a bounded migration/recovery must never introduce privileges from the latest UI. */
+const redesignedAdminReads: ReadonlySet<string> = new Set([
+  'catalog.search','dashboard.read','profile.read','external_checks.read','tier.read','tier.read_products','focal_point.read',
+]);
+export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
+  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' &&
+    !(rule.role === 'administrator' && redesignedAdminReads.has(rule.action)))
+    .map(rule => rule.role === 'administrator' && rule.action === 'audit.read'
+      ? Object.freeze({ ...rule, condition: 'account_events' as const }) : rule),
+);
+export const PRE_OBSERVER_PROJECTS_POLICY_RULES = Object.freeze(
+  PRE_ADMIN_PORTAL_POLICY_RULES.filter(rule => rule.action !== 'lps.read_open_projects'),
+);
 export const PRE_HELP_POLICY_RULES = Object.freeze(PRE_OBSERVER_PROJECTS_POLICY_RULES.filter(rule=>rule.action!=='help.read'&&rule.action!=='help.manage'));
 export const PRE_DIRECTOR_OVERVIEW_POLICY_RULES = Object.freeze(PRE_HELP_POLICY_RULES.filter(rule=>rule.action!=='dashboard.director_summary'&&rule.action!=='agar.read_published_statistics'));
 export const PRE_PORTAL_DILIGENCE_POLICY_RULES = Object.freeze(PRE_DIRECTOR_OVERVIEW_POLICY_RULES.filter(rule=>rule.action!=='portal_diligence.read_summary'));
