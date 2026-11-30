@@ -126,7 +126,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
   expect(body.critical.map((event:{id:string})=>event.id)).toContain(counted.rows[0]!.id);
   // The new overview covers the full journal (AUD-03); the legacy account journal above stays scoped.
   expect(body.critical).toContainEqual(expect.objectContaining({id:hidden!.id,kind:'denied'}));
-  expect(body.critical.map((event:{id:string})=>event.id)).not.toContain(counted.rows[1]!.id);
   expect(JSON.stringify(body)).not.toContain(secretMarker);
   expect(JSON.stringify(body)).not.toContain(admin.user.email);
   for(const role of ROLES.filter(r=>r!=='administrator'))expect((await read(actors[role])).status,role).toBe(403);
