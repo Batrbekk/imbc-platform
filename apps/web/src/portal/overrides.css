@@ -313,6 +313,9 @@ input[type="file"].form-input:hover::file-selector-button { background: var(--mu
   .review-section-actions > span { grid-column: 1 / -1; grid-row: 1; text-align: center; }
   .review-section-actions > button { justify-content: center; }
 }
+/* Request detail meta (all roles): the prototype leaves <dt> unstyled, so "Counterparty / Direction / Section" were
+ * 16 px dark captions above 13 px values. They read as the portal's property captions now. */
+.request-detail-meta dt { color: var(--muted-foreground); font-size: 12px; font-weight: 400; line-height: 1.4; }
 /* SME-04 report opened from the journal: the check's basis sits above the report rail with the report's own padding
  * instead of touching the dialog edges. */
 .adata-context { flex: none; padding: var(--space-3) var(--report-pad) 0; }
