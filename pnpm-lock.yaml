@@ -192,6 +192,9 @@ importers:
       cn:
         specifier: ^0.5.2
         version: 0.5.2
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       input-otp:
         specifier: ^1.5.0
         version: 1.5.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)

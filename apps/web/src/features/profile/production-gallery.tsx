@@ -9,6 +9,7 @@ import {
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
+import { useFormat } from "@/i18n/format";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import { ProfileAttachments } from "./attachments";
@@ -31,6 +32,7 @@ export function ProductionGallery({
 }) {
   const t = useTranslations("profileProduction"),
     ui = useTranslations("portal.ui");
+  const format=useFormat();
   const [previewId, setPreview] = useState<string | null>(null);
   const details = new Map(value.photoDetails?.map((row) => [row.fileId, row]));
   const entry = (fileId: string): ProductionPhotoDetail =>
@@ -54,7 +56,7 @@ export function ProductionGallery({
     <section className="profile-card mfr-card">
       <header className="profile-card-header">
         <h3>{t("gallery")}</h3>
-        <small>{t("galleryCount", { count: value.photoIds.length, limit: PRODUCTION_GALLERY_LIMIT })}</small>
+        <small>{t("galleryCount", { count: format.number(value.photoIds.length), limit: format.number(PRODUCTION_GALLERY_LIMIT) })}</small>
       </header>
       <div className="profile-card-body">
         <ProfileAttachments

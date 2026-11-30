@@ -130,8 +130,8 @@ describe("historical review context and current editing requirements", () => {
     await user.click(screen.getByRole("button", { name: en.profileEditor.edit }));
     const label = await screen.findByText("Current safety permit");
     expect(screen.queryByText("Historical permit")).toBeNull();
-    await user.click(within(label.parentElement!).getByRole("button", { name: en.profileDocuments.add }));
-    expect(await screen.findByText(en.profileDocuments.number.replace("{number}", "1"))).toBeTruthy();
+    await user.click(within(label.closest("section")!).getByRole("button", { name: en.profileDocuments.add }));
+    expect(await screen.findByRole("combobox", {name:en.profileDocuments.type})).toBeTruthy();
     expect(screen.queryByText(uuid(751))).toBeNull();
   });
   it.each(["documents", "certificates"] as const)(
