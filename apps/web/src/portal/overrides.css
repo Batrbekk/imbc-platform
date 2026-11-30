@@ -126,3 +126,28 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
+
+/* SME-07: the expert's mobile cards reuse the requests unread marker, scoped in the prototype CSS to OP-05/MFR-03. */
+[data-screen="SME-07"] .requests-unread-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+/* SME-04: the request-queue link (OP-03 path, delta v1.4) has no place in the prototype block; it sits as a quiet footer row. */
+.sme-block-footer {
+  padding: 10px 20px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+/* SME-TASKS task details: the assignment history (REV-01) and record links (delta v1.4) are outside the prototype panel;
+ * they follow its property typography instead of the page-level section title. */
+[data-panel-kind="task-details"] .task-history { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+[data-panel-kind="task-details"] .task-history-title { margin-bottom: 4px; color: var(--muted-foreground); font-size: 12px; font-weight: 500; }
+[data-panel-kind="task-details"] .task-history .sme-list > li { padding: 6px 0; }
+[data-panel-kind="task-details"] .task-history .sme-cell p { margin-top: 2px; font-size: 13px; }
+[data-panel-kind="task-details"] .task-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 16px; font-size: 13px; }

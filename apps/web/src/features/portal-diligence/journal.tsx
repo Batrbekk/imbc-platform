@@ -17,6 +17,7 @@ import { SearchInput } from "@/portal/ui/search-input";
 import { Filter } from "@/portal/ui/filter";
 import { PeriodFilter } from "@/portal/ui/period-filter";
 import { Choice } from "@/portal/ui/choice";
+import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { linkClass } from "@/portal/ui/field";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
@@ -28,6 +29,7 @@ import { Feedback, ThreadLink } from "./card";
 import { ReportPanel } from "./report";
 import { JournalForm } from "./journal-form";
 const scope = "smeChecks";
+type JournalDraft = { risk: string[]; initiator: string[]; from: string; to: string; sort: string };
 function Detail({ client, id, close }: { client: Client; id: string; close: () => void }) {
   const t = useTranslations("smeJournal"),
     o = useRefreshOrigin();
@@ -109,7 +111,8 @@ function Journal({ me }: { me: Me }) {
     nav = useNavigate(),
     [search, setSearch] = useSearchParams(),
     location = useLocation(),
-    [prior, setPrior] = useState<SmeDiligenceRun>();
+    [prior, setPrior] = useState<SmeDiligenceRun>(),
+    [draft, setDraft] = useState<JournalDraft | null>(null);
   const values = (key: string, allowed: string[]) => [
       ...new Set(search.getAll(key).filter((v) => allowed.includes(v))),
     ],
@@ -290,7 +293,10 @@ function Journal({ me }: { me: Me }) {
                   <li key={v.id}>
                     <div className="sme-cell">
                       <strong>{v.companyName}</strong>
-                      <small>{f.date(v.createdAt)}</small>
+                      {/* sme.js `diligence`: БИН, автор, организация оператора, дата и тема запроса — одной строкой. */}
+                      <small>
+                        {[v.bin, v.authorName, v.organizationName, f.date(v.createdAt), v.subject].filter(Boolean).join(", ")}
+                      </small>
                     </div>
                     {!small ? (
                       <Button
@@ -300,14 +306,19 @@ function Journal({ me }: { me: Me }) {
                         onClick={() => patch({ request: v.id, new: null }, false)}
                       />
                     ) : (
-                      <ThreadLink threadId={v.threadId} />
+                      <span className="text-[13px]">
+                        <ThreadLink threadId={v.threadId} />
+                      </span>
                     )}
                   </li>
                 ))}
               </ul>
-              <Link className={linkClass} to="/imbc/due-diligence/tasks">
-                {t("queue")}
-              </Link>
+              {/* Очередь запросов (OP-03, путь специалиста; принято в delta) — вне макета, ссылка в подвале блока. */}
+              <footer className="sme-block-footer">
+                <Link className={linkClass} to="/imbc/due-diligence/tasks">
+                  {t("queue")}
+                </Link>
+              </footer>
             </div>
           ) : (
             <Feedback />
@@ -315,63 +326,89 @@ function Journal({ me }: { me: Me }) {
         </section>
       ) : null}
       <h2 className="section-title">{t(data?.items.some((v) => v.state !== "succeeded") ? "journal" : "checks")}</h2>
-      <div className="filter-panel sme-filter">
-        <SearchInput value={search.get("q") ?? ""} placeholder={t("find")} onChange={(v) => patch({ q: v })} />
-        <Filter
-          id={scope + "-risk"}
-          label={t("risk")}
-          options={(["green", "amber", "red"] as const).map((v, i) => ({
-            value: v,
-            label: t((["low", "medium", "high"] as const)[i]!),
-          }))}
-          value={risk}
-          onChange={(v) => patch({ risk: v.map(String) })}
-        />
-        <Filter
-          id={scope + "-source"}
-          label={t("initiator")}
-          options={["operator", "imbc"].map((v) => ({
-            value: v,
-            label: t(v === "operator" ? "operatorSource" : "imbcSource"),
-          }))}
-          value={source}
-          onChange={(v) => patch({ initiator: v.map(String) })}
-        />
-        <PeriodFilter
-          scope={scope}
-          value={{ from: search.get("from") ?? "", to: search.get("to") ?? "" }}
-          onChange={(v) => patch(v)}
-        />
-        <span className="sme-sort">
-          <Choice
-            id={scope + "-sort"}
-            ariaLabel={t("sort")}
-            iconSvg={<SortGlyph direction={sort === "oldest" ? "asc" : "desc"} />}
-            value={sort}
-            options={["newest", "oldest", "name"].map((v) => ({ value: v, label: t(v === "name" ? "nameSort" : v) }))}
-            onChange={(v) => patch({ sort: v })}
-          />
-        </span>
-        <FilterChips
-          scope={scope}
-          state={{
-            q: search.get("q") ?? "",
-            from: search.get("from") ?? "",
-            to: search.get("to") ?? "",
-            filters: { risk, initiator: source },
-          }}
-          facets={{
-            risk: ["green", "amber", "red"].map((value, i) => ({ value, label: t(["low", "medium", "high"][i]!) })),
-            initiator: ["operator", "imbc"].map((value) => ({
-              value,
-              label: t(value === "operator" ? "operatorSource" : "imbcSource"),
-            })),
-          }}
-          onRemove={(k, v) => patch({ [k]: (k === "risk" ? risk : source).filter((x) => x !== v) })}
-          onClearPeriod={() => patch({ from: null, to: null })}
-          onReset={() => patch({ risk: null, initiator: null, from: null, to: null, q: null })}
-        />
-      </div>
+      <MobileFilterDrawer
+        scope={scope}
+        count={risk.length + source.length + Number(!!search.get("from") || !!search.get("to"))}
+        desktopPanelClass="filter-panel sme-filter"
+        search={<SearchInput value={search.get("q") ?? ""} placeholder={t("find")} onChange={(v) => patch({ q: v })} />}
+        onOpen={() => setDraft({ risk, initiator: source, from: search.get("from") ?? "", to: search.get("to") ?? "", sort })}
+        onApply={() => {
+          if (draft) patch({ risk: draft.risk, initiator: draft.initiator, from: draft.from || null, to: draft.to || null, sort: draft.sort });
+          setDraft(null);
+        }}
+        onCancel={() => setDraft(null)}
+        onReset={() => setDraft((d) => (d ? { ...d, risk: [], initiator: [], from: "", to: "" } : d))}
+      >
+        {(searchField) => {
+          // sme.js `filterBar`: on a phone the facets are edited as a draft inside the «Фильтры» sheet.
+          const f = draft ?? { risk, initiator: source, from: search.get("from") ?? "", to: search.get("to") ?? "", sort };
+          const set = (next: Partial<JournalDraft>) =>
+            draft
+              ? setDraft({ ...draft, ...next })
+              : patch(
+                  Object.fromEntries(
+                    Object.entries(next).map(([k, v]) => [k, Array.isArray(v) ? v : v || null]),
+                  ) as Record<string, string | string[] | null>,
+                );
+          return (
+            <>
+              {searchField}
+              <Filter
+                id={scope + "-risk"}
+                label={t("risk")}
+                options={(["green", "amber", "red"] as const).map((v, i) => ({
+                  value: v,
+                  label: t((["low", "medium", "high"] as const)[i]!),
+                }))}
+                value={f.risk}
+                onChange={(v) => set({ risk: v.map(String) })}
+              />
+              <Filter
+                id={scope + "-source"}
+                label={t("initiator")}
+                options={["operator", "imbc"].map((v) => ({
+                  value: v,
+                  label: t(v === "operator" ? "operatorSource" : "imbcSource"),
+                }))}
+                value={f.initiator}
+                onChange={(v) => set({ initiator: v.map(String) })}
+              />
+              <PeriodFilter scope={scope} value={{ from: f.from, to: f.to }} onChange={(v) => set(v)} />
+              <span className="sme-sort">
+                <Choice
+                  id={scope + "-sort"}
+                  ariaLabel={t("sort")}
+                  iconSvg={<SortGlyph direction={f.sort === "oldest" ? "asc" : "desc"} />}
+                  value={f.sort}
+                  options={["newest", "oldest", "name"].map((v) => ({ value: v, label: t(v === "name" ? "nameSort" : v) }))}
+                  onChange={(v) => set({ sort: v })}
+                />
+              </span>
+              {!draft ? (
+                <FilterChips
+                  scope={scope}
+                  state={{
+                    q: search.get("q") ?? "",
+                    from: search.get("from") ?? "",
+                    to: search.get("to") ?? "",
+                    filters: { risk, initiator: source },
+                  }}
+                  facets={{
+                    risk: ["green", "amber", "red"].map((value, i) => ({ value, label: t(["low", "medium", "high"][i]!) })),
+                    initiator: ["operator", "imbc"].map((value) => ({
+                      value,
+                      label: t(value === "operator" ? "operatorSource" : "imbcSource"),
+                    })),
+                  }}
+                  onRemove={(k, v) => patch({ [k]: (k === "risk" ? risk : source).filter((x) => x !== v) })}
+                  onClearPeriod={() => patch({ from: null, to: null })}
+                  onReset={() => patch({ risk: null, initiator: null, from: null, to: null, q: null })}
+                />
+              ) : null}
+            </>
+          );
+        }}
+      </MobileFilterDrawer>
       {!data ? (
         <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
       ) : !data.items.length ? (
