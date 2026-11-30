@@ -27,6 +27,11 @@ export const organizations = pgTable(
     isMajorOperator: boolean('is_major_operator').notNull().default(false),
     /** Ящик IMBC для писем платформы (DBML, раздел 8.2); задаётся только у организации IMBC. */
     notificationMailbox: text('notification_mailbox'),
+    /**
+     * DBML 28.11 `organizations.deleted_at`: удаление организации оператора или наблюдателя администратором — мягкое
+     * (ADM-03): строка, учётные записи, ключи и журнал остаются, организация уходит из списков и приглашений.
+     */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -41,10 +46,12 @@ export const organizations = pgTable(
     // Не в DBML: администратор не создаёт второго оператора или наблюдателя с тем же именем (ADM-03).
     // Условие — тип, а не пустой БИН: связь БИН с типом схема не проверяет. Производителей различает
     // БИН (у мигрированного его может не быть), их названия могут совпадать.
+    // Удалённая организация имя не занимает: администратор может завести организацию с тем же названием заново.
     uniqueIndex('organizations_name_uq')
       .on(t.type, sql`lower(${t.name})`)
-      .where(sql`${t.type} <> 'manufacturer'`),
+      .where(sql`${t.type} <> 'manufacturer' and ${t.deletedAt} is null`),
     check('organizations_mailbox_imbc_ck', sql`${t.notificationMailbox} is null or ${t.type} = 'imbc'`),
+    check('organizations_deleted_type_ck', sql`${t.deletedAt} is null or ${t.type} in ('operator', 'observer')`),
   ],
 );
 

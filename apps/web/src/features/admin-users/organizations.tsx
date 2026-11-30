@@ -1,7 +1,8 @@
 // ADM-03, ADM-05: вкладка «Пользователи → Организации» по прототипу (`js/admin-access.js` organizations): заголовок
 // с кнопками, четыре KPI, панель фильтров, таблица «Название / Тип / Основной оператор / Учётных записей / Доступ к API /
 // ⋯» и шторки. Как в прототипе, в списке только операторы и наблюдатели: IMBC и производители — на вкладке
-// «Учётные записи». Удаления организации нет: API его не принимает (delta v1.4, вопрос владельцу).
+// «Учётные записи». «Удалить» в меню строки — как в прототипе, только на компьютере и без действующих учётных записей;
+// удаление мягкое, ключи Pull API отзываются (ADM-03, DBML 28.11 `organizations`). Смены типа нет (вопрос владельцу).
 import { adminOperatorAccessSchema, catalogDownloadContext, type AdminAccounts, type AdminOrganization } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -32,7 +33,7 @@ import { ActionStatus } from "@/routes/app/action-status";
 import { ADMIN_ACCOUNTS_KEY, AnnounceContext, useActionStatus } from "@/routes/app/admin-actions";
 
 import { InviteForm } from "./invite";
-import { OrganizationPanel, OrganizationTypeBadge, type OrganizationPanelMode } from "./organization-detail";
+import { OrganizationDelete, OrganizationPanel, OrganizationTypeBadge, type OrganizationPanelMode } from "./organization-detail";
 import { AdminUserTabs } from "./tabs";
 
 const listed = (org: AdminOrganization) => org.type === "operator" || org.type === "observer";
@@ -72,7 +73,8 @@ export function OrganizationsTab() {
     [filters, setFilters] = useState<Filters>({ type: "", main: "", sort: "name", page: 1 }),
     [size, setSize] = useState(20),
     [panel, show] = useState<OrganizationPanelMode | null>(null),
-    [inviting, invite] = useState<string | null>(null);
+    [inviting, invite] = useState<string | null>(null),
+    [removing, remove] = useState<AdminOrganization | null>(null);
   const snapshot = useRef<Filters | null>(null);
   const all = useMemo(() => (result.data?.organizations ?? []).filter(listed), [result.data]);
   const list = useMemo(() => {
@@ -111,6 +113,10 @@ export function OrganizationsTab() {
         ]),
     ...(org.type === "operator"
       ? [{ id: "admin-org-api", label: t("goKeys"), icon: "key", onSelect: () => void navigate("/admin/system?org=" + org.id) }]
+      : []),
+    // Прототип `admin-org-menu`: «Удалить» — на компьютере и без действующих учётных записей (заблокированные не мешают).
+    ...(!mobile && !org.isMajorOperator && org.accounts.every((account) => account.state === "blocked")
+      ? [{ id: "admin-org-delete", label: t("delete"), icon: "trash", danger: true, onSelect: () => remove(org) }]
       : []),
   ];
   const kpi = (key: string, n: number, icon: string, caption?: string) => (
@@ -281,6 +287,7 @@ export function OrganizationsTab() {
           invite={(id) => invite(id)}
         />
       )}
+      {removing && !mobile && <OrganizationDelete org={removing} close={() => remove(null)} />}
       {inviting !== null && !mobile && (
         <InviteForm organizations={organizations} organizationId={inviting || undefined} close={() => invite(null)} />
       )}

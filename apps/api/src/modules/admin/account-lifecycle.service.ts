@@ -120,6 +120,10 @@ export class AccountLifecycleService {
    */
   async unblock(actor: AuthUser, id: string, ip: string | null = null): Promise<AdminAccountResult> {
     return this.act(actor, id, ADMIN_ROUTES.unblock, ip, async (tx, target) => {
+      // ADM-03: в удалённой организации учётные записи остаются заблокированными; KEY SHARE ждёт удаления.
+      const live = await tx.execute(sql`select 1 from organizations o join user_accounts a on a.organization_id=o.id
+        where a.id=${id} and o.deleted_at is null for key share of o`);
+      if (!live.rows.length) throw notFound();
       if (target.state !== 'blocked') return null;
       const to = target.inactiveSince !== null ? 'inactive' : target.lastSignInAt === null ? 'invited' : 'active';
       await tx.update(userAccounts).set({ state: to }).where(eq(userAccounts.id, id));

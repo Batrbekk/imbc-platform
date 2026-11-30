@@ -163,7 +163,7 @@ describe("Users → Organizations (ADM-03, prototype admin-access.js)", () => {
 
     const menu = () => rowOf("Second Operator").querySelector<HTMLElement>("[data-row-menu], .row-menu-trigger, [aria-haspopup]")!;
     await user.click(menu());
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([t.edit, t.invite, t.goKeys]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([t.edit, t.invite, t.goKeys, t.delete]);
     await user.click(screen.getByRole("menuitem", { name: t.edit }));
     panel = within(await screen.findByRole("dialog", { name: t.editTitle }));
     // The type is fixed after creation (delta v1.4): the radios are shown but disabled.
@@ -183,6 +183,51 @@ describe("Users → Organizations (ADM-03, prototype admin-access.js)", () => {
     await user.click(panel.getByRole("button", { name: t.save }));
     expect(await screen.findByText(en.adminOrganizationDetail.changed)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("deletes an organisation without active accounts after the portal alert; refusals close the panel (ADM-03, DBML 28.11)", async () => {
+    const remove = (n: number) => "/api/v1/admin/organizations/" + id(n);
+    let refuse = false;
+    const api = stub({
+      [`DELETE ${remove(20)}`]: () =>
+        refuse
+          ? Response.json({ code: "organization_has_accounts", status: 409 }, { status: 409 })
+          : Response.json({ organization: { id: id(20), deletedAt: "2026-11-30T12:00:00.000Z", revokedKeys: 0 } }),
+    });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
+    const menuOf = async (name: string) => {
+      await user.click((await waitFor(() => rowOf(name))).querySelector<HTMLElement>("[data-row-menu], .row-menu-trigger, [aria-haspopup]")!);
+      return screen.getAllByRole("menuitem").map((i) => i.textContent);
+    };
+    // Active or invited accounts and the primary operator hide «Delete»; blocked accounts do not count (prototype).
+    expect(await menuOf("Synthetic Operator")).not.toContain(t.delete);
+    await user.keyboard("{Escape}");
+    expect(await menuOf("Synthetic Observer")).toContain(t.delete);
+    await user.click(screen.getByRole("menuitem", { name: t.delete }));
+    let panel = within(await screen.findByRole("alertdialog", { name: t.deleteTitle }));
+    expect(panel.getByText("Synthetic Observer")).toBeTruthy();
+    expect(panel.getByText(t.deleteBody)).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: t.cancel }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent(api, "DELETE", remove(20))).toEqual([]);
+
+    await menuOf("Synthetic Observer");
+    await user.click(screen.getByRole("menuitem", { name: t.delete }));
+    panel = within(await screen.findByRole("alertdialog", { name: t.deleteTitle }));
+    const before = api.mock.calls.filter(([url]) => String(url) === "/api/v1/admin/accounts").length;
+    await user.click(panel.getByRole("button", { name: t.delete }));
+    expect(await screen.findByText(t.deleted)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent(api, "DELETE", remove(20))).toEqual([undefined]);
+    await waitFor(() => expect(api.mock.calls.filter(([url]) => String(url) === "/api/v1/admin/accounts").length).toBeGreaterThan(before));
+
+    refuse = true;
+    await menuOf("Synthetic Observer");
+    await user.click(screen.getByRole("menuitem", { name: t.delete }));
+    panel = within(await screen.findByRole("alertdialog", { name: t.deleteTitle }));
+    await user.click(panel.getByRole("button", { name: t.delete }));
+    expect(await screen.findByText(t.hasAccounts)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("“View API keys” opens System and API for that operator", async () => {

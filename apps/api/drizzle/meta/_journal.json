@@ -743,6 +743,13 @@
       "when": 1796004454317,
       "tag": "0105_scope_inquiry_attachments_before_reply_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796005054317,
+      "tag": "0106_organization_soft_delete",
+      "breakpoints": true
     }
   ]
 }

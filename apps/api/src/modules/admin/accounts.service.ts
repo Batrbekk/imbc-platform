@@ -1,6 +1,6 @@
 import { type AdminAccount, type AdminAccounts, adminAccountsSchema } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, sql } from 'drizzle-orm';
+import { asc, isNull, sql } from 'drizzle-orm';
 import { parseResponse } from '../../common/response.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { organizations, userAccounts } from '../../database/schema/index.js';
@@ -27,6 +27,8 @@ export class AccountsService {
         notificationMailbox: organizations.notificationMailbox,
       })
       .from(organizations)
+      // ADM-03: удалённая организация (DBML `deleted_at`) и её учётные записи из списков уходят; строки остаются.
+      .where(isNull(organizations.deletedAt))
       .orderBy(TYPE_ORDER, asc(organizations.name), asc(organizations.id));
     const rows = await this.db
       .select({

@@ -47,7 +47,7 @@ export class AdminPortalOverviewController{
  operators(@Auth() a:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
   return this.scoped(a,req,context,async tx=>{
    if(!(await policyForTransaction(tx)).can(a.user.role,'pull_api.manage'))throw denied();
-   const {rows}=await tx.execute(sql`select id,name,type from organizations where type='operator' order by name,id`);
+   const {rows}=await tx.execute(sql`select id,name,type from organizations where type='operator' and deleted_at is null order by name,id`);
    return parseResponse(adminOperatorsSchema,{items:rows},'организации для Pull API');
   });
  }
@@ -57,7 +57,7 @@ export class AdminPortalOverviewController{
   return this.scoped(a,req,context,async tx=>{
    if(!(await policyForTransaction(tx)).can(a.user.role,'pull_api.manage'))throw denied();
    const {rows}=await tx.execute(sql`select o.id,count(k.id) filter (where k.revoked_at is null and (k.expires_at is null or k.expires_at>now()))::int as "activeKeys"
-    from organizations o left join api_access k on k.organization_id=o.id where o.type='operator' group by o.id order by o.id`);
+    from organizations o left join api_access k on k.organization_id=o.id where o.type='operator' and o.deleted_at is null group by o.id order by o.id`);
    return parseResponse(adminOperatorAccessSchema,{items:rows},'доступ операторов к Pull API');
   });
  }
@@ -104,7 +104,7 @@ export class AdminPortalOverviewController{
       'metrics',jsonb_build_object('activeUsers',(select count(*) from user_accounts where state='active'),
       'activeRoles',(select count(distinct role) from user_accounts where state='active'),
       'userOrganizations',(select count(distinct organization_id) from user_accounts where state='active'),
-      'organizations',(select count(*) from organizations where type in ('operator','observer')),
+      'organizations',(select count(*) from organizations where type in ('operator','observer') and deleted_at is null),
       'activeKeys',(select count(*) from api_access k join organizations o on o.id=k.organization_id and o.type='operator' where k.revoked_at is null and (k.expires_at is null or k.expires_at>t)),
       'events24h',(select count(*) from visible_events where at>=t-interval '24 hours')),
       'integrations',jsonb_build_array(jsonb_build_object('provider','adata','state',coalesce((select status from adata),'unobserved'),

@@ -618,6 +618,7 @@
       "org_chart_sample_current_changed": "Current org chart sample changed",
       "organization_created": "Organization created",
       "organization_mailbox_changed": "Organization mailbox changed",
+      "organization_deleted": "Organization deleted",
       "organization_major_operator_changed": "Major operator flag changed",
       "portal_diligence_read_summary": "Due diligence summary viewed",
       "profile_read": "Company profile opened",
@@ -2087,7 +2088,12 @@
     "added": "Organization added",
     "saved": "Organization saved",
     "typeFixed": "The type is set when the organization is added",
-    "enterName": "Enter an organization name of 2 to 300 characters"
+    "enterName": "Enter an organization name of 2 to 300 characters",
+    "delete": "Delete",
+    "deleteTitle": "Delete organization?",
+    "deleteBody": "The organization will be removed from the lists and the invitation list. Active Pull API keys will be revoked; its history and the audit log are kept.",
+    "deleted": "Organization deleted",
+    "hasAccounts": "The organization has active accounts"
   },
   "adminAccounts": {
     "title": "Organisations and accounts",
@@ -2183,6 +2189,7 @@
       "major_operator_limit": "Only three operators can be marked as major. Remove the mark from another operator or leave this operator unmarked.",
       "major_operator_not_canonical": "Only NCOC, TCO and KPO can be marked as major operators.",
       "organization_not_invitable": "Users are not invited into a manufacturer organisation.",
+      "organization_has_accounts": "The organization has active accounts. Block them first, then delete the organization.",
       "role_not_allowed": "This role does not fit the selected organisation.",
       "email_exists": "This email address is already in use.",
       "not_invited": "The account is no longer waiting for a password, so the invitation cannot be sent.",

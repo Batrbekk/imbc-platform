@@ -8,7 +8,7 @@ import {
   type Role,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { AuditService } from '../../common/audit.service.js';
@@ -46,7 +46,7 @@ export class InvitationsService {
     const [organization] = await this.db
       .select({ id: organizations.id, type: organizations.type })
       .from(organizations)
-      .where(eq(organizations.id, input.organizationId));
+      .where(and(eq(organizations.id, input.organizationId), isNull(organizations.deletedAt)));
     if (!organization) throw notFound();
     // Единственный аккаунт производителя создаёт регистрация (GEN-01).
     if (organization.type === 'manufacturer')
@@ -77,6 +77,10 @@ export class InvitationsService {
           // Одновременное приглашение того же адреса ждёт на индексе почты не дольше `boundLockWaits`.
           await boundLockWaits(tx);
           await lockActor(tx, actor.id);
+          // ADM-03: организацию могли удалить после проверки выше; KEY SHARE ждёт удаления и видит его итог.
+          const [live] = await tx.select({ id: organizations.id }).from(organizations)
+            .where(and(eq(organizations.id, organizationId), isNull(organizations.deletedAt))).for('key share');
+          if (!live) throw notFound();
           const [row] = await tx
             .insert(userAccounts)
             .values({
