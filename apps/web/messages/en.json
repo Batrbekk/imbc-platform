@@ -2435,6 +2435,7 @@
     }
   },
   "profileAttachments": {
+    "imageHint": "JPEG or PNG, up to 25 MB.",
     "upload": "Upload file",
     "replace": "Replace file",
     "uploading": "Uploading…",
@@ -2452,6 +2453,7 @@
       "unavailable": "File content unavailable"
     },
     "error": {
+      "gallery_limit": "The gallery holds up to 10 photos.",
       "file_too_large": "The file is larger than 25 MB.",
       "file_type_not_allowed": "Allowed types: PDF, JPG, PNG, DOCX, XLSX.",
       "file_type_mismatch": "The file content does not match its extension.",
@@ -2477,6 +2479,8 @@
     "historyRecord": "Saved with section edit {version} · {date}"
   },
   "profilePersonnel": {
+    "addChart": "Upload chart",
+    "addCv": "Add CV",
     "citizenship": "Citizenship",
     "citizenCount": "Kazakhstani citizens",
     "citizenSharePct": "Share of Kazakhstani citizens",
@@ -2586,6 +2590,16 @@
     }
   },
   "profileProduction": {
+    "gallery": "Production gallery",
+    "galleryCount": "{count} of {limit} photos",
+    "addPhoto": "Add photo",
+    "outside": "Buildings and grounds",
+    "plan": "Plans and layouts",
+    "inside": "Workshops and equipment",
+    "emptyCategory": "No photos in this category.",
+    "caption": "Photo caption",
+    "category": "Category",
+    "openPhoto": "Open photo: {name}",
     "optionalHint": "This entire section is optional. You can save incomplete equipment rows.",
     "areaSqm": "Production area (m²)",
     "workshopCount": "Number of workshops",

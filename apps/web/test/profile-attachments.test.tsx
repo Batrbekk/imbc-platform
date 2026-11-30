@@ -811,3 +811,42 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     expect(api.writes).toEqual([]);
   });
 });
+
+it("edits gallery captions and categories in the versioned draft and requests only the opened image", async () => {
+  const editable = { ...productionSection().data.editable, photoIds:[OLD_FILE,SECOND_FILE], photoDetails:[
+    {fileId:OLD_FILE, category:"inside" as const,caption:"Old workshop"}, {fileId:SECOND_FILE,category:"plan" as const,caption:null}
+  ] };
+  const api = sectionApi<ProductionRead,ProductionWrite>("production", productionSection({editable,photos:[
+    file(OLD_FILE,{originalName:"Workshop.png",mediaType:"image/png",versionNumber:4}),file(SECOND_FILE,{originalName:"Site.png",mediaType:"image/png",canDownload:false})
+  ]}),{"GET /api/v1/profiles/own/sections/production/choices":{body:[]}});
+  const {user}=renderRoute("/profile/production",{locale:"en"});
+  const opener = await screen.findByRole("button",{name:"Open photo: Old workshop"});
+  expect(screen.queryByRole("img",{name:"Old workshop"})).toBeNull();
+  expect((screen.getByRole("button",{name:"Open photo: Site.png"}) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(opener);
+  expect((await screen.findByRole("img",{name:"Old workshop"})).getAttribute("src")).toBe(`/api/v1/files/${OLD_FILE}/content?version=4`);
+  await user.keyboard("{Escape}");
+  const row = within(opener.closest("li")!);
+  const caption=row.getByRole("textbox",{name:en.profileProduction.caption});
+  await user.clear(caption); await user.type(caption,"North entrance");
+  await user.click(row.getByRole("combobox",{name:en.profileProduction.category}));
+  await user.click(await screen.findByRole("option",{name:en.profileProduction.outside}));
+  expect(api.writes).toHaveLength(0);
+  await user.click(screen.getByRole("button",{name:en.profileEditor.save})); await screen.findByText(en.profileEditor.saved);
+  expect(api.writes[0]?.data.photoDetails).toEqual([{fileId:OLD_FILE,category:"outside",caption:"North entrance"},editable.photoDetails[1]]);
+});
+
+it("replaces one personnel chart in place, preserving other existing charts until Save", async () => {
+  const target="/api/v1/profiles/own/sections/personnel/files/organisation_chart";
+  const api = sectionApi<PersonnelRead,PersonnelWrite>("personnel",personnelSection({editable:{...personnelEmpty,organisationChartIds:[OLD_FILE,SECOND_FILE]},
+    organisationCharts:[file(OLD_FILE,{originalName:"First.pdf"}),file(SECOND_FILE,{originalName:"Second.pdf"})]}),{
+      [`POST ${target}`]:{body:{upload:completedFile(NEW_FILE,"Replacement.pdf")},status:201}});
+  const {user}=renderRoute("/profile/personnel",{locale:"en"});
+  const item=(await screen.findByText("Second.pdf")).closest("li")!;
+  await user.click(within(item).getByRole("button",{name:en.profileAttachments.replace}));
+  await user.upload(screen.getByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),pdf("Replacement.pdf"));
+  await screen.findByText("Replacement.pdf");
+  expect(api.writes).toHaveLength(0); expect(screen.getByText("First.pdf")).toBeTruthy();
+  await user.click(screen.getByRole("button",{name:en.profileEditor.save})); await screen.findByText(en.profileEditor.saved);
+  expect(api.writes[0]?.data.organisationChartIds).toEqual([OLD_FILE,NEW_FILE]);
+});

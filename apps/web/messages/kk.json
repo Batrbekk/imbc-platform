@@ -2435,6 +2435,7 @@
     }
   },
   "profileAttachments": {
+    "imageHint": "JPEG немесе PNG, 25 МБ дейін.",
     "upload": "Файл жүктеу",
     "replace": "Файлды ауыстыру",
     "uploading": "Жүктелуде…",
@@ -2452,6 +2453,7 @@
       "unavailable": "Файл мазмұны қолжетімсіз"
     },
     "error": {
+      "gallery_limit": "Галереяға 10 фотосуретке дейін қосуға болады.",
       "file_too_large": "Файл 25 МБ-тан үлкен.",
       "file_type_not_allowed": "Рұқсат етілген түрлер: PDF, JPG, PNG, DOCX, XLSX.",
       "file_type_mismatch": "Файл мазмұны оның кеңейтіміне сәйкес келмейді.",
@@ -2477,6 +2479,8 @@
     "historyRecord": "Бөлімнің {version} өзгерісімен сақталған · {date}"
   },
   "profilePersonnel": {
+    "addChart": "Сызбаны жүктеп салу",
+    "addCv": "Түйіндеме қосу",
     "citizenship": "Азаматтық",
     "citizenCount": "ҚР азаматтарының саны",
     "citizenSharePct": "ҚР азаматтарының үлесі",
@@ -2586,6 +2590,16 @@
     }
   },
   "profileProduction": {
+    "gallery": "Өндіріс галереясы",
+    "galleryCount": "Фотосуреттер: {count} / {limit}",
+    "addPhoto": "Фотосурет қосу",
+    "outside": "Сыртқы көрініс",
+    "plan": "Жоспар мен сызба",
+    "inside": "Цехтар мен жабдықтар",
+    "emptyCategory": "Бұл санатта фотосурет жоқ.",
+    "caption": "Фотосурет атауы",
+    "category": "Санат",
+    "openPhoto": "Фотосуретті ашу: {name}",
     "optionalHint": "Бұл бөлім толығымен міндетті емес. Жабдықтың толық толтырылмаған жолдарын сақтауға болады.",
     "areaSqm": "Өндіріс аумағы (м²)",
     "workshopCount": "Цехтар саны",

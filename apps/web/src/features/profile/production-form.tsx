@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import { ProductionGallery } from "./production-gallery";
 import { ProfileAttachments } from "./attachments";
 import { useProfileFieldId, moveRow } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
@@ -130,16 +131,6 @@ export function ProductionForm({
         disabled={disabled}
         errors={errors}
         onChange={(processEntryIds) => update((current) => ({ ...current, processEntryIds }))}
-      />
-      <ProfileAttachments
-        target={{ kind: "production", purpose: "production_photo" }}
-        path="photoIds"
-        label={t("photos")}
-        ids={value.photoIds}
-        files={photos}
-        disabled={disabled}
-        errors={errors}
-        onChange={(photoIds) => update((current) => ({ ...current, photoIds }))}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-medium">{t("equipment")}</h2>
@@ -301,6 +292,7 @@ export function ProductionForm({
           </Card>
         );
       })}
+      <ProductionGallery value={value} files={source.photos} disabled={disabled} errors={errors} update={update} />
     </div>
   );
 }
