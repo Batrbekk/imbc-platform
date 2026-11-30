@@ -509,7 +509,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
         ...body, operationKey: randomUUID(), expectedCurrentVersionId: nextDraft.versionId,
       }), 409, 'forecast_draft_unavailable');
       const beforeUpgrade = await counts();
-      await applyMigrations(owner, folder);
+      await applyMigrations(owner, folder, undefined, {untilTag:'0093_forecast_file_reference_check'});
       await applyAppRoleGrants(owner, role);
       // The old URL is closed after 0090. Stale credentials never learn the new
       // publication precondition and no legacy replay can mutate the previous edition.
@@ -520,6 +520,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       expect((await owner.query(policySql, ['deny'])).rowCount).toBe(1);
       await expectAllDenied();
       expect((await owner.query(policySql, ['allow'])).rowCount).toBe(1);
+      expect(await counts()).toEqual(beforeUpgrade);
+
+      // The later SME-06 migration removes the administrative publisher. An active administrator with their
+      // NDA management policy restored is still refused by all legacy forecast operations.
+      await applyMigrations(owner, folder);
+      await applyAppRoleGrants(owner, role);
+      await expectAllDenied();
       expect(await counts()).toEqual(beforeUpgrade);
       writeNativeArtifact(
         'forecast-administration-mounted.json',
