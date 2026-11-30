@@ -3,33 +3,12 @@ import type {
   AdminAccountResult,
   OrganizationType,
 } from "@imbc/contracts";
-import { MoreHorizontalIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Spinner } from "@/components/ui/spinner";
-import { Icon } from "@/portal/ui/icon";
+import { Button as PortalButton } from "@/portal/ui/button";
+import { Panel } from "@/portal/ui/panel";
+import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { api } from "@/lib/api";
 
 import { useAdminAction, useAnnounce, useProblemMessage } from "./admin-actions";
@@ -60,17 +39,15 @@ export function AccountActions({
   account,
   organizationType,
   isSelf,
-  portal = false,
 }: {
   account: AdminAccount;
   organizationType: OrganizationType;
   isSelf: boolean;
-  portal?: boolean;
 }) {
   const t = useTranslations("adminAccounts");
   const problem = useProblemMessage();
   const announce = useAnnounce();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLSpanElement>(null);
   const [dialog, setDialog] = useState<"block" | "role" | "email" | null>(null);
   const offered = accountActions(account, organizationType, isSelf);
   const path = `/v1/admin/accounts/${account.id}`;
@@ -104,106 +81,66 @@ export function AccountActions({
   const close = (open: boolean) => {
     if (!open) setDialog(null);
   };
-  // Пока запрос блокировки в пути, подтверждение не закрывается (Escape, подложка, «Отмена»).
-  const closeBlock = (open: boolean) => {
-    if (!open && block.isPending) return;
-    close(open);
+  // Диалоги смены роли и почты возвращают фокус на кнопку «⋯» строки.
+  const menuButton = {
+    get current() {
+      return trigger.current?.querySelector<HTMLElement>("button[data-row-menu]") ?? null;
+    },
   };
 
+  // Меню строки и подтверждение — портальные (`ui.menu`, шторка `alert` прототипа `admin-confirmation`).
+  const items: RowMenuItem[] = [
+    ...(offered.resend ? [{ id: "admin-user-resend", label: t("resendInvitation"), icon: "envelope-simple", onSelect: () => immediate(resend) }] : []),
+    ...(offered.unblock ? [{ id: "admin-user-unblock", label: t("unblock"), icon: "lock-open", onSelect: () => immediate(unblock) }] : []),
+    ...(offered.changeRole ? [{ id: "admin-user-role", label: t("changeRole"), icon: "user-switch", onSelect: () => setDialog("role") }] : []),
+    ...(offered.changeEmail ? [{ id: "admin-user-email", label: t("changeEmail"), icon: "at", onSelect: () => setDialog("email") }] : []),
+    ...(offered.block
+      ? [{ id: "admin-user-block", label: t("block"), icon: "lock", danger: true, onSelect: () => { block.reset(); setDialog("block"); } }]
+      : []),
+  ];
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          ref={trigger}
-          render={portal ? <button type="button" className="button button--ghost row-menu-trigger" data-row-menu=""
-              aria-label={t("actions", { email: account.email })} aria-busy={pending || undefined} /> : (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("actions", { email: account.email })}
-              aria-busy={pending || undefined}
-            />
-          )}
-        >
-          {pending ? <Spinner aria-hidden="true" /> : portal ? <Icon name="dots-three"/> : <MoreHorizontalIcon aria-hidden="true" />}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-auto min-w-56 max-w-[calc(100vw-2rem)]">
-          <DropdownMenuGroup>
-            {/* Над пунктами — адрес аккаунта: видно, над кем действие. */}
-            <DropdownMenuLabel className="wrap-anywhere">{account.email}</DropdownMenuLabel>
-            {offered.resend && (
-              <DropdownMenuItem disabled={pending} onClick={() => immediate(resend)}>
-                {t("resendInvitation")}
-              </DropdownMenuItem>
-            )}
-            {offered.unblock && (
-              <DropdownMenuItem disabled={pending} onClick={() => immediate(unblock)}>
-                {t("unblock")}
-              </DropdownMenuItem>
-            )}
-            {offered.changeRole && (
-              <DropdownMenuItem disabled={pending} onClick={() => setDialog("role")}>
-                {t("changeRole")}
-              </DropdownMenuItem>
-            )}
-            {offered.changeEmail && (
-              <DropdownMenuItem disabled={pending} onClick={() => setDialog("email")}>
-                {t("changeEmail")}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-          {offered.block && (
-            <>
-              {/* Блокировка — отдельно и красным: она завершает сеансы сразу. */}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={pending}
-                onClick={() => {
-                  block.reset();
-                  setDialog("block");
-                }}
-              >
-                {t("block")}
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <span ref={trigger} className="contents" aria-busy={pending || undefined}>
+        <RowMenu name={account.email} fa="admin-user-menu" fv={account.id} items={pending ? [] : items} />
+      </span>
 
-      {offered.block && (
-        <AlertDialog open={dialog === "block"} onOpenChange={closeBlock}>
-          <AlertDialogContent finalFocus={trigger}>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="wrap-anywhere">
-                {t("blockConfirmTitle", { email: account.email })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>{t("blockConfirmText")}</AlertDialogDescription>
-            </AlertDialogHeader>
-            {block.isError && (
-              <Alert variant="destructive">
-                <AlertDescription>{problem(block.error)}</AlertDescription>
-              </Alert>
-            )}
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={block.isPending}>{t("cancel")}</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
+      {offered.block && dialog === "block" && (
+        <Panel
+          open
+          alert
+          icon="lock"
+          title={t("blockConfirmTitle", { email: account.email })}
+          onClose={() => {
+            if (!block.isPending) setDialog(null);
+          }}
+          footer={
+            <>
+              <PortalButton label={t("cancel")} disabled={block.isPending} onClick={() => setDialog(null)} />
+              <PortalButton
+                danger
+                label={t("block")}
                 disabled={block.isPending}
                 onClick={() => block.run(undefined, { onSuccess: () => setDialog(null) })}
-              >
-                {block.isPending && <Spinner aria-hidden="true" />}
-                {t("block")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+              />
+            </>
+          }
+        >
+          <div className="space-y-2">
+            <strong className="wrap-anywhere">{account.email}</strong>
+            <p>{t("blockConfirmText")}</p>
+            {block.isError && (
+              <p className="admin-error" role="alert">
+                {problem(block.error)}
+              </p>
+            )}
+          </div>
+        </Panel>
       )}
       {offered.changeRole && (
-        <ChangeRoleDialog account={account} open={dialog === "role"} onOpenChange={close} finalFocus={trigger} />
+        <ChangeRoleDialog account={account} open={dialog === "role"} onOpenChange={close} finalFocus={menuButton} />
       )}
       {offered.changeEmail && (
-        <ChangeEmailDialog account={account} open={dialog === "email"} onOpenChange={close} finalFocus={trigger} />
+        <ChangeEmailDialog account={account} open={dialog === "email"} onOpenChange={close} finalFocus={menuButton} />
       )}
     </>
   );

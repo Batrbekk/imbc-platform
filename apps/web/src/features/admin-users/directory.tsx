@@ -338,7 +338,6 @@ export function AccountDirectory({
                 ]}
                 rowActions={(x) => (
                   <AccountActions
-                    portal
                     account={x.account}
                     organizationType={x.org.type}
                     isSelf={x.account.id === actorId}

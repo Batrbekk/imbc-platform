@@ -161,7 +161,7 @@ type Messages = typeof en;
 
 /** Кнопка меню действий строки. */
 const menuButton = (m: Messages, email: string) =>
-  screen.getByRole("button", { name: fill(m.adminAccounts.actions, { email }) });
+  screen.getByRole("button", { name: fill(m.portal.ui.rowActions.forRow, { name: email }) });
 
 /** Открывает меню действий строки и возвращает подписи пунктов. */
 async function openMenu(user: UserEvent, m: Messages, email: string) {
@@ -246,7 +246,7 @@ describe("кабинет администратора: действия (ADM-01,
     await screen.findByText("Оператор (демо)");
 
     // Своя строка — ни блокировки, ни смены роли; других действий у активного администратора нет.
-    expect(screen.queryByRole("button", { name: fill(t.actions, { email: "admin@imbc.local" }) })).toBeNull();
+    expect(screen.queryByRole("button", { name: fill(en.portal.ui.rowActions.forRow, { name: "admin@imbc.local" }) })).toBeNull();
     expect(await openMenu(user, en, "expert@imbc.local")).toEqual([t.resendInvitation, t.changeRole, t.block]);
     await closeMenu(user);
     expect(await openMenu(user, en, "operator@operator.local")).toEqual([t.unblock]);
