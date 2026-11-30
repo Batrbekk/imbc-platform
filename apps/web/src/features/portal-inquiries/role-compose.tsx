@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { portalInquiryRecipientsSchema, type PortalInquiryAttachment, type PortalInquiryDetail } from "@imbc/contracts";
 import { useTranslations } from "use-intl";
 import { Field, inputClass } from "@/portal/ui/field";
+import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Panel } from "@/portal/ui/panel";
 import { Button } from "@/portal/ui/button";
 import { Uploads } from "./files";
@@ -109,8 +110,8 @@ export function RoleCompose({
         {staff && (
           <>
             <fieldset disabled={locked}>
-              <legend>{t("counterparty")}</legend>
-              <div className="sme-radio">
+              <legend className="mb-2 block text-[13px] font-medium text-slate-800">{t("counterparty")}</legend>
+              <div className="sme-radios">
                 {(["operator", "manufacturer"] as const).map((k) => (
                   <label key={k}>
                     <input
@@ -132,46 +133,37 @@ export function RoleCompose({
             </fieldset>
             <div data-mode={kind}>
               <Field id="sme-company" label={t("organisation")}>
-                <input
+                <SearchCombobox<{ id: string; name: string }>
                   id="sme-company"
-                  className={inputClass}
-                  type="text"
-                  autoComplete="off"
+                  items={!chosen && term && term === text.trim() ? (lookup.data?.items ?? []) : []}
+                  value={chosen}
+                  inputValue={text}
                   disabled={locked}
-                  value={text}
+                  invalid={invalid && !chosen}
                   maxLength={100}
-                  aria-invalid={invalid && !chosen}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    choose(null);
+                  itemKey={(r) => r.id}
+                  itemLabel={(r) => r.name}
+                  placeholder={t("companyPlaceholder")}
+                  empty={
+                    !chosen && term && term === text.trim() ? (
+                      lookup.isPending ? (
+                        <span role="status">{t("loading")}</span>
+                      ) : lookup.isError ? (
+                        <span role="alert">{t("loadError")}</span>
+                      ) : (
+                        t("none")
+                      )
+                    ) : null
+                  }
+                  onInputValueChange={(v) => {
+                    setText(v);
+                    if (chosen && v !== chosen.name) choose(null);
+                  }}
+                  onValueChange={(r) => {
+                    choose(r);
+                    setText(r?.name ?? "");
                   }}
                 />
-                {!chosen && term && term === text.trim() && (
-                  <div role="listbox" aria-label={t("organisation")} className="choice-options">
-                    {lookup.isPending ? (
-                      <span role="status">{t("loading")}</span>
-                    ) : lookup.isError ? (
-                      <span role="alert">{t("loadError")}</span>
-                    ) : lookup.data?.items.length ? (
-                      lookup.data.items.map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          role="option"
-                          aria-selected={false}
-                          onClick={() => {
-                            choose(r);
-                            setText(r.name);
-                          }}
-                        >
-                          {r.name}
-                        </button>
-                      ))
-                    ) : (
-                      <span>{t("none")}</span>
-                    )}
-                  </div>
-                )}
                 {error("sme-company", !chosen)}
               </Field>
             </div>

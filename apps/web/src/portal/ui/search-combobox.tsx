@@ -28,6 +28,7 @@ export function SearchCombobox<T>({
   empty,
   disabled,
   invalid,
+  maxLength,
 }: {
   id: string;
   items: T[];
@@ -42,6 +43,7 @@ export function SearchCombobox<T>({
   empty?: ReactNode;
   disabled?: boolean;
   invalid?: boolean;
+  maxLength?: number;
 }) {
   return (
     <Combobox<T>
@@ -60,6 +62,7 @@ export function SearchCombobox<T>({
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={invalid || undefined}
+        maxLength={maxLength}
         className="portal-combobox-input w-full"
       />
       <ComboboxContent className="portal-combobox-content">
