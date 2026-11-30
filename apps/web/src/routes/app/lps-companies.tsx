@@ -59,5 +59,5 @@ function ScopedCompaniesPage() {
 }
 function CompanySearch({ initial, search }: { initial: string; search: (value: string) => void }) {
   const t = useTranslations("lps"), [value, setValue] = useState(initial);
-  return <form className="flex flex-col items-end gap-3 sm:flex-row" onSubmit={(event) => { event.preventDefault(); search(value.trim()); }}><div className="w-full flex-1"><LpsField label={t("companySearch")} value={value} onChange={setValue} /></div><Button type="submit">{t("searchAction")}</Button><Button type="button" variant="outline" onClick={() => search("")}>{t("clearFilters")}</Button></form>;
+  return <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); search(value.trim()); }}><div className="min-w-64 flex-1"><LpsField label={t("companySearch")} value={value} onChange={setValue} /></div><div className="flex flex-wrap gap-2"><Button type="submit">{t("searchAction")}</Button><Button type="button" variant="outline" onClick={() => search("")}>{t("clearFilters")}</Button></div></form>;
 }

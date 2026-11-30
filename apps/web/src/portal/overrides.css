@@ -159,6 +159,13 @@
 
 /* OP-03 «Панель специалиста IMBC»: links to the company's records (delta v1.4) sit as a quiet row under the prototype buttons. */
 [data-sme-panel] .sme-panel-links { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 20px 14px; font-size: 13px; }
+/* On a phone the prototype hides the panel buttons; the links then follow the header directly and need its padding.
+ * Each link keeps the 44 px touch height (mobile.css), so the rows need no extra gap. */
+[data-sme-panel] > header + .sme-panel-links { padding-top: 12px; }
+@media (max-width: 768px) {
+  [data-sme-panel] .sme-panel-links { gap: 0 16px; padding: 8px 16px 8px; }
+  [data-sme-panel] .sme-panel-links .sme-link { display: inline-flex; align-items: center; }
+}
 
 /* Реестр проектов LPS: плитки «Инвестиции, USD» и «Новые рабочие места» получают только читатели финансовых полей
    проектов (сотрудники IMBC); у оператора и наблюдателя их нет, и в полосе KPI пять плиток. Сетка прототипа рассчитана
@@ -213,3 +220,102 @@
   .profile-document-item--details > :is(a, .profile-file-unavailable) { margin-left: auto; }
   .profile-document-details-label { display: inline; }
 }
+/* Search combobox (shadcn `combobox`, src/portal/ui/search-combobox.tsx) in the look of the prototype's `F.input` and
+ * `.sme-choice-list`: the field keeps the 36 px portal height; the list sits above dialogs (popover layer), is as wide as
+ * the field and shows each option as two lines (name, then BIN or country) instead of gluing them together. */
+.portal-combobox-input {
+  height: 36px;
+  border-radius: 8px;
+  border-color: var(--border);
+  background: var(--card);
+}
+.portal-combobox-input input { font-size: 13px; color: var(--foreground); }
+.portal-combobox-input input::placeholder { color: var(--muted-faint); }
+.portal-combobox-input:has(input:focus-visible) { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 20%, transparent); }
+.portal-combobox-input:has([aria-invalid="true"]) { border-color: var(--destructive); }
+:has(> .portal-combobox-content) { z-index: var(--layer-popover); }
+.portal-combobox-content {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: var(--shadow-lg);
+}
+.portal-combobox-content [data-slot="combobox-list"] { max-height: min(260px, calc(var(--available-height) - 8px)); padding: 4px; }
+.portal-combobox-item { padding: 7px 32px 7px 10px; border-radius: 5px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.portal-combobox-item[data-highlighted] { background: var(--muted); }
+.portal-combobox-content [data-slot="combobox-empty"] { padding: 8px 12px; font-size: 12px; color: var(--muted-foreground); }
+/* "Progress by stage" (LPS-09): the prototype only knows rated projects; on real data most projects have no potential
+ * yet. Their part of the bar gets its own neutral colour, otherwise it was transparent and its number floated in the
+ * empty track. On a phone the same part is listed under the bar as text (not a filter: there is no "unrated" filter). */
+.project-potential-none {
+  /* hatched, so it does not read as "low" (solid slate-200) */
+  --potential: repeating-linear-gradient(135deg, var(--palette-slate-100) 0 4px, var(--palette-slate-200) 4px 6px);
+  --potential-value: var(--palette-slate-700);
+  --potential-dot: var(--palette-slate-300);
+  --potential-tint: var(--card);
+  --potential-ink: var(--palette-slate-600);
+  --potential-border: var(--palette-slate-300);
+}
+.project-potential-badge.project-potential-none { border-style: dashed; }
+.project-touch-segment.project-potential-none { pointer-events: none; color: var(--muted-foreground); }
+/* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
+ * down; the sum stays on one line and shrinks with the screen instead. */
+@media (max-width: 768px) {
+  .project-kpi[data-op04-metric] .kpi-number { white-space: nowrap; font-size: clamp(18px, 5.6vw, 28px); }
+}
+/* The prototype's preflight in utilities.css is unlayered: `button, a, input { color: inherit }` beats every layered
+ * Tailwind colour utility, so shadcn buttons (`Button`, `buttonVariants` on links) showed dark text on blue and an
+ * uncoloured destructive action. The button variants' own text colours are restored here; state variants that only
+ * change the text to `foreground` match the inherited colour anyway. */
+:is(button, a, input).text-primary-foreground { color: var(--primary-foreground); }
+:is(button, a, input).text-secondary-foreground { color: var(--secondary-foreground); }
+:is(button, a, input).text-destructive { color: var(--destructive); }
+/* File fields (`F.input` with type="file"): the prototype leaves the browser's own button, whose caption sat on the
+ * top edge of the 36 px field. The picker button gets the portal's secondary look and the caption is centred. */
+input[type="file"].form-input {
+  height: auto;
+  min-height: 36px;
+  padding: 3px 10px 3px 3px;
+  line-height: 28px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+input[type="file"].form-input::file-selector-button {
+  height: 28px;
+  margin-inline-end: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--foreground);
+  font: 500 13px/1 var(--font-body);
+  cursor: pointer;
+}
+input[type="file"].form-input:hover::file-selector-button { background: var(--muted); }
+/* Catalogue "more filters": the checkbox row sits on the control line of its neighbours (caption 11.5 px + 4 px). */
+.catalogue-advanced-check { display: flex; align-items: center; min-height: 36px; margin-top: 21px; }
+@media (max-width: 768px) { .catalogue-advanced-check { margin-top: 0; min-height: var(--control-mobile-height); } }
+/* Registry summary on the overviews (shadcn Collapsible instead of a bare <details> with the browser's marker). */
+.registry-summary-trigger {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 14px; font-weight: 600; color: var(--foreground); text-align: start; cursor: pointer;
+}
+.registry-summary-trigger .ph { color: var(--muted-foreground); transition: transform .15s ease; }
+.registry-summary-trigger[data-panel-open] .ph { transform: rotate(180deg); }
+.registry-summary-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+.registry-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 768px) { .registry-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* SME-REVIEW section pager: the counter reads as a caption between the buttons; on a phone it takes its own row and
+ * the two buttons share the next one instead of wrapping unevenly ("previous + counter", then "next" alone). */
+.review-section-actions > span { color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .review-section-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-section-actions > span { grid-column: 1 / -1; grid-row: 1; text-align: center; }
+  .review-section-actions > button { justify-content: center; }
+}
+/* Request detail meta (all roles): the prototype leaves <dt> unstyled, so "Counterparty / Direction / Section" were
+ * 16 px dark captions above 13 px values. They read as the portal's property captions now. */
+.request-detail-meta dt { color: var(--muted-foreground); font-size: 12px; font-weight: 400; line-height: 1.4; }
+/* SME-04 report opened from the journal: the check's basis sits above the report rail with the report's own padding
+ * instead of touching the dialog edges. */
+.adata-context { flex: none; padding: var(--space-3) var(--report-pad) 0; }

@@ -61,16 +61,16 @@ export function InspectionHistory({ me, profileId, active }: { me: Me; profileId
         )}
       </header>
       {rows.isError ? (
-        <p role="alert">{t("historyError")}</p>
+        <p role="alert" className="sme-empty">{t("historyError")}</p>
       ) : !listing ? (
-        <p role="status">{common("loading")}</p>
+        <p role="status" className="sme-empty">{common("loading")}</p>
       ) : (
         <>
           {listing.items.length ? (
             <ul className="sme-list">
               {listing.items.map((v) => (
                 <li key={v.id}>
-                  <div>
+                  <div className="sme-cell">
                     <strong>
                       {t(
                         v.origin === "planned"
@@ -94,7 +94,7 @@ export function InspectionHistory({ me, profileId, active }: { me: Me; profileId
               ))}
             </ul>
           ) : (
-            <p>{t("historyEmpty")}</p>
+            <p className="sme-empty">{t("historyEmpty")}</p>
           )}
           {(listing.total > limit || offset > 0) && (
             <SurveyPaging

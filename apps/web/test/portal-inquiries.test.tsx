@@ -587,8 +587,9 @@ it.each(["operator", "manufacturer"] as const)(
     await user.click(screen.getByRole("button", { name: "New inquiry" }));
     const panel = within(await screen.findByRole("dialog"));
     await user.click(panel.getByRole("radio", { name: kind === "operator" ? "Operator" : "Manufacturer" }));
-    await user.type(panel.getByRole("textbox", { name: /organisation/i }), "Synthetic");
-    await user.click(await panel.findByRole("option", { name: target.name }));
+    // The organisation field is the shared search combobox; its list opens in a portal above the dialog.
+    await user.type(panel.getByRole("combobox", { name: /organisation/i }), "Synthetic");
+    await user.click(await screen.findByRole("option", { name: target.name }));
     await user.type(panel.getByRole("textbox", { name: /subject/i }), "A question");
     await user.type(panel.getByRole("textbox", { name: /message/i }), "Verify these dates.");
     await user.click(panel.getByRole("button", { name: "Send" }));

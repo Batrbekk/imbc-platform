@@ -42,7 +42,7 @@ function PotentialBadge({ value }: { value: LpsPotential | null }) {
   const t = useTranslations("lpsProjects");
   return value
     ? <span className={`project-potential-badge project-potential-${value}`}><span className="project-potential-dot" aria-hidden="true"/>{t(`levels.${value}`)}</span>
-    : <span className="text-slate-500">{t("levels.none")}</span>;
+    : <span className="project-potential-badge project-potential-none"><span className="project-potential-dot" aria-hidden="true"/>{t("levels.none")}</span>;
 }
 
 function StageBadge({ status, detail=false }: { status: LpsOperatorReference; detail?:boolean }) {
@@ -87,7 +87,9 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
   const choose = (id: string, value?: LpsPotential) => change({statusIds:[id],potentials:value?[value]:null});
   const active = (id: string | undefined, level?: LpsPotential) => query.statusIds.length===1&&query.statusIds[0]===id
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
-  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}</dl>;
+  const unrated=overview.potentialByStatus.some(bucket=>bucket.potential===null);
+  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}
+    {unrated&&<><dt><PotentialBadge value={null}/></dt><dd className="text-slate-600 leading-relaxed">{t("definitions.none")}</dd></>}</dl>;
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
     <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={portfolio?7:5}>
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
@@ -114,14 +116,16 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
           return <div className="lps-dashboard-stack" data-lps-portfolio-group={code} key={code}>
             <button type="button" className="project-stage-trigger" aria-pressed={active(status?.id)} disabled={!status||!count} onClick={()=>status&&choose(status.id)}>{label}</button>
             <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
-              {segments.map(({potential,count:amount})=><span key={potential??"none"} className={`project-bar-portion ${potential?`project-potential-${potential}`:"bg-slate-200 text-slate-700"}`} style={{width:`${100*amount/count}%`}}>
+              {segments.map(({potential,count:amount})=><span key={potential??"none"} className={`project-bar-portion project-potential-${potential??"none"}`} style={{width:`${100*amount/count}%`}} title={`${t(`levels.${potential??"none"}`)}: ${format.number(amount)}`}>
                 <span aria-hidden={!!potential}>{format.number(amount)}</span>
                 {!mobile&&potential&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
               </span>)}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums">{format.number(count)}</span>
             <div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>potential&&status?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
               <span className="project-potential-dot" aria-hidden="true"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
-            </button>]:[])}</div>
+            </button>]:potential?[]:[<span key="none" className="project-touch-segment project-potential-none">
+              <span className="project-potential-dot" aria-hidden="true"/><span>{t("levels.none")}</span><strong>{format.number(amount)}</strong>
+            </span>])}</div>
           </div>;
         })}</div>
       </div>

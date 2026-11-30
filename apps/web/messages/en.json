@@ -4433,7 +4433,8 @@
     "definitions": {
       "high": "Strong prospects for localization",
       "medium": "Prospects depend on meeting project conditions",
-      "low": "Limited scope for localization"
+      "low": "Limited scope for localization",
+      "none": "Not assessed yet: the hatched part of the bar"
     },
     "profileLookup": {
       "label": "Catalog manufacturer",

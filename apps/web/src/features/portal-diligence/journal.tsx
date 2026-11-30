@@ -12,6 +12,7 @@ import { FilterChips } from "@/portal/ui/filter-chips";
 import { Pagination } from "@/portal/ui/pagination";
 import { Button } from "@/portal/ui/button";
 import { Badge } from "@/portal/ui/badge";
+import { Property } from "@/portal/ui/property";
 import { Icon } from "@/portal/ui/icon";
 import { SearchInput } from "@/portal/ui/search-input";
 import { Filter } from "@/portal/ui/filter";
@@ -54,8 +55,8 @@ function Detail({ client, id, close }: { client: Client; id: string; close: () =
             <div className="sme-info">
               {item.basis ? (
                 <>
-                  <strong>{t("basis")}</strong>
-                  <p>{item.basis}</p>
+                  <strong className="block text-xs font-medium text-slate-500">{t("basis")}</strong>
+                  <p className="mt-1 text-[13px] text-slate-900 break-words">{item.basis}</p>
                 </>
               ) : null}
               {item.threadId ? <ThreadLink threadId={item.threadId} /> : null}
@@ -70,13 +71,23 @@ function Detail({ client, id, close }: { client: Client; id: string; close: () =
         <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
       ) : (
         <div className="sme-form">
-          <strong>{item.bin}</strong>
-          <p>{t(item.state)}</p>
-          {item.failure ? <p role="alert">{t(item.failure)}</p> : <p>{t("progress")}</p>}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Property label={t("bin")}>
+              <span className="tabular-nums">{item.bin}</span>
+            </Property>
+            <Badge label={t(item.state)} tone={item.state === "failed" ? "danger" : item.state === "succeeded" ? "success" : "info"} />
+          </div>
+          {item.failure ? (
+            <p role="alert" className="sme-error text-[13px]">
+              {t(item.failure)}
+            </p>
+          ) : (
+            <p className="text-[13px] text-slate-600">{t("progress")}</p>
+          )}
           {item.basis ? (
-            <div>
-              <h3>{t("basis")}</h3>
-              <p>{item.basis}</p>
+            <div className="sme-info">
+              <strong className="block text-xs font-medium text-slate-500">{t("basis")}</strong>
+              <p className="mt-1 text-[13px] text-slate-900 break-words">{item.basis}</p>
             </div>
           ) : null}
           {item.threadId ? <ThreadLink threadId={item.threadId} /> : null}
@@ -175,11 +186,15 @@ function Journal({ me }: { me: Me }) {
   }
   const badge = (v: SmeDiligenceRun) => {
     const state = v.risk === "green" ? "low" : v.risk === "amber" ? "medium" : v.risk === "red" ? "high" : null;
+    const label = state ? t(state) : v.state === "succeeded" ? t("unknown") : t(v.state);
+    // The column is narrow: a long state ("Проверка не выполнена") is cut with an ellipsis, the full text is the tooltip.
     return (
-      <Badge
-        label={state ? t(state) : v.state === "succeeded" ? t("unknown") : t(v.state)}
-        tone={state === "low" ? "success" : state === "medium" ? "warning" : state === "high" ? "danger" : "neutral"}
-      />
+      <span className="inline-flex max-w-full" title={label}>
+        <Badge
+          label={label}
+          tone={state === "low" ? "success" : state === "medium" ? "warning" : state === "high" ? "danger" : "neutral"}
+        />
+      </span>
     );
   };
   const menu = (v: SmeDiligenceRun) => (

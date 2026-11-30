@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useCommodityDirectory } from "./use-commodity-directory";
 import { CommodityTypesPanel } from "./commodity-types-panel";
 import { type CatalogAuthority, readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
@@ -244,9 +245,13 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
     { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
   ];
   return (
-    <details className="imbc-card p-4">
-      <summary className="text-sm font-semibold cursor-pointer">{t("registrySummary")}</summary>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-3">
+    <Collapsible className="imbc-card p-4">
+      <CollapsibleTrigger className="registry-summary-trigger">
+        <span>{t("registrySummary")}</span><Icon name="caret-down"/>
+      </CollapsibleTrigger>
+      {/* keepMounted: the tiles stay in the document while folded, as they did inside <details>. */}
+      <CollapsibleContent keepMounted>
+      <div className="registry-summary-grid mt-3">
         {metrics.map(({ label, value, filter }) => {
           const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
           return <Link className="border border-border rounded-lg p-3" key={label} to={`/catalog?${params}`}>
@@ -255,7 +260,8 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
         })}
       </div>
       <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
-    </details>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
