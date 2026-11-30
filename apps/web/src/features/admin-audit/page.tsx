@@ -22,6 +22,7 @@ import {
   type CatalogAuthority,
 } from "@/features/catalog-downloads/session-proof";
 import { useAuditLabels } from "@/features/director-audit/labels";
+import { localizeAuditCsv, useAuditCsvLabels } from "@/features/director-audit/csv";
 import { auditParams, patchAuditParams, readAuditParams } from "@/features/director-audit/params";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
@@ -86,6 +87,7 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
     audit = useTranslations("audit"),
     fmt = useFormat(),
     labels = useAdminLabels(),
+    csvLabels = useAuditCsvLabels({ action: labels.action, role: labels.role }),
     mobile = useSmallScreen(),
     client = useQueryClient(),
     [params, set] = useSearchParams();
@@ -181,9 +183,11 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
       }
       if (res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "text/csv")
         throw new Error("Unexpected media");
-      const file = await res.blob();
+      const text = await res.text();
       if (!fresh()) return;
-      if (!file.size) throw Error("Empty CSV");
+      if (!text) throw Error("Empty CSV");
+      // LANG-01/02: headers and event codes in the interface language.
+      const file = new Blob([localizeAuditCsv(text, csvLabels)], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(file);
       try {
         const link = document.createElement("a");

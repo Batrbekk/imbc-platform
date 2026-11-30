@@ -61,12 +61,21 @@ export function AuditRows({
       )}
     </>
   );
-  const target = (e: DirectorAuditEvent) => (
-    <>
-      <div className="font-medium break-words">{labels.object(e.object.type)}</div>
-      <div className="text-xs text-slate-500 mt-1 break-words">{e.object.id ?? "—"}</div>
-    </>
-  );
+  // AUD-03: with the object's name (prototype `director.js`: name, then «type, id» under it); without it — type and id.
+  const target = (e: DirectorAuditEvent) =>
+    e.object.name ? (
+      <>
+        <div className="font-medium break-words" translate="no">{e.object.name}</div>
+        <div className="text-xs text-slate-500 mt-1 break-words">
+          {labels.object(e.object.type)}, {e.object.id ?? "—"}
+        </div>
+      </>
+    ) : (
+      <>
+        <div className="font-medium break-words">{labels.object(e.object.type)}</div>
+        <div className="text-xs text-slate-500 mt-1 break-words">{e.object.id ?? "—"}</div>
+      </>
+    );
   const result = (e: DirectorAuditEvent) => <Badge label={t("result." + e.result)} tone={tone[e.result]} />;
   const action = (e: DirectorAuditEvent) => (
     <button
@@ -176,7 +185,7 @@ export function AuditEventPanel({
                 ["actor", entry.actor.name ?? entry.actor.userId ?? "—"],
                 ["role", labels.role(entry.actor.role)],
                 ["organization", entry.actor.organizationName ?? entry.actor.organizationId ?? "—"],
-                ["target", labels.object(entry.object.type)],
+                ["target", entry.object.name ?? labels.object(entry.object.type)],
                 ["targetId", entry.object.id ?? "—"],
               ].map(([key, value]) => (
                 <Property key={key} label={t("detail." + key)}>

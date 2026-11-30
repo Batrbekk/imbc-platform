@@ -527,6 +527,29 @@
       "other": "Other"
     },
     "exportTooLarge": "This selection is too large. Narrow the date range or filters to download the CSV.",
+    "csv": {
+      "column": {
+        "event_id": "Event ID",
+        "occurred_at": "Time (UTC)",
+        "action": "Action",
+        "category": "Category",
+        "result": "Result",
+        "user_id": "User ID",
+        "user_name": "User",
+        "actor_role": "Role",
+        "organization_id": "Organization ID",
+        "organization_name": "Organization",
+        "identity_source": "Identity source",
+        "object_type": "Object type",
+        "object_id": "Object ID",
+        "event_kind": "Event type",
+        "object_name": "Object"
+      },
+      "source": {
+        "event": "Recorded with the event",
+        "identifiers": "Identifiers only"
+      }
+    },
     "unknownAction": "Unclassified action",
     "recordedObject": "Recorded object: {value}",
     "actionCode": {

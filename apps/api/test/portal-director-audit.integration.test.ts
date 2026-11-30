@@ -260,7 +260,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       );
     }
   });
-  it('AUD-03 (delta v1.4): the administrator gets the design categories, IP, object name and sanitised before/after; the director does not', async () => {
+  it('AUD-03 (delta v1.4): the administrator gets the design categories, IP and sanitised before/after; both readers get the object name', async () => {
     const secretEvent = randomUUID();
     await app.query(
       "insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,ip,diff) values($1,$2,$3,'account.blocked','account',$4,'192.0.2.44',$5)",
@@ -282,12 +282,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     expect(detail.after).toEqual({ state: 'blocked' });
     const director = directorAuditDetailSchema.parse(await (await get('director', '/' + secretEvent)).json());
     for (const key of ['ip','before','after']) expect(director).not.toHaveProperty(key);
-    expect(director.object).not.toHaveProperty('name');
+    // AUD-03: the general director reads the whole journal — the object's name too, as the administrator does.
+    expect(director.object).toEqual({ type: 'account', id: actors.operator.id, name: 'Audit operator' });
     expect(director.changes).toEqual([{ field: 'state', before: 'active', after: 'blocked' }]);
+    const directorList = directorAuditPageSchema.parse(await (await get('director', '?objectId=' + actors.operator.id)).json());
+    expect(directorList.items.find((x) => x.id === secretEvent)).toMatchObject({ object: { type: 'account', name: 'Audit operator' } });
+    expect(directorList.items.find((x) => x.id === secretEvent)).not.toHaveProperty('ip');
+    const byName = directorAuditPageSchema.parse(await (await get('director', '?q=' + encodeURIComponent('account.blocked Audit operator'))).json());
+    expect(byName.items.map((x) => x.id)).toContain(secretEvent);
     const csv = await (await get('administrator', '/export?kinds=users&objectId=' + actors.operator.id)).text();
     expect(csv).toContain('event_kind');
     expect(csv).toContain(secretEvent);
     expect(csv).not.toContain('192.0.2.44');
+    const directorCsv = (await (await get('director', '/export?objectId=' + actors.operator.id)).text()).split('\r\n');
+    expect(directorCsv[0]).toContain('"object_name"');
+    expect(directorCsv[0]).not.toContain('event_kind');
+    expect(directorCsv.find((line) => line.includes(secretEvent))).toMatch(/"Audit operator"$/);
+    expect(directorCsv.join('\n')).not.toContain('192.0.2.44');
     const filtered = '?objectId=' + actors.operator.id + '&q=192.0.2.44';
     for (const role of ['director','administrator'] as const) {
       const response = await get(role, filtered);

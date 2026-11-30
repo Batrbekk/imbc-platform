@@ -28,6 +28,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { AuditPage } from "@/routes/app/audit";
 import { AdminAuditWorkspace } from "@/features/admin-audit/page";
+import { localizeAuditCsv, useAuditCsvLabels } from "./csv";
 import { AuditEventPanel, AuditRows } from "./rows";
 import { AuditToolbar } from "./toolbar";
 import { auditParams, patchAuditParams, readAuditParams } from "./params";
@@ -97,6 +98,7 @@ export function PortalAuditPage() {
   return <Workspace key={authority.identity + ":" + authority.proof} authority={authority} />;
 }
 function Workspace({ authority }: { authority: CatalogAuthority }) {
+  const csvLabels = useAuditCsvLabels();
   const t = useTranslations("directorAudit"),
     a = useTranslations("audit"),
     common = useTranslations("common"),
@@ -185,9 +187,11 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
       }
       if (res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "text/csv")
         throw new Error("Unexpected media");
-      const file = await res.blob();
+      const text = await res.text();
       if (!fresh()) return;
-      if (!file.size) throw Error("Empty CSV");
+      if (!text) throw Error("Empty CSV");
+      // LANG-01/02: headers and event codes in the interface language.
+      const file = new Blob([localizeAuditCsv(text, csvLabels)], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(file);
       try {
         const link = document.createElement("a");

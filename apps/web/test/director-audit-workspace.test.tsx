@@ -6,6 +6,10 @@ import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { lpsId, lpsMe } from "./support/lps";
 import { mockSmallScreen } from "./support/media";
+import { parseCsv } from "../src/features/director-audit/csv";
+import enMessages from "../messages/en.json";
+import ruMessages from "../messages/ru.json";
+import kkMessages from "../messages/kk.json";
 const base = "/api/v1/audit/director/events",
   id = lpsId(50);
 const actor = lpsMe("director"),
@@ -111,6 +115,66 @@ describe("Scoped director audit", () => {
       Reflect.deleteProperty(URL, "createObjectURL");
       Reflect.deleteProperty(URL, "revokeObjectURL");
     }
+  });
+  it.each(["ru", "kk", "en"] as const)("LANG-01/02: CSV headers and event labels are saved in the interface language (%s); names and IDs stay as recorded", async (locale) => {
+    const messages = { en: enMessages, ru: ruMessages, kk: kkMessages }[locale].directorAudit;
+    const server =
+      "\uFEFF" +
+      ["event_id","occurred_at","action","category","result","user_id","user_name","actor_role","organization_id","organization_name","identity_source","object_type","object_id","object_name"]
+        .map((c) => '"' + c + '"').join(",") + "\r\n" +
+      ['"' + id + '"', '"2026-10-31T20:45:00.000Z"', '"account.blocked"', '"administration"', '"denied"', '"' + lpsId(2) + '"',
+        '"Synthetic, ""quoted"" user"', '"administrator"', '"' + lpsId(3) + '"', '"\'=Synthetic org"', '"event"', '"account"', '"' + lpsId(5) + '"',
+        '"Synthetic\r\nmultiline object"'].join(",") + "\r\n";
+    stubApi({
+      ...routes,
+      ["GET " + base + "/export"]: () => new Response(server, { headers: { "content-type": "text/csv;charset=utf-8" } }),
+    });
+    let saved: Blob | undefined;
+    Object.defineProperties(URL, {
+      createObjectURL: { configurable: true, value: (blob: Blob) => { saved = blob; return "blob:fixture"; } },
+      revokeObjectURL: { configurable: true, value: () => {} },
+    });
+    const link = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      const { user } = renderRoute("/admin/audit", { locale });
+      await waitFor(() => expect(document.querySelector('[data-audit-kpi="entries"]')).toBeTruthy());
+      await user.click(screen.getByRole("button", { name: messages.export }));
+      await waitFor(() => expect(saved).toBeDefined());
+      const bytes = new Uint8Array(await saved!.arrayBuffer());
+      expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const rows = parseCsv(new TextDecoder().decode(bytes));
+      expect(rows[0]).toEqual([
+        messages.csv.column.event_id, messages.csv.column.occurred_at, messages.csv.column.action, messages.csv.column.category,
+        messages.csv.column.result, messages.csv.column.user_id, messages.csv.column.user_name, messages.csv.column.actor_role,
+        messages.csv.column.organization_id, messages.csv.column.organization_name, messages.csv.column.identity_source,
+        messages.csv.column.object_type, messages.csv.column.object_id, messages.csv.column.object_name,
+      ]);
+      const roles = { en: enMessages, ru: ruMessages, kk: kkMessages }[locale].roles;
+      expect(rows[1]).toEqual([
+        id, "2026-10-31T20:45:00.000Z", messages.actionCode.account_blocked, messages.category.administration, messages.result.denied,
+        lpsId(2), 'Synthetic, "quoted" user', roles.administrator, lpsId(3), "'=Synthetic org", messages.csv.source.event,
+        messages.type.account, lpsId(5), "Synthetic\r\nmultiline object",
+      ]);
+      expect(rows).toHaveLength(2);
+    } finally {
+      link.mockRestore();
+      Reflect.deleteProperty(URL, "createObjectURL");
+      Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
+  });
+  it("shows the object's name to the director (AUD-03) in the row and the event detail", async () => {
+    const named = { ...entry, object: { type: "account", id: lpsId(5), name: "Synthetic account holder" } };
+    stubApi({
+      ...routes,
+      ["GET " + base]: { body: { ...response, items: [named] } },
+      ["GET " + base + "/" + id]: { body: { ...named, changes: [] } },
+    });
+    const { user } = renderRoute("/admin/audit", { locale: "en" });
+    const row = await screen.findByText("Synthetic account holder");
+    expect(row.nextElementSibling?.textContent).toBe(enMessages.directorAudit.type.account + ", " + lpsId(5));
+    await user.click(document.querySelector('[data-fa="director-audit-detail"]')!);
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("Synthetic account holder")).toBeTruthy();
   });
   it("mobile detail uses the same permitted event and a refused event cannot leave prior content visible", async () => {
     mockSmallScreen(true);
