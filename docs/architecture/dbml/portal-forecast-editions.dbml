@@ -1,4 +1,7 @@
 // ADM-12–14 / FC-02, FC-06. Additive delta to the signed forecast model; SQL/Drizzle 0090.
+// SME-06 (2026-11-30): IMBC experts hold forecast.publish for XLSX, commodity PDFs and STR/KTRE.
+// The admin-only NDA editor keeps forecast.manage. Existing versions and their historical publishers are preserved.
+// The expert standards list projects the real filename and upload time from the existing file_version and technical_requirements_file.
 // The runtime file_purpose enum gains forecast_commodity_pdf. Every such object is private class F;
 // generic /files download is denied. STR and KTRE mappings remain separate and unchanged.
 Table portal_forecast_edition {

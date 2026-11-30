@@ -20,7 +20,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { busy } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
-import { policyForTransaction } from '../../common/policy.js';
+import { canPublishForecast } from './forecast-publisher.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
@@ -86,11 +86,7 @@ export class ForecastPublicationService {
       return await withQueueTransaction(this.pool, async (tx: Database) => {
         await tx.execute(sql`set transaction isolation level read committed`);
         await boundLockWaits(tx);
-        if (
-          actor.role !== 'administrator' ||
-          actor.organizationType !== 'imbc' ||
-          (await policyForTransaction(tx)).can('administrator', 'forecast.manage', 'f_forecast') !== 'all'
-        )
+        if (!(await canPublishForecast(tx, actor)))
           throw denial();
         // Older installations use this endpoint. Modern publication additionally pins the
         // edition revision and each registered commodity PDF under the same database lock.
@@ -100,7 +96,7 @@ export class ForecastPublicationService {
           const active = await tx.execute(sql`select a.id from public.user_accounts a
             join public.organizations o on o.id=a.organization_id
             where a.id=${actor.id} and a.organization_id=${actor.organizationId}
-              and a.state='active' and a.role='administrator' and o.type='imbc' for share of a,o`);
+              and a.state='active' and a.role=${actor.role} and o.type='imbc' for share of a,o`);
           if (!active.rows.length) throw denial();
           throw new ProblemException(409, 'forecast_documents_required', 'Публикация требует проверки привязанных PDF.');
         }
@@ -117,7 +113,7 @@ export class ForecastPublicationService {
           await this.audit.record({
             userId: actor.id,
             organizationId: actor.organizationId,
-            action: 'forecast.manage',
+            action: actor.role === 'expert' ? 'forecast.publish' : 'forecast.manage',
             objectType: 'route',
             objectId: `forecast.edition.${action}`,
             outcome: 'denied',

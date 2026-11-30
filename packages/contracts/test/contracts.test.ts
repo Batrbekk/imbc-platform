@@ -1016,6 +1016,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'imbc_request.answer': 'all', // IMBC request: answer
       'imbc_request.read': 'all',
       'operator_request.read': 'all', // Operator request: view
+      'forecast.publish': 'all', // SME-06: editions and STR/KTRE; no NDA administration
       'forecast.read': 'all', // Demand forecast, STR, and KTRE: view
       'tier.read': 'all', // Tier, AGAR, and CDP: edit
       'tier.read_products': 'all',
@@ -1033,7 +1034,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'accounts.manage': 'all', // Accounts of all organisations
       'reference.manage': 'all', // Reference lists, NDA versions, organisation-chart sample
       'reference.read': 'all',
-      'forecast.manage': 'all', // Import and publish forecast; STR and KTRE files
+      'forecast.manage': 'all', // NDA publication; old schema forecast administration
       'forecast.read': 'all', // Demand forecast, STR, and KTRE: view
       'migration.invite': 'all', // Invite migrated manufacturers
       'pull_api.manage': 'all', // Pull API: issue and revoke

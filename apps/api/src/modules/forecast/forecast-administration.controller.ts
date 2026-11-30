@@ -190,3 +190,10 @@ export class ForecastAdministrationController {
     return this.editions.publish(auth.user, versionId, input, auditIp(req));
   }
 }
+
+// SME-06: the old class is reused by historical migration rehearsals. Only the expert route is mounted in the current API.
+@Controller('v1/imbc/forecast/versions')
+@CanInClass('forecast.publish', 'f_forecast')
+export class ExpertForecastAdministrationController extends ForecastAdministrationController {
+  constructor(service: ForecastPublicationService) { super(service); }
+}

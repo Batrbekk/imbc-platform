@@ -105,13 +105,13 @@ export function destinationFor(role: Role, saved: unknown): string {
   if (pathname === '/' || pathname === '/login' || pathname === '/register' || raw.startsWith('/auth/'))
     return home;
   if (/^\/manufacturer\/(?:overview|preview|development|forecast)(?:\/|$)/.test(pathname) && role !== 'manufacturer') return home;
+  if (pathname.startsWith('/imbc/forecast/publication/') || pathname === '/imbc/forecast/publication' || pathname === '/imbc/forecast/standards' || pathname.startsWith('/imbc/forecast/standards/'))
+    return role === 'expert' && can(role, 'forecast.publish', 'f_forecast') ? target : home;
   if (pathname === '/imbc/forecast' || pathname.startsWith('/imbc/forecast/'))
     return isStaffForecastReader(role) && can(role, 'forecast.read', 'f_forecast') ? target : home;
   if ((pathname === '/technical-requirements' || pathname.startsWith('/technical-requirements/')) &&
     ((role !== 'manufacturer' && !isTechnicalRequirementsStaffRole(role)) || !can(role, 'forecast.read', 'f_forecast'))) return home;
-  if ((pathname === '/admin/technical-requirements' || pathname.startsWith('/admin/technical-requirements/')) &&
-    (role !== 'administrator' || !can(role, 'forecast.manage', 'f_forecast'))) return home;
-  if ((pathname === '/admin/forecast' || pathname.startsWith('/admin/forecast/')) && (role !== 'administrator' || !can(role, 'forecast.manage', 'f_forecast'))) return home;
+  if (/^\/admin\/(?:forecast|technical-requirements)(?:\/|$)/.test(pathname)) return home;
   if ((pathname === '/catalog/subscriptions' || pathname.startsWith('/catalog/subscriptions/'))
     && (role !== 'operator' || !can(role, 'subscriptions.manage', 'd_operator'))) return home;
   const requestClassPages=[['/operator/requests/manufacturer','operator_request.read','d_operator'],['/operator/requests','imbc_request.read','d_operator'],['/manufacturer/requests','operator_request.read','b_manufacturer']]as const;

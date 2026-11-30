@@ -123,8 +123,9 @@ describe('страница после входа: destinationFor', () => {
     for (const role of ROLES) {
       expect(destinationFor(role, page)).toBe(['manufacturer', 'expert', 'administrator', 'director'].includes(role) ?
         page : roleHome(role));
-      expect(destinationFor(role, '/admin/technical-requirements')).toBe(role === 'administrator' ?
-        '/admin/technical-requirements' : roleHome(role));
+      for (const writer of ['/imbc/forecast/publication', '/imbc/forecast/standards', '/imbc/forecast/standards/product?replace=str'])
+        expect(destinationFor(role, writer)).toBe(role === 'expert' ? writer : roleHome(role));
+      expect(destinationFor(role, '/admin/technical-requirements')).toBe(roleHome(role));
     }
   });
 

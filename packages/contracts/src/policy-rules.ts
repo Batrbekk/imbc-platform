@@ -53,6 +53,7 @@ const portalInquiryRules = (['operator','manufacturer','expert'] as const).flatM
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
     ...portalInquiryRules,
+    ...allow('expert', 'none', ['forecast.publish']),
     ...allow('observer','none',['lps.read_open_projects']),
     ...allow('director','none',['dashboard.director_summary']),
     ...allow('observer','visible_profile',['agar.read_published_statistics']),
@@ -156,7 +157,7 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
 );
 
 /** Actual migration prefixes before 0039 do not install the three new read grants. */
-export const PRE_OBSERVER_PROJECTS_POLICY_RULES=Object.freeze(RELEASE_POLICY_RULES.filter(rule=>rule.action!=='lps.read_open_projects'));
+export const PRE_OBSERVER_PROJECTS_POLICY_RULES=Object.freeze(RELEASE_POLICY_RULES.filter(rule=>rule.action!=='lps.read_open_projects' && rule.action!=='forecast.publish'));
 export const PRE_HELP_POLICY_RULES = Object.freeze(PRE_OBSERVER_PROJECTS_POLICY_RULES.filter(rule=>rule.action!=='help.read'&&rule.action!=='help.manage'));
 export const PRE_DIRECTOR_OVERVIEW_POLICY_RULES = Object.freeze(PRE_HELP_POLICY_RULES.filter(rule=>rule.action!=='dashboard.director_summary'&&rule.action!=='agar.read_published_statistics'));
 export const PRE_PORTAL_DILIGENCE_POLICY_RULES = Object.freeze(PRE_DIRECTOR_OVERVIEW_POLICY_RULES.filter(rule=>rule.action!=='portal_diligence.read_summary'));

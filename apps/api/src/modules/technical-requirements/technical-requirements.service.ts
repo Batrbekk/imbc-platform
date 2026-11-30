@@ -22,6 +22,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { PRIVATE_FILE_READ_BUDGET, StoredContentCorrupt, verifyStoredContent } from '../files/file-content.js';
 import { FilesService } from '../files/files.service.js';
 import { OBJECT_STORAGE, ObjectStorageError, type ObjectStorage } from '../files/object-storage.js';
+import { canPublishForecast } from '../forecast/forecast-publisher.js';
 import type { AcceptedUpload } from '../files/upload.js';
 
 type BrowserReviewer = { expectedAccountId: string; expectedOrganizationId: string };
@@ -85,10 +86,10 @@ export class TechnicalRequirementsService {
     fn: (tx: Database, queue: QueueDb) => Promise<T>,
   ) {
     try {
-      if (actor.role !== 'administrator' || actor.organizationType !== 'imbc') throw forbidden();
       return await withQueueTransaction(this.pool, async (tx, queue) => {
         await tx.execute(sql`set transaction isolation level read committed`);
         await boundLockWaits(tx);
+        if (!(await canPublishForecast(tx, actor))) throw forbidden();
         return fn(tx, queue);
       });
     } catch (error) {
@@ -99,7 +100,7 @@ export class TechnicalRequirementsService {
           await this.audit.record({
             userId: actor.id,
             organizationId: actor.organizationId,
-            action: 'forecast.manage',
+            action: actor.role === 'expert' ? 'forecast.publish' : 'forecast.manage',
             objectType: 'route',
             objectId: `technical_requirements.admin.${operation}`,
             outcome: 'denied',

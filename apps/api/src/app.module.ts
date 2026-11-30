@@ -109,7 +109,7 @@ import {
   DiligenceUploadGuard,
 } from './modules/due-diligence/diligence-upload.controller.js';
 import { DiligenceUploadService } from './modules/due-diligence/diligence-upload.service.js';
-import { TechnicalRequirementsController, TechnicalRequirementsUploadGuard } from './modules/technical-requirements/technical-requirements.controller.js';
+import { ExpertTechnicalRequirementsController, TechnicalRequirementsUploadGuard } from './modules/technical-requirements/technical-requirements.controller.js';
 import { TechnicalRequirementsService } from './modules/technical-requirements/technical-requirements.service.js';
 import { ManufacturerTechnicalRequirementsController } from './modules/technical-requirements/technical-requirements-manufacturer.controller.js';
 import { ManufacturerTechnicalRequirementsService } from './modules/technical-requirements/technical-requirements-manufacturer.service.js';
@@ -128,8 +128,8 @@ import { NdaPublicationService } from './modules/registration/nda-publication.se
 import { ManufacturerForecastController, StaffForecastController } from './modules/forecast/forecast-read.controller.js';
 import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
 import { ForecastAdministrationModule } from './modules/forecast/forecast-administration.module.js';
-import { ForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
-import {PortalForecastAdminController,PortalForecastDocumentsController,ForecastPdfUploadGuard} from './modules/forecast/portal-forecast.controller.js';
+import { ExpertForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
+import {ExpertForecastEditionsController,PortalForecastDocumentsController,ForecastPdfUploadGuard} from './modules/forecast/portal-forecast.controller.js';
 import {PortalForecastService} from './modules/forecast/portal-forecast.service.js';
 import { ForecastIntakeService } from './modules/forecast/forecast-intake.service.js';
 import { SmeTasksController, SmeTaskAssignmentsController } from './modules/sme-tasks/sme-tasks.controller.js';
@@ -212,8 +212,8 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     NdaDirectorController,
     ManufacturerForecastController,
     StaffForecastController,
-    ForecastIntakeController,
-    PortalForecastAdminController, PortalForecastDocumentsController,
+    ExpertForecastIntakeController,
+    ExpertForecastEditionsController, PortalForecastDocumentsController,
     CatalogController,
     CatalogDeliveryController,
     PortalExportWorkspaceController,
@@ -248,7 +248,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     FilesController,
     OrgChartSampleController,
     DiligenceUploadController,
-    TechnicalRequirementsController,
+    ExpertTechnicalRequirementsController,
     ManufacturerTechnicalRequirementsController,
     TechnicalRequirementsViewerController,
     StaffTechnicalRequirementsController,

@@ -659,6 +659,13 @@
       "when": 1795981085439,
       "tag": "0093_forecast_file_reference_check",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796001200000,
+      "tag": "0094_expert_forecast_publication",
+      "breakpoints": true
     }
   ]
 }
