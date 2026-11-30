@@ -7,7 +7,7 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { z } from "zod";
 import { PageTitle } from "@/components/app/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/dialog";
 import { useMe, meKey, type Me } from "@/lib/session";
 import { ApiError } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { sameCooperationActor, cooperationTerminal } from "./authority";
 import {
   readCooperationActor,
@@ -32,6 +31,12 @@ import {
 } from "./api";
 import { CooperationEditor, type CooperationDraft } from "./editor";
 import { CooperationRecord } from "./record";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { DataTable } from "@/portal/ui/data-table";
+import { Badge } from "@/portal/ui/badge";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { Icon } from "@/portal/ui/icon";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { CooperationFailure } from "./feedback";
 import { CooperationDecision } from "./decision";
 export function OperatorCooperationsPage({ profileId, staff }: { profileId: string; staff: boolean }) {
@@ -322,13 +327,14 @@ function CooperationWorkbench({ profileId, staff, actor }: { profileId: string; 
   const busy = editing || selected !== null || opening,
     canCreate = !staff && !blocked && !list.isFetching && !list.isError && !!list.data;
   return (
-    <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4">
+    // Portal page frame (no prototype screen: SME confirms OPR-19/20 marks here, delta v1.4): title, back link, table.
+    <section className="space-y-5" data-screen="SME-COOPERATION">
       <PageTitle title={t("title")} />
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")} to={back.to}>
-        {t(back.label)}
-      </Link>
-      <p className="text-sm text-muted-foreground">{t(staff ? "staffHint" : "operatorHint")}</p>
+      <PortalPageTitle
+        title={list.data?.organizationName ?? t("title")}
+        subtitle={t(staff ? "staffHint" : "operatorHint")}
+        actions={<Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link>}
+      />
       {!valid ? (
         <CooperationFailure error={new ApiError(404, "not_found", "")} />
       ) : blocked ? (
@@ -340,31 +346,37 @@ function CooperationWorkbench({ profileId, staff, actor }: { profileId: string; 
       ) : (
         list.data && (
           <>
-            <h2 className="text-lg font-medium wrap-anywhere">{list.data.organizationName}</h2>
-            <p>{t("majorCount", { count: format.number(list.data.confirmedMajorCount) })}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="section-title">{t("title")}</h2>
+              <Badge label={t("majorCount", { count: format.number(list.data.confirmedMajorCount) })} tone="info" />
+            </div>
             {canCreate && (
               <Button className="w-fit" disabled={busy} onClick={(e) => void open(null, e.currentTarget)}>
                 {t("create")}
               </Button>
             )}
             {list.data.items.length === 0 ? (
-              <p>{t("empty")}</p>
+              <EmptyState title={t("empty")} />
             ) : (
-              <ul className="space-y-3">
-                {list.data.items.map((row) => (
-                  <li key={row.id} className="min-w-0 rounded-lg border p-4">
-                    <CooperationRecord row={row} />
-                    <Button
-                      variant="outline"
-                      className="mt-3"
-                      disabled={busy}
-                      onClick={(e) => void open(row, e.currentTarget)}
-                    >
-                      {t("details")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <DataTable
+                rows={list.data.items}
+                rowKey={(row) => row.id}
+                empty={t("empty")}
+                columns={[
+                  ...(staff ? [{ id: "operator", header: t("operator"), cell: (row: CooperationRow) => ("operatorOrganizationName" in row ? row.operatorOrganizationName : "—") }] : []),
+                  { id: "requested", header: t("requested"), cell: (row: CooperationRow) => t(row.requested ? "yes" : "no") },
+                  { id: "confirmed", header: t("confirmed"), cell: (row: CooperationRow) => t(row.confirmed === null ? "unconfirmed" : row.confirmed ? "yes" : "no") },
+                  { id: "author", header: t("recordedBy"), cell: (row: CooperationRow) => (
+                    <div className="sme-cell"><strong>{row.requestedByName ?? t("unknownAuthor")}</strong><small>{format.dateTime(row.requestedAt)}</small></div>) },
+                  { id: "decision", header: t(staff ? "decision" : "waiting"), cell: (row: CooperationRow) =>
+                    "decision" in row
+                      ? <Badge label={t(`states.${row.decision}`)} tone={row.decision === "validated" ? "success" : row.decision === "rejected" ? "danger" : "warning"} />
+                      : <Badge label={t(row.pending ? "pending" : "complete")} tone={row.pending ? "warning" : "success"} /> },
+                ]}
+                rowActions={(row) => (
+                  <PortalButton small icon="arrow-right" label={t("details")} disabled={busy} onClick={(e) => void open(row, e.currentTarget)} />
+                )}
+              />
             )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -475,7 +487,7 @@ function CooperationWorkbench({ profileId, staff, actor }: { profileId: string; 
           }
         />
       )}
-    </div>
+    </section>
   );
 }
 import { CooperationHistory } from "./history";

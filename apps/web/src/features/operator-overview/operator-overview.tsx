@@ -139,8 +139,8 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     <Icon name="arrow-right" className="text-[15px]" />
   </Link>;
 
-  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />,undefined,mobile,lead,sme("catalogueTitle"));
-  if (!all) return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>,undefined,mobile,lead,sme("catalogueTitle"));
+  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />,undefined,mobile,lead,sme("section"));
+  if (!all) return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>,undefined,mobile,lead,sme("section"));
 
   const regionName = (code: string) => {
     const id = Object.keys(REGIONS).find((key) => REGIONS[key]?.includes(code));
@@ -227,7 +227,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           <RegistrySummary data={selected} query={drilldown(query)} />
         </>
       )}
-  </>, mobile ? undefined : catalogLink, mobile, lead, sme("catalogueTitle"));
+  </>, mobile ? undefined : catalogLink, mobile, lead, sme("section"));
 }
 
 /** v1.4 requires these counters even though the approved main KPI panel omits them. */

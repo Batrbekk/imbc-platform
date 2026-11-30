@@ -13,7 +13,7 @@ import * as schema from '../src/database/schema/index.js';
 import { LpsService } from '../src/modules/lps/lps.service.js';
 import { LpsController } from '../src/modules/lps/lps.controller.js';
 import { LpsOperatorService } from '../src/modules/lps/lps-operator.service.js';
-import {LpsObserverProjectsController,LpsDirectorProjectsController,LpsAdministratorProjectsController} from '../src/modules/lps/lps-role-projects.controller.js';
+import {LpsObserverProjectsController,LpsDirectorProjectsController,LpsAdministratorProjectsController,LpsExpertProjectsController} from '../src/modules/lps/lps-role-projects.controller.js';
 import {LpsObserverProjectsService} from '../src/modules/lps/lps-observer-projects.service.js';
 import { LpsOperatorController } from '../src/modules/lps/lps-operator.controller.js';
 import { migrateThrough,openTestPool,resetDatabase } from './support/database.js';
@@ -46,7 +46,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     const audit=new AuditService(db);service=new LpsOperatorService(pool,audit);
     op=await startHttp({controllers:[LpsOperatorController,LpsController],providers:[{provide:LpsOperatorService,useValue:service},{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:org,accountIds:accounts});
     const actors=Object.fromEntries((await pool.query('select u.id,u.email,u.role,u.organization_id "organizationId",o.type "organizationType",u.locale,null as "fullName" from user_accounts u join organizations o on o.id=u.organization_id where u.id=any($1::uuid[])',[Object.values(accounts)])).rows.map(a=>[a.role,a]));
-    roleProjects=await startHttp({controllers:[LpsController,LpsOperatorController,LpsObserverProjectsController,LpsDirectorProjectsController,LpsAdministratorProjectsController],providers:[{provide:LpsObserverProjectsService,useValue:new LpsObserverProjectsService(pool,audit)},{provide:LpsOperatorService,useValue:service},{provide:LpsService,useValue:new LpsService(pool,audit)}],actors});
+    roleProjects=await startHttp({controllers:[LpsController,LpsOperatorController,LpsObserverProjectsController,LpsDirectorProjectsController,LpsAdministratorProjectsController,LpsExpertProjectsController],providers:[{provide:LpsObserverProjectsService,useValue:new LpsObserverProjectsService(pool,audit)},{provide:LpsOperatorService,useValue:service},{provide:LpsService,useValue:new LpsService(pool,audit)}],actors});
     staff=await startHttp({controllers:[LpsController,ActivityAuditController,LpsAuditController],providers:[{provide:ActivityAuditService,useValue:new ActivityAuditService(pool,audit)},{provide:LpsService,useValue:new LpsService(pool,audit)}],organizationId:imbc,accountIds:accounts});
   },60000);
   beforeEach(async()=>{
@@ -76,18 +76,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     if(role==='operator')for(const path of ['/entries',`/entries/${first.id}`,'/companies',`/companies/${first.company.id}`,'/dashboard'])expect((await op.get('/api/v1/lps'+path,role)).status).toBe(403);
   });
   it('gives observer only the separately scoped open fields, rejects hidden filters, staff routes, and private files; director gets the project grid without an operator privilege',async()=>{
-    const og='/api/v1/lps/observer/projects',dg='/api/v1/lps/director/projects',ag='/api/v1/lps/administrator/projects';
+    const og='/api/v1/lps/observer/projects',dg='/api/v1/lps/director/projects',ag='/api/v1/lps/administrator/projects',eg='/api/v1/lps/expert/projects';
     for(const role of ROLES){
       for(const suffix of ['', '/overview','/'+first.id]){
         expect((await roleProjects.get(og+suffix,role)).status,role+suffix).toBe(role==='observer'?200:403);
         expect((await roleProjects.get(dg+suffix,role)).status,role+suffix).toBe(role==='director'?200:403);
         // ADM-03 (prototype «Каталог → Локализация»): only the IMBC administrator reads the same staff grid here.
         expect((await roleProjects.get(ag+suffix,role)).status,'administrator route '+role+suffix).toBe(role==='administrator'?200:403);
+        // SME «Проекты по локализации»: the expert reads the same project register under its own route.
+        expect((await roleProjects.get(eg+suffix,role)).status,role+suffix).toBe(role==='expert'?200:403);
       }
     }
     const adminRow=await (await roleProjects.get(ag+'/'+first.id,'administrator')).json() as object;
     const directorRow=await (await roleProjects.get(dg+'/'+first.id,'director')).json() as object;
     expect(Object.keys(adminRow).sort()).toEqual(Object.keys(directorRow).sort());
+    expect(await (await roleProjects.get(eg+'/'+first.id,'expert')).json()).toEqual(await (await roleProjects.get(dg+'/'+first.id,'director')).json());
     for(const path of ['/api/v1/lps/entries/'+first.id,'/api/v1/lps/entries','/api/v1/lps/dashboard',root+'/projects',root+'/projects/'+first.id])
       expect((await roleProjects.get(path,'observer')).status).toBe(403);
     const before=async()=>Promise.all([og,og+'/overview',og+'/'+first.id,og+'?sort=regions',og+'?sort=commodityTypes'].map(async path=>(await roleProjects.get(path,'observer')).text()));

@@ -1,5 +1,6 @@
 {
   "expertPublication": {
+    "missing": "Unpublished",
     "draftHint": "Select a draft forecast version, then upload the PDF for its commodity. Published releases keep their original documents.",
     "noDrafts": "There are no draft versions on this page. Upload a forecast workbook to start a new release.",
     "verified": "Verified, {date}",
@@ -3340,8 +3341,8 @@
     "companyRequired": "Company (required)",
     "companyNameRequired": "Company name (required)",
     "companySearch": "Search existing companies",
-    "scopeRequired": "Product / service (required)",
-    "statusRequired": "Status (required)",
+    "scopeRequired": "Localization scope (required)",
+    "statusRequired": "Stage (required)",
     "defaultLps": "A new entry defaults to LPS.",
     "groupsDerived": "Commodity groups follow the selected commodity types.",
     "launchHint": "Year (2028), quarter (Q2 2028), quarter range (Q2 2028 / Q1 2029), TBD, or leave blank.",
@@ -4239,6 +4240,29 @@
     "lastDeleted": "Last deleted note — original history retained"
   },
   "lpsProjects": {
+    "form": {
+      "add": "Add project",
+      "edit": "Edit project",
+      "company": "Company",
+      "companyHint": "A company from the LPS register. If it is not listed, create a new one.",
+      "scope": "Localization scope",
+      "region": "Region",
+      "productType": "Product type",
+      "stage": "Stage",
+      "potential": "Potential",
+      "launch": "Planned launch",
+      "selectOne": "Choose an item from the list",
+      "noMatches": "Nothing found",
+      "more": "Additional register details",
+      "moreHint": "Record type, locations, contacts, investment and the manufacturer profile link.",
+      "extraTypes": "Other product types",
+      "cancel": "Cancel",
+      "save": "Save",
+      "deleteTitle": "Delete project",
+      "deleteWarning": "The project will be removed from the register and stage totals",
+      "deleteCompanyTitle": "Delete LPS company"
+    },
+    "addProject": "Add project",
     "title": "Localization Projects",
     "subtitle": "Portfolio of localization projects",
     "count": "{count, plural, one {{total} project} other {{total} projects}}",
@@ -4954,6 +4978,11 @@
       }
     },
     "company": {
+      "smePanel": {
+        "title": "IMBC specialist actions",
+        "published": "Published",
+        "records": "IMBC records"
+      },
       "breadcrumbs": "Breadcrumbs",
       "root": "Manufacturers",
       "sections": "Profile Sections",
@@ -5138,6 +5167,22 @@
     }
   },
   "portalInquiries": {
+    "sme": {
+      "tabIncoming": "Incoming to IMBC ({count})",
+      "tabDirect": "Operator ↔ Manufacturer conversations ({count})",
+      "search": "Search inquiries",
+      "type": "Type / counterparty",
+      "typeOperators": "Operators",
+      "typeManufacturers": "Manufacturers",
+      "typeDiligence": "Due Diligence inquiries",
+      "typeDirect": "Operator ↔ Manufacturer",
+      "company": "Company",
+      "date": "Date",
+      "sort": "Sort",
+      "newest": "Newest first",
+      "oldest": "Oldest first",
+      "name": "By name"
+    },
     "tabDirect": "Direct conversations ({count})",
     "direct": "Operator ↔ Manufacturer",
     "closed_without_reply": "Closed without reply",

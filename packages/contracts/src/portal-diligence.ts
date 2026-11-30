@@ -49,6 +49,11 @@ export const portalDiligenceTaskSchema = portalDiligenceRequestSchema.extend({
   profileId: id,
   companyName: z.string(),
   eligibleReportIds: z.array(id),
+  /** SME-04 «Входящие запросы от Операторов»: BIN, author, operator organisation and subject of the request thread. */
+  bin: z.string().regex(/^\d{12}$/).optional(),
+  subject: z.string().nullable().optional(),
+  authorName: z.string().nullable().optional(),
+  organizationName: z.string().nullable().optional(),
 });
 export const portalDiligenceTasksSchema = z.strictObject({
   items: z.array(portalDiligenceTaskSchema),

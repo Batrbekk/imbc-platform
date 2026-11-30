@@ -110,7 +110,7 @@ function ProfileFrame({
         {/* У Оператора блока ссылок нет, как в прототипе: заметки, визиты и сотрудничество — в разделе «Работа с
             компанией», запросы — шторкой «Запросить данные» / «Уточнить данные» (OPR-09, OPR-26). */}
         {/* У директора ссылки блока собраны в раздел «Взаимодействия» (`directorProfile` прототипа). */}
-        {session?.user.role === "operator" || director ? null : <ProfileLinks company={company} role={session?.user.role} />}
+        {session?.user.role === "operator" || director ? null : <ProfileLinks company={company} role={session?.user.role} name={view.name} />}
         {adminSections && <header className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="section-title">{editions("publishedTitle")}</h2>
           <a className={linkClass} href={`#${CURRENT_REVISIONS_ID}`}>{editions("currentTitle")}</a>

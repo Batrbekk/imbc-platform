@@ -18,6 +18,7 @@ import {
   portalDiligenceRequestSchema,
   portalDiligenceTasksSchema,
   portalDiligenceViewSchema,
+  portalInquiryListQuerySchema,
   type Role,
 } from '@imbc/contracts';
 import { openTestPool, resetDatabase, migrateThrough } from './support/database.js';
@@ -215,6 +216,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await request('administrator', 'portal-diligence/tasks')).status).toBe(403);
       const tasks = portalDiligenceTasksSchema.parse(await (await request('expert', 'portal-diligence/tasks')).json());
       expect(tasks.items.map((i) => i.id)).toEqual([task!.id]);
+      // SME-04: the incoming request shows BIN, author, operator organisation and subject from the expert's own thread projection.
+      expect(tasks.items[0]).toMatchObject({ subject: body.subject, bin: expect.stringMatching(/^\d{12}$/) });
+      expect(tasks.items[0]!.organizationName).toBeTruthy();
+      // SME-07: only the expert's list marks the DD thread, and «Тип / Контрагент» separates it from ordinary operator mail.
+      const mail = (type: string) =>
+        inquiryTransaction(app, audit, actors.expert!, 'inquiry.read', '/v1/inquiries', null, (tx) =>
+          inquiryStore.list(tx, actors.expert!, portalInquiryListQuerySchema.parse({ type })),
+        );
+      expect((await mail('diligence')).items.map((i) => [i.id, i.diligence])).toEqual([[task!.threadId, true]]);
+      expect((await mail('operators')).items.some((i) => i.id === task!.threadId)).toBe(false);
       const earlier = await view('expert');
       const oldReport = portalDiligenceReportSchema.parse(
         await (

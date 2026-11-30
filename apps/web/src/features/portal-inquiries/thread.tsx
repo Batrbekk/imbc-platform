@@ -27,9 +27,12 @@ type Props = {
   onSaved: (data: PortalInquiryDetail) => void;
   onRefused: (e: unknown) => void;
   mark: (r: PortalInquiryRow, v: boolean) => Promise<boolean>;
+  /** SME-07: the thread is an operator's Due Diligence request (from the expert's list row). */
+  diligence?: boolean;
 };
-export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, onRefused, mark }: Props) {
+export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, onRefused, mark, diligence = false }: Props) {
   const t = useTranslations("portalInquiries"),
+    journal = useTranslations("smeJournal"),
     sections = useTranslations("operatorRequests.sections"),
     fmt = useFormat(),
     pf = usePortalFormat();
@@ -126,6 +129,13 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
               <Link to={"/companies/" + row.profile.id} className={buttonClass()} data-fa="request-company-profile">
                 <span>{t("profile")}</span>
                 <Icon name="arrow-right" />
+              </Link>
+            ) : null}
+            {/* sme.js `thread` contextAction: an open DD request is run from the Due Diligence journal panel. */}
+            {role === "expert" && diligence && !small && row?.status === "open" ? (
+              <Link to={"/imbc/due-diligence?thread=" + encodeURIComponent(id)} className={buttonClass()} data-fa="sme-dd-request">
+                <Icon name="shield-check" />
+                <span>{journal("run")}</span>
               </Link>
             ) : null}
             <Button label={t("close")} data-fa="close-panel" />

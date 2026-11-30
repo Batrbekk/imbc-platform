@@ -47,6 +47,18 @@ async function list(tx: Database, a: AuthUser, q: PortalInquiryListQuery): Promi
     );
   if (q.counterparty.length) base.push(options('counterparty', q.counterparty));
   if (q.author.length) base.push(options('authorName', q.author));
+  // SME-07: «Тип / Контрагент». A direct dialogue belongs to both parties; a DD request is not an ordinary operator thread.
+  if (q.type.length)
+    base.push(
+      sql`(${sql.join(
+        q.type.map((type) =>
+          type === 'diligence'
+            ? sql`dd`
+            : sql`(item->>'direction'='direct' or (not dd and item->>'counterparty'=${type === 'operators' ? 'operator' : 'manufacturer'}))`,
+        ),
+        sql` or `,
+      )})`,
+    );
   if (q.from) base.push(sql`(created_time at time zone 'Asia/Almaty')::date>=${q.from}::date`);
   if (q.to) base.push(sql`(created_time at time zone 'Asia/Almaty')::date<=${q.to}::date`);
   if (q.status.length) refined.push(options('status', q.status));
@@ -58,14 +70,15 @@ async function list(tx: Database, a: AuthUser, q: PortalInquiryListQuery): Promi
     author: sql`lower(item->>'authorName')`,
     recipient: sql`lower(item->>'counterpartyName')`,
     status: sql`item->>'status'`,
+    subject: sql`lower(item->>'subject')`,
   }[q.sort];
   const order = q.order === 'desc' ? sql`desc` : sql`asc`;
   return value(
     tx,
     sql`with receipt as materialized(select portal_inquiry_snapshot(${a.id},${a.organizationId},pg_current_snapshot()) stamp),
-    scoped as materialized(select * from portal_inquiry_rows(${a.id},${a.organizationId},null)),
+    scoped as materialized(select r.*,exists(select 1 from portal_diligence_task d where d.thread_id=r.id) dd from portal_inquiry_rows(${a.id},${a.organizationId},null) r),
     base as materialized(select * from scoped where ${and(base)}), f as materialized(select * from base where ${and(refined)}),
-    page as(select item,row_number() over(order by ${sort} ${order} nulls last,id ${order}) ord from f where ${dir} order by ord offset ${q.offset} limit ${q.limit})
+    page as(select case when ${a.role}='expert' then item||jsonb_build_object('diligence',dd) else item end item,row_number() over(order by ${sort} ${order} nulls last,id ${order}) ord from f where ${dir} order by ord offset ${q.offset} limit ${q.limit})
     select jsonb_build_object('items',(select coalesce(jsonb_agg(item order by ord),'[]'::jsonb) from page),'total',(select count(*) from f where ${dir}),
     'offset',${q.offset}::int,'limit',${q.limit}::int,'tabs',(select jsonb_build_object('all',count(*),'incoming',count(*)filter(where item->>'direction'='incoming'),'outgoing',count(*)filter(where item->>'direction'='outgoing')) || CASE WHEN ${a.role}='expert' THEN jsonb_build_object('direct',count(*)filter(where item->>'direction'='direct')) ELSE '{}'::jsonb END from f),
     'kpis',(select jsonb_build_object('all',count(*),'waiting',count(*)filter(where item->>'status'='open'),'replied',count(*)filter(where item->>'status'='received_reply'),'private',count(*)filter(where (item->>'anonymous')::boolean)) from base where ${dir}),

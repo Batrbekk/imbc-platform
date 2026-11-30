@@ -33,6 +33,7 @@ import { FieldRemarkList } from "./field-remark-editor";
 import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { InitialApprovalPanel } from "./initial-approval-panel";
+const PROTOTYPE_ORDER: readonly SectionKind[] = ["main_information", "contacts", "personnel", "certificates", "documents", "products", "production"];
 import { reviewAuthorityLost, reviewSectionFileBlocked, reviewUnverifiableItems } from "./data";
 
 export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) {
@@ -191,10 +192,14 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     },
   });
   const diffs = Object.fromEntries(Object.entries(graph).map(([k, v]) => [k, compareSection(v, msg, locale, format)]));
+  // sme-profile-review.js: sections are listed in the prototype's order (certificates and documents before products).
+  const byPrototype = <T extends { kind: SectionKind }>(rows: readonly T[]) =>
+    [...rows].sort((a, b) => PROTOTYPE_ORDER.indexOf(a.kind) - PROTOTYPE_ORDER.indexOf(b.kind));
+  const listed = byPrototype(exact?.sections ?? []);
   const diff = exact?.hasPendingChanges === true,
-    required = exact?.sections.filter((v) => v.reviewRequired) ?? [];
+    required = listed.filter((v) => v.reviewRequired);
   const active = picked ?? (diff ? required[0]?.kind : undefined) ?? "main_information";
-  const ordered = diff && !context ? required : (exact?.sections ?? []),
+  const ordered = diff && !context ? required : listed,
     pos = ordered.findIndex((v) => v.kind === active);
   const rejected = exact?.sections.some((v) => v.reviewRequired && v.decision?.outcome === "rejected");
   const rejectedNames = (exact?.sections ?? [])
@@ -375,7 +380,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
             <aside className="profile-card review-sidebar">
               <h2>{r(diff ? "changed" : "navigation")}</h2>
               <nav aria-label={t("sections")}>
-                {(diff ? required : exact.sections).map(nav)}
+                {(diff ? required : listed).map(nav)}
                 {diff && required.length < exact.sections.length && (
                   <div className="review-unchanged">
                     <button
@@ -390,7 +395,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                       <Icon name={context ? "caret-down" : "caret-right"} />
                       {r("unchanged")}
                     </button>
-                    {context && exact.sections.filter((v) => !v.reviewRequired).map(nav)}
+                    {context && listed.filter((v) => !v.reviewRequired).map(nav)}
                   </div>
                 )}
               </nav>
@@ -562,7 +567,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   onClick={() => setPicked(ordered[pos + 1]!.kind)}
                 />
               </nav>
-              <aside>
+              <aside className="review-footnote">
                 <p>{t("frozenHint")}</p>
                 <p>{t("contactReminder")}</p>
                 <span>{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</span> ·{" "}

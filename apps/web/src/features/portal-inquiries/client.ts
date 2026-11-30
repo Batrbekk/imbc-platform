@@ -27,10 +27,13 @@ export type FilterModel = {
   counterparty: string;
   status: string[];
   author: string[];
+  /** SME-07 «Тип / Контрагент»: operators, manufacturers, diligence. */
+  type: string[];
   anonymous: boolean;
   from: string;
   to: string;
-  sort: Column;
+  /** `subject` — сортировка «По названию» эксперта (SME-07); у таблиц оператора и производителя её нет. */
+  sort: Column | "subject";
   order: "asc" | "desc";
   offset: number;
   limit: number;
@@ -41,6 +44,7 @@ export const defaults: FilterModel = {
   counterparty: "",
   status: [],
   author: [],
+  type: [],
   anonymous: false,
   from: "",
   to: "",
@@ -61,6 +65,7 @@ export function query(f: FilterModel) {
   if (f.counterparty) p.set("counterparty", f.counterparty);
   for (const x of f.status) p.append("status", x);
   for (const x of f.author) p.append("author", x);
+  for (const x of f.type) p.append("type", x);
   if (f.anonymous) p.set("anonymous", "true");
   if (f.from) p.set("from", f.from);
   if (f.to) p.set("to", f.to);

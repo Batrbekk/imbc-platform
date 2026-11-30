@@ -6,8 +6,10 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { z } from "zod";
 import { PageTitle } from "@/components/app/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Icon } from "@/portal/ui/icon";
+import { buttonClass } from "@/portal/ui/button";
+import { Button } from "@/components/ui/button";
 import { useMe, meKey, type Me } from "@/lib/session";
 import { ApiError } from "@/lib/api";
 import { notesKey, readList, readNote, readActor, createNote, deleteNote, type Actor } from "./api";
@@ -238,19 +240,23 @@ function NotesWorkbench({
     companyPath = "/companies/" + encodeURIComponent(profileId),
     back = origin === companyPath ? companyPath : "/catalog";
   return (
-    <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4">
+    // Portal page frame (no prototype screen: notes are read by IMBC, OPR-22 / IMBC-04, delta v1.4).
+    <section className="space-y-5" data-screen="SME-NOTES">
       <PageTitle title={t("title")} />
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <Link
-        className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")}
-        to={back}
-        state={
-          back === companyPath ? { from: (location.state as { companyFrom?: unknown } | null)?.companyFrom } : undefined
+      <PortalPageTitle
+        title={t("title")}
+        subtitle={t("privateHint")}
+        actions={
+          <Link
+            className={buttonClass()}
+            to={back}
+            state={back === companyPath ? { from: (location.state as { companyFrom?: unknown } | null)?.companyFrom } : undefined}
+          >
+            <Icon name="arrow-left" />
+            <span>{t(back === companyPath ? "backCompany" : "backCatalog")}</span>
+          </Link>
         }
-      >
-        {t(back === companyPath ? "backCompany" : "backCatalog")}
-      </Link>
-      <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
+      />
       {valid && !blocked && actor.role !== "operator" && <StaffOperatorActivity profileId={profileId} actor={actor} kind="note" />}
       {!valid ? (
         <NotesFailure error={new ApiError(404, "not_found", "")} />
@@ -279,7 +285,7 @@ function NotesWorkbench({
               <p>{t("empty")}</p>
             ) : (
               notes.data.items.map((note) => (
-                <section className="min-w-0 space-y-3 rounded-lg border p-4" key={note.id}>
+                <section className="imbc-card min-w-0 space-y-3 p-5" key={note.id}>
                   <NoteSnapshot note={note} />
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -365,6 +371,6 @@ function NotesWorkbench({
           focus={focus}
         />
       )}
-    </div>
+    </section>
   );
 }

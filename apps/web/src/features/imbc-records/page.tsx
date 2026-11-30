@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Icon } from "@/portal/ui/icon";
+import { buttonClass } from "@/portal/ui/button";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useMe, meKey } from "@/lib/session";
 import { ApiError } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import {
   recordsKey,
   readNotes,
@@ -218,16 +220,18 @@ function RecordsWorkbench({
     void client.invalidateQueries({ queryKey: recordsKey(profileId, actorId) });
   }
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+    // Portal page frame (internal IMBC records have no prototype screen; IMBC-15, delta v1.4).
+    <section className="space-y-5" data-screen="SME-RECORDS">
       <PageTitle title={t("title")} />
-      <h1 className="wrap-anywhere text-2xl font-semibold">{t("title")}</h1>
-      <Link
-        className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto w-fit max-w-full whitespace-normal")}
-        to={back.to}
-      >
-        {t(back.label)}
-      </Link>
-      <Link className={cn(buttonVariants({variant:"outline",size:"sm"}),"w-fit")} to={`/imbc/profiles/${profileId}/agar-cdp`} state={{from:back.to}}>AGAR / CDP</Link>
+      <PortalPageTitle
+        title={t("title")}
+        actions={
+          <>
+            <Link className={buttonClass()} to={`/imbc/profiles/${profileId}/agar-cdp`} state={{ from: back.to }}>AGAR / CDP</Link>
+            <Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link>
+          </>
+        }
+      />
       {!params.valid ? (
         <>
           <RecordsFailure error="validation" />
@@ -401,7 +405,7 @@ function RecordsWorkbench({
           focus={focus}
         />
       )}
-    </div>
+    </section>
   );
 }
 function EngagementView({

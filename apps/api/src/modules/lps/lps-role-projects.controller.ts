@@ -101,3 +101,34 @@ export class LpsAdministratorProjectsController {
     return this.projects.project(context(a, r, k), id, detail.parse(q).locale, 'administrator');
   }
 }
+
+/** SME «Проекты по локализации» (prototype `localization`): the same register as the director, read as the expert. */
+@Controller('v1/lps/expert/projects')
+export class LpsExpertProjectsController {
+  constructor(private readonly projects: LpsOperatorService) {}
+  @Get() @Can('lps.read') list(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) k?: string,
+  ) {
+    return this.projects.projects(context(a, r, k), q, 'expert');
+  }
+  @Get('overview') @Can('lps.dashboard') overview(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) k?: string,
+  ) {
+    return this.projects.projectOverview(context(a, r, k), q, 'expert');
+  }
+  @Get(':id') @Can('lps.read') item(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Param('id') id: string,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) k?: string,
+  ) {
+    return this.projects.project(context(a, r, k), id, detail.parse(q).locale, 'expert');
+  }
+}

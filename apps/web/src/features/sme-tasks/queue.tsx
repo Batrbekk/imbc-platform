@@ -20,6 +20,7 @@ import { PortalPageTitle as PortalTitle } from "@/portal/ui/page-title";
 import { DataTable, SortGlyph } from "@/portal/ui/data-table";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { SearchInput } from "@/portal/ui/search-input";
+import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { Tabs } from "@/portal/ui/tabs";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Panel } from "@/portal/ui/panel";
@@ -76,6 +77,9 @@ export function TaskDrawer({
   const data = q.isError ? undefined : q.data,
     r = data?.task;
   const own = r?.owner?.id === client.id;
+  // task-views.js `details`: «Кто назначил» и «Комментарий» — из последнего назначения или взятия задачи.
+  const latest = data?.history.find((e) => e.action === "assign" || e.action === "claim"),
+    ui = useTranslations("portal.ui");
   const origin = {from: location.pathname + location.search};
   const props = r
     ? [
@@ -84,6 +88,8 @@ export function TaskDrawer({
         [t("status"), t(r.status === "free" ? "unassigned" : r.status)],
         [t("owner"), r.owner ? r.owner.name || t("unknown") : t("noOwner")],
         [t("created"), f.dateTime(r.createdAt)],
+        [t("assignedBy"), r.owner && latest ? (latest.action === "claim" ? t("self") : latest.actor?.name || t("unknown")) : null],
+        [t("comment"), r.owner && latest?.action === "assign" ? latest.comment : null],
       ]
     : [];
   return (
@@ -92,11 +98,12 @@ export function TaskDrawer({
       title={r?.company ?? t("details")}
       kind="task-details"
       icon="list-checks"
+      eyebrow={r ? taskNumber(r.id) : undefined}
       onClose={close}
       dirty={!small && (!!note || !!choice)}
       footer={
         <>
-          <Button label={t("cancel")} data-fa="close-panel" />
+          <Button label={ui("close")} data-fa="close-panel" />
           {r &&
           (!small || r.kind === "initial_profile" || r.kind === "profile_changes" || r.kind === "site_inspection" || r.kind === "agar_assessment") &&
           !client.manager &&
@@ -124,8 +131,9 @@ export function TaskDrawer({
                 </Property>
               ))}
           </div>
-          <section>
-            <h3 className="section-title">{t("history")}</h3>
+          {/* История назначений (REV-01, аудит) — вне макета; компактный блок под свойствами. */}
+          <section className="task-history">
+            <h3 className="task-history-title">{t("history")}</h3>
             {data.history.length ? (
               <ul className="sme-list">
                 {data.history.map((e) => (
@@ -239,7 +247,7 @@ export function TaskDrawer({
             <CatalogVisibilityNotice profileId={r.profileId} refreshKey={r.closedAt} />
           ) : null}
           {!client.manager ? (
-            <div className="flex flex-wrap gap-3">
+            <div className="task-links">
               <Link className="sme-link" state={origin} to={"/companies/" + r.profileId}>{t("viewCompany")}</Link>
               {[
                 ...(client.canReadRecords ? [
@@ -256,9 +264,9 @@ export function TaskDrawer({
     </Panel>
   );
 }
-/** Короткий номер задачи, как `TASK-0101` в прототипе: первые восемь знаков идентификатора (по ним работает поиск). */
-const taskNumber = (id: string) => "TASK-" + id.slice(0, 8).toUpperCase();
-
+type QueueDraft = { kind: string; owner: string; sort: string };
+/** Short task number of the prototype (`TASK-0101`): the tail of the task id, which the server search matches. */
+const taskNumber = (id: string) => "TASK-" + id.slice(-6).toUpperCase();
 export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   const client = useSmeClient(me, manager),
     cache = useQueryClient(),
@@ -270,17 +278,18 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
     [p, set] = useSearchParams(),
     navigate = useNavigate(),
     [busy, setBusy] = useState(false),
-    [failure, fail] = useState(false);
+    [failure, fail] = useState(false),
+    [draft, setDraft] = useState<QueueDraft | null>(null);
   const mapped = smeTaskTabSchema.safeParse(p.get("tab")),
     tab = mapped.success ? mapped.data : "all",
     kind = smeTaskKindSchema.safeParse(p.get("kind")),
-    size = [10, 20, 50, 100].includes(Number(p.get("size"))) ? Number(p.get("size")) : small ? 10 : 20,
+    size = [10, 20, 50, 100].includes(Number(p.get("size"))) ? Number(p.get("size")) : 20,
     offset = Math.max(0, Math.min(10000000, Math.floor((Number(p.get("offset")) || 0) / size) * size)),
     query = new URLSearchParams({ tab, limit: String(size), offset: String(offset) });
   for (const k of ["q", "owner"] as const) {
-    const v = p.get(k);
-    // «TASK-XXXXXXXX» — номер задачи на экране; сервер ищет по началу идентификатора без префикса.
-    if (v) query.set(k, (k === "q" ? v.trim().replace(/^task-/i, "") : v).slice(0, 160));
+    // SME-TASKS: «TASK-…» is a display prefix over the task id; the server searches the id itself.
+    const v = k === "q" ? p.get(k)?.trim().replace(/^task-/i, "") : p.get(k);
+    if (v) query.set(k, v.slice(0, 160));
   }
   if (kind.success) query.set("kind", kind.data);
   if (p.get("sort") === "oldest" || p.get("sort") === "company") query.set("sort", p.get("sort")!);
@@ -461,51 +470,73 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
         counts={page ? Object.fromEntries(Object.entries(page.tabs).map(([k, v]) => [k, f.number(v)])) : undefined}
         onChange={(v) => changeParams({ tab: v, task: null, source: null })}
       />
-      <div className="filter-panel task-filters">
-        <SearchInput value={p.get("q") ?? ""} placeholder={t("search")} onChange={(v) => changeParams({ q: v })} />
-        <FilterChoice
-          id="task-type"
-          label={t("type")}
-          value={kind.success ? kind.data : ""}
-          options={[
-            { value: "", label: t("all") },
-            ...smeTaskKindSchema.options.map((k) => ({ value: k, label: t(k) })),
-          ]}
-          onChange={(v) => changeParams({ kind: v })}
-        />
-        <FilterChoice
-          id="task-owner"
-          label={t("owner")}
-          value={p.get("owner") ?? ""}
-          options={[
-            { value: "", label: t("all") },
-            { value: "free", label: t("noOwner") },
-            ...(page?.owners ?? []).map((v) => ({ value: v.id, label: v.name || t("unknown") })),
-          ]}
-          onChange={(v) => changeParams({ owner: v })}
-        />
-        {["q", "kind", "owner"].some((k) => p.has(k)) ? (
-          <Button
-            small
-            icon="x"
-            label={t("clear")}
-            onClick={() => changeParams({ q: null, kind: null, owner: null })}
-          />
-        ) : null}
-        <span className="sme-sort">
-          <Choice
-            id="task-sort"
-            ariaLabel={t("sort")}
-            iconSvg={<SortGlyph direction={p.get("sort") === "oldest" ? "asc" : "desc"} />}
-            value={p.get("sort") ?? "newest"}
-            options={["newest", "oldest", "company"].map((v) => ({
-              value: v,
-              label: t(v === "company" ? "byName" : v),
-            }))}
-            onChange={(v) => changeParams({ sort: v })}
-          />
-        </span>
-      </div>
+      <MobileFilterDrawer
+        scope="taskQueue"
+        count={Number(!!p.get("kind")) + Number(!!p.get("owner"))}
+        desktopPanelClass="filter-panel task-filters"
+        search={<SearchInput value={p.get("q") ?? ""} placeholder={t("search")} onChange={(v) => changeParams({ q: v })} />}
+        onOpen={() => setDraft({ kind: p.get("kind") ?? "", owner: p.get("owner") ?? "", sort: p.get("sort") ?? "newest" })}
+        onApply={() => {
+          if (draft) changeParams({ kind: draft.kind || null, owner: draft.owner || null, sort: draft.sort === "newest" ? null : draft.sort });
+          setDraft(null);
+        }}
+        onCancel={() => setDraft(null)}
+        onReset={() => setDraft((d) => (d ? { ...d, kind: "", owner: "" } : d))}
+      >
+        {(search) => {
+          // task-views.js `toolbar`: on a phone the type, assignee and order are a draft inside «Фильтры».
+          const v = draft ?? { kind: kind.success ? kind.data : "", owner: p.get("owner") ?? "", sort: p.get("sort") ?? "newest" };
+          const set = (next: Partial<QueueDraft>) =>
+            draft ? setDraft({ ...draft, ...next }) : changeParams(Object.fromEntries(Object.entries(next).map(([k, x]) => [k, x && x !== "newest" ? x : null])));
+          return (
+            <>
+              {search}
+              <FilterChoice
+                id="task-type"
+                label={t("type")}
+                value={v.kind}
+                options={[
+                  { value: "", label: t("all") },
+                  ...smeTaskKindSchema.options.map((k) => ({ value: k, label: t(k) })),
+                ]}
+                onChange={(x) => set({ kind: x })}
+              />
+              <FilterChoice
+                id="task-owner"
+                label={t("owner")}
+                value={v.owner}
+                options={[
+                  { value: "", label: t("all") },
+                  { value: "free", label: t("noOwner") },
+                  ...(page?.owners ?? []).map((o) => ({ value: o.id, label: o.name || t("unknown") })),
+                ]}
+                onChange={(x) => set({ owner: x })}
+              />
+              {!draft && ["q", "kind", "owner"].some((k) => p.has(k)) ? (
+                <Button
+                  small
+                  icon="x"
+                  label={t("clear")}
+                  onClick={() => changeParams({ q: null, kind: null, owner: null })}
+                />
+              ) : null}
+              <span className="sme-sort">
+                <Choice
+                  id="task-sort"
+                  ariaLabel={t("sort")}
+                  iconSvg={<SortGlyph direction={v.sort === "oldest" ? "asc" : "desc"} />}
+                  value={v.sort}
+                  options={["newest", "oldest", "company"].map((o) => ({
+                    value: o,
+                    label: t(o === "company" ? "byName" : o),
+                  }))}
+                  onChange={(x) => set({ sort: x })}
+                />
+              </span>
+            </>
+          );
+        }}
+      </MobileFilterDrawer>
       {failure ? <p role="alert">{t("saveError")}</p> : null}
       {q.isError ? (
         <ErrorState title={common("error")} onRetry={() => void q.refetch()} />

@@ -86,9 +86,9 @@ describe("LPS producer-independent register", () => {
     const { user } = renderRoute("/lps", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
     const dialog = screen.getByRole("dialog");
-    const types = within(dialog).getByRole("region", { name: en.lps.columns.commodityTypes });
-    await within(types).findByText(en.lps.referenceEmpty);
-    expect(within(types).getByRole("combobox").hasAttribute("disabled")).toBe(true);
+    // Prototype `projects()`: «Товарный вид» is a searchable list; an empty eligible list says so when opened.
+    await user.click(within(dialog).getByRole("combobox", { name: en.lpsProjects.form.productType }));
+    await screen.findByText(en.lpsProjects.form.noMatches);
     expect(calls.mock.calls.some(([url]) => {
       const query = new URL(String(url), "http://localhost");
       return query.pathname === "/api/v1/dictionaries/commodity_type/choices" && query.searchParams.get("scope") === "lps";
@@ -151,12 +151,12 @@ describe("LPS producer-independent register", () => {
     const calls = stubLps("expert"), { user } = renderRoute("/lps", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
     await user.type(screen.getByRole("textbox", { name: en.lps.scopeRequired }), " changed");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.close }));
-    await user.click(screen.getByRole("button", { name: en.lps.keepEditing }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lpsProjects.form.cancel }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.keepEditing }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("textbox", { name: en.lps.scopeRequired })).toHaveProperty("value", "Demo equipment manufacture changed");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.close }));
-    await user.click(screen.getByRole("button", { name: en.lps.discard }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lpsProjects.form.cancel }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.discardChanges }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(screen.getByRole("button", { name: en.lps.edit }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -186,9 +186,10 @@ describe("LPS producer-independent register", () => {
     stubLps("expert", { [`DELETE /api/v1/lps/companies/${LPS_COMPANY.id}`]: problem(409, "lps_company_in_use") });
     const { user } = renderRoute("/lps/companies", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.delete }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.delete }));
+    // Prototype `sme-project-delete`: the confirmation is an alert panel.
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.lps.delete }));
     await screen.findByText(en.lps.errors.companyInUse);
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
   it("links only a selected published profile found by name or BIN, with no UUID field", async () => {
     const profile = {id:lpsId(94),name:"Fixture pump manufacturer",bin:"000000000000"};
@@ -222,9 +223,8 @@ describe("LPS producer-independent register", () => {
     const dialog = screen.getByRole("dialog");
     await waitFor(() => expect(within(dialog).getByRole("combobox", { name: en.lps.companyRequired }).hasAttribute("disabled")).toBe(false));
     await user.click(within(dialog).getByRole("combobox", { name: en.lps.companyRequired }));
-    await user.click(await screen.findByRole("option", { name: /Demo LPS company · Kazakhstan/ }));
-    await user.click(within(dialog).getByRole("combobox", { name: en.lps.statusRequired }));
-    await user.click(await screen.findByRole("option", { name: "planning — Planning" }));
+    await user.click(await screen.findByRole("option", { name: /Demo LPS company/ }));
+    await user.click(await within(dialog).findByRole("radio", { name: /Planning/ }));
     await user.type(within(dialog).getByRole("textbox", { name: en.lps.scopeRequired }), "Demo second entry");
     await user.click(within(dialog).getByRole("button", { name: en.lps.save }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -270,7 +270,7 @@ describe("LPS producer-independent register", () => {
     await waitFor(() => expect(screen.queryByRole("textbox", { name: en.lps.companyNameRequired })).toBeNull());
     expect(screen.getByRole("textbox", { name: en.lps.scopeRequired })).toHaveProperty("value", "Demo draft preserved");
     await waitFor(() => expect(screen.getByRole("button", { name: en.lps.save }).hasAttribute("disabled")).toBe(false));
-    expect(screen.getByRole("combobox", { name: en.lps.companyRequired }).textContent).toContain(company.name);
+    expect((screen.getByRole("combobox", { name: en.lps.companyRequired }) as HTMLInputElement).value).toContain(company.name);
   });
   it("table paging, sort and Back retain the same repeated filters; errors have a separate retry", async () => {
     let requests = 0;
