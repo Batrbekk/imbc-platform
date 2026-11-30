@@ -178,6 +178,19 @@ export class PortalForecastDocumentsController {
   ) {
     return this.send(a, uuid(target), uuid(c), raw, r, res, true);
   }
+  @Post('imbc/forecast/editions/:target/commodities/:commodity/page')
+  @CanInClass('forecast.publish', 'f_forecast')
+  @HttpCode(200)
+  expertPage(
+    @Auth() a: AuthContext,
+    @Param('target') target: string,
+    @Param('commodity') c: string,
+    @Body() raw: unknown,
+    @Req() r: Request,
+    @Res() res: Response,
+  ) {
+    return this.send(a, uuid(target), uuid(c), raw, r, res, true);
+  }
   private async send(
     a: AuthContext,
     target: string,
@@ -260,4 +273,11 @@ export class PortalForecastDocumentsController {
       res.removeListener('close', abort);
     }
   }
+}
+
+// SME-06: the old class is reused by historical migration rehearsals. Only the expert route is mounted in the current API.
+@Controller('v1/imbc/forecast/editions')
+@CanInClass('forecast.publish', 'f_forecast')
+export class ExpertForecastEditionsController extends PortalForecastAdminController {
+  constructor(service: PortalForecastService) { super(service); }
 }

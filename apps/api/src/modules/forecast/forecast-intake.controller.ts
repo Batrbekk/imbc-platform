@@ -108,3 +108,10 @@ export class ForecastIntakeController {
     return response(forecastIntakeStageReceiptSchema, { ...staged, reviewer: reviewer(auth.user) });
   }
 }
+
+// SME-06: the old class is reused by historical migration rehearsals. Only the expert route is mounted in the current API.
+@Controller('v1/imbc/forecast/intake')
+@CanInClass('forecast.publish', 'f_forecast')
+export class ExpertForecastIntakeController extends ForecastIntakeController {
+  constructor(service: ForecastIntakeService) { super(service); }
+}

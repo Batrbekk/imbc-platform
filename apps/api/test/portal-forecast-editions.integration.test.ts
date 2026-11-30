@@ -9,8 +9,11 @@ import { PortalForecastService } from '../src/modules/forecast/portal-forecast.s
 import {
   ForecastPdfUploadGuard,
   PortalForecastAdminController,
+  ExpertForecastEditionsController,
   PortalForecastDocumentsController,
 } from '../src/modules/forecast/portal-forecast.controller.js';
+import { TechnicalRequirementsService } from '../src/modules/technical-requirements/technical-requirements.service.js';
+import { ExpertTechnicalRequirementsController, TechnicalRequirementsUploadGuard } from '../src/modules/technical-requirements/technical-requirements.controller.js';
 import { TechnicalRequirementsViewerService } from '../src/modules/technical-requirements/technical-requirements-viewer.service.js';
 import type { AuthContext } from '../src/modules/auth/auth.types.js';
 import type { SessionService } from '../src/modules/auth/session.service.js';
@@ -89,7 +92,7 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
       audit = new AuditService(db),
       intake = new ForecastIntakeService(run, audit),
       ed = new ForecastPublicationService(run, audit);
-    async function stage(marker: string) {
+    async function stage(marker: string, actor: AuthUser = admin) {
       const book = new ExcelJS.Workbook(),
         sh = book.addWorksheet('consolidated');
       sh.addRow([
@@ -107,14 +110,14 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
       sh.addRow(['source-' + marker, null, null, '08481', null, 'Commodity', 'Sub', 'QA ' + marker, 'Each', 1]);
       const bytes = Buffer.from(await book.xlsx.writeBuffer()),
         input = { horizonEndYear: 2031, approvedAliases: aliases };
-      const review = await intake.reviewPreparation(admin, bytes, input),
-        approval = await intake.approvePreparation(admin, bytes, {
+      const review = await intake.reviewPreparation(actor, bytes, input),
+        approval = await intake.approvePreparation(actor, bytes, {
           ...input,
           reviewedSourceSha256: review.sourceSha256,
           reviewedReferenceSha256: review.referenceSha256,
           statement: forecastPreparationStatement,
         });
-      return (await intake.stage(admin, bytes, { ...input, preparationApprovalId: approval.approvalId })).versionId;
+      return (await intake.stage(actor, bytes, { ...input, preparationApprovalId: approval.approvalId })).versionId;
     }
     const old = await stage('legacy'),
       pre = await ed.preview(admin, old);
@@ -152,21 +155,21 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
         )
       ).rows[0].id as string;
     }
-    const save = (v: string, rev: number = 0) =>
+    const save = (v: string, rev: number = 0, actor: AuthUser = admin) =>
       q('select portal_forecast_save($1,$2,$3,$4,$5,$6,null) v', [
-        admin.id,
+        actor.id,
         org,
         v,
         rev,
         'Edition ' + v.slice(0, 8),
         'Synthetic',
       ]);
-    const bind = (v: string, f: string, revision = 1) =>
-      q('select portal_forecast_bind($1,$2,$3,$4,$5,$6,null) v', [admin.id, org, v, c, f, revision]);
-    const pub = async (v: string, revision: number, current: string) => {
-      const p = await ed.preview(admin, v);
+    const bind = (v: string, f: string, revision = 1, actor: AuthUser = admin) =>
+      q('select portal_forecast_bind($1,$2,$3,$4,$5,$6,null) v', [actor.id, org, v, c, f, revision]);
+    const pub = async (v: string, revision: number, current: string, actor: AuthUser = admin) => {
+      const p = await ed.preview(actor, v);
       return q('select portal_forecast_publish($1,$2,$3,$4,$5,$6,$7,$8,$9,null) v', [
-        admin.id,
+        actor.id,
         org,
         v,
         randomUUID(),
@@ -211,11 +214,12 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
       },
     };
     http = await startHttp({
-      controllers: [PortalForecastAdminController, PortalForecastDocumentsController],
+      controllers: [PortalForecastAdminController, PortalForecastDocumentsController, ExpertForecastEditionsController, ExpertTechnicalRequirementsController],
       providers: [
         { provide: PortalForecastService, useValue: srv },
         { provide: TechnicalRequirementsViewerService, useValue: viewer },
-        ForecastPdfUploadGuard,
+        ForecastPdfUploadGuard, TechnicalRequirementsUploadGuard,
+        { provide: TechnicalRequirementsService, useValue: new TechnicalRequirementsService(run, audit, files, store, env) },
       ],
       sessions,
     });
@@ -337,6 +341,30 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
     expect(
       (await owner.query("select count(*)::int n from audit_entries where action='forecast.restored'")).rows[0].n,
     ).toBe(1);
+
+    // SME-06: rehearse upgrading the live, restored release to expert-owned publication.
+    await migrateThrough(owner);
+    await applyAppRoleGrants(owner, name);
+    const desk = 'imbc/forecast/editions';
+    const standardsPath = (u: AuthUser) => 'imbc/technical-requirements/products?expectedAccountId=' + u.id + '&expectedOrganizationId=' + org;
+    for (const actor of [admin, sme]) {
+      const status = actor === sme ? 200 : 403;
+      expect((await fetch(base + desk, {headers: hb(actor)})).status).toBe(status);
+      expect((await fetch(base + standardsPath(actor), {headers: hb(actor)})).status).toBe(status);
+    }
+    await expect(q('select public.portal_forecast_history($1,$2,0) v',[admin.id,org])).rejects.toMatchObject({code:'42501'});
+    await expect(q('select public.technical_requirements_admin_read($1,$2,null,null,1) v',[admin.id,org])).rejects.toMatchObject({code:'42501'});
+    const expertEdition = await stage('expert',sme);
+    await save(expertEdition,0,sme);
+    await bind(expertEdition,await file(sme.id,true),1,sme);
+    await pub(expertEdition,2,r3.id,sme);
+    expect((await q('select public.portal_forecast_history($1,$2,0) v',[sme.id,org])).current.versionId).toBe(expertEdition);
+    // NDA is a separate administrator function with its own policy; the new role never inherits it.
+    await expect(owner.query('select public.portal_nda_check_editor($1,$2)',[sme.id,org])).rejects.toMatchObject({code:'42501'});
+    await owner.query('select public.portal_nda_check_editor($1,$2)',[admin.id,org]);
+    await owner.query("update policy_rule set effect='deny' where role='expert' and data_class='f_forecast' and action='forecast.publish'");
+    expect((await fetch(base + desk, {headers: hb(sme)})).status).toBe(403);
+    await expect(q('select public.technical_requirements_admin_read($1,$2,null,null,1) v',[sme.id,org])).rejects.toMatchObject({code:'42501'});
   } finally {
     await http?.close();
     await renderer?.close();

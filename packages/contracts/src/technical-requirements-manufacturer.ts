@@ -37,6 +37,8 @@ export const manufacturerTechnicalRequirementsPageSchema = z.strictObject({
                   z.strictObject({
                     id: technicalRequirementsIdSchema,
                     kind: technicalRequirementsKindSchema,
+                    // Only the expert in the owning IMBC organization receives the publication label.
+                    publication: z.strictObject({ filename:z.string().min(1), uploadedAt:z.iso.datetime({offset:true}) }).optional(),
                   }),
                 )
                 .max(2),

@@ -213,3 +213,10 @@ export class TechnicalRequirementsController {
     );
   }
 }
+
+// SME-06: the old class is reused by historical migration rehearsals. Only the expert route is mounted in the current API.
+@Controller('v1/imbc/technical-requirements/products')
+@CanInClass('forecast.publish', 'f_forecast')
+export class ExpertTechnicalRequirementsController extends TechnicalRequirementsController {
+  constructor(service: TechnicalRequirementsService) { super(service); }
+}

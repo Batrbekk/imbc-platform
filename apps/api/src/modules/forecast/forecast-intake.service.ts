@@ -11,7 +11,7 @@ import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { busy } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
-import { policyForTransaction } from '../../common/policy.js';
+import { canPublishForecast } from './forecast-publisher.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
@@ -221,15 +221,7 @@ export class ForecastIntakeService {
         // Native reference and receipt reads must see a concurrent writer that committed while waiting.
         await tx.execute(sql`set transaction isolation level read committed`);
         await boundLockWaits(tx);
-        if (
-          actor.role !== 'administrator' ||
-          actor.organizationType !== 'imbc' ||
-          (await policyForTransaction(tx)).can(
-            'administrator',
-            'forecast.manage',
-            'f_forecast',
-          ) !== 'all'
-        )
+        if (!(await canPublishForecast(tx, actor)))
           throw denied();
         // All native operations recheck current authority and hold shared account/organization
         // locks. Intake only reads the actor, so simultaneous submissions by one admin can meet
@@ -246,7 +238,7 @@ export class ForecastIntakeService {
           await this.audit.record({
             userId: actor.id,
             organizationId: actor.organizationId,
-            action: 'forecast.manage',
+            action: actor.role === 'expert' ? 'forecast.publish' : 'forecast.manage',
             objectType: 'route',
             objectId: `forecast.intake.${action}`,
             outcome: 'denied',
