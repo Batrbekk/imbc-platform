@@ -264,7 +264,7 @@ export function TaskDrawer({
 }
 type QueueDraft = { kind: string; owner: string; sort: string };
 /** Short task number of the prototype (`TASK-0101`): the tail of the task id, which the server search matches. */
-export const taskNumber = (id: string) => "TASK-" + id.slice(-6).toUpperCase();
+const taskNumber = (id: string) => "TASK-" + id.slice(-6).toUpperCase();
 export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   const client = useSmeClient(me, manager),
     cache = useQueryClient(),

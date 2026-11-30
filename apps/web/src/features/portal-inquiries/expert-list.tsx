@@ -28,7 +28,7 @@ const sortOf = (f: FilterModel): Sort => (f.sort === "subject" ? "name" : f.orde
 const sortPatch = (v: string): Partial<FilterModel> =>
   v === "name" ? { sort: "subject", order: "asc" } : { sort: "date", order: v === "oldest" ? "asc" : "desc" };
 
-export function useExpertInquiryLabels() {
+function useExpertInquiryLabels() {
   const t = useTranslations("portalInquiries.sme");
   const company = (r: PortalInquiryRow) =>
     r.staffDirect
