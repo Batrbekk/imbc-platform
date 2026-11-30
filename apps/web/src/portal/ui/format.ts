@@ -20,7 +20,8 @@ export function personInitials(name: string | null | undefined): string {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? "")
+    // Первая буква или цифра слова: «Производитель (демо)» даёт «ПД», а не «П(».
+    .map((word) => word.match(/[\p{L}\p{N}]/u)?.[0] ?? "")
     .join("")
     .toLocaleUpperCase();
 }

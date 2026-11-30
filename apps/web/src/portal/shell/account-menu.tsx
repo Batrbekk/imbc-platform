@@ -120,7 +120,7 @@ export function AccountMenu({
           <Icon name="squares-four" />
           <span>{t("portal.shell.overview")}</span>
         </button>
-        {(role === "observer" || role === "director") && <button className="shell-menu-option" type="button" onClick={()=>go("/news")}><Icon name="newspaper"/><span>{t("portalNews.title")}</span></button>}
+        {(role === "observer" || role === "director") && <button className="shell-menu-option" type="button" data-shell-action="news" onClick={()=>go("/news")}><Icon name="newspaper"/><span>{t("portalNews.title")}</span></button>}
         <button className="shell-menu-option" type="button" data-shell-action="help" aria-current={pathname === "/help" ? "page" : undefined} onClick={() => go("/help", { from: pathname + search })}>
           <Icon name="question" />
           <span>{t("portal.shell.help")}</span>

@@ -48,5 +48,8 @@ describe("initials / personInitials", () => {
   it("инициалы человека", () => {
     expect(personInitials("  айгуль Нурлан ")).toBe("АН");
     expect(personInitials(undefined)).toBe("");
+    // Скобки и кавычки в имени учётной записи не попадают на аватар.
+    expect(personInitials("Производитель (демо)")).toBe("ПД");
+    expect(personInitials("«Тест» Иванов")).toBe("ТИ");
   });
 });

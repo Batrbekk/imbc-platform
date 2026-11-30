@@ -25,6 +25,8 @@ export function SearchInput({
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
+        // Длинная подсказка (kk, ru) не помещается в 280 px: полный текст — во всплывающей подсказке.
+        title={placeholder}
         className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
       />
     </div>
