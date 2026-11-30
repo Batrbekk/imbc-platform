@@ -167,8 +167,8 @@ describe("Phase B localization projects", () => {
     const { rowNumber: _, ...original } = LPS_ENTRY;
     void _;
     let exists = false,
-      description = "Synthetic project creation",
-      desired = "Synthetic revised project";
+      description = "Synthetic project creation";
+    const desired = "Synthetic revised project";
     const log: string[] = [];
     const scoped = () => ({
       id: open.id,

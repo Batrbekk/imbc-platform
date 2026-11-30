@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { almatyDateBoundary, useFormat } from "@/i18n/format";
+import { almatyDateBoundary, almatyIsoDate, useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe, type Me } from "@/lib/session";
 
@@ -121,6 +121,13 @@ function AuditContent({
     if (denied) void refetchSession();
   }, [denied, refetchSession]);
 
+  function filterValue(field: (typeof fields)[number]): string {
+    const value = filters.get(field) ?? "";
+    return value && !invalidLocation && (field === "from" || field === "to")
+      ? almatyIsoDate(Date.parse(value))
+      : value;
+  }
+
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -166,7 +173,7 @@ function AuditContent({
                     id={`audit-${field}`}
                     name={field}
                     type={field === "from" || field === "to" ? "date" : "text"}
-                    defaultValue={filters.get(field) ? ((field==='from'||field==='to')&&!invalidLocation ? new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Almaty'}).format(new Date(filters.get(field)!)) : filters.get(field)!) : ''}
+                    defaultValue={filterValue(field)}
                     placeholder={hint[field]}
                     autoComplete="off"
                     maxLength={field === "objectId" ? 256 : 100}

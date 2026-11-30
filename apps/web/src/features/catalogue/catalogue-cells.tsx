@@ -1,14 +1,12 @@
 // Ячейки строки каталога (OP-02): разметка функции `catalogueTable` и `catalogueCard` прототипа над строкой выдачи (OPR-06).
 import {
   can,
-  type CatalogPage,
   type CatalogProductSummary,
   entryDisplayName,
-  type InternalCatalogPage,
   type Locale,
   type Role,
 } from "@imbc/contracts";
-import { createContext, use, useState } from "react";
+import { use, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -26,10 +24,8 @@ import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { TierChangePanel } from "@/features/profile-tier/tier-change-panel";
 
 import type { CatalogueLabels } from "./catalogue-labels";
+import { CatalogueMenuExtras, type CatalogueRow } from "./catalogue-menu-context";
 import { FreshnessStatusBadge } from "./freshness-badge";
-
-/** Строка публичной или внутренней выдачи; сводка продукции есть только у публичной (Task 3, OPR-06). */
-export type CatalogueRow = CatalogPage["items"][number] | InternalCatalogPage["items"][number];
 
 const summaryOf = (row: CatalogueRow): CatalogProductSummary | undefined =>
   (row as { productSummary?: CatalogProductSummary }).productSummary;
@@ -120,12 +116,6 @@ function RegionCellContent({ row, labels }: { row: CatalogueRow; labels: Catalog
     </>
   );
 }
-
-/**
- * Дополнительные пункты меню строки от кабинета, который встраивает каталог (`companyMenuItems` прототипа):
- * у администратора — «Деактивировать / Восстановить компанию». Права проверяет сервер (GEN-08).
- */
-export const CatalogueMenuExtras = createContext<((row: CatalogueRow, small: boolean) => RowMenuItem[]) | null>(null);
 
 /**
  * Меню строки: «Открыть профиль»; у оператора на компьютере — «Запросить данные»; у эксперта IMBC на компьютере —

@@ -18,11 +18,9 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { toast } from "@/portal/ui/toast-store";
 
-import { type RowMenuItem } from "@/portal/ui/row-menu";
-
-import { CatalogueMenuExtras, type CatalogueRow } from "./catalogue-cells";
 import { CatalogueExportButton } from "./catalogue-export-dialog";
 import { useCatalogueLabels } from "./catalogue-labels";
+import { CatalogueMenuExtras, type CatalogueMenuItems } from "./catalogue-menu-context";
 import { CatalogueTable } from "./catalogue-table";
 import { CatalogueToolbar } from "./catalogue-toolbar";
 import { useCatalogueSearch } from "./use-catalogue-search";
@@ -37,7 +35,7 @@ const viewParser = parseAsStringLiteral(["table", "cards"] as const).withDefault
 export type CatalogueEmbedding = {
   tabs?: ReactNode;
   after?: ReactNode;
-  menuExtras?: (row: CatalogueRow, small: boolean) => RowMenuItem[];
+  menuExtras?: CatalogueMenuItems;
 };
 const Embedding = createContext<CatalogueEmbedding>({});
 

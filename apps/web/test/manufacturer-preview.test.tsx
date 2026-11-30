@@ -11,7 +11,6 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const accountId = uuid(1),
   organizationId = uuid(2),
   profileId = uuid(3);
-const names = (value: string) => ({ kk: null, ru: null, en: value });
 const sections = catalogVerifiedSectionsSchema.parse({
   main_information: {
     legalInformation: {
@@ -134,7 +133,8 @@ describe("MFR-PREVIEW · as operators see it", () => {
 
   it("keeps the section list while a published section is missing", async () => {
     mockSmallScreen(false);
-    const { documents: _omitted, ...partial } = sections;
+    const partial: Partial<typeof sections> = { ...sections };
+    delete partial.documents;
     stub(partial);
     renderRoute("/manufacturer/preview", { locale: "en" });
     await screen.findByText(en.manufacturerPortal.previewPublished);

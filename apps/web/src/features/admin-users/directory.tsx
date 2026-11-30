@@ -12,7 +12,7 @@ import { useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
-import { useFormat } from "@/i18n/format";
+import { compareLabels, useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { Badge, type BadgeTone } from "@/portal/ui/badge";
 import { Choice } from "@/portal/ui/choice";
@@ -93,7 +93,7 @@ export function AccountDirectory({
   const selected = all.find((x) => x.account.id === detail);
   const filtered = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase(locale),
-      collator = new Intl.Collator(locale, { sensitivity: "base", numeric: true });
+      compare = compareLabels(locale);
     return all
       .filter(
         (x) =>
@@ -109,9 +109,9 @@ export function AccountDirectory({
           (sort === "recent"
             ? (y.account.lastSignInAt || "").localeCompare(x.account.lastSignInAt || "")
             : sort === "role"
-              ? collator.compare(roles(x.account.role), roles(y.account.role))
+              ? compare(roles(x.account.role), roles(y.account.role))
               : 0) ||
-          collator.compare(name(x), name(y)) ||
+          compare(name(x), name(y)) ||
           x.account.id.localeCompare(y.account.id),
       );
   }, [all, q, state, role, sort, locale, roles]);

@@ -375,8 +375,12 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     expect(api.writes).toHaveLength(0);await save(user);await screen.findByText(t.saved);
     expect((api.writes[0].data as ContactsRead).contacts).toEqual([contact(1,{fullName:"Existing",position:"Инженер"})]);
   });
-  it.each([["email"," PERSON1@DEMO.LOCAL ","duplicate_email"],["phone","+44 20 7946 0001","duplicate_phone"],["email","bad-address","email_format"],["phone","12345","phone_format"]] as const)
-  ("retains invalid %s in its entry panel: %s",async(field,value,error)=>{
+  it.each([
+    ["email", " PERSON1@DEMO.LOCAL ", "duplicate_email"],
+    ["phone", "+44 20 7946 0001", "duplicate_phone"],
+    ["email", "bad-address", "email_format"],
+    ["phone", "12345", "phone_format"],
+  ] as const)("retains invalid %s in its entry panel: %s",async(field,value,error)=>{
     const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);
     const el=input(t[field]);await user.clear(el);await user.type(el,value);const typed=valueOf(el);await apply(user);
     const message=await screen.findByText(t.errors[error]);expect(valueOf(el)).toBe(typed);expect(el.getAttribute("aria-invalid")).toBe("true");

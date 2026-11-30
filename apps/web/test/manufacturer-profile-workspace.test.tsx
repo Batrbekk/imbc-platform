@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import en from "../messages/en.json";
 import { stubApi, type ApiReply } from "./support/api";
 import { mockSmallScreen } from "./support/media";
-import { contactsSection, MANUFACTURER, mainSection, overview, ownProfile, uuid } from "./support/profile-fixtures";
+import { contactsSection, draftSectionMeta, MANUFACTURER, mainSection, overview, ownProfile, uuid } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
 
 const root = "/api/v1/profiles/own",
@@ -57,12 +57,10 @@ function fixture(
   const o = overview({ profileStatus: "draft", completenessPct: 100 }),
     p = ownProfile({ status: "draft", verifiedAt: null, tier: null, updateStatus: null });
   o.sections = SECTION_KINDS.map((kind, index) => ({
-    ...mainSection(),
-    kind,
+    ...draftSectionMeta(kind),
     revisionId: uuid(500 + index),
-    available: true,
     completeness: { percent: kind === "production" ? 0 : 100, missing: [] },
-  })).map(({ data: _data, ...meta }) => meta);
+  }));
   const records: Record<string, ApiReply> = {
     "GET /api/auth/me": { body: MANUFACTURER },
     [`GET ${root}`]: { body: p },
