@@ -319,6 +319,52 @@ export class ProfileReviewService {
     return this.run(actor, assignmentId, 'inspect', options, (tx, _queueDb, graph) => read(tx, graph));
   }
 
+  /**
+   * REV-02, REV-03, таблица прав v1.4 (SME видит все профили): чтение чужой или закрытой проверки только на просмотр.
+   * Тот же замороженный набор редакций назначения, но без блокировок и без условия «назначен я и задача открыта»;
+   * записи по этому пути нет — решения, замечания и Tier остаются у назначенного SME (`run`).
+   */
+  observe<T>(
+    actor: AuthUser,
+    assignmentId: string,
+    read: (tx: Database, graph: LockedProfileReview) => Promise<T>,
+    options: ProfileReviewOptions = {},
+  ): Promise<T> {
+    if (!isUuid(assignmentId)) throw notFound();
+    return runReviewAction(
+      this.pool,
+      this.audit,
+      actor,
+      { action: 'profile.read', role: 'expert', route: options.route ?? 'internal/profile-review/observe', ip: options.ip ?? null },
+      async (tx) => {
+        const actual = (
+          await tx.execute<{ organizationId: string }>(sql`select a.organization_id as "organizationId"
+          from user_accounts a join organizations o on o.id=a.organization_id where a.id=${actor.id}
+          and a.role='expert' and a.state='active' and o.type='imbc'`)
+        ).rows[0];
+        if (!actual || actual.organizationId !== actor.organizationId) throw forbidden();
+        const assignment = (await tx.select().from(reviewAssignment).where(eq(reviewAssignment.id, assignmentId)))[0];
+        if (!assignment) throw notFound();
+        const profile = (
+          await tx
+            .select()
+            .from(manufacturerProfile)
+            .where(sql`id=${assignment.profileId} and organization_id=${assignment.organizationId}`)
+        )[0];
+        if (!profile) throw notFound();
+        const sections = await ownSections(tx, profile.id, profile.organizationId);
+        const map = await profileSubmissionRevisions(tx, {
+          assignmentId,
+          profileId: profile.id,
+          organizationId: profile.organizationId,
+        });
+        if (map.length !== SECTION_KINDS.length || new Set(map.map((section) => section.kind)).size !== SECTION_KINDS.length)
+          throw notFound();
+        return read(tx, { profile, assignment, sections, map });
+      },
+    );
+  }
+
   async take(actor: AuthUser, assignmentId: string, options: ProfileReviewOptions = {}) {
     return this.run(actor, assignmentId, 'take', options, async (tx, _queueDb, graph) => {
       if (graph.assignment.expertId === null)

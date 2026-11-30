@@ -112,6 +112,11 @@ export function TaskDrawer({
             <Link className={buttonClass({ primary: true })} state={origin} to={entry(r)}>
               {t("open")}
             </Link>
+          ) : r && observable(r, client.id, client.manager) ? (
+            // REV-02, REV-03: чужая или закрытая проверка анкеты — любому SME только на просмотр.
+            <Link className={buttonClass({})} state={origin} to={observe(r)}>
+              {t("view")}
+            </Link>
           ) : null}
         </>
       }
@@ -264,6 +269,11 @@ export function TaskDrawer({
     </Panel>
   );
 }
+/** Чужая (взятая другим SME) или закрытая проверка анкеты: открывается только на просмотр (REV-02, REV-03). */
+const observable = (r: SmeTaskItem, me: string, manager: boolean) =>
+  !manager && (r.kind === "initial_profile" || r.kind === "profile_changes") &&
+  (r.closedAt !== null || (r.owner !== null && r.owner.id !== me));
+const observe = (r: SmeTaskItem) => `/reviews/assignments/${r.id}?view=1`;
 type QueueDraft = { kind: string; owner: string; sort: string };
 /** Short task number of the prototype (`TASK-0101`): the tail of the task id, which the server search matches. */
 const taskNumber = (id: string) => "TASK-" + id.slice(-6).toUpperCase();
@@ -341,6 +351,15 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   const actions = (r: SmeTaskItem) => {
     const own = r.owner?.id === client.id,
       menu = [{ id: "task-details", label: t("details"), icon: "eye", onSelect: () => details(r) }];
+    if (!small && observable(r, client.id, manager))
+      menu.push({
+        id: "task-view",
+        label: t("view"),
+        icon: "eye",
+        onSelect: () => {
+          void navigate(observe(r), { state: { from: "/reviews?" + p } });
+        },
+      });
     if (!small && !r.closedAt) {
       if (manager)
         menu.push({

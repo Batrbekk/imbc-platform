@@ -9,6 +9,7 @@ import {
   profileOwnReviewDetailsSchema,
   SECTION_KINDS,
   reviewWorkbenchSchema,
+  reviewObservationSchema,
   reviewSectionReadSchema,
   type SectionKind,
   type ReviewWorkbench,
@@ -343,6 +344,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     try {
       const read = await roleHttp.get(`${path}/sections/contacts`, roleName);
       expect(read.status).toBe(roleName === 'expert' ? 200 : 403);
+      // REV-02, REV-03: the read-only view of a review is for SMEs only.
+      for (const view of [`${path}/view`, `${path}/view/sections/contacts`])
+        expect((await roleHttp.get(view, roleName)).status).toBe(roleName === 'expert' ? 200 : 403);
       const meta = await roleHttp.get(`/api/v1/reviews/assignment-queue/${sent.assignmentId}`, roleName);
       expect(meta.status).toBe(roleName === 'administrator' ? 200 : 403);
       const result = await roleHttp.send('POST', `${path}/submit-result`, roleName, {});
@@ -649,6 +653,31 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
       ])
     ).rows[0].diff;
     expect(audit.before).toEqual(audit.after);
+  });
+  it('REV-02, REV-03: any SME views a foreign or closed review read-only; decisions and the result stay with the assignee', async () => {
+    const { sent } = await ready();
+    const view = reviewObservationSchema.parse(await workbench.view(other, sent.assignmentId));
+    expect(view.assignment).toMatchObject({ id: sent.assignmentId, expertId: expert.id, closedAt: null });
+    expect(view.canSubmitResult).toBe(false);
+    const contacts = reviewSectionReadSchema.parse(await workbench.viewSection(other, sent.assignmentId, 'contacts'));
+    expect(contacts.kind).toBe('contacts');
+    // Writes by the observer: 403, nothing recorded.
+    const before = await snapshot(sent.assignmentId);
+    await expect(workbench.read(other, sent.assignmentId)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(workbench.decideSection(other, sent.assignmentId, batch(view.sections[0]!))).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(workbench.submitResult(other, sent.assignmentId)).rejects.toMatchObject({ code: 'forbidden' });
+    expect((await snapshot(sent.assignmentId)).decisions).toEqual(before.decisions);
+    expect((await http.get(`/api/v1/reviews/assignments/${sent.assignmentId}/view`, 'expert')).status).toBe(200);
+    // A closed review stays readable for both SMEs; the old write path is closed.
+    await decideAll(sent.assignmentId);
+    await workbench.submitResult(expert, sent.assignmentId);
+    for (const reader of [expert, other]) {
+      const closed = await workbench.view(reader, sent.assignmentId);
+      expect(closed.assignment.closedAt).not.toBeNull();
+      expect(closed.sections.filter((section) => section.reviewRequired).every((section) => section.decision?.outcome === 'verified')).toBe(true);
+      expect((await workbench.viewSection(reader, sent.assignmentId, 'main_information')).kind).toBe('main_information');
+    }
+    await expect(workbench.read(expert, sent.assignmentId)).rejects.toMatchObject({ code: 'assignment_changed' });
   });
   it('uses canonical assignment for authorization and explicit take/assign to repair a stale profile mirror', async () => {
     const { g, sent } = await ready();

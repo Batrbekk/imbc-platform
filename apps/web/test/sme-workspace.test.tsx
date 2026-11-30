@@ -125,6 +125,28 @@ describe("REV-01/02: live SME workspaces", () => {
     await user.click(links.find(a=>a.getAttribute("href")?.endsWith("/due-diligence"))!);
     expect(router.state.location.state).toEqual({from:origin});
   });
+  it("REV-02, REV-03: a review taken by another SME opens only for viewing, from the drawer", async () => {
+    const api = setup();
+    const foreign = { ...row, owner: { id: u(9), name: "Other SME" }, status: "in_progress" as const, revision: "2" };
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path.includes("/api/v1/sme/tasks/initial_profile/" + row.id)) return json({ task: foreign, history: [], surveyResults: [] });
+      if (path.includes("/api/v1/sme/tasks?"))
+        return json({ items: [foreign], total: 1, offset: 0, limit: 20, tabs: { all: 1, free: 0, mine: 0, done: 0 }, owners: [] });
+      return base(input, init);
+    });
+    const { user } = renderRoute("/reviews", { locale: "en", routes: [{ path: "/reviews", element: <SmeTasksPage /> }] });
+    await user.click(await screen.findByRole("button", { name: row.company }));
+    const detail = await screen.findByRole("dialog");
+    const view = await waitFor(() => {
+      const link = Array.from(detail.querySelectorAll("a")).find((a) => a.textContent === en.smeTasks.view);
+      expect(link).toBeTruthy();
+      return link!;
+    });
+    expect(view.getAttribute("href")).toBe("/reviews/assignments/" + row.id + "?view=1");
+    expect(Array.from(detail.querySelectorAll("a")).some((a) => a.textContent === en.smeTasks.open)).toBe(false);
+  });
   it("claims at the displayed revision then enters the canonical submission", async () => {
     setup();
     const { user } = renderRoute("/reviews", {
