@@ -120,11 +120,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
   const response=await read(admin);expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toContain('no-store');
   const body=adminOperationsOverviewSchema.parse(await response.json());
-  const controls=(await owner.query("select (select count(*)::int from user_accounts where state='active') as users,(select count(*)::int from organizations where type in ('operator','observer')) as orgs,(select count(*)::int from audit_entries where is_account_event and at>=now()-interval '24 hours' and at<=now()) as events")).rows[0];
+  const controls=(await owner.query("select (select count(*)::int from user_accounts where state='active') as users,(select count(*)::int from organizations where type in ('operator','observer')) as orgs,(select count(*)::int from audit_entries where at>=now()-interval '24 hours' and at<=now()) as events")).rows[0];
   expect(body.metrics).toMatchObject({activeUsers:controls.users,activeRoles:6,organizations:controls.orgs,events24h:controls.events,activeKeys:0});
   expect(body.integrations).toEqual([{provider:'adata',state:'unobserved',observedAt:null},{provider:'e_ondiris',state:'unobserved',observedAt:null}]);
   expect(body.critical.map((event:{id:string})=>event.id)).toContain(counted.rows[0]!.id);
-  expect(body.critical.map((event:{id:string})=>event.id)).not.toContain(hidden!.id);
+  // The new overview covers the full journal (AUD-03); the legacy account journal above stays scoped.
+  expect(body.critical).toContainEqual(expect.objectContaining({id:hidden!.id,kind:'denied'}));
+  expect(body.critical.map((event:{id:string})=>event.id)).not.toContain(counted.rows[1]!.id);
   expect(JSON.stringify(body)).not.toContain(secretMarker);
   expect(JSON.stringify(body)).not.toContain(admin.user.email);
   for(const role of ROLES.filter(r=>r!=='administrator'))expect((await read(actors[role])).status,role).toBe(403);

@@ -256,7 +256,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const g = await visible(),
         record = await add(g),
         http = await stand(actors[role]);
-      if (['expert', 'director', 'operator', 'observer'].includes(role)) {
+      if (['expert', 'director', 'administrator', 'operator', 'observer'].includes(role)) {
         const response = await http.get(content(record.reportFileId!, 1), role);
         expect(response.status).toBe(200);
         expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
@@ -332,7 +332,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ),
       );
       expect(next.versionNumber).toBe(2);
-      for (const role of ['expert', 'director', 'operator', 'observer'] as const) {
+      for (const role of ['expert', 'director', 'administrator', 'operator', 'observer'] as const) {
         const http = await stand(actors[role]),
           response = await http.get(content(record.reportFileId!), role);
         expect(response.status).toBe(200);
@@ -368,7 +368,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const history = await surveys.history(actors[role], g.profile, current.id, {});
         expect(history.items.some((item) => item.before?.reportFileVersionId === first.reportFileVersionId)).toBe(true);
       }
-      for (const role of ['operator', 'observer'] as const) {
+      for (const role of ['operator', 'observer', 'administrator'] as const) {
         const http = await stand(actors[role]);
         await denies(http, first.reportFileId!, role);
         expect((await http.get(content(current.reportFileId!, 1), role)).status).toBe(200);
