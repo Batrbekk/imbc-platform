@@ -1,6 +1,7 @@
 import {
   manufacturerPortalSchema,
-  AGAR_ASSESSMENT_STATUS_HEADER, ownAgarAssessmentStatusListSchema,
+  AGAR_ASSESSMENT_STATUS_HEADER,
+  ownAgarAssessmentStatusListSchema,
   profileFreshnessHistorySchema,
   SECTION_KINDS,
   type AgarVerifiedProductChoice,
@@ -8,7 +9,7 @@ import {
   type OwnAgarAssessmentStatus as OwnAgarCdpStatus,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { productName } from "@/features/agar-cdp/data";
@@ -29,6 +30,7 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Panel } from "@/portal/ui/panel";
+import { Property } from "@/portal/ui/property";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -45,6 +47,16 @@ async function fresh(v: ManufacturerPortal, signal: AbortSignal) {
     !current.expanded
   )
     throw new ApiError(403, "forbidden", "");
+}
+/** PD:85 `statusBadge`: AGAR status badge coloured by programme status; other states use the neutral tone. */
+const AGAR_TONES: Record<string, string> = {
+  under_assessment: "assessment",
+  recommendations_issued: "recommended",
+  in_implementation: "implementation",
+  ceased: "ceased",
+};
+function AgarBadge({ status, label }: { status: string | null | undefined; label: string }) {
+  return <span className={"agar-badge agar-tone-" + ((status && AGAR_TONES[status]) ?? "pending")}>{label}</span>;
 }
 export function FreshnessBanner({ profile, link = false }: { profile: ManufacturerPortal; link?: boolean }) {
   const t = useTranslations("manufacturerPortal"),
@@ -87,7 +99,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     [surveyKey, setSurveyKey] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
-  const site=useInspectionSites(v.accountId,v.organizationId,v.profileId,surveyKey);
+  const site = useInspectionSites(v.accountId, v.organizationId, v.profileId, surveyKey);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
   const client = useQueryClient(),
@@ -108,7 +120,11 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     queryKey: [...key(v), "records", offset],
     queryFn: async ({ signal }) => {
       const result = ownAgarAssessmentStatusListSchema.parse(
-        await api("/v1/profiles/own/agar-cdp-statuses?offset=" + offset + "&limit=25", { signal, passive: true, headers:{[AGAR_ASSESSMENT_STATUS_HEADER]:"1"} }),
+        await api("/v1/profiles/own/agar-cdp-statuses?offset=" + offset + "&limit=25", {
+          signal,
+          passive: true,
+          headers: { [AGAR_ASSESSMENT_STATUS_HEADER]: "1" },
+        }),
       );
       if (result.profileId !== v.profileId || result.offset !== offset) throw new ApiError(403, "forbidden", "");
       return result;
@@ -145,7 +161,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     try {
       await fresh(v, ctl.signal);
       if (!currentAgarScope(client, owner, "manufacturer") || ctl.signal.aborted) return;
-      const result = await requestSurvey(v.profileId, surveyKey,site.selected,site.context);
+      const result = await requestSurvey(v.profileId, surveyKey, site.selected, site.context);
       if (result.organizationId !== v.organizationId || result.requestedBy !== v.accountId) throw Error();
       if (!ctl.signal.aborted) {
         setSurveyKey(null);
@@ -202,7 +218,11 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
                 <p className="section-subtitle">{t("development.surveyHint")}</p>
                 {survey.items[0] && (
                   <div className="mfr-dev-survey-date">
-                    <time dateTime={survey.items[0].requestedAt}>{f.date(survey.items[0].requestedAt)}</time>
+                    <Property label={t("development.sent")}>
+                      <time className="tabular-nums" dateTime={survey.items[0].requestedAt}>
+                        {f.date(survey.items[0].requestedAt)}
+                      </time>
+                    </Property>
                   </div>
                 )}
                 {!survey.total && (
@@ -226,7 +246,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
           <section className="imbc-card">
             <header className="mfr-dev-table-head">
               <h2 className="section-title">{t("development.agar")}</h2>
-              {v.agarProgramme && <Badge tone="info" label={roster(v.agarProgramme.status)} />}
+              {v.agarProgramme && <AgarBadge status={v.agarProgramme.status} label={roster(v.agarProgramme.status)} />}
             </header>
             <div className="mfr-dev-products">
               {!lines ? (
@@ -277,11 +297,20 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
                   {actions(r)}
                 </header>
                 <dl className="mobile-card-fields">
-                  {[
-                    ["programme", r.kind.toUpperCase()],
-                    ["state", (r.assessmentStatus?roster(r.assessmentStatus):states(r.status))],
-                    ["date", "—"],
-                  ].map(([label, value]) => (
+                  {(
+                    [
+                      ["programme", r.kind.toUpperCase()],
+                      [
+                        "state",
+                        <AgarBadge
+                          key="state"
+                          status={r.assessmentStatus}
+                          label={r.assessmentStatus ? roster(r.assessmentStatus) : states(r.status)}
+                        />,
+                      ],
+                      ["date", "—"],
+                    ] as [string, ReactNode][]
+                  ).map(([label, value]) => (
                     <div key={label} className="mobile-card-field">
                       <dt className="mobile-card-label">{t("development." + label)}</dt>
                       <dd className="mobile-card-value">{value}</dd>
@@ -301,7 +330,12 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
               {
                 id: "state",
                 header: t("development.state"),
-                cell: (r) => <Badge tone="info" label={(r.assessmentStatus?roster(r.assessmentStatus):states(r.status))} />,
+                cell: (r) => (
+                  <AgarBadge
+                    status={r.assessmentStatus}
+                    label={r.assessmentStatus ? roster(r.assessmentStatus) : states(r.status)}
+                  />
+                ),
               },
               {
                 id: "date",
@@ -332,21 +366,32 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
         onClose={() => {
           if (!busy) setSurveyKey(null);
         }}
-        footer={<Button primary disabled={busy||!site.selected} label={t("development.send")} onClick={() => void sendSurvey()} />}
+        footer={
+          <Button
+            primary
+            disabled={busy || !site.selected}
+            label={t("development.send")}
+            onClick={() => void sendSurvey()}
+          />
+        }
       >
-        <p>{t("development.surveyConfirm")}</p><InspectionSitePicker state={site} locked={busy||error}/>
+        <p>{t("development.surveyConfirm")}</p>
+        <InspectionSitePicker state={site} locked={busy || error} />
         {error && <p role="alert">{common("error")}</p>}
       </Panel>
       <Panel open={!!showRecord} title={t("details")} onClose={() => setRecord(null)}>
         {showRecord && (
-          <dl>
-            <dt>{t("development.product")}</dt>
-            <dd>{name(showRecord)}</dd>
-            <dt>{t("development.programme")}</dt>
-            <dd>{showRecord.kind.toUpperCase()}</dd>
-            <dt>{t("development.state")}</dt>
-            <dd>{(showRecord.assessmentStatus?roster(showRecord.assessmentStatus):states(showRecord.status))}</dd>
-          </dl>
+          <div className="mfr-field-grid">
+            <Property label={t("development.product")}>{name(showRecord)}</Property>
+            <Property label={t("development.programme")}>{showRecord.kind.toUpperCase()}</Property>
+            <Property label={t("development.state")}>
+              <AgarBadge
+                status={showRecord.assessmentStatus}
+                label={showRecord.assessmentStatus ? roster(showRecord.assessmentStatus) : states(showRecord.status)}
+              />
+            </Property>
+            <Property label={t("development.date")}>—</Property>
+          </div>
         )}
       </Panel>
     </section>
@@ -369,7 +414,7 @@ function Product({
 }) {
   const t = useTranslations("manufacturerPortal"),
     agar = useTranslations("agarRequests"),
-    roster=useTranslations("portal.overview.agar.status"),
+    roster = useTranslations("portal.overview.agar.status"),
     states = useTranslations("agarCdp.statuses"),
     locale = useLocale(),
     client = useQueryClient(),
@@ -417,7 +462,10 @@ function Product({
         </span>
       </div>
       {record ? (
-        <Badge label={(record.assessmentStatus?roster(record.assessmentStatus):states(record.status))} tone="info" />
+        <AgarBadge
+          status={record.assessmentStatus}
+          label={record.assessmentStatus ? roster(record.assessmentStatus) : states(record.status)}
+        />
       ) : (
         <div className="mfr-dev-agar-unavailable">
           <Button
@@ -577,7 +625,8 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
         ) : (
           <>
             <ul className="mfr-dev-history">
-              {histNames.map((h) => (
+              {/* PD:122: without recorded confirmations the list still shows the current confirmation date. */}
+              {(histNames.length ? histNames : last && page === 0 ? [{ id: "last", at: last }] : []).map((h) => (
                 <li className="mfr-dev-record" key={h.id}>
                   <Icon name="check-circle" />
                   <span>{t("development.confirmed")}</span>
@@ -587,7 +636,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                 </li>
               ))}
             </ul>
-            {!histNames.length && <p className="mfr-dev-record">{t("noHistory")}</p>}
+            {!histNames.length && !last && <p className="mfr-dev-record">{t("noHistory")}</p>}
             {hist.data.total > 25 && (
               <footer className="mfr-dev-footer">
                 <Button

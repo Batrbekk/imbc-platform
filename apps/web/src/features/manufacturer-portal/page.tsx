@@ -22,6 +22,7 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Property } from "@/portal/ui/property";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useManufacturerPortal } from "./data";
@@ -110,7 +111,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
         <section className="rounded-[8px] border border-amber-200 bg-amber-50 p-4 space-y-3" data-manufacturer-remarks>
           <div className="flex items-center gap-2">
             <Badge tone="warning" label={t("state.needs_revision")} />
-            <h2 className="section-title">{t("remarksTitle")}</h2>
+            <h2 className="section-title">{t(view.remarks.length ? "remarksTitle" : "allRemarksFixed")}</h2>
           </div>
           <ul className="space-y-2">
             {view.remarks.map((r) => (
@@ -119,7 +120,8 @@ function Overview({ view }: { view: ManufacturerPortal }) {
                   <strong>{labels(r.kind)}</strong> {r.comment}
                 </p>
                 <Link className={buttonClass({ small: true })} to={sectionPath(r.kind)}>
-                  {t("fixRemarks")}
+                  <span>{labels(r.kind)}</span>
+                  <Icon name="arrow-right" />
                 </Link>
               </li>
             ))}
@@ -161,11 +163,11 @@ function Overview({ view }: { view: ManufacturerPortal }) {
                       ? "success"
                       : eligible
                         ? "info"
-                      : lifecycle === "under_review"
-                        ? "info"
-                        : lifecycle === "needs_revision"
-                          ? "warning"
-                          : "neutral"
+                        : lifecycle === "under_review"
+                          ? "info"
+                          : lifecycle === "needs_revision"
+                            ? "warning"
+                            : "neutral"
                   }
                 />
                 {eligible && view.tier && <Badge tone="info" label={view.tier === "tier_2" ? "Tier 2" : "Tier 1"} />}{" "}
@@ -329,7 +331,8 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
   useLiveRefresh(scope.allowed, REQUEST_REFRESH_MS, () =>
     incoming.refetch({ cancelRefetch: false, throwOnError: true }),
   );
-  const agar = useTranslations("portal.overview.agar.status");
+  const agar = useTranslations("portal.overview.agar.status"),
+    inquiries = useTranslations("portalInquiries");
   const rows = !incoming.isError && !scope.authorityDenied ? incoming.data : undefined;
   const deadlines = view.certificates.filter((c) => c.expiresOn).slice(0, 4);
   return (
@@ -346,7 +349,13 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
         />
         <Kpi
           label={t("imbcStatus")}
-          value={view.tier ? (view.tier === "tier_2" ? "Tier 2" : "Tier 1") : t(view.visibleToOperators ? "state.verified" : "verifiedHidden")}
+          value={
+            view.tier
+              ? view.tier === "tier_2"
+                ? "Tier 2"
+                : "Tier 1"
+              : t(view.visibleToOperators ? "state.verified" : "verifiedHidden")
+          }
           icon="shield-check"
           tone="success"
           sub={t(view.surveyed ? "development.surveyDone" : "development.surveyAvailable")}
@@ -380,7 +389,15 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
                     </Link>
                   </div>
                   <div className="flex flex-wrap gap-2 items-center">
-                    <span>{row.counterpartyName ?? "—"}</span>
+                    {row.counterparty === "imbc" ? (
+                      <Badge label={inquiries("support")} tone="info" />
+                    ) : row.anonymous && !row.counterpartyName ? (
+                      <Badge label={inquiries("anonymousSender")} />
+                    ) : (
+                      <span className="requests-recipient-name" translate="no">
+                        {row.counterpartyName ?? inquiries(row.counterparty)}
+                      </span>
+                    )}
                     <time className="text-xs text-slate-500 tabular-nums">{f.date(row.createdAt)}</time>
                   </div>
                 </article>
@@ -416,14 +433,12 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
               )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <dt>{t("surveyStatus")}</dt>
-                <dd>{t(view.surveyed ? "development.surveyDone" : "development.surveyAvailable")}</dd>
-              </div>
-              <div>
-                <dt>{t("assessmentStatus")}</dt>
-                <dd>{view.agarProgramme ? agar(view.agarProgramme.status) : t("assessmentNone")}</dd>
-              </div>
+              <Property label={t("surveyStatus")}>
+                {t(view.surveyed ? "development.surveyDone" : "development.surveyAvailable")}
+              </Property>
+              <Property label={t("assessmentStatus")}>
+                {view.agarProgramme ? agar(view.agarProgramme.status) : t("assessmentNone")}
+              </Property>
               <Link className={buttonClass({ small: true })} to="/manufacturer/development">
                 {t("development.title")}
                 <Icon name="arrow-right" />
@@ -431,10 +446,15 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
             </div>
             <div className="space-y-2">
               <h3 className="text-sm font-semibold text-slate-900">{t("historyTitle")}</h3>
-              {view.history.map((h, i) => (
-                <div key={h.at + h.kind + i} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              {view.history.slice(0, 5).map((h, i) => (
+                <div
+                  key={h.at + h.kind + i}
+                  className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700"
+                >
                   <span>{t("history." + h.kind)}</span>
-                  <time className="tabular-nums">{f.date(h.at)}</time>
+                  <time dateTime={h.at} className="text-xs text-slate-600 tabular-nums">
+                    {f.date(h.at)}
+                  </time>
                 </div>
               ))}
             </div>
