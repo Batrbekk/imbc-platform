@@ -11,7 +11,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OPERATOR_PROFILE_TABS as PROFILE_TABS, profileView } from "@/features/company-profile/profile-data";
-import type { Me } from "@/lib/session";
+import { meKey, type Me } from "@/lib/session";
 
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -178,11 +178,17 @@ const internalCard = (published: ReturnType<typeof operatorCard> | null) =>
     profileRegisteredAt: "2026-11-01T00:00:00.000Z",
     verifiedAt: "2026-11-11T20:00:00Z",
     published,
-    selectedSections: SECTION_KINDS.map((kind) =>
-      kind === "main_information"
-        ? { kind, revisionId: uuid(50), basis: "verified", state: "verified", data: mainInformation() }
-        : { kind, revisionId: null, basis: "missing", state: null, data: null },
-    ),
+    selectedSections: SECTION_KINDS.map((kind, i) => {
+      if (published) {
+        const verified = published.verifiedSections;
+        const data = kind === "contacts" ? {contacts: verified.contacts.contacts.map(({roleId, fullName, email, phone, position}) =>
+          ({roleId, fullName, email, phone, position, isFocalPoint: false}))} : verified[kind];
+        return {kind, revisionId: uuid(50 + i), basis: "verified", state: "verified", data};
+      }
+      return kind === "main_information"
+        ? { kind, revisionId: uuid(50), basis: "working", state: "working", data: mainInformation() }
+        : { kind, revisionId: null, basis: "missing", state: null, data: null };
+    }),
   });
 
 function open(role: Role, body: unknown, entry = `/companies/${ID}`, options: { locale?: "en" | "ru" } = {}) {
@@ -688,13 +694,88 @@ describe("MAN-06/MAN-09: название, не подтверждённое и�
   });
 });
 
+describe("опубликованная карточка и внутренние редакции", () => {
+  const publishedAddress = "Published catalogue address";
+  const pendingAddress = "Internal address submitted for review";
+  function distinctEditions() {
+    const published = operatorCard();
+    published.verifiedSections.main_information.legalInformation.legalAddress = publishedAddress;
+    const card = internalCard(published);
+    const main = card.selectedSections.find(s => s.kind === "main_information");
+    if (!main?.data) throw new Error("Missing synthetic main section");
+    main.data.legalInformation.legalAddress = pendingAddress;
+    main.data.legalInformation.legalName = null;
+    main.basis = "pending";
+    main.state = "submitted";
+    return { published, card };
+  }
+
+  it("показывает администратору опубликованный адрес и отправленный на проверку отдельно", async () => {
+    open("administrator", distinctEditions().card);
+    const internal = await screen.findByRole("region", {name: "Current profile revisions"});
+    const about = screen.getByRole("region", {name: company.tab.about});
+    expect(screen.getByRole("heading", {name: "Published catalogue profile"})).toBeTruthy();
+    expect(screen.getByRole("link", {name: "Current profile revisions"}).getAttribute("href")).toBe("#" + internal.id);
+    expect(within(about).getByText(publishedAddress)).toBeTruthy();
+    expect(within(about).queryByText(pendingAddress)).toBeNull();
+    expect(within(internal).getByText(pendingAddress).previousElementSibling?.textContent).toBe(en.profileEditor.legalAddress);
+    expect(within(internal).getByText(en.profile.company).nextElementSibling?.textContent).toBe("—");
+    expect(within(internal).queryByText(publishedAddress)).toBeNull();
+    expect(within(internal).getByText(en.internalProfileSections.pending)).toBeTruthy();
+    expect(within(internal).getAllByText(en.internalProfileSections.verified)).toHaveLength(6);
+  });
+
+  it.each(["expert", "director", "operator", "observer"] as const)("%s видит только опубликованную редакцию", async role => {
+    const {published, card} = distinctEditions();
+    open(role, role === "operator" || role === "observer" ? published : card);
+    await screen.findByText(publishedAddress);
+    expect(screen.queryByText(pendingAddress)).toBeNull();
+    expect(screen.queryByRole("region", {name: "Current profile revisions"})).toBeNull();
+    expect(screen.queryByRole("link", {name: "Current profile revisions"})).toBeNull();
+  });
+
+  it("производителю недоступен запрос каталожной карточки", async () => {
+    const account = me("administrator");
+    const read = vi.fn(() => Response.json(distinctEditions().card));
+    stubApi({
+      "GET /api/auth/me": {body: {...account, user: {...account.user, role: "manufacturer", organizationType: "manufacturer"}}},
+      [`GET ${API}`]: read,
+    });
+    const {router} = renderRoute(`/companies/${ID}`, {locale: "en"});
+    await waitFor(() => expect(router.state.location.pathname).toBe("/manufacturer/overview"));
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByText(pendingAddress)).toBeNull();
+  });
+
+  it("убирает внутреннюю редакцию до ответа на запрос из нового сеанса наблюдателя", async () => {
+    const {published, card} = distinctEditions();
+    const next = me("observer");
+    next.user.id = uuid(99);
+    let switched = false;
+    let deliver!: (response: Response) => void;
+    const publicRead = new Promise<Response>(resolve => { deliver = resolve; });
+    stubApi({
+      "GET /api/auth/me": () => Response.json(switched ? next : me("administrator")),
+      [`GET ${API}`]: () => switched ? publicRead : Response.json(card),
+    });
+    const {queryClient} = renderRoute(`/companies/${ID}`, {locale: "en"});
+    await screen.findByText(pendingAddress);
+    switched = true;
+    await act(async () => { queryClient.setQueryData(meKey, next); });
+    await waitFor(() => expect(screen.queryByText(pendingAddress)).toBeNull());
+    expect(screen.queryByText(publishedAddress)).toBeNull();
+    await act(async () => { deliver(Response.json(published)); });
+    await screen.findByText(publishedAddress);
+    expect(screen.queryByText(pendingAddress)).toBeNull();
+  });
+});
+
 describe("внутренняя карточка без публикации и состояния", () => {
-  it("shows the administrator the server-selected draft separately from the public profile", async () => {
+  it("показывает администратору рабочий черновик у компании без публикации", async () => {
     const card=internalCard(null);
     const main=card.selectedSections.find(s=>s.kind==="main_information")!;
     if (!main.data) throw new Error("Missing synthetic main section");
     main.data.legalInformation.legalAddress="Synthetic admin-only draft address";
-    main.basis="working";main.state="working";
     open("administrator",card);
     const sections=await screen.findByRole("region",{name:"Profile sections"});
     expect(within(sections).getByText("Synthetic admin-only draft address")).toBeTruthy();

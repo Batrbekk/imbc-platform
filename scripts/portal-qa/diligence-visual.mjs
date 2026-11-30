@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, portalDiligenceViewSchema } from '../../packages/contracts/dist/index.js';
-import { companyCards } from './diligence-visual-fixtures.mjs';
+import { companyCards, editionAddresses } from './diligence-visual-fixtures.mjs';
 const root = process.cwd(),
   ref = path.join(root, 'design-reference/imbc-portal'),
   dist = path.join(root, 'apps/web/dist'),
@@ -126,7 +126,7 @@ async function serve(route, file) {
     await route.abort();
   }
 }
-const results = [], access = [],
+const results = [], access = [], editionViews = [],
   browser = await chromium.launch({ channel: 'chrome', headless: true });
 const scenes = [
   { side: 'reference', capture: true },
@@ -226,7 +226,30 @@ try {
           const diligence = profile.locator('[data-profile-diligence]');
           await diligence.locator('time[datetime="' + date + '"]').waitFor();
           const open = diligence.locator('[data-fa="profile-diligence-report"]');
-          assert.equal(await profile.locator('[data-profile-section="about"]').count(), card === 'unpublished' ? 0 : 1, label);
+          const about = profile.locator('[data-profile-section="about"]'), current = profile.locator('[data-internal-sections]');
+          assert.equal(await about.count(), card === 'unpublished' ? 0 : 1, label);
+          if (card !== 'unpublished') assert.equal(await about.getByText(editionAddresses.published, { exact: true }).isVisible(), true, label);
+          if (role === 'administrator') {
+            assert.equal(await current.getByText(editionAddresses.current, { exact: true }).isVisible(), true, label);
+            assert.equal(await current.getByText(editionAddresses.published).count(), 0, label);
+            if (card !== 'unpublished') {
+              const target = await current.getAttribute('id');
+              const link = profile.locator('a[href="#' + target + '"]');
+              await page.evaluate(() => document.fonts.ready);
+              await link.scrollIntoViewIfNeeded();
+              const publishedFile = locale + '-' + width + '-profile-published.png', currentFile = locale + '-' + width + '-profile-current.png';
+              await page.screenshot({path: path.join(out, publishedFile), animations: 'disabled'});
+              await link.click();
+              assert.equal(await current.evaluate(el => el === document.activeElement), true, label);
+              const geometry = await current.evaluate(el => ({document: document.documentElement.scrollWidth, top: el.getBoundingClientRect().top}));
+              assert.ok(geometry.document <= width && geometry.top >= 0 && geometry.top < page.viewportSize().height, label);
+              await page.screenshot({path: path.join(out, currentFile), animations: 'disabled'});
+              editionViews.push({locale, width, publishedFile, currentFile, ...geometry});
+            }
+          } else {
+            assert.equal(await current.count(), 0, label);
+            assert.equal(await profile.getByText(editionAddresses.current).count(), 0, label);
+          }
           if (publicRoles.includes(role)) {
             assert.equal(await open.count(), 0, label + ': summary exposed a report');
             assert.equal(await page.locator('[data-panel-kind="diligence-report"],[data-report-risk]').count(), 0, label);
@@ -282,6 +305,7 @@ try {
 }
 await fs.writeFile(path.join(out, 'geometry.json'), JSON.stringify(results, null, 2));
 await fs.writeFile(path.join(out, 'access.json'), JSON.stringify(access, null, 2));
+await fs.writeFile(path.join(out, 'profile-editions.json'), JSON.stringify(editionViews, null, 2));
 const pairs = results
   .filter((x) => x.side === 'candidate')
   .map((candidate) => {

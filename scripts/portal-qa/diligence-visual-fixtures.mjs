@@ -3,15 +3,18 @@ import {
   SECTION_KINDS, catalogInternalCompanySchema, catalogObserverCompanySchema, catalogPublicCompanySchema,
 } from '../../packages/contracts/dist/index.js';
 
+export const editionAddresses = { published: 'QA published office address', current: 'QA working office address' };
+
 export function companyCards(base, id) {
   const main = {
     legalInformation: {
       legalName: base.nameRu, alternativeName: base.nameEn, legalForm: null, directorFullName: null,
-      stateRegisteredOn: null, legalAddress: null, founders: [], oked: [],
+      stateRegisteredOn: null, legalAddress: editionAddresses.published, founders: [], oked: [],
     },
     website: null, companyPhone: null, contactEmail: null, registry: { registered: false, firstInclusionOn: null },
     regions: [], sites: [],
   };
+  const workingMain = { ...main, legalInformation: { ...main.legalInformation, legalAddress: editionAddresses.current } };
   const verifiedSections = {
     main_information: main, contacts: { contacts: [] },
     personnel: {
@@ -33,8 +36,8 @@ export function companyCards(base, id) {
       profileStatus: published ? 'verified' : 'draft', profileRegisteredAt: base.verifiedAt,
       verifiedAt: published ? base.verifiedAt : null, published,
       selectedSections: SECTION_KINDS.map((kind, index) => {
+        if (kind === 'main_information') return { kind, revisionId: id(30), basis: 'working', state: 'working', data: workingMain };
         if (published) return { kind, revisionId: id(20 + index), basis: 'verified', state: 'verified', data: verifiedSections[kind] };
-        if (kind === 'main_information') return { kind, revisionId: id(30), basis: 'working', state: 'working', data: main };
         return { kind, revisionId: null, basis: 'missing', state: null, data: null };
       }),
     });
