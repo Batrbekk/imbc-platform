@@ -2759,6 +2759,10 @@
     "page": "Страница {page} из {pages} · значений: {total}"
   },
   "profileProducts": {
+    "link": "Связать",
+    "externalRows": "Продукция из реестра",
+    "manualRows": "Продукция, добавленная вручную",
+    "productName": "Продукция",
     "title": "Товары",
     "add": "Добавить товар",
     "empty": "Товары пока не добавлены.",
@@ -2798,6 +2802,8 @@
     }
   },
   "profileProduction": {
+    "base": "Производственная база",
+    "emptyEquipment": "Оборудования пока нет.",
     "gallery": "Галерея производства",
     "galleryCount": "Фотографий: {count} из {limit}",
     "addPhoto": "Добавить фото",

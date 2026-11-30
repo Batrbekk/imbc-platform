@@ -51,13 +51,16 @@ describe("additional profile editors", () => {
       unifiedRegisterIncludedOn: "2026-01-01", productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const api = sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null }, lines: [line], relatedChoices: null,
       selectedReferences: { commodityTypes: [type], tnVed: [tnVed], kpved: [kpved], units: [unit] } }, {}, { profileStatus: "verified", revisionState: "verified" });
-    renderRoute("/profile/products", { locale: "en" });
+    const {user}=renderRoute("/profile/products", { locale: "en" });
+    const table=await screen.findByRole("table",{name:en.profileProducts.externalRows});
+    await user.click(within(table).getByRole("button"));expect(screen.queryByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit})).toBeNull();
+    await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
     expect(await screen.findByText("0000000001 — Classified valve")).toBeTruthy();
     expect(screen.getByText("25.11 — Metal structures")).toBeTruthy();
     // MAN-23: group code and the type name, not the internal type code.
     expect(screen.getByText("A · Valves")).toBeTruthy();
     expect(screen.getByText("pieces — Pieces")).toBeTruthy();
-    expect(screen.getByText("9,007,199,254,740,993.25")).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText("9,007,199,254,740,993.25")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: en.profileProducts.nameEn })).toBeNull();
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/choices") || String(url).includes("/adata"))).toBe(false);
   });
@@ -113,13 +116,22 @@ describe("additional profile editors", () => {
     expect((api.writes[0].data.certificates as unknown[])[0]).toEqual({ ...row, notHeld: true, number: null, issuingBody: null, issuedOn: null });
   });
 
+  const editProduct=async(user:ReturnType<typeof renderRoute>["user"],lang:"en"|"ru"="en")=>{
+    const m=lang==="en"?en:ru;
+    const table=await screen.findByRole("table",{name:m.profileProducts.manualRows});
+    await user.click(within(table).getByRole("button"));await user.click(await screen.findByRole("menuitem",{name:m.manufacturerProfileWorkspace.rowEdit}));
+  };
+  const commitRow=async(user:ReturnType<typeof renderRoute>["user"],lang:"en"|"ru"="en")=>user.click(within(screen.getByRole("dialog")).getByRole("button",{name:(lang==="en"?en:ru).manufacturerProfileWorkspace.rowApply}));
+
   it("manual products keep exact capacity and the manufacturer's own local content share", async () => {
     const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null, commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const api = sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, productReplies);
     const { user } = renderRoute("/profile/products", { locale: "en" });
+    await editProduct(user);
     await user.type(await screen.findByRole("textbox", { name: en.profileProducts.capacity }), "9007199254740993.123456789");
     await user.type(screen.getByRole("textbox", { name: en.profileProducts.dvc }), "57.25");
+    await commitRow(user);
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect((api.writes[0].data.products as ProfileProductWrite[])[0]).toMatchObject({ capacityQuantity: "9007199254740993.123456789", kind: "manual" });
     expect((api.writes[0].data.products as Record<string, unknown>[])[0]).toHaveProperty("inCountryValueShare", "57.25");
@@ -130,7 +142,7 @@ describe("additional profile editors", () => {
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const hint = en.profileProducts.siteHint.replace("{section}", en.profileEditor.sections.main_information);
     sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, productReplies);
-    renderRoute("/profile/products", { locale: "en" });
+    const first=renderRoute("/profile/products", { locale: "en" });await editProduct(first.user);
     expect(await screen.findByText(hint)).toBeTruthy();
     cleanup();
     sectionApi("products", { ...emptyProducts, editable: { products: [{ ...row, productionSiteIdentityId: second }], unifiedRegisterExtractId: null } }, {
@@ -139,9 +151,9 @@ describe("additional profile editors", () => {
         body: { sites: [{ identityId: second, address: "North workshop", city: "Almaty", regionId: null }], productCertificates: [] },
       },
     });
-    renderRoute("/profile/products", { locale: "en" });
+    const secondRoute=renderRoute("/profile/products", { locale: "en" });await editProduct(secondRoute.user);
     await screen.findByRole("textbox", { name: en.profileProducts.capacity });
-    await waitFor(() => expect(screen.getByText("North workshop, Almaty")).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("North workshop, Almaty")).toBeTruthy());
     expect(screen.queryByText(hint)).toBeNull();
   });
 
@@ -158,9 +170,12 @@ describe("additional profile editors", () => {
         errors: [{ path: "products.0.commodityTypeId", code: "reference_invalid" }] }, { status: 400, headers: { "content-type": "application/problem+json" } }),
     });
     const { user } = renderRoute("/profile/products", { locale: "ru" });
+    await editProduct(user,"ru");
     await user.click(await screen.findByRole("combobox", { name: ru.profileProducts.type }));
     await user.click(await screen.findByRole("option", { name: "D · Металлоконструкции" }));
+    await commitRow(user,"ru");
     await user.click(screen.getByRole("button", { name: ru.profileEditor.save }));
+    await user.click(await screen.findByRole("button",{name:ru.manufacturerProfileWorkspace.rowErrors}));
     expect(await screen.findByText(ru.profileEditor.errors.commodity_type_ungrouped)).toBeTruthy();
     expect(screen.queryByText(ru.profileEditor.errors.reference_invalid)).toBeNull();
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("commodity_type/choices") && String(url).includes("scope=product"))).toBe(true);
@@ -174,6 +189,7 @@ describe("additional profile editors", () => {
     }, { completeness: { percent: 100, missing: [] } });
     const { user } = renderRoute("/profile/production", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.profileProduction.add }));
+    await commitRow(user);
     const utilisation = screen.getByRole("textbox", { name: en.profileProduction.utilisationPercent });
     await user.type(utilisation, "99.999"); await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     expect(await screen.findByText(en.profileEditor.errors.decimal_precision)).toBeTruthy(); expect(api.writes).toHaveLength(0);

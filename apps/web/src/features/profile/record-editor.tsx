@@ -1,0 +1,321 @@
+import type { ProfileFile } from "@imbc/contracts";
+import { PlusIcon } from "lucide-react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
+import { useTranslations } from "use-intl";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/portal/ui/panel";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { ProfileEntryActivity, ProfileEntryFiles } from "./entry-activity";
+import { ProfileUploadActivity, ProfileUnsavedUploads, useReportedIds } from "./upload-activity";
+import { useProfileFieldId } from "./form-data";
+import type { SectionFieldErrors } from "./section-draft";
+
+type Member<T> = { id: string; row: T; index: number };
+type Mode = "view" | "edit" | "add" | "remove";
+type Active<T> = Member<T> & { mode: Mode; original: T };
+export function RecordEditor<T>({
+  title,
+  hint,
+  empty,
+  addLabel,
+  editLabel,
+  members,
+  path,
+  columns,
+  describe,
+  cells,
+  create,
+  commit,
+  remove,
+  move,
+  count,
+  disabled,
+  errors,
+  validate,
+  fields,
+  fileIds,
+  savedFileIds,
+}: {
+  title: string;
+  hint?: string;
+  empty: string;
+  addLabel?: string;
+  editLabel?:string;
+  members: Member<T>[];
+  path: string;
+  columns: string[];
+  describe: (row: T, index: number) => string;
+  cells: (row: T, index: number) => ReactNode[];
+  create?: () => T;
+  commit: (id: string, row: T, isNew: boolean) => void;
+  remove?: (id: string) => void;
+  move?: (from: number, to: number) => void;
+  count: number;
+  disabled: boolean;
+  errors: SectionFieldErrors;
+  validate: (row: T, index: number) => SectionFieldErrors;
+  fields: (
+    row: T,
+    index: number,
+    locked: boolean,
+    errors: SectionFieldErrors,
+    patch: (data: Partial<T>) => void,
+  ) => ReactNode;
+  fileIds?: (row: T) => string[];
+  savedFileIds?: readonly string[];
+}) {
+  const w = useTranslations("manufacturerProfileWorkspace"),
+    t = useTranslations("profileEditor"),
+    ui = useTranslations("portal.ui"),
+    small = useSmallScreen();
+  const fieldId = useProfileFieldId(),
+    id = useId(),
+    reportEntry = useContext(ProfileEntryActivity),
+    reportGlobalUpload = useContext(ProfileUploadActivity),
+    reportUnsaved = useContext(ProfileUnsavedUploads);
+  const [uploadIds, reportLocalUpload] = useReportedIds(),
+    [files, setFiles] = useState<Record<string, ProfileFile>>({});
+  const remember = useCallback((file: ProfileFile) => setFiles((old) => ({ ...old, [file.fileId]: file })), []);
+  const reportUpload = useCallback(
+    (key: string, on: boolean) => {
+      reportGlobalUpload(key, on);
+      reportLocalUpload(key, on);
+    },
+    [reportGlobalUpload, reportLocalUpload],
+  );
+  const [active, setActive] = useState<Active<T> | null>(null),
+    [local, setLocal] = useState<SectionFieldErrors>({});
+  const editing = !!active && !disabled && (active.mode === "edit" || active.mode === "add");
+  useLayoutEffect(() => {
+    reportEntry(id, editing);
+    return () => reportEntry(id, false);
+  }, [reportEntry, id, editing]);
+  const unbound =
+    !disabled &&
+    !!fileIds &&
+    members.some(({ row }) => fileIds(row).some((key) => files[key] && !savedFileIds?.includes(key)));
+  useLayoutEffect(() => {
+    reportUnsaved(id, unbound);
+    return () => reportUnsaved(id, false);
+  }, [reportUnsaved, id, unbound]);
+  function show(mode: Mode, item: Member<T>) {
+    setLocal({});
+    setActive({ ...item, mode, original: item.row, row: { ...item.row } });
+  }
+  function close() {
+    setActive(null);
+    setLocal({});
+  }
+  function apply() {
+    if (!active || !editing || uploadIds.size) return;
+    const nextErrors = validate(active.row, active.index);
+    if (Object.keys(nextErrors).length) {
+      setLocal(nextErrors);
+      return;
+    }
+    commit(active.id, active.row, active.mode === "add");
+    close();
+  }
+  function patch(data: Partial<T>) {
+    setActive((old) => (old ? { ...old, row: { ...old.row, ...data } } : null));
+    setLocal({});
+  }
+  const showAnchor = (hash: string) => {
+    const item = members.find(({ index }) => {
+      const key = "#" + fieldId(`${path}.${index}`);
+      return hash === key || hash.startsWith(key + "-");
+    });
+    if (item) show(disabled ? "view" : "edit", item);
+  };
+  useEffect(() => {
+    const click = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const link = event.target.closest('a[href^="#"]');
+      const dest = link?.getAttribute("href");
+      if (dest) showAnchor(dest);
+    };
+    document.addEventListener("click", click);
+    return () => document.removeEventListener("click", click);
+  });
+  const menu = (item: Member<T>) => (
+    <RowMenu
+      name={describe(item.row, item.index)}
+      fa="manufacturer-profile-row-menu"
+      fv={item.id}
+      items={[
+        { id: "view", icon: "eye", label: w("rowView"), onSelect: () => show("view", item) },
+        ...(!disabled
+          ? [
+              { id: "edit", icon: "pencil-simple", label: editLabel??w("rowEdit"), onSelect: () => show("edit", item) },
+              ...(move && members.indexOf(item) > 0
+                ? [
+                    {
+                      id: "up",
+                      icon: "arrow-up",
+                      label: t("moveUp"),
+                      onSelect: () => move(item.index, members[members.indexOf(item) - 1]!.index),
+                    },
+                  ]
+                : []),
+              ...(move && members.indexOf(item) < members.length - 1
+                ? [
+                    {
+                      id: "down",
+                      icon: "arrow-down",
+                      label: t("moveDown"),
+                      onSelect: () => move(item.index, members[members.indexOf(item) + 1]!.index),
+                    },
+                  ]
+                : []),
+              ...(remove
+                ? [
+                    {
+                      id: "remove",
+                      icon: "trash",
+                      label: t("remove"),
+                      danger: true,
+                      onSelect: () => show("remove", item),
+                    },
+                  ]
+                : []),
+            ]
+          : []),
+      ]}
+    />
+  );
+  const issues = (index: number) =>
+    Object.keys(errors).some((k) => k === `${path}.${index}` || k.startsWith(`${path}.${index}.`));
+  return (
+    <section className="profile-card mfr-card">
+      <header className="profile-card-header">
+        <div>
+          <h3>{title}</h3>
+          {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+        </div>
+        {create && addLabel && !disabled && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              const row = create();
+              show("add", { id: "new", row, index: count });
+            }}
+          >
+            <PlusIcon />
+            {addLabel}
+          </Button>
+        )}
+      </header>
+      <div className="profile-card-body">
+        {!members.length ? (
+          <p className="text-sm text-muted-foreground">{empty}</p>
+        ) : small ? (
+          <MobileCardList label={title}>
+            {members.map((item) => (
+              <MobileRowCard
+                key={item.id}
+                title={describe(item.row, item.index)}
+                menu={menu(item)}
+                open={{ onClick: () => show("view", item), fa: "manufacturer-profile-row", fv: item.id }}
+                fields={cells(item.row, item.index).map((value, i) => ({ label: columns[i]!, value }))}
+              />
+            ))}
+          </MobileCardList>
+        ) : (
+          <div className="w-full overflow-x-auto thin-scroll">
+            <table className="data-table w-full text-left" aria-label={title}>
+              <thead>
+                <tr>
+                  {[...columns, w("actions")].map((label) => (
+                    <th key={label} scope="col">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((item) => (
+                  <tr key={item.id} id={active?.id === item.id ? undefined : fieldId(`${path}.${item.index}`)}>
+                    {cells(item.row, item.index).map((cell, i) => (
+                      <td key={i}>{cell}</td>
+                    ))}
+                    <td>
+                      {menu(item)}
+                      {issues(item.index) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => show(disabled ? "view" : "edit", item)}
+                        >
+                          {w("rowErrors")}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {active && (
+        <Panel
+          open
+          title={active.mode === "add" ? (addLabel ?? title) : describe(active.original, active.index)}
+          kind="manufacturer-profile-row"
+          icon={active.mode === "remove" ? "trash" : "note-pencil"}
+          dirty={editing && (uploadIds.size > 0 || JSON.stringify(active.original) !== JSON.stringify(active.row))}
+          onClose={close}
+          footer={
+            <>
+              <Button type="button" variant="outline" data-fa="panel-close">
+                {active.mode === "view" ? ui("close") : ui("cancel")}
+              </Button>
+              {editing && (
+                <Button type="submit" form={id + "-form"} disabled={uploadIds.size > 0}>
+                  {w("rowApply")}
+                </Button>
+              )}
+              {active.mode === "remove" && remove && !disabled && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => {
+                    remove(active.id);
+                    close();
+                  }}
+                >
+                  {t("remove")}
+                </Button>
+              )}
+            </>
+          }
+        >
+          {active.mode === "remove" ? (
+            <p>{w("removeRecord", { name: describe(active.original, active.index) })}</p>
+          ) : (
+            <ProfileUploadActivity value={reportUpload}>
+              <ProfileEntryFiles value={{ files, added: remember }}>
+                <form
+                  id={id + "-form"}
+                  className="mfr-form-stack grid gap-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    apply();
+                  }}
+                  noValidate
+                >
+                  {fields(active.row, active.index, !editing, { ...errors, ...local }, patch)}
+                </form>
+              </ProfileEntryFiles>
+            </ProfileUploadActivity>
+          )}
+        </Panel>
+      )}
+    </section>
+  );
+}

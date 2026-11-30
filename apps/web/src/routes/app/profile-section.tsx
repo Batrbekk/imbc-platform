@@ -21,6 +21,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { useContext, useState, type ReactNode } from "react";
+import {ProfileEntryActivity} from "@/features/profile/entry-activity";
 import { ProfileUnsavedUploads, ProfileUploadActivity, useReportedIds } from "@/features/profile/upload-activity";
 import type { z } from "zod";
 import { ProfileReturnedContext } from "@/features/profile/workspace-state";
@@ -235,9 +236,10 @@ function AdditionalEditor<Read, Write>({
   }) => ReactNode;
 }) {
   const [uploadIds, reportActivity] = useReportedIds();
+  const [entryIds, reportEntry]=useReportedIds();
   const [unsavedFiles, reportUnsaved] = useReportedIds();
   const uploading = uploadIds.size > 0;
-  const editor = useSectionDraft(kind, initial, editable, schema, uploading);
+  const editor = useSectionDraft(kind, initial, editable, schema, uploading, entryIds.size>0);
   const label = useMissingLabel(kind);
   return (
     <>
@@ -250,7 +252,7 @@ function AdditionalEditor<Read, Write>({
           if (!editor.disabled) void editor.save();
         }}
       >
-        <ProfileUploadActivity.Provider value={reportActivity}>
+        <ProfileEntryActivity value={reportEntry}><ProfileUploadActivity.Provider value={reportActivity}>
           <ProfileUnsavedUploads.Provider value={reportUnsaved}>
             <FieldRemarkScope kind={kind} editable={editor.draft} original={editable(editor.server.data)} revisionId={editor.server.revisionId}>
             {form({
@@ -261,7 +263,7 @@ function AdditionalEditor<Read, Write>({
               errors: editor.errors,
             })}</FieldRemarkScope>
           </ProfileUnsavedUploads.Provider>
-        </ProfileUploadActivity.Provider>
+        </ProfileUploadActivity.Provider></ProfileEntryActivity>
       </form>
       <EditorMissing section={editor.server} fieldLabel={label} />
       <ProfileFileHistory kind={kind} />
@@ -324,7 +326,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
 }
 function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
   const [entryOpen, setEntryOpen] = useState(false);
-  const editor = useSectionDraft("contacts", initial, contactsEditable, contactsWriteSchema, entryOpen);
+  const editor = useSectionDraft("contacts", initial, contactsEditable, contactsWriteSchema, false, entryOpen);
   const label = useMissingLabel("contacts");
   return (
     <>

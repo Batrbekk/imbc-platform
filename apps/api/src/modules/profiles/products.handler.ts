@@ -77,6 +77,14 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
     return productsWriteSchema.parse(input);
   }
 
+  preserveOmitted(incoming: ProductsWrite, stored: ProductsWrite): ProductsWrite {
+    const rows = new Map(stored.products.map((row) => [row.identityId, row]));
+    return {...incoming, products:incoming.products.map((row)=>{
+      if(row.kind!=='manual' || row.inCountryValueShare!==undefined)return row;
+      const previous=rows.get(row.identityId);
+      return {...row,inCountryValueShare:previous?.kind==='manual' ? previous.inCountryValueShare??null : '0'};
+    })};
+  }
   private async graph(tx: Database, context: SectionContext) {
     const lines = await tx
       .select({ line: productLine })

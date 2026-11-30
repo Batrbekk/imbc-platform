@@ -2759,6 +2759,10 @@
     "page": "{pages} беттің {page} беті · мәндер: {total}"
   },
   "profileProducts": {
+    "link": "Байланыстыру",
+    "externalRows": "Тізілімдегі өнімдер",
+    "manualRows": "Қолмен енгізілген өнімдер",
+    "productName": "Өнім",
     "title": "Өнімдер",
     "add": "Өнім қосу",
     "empty": "Өнімдер әлі қосылмаған.",
@@ -2798,6 +2802,8 @@
     }
   },
   "profileProduction": {
+    "base": "Өндірістік база",
+    "emptyEquipment": "Жабдық әлі жоқ.",
     "gallery": "Өндіріс галереясы",
     "galleryCount": "Фотосуреттер: {count} / {limit}",
     "addPhoto": "Фотосурет қосу",

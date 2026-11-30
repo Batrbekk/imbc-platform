@@ -284,7 +284,7 @@ export function CertificatesForm({
   const empty = t("empty");
   return (
     <div className="mfr-stack">
-      <div className="notice flex items-start gap-2">
+      <div className="mfr-notice flex items-start gap-2">
         <Icon name="info" />
         <p>{t("hint")}</p>
       </div>

@@ -32,12 +32,15 @@ export function ProductionGallery({
 }) {
   const t = useTranslations("profileProduction"),
     ui = useTranslations("portal.ui");
-  const format=useFormat();
-  const [previewId, setPreview] = useState<string | null>(null);
+  const format = useFormat();
+  const [selected, setPreview] = useState<{ file: ProfileFile; saved: boolean } | null>(null);
   const details = new Map(value.photoDetails?.map((row) => [row.fileId, row]));
   const entry = (fileId: string): ProductionPhotoDetail =>
     details.get(fileId) ?? { fileId, category: "inside", caption: null };
-  const preview = files.find((file) => file.fileId === previewId && value.photoIds.includes(file.fileId));
+  const preview =
+    selected && value.photoIds.includes(selected.file.fileId)
+      ? (files.find((file) => file.fileId === selected.file.fileId) ?? (!selected.saved ? selected.file : null))
+      : null;
   const isImage = (file: ProfileFile | undefined) =>
     !!file && ["image/png", "image/jpeg"].includes(file.mediaType ?? "");
   function patch(fileId: string, changes: Partial<Pick<ProductionPhotoDetail, "category" | "caption">>) {
@@ -56,7 +59,12 @@ export function ProductionGallery({
     <section className="profile-card mfr-card">
       <header className="profile-card-header">
         <h3>{t("gallery")}</h3>
-        <small>{t("galleryCount", { count: format.number(value.photoIds.length), limit: format.number(PRODUCTION_GALLERY_LIMIT) })}</small>
+        <small>
+          {t("galleryCount", {
+            count: format.number(value.photoIds.length),
+            limit: format.number(PRODUCTION_GALLERY_LIMIT),
+          })}
+        </small>
       </header>
       <div className="profile-card-body">
         <ProfileAttachments
@@ -104,7 +112,9 @@ export function ProductionGallery({
                   className="profile-gallery-preview w-full"
                   aria-label={t("openPhoto", { name: title })}
                   disabled={!canDownloadFile(file) || !isImage(file)}
-                  onClick={() => setPreview(id)}
+                  onClick={() => {
+                    if (file) setPreview({ file, saved: files.some((stored) => stored.fileId === id) });
+                  }}
                 >
                   <span className="profile-gallery-art" data-gallery-placeholder="">
                     <Icon name="image" />
