@@ -239,3 +239,10 @@
     line-height: 1.25rem;
   }
 }
+/* Ссылки в виде кнопки (`cn(buttonVariants(...))`, класс `group/button`): сброс `a { color: inherit }` прототипа
+   перебивал `text-primary-foreground`, основная кнопка-ссылка (например «На главную» на странице 404) была с чёрным
+   текстом на синем. Та же специфичность, что у сброса. */
+a:where([data-slot], .group\/button) {
+  color: revert-layer;
+  text-decoration: revert-layer;
+}
