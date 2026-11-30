@@ -86,7 +86,7 @@ export function PdfPanel({
     [scale, setScale] = useState(100);
   const zoom: TechnicalRequirementsZoom = scale <= 100 ? "fit" : scale <= 150 ? "large" : "detail";
   const path = admin
-    ? `/api/v1/admin/forecast/editions/${target}/commodities/${item.commodityId}/page`
+    ? `/api/v1/imbc/forecast/editions/${target}/commodities/${item.commodityId}/page`
     : `/api/v1/forecast/commodity-documents/${target}/${item.commodityId}/page`;
   const q = useQuery({
     queryKey: ["portal-forecast-page", scope, target, item.commodityId, admin, page, zoom],

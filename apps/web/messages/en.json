@@ -1,4 +1,13 @@
 {
+  "expertPublication": {
+    "draftHint": "Select a draft forecast version, then upload the PDF for its commodity. Published releases keep their original documents.",
+    "noDrafts": "There are no draft versions on this page. Upload a forecast workbook to start a new release.",
+    "verified": "Verified, {date}",
+    "workbook": "Upload forecast version (XLSX)",
+    "pdf": "Update commodity PDF",
+    "replace": "Replace {kind}",
+    "documents": "Manage documents"
+  },
   "smeAgarField": {
     "title": "AGAR product assessment",
     "assessmentObject": "Assessment subject and STR verification",

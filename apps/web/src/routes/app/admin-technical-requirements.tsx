@@ -7,7 +7,7 @@ import {
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon, FileTextIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
@@ -46,9 +46,9 @@ export function Component() {
   const account = me.data?.user;
   const allowed =
     !!account &&
-    account.role === "administrator" &&
+    account.role === "expert" &&
     account.organizationType === "imbc" &&
-    !!can(account.role, "forecast.manage", "f_forecast");
+    !!can(account.role, "forecast.publish", "f_forecast");
   return (
     <section className="mx-auto w-full max-w-6xl space-y-6 print:hidden">
       <PageTitle title={t("title")} />
@@ -292,6 +292,15 @@ function Detail({
   const error = detail.error;
   const pages = detail.data?.pages;
   const first = pages?.[0]?.product;
+  const [params, setParams] = useSearchParams();
+  const replaceKind = params.get("replace");
+  useEffect(() => {
+    if (!first || first.retiredAt || detail.fetchStatus !== "idle" || (replaceKind !== "str" && replaceKind !== "ktre")) return;
+    const clear = new URLSearchParams(params);
+    clear.delete("replace");
+    setParams(clear, {replace:true});
+    edit({ type:"upload", product:first, kind:replaceKind });
+  }, [detail.fetchStatus, first, replaceKind, params, setParams, edit]);
   const historyChanged = Boolean(first && pages?.some(page => historyBasis(page.product) !== historyBasis(first)));
   useEffect(() => {
     if (adminAuthorityLost(error)) loseAuthority(error);

@@ -60,7 +60,7 @@ function accountKey(account: Me["user"]) {
   return [account.role, account.organizationType, account.id, account.organizationId].join(":");
 }
 
-export function Component() {
+export function Component({ expertWorkspace=false }:{expertWorkspace?:boolean}={}) {
   const t = useTranslations("technicalRequirements");
   const design=useTranslations("portalStandards");
   const client = useQueryClient();
@@ -95,21 +95,22 @@ export function Component() {
     if (currentKey) void recoverAccount(currentKey);
   }, [currentKey, recoverAccount]);
   return <section data-screen={reader==="staff"?"IMBC-STANDARDS":"MFR-STANDARDS"} className="mfr-dev-page space-y-4 print:hidden">
-    <PageTitle title={t("title")}/><PortalPageTitle title={design("standards")}/>
-    <div className="mfr-dev-note" role="note"><Icon name="info"/><p>{design("standardsInfo")}</p></div>
+    {!expertWorkspace && <><PageTitle title={t("title")}/><PortalPageTitle title={design("standards")}/>
+    <div className="mfr-dev-note" role="note"><Icon name="info"/><p>{design("standardsInfo")}</p></div></>}
     {checking && <p className="flex items-center gap-2 text-sm" role="status"><Spinner />{t("loading")}</p>}
     {blocked && <Alert variant="destructive">
       <AlertTitle>{t("accountChanged")}</AlertTitle>
       <AlertDescription><Button variant="link" onClick={() => void recoverAccount(currentKey, true)}>{t("retry")}</Button></AlertDescription>
     </Alert>}
-    {account && reader && !blocked && <Catalog key={currentKey} reader={reader} scope={{
+    {account && reader && !blocked && <Catalog key={currentKey} reader={reader} expertWorkspace={expertWorkspace && account.role==="expert" && !!can(account.role,"forecast.publish","f_forecast")} scope={{
       expectedAccountId: account.id, expectedOrganizationId: account.organizationId,
     }} onAccountChanged={accountChanged} />}
     {account && !reader && <Alert variant="destructive"><AlertTitle>{t("staffDenied")}</AlertTitle></Alert>}
   </section>;
 }
 
-function Catalog({ scope, reader, onAccountChanged }: {
+function Catalog({ scope, reader, onAccountChanged, expertWorkspace }: {
+  expertWorkspace: boolean;
   scope: RequirementsScope; reader: RequirementsReader; onAccountChanged(): void;
 }) {
   const t = useTranslations("technicalRequirements");
@@ -164,7 +165,7 @@ function Catalog({ scope, reader, onAccountChanged }: {
     </Alert>;
   }
   const groups = combineGroups(catalog.data.pages);
-  return <StandardsGrid groups={groups} reader={reader} hasNext={!!catalog.hasNextPage} loading={catalog.isFetchingNextPage} more={()=>catalog.fetchNextPage({cancelRefetch:false})}
+  return <StandardsGrid expertWorkspace={expertWorkspace} groups={groups} reader={reader} hasNext={!!catalog.hasNextPage} loading={catalog.isFetchingNextPage} more={()=>catalog.fetchNextPage({cancelRefetch:false})}
     renderViewer={(p,d,close)=><DocumentViewer key={d.id} close={close} product={p} document={d} scope={scope} reader={reader} onAuthorityLoss={authorityLost}/>}/>;
 }
 export function DocumentViewer({product,document,scope,reader,onAuthorityLoss,close}:{product:Pick<Product,"id"|"label">;document:Document;scope:RequirementsScope;reader:RequirementsReader;onAuthorityLoss(error:unknown):void;close:()=>void}){

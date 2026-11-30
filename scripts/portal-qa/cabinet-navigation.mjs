@@ -7,7 +7,7 @@ const links = {
   observer: ['/dashboard', '/catalog', '/lps'],
   director: ['/dashboard', '/catalog', '/lps', '/admin/audit'],
   expert: ['/imbc/overview','/reviews', '/catalog','/imbc/due-diligence', '/lps', '/imbc/forecast', '/imbc/requests'],
-  administrator: ['/admin/overview','/admin/accounts','/admin/catalog','/admin/forecast','/admin/system','/admin/audit'],
+  administrator: ['/admin/overview','/admin/accounts','/admin/catalog','/admin/content/news','/admin/system','/admin/audit'],
 };
 export function expectedRoleMenu(role, published) {
   if (role === 'manufacturer') {
@@ -24,10 +24,11 @@ export function expectedRoleMenu(role, published) {
 }
 export function currentMenuItem(nav, pathname) {
   assert(nav.length > 0);
+  if(pathname.startsWith('/imbc/forecast/') && nav.includes('/imbc/forecast')) return '/imbc/forecast';
   if (pathname === '/account' || pathname === '/lps/audit') return null;
   if (pathname === '/admin/content/news' || pathname === '/admin/content/help')
-    return nav.includes('/admin/forecast') ? '/admin/forecast' : null;
-  if(nav.includes('/admin/system')){if(pathname==='/references')return '/admin/system';if(pathname.startsWith('/lps'))return '/admin/catalog';if(pathname==='/admin/nda'||pathname==='/admin/technical-requirements')return '/admin/forecast';if(pathname==='/admin/migration-invitations'||pathname.startsWith('/admin/reviews'))return '/admin/accounts';}
+    return nav.includes('/admin/content/news') ? '/admin/content/news' : null;
+  if(nav.includes('/admin/system')){if(pathname==='/references')return '/admin/system';if(pathname.startsWith('/lps'))return '/admin/catalog';if(pathname==='/admin/nda')return '/admin/content/news';if(pathname==='/admin/migration-invitations'||pathname.startsWith('/admin/reviews'))return '/admin/accounts';}
   if (pathname.startsWith('/companies/')) return nav.includes('/catalog') ? '/catalog' : null;
   return (
     [...nav].sort((a, b) => b.length - a.length).find((href) => pathname === href || pathname.startsWith(href + '/')) ??

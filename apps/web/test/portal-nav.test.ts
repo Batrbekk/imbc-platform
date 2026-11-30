@@ -67,7 +67,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
   ],
   administrator: [
     ["overview","/admin/overview"],["users","/admin/accounts"],["catalog","/admin/catalog"],
-    ["content", "/admin/forecast"],
+    ["content", "/admin/content/news"],
     ["system", "/admin/system"],
     ["audit", "/admin/audit"],
   ],

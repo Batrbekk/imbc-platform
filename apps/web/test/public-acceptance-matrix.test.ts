@@ -40,7 +40,7 @@ describe("Независимая карта публичной приёмки (G
     expect(source("director", "/admin/audit")).toBe("/api/v1/audit/director/events");
     expect(source("observer", "/lps")).toBe("/api/v1/lps/observer/projects");
     expect(source("expert", "/lps")).toBe("/api/v1/lps/entries");
-    expect(source("administrator", "/admin/forecast")).toBe("/api/v1/admin/forecast/editions");
+    expect(source("expert", "/imbc/forecast/publication")).toBe("/api/v1/imbc/forecast/editions");
     expect(source("administrator", "/admin/nda")).toBe("/api/v1/admin/nda/documents");
   });
 });

@@ -5,12 +5,12 @@ import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
 const id = (n: number) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const me = {
-  user: { id: id(1), organizationId: id(2), organizationType: "imbc", role: "administrator", locale: "en" },
+  user: { id: id(1), organizationId: id(2), organizationType: "imbc", role: "expert", locale: "en" },
   portalForecastDocuments: true,
   gates: { mfa: true, responsibility: true },
-  homePath: "/admin/overview",
+  homePath: "/imbc/overview",
 };
-const ep = "/api/v1/admin/forecast/editions";
+const ep = "/api/v1/imbc/forecast/editions";
 const row = (n: number) => ({
   id: id(n),
   versionId: id(n + 10),
@@ -27,7 +27,7 @@ function setup() {
   return stubApi({
     "GET /api/auth/me": { body: me },
     ["GET " + ep]: { body: { current: row(4), items: [row(4), row(3)], total: 2, offset: 0 } },
-    "GET /api/v1/admin/forecast/versions": {
+    "GET /api/v1/imbc/forecast/versions": {
       body: { reviewer: { expectedAccountId: id(1), expectedOrganizationId: id(2) }, rows: [], nextBefore: null },
     },
   });
@@ -44,7 +44,7 @@ it("ADM-14: current edition and history are real and a restoration requires reas
     }
     return fallback(u, i);
   }) as typeof fetch;
-  const { user } = renderRoute("/admin/forecast", { locale: "en" });
+  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
   await screen.findAllByText("Current QA edition");
   const hist = await screen.findByRole("region", { name: "Publication history" });
   await user.click(within(hist).getByRole("button", { name: "Actions for Prior QA edition" }));
@@ -63,12 +63,12 @@ it("ADM-14: current edition and history are real and a restoration requires reas
       operationKey: expect.any(String),
     }),
   );
-  expect(orig.mock.calls.some(([url]) => String(url).includes("/admin/forecast/editions"))).toBe(true);
+  expect(orig.mock.calls.some(([url]) => String(url).includes("/imbc/forecast/editions"))).toBe(true);
 });
 it("NFR-14: on a phone the two real releases can be read but no restoration or workbook import action exists", async () => {
   mockSmallScreen(true);
   setup();
-  renderRoute("/admin/forecast", { locale: "en" });
+  renderRoute("/imbc/forecast/publication", { locale: "en" });
   await screen.findAllByText("Current QA edition");
   expect(await screen.findByText("Prior QA edition")).not.toBeNull();
   expect(screen.queryAllByRole("button", { name: /restore|import version/i })).toHaveLength(0);
@@ -85,7 +85,7 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   const calls = stubApi({
     "GET /api/auth/me": { body: me },
     ["GET " + ep]: { body: { current: null, items: [], total: 0, offset: 0 } },
-    "POST /api/v1/admin/forecast/intake/review": (_u, init) => {
+    "POST /api/v1/imbc/forecast/intake/review": (_u, init) => {
       expect(new Headers(init?.headers).get("x-imbc-forecast-preview")).toBe("1");
       return Response.json({
         ...base,
@@ -107,10 +107,10 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
         },
       });
     },
-    "POST /api/v1/admin/forecast/intake/approve": {
+    "POST /api/v1/imbc/forecast/intake/approve": {
       body: { ...base, referenceSha256, approvalId: id(6), approvedBy: id(1), approvedAt: ts, replayed: false },
     },
-    "POST /api/v1/admin/forecast/intake/stage": {
+    "POST /api/v1/imbc/forecast/intake/stage": {
       body: {
         ...base,
         ...counts,
@@ -130,9 +130,9 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
         items: [{ commodityId: id(12), label: "Actual commodity", available: false, document: null }],
       },
     },
-    "GET /api/v1/admin/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+    "GET /api/v1/imbc/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
   });
-  const { user } = renderRoute("/admin/forecast", { locale: "en" });
+  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: "Import a new version" }));
   const dlg = await screen.findByRole("dialog");
   expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Upload file");
@@ -161,4 +161,30 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   expect((within(dlg).getByRole("button", { name: "Publish version" }) as HTMLButtonElement).disabled).toBe(true);
   expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
   expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
+});
+
+it("SME-06: expert selects real XLSX and direction PDF workflows; standards show the publisher's verified filename", async () => {
+  mockSmallScreen(false);
+  const scope={expectedAccountId:id(1),expectedOrganizationId:id(2)};
+  const calls=stubApi({
+    "GET /api/auth/me": {body:me},
+    "GET /api/v1/imbc/forecast/versions": {body:{reviewer:scope,rows:[],nextBefore:null}},
+    "GET /api/v1/staff/technical-requirements": {body:{groups:[{id:id(20),label:"QA Pumps",products:[
+      {id:id(21),label:"QA Component",files:[{id:id(22),kind:"str",publication:{filename:"confirmed-pump.pdf",uploadedAt:"2026-11-29T14:01:00Z"}}]}]}],nextCursor:null}},
+  });
+  const {user,router}=renderRoute("/imbc/forecast",{locale:"en"});
+  await user.click(await screen.findByRole("button",{name:"Upload forecast version (XLSX)"}));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button",{name:"Update commodity PDF"}));
+  expect(await screen.findByText(/There are no draft versions on this page/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("tab",{name:/STR/}));
+  expect(await screen.findByRole("heading",{name:"Group QA Pumps"})).toBeTruthy();
+  expect(await screen.findByText("confirmed-pump.pdf")).toBeTruthy();
+  expect(await screen.findByText(/Verified,/)).toBeTruthy();
+  await user.click(await screen.findByRole("button",{name:/QA Component/i,expanded:false}));
+  await user.click(await screen.findByRole("menuitem",{name:"Replace STR"}));
+  await waitFor(()=>expect(router.state.location.pathname).toBe("/imbc/forecast/standards/"+id(21)));
+  expect(calls.mock.calls.some(([url])=>String(url).includes("/api/v1/imbc/forecast/versions"))).toBe(true);
 });
