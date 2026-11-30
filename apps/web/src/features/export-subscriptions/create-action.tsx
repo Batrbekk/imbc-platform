@@ -47,7 +47,10 @@ export function CreateSubscriptionAction({
       owner.expectedOrganizationId !== scope.expectedOrganizationId
     )
       return;
-    const { register: _register, page: _page, pageSize: _size, ...filters } = source.data;
+    const filters: PortalExportSelection & {register?: string; page?: number; pageSize?: number} = { ...source.data };
+    delete filters.register;
+    delete filters.page;
+    delete filters.pageSize;
     setDraft({ filters, me });
   }
   return (

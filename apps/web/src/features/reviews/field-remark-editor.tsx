@@ -6,7 +6,7 @@ import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import { Choice } from "@/portal/ui/choice";
 import { useFormat } from "@/i18n/format";
-export function useTargetLabel() {
+function useTargetLabel() {
   const t = useTranslations(),
     format = useFormat();
   return (field: ReviewFieldTarget) =>

@@ -98,7 +98,7 @@ export function ExportSelectionForm({
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const sent = useRef<FormValues | null>(null);
   const currentIntent = useRef<() => boolean>(() => false);
-  const op = useRef(crypto.randomUUID()),
+  const [operationId] = useState(() => crypto.randomUUID()),
     sending = useRef(false);
   const set = (k: string, v: unknown) =>
     setSelection((s) => {
@@ -215,7 +215,7 @@ export function ExportSelectionForm({
       return;
     const values = uncertain
       ? sent.current
-      : { name: name.trim(), format, period, filters: selection, operationId: op.current };
+      : { name: name.trim(), format, period, filters: selection, operationId };
     if (!values || (mode === "create" && !createExportSubscriptionSchema.safeParse({ ...scope, ...values }).success))
       return;
     sent.current = values;
@@ -583,7 +583,7 @@ export function ExportSelectionForm({
               format,
               period,
               filters: selection,
-              operationId: op.current,
+              operationId,
             }).success && <p role="alert">{old("invalid")}</p>}
         </fieldset>
         {write.isError && (

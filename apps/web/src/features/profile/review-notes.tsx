@@ -1,3 +1,4 @@
+import {FieldNotes, useFieldRemarkLookup} from "./field-remark-context";
 import { reviewFieldTargets, profileOwnReviewDetailsSchema, type ProfileOwnReviewDetails, type SectionKind } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
@@ -64,7 +65,6 @@ export function ProfileReviewNote({
   );
 }
 
-const FieldNotes=createContext<ReadonlyMap<string,string>|undefined>(undefined);
 export function FieldRemarkScope({kind,editable,original,revisionId,children}:{kind:SectionKind;editable:unknown;original:unknown;revisionId:string|null;children:ReactNode}){
  const section=useContext(ReviewNotes);
  const notes=useMemo(()=>{
@@ -86,7 +86,6 @@ export function FieldRemarkScope({kind,editable,original,revisionId,children}:{k
  },[section,kind,editable,original,revisionId]);
  return <FieldNotes.Provider value={notes}>{children}</FieldNotes.Provider>;
 }
-export function useFieldRemarkLookup(){return useContext(FieldNotes);}
 export function ProfileFieldRemark({path}:{path:string}){
  const value=useFieldRemarkLookup()?.get(path);
  return value ? <aside className="mfr-feedback review-note" role="note" data-review-field={path}><Icon name="chat-text"/><span>{value}</span></aside>:null;
