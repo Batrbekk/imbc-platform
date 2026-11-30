@@ -213,3 +213,29 @@
   .profile-document-item--details > :is(a, .profile-file-unavailable) { margin-left: auto; }
   .profile-document-details-label { display: inline; }
 }
+
+/* Компоненты shadcn/ui (Base UI) внутри портала. Сброс форм Tailwind 3 из utilities.css прототипа лежит вне @layer
+   (`button, input, select, textarea { font-size: 100%; padding: 0; color: inherit; … }`) и поэтому перебивает
+   любую утилиту Tailwind 4 из @layer utilities, которой нет в utilities.css: у Input пропадал `md:text-sm`
+   (16 px вместо 14), у SelectTrigger — `pl-2.5 pr-2` (текст у самой рамки), у кнопок — `text-primary-foreground`
+   и размер шрифта (чёрный текст на синей кнопке, отчёт аналитика 01.12.2026). Для элементов с `data-slot`
+   (так помечены все компоненты shadcn) эти свойства возвращаются к значениям слоёв Tailwind 4. Специфичность
+   правила (0,0,1) равна сбросу и ниже класса, поэтому классы прототипа (`.py-2`, `.text-sm`, `.button`, …),
+   которые Tailwind 4 не выпускает (tw4-exclusions.css), по-прежнему действуют. */
+:is(button, input, select, textarea):where([data-slot]) {
+  font-size: revert-layer;
+  font-weight: revert-layer;
+  line-height: revert-layer;
+  letter-spacing: revert-layer;
+  color: revert-layer;
+  padding: revert-layer;
+}
+/* Input и Textarea shadcn пишут `text-base md:text-sm`: `.text-base` есть в utilities.css прототипа (вне слоя) и
+   перебивает `md:text-sm` из слоя Tailwind 4, поле на компьютере получало 16 px вместо 14 px макета. На телефоне
+   остаётся 16 px, как задумано в shadcn (iOS не увеличивает страницу при фокусе). */
+@media (min-width: 768px) {
+  :is(input, textarea)[data-slot] {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+}
