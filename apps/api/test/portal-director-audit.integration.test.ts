@@ -158,9 +158,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       ).toBe(false);
   });
   it('keeps the legacy journal scopes while administrative-only IP and unrestricted changes cannot return through old director routes', async () => {
-    const target = randomUUID();
+    const target = randomUUID(), event = randomUUID();
     await app.query(
-      "insert into audit_entries(user_id,organization_id,object_type,object_id,action,outcome,ip,diff) values($1,$2,'lps_entry',$3,'lps.edit','ok','192.0.2.10',$4)",
+      "insert into audit_entries(user_id,organization_id,object_type,object_id,action,outcome,ip,diff,id) values($1,$2,'lps_entry',$3,'lps.edit','ok','192.0.2.10',$4,$5)",
       [
         actors.director.id,
         actors.director.organizationId,
@@ -168,9 +168,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
         JSON.stringify({
           before: { potential: 'medium', private_payload: 'fixture-private', manufacturerProfileId: objectId },
           after: { potential: 'high', private_payload: 'fixture-private' },
-        }),
+        }), event,
       ],
     );
+    const projected = directorAuditDetailSchema.parse(await (await get('administrator', '/' + event)).json());
+    expect(projected.before).toEqual({ potential: 'medium', manufacturerProfileId: objectId });
+    expect(projected.after).toEqual({ potential: 'high' });
     const legacy = (role: Role, path: string) =>
       fetch(http.base + '/api/v1/' + path + '?objectId=' + target, {
         headers: { cookie: 'imbc-session=' + tokens[role] },
@@ -190,9 +193,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       expect(asAdmin.status).toBe(200);
       const a = (await asAdmin.json()) as { items: [{ ip: string | null; diff: unknown }] };
       expect(a.items[0].ip).toBe('192.0.2.10');
-      expect(JSON.stringify(a.items[0].diff)).toContain('fixture-private');
       // Delta v1.4: with the catalogue the administrator also reads the internal profile link.
-      expect(JSON.stringify(a.items[0].diff)).toContain(objectId);
+      expect(a.items[0].diff).toEqual({
+        before: { potential: 'medium', manufacturerProfileId: objectId }, after: { potential: 'high' },
+      });
     }
     expect((await legacy('expert', 'audit')).status).toBe(403);
     const specialist = await legacy('expert', 'lps/audit');
@@ -237,6 +241,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       object: { type: 'unknown', id: null },
       changes: [],
     });
+    const unclassifiedAdmin = directorAuditDetailSchema.parse(await (await get('administrator', '/' + unknown)).json());
+    expect(unclassifiedAdmin).toMatchObject({ action: 'unclassified', before: null, after: null });
     for (const path of ['', '/' + current, '/export']) {
       expect((await get('director', path, 'stale')).status).toBe(409);
       // AUD-03 (delta v1.4): the administrator reads the same journal.
@@ -259,21 +265,49 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     await app.query(
       "insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,ip,diff) values($1,$2,$3,'account.blocked','account',$4,'192.0.2.44',$5)",
       [secretEvent, actors.administrator.id, actors.administrator.organizationId, actors.operator.id,
-        JSON.stringify({ before: { state: 'active', tokenHash: 'never-shown' }, after: { state: 'blocked', nested: { a: 1 } } })],
+        JSON.stringify({
+          before: { state: 'active', unlisted: 'fixture-private', status: { content: 'fixture-private' } },
+          after: { state: 'blocked', nested: { content: 'fixture-private' }, rows: ['fixture-private'], status: 'fixture-private' },
+        })],
     );
     const list = directorAuditPageSchema.parse(await (await get('administrator', '?kinds=users&objectId=' + actors.operator.id)).json());
     expect(list.items.map((x) => x.id)).toEqual([secretEvent]);
     expect(list.items[0]).toMatchObject({ kind: 'users', ip: '192.0.2.44', object: { type: 'account', name: 'Audit operator' } });
     const detail = directorAuditDetailSchema.parse(await (await get('administrator', '/' + secretEvent)).json());
     expect(detail.before).toEqual({ state: 'active' });
-    expect(detail.after).toEqual({ state: 'blocked', nested: '{"a":1}' });
-    expect(JSON.stringify(detail)).not.toContain('never-shown');
-    const director = await (await get('director', '/' + secretEvent)).text();
-    expect(director).not.toMatch(/192\.0\.2\.44|"before"|Audit operator/);
+    expect(detail.after).toEqual({ state: 'blocked' });
+    const director = directorAuditDetailSchema.parse(await (await get('director', '/' + secretEvent)).json());
+    for (const key of ['ip','before','after']) expect(director).not.toHaveProperty(key);
+    expect(director.object).not.toHaveProperty('name');
+    expect(director.changes).toEqual([{ field: 'state', before: 'active', after: 'blocked' }]);
     const csv = await (await get('administrator', '/export?kinds=users&objectId=' + actors.operator.id)).text();
     expect(csv).toContain('event_kind');
     expect(csv).toContain(secretEvent);
     expect(csv).not.toContain('192.0.2.44');
+    const filtered = '?objectId=' + actors.operator.id + '&q=192.0.2.44';
+    for (const role of ['director','administrator'] as const) {
+      const response = await get(role, filtered);
+      expect(response.status).toBe(200);
+      const page = directorAuditPageSchema.parse(await response.json());
+      const ids = role === 'administrator' ? [secretEvent] : [];
+      expect(page.items.map(r => r.id)).toEqual(ids);
+      expect([page.total, page.summary.entries]).toEqual([ids.length, ids.length]);
+      expect(page.facets.actions).toEqual(ids.length ? ['account.blocked'] : []);
+      const exportResponse = await get(role, '/export' + filtered);
+      expect(exportResponse.status).toBe(200);
+      const contents = await exportResponse.text();
+      expect(contents.includes(secretEvent)).toBe(role === 'administrator');
+      expect(contents).not.toContain('192.0.2.44');
+    }
     expect((await get('administrator', '?kinds=nothing')).status).toBe(400);
+  });
+  it('projects the original from/to format used by account management and ignores unrecognised metadata', async () => {
+    const event = randomUUID();
+    await app.query("insert into audit_entries(id,action,object_type,object_id,diff) values($1,'account.role_changed','account',$2,$3)", [
+      event, actors.expert.id, JSON.stringify({ from: 'expert', to: 'director', comment: 'fixture-private' }),
+    ]);
+    const detail = directorAuditDetailSchema.parse(await (await get('administrator', '/' + event)).json());
+    expect(detail.before).toEqual({ role: 'expert' });
+    expect(detail.after).toEqual({ role: 'director' });
   });
 });

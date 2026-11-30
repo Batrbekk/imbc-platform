@@ -1,4 +1,4 @@
-import {legacyDirectorDiff} from './director-audit-projection.js';
+import {auditDiff,legacyDirectorDiff} from './director-audit-projection.js';
 import {activityAuditViewer,auditPageSchema,activitySnapshotPageSchema,type AuditQuery,type SnapshotQuery} from '@imbc/contracts';
 import {Inject,Injectable} from '@nestjs/common';
 import {sql,type SQL} from 'drizzle-orm';
@@ -59,7 +59,13 @@ export class ActivityAuditService {
    const {rows}=await tx.execute<{value:unknown}>(sql`with scoped as(select a.* from audit_entries a where ${sql.join(where,sql` and `)}),page as(select * from scoped order by at desc,id desc offset ${q.offset} limit ${q.limit})
     select jsonb_build_object('total',(select count(*) from scoped),'items',coalesce((select jsonb_agg(jsonb_build_object('id',id,'at',at,'userId',user_id,'organizationId',organization_id,'action',action,'objectType',object_type,'objectId',object_id,'outcome',outcome,'diff',${diff},'isAccountEvent',is_account_event,'ip',${role==='administrator'?sql`ip`:sql`null::inet`}) order by at desc,id desc) from page),'[]'::jsonb)) value`);
    const result=auditPageSchema.parse(rows[0]?.value);
-   if(role==='director')for(const item of result.items)item.diff=legacyDirectorDiff(item.action,item.objectType,item.diff,canReadLink);
+   for (const item of result.items) {
+    if (role==='director') item.diff=legacyDirectorDiff(item.action,item.objectType,item.diff,canReadLink);
+    if (role==='administrator') {
+     const safe = auditDiff(item.action,item.diff,canReadLink&&item.objectType==='lps_entry');
+     item.diff = safe.before || safe.after ? safe : null;
+    }
+   }
    return result;
   });
  }
