@@ -3,6 +3,10 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import {
   ROLES,
+  catalogObserverCompanySchema,
+  catalogPublicCompanySchema,
+  catalogPublicPageSchema,
+  profileOwnReviewDetailsSchema,
   SECTION_KINDS,
   reviewWorkbenchSchema,
   reviewSectionReadSchema,
@@ -24,6 +28,11 @@ import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as s from '../src/database/schema/index.js';
 import { QUEUES } from '../src/jobs/queues.js';
+import { CatalogController } from '../src/modules/catalog/catalog.controller.js';
+import { CatalogService } from '../src/modules/catalog/catalog.service.js';
+import { DiligenceService } from '../src/modules/due-diligence/diligence.service.js';
+import { ProfileReviewDetailsController } from '../src/modules/profiles/profile-review-details.controller.js';
+import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { profileCandidateRevisions } from '../src/modules/profiles/profile-candidate.js';
 import { ProfileReviewDetailsService } from '../src/modules/profiles/profile-review-details.service.js';
@@ -1311,5 +1320,81 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
         (section) => section.notificationRelevant,
       ),
     ).toEqual([expect.objectContaining({ kind: 'documents', outcome: 'rejected', comment: own.comment })]);
+  });
+
+  it('publishes a corrected profile with its manual company Tier, sharing neither draft remarks nor focal contact with observers', async () => {
+    const { g, sent } = await ready();
+    const appDb = drizzle(appPool, { schema: s, casing: 'snake_case' });
+    const audit = new AuditService(appDb);
+    const profiles = new ProfilesService(appDb);
+    const diligence = new DiligenceService(appPool, audit);
+    const roleHttp = await startHttp({
+      controllers: [CatalogController, ProfileReviewDetailsController],
+      providers: [
+        { provide: CatalogService, useValue: new CatalogService(appDb, {} as never, audit) },
+        { provide: ProfileReviewDetailsService, useValue: new ProfileReviewDetailsService(appPool, audit) },
+      ],
+      actors: { operator: actors.operator, observer: actors.observer, manufacturer: g.actor },
+    });
+    try {
+      const catalogueRoles = ['operator', 'observer'] as const;
+      const bin = (await profiles.own(g.org)).bin;
+      const search = async (reader: typeof catalogueRoles[number], tier?: 'tier_1' | 'tier_3') => {
+        const response = await roleHttp.get(`/api/v1/catalog/search?q=${bin}${tier ? '&tier=' + tier : ''}`, reader);
+        expect(response.status).toBe(200);
+        return catalogPublicPageSchema.parse(await response.json()).items.map(item => item.profileId);
+      };
+      const ownerFeedback = async () => {
+        const response = await roleHttp.get('/api/v1/profiles/own/review', 'manufacturer');
+        expect(response.status).toBe(200);
+        return profileOwnReviewDetailsSchema.parse(await response.json());
+      };
+      const reviewPath = (id: string) => `/api/v1/reviews/assignments/${id}`;
+      const note = 'Synthetic field feedback ' + randomUUID();
+      const field = { path: 'contacts.0.fullName', text: note };
+      for (const section of (await workbench.read(expert, sent.assignmentId)).sections) {
+        const body = section.kind === 'contacts' ? { ...batch(section, 'rejected'), fieldRemarks: [field] } : batch(section);
+        expect((await http.send('POST', reviewPath(sent.assignmentId) + '/section-decision', 'expert', body)).status).toBe(201);
+      }
+      expect(JSON.stringify(await ownerFeedback())).not.toContain(note);
+      const returned = await http.send('POST', reviewPath(sent.assignmentId) + '/submit-result', 'expert', {});
+      expect(returned.status).toBe(201);
+      expect(await returned.json()).toMatchObject({ profileStatus: 'returned' });
+      expect((await ownerFeedback()).sections.find(s => s.kind === 'contacts')?.decision?.fieldRemarks).toEqual([field]);
+      for (const role of catalogueRoles) expect(await search(role)).toEqual([]);
+
+      const correctedName = 'Corrected contact ' + randomUUID();
+      await editContact(g, correctedName);
+      const again = await send(g);
+      expect(again.sections.filter(section => section.reviewRequired).map(section => section.kind)).toEqual(['contacts']);
+      await workbench.open(expert, again.assignmentId);
+      await decideAll(again.assignmentId);
+      const accepted = await http.send('POST', reviewPath(again.assignmentId) + '/submit-result', 'expert', { tier: 'tier_3' });
+      expect(accepted.status).toBe(201);
+      expect(await accepted.json()).toMatchObject({ profileStatus: 'verified' });
+      expect((await profiles.own(g.org)).tier).toBe('tier_3');
+      for (const role of catalogueRoles) expect(await search(role)).toEqual([]);
+
+      const state = await diligence.read({ actor: expert }, g.profile);
+      await diligence.override({ actor: expert }, g.profile, { result: 'green', comment: null, reportFileId: null, expectedUpdatedAt: state.record?.updatedAt ?? null });
+      for (const role of catalogueRoles) {
+        expect(await search(role, 'tier_3')).toEqual([g.profile]);
+        expect(await search(role, 'tier_1')).toEqual([]);
+        const response = await roleHttp.get('/api/v1/catalog/companies/' + g.profile, role);
+        expect(response.status).toBe(200);
+        const page = await response.json();
+        expect(JSON.stringify(page)).not.toContain(note);
+        if (role === 'operator') {
+          const operator = catalogPublicCompanySchema.parse(page);
+          expect(operator.tier).toBe('tier_3');
+          expect(operator.focalPoint?.fullName).toBe(correctedName);
+        } else {
+          expect(catalogObserverCompanySchema.parse(page).tier).toBe('tier_3');
+          expect(JSON.stringify(page)).not.toContain(correctedName);
+        }
+      }
+    } finally {
+      await roleHttp.close();
+    }
   });
 });
