@@ -97,6 +97,10 @@ try {
         ['general', 'main-information'],
         ['contacts', 'contacts'],
         ['staff', 'personnel'],
+        ['certificates', 'certificates'],
+        ['documents', 'documents'],
+        ['products', 'products'],
+        ['production', 'production'],
       ]) {
         const context = await browser.newContext({
           viewport: { width, height: 900 },
@@ -135,6 +139,12 @@ try {
           if (r.request().method() !== 'GET' || p.includes('..')) return r.abort();
           if (u.origin === candidate) {
             if (u.pathname.startsWith('/api/')) {
+              const roleName = { ru: 'Технический', kk: 'Техникалық', en: 'Technical' }[locale];
+              const choices = { items: [], total: 0, page: 1, pageSize: 100 };
+              const iso = ['ISO 9001','ISO 14001','ISO 45001'].map((code, i) => ({
+                id: id(80+i), code, names: {ru:code, kk:code, en:code}, customNameAllowed:false
+              }));
+              const documents = [{id:id(85),code:'qa_permit',names:{ru:'Разрешение',kk:'Рұқсат',en:'Permit'},customNameAllowed:false}];
               const values = {
                 '/api/auth/me': {
                   user: {
@@ -193,7 +203,7 @@ try {
                       {
                         fullName: 'A. Nur',
                         position: 'Engineer',
-                        roleId: null,
+                        roleId: id(79),
                         email: 'engineer@example.local',
                         phone: '+77000000000',
                         isFocalPoint: true,
@@ -219,7 +229,16 @@ try {
                     cvs: [],
                   },
                 },
-                '/api/v1/dictionaries/contact_role/choices': { items: [], total: 0, page: 1, pageSize: 100 },
+                '/api/v1/profiles/own/sections/certificates': {...metas[3], data:{editable:{certificates:[]},certificates:[],requiredTypes:iso,requirementSource:'current'}},
+                '/api/v1/profiles/own/sections/documents': {...metas[4], data:{editable:{documents:[]},documents:[],requiredTypes:documents,requirementSource:'current'}},
+                '/api/v1/profiles/own/sections/products': {...metas[5],data:{editable:{products:[],unifiedRegisterExtractId:null},lines:[],extract:null,selectedReferences:{commodityTypes:[],tnVed:[],kpved:[],units:[]},relatedChoices:{sites:[],productCertificates:[]}}},
+                '/api/v1/profiles/own/sections/production': {...metas[6],data:{editable:{areaSqm:null,workshopCount:null,utilisationPercent:null,processEntryIds:[],photoIds:[],equipment:[]},photos:[],equipmentPhotos:[],selectedReferences:{processes:[],equipmentTypes:[]},productChoices:[]}},
+                '/api/v1/profiles/own/sections/certificates/choices': {requiredTypes:iso},
+                '/api/v1/profiles/own/sections/documents/choices': {requiredTypes:documents},
+                '/api/v1/profiles/own/sections/products/choices': {sites:[],productCertificates:[]},
+                '/api/v1/profiles/own/sections/production/choices': [],
+                ...Object.fromEntries(['process','equipment_type','unit','commodity_type','tn_ved','kpved','certificate_type','document_type'].map(kind=>['/api/v1/dictionaries/'+kind+'/choices',choices])),
+                '/api/v1/dictionaries/contact_role/choices': {...choices,items:[{id:id(79),code:'technical',name:roleName,parentCode:null}],total:1},
                 '/api/v1/profiles/own/submission': {
                   profileId,
                   profileStatus: 'draft',
@@ -318,7 +337,7 @@ try {
           { name, email, bin, section },
         );
         await portal.goto(candidate + '/profile/' + slug);
-        await portal.locator('#manufacturer-profile-active .mfr-main').waitFor();
+        await portal.locator('#manufacturer-profile-active .mfr-card').first().waitFor();
         for (const [pg, variant] of [
           [proto, 'reference'],
           [portal, 'candidate'],
@@ -344,14 +363,14 @@ try {
               nav: rect(nav),
               active: rect(art),
               sectionCount: nav.querySelectorAll('.mfr-nav-item').length,
-              cards: [...art.querySelectorAll('.profile-card-header h3')].slice(0, 3).map((n) => n.textContent),
+              cards: [...art.querySelectorAll('.profile-card-header :is(h2,h3,h4)')].map((n) => n.textContent),
               overflow: document.documentElement.scrollWidth > innerWidth + 1,
               writable: art.querySelectorAll(
                 'input:not([type=file]):not([disabled]):not([readonly]),textarea:not([readonly]):not([disabled])',
               ).length,
             };
           });
-          if (info.overflow || info.sectionCount !== 7 || (width === 375 && info.writable))
+          if (info.overflow || info.sectionCount !== 7 || !info.cards.length || (width === 375 && info.writable))
             throw Error(variant + ' layout invalid: ' + JSON.stringify(info));
           const prototypeLabels =
             variant === 'reference'
@@ -381,6 +400,8 @@ try {
               : undefined;
           measurements.push({ variant, width, locale, section, ...info, prototypeLabels });
           await pg.screenshot({ path: path.join(out, variant + '-' + slug + '-' + locale + '-' + width + '.png') });
+          // Both pictures start at the same cabinet content. The reference renderer has no application shell.
+          if (locale === 'ru') await view.screenshot({path:path.join(out,'workspace-'+variant+'-'+slug+'-'+width+'.png')});
         }
         await context.close();
       }
