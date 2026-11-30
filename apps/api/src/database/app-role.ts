@@ -107,6 +107,8 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     if ((await client.query("select to_regclass('public.portal_notice') is not null as present")).rows[0]?.present) {
       await client.query(`REVOKE ALL ON portal_notice,portal_notice_preference FROM ${name}`);
       await client.query(`GRANT EXECUTE ON FUNCTION public.portal_notice_page(uuid,uuid,uuid,text,integer,integer),public.portal_notice_mark(uuid,uuid,uuid,text,uuid,boolean),public.portal_notice_settings(uuid,uuid,uuid,text,text,boolean,boolean,int),public.portal_notice_email_allowed(uuid,text) TO ${name}`);
+      if ((await client.query("select to_regprocedure('public.portal_notice_feed(uuid,uuid,uuid,text,integer,integer,text[],boolean,date,date,text,text,text[],text)') is not null as installed")).rows[0]?.installed)
+        await client.query(`GRANT EXECUTE ON FUNCTION public.portal_notice_feed(uuid,uuid,uuid,text,integer,integer,text[],boolean,date,date,text,text,text[],text),public.portal_notice_set_read(uuid,uuid,uuid,text,uuid,boolean) TO ${name}`);
     }
     if ((await client.query("select to_regprocedure('public.admin_registry_set(uuid,uuid,uuid,text,uuid,boolean,int,uuid,inet)') is not null as installed")).rows[0]?.installed) {
       await client.query(`REVOKE ALL ON public.admin_registry_state,public.admin_registry_change FROM ${name}`);

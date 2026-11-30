@@ -1,7 +1,7 @@
 import {Body,Controller,Get,Headers,HttpCode,Inject,Param,Post,Put,Query,Req} from '@nestjs/common';
 import type {Request} from 'express';
 import {sql} from 'drizzle-orm';
-import {catalogDownloadContext,noticePage,noticeSettings,noticePrefWrite,noticeCategories} from '@imbc/contracts';
+import {catalogDownloadContext,noticeFeedPage,noticeFeedQuery,noticePage,noticeReadWrite,noticeSettings,noticePrefWrite,noticeCategories,LOCALES} from '@imbc/contracts';
 import {z} from 'zod';
 import {ENV,type Env} from '../../config/env.js';
 import type {Database} from '../../database/database.module.js';
@@ -24,6 +24,17 @@ export class PortalNoticesController {
  }
  @Get() list(@Req() req:Request,@Auth() a:AuthContext,@Headers('x-imbc-notice-context') ctx:string|undefined,@Query() raw:unknown){
   return this.scoped(req,a,ctx,async(tx,token)=>{const q=parseOrThrow(listQuery,raw);const v=(await tx.execute(sql`select public.portal_notice_page(${a.user.id},${a.user.organizationId},${a.sessionId},${token},${q.limit},${q.offset}) value`)).rows[0]?.value;if(!v)throw denied();return noticePage.parse(v)});
+ }
+ /** Portal page and bell of the approved design: context of each notice, tabs, unread, period, sort, search (0094). */
+ @Get('feed') feed(@Req() req:Request,@Auth() a:AuthContext,@Headers('x-imbc-notice-context') ctx:string|undefined,@Query() raw:unknown){
+  return this.scoped(req,a,ctx,async(tx,token)=>{const q=parseOrThrow(noticeFeedQuery,raw);const lang=q.lang??((LOCALES as readonly string[]).includes(a.user.locale)?a.user.locale:'kk');
+   const list=(v:string[]|undefined)=>v===undefined?null:`{${v.join(',')}}`;
+   const v=(await tx.execute(sql`select public.portal_notice_feed(${a.user.id},${a.user.organizationId},${a.sessionId},${token},${q.limit},${q.offset},${list(q.events)}::text[],${q.unread??false},${q.from??null}::date,${q.to??null}::date,${q.sort},${q.q??null},${list(q.qEvents)}::text[],${lang}) value`)).rows[0]?.value;
+   if(!v)throw denied();return noticeFeedPage.parse(v)});
+ }
+ @Put(':id/read') @HttpCode(200) toggle(@Req() req:Request,@Auth() a:AuthContext,@Headers('x-imbc-notice-context') ctx:string|undefined,@Param('id') id:string,@Body() raw:unknown){
+  const wanted=parseOrThrow(z.uuid(),id),b=parseOrThrow(noticeReadWrite,raw);
+  return this.scoped(req,a,ctx,async(tx,token)=>{const r=await tx.execute(sql`select public.portal_notice_set_read(${a.user.id},${a.user.organizationId},${a.sessionId},${token},${wanted}::uuid,${b.read}) ok`);if(r.rows[0]?.ok!==true)throw new ProblemException(404,'notice_missing','Уведомление не найдено');return {ok:true}});
  }
  @Post('read-all') @HttpCode(200) all(@Req() req:Request,@Auth() a:AuthContext,@Headers('x-imbc-notice-context') ctx:string|undefined){return this.mark(req,a,ctx,null)}
  @Post(':id/read') @HttpCode(200) one(@Req() req:Request,@Auth() a:AuthContext,@Headers('x-imbc-notice-context') ctx:string|undefined,@Param('id') id:string){return this.mark(req,a,ctx,parseOrThrow(z.uuid(),id))}
