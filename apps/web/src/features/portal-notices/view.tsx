@@ -162,7 +162,9 @@ function Inbox({me}:{me:Me}){
  const unread=data?.unread??0;
  const actionsBar=variant==="operator"?<><Button label={t("settingsShort")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/><Button primary label={t("markAllRead")} icon="checks" data-mobile-desktop-only="" disabled={!unread||actions.busy} onClick={()=>void actions.mark().then(ok=>{if(ok)toast(t("allRead"))})}/></>
   :variant==="manufacturer"?<Button label={t("settings")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/>
-  :<>{!small&&!!unread&&<Button label={t("readAll")} icon="checks" disabled={actions.busy} onClick={()=>void actions.mark()}/>}<Button label={t("settings")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/></>;
+  :<>{!small&&!!unread&&<Button label={t("readAll")} icon="checks" disabled={actions.busy} onClick={()=>void actions.mark()}/>}
+   {/* `PortalNotices.page` прототипа: у наблюдателя и директора в шапке только «Прочитать все»; настройки — из колокольчика и «Моего аккаунта» (NOT-*). */}
+   {role!=="observer"&&role!=="director"&&<Button label={t("settings")} icon="gear-six" data-mobile-desktop-only="" onClick={openSettings}/>}</>;
  const sortOptions=(["recent","oldest","unread"] as const).map(value=>({value,label:t("sort."+value)}));
  const f=draft??filters,patch=(next:Partial<Filters>)=>draft?setDraft({...draft,...next}):change(next);
  const toolbar=variant==="operator"&&<MobileFilterDrawer scope="notificationsPage" count={Number(!!(filters.from||filters.to))+Number(filters.sort!=="recent")} desktopPanelClass="filter-panel notification-toolbar"
