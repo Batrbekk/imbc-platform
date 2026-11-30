@@ -5411,6 +5411,9 @@
   },
   "internalProfileSections": {
     "title": "Profile sections",
+    "publishedTitle": "Published catalogue profile",
+    "currentTitle": "Current profile revisions",
+    "comparisonHint": "Each section identifies the revision its details come from. Operators cannot see drafts or revisions under review.",
     "hint": "These records are visible to IMBC. They have not been published in the operator catalogue.",
     "working": "Current draft",
     "pending": "Submitted for review",

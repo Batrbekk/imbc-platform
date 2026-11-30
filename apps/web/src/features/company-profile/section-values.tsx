@@ -5,7 +5,7 @@ import { EmptyState } from "@/portal/ui/empty-state";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
 /** Business display values only: never render internal revision IDs or raw section JSON. */
-export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin" | "organizationName">) {
+export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"> & Partial<Pick<ManufacturerPreview, "organizationName">>) {
   const t = useTranslations("manufacturerPortal"),
     p = useTranslations("profile"),
     e = useTranslations("profileEditor"),
@@ -18,11 +18,11 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
     person = v.sections.personnel,
     fac = v.sections.production;
   const kv = (pairs: [string, ReactNode][]) => (
-    <dl className="profile-kv">
+    <dl>
       {pairs.map(([k, value]) => (
-        <div key={k} className="profile-kv-row">
-          <dt>{k}</dt>
-          <dd>{value ?? "—"}</dd>
+        <div key={k} className="kv-row">
+          <dt className="kv-label">{k}</dt>
+          <dd className="kv-value">{value ?? "—"}</dd>
         </div>
       ))}
     </dl>
@@ -44,7 +44,7 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
       [p("company"), one?.legalInformation.legalName ?? v.organizationName],
       [p("bin"), v.bin],
       [brand("description"), one?.description],
-      [e("productionAddress"), one?.legalInformation.legalAddress],
+      [e("legalAddress"), one?.legalInformation.legalAddress],
       [e("website"), one?.website],
       [e("companyPhone"), one?.companyPhone],
       [e("contactEmail"), one?.contactEmail],

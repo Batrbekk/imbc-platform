@@ -1,4 +1,3 @@
-import { InternalSelectedSections } from "./internal-selected-sections";
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
 import { can, catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
@@ -17,11 +16,13 @@ import type { Me } from "@/lib/session";
 import { buttonClass } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
+import { linkClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
 import { SkeletonCards } from "@/portal/ui/skeleton";
 import { Badge } from "@/portal/ui/badge";
 
 import { WorkProvider, WorkQuick, WorkHistory } from "./private-work";
+import { CURRENT_REVISIONS_ID, InternalSelectedSections } from "./internal-selected-sections";
 import { ProfileAbout } from "./profile-about";
 import { ProfileContacts } from "./profile-contacts";
 import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, profileRights, profileView } from "./profile-data";
@@ -42,27 +43,33 @@ type Props = {
 };
 
 /**
- * Карточка компании: публичная (оператор, наблюдатель) или внутренняя с публикацией — полная рамка; внутренняя без
- * публикации — рамка без навигации и одна карточка «Сведения».
+ * С публикацией — публичные разделы OP-03, без публикации — внутренняя карточка без вкладок.
+ * Администратору отдельно доступны текущие редакции разделов в обоих случаях.
  */
 export function ProfilePage({ company, internal, session, back, onCardUnavailable }: Props) {
+  const adminSections = internal && session?.user.role === "administrator" && session.user.organizationType === "imbc"
+    ? <InternalSelectedSections company={internal} />
+    : null;
   if (company)
     return (
       <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
-        back={back} onCardUnavailable={onCardUnavailable} />
+        adminSections={adminSections} back={back} onCardUnavailable={onCardUnavailable} />
     );
   // Delta v1.4 (owner decision 30.11.2026): the administrator reads the internal card with due diligence too.
-  return internal ? <InternalProfile company={internal} back={back} session={session} showDiligence={session?.user.role === "expert" || session?.user.role === "director" || session?.user.role === "administrator"} /> : null;
+  return internal ? <InternalProfile company={internal} adminSections={adminSections} back={back} session={session}
+    showDiligence={session?.user.role === "expert" || session?.user.role === "director" || session?.user.role === "administrator"} /> : null;
 }
 
 function ProfileFrame({
   company,
   internal,
+  adminSections,
   session,
   back,
   onCardUnavailable,
-}: Omit<Props, "internal"> & { company: CompanyPage | CatalogPublicCompany; internal: boolean }) {
+}: Omit<Props, "internal"> & { company: CompanyPage | CatalogPublicCompany; internal: boolean; adminSections: ReactNode }) {
   const t = useTranslations("portal.company");
+  const editions = useTranslations("internalProfileSections");
   const rights = profileRights(company, session?.user);
   const view = profileView(company, useLocale() as Locale, rights);
   const ownWork = session?.user.role === "operator" && session.user.organizationType === "operator" && session.gates.mfa && session.gates.responsibility && !session.gates.initialNdaRequired && !internal;
@@ -101,6 +108,10 @@ function ProfileFrame({
         {/* У Оператора блока ссылок нет, как в прототипе: заметки, визиты и сотрудничество — в разделе «Работа с
             компанией», запросы — шторкой «Запросить данные» / «Уточнить данные» (OPR-09, OPR-26). */}
         {session?.user.role === "operator" ? null : <ProfileLinks company={company} role={session?.user.role} />}
+        {adminSections && <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="section-title">{editions("publishedTitle")}</h2>
+          <a className={linkClass} href={`#${CURRENT_REVISIONS_ID}`}>{editions("currentTitle")}</a>
+        </header>}
         {tabs.map((key) => (
           <section key={key} id={`sec-${key}`} className="profile-anchor-section" data-profile-section={key}
             aria-label={t(`tab.${key}`)}>
@@ -115,6 +126,7 @@ function ProfileFrame({
             {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}
+        {adminSections}
       </div>
     </section>
   );
@@ -122,8 +134,10 @@ function ProfileFrame({
   return <ProfileRequestProvider me={internal ? undefined : session}>{body}</ProfileRequestProvider>;
 }
 
-/** Внутренняя карточка без публикации (`InternalCompanyOverview`): та же рамка без навигации и одна карточка «Сведения». */
-function InternalProfile({ company, back, showDiligence,session }: { company: CatalogInternalCompany; back: string; showDiligence: boolean;session:Me|undefined }) {
+/** Внутренняя карточка без публикации: та же рамка без навигации; состав разделов зависит от роли. */
+function InternalProfile({ company, back, showDiligence, session, adminSections }: {
+  company: CatalogInternalCompany; back: string; showDiligence: boolean; session: Me | undefined; adminSections: ReactNode;
+}) {
   const t = useTranslations("company");
   const portal = useTranslations("portal.company");
   const profile = useTranslations("profile");
@@ -177,7 +191,7 @@ function InternalProfile({ company, back, showDiligence,session }: { company: Ca
             ) : null}
           </div>
         </section>
-        {session?.user.role === "administrator" && session.user.organizationType === "imbc" && <InternalSelectedSections company={company} name={name} />}
+        {adminSections}
         {session?.user.role==="expert" && session.user.organizationType==="imbc" ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active />:null}
         {showDiligence ? <DiligenceCard profileId={company.profileId} companyName={name} bin={company.bin} /> : null}
       </div>

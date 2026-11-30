@@ -9,22 +9,26 @@ import { contactHref } from "./profile-data";
 /** `profileCard`: карточка раздела с заголовком, необязательным описанием и действием в шапке. */
 export function ProfileCard({
   title,
+  heading: Heading = "h2",
+  sectionKind,
   workKind,
   action,
   description,
   children,
 }: {
   title: string;
+  heading?: "h2" | "h3";
+  sectionKind?: string;
   workKind?: string;
   action?: ReactNode;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="profile-card" data-work-section={workKind}>
+    <section className="profile-card" data-work-section={workKind} data-section-kind={sectionKind}>
       <header className="profile-card-header">
         <div className="min-w-0">
-          <h2>{title}</h2>
+          <Heading>{title}</Heading>
           {description ? (
             <p className="profile-work-description" title={description}>
               {description}

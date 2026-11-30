@@ -1,8 +1,11 @@
 import type { CatalogInternalCompany, ManufacturerPreview } from "@imbc/contracts";
 import { useTranslations } from "use-intl";
+import { ProfileCard } from "./profile-card";
 import { useSectionValues } from "./section-values";
 
-export function InternalSelectedSections({ company, name }: { company: CatalogInternalCompany; name: string }) {
+export const CURRENT_REVISIONS_ID = "admin-current-profile-revisions";
+
+export function InternalSelectedSections({ company }: { company: CatalogInternalCompany }) {
   const t = useTranslations("internalProfileSections");
   const label = useTranslations("profileEditor.sections");
   const sections: ManufacturerPreview["sections"] = {};
@@ -24,13 +27,18 @@ export function InternalSelectedSections({ company, name }: { company: CatalogIn
       case "documents": sections.documents = row.data; break;
     }
   }
-  const values = useSectionValues({bin:company.bin, organizationName:name, sections});
-  return <section className="space-y-4" data-internal-sections="" aria-label={t("title")}>
-    <header><h2 className="section-title">{t("title")}</h2><p className="section-subtitle">{t("hint")}</p></header>
-    {company.selectedSections.map(row => <section className="profile-anchor-section imbc-card p-5" key={row.kind} data-section-kind={row.kind}>
-      <h3 className="section-title">{label(row.kind)}</h3>
-      <p className="section-subtitle">{t(row.basis)}</p>
-      {row.data && values[row.kind]}
-    </section>)}
+  const values = useSectionValues({bin:company.bin, sections});
+  const title = t(company.published ? "currentTitle" : "title");
+  return <section id={CURRENT_REVISIONS_ID} tabIndex={-1} className="profile-anchor-section space-y-4"
+    data-internal-sections="" aria-label={title}>
+    <header><h2 className="section-title">{title}</h2>
+      <p className="section-subtitle">{t(company.published ? "comparisonHint" : "hint")}</p>
+    </header>
+    {company.selectedSections.map(row => (
+      <ProfileCard key={row.kind} sectionKind={row.kind} heading="h3" title={label(row.kind)}
+        description={row.data ? t(row.basis) : undefined}>
+        {row.data ? values[row.kind] : <p className="section-subtitle">{t(row.basis)}</p>}
+      </ProfileCard>
+    ))}
   </section>;
 }
