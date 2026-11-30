@@ -771,6 +771,13 @@
       "when": 1796006854317,
       "tag": "0109_admin_integration_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796007454317,
+      "tag": "0110_director_inquiry_read",
+      "breakpoints": true
     }
   ]
 }

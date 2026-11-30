@@ -35,6 +35,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
     profile: string,
     otherProfile: string;
   const deniedActors: AuthUser[] = [];
+  let director: AuthUser;
   let oldSource: string, oldThread: string, oldMfrSource: string;
   function run<T>(work: (tx: Database, q: QueueDb) => Promise<T>) {
     return withQueueTransaction(pool, async (tx, q) => {
@@ -90,10 +91,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
       await account('operator', office, 'Second private operator'),
       await account('operator', await org('operator'), 'Unrelated operator'),
     ];
-    for (const role of ROLES.filter((r) => ['director', 'admin', 'observer'].includes(r)))
+    // IMBC-18 / NOT-32: the IMBC General Director reads the mailbox; the administrator and observer do not.
+    for (const role of ROLES.filter((r) => ['administrator', 'observer'].includes(r)))
       deniedActors.push(
         await account(role, role === 'observer' ? await org('observer') : expert.organizationId, 'Denied ' + role),
       );
+    director = await account('director', expert.organizationId, 'Read-only director');
     legacy = new OperatorRequestsService(pool, new AuditService(workflow.db), workflow.boss);
     const old = (await legacy.create(
       operators[0]!,
@@ -289,6 +292,66 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
     expect(r.total).toBe(0);
     expect(r.kpis.replied).toBe(1);
     expect(r.tabs.all).toBe(0);
+  });
+  it('IMBC-18 / NOT-32: the IMBC General Director reads exactly the SME projection and every write is refused', async () => {
+    const [op, , foreign] = operators as [AuthUser, AuthUser, AuthUser];
+    const fid = randomUUID(),
+      file = { id: fid, name: 'Oversight drawing.pdf', mimeType: 'application/pdf', sizeBytes: 256, storageKey: randomUUID(), sha256: '2'.repeat(64) };
+    await run((tx) => store.registerAttachment(tx, op, file));
+    const toMaker = (
+      await send(op, { counterparty: 'manufacturer', profileId: profile, subject: 'Oversight maker thread', body: 'Operator question', anonymous: true, attachmentIds: [fid] })
+    ).thread.id;
+    await post(manufacturer, toMaker, 'Maker answer');
+    const toImbc = (await send(op, { counterparty: 'imbc', subject: 'Oversight IMBC thread', body: 'Question for IMBC' })).thread.id;
+    // The same rows, tabs, figures and facets as the SME; only the personal read state is the reader's own.
+    const same = (l: Awaited<ReturnType<typeof list>>) => ({ ...l, asOf: null, unreadCount: null, unreadRepliedCount: null, items: l.items.map((i) => ({ ...i, isRead: null })) });
+    for (const filter of [{ q: 'Oversight' }, { q: 'Oversight', direction: 'direct' }, { q: 'Oversight', status: 'received_reply' }, { type: 'diligence' }])
+      expect(same(await list(director, filter))).toEqual(same(await list(expert, filter)));
+    const view = await list(director, { q: 'Oversight' });
+    expect(view.items.map((i) => i.id).sort()).toEqual([toMaker, toImbc].sort());
+    expect(view.items.find((i) => i.id === toMaker)).toMatchObject({ direction: 'direct', status: 'received_reply', anonymous: true, staffDirect: { operator: expect.any(String), manufacturer: expect.any(String) } });
+    expect(view.tabs.direct).toBe(1);
+    for (const id of [toMaker, toImbc]) {
+      const [mine, sme] = [await detail(director, id), await detail(expert, id)];
+      expect(mine.messages).toEqual(sme.messages);
+      expect({ ...mine.thread, isRead: null }).toEqual({ ...sme.thread, isRead: null });
+      expect(mine.canReply).toBe(false);
+    }
+    expect((await detail(expert, toImbc)).canReply).toBe(true);
+    expect((await detail(director, toMaker)).messages.map((m) => m.body)).toEqual(['Operator question', 'Maker answer']);
+    expect(await run((tx) => store.getAttachment(tx, director, toMaker, fid))).toEqual(await run((tx) => store.getAttachment(tx, expert, toMaker, fid)));
+    // Every write of the director is refused by SQL: create, reply, attachment, personal read marks, delivery targets.
+    const forbidden = { status: 403 };
+    await expect(send(director, { counterparty: 'operator', operatorOrganizationId: op.organizationId, subject: 'Not mine', body: 'Refused' })).rejects.toMatchObject(forbidden);
+    await expect(post(director, toImbc, 'Refused reply')).rejects.toMatchObject(forbidden);
+    await expect(run((tx) => store.registerAttachment(tx, director, { ...file, id: randomUUID(), storageKey: randomUUID() }))).rejects.toMatchObject(forbidden);
+    await expect(run((tx) => store.markRead(tx, director, toImbc, { version: 1, isRead: true }))).rejects.toMatchObject(forbidden);
+    await expect(run((tx) => store.readAll(tx, director, view.asOf))).rejects.toMatchObject(forbidden);
+    await expect(run((tx) => store.recipients(tx, director, { kind: 'operator', q: 'QA' }))).rejects.toMatchObject(forbidden);
+    const traces = (
+      await pool.query(
+        `select (select count(*)::int from portal_inquiry where creator=$1 or last_actor=$1) threads,(select count(*)::int from portal_inquiry_message where sender=$1) messages,
+         (select count(*)::int from portal_inquiry_attachment where owner_id=$1) files,(select count(*)::int from portal_inquiry_read where user_id=$1) marks,
+         (select count(*)::int from portal_inquiry_command where actor=$1) commands,(select count(*)::int from audit_entries where user_id=$1 and action like 'inquiry.%') audit`,
+        [director.id],
+      )
+    ).rows[0];
+    expect(traces).toEqual({ threads: 0, messages: 0, files: 0, marks: 0, commands: 0, audit: 0 });
+    expect((await detail(expert, toImbc)).thread.version).toBe(1);
+    // Neighbouring roles keep their previous audience: an unrelated operator and manufacturer see nothing, the observer is refused.
+    for (const actor of [foreign, outsiderMfr]) {
+      await expect(detail(actor, toMaker)).rejects.toMatchObject({ status: 404 });
+      await expect(detail(actor, toImbc)).rejects.toMatchObject({ status: 404 });
+      await expect(run((tx) => store.getAttachment(tx, actor, toMaker, fid))).rejects.toMatchObject({ status: 404 });
+    }
+    await expect(detail(manufacturer, toImbc)).rejects.toMatchObject({ status: 404 });
+    for (const actor of deniedActors) {
+      await expect(list(actor)).rejects.toMatchObject(forbidden);
+      await expect(detail(actor, toMaker)).rejects.toMatchObject(forbidden);
+    }
+    // The read row alone opens nothing to a director outside IMBC.
+    const stray = await account('director', await org('operator'), 'Director in a foreign organisation');
+    await expect(list(stray)).rejects.toMatchObject(forbidden);
   });
   it('deduplicates concurrent writes, rejects changed keys, separates users and refuses stale read marks', async () => {
     const [op, op2] = operators as [AuthUser, AuthUser];

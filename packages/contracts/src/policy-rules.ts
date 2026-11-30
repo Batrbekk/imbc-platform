@@ -47,12 +47,18 @@ const portalInquiryRules = (['operator','manufacturer','expert'] as const).flatM
   (['inquiry.read','inquiry.write'] as const).map(action => ({
     role, action, dataClass: policyDefaultClass(role,action), condition: role === 'expert' ? 'none' : 'own_organisation', effect: 'allow',
   } satisfies PolicyRuleDefinition)));
+// IMBC-18 / NOT-32: the IMBC General Director reads every inquiry exactly as the SME does. No write row exists:
+// creating, replying, attachments and personal read marks are refused (SQL migration 0110).
+export const DIRECTOR_INQUIRY_READ_RULE = Object.freeze({
+  role: 'director', action: 'inquiry.read', dataClass: 'c_imbc', condition: 'none', effect: 'allow',
+} satisfies PolicyRuleDefinition);
 
 
 /** GEN-10 / v1.4 section 4: one release dataset, including G. Absence of a row always denies. */
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
     ...portalInquiryRules,
+    DIRECTOR_INQUIRY_READ_RULE,
     ...allow('expert', 'none', ['forecast.publish']),
     ...allow('observer','none',['lps.read_open_projects']),
     ...allow('director','none',['dashboard.director_summary']),
@@ -175,7 +181,7 @@ const redesignedAdminReads: ReadonlySet<string> = new Set([
   'catalog.search','dashboard.read','profile.read','external_checks.read','tier.read','tier.read_products','focal_point.read',
 ]);
 export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
-  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' &&
+  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE &&
     !(rule.role === 'administrator' && redesignedAdminReads.has(rule.action)))
     .map(rule => rule.role === 'administrator' && rule.action === 'audit.read'
       ? Object.freeze({ ...rule, condition: 'account_events' as const }) : rule),
