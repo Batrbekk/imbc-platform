@@ -20,6 +20,7 @@ import { EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { FilterChoice } from "@/portal/ui/filter-choice";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
 import { Property } from "@/portal/ui/property";
@@ -47,6 +48,7 @@ export function PortalReferences() {
   const list = applied.list;
   const anchor = useRef<HTMLDivElement>(null);
   const [opened, open] = useState<DictionaryEntry | null>(null);
+  const snapshot = useRef<{ list: typeof params.list; status: typeof params.status } | null>(null);
   const entries = useQuery({
     queryKey: [...REFERENCES_KEY, "entries", applied.list, applied.q.trim(), applied.status, applied.page],
     queryFn: ({ signal }) => api<DictionaryEntriesPage>(entriesPath(applied), { signal }),
@@ -67,38 +69,62 @@ export function PortalReferences() {
   const add = canManage && !closed && <AddEntryDialog dictionary={list} trigger={<Button icon="plus" label={p("add")} />} fallbackFocus={anchor} />;
   return (
     <AnnounceContext.Provider value={announce}>
-      <div className="space-y-5 pt-4" data-cabinet-result="admin-references" data-dictionary={list}>
+      <div className="space-y-5" data-cabinet-result="admin-references" data-dictionary={list}>
         <ActionStatus status={status} onDismiss={dismiss} dismissLabel={t("dismiss")} />
-        <div className="filter-panel admin-toolbar">
-          <Choice
-            id="admin-directory-kind"
-            value={params.list}
-            ariaLabel={t("listLabel")}
-            options={DICTIONARY_CODES.map((code) => ({ value: code, label: t(`list.${code}`) }))}
-            onChange={(value) => {
-              const code = DICTIONARY_CODES.find((c) => c === value);
-              if (code) void setParams({ list: code, q: null, status: null, page: null });
-            }}
-          />
-          <SearchInput
-            value={params.q}
-            placeholder={p("search")}
-            onChange={(value) => void setParams({ q: value || null, page: null }, { limitUrlUpdates: debounce(350) })}
-          />
-          <FilterChoice
-            id="admin-directory-status"
-            label={p("status")}
-            value={applied.status}
-            emptyValue="active"
-            options={DICTIONARY_ENTRY_STATUSES.map((value) => ({ value, label: p(`show.${value}`) }))}
-            onChange={(value) => {
-              const next = DICTIONARY_ENTRY_STATUSES.find((s) => s === value);
-              void setParams({ status: next && next !== "active" ? next : null, page: null });
-            }}
-          />
-          {filtering && <Button small icon="x" label={p("reset")} onClick={() => void setParams({ q: null, status: null, page: null })} />}
-          <div className="admin-toolbar-end">{add}</div>
-        </div>
+        {/* 01.12.2026: на телефоне — поиск и «Фильтры» над нижней шторкой (выбор справочника и состояния), как в прототипе. */}
+        <MobileFilterDrawer
+          scope="adminDir"
+          count={applied.status !== "active" ? 1 : 0}
+          search={
+            <SearchInput
+              value={params.q}
+              placeholder={p("search")}
+              onChange={(value) => void setParams({ q: value || null, page: null }, { limitUrlUpdates: debounce(350) })}
+            />
+          }
+          onOpen={() => {
+            snapshot.current = { list: params.list, status: params.status };
+          }}
+          onApply={() => {
+            snapshot.current = null;
+          }}
+          onCancel={() => {
+            const before = snapshot.current;
+            snapshot.current = null;
+            if (before && (before.list !== params.list || before.status !== params.status))
+              void setParams({ list: before.list, status: before.status, ...(before.list !== params.list ? { q: null } : {}), page: null });
+          }}
+          onReset={() => void setParams({ status: null, page: null })}
+        >
+          {(searchControl) => (
+            <div className="admin-toolbar">
+              <Choice
+                id="admin-directory-kind"
+                value={params.list}
+                ariaLabel={t("listLabel")}
+                options={DICTIONARY_CODES.map((code) => ({ value: code, label: t(`list.${code}`) }))}
+                onChange={(value) => {
+                  const code = DICTIONARY_CODES.find((c) => c === value);
+                  if (code) void setParams({ list: code, q: null, status: null, page: null });
+                }}
+              />
+              {searchControl}
+              <FilterChoice
+                id="admin-directory-status"
+                label={p("status")}
+                value={applied.status}
+                emptyValue="active"
+                options={DICTIONARY_ENTRY_STATUSES.map((value) => ({ value, label: p(`show.${value}`) }))}
+                onChange={(value) => {
+                  const next = DICTIONARY_ENTRY_STATUSES.find((s) => s === value);
+                  void setParams({ status: next && next !== "active" ? next : null, page: null });
+                }}
+              />
+              {!small && filtering && <Button small icon="x" label={p("reset")} onClick={() => void setParams({ q: null, status: null, page: null })} />}
+              {add && <div className="admin-toolbar-end">{add}</div>}
+            </div>
+          )}
+        </MobileFilterDrawer>
         {(closed || mandatory) && <p className="admin-secondary">{closed ? t("closedHint") : t("mandatoryHint")}</p>}
         <div ref={anchor} tabIndex={-1} className="outline-none" aria-label={t(`list.${list}`)}>
           {entries.isError && !data ? (

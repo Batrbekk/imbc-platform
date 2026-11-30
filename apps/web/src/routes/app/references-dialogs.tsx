@@ -262,6 +262,7 @@ function EntryForm<TInput>({
 
   return (
     <DialogForm
+      icon={mode === "create" ? "plus" : "pencil-simple"}
       title={
         mode === "create"
           ? t("addTitle")

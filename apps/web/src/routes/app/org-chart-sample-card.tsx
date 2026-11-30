@@ -6,18 +6,16 @@ import {
   orgChartSampleUploadSchema,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
-import { DownloadIcon, UploadIcon } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { type AppFormat, useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import { buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 
 import { useAdminAction } from "./admin-actions";
 import { ORG_CHART_SAMPLE_KEY, useReferenceProblemMessage } from "./references-actions";
@@ -78,53 +76,54 @@ export function OrgChartSampleCard({ canManage }: { canManage: boolean }) {
   const failure = tooLarge ? t("errors.file_too_large") : upload.isError ? problem(upload.error) : null;
   const current = state.data?.current ?? null;
   return (
-    <Card className="@container">
-      <CardHeader>
-        <CardTitle role="heading" aria-level={2} className="text-base">
-          {t("sample.title")}
-        </CardTitle>
-        <CardDescription>{t("sample.hint")}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    // 01.12.2026: карточка портала (`imbc-card admin-section`, кнопки F.btn), как «Статус интеграций» рядом, а не Card shadcn.
+    <section className="imbc-card admin-section flex flex-col gap-4" data-org-chart-sample="">
+      <header>
+        <h2 className="section-title">{t("sample.title")}</h2>
+        <p className="section-subtitle">{t("sample.hint")}</p>
+      </header>
+      <div className="flex flex-col gap-4">
         {state.isError ? (
           <Alert variant="destructive">
             <AlertDescription>{t("sample.loadError")}</AlertDescription>
             <div className="mt-2">
-              <Button size="sm" variant="outline" onClick={() => void state.refetch()}>
+              <button type="button" className={buttonClass({ small: true })} onClick={() => void state.refetch()}>
                 {common("retry")}
-              </Button>
+              </button>
             </div>
           </Alert>
         ) : state.isPending ? (
           <Skeleton className="h-16" />
         ) : (
-          <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             {current ? (
               <CurrentSample file={current} format={format} />
             ) : (
-              <p className="text-muted-foreground">{t("sample.none")}</p>
+              <p className="admin-secondary">{t("sample.none")}</p>
             )}
-            <div className="flex flex-col gap-2 @lg:flex-row @lg:shrink-0">
+            <div className="flex flex-wrap gap-2">
               {current?.contentAvailable && (
                 // Обычная ссылка на API: браузер скачивает файл, а не React Router. `cn` сводит конфликт
                 // `border-transparent` и `border-border` у outline: без него у ссылки нет рамки, как у кнопки рядом.
-                <a className={cn(buttonVariants({ variant: "outline" }))} href={CURRENT_CONTENT_URL}>
-                  <DownloadIcon aria-hidden="true" />
+                <a className={buttonClass()} href={CURRENT_CONTENT_URL}>
+                  <Icon name="download-simple" />
                   {t("sample.download")}
                 </a>
               )}
               {canManage && (
                 <>
-                  <Button
-                    variant={current ? "outline" : "default"}
-                    // Кнопка остаётся в порядке Tab, пока файл уходит: фокус не теряется.
-                    focusableWhenDisabled
-                    disabled={upload.isPending}
-                    onClick={() => picker.current?.click()}
+                  <button
+                    type="button"
+                    className={buttonClass({ primary: !current })}
+                    // Кнопка остаётся в порядке Tab, пока файл уходит: фокус не теряется (aria-disabled вместо disabled).
+                    aria-disabled={upload.isPending || undefined}
+                    onClick={() => {
+                      if (!upload.isPending) picker.current?.click();
+                    }}
                   >
-                    {upload.isPending ? <Spinner aria-hidden="true" /> : <UploadIcon aria-hidden="true" />}
+                    {upload.isPending ? <Spinner aria-hidden="true" /> : <Icon name="upload-simple" />}
                     {upload.isPending ? t("sample.uploading") : current ? t("sample.replace") : t("sample.upload")}
-                  </Button>
+                  </button>
                   <input
                     ref={picker}
                     type="file"
@@ -145,8 +144,8 @@ export function OrgChartSampleCard({ canManage }: { canManage: boolean }) {
             <AlertDescription>{failure}</AlertDescription>
           </Alert>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 

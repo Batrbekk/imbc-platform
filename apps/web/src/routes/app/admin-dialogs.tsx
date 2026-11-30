@@ -18,8 +18,6 @@ import {
 } from "react";
 import { useTranslations } from "use-intl";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -35,7 +33,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
-import { Button as PortalButton } from "@/portal/ui/button";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { Field as PortalField, inputClass } from "@/portal/ui/field";
 import { Panel } from "@/portal/ui/panel";
 
@@ -77,10 +76,12 @@ export function AdminDialog({
       }}
     >
       {trigger && <DialogTrigger render={trigger} />}
+      {/* 01.12.2026: окно в рамке шторки портала (`final-dialog`): 640 px, шапка и подвал с границей, тело прокручивается. */}
       <DialogContent
         showCloseButton={false}
         finalFocus={finalFocus}
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
+        data-admin-dialog=""
+        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-[14px] bg-white p-0 text-[13px] text-slate-900 shadow-xl ring-0 sm:max-w-[640px]"
       >
         {children}
       </DialogContent>
@@ -103,8 +104,11 @@ export function DialogForm({
   error,
   focusRequest,
   onSubmit,
+  icon,
   children,
 }: {
+  /** Значок в шапке, как у шторки портала. */
+  icon?: string;
   title: string;
   description?: string;
   submitLabel: string;
@@ -128,25 +132,32 @@ export function DialogForm({
     onSubmit();
   };
   return (
-    <form ref={formRef} onSubmit={submit} noValidate className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle className="leading-snug wrap-anywhere">{title}</DialogTitle>
-        {description && <DialogDescription className="wrap-anywhere">{description}</DialogDescription>}
+    <form ref={formRef} onSubmit={submit} noValidate className="flex min-h-0 flex-col">
+      <DialogHeader className="flex flex-row items-center gap-3 border-b border-border px-6 py-4 text-left">
+        {icon && (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft text-primary">
+            <Icon name={icon} />
+          </span>
+        )}
+        <DialogTitle className="font-heading text-[20px] font-bold leading-snug text-slate-900 wrap-anywhere">{title}</DialogTitle>
       </DialogHeader>
-      <FieldGroup className="gap-4">{children}</FieldGroup>
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      <DialogFooter>
-        <DialogClose disabled={pending} render={<Button type="button" variant="outline" />}>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        {description && <DialogDescription className="text-[12px] leading-relaxed text-slate-500 wrap-anywhere">{description}</DialogDescription>}
+        <FieldGroup className="gap-4">{children}</FieldGroup>
+        {error && (
+          <p className="admin-error" role="alert" data-dialog-error="">
+            {error}
+          </p>
+        )}
+      </div>
+      <DialogFooter className="mx-0 mb-0 flex-row flex-wrap items-center justify-between gap-3 rounded-none border-t border-border bg-white px-6 py-4">
+        <DialogClose disabled={pending} render={<button type="button" className={buttonClass()} />}>
           {cancelLabel ?? t("cancel")}
         </DialogClose>
-        <Button type="submit" disabled={pending || submitDisabled}>
+        <button type="submit" className={buttonClass({ primary: true })} disabled={pending || submitDisabled}>
           {pending && <Spinner aria-hidden="true" />}
           {submitLabel}
-        </Button>
+        </button>
       </DialogFooter>
     </form>
   );
