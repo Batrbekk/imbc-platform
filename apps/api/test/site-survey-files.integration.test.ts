@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { companyPageSchema, ROLES, type Role, type SiteSurveyRecordView } from '@imbc/contracts';
+import { catalogInternalCompanySchema, companyPageSchema, ROLES, type Role, type SiteSurveyRecordView } from '@imbc/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Redis } from 'ioredis';
@@ -372,8 +372,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const http = await stand(actors[role]);
         await denies(http, first.reportFileId!, role);
         expect((await http.get(content(current.reportFileId!, 1), role)).status).toBe(200);
-        const page = companyPageSchema.parse(await (await http.get(company(g), role)).json());
-        expect(page.siteSurvey?.report.fileId).toBe(replacement.fileId);
+        const card = await http.get(company(g), role);
+        expect(card.status).toBe(200);
+        const raw = await card.json();
+        const page = role === 'administrator' ? catalogInternalCompanySchema.parse(raw).published : companyPageSchema.parse(raw);
+        expect(page?.siteSurvey?.report.fileId).toBe(replacement.fileId);
       }
     });
     it('a newer No does not cancel an older eligible Yes; expiring the newest Yes falls back to the older report', async () => {
