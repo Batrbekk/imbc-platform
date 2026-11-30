@@ -36,12 +36,15 @@ export async function manufacturerDevelopmentHttp(owner: pg.Pool, runtime: pg.Po
       [randomUUID()],
     )
   ).rows[0]!;
-  const product = (
-    await runtime.query(
+  // These PostgreSQL functions retain their historical names. Only an active IMBC expert
+  // may publish technical requirements; NDA management does not grant publication.
+  const createTechnicalProduct = (actorId: string) =>
+    runtime.query(
       "select public.technical_requirements_admin_product($1,$2,null,'create',$3,'Synthetic pump',null,null,null,null) as item",
-      [admin.id, expert.organizationId, group.id],
-    )
-  ).rows[0]!.item;
+      [actorId, expert.organizationId, group.id],
+    );
+  await expect(createTechnicalProduct(admin.id)).rejects.toMatchObject({ code: '42501' });
+  const product = (await createTechnicalProduct(expert.id)).rows[0]!.item;
   const pdf = readFileSync(new URL('../fixtures/files/sample.pdf', import.meta.url));
   const file = (
     await owner.query(
@@ -52,17 +55,19 @@ export async function manufacturerDevelopmentHttp(owner: pg.Pool, runtime: pg.Po
   const version = (
     await owner.query(
       "insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at,uploaded_by) values($1,1,'fixture.pdf',$2,'application/pdf','application/pdf',$3,$4,now(),$5) returning id",
-      [file.id, pdf.length, createHash('sha256').update(pdf).digest('hex'), randomUUID(), admin.id],
+      [file.id, pdf.length, createHash('sha256').update(pdf).digest('hex'), randomUUID(), expert.id],
     )
   ).rows[0]!;
-  await runtime.query("select public.technical_requirements_admin_file($1,$2,$3,'str',null,$4,$5,$6,null)", [
-    admin.id,
+  const publishStr = (actorId: string) => runtime.query("select public.technical_requirements_admin_file($1,$2,$3,'str',null,$4,$5,$6,null)", [
+    actorId,
     expert.organizationId,
     product.id,
     file.id,
     version.id,
     preparedTechnicalRequirementsStatement,
   ]);
+  await expect(publishStr(admin.id)).rejects.toMatchObject({ code: '42501' });
+  await publishStr(expert.id);
   await agar.decide(
     expert,
     g.profile,
