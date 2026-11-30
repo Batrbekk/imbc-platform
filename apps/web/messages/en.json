@@ -745,6 +745,7 @@
       "operator_work_created": "Company work record added",
       "operator_work_deleted": "Company work record deleted",
       "operator_work_updated": "Company work record updated",
+      "operator_work_migrated": "Company work record moved from the earlier section",
       "portal_settings_changed": "Portal settings changed",
       "profile_freshness_accepted_change": "Change accepted on freshness confirmation",
       "profile_freshness_certificate": "Freshness: certificate expired",
@@ -5393,7 +5394,17 @@
       "loading": "Loading operator records…",
       "empty": "No operator records yet.",
       "previous": "Previous",
-      "next": "Next"
+      "next": "Next",
+      "pageNote": "Operator notes",
+      "pageVisit": "Operator visits",
+      "hintNote": "Notes operators keep in Company activity, including those moved from the earlier pages. Visible to the operator organisation, IMBC SMEs and the IMBC general director.",
+      "hintVisit": "Visits operators record in Company activity, including those moved from the earlier pages. Visible to the operator organisation, IMBC SMEs and the IMBC general director.",
+      "tabs": "Operator records",
+      "backCompany": "Back to company",
+      "forbidden": "These operator records are not available to your role.",
+      "decision": "Earlier IMBC decision:",
+      "author": "{author} · {organization}",
+      "attachments": "Attachments"
     },
     "short": {
       "cooperation": "Status",

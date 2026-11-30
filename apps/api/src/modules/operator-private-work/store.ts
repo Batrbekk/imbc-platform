@@ -35,15 +35,20 @@ export async function listStaffWork(tx: Database, profileId: string, kind: 'note
       select jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'mimeType',f.media_type,'sizeBytes',f.size_bytes)
         order by f.created_at,f.id)
       from operator_relation_files f where f.entry_id=e.id and f.removed_at is null
-    ),'[]'::jsonb) else '[]'::jsonb end attachments
+    ),'[]'::jsonb) else '[]'::jsonb end attachments,
+    v.decision::text "legacyDecision"
     from operator_company_relations r
     join operator_relation_entries e on e.relation_id=r.id
     join user_accounts u on u.id=e.author_user_id
     join organizations o on o.id=r.operator_organization_id and o.type='operator'
+    left join operator_visit_mark v on e.migrated_from='operator_visit_mark' and v.id=e.migrated_from_id
     where r.profile_id=${profileId} and e.kind=${kind} and e.deleted_at is null
     order by e.event_date desc,e.created_at desc,e.id desc limit ${staffWorkPageSize + 1} offset ${offset}
   `);
-  return staffWorkPageSchema.parse({ items: result.rows.slice(0, staffWorkPageSize), hasMore: result.rows.length > staffWorkPageSize });
+  // IMBC-04: the decision on a visit moved from the earlier page is read live from that mark, for IMBC readers only.
+  const items = result.rows.slice(0, staffWorkPageSize).map(({ legacyDecision, ...row }) =>
+    legacyDecision === null || legacyDecision === undefined ? row : { ...row, legacyDecision });
+  return staffWorkPageSchema.parse({ items, hasMore: result.rows.length > staffWorkPageSize });
 }
 export async function relation(tx: Database, a: AuthUser, p: string, ensure: boolean) {
   if (ensure)

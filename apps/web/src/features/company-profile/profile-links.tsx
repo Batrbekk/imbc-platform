@@ -11,8 +11,8 @@ import { TierChangePanel } from "@/features/profile-tier/tier-change-panel";
 
 /**
  * Блок «Работа с компанией»: слот `options.profileActions` прототипа в разметке `section.imbc-card.sme-block`.
- * Ссылки на страницы, которые профиль открывал и раньше (заметки, запросы, сотрудничество, визиты, записи IMBC);
- * условия те же, что были в карточке (GEN-08: интерфейс только прячет, права решает сервер). Нет ссылок — нет блока.
+ * Ссылки на страницы IMBC (заметки и визиты операторов, сотрудничество, записи IMBC); у Оператора и директора блока
+ * нет (их записи — в разделах профиля). GEN-08: интерфейс только прячет, права решает сервер. Нет ссылок — нет блока.
  */
 export function ProfileLinks({ company, role, name, unpublished }: {
   company: { profileId: string; tier?: ProfileTier | null; siteSurveyed?: boolean | null };
@@ -30,7 +30,6 @@ export function ProfileLinks({ company, role, name, unpublished }: {
     small = useSmallScreen(),
     [tierOpen, setTierOpen] = useState(false);
   const notes = useTranslations("operatorNotes");
-  const requests = useTranslations("operatorRequests");
   const cooperation = useTranslations("operatorCooperation");
   const visits = useTranslations("operatorVisits");
   const diligence = useTranslations("diligence");
@@ -42,29 +41,18 @@ export function ProfileLinks({ company, role, name, unpublished }: {
 
   const id = company.profileId;
   const from = `/companies/${id}`;
-  const operator = role === "operator";
   // Эксперт и директор IMBC: сведения due diligence, обследования, записи и AGAR/CDP.
   const showDiligence = ["expert", "director"].includes(role) && can(role, "imbc_records.read") !== null;
   const items: { key: string; label: string; to: string; state?: unknown }[] = [];
-  if (["operator", "expert", "director"].includes(role) && can(role, "operator_notes.read") !== null)
-    items.push({
-      key: "notes",
-      label: notes("title"),
-      to: `/companies/${id}/operator-notes`,
-      state: { from, companyFrom: (origin.state as { from?: unknown } | null)?.from },
-    });
-  if (operator && can(role, "operator_request.send") !== null)
-    items.push({ key: "request", label: requests("titleManufacturer"), to: `/operator/requests/manufacturer?profile=${id}` });
-  if (operator && can(role, "imbc_request.send") !== null)
-    items.push({ key: "imbc-request", label: requests("titleImbc"), to: `/operator/requests?profile=${id}` });
-  if (operator && can(role, "operator_marks.write") !== null)
-    items.push({ key: "cooperation", label: cooperation("title"), to: `/companies/${id}/operator-cooperation` });
+  // Owner's decision 30.11.2026 (delta v1.4): operator notes and visits are read in the operator records page, which
+  // shows the section «Работа с компанией» with the records moved from the earlier pages (migration 0107).
+  const companyState = { from, companyFrom: (origin.state as { from?: unknown } | null)?.from };
+  if (["expert", "director"].includes(role) && can(role, "operator_notes.read") !== null)
+    items.push({ key: "notes", label: notes("title"), to: `/companies/${id}/operator-activity?kind=note`, state: companyState });
   if (showDiligence && can(role, "works_with.read_who") !== null)
     items.push({ key: "imbc-cooperation", label: cooperation("title"), to: `/imbc/profiles/${id}/operator-cooperation` });
-  if (operator && can(role, "operator_marks.write") !== null)
-    items.push({ key: "visits", label: visits("title"), to: `/companies/${id}/operator-visits` });
   if (showDiligence) {
-    items.push({ key: "imbc-visits", label: visits("title"), to: `/imbc/profiles/${id}/operator-visits` });
+    items.push({ key: "imbc-visits", label: visits("title"), to: `/companies/${id}/operator-activity?kind=visit`, state: companyState });
     items.push({ key: "diligence", label: diligence("open"), to: `/imbc/profiles/${id}/due-diligence` });
     items.push({ key: "surveys", label: survey("openSurveys"), to: `/imbc/profiles/${id}/site-surveys` });
     items.push({ key: "records", label: records("open"), to: `/imbc/profiles/${id}/records` });
@@ -127,39 +115,5 @@ export function ProfileLinks({ company, role, name, unpublished }: {
         ))}
       </div>
     </section>
-  );
-}
-
-/**
- * Оператор: ссылки на прежние страницы заметок, визитов и сотрудничества — тихой строкой под разделом «Работа с
- * компанией». Записи этих страниц лежат в прежних таблицах и в новый раздел не перенесены; блока кнопок
- * `section.sme-block` у Оператора прототипа нет (OPR-09, GEN-08: права решает сервер).
- */
-export function OperatorLegacyLinks({ profileId }: { profileId: string }) {
-  const t = useTranslations("portal.company");
-  const notes = useTranslations("operatorNotes");
-  const cooperation = useTranslations("operatorCooperation");
-  const visits = useTranslations("operatorVisits");
-  const origin = useLocation();
-  const from = `/companies/${profileId}`;
-  const items = [
-    can("operator", "operator_notes.read") !== null
-      ? { key: "notes", label: notes("title"), to: `${from}/operator-notes`, state: { from, companyFrom: (origin.state as { from?: unknown } | null)?.from } }
-      : null,
-    can("operator", "operator_marks.write") !== null ? { key: "visits", label: visits("title"), to: `${from}/operator-visits`, state: { from } } : null,
-    can("operator", "operator_marks.write") !== null
-      ? { key: "cooperation", label: cooperation("title"), to: `${from}/operator-cooperation`, state: { from } }
-      : null,
-  ].filter((item) => item !== null);
-  if (!items.length) return null;
-  return (
-    <nav className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500" aria-label={t("legacyRecords")} data-operator-legacy-links="">
-      <span>{t("legacyRecords")}:</span>
-      {items.map((item) => (
-        <Link key={item.key} className="hover:underline text-primary" to={item.to} state={item.state}>
-          {item.label}
-        </Link>
-      ))}
-    </nav>
   );
 }

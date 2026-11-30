@@ -10,6 +10,26 @@ import { stubApi, type ApiReply } from "./support/api";
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
 import kk from "../messages/kk.json";
+// Owner's decision 30.11.2026 (delta v1.4): «Прежние обращения» are gone — `?archive=1` on a mailbox address now opens
+// the mailbox, where the earlier requests are threads (migration 0065). The register below stays the IMBC General
+// Director's request page, and its behaviour for every audience is still pinned here: the earlier addresses mount it.
+vi.mock("@/router", async (load) => {
+  const actual = await load<typeof import("@/router")>();
+  const { RequestsPage } = await import("@/features/operator-requests/page");
+  const pages: Record<string, () => React.JSX.Element> = {
+    "operator/requests": () => <RequestsPage family="imbc" audience="operator" />,
+    "operator/requests/manufacturer": () => <RequestsPage family="manufacturer" audience="operator" />,
+    "imbc/requests": () => <RequestsPage family="imbc" audience="staff" />,
+    "imbc/requests/operator": () => <RequestsPage family="manufacturer" audience="staff" />,
+    "manufacturer/requests": () => <RequestsPage family="manufacturer" audience="manufacturer" />,
+  };
+  const swap = (items: RouteObject[]): RouteObject[] =>
+    items.map((r) => {
+      const page = r.path ? pages[r.path] : undefined;
+      return { ...r, ...(page ? { lazy: async () => ({ Component: page }) } : {}), ...(r.children ? { children: swap(r.children) } : {}) } as RouteObject;
+    });
+  return { ...actual, routes: swap(actual.routes) };
+});
 // Имя пользователя есть и в меню аккаунта оболочки; проверки имени автора — по странице, без него.
 const PAGE = { ignore: "script, style, #account-menu *" };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,

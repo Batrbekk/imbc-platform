@@ -343,7 +343,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
         { requested: true, expectedRequestId: null, expectedUpdatedAt: null },
         randomUUID(),
       );
-    expect(await (await req('operator')).json()).toMatchObject({ cooperation: null, legacyPending: true });
+    // Owner's decision 30.11.2026 (migration 0107): a request of the earlier page is the operator's own record in the
+    // section; its personal value is shown at once, the official one still waits for IMBC (OPR-19/20).
+    expect(await (await req('operator')).json()).toMatchObject({
+      cooperation: true,
+      legacyPending: true,
+      review: { requested: true, confirmed: null, decision: 'waiting' },
+    });
     const waiting = await legacy.read(e, profile, mark.id);
     await legacy.decide(
       e,
@@ -451,7 +457,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     await decideFor(actors.operator!, 'validated');
     expect(await rows()).toBe(1);
     expect((await req('other')).status).toBe(200);
-    expect(await (await req('other')).json()).toMatchObject({ items: [] });
+    // The other operator's request of the earlier page is its own cooperation record in the section (migration 0107).
+    expect(await (await req('other')).json()).toMatchObject({
+      items: [expect.objectContaining({ kind: 'cooperation', cooperation: true, own: true })],
+    });
   });
   it('OP-02/OP-06 selects the same tenant’s work in search, CSV and a scheduled report, without private columns', async () => {
     const actor = actors.operator!,

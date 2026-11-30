@@ -72,6 +72,11 @@ export const staffWorkPageSchema = z.strictObject({
     date: z.iso.date(),
     text: z.string(),
     attachments: z.array(workFileSchema),
+    /**
+     * A visit moved from the earlier page (migration 0107, owner's decision 30.11.2026) keeps the IMBC decision it had
+     * there (IMBC-04: visible to IMBC only). New visits are saved without a decision (delta v1.4, OPR-21).
+     */
+    legacyDecision: z.enum(['waiting', 'validated', 'rejected']).optional(),
   })),
   hasMore: z.boolean(),
 });

@@ -82,7 +82,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
       operator_marks: 'write',
       operator_note: 'created deleted',
       operator_notes: 'read write',
-      operator_work: 'created updated deleted file_uploaded',
+      operator_work: 'created updated deleted file_uploaded migrated',
       manufacturer: 'archived restored',
     }),
   ],

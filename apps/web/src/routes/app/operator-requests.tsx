@@ -1,4 +1,4 @@
-import { Link, useLocation, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { RequestsPage } from "@/features/operator-requests/page";
 import { InboxPage } from "@/features/portal-inquiries/page";
@@ -17,13 +17,22 @@ function MailboxRoute({
   const role = audience === "staff" ? "expert" : audience;
   if (audience === "staff" && me.isPending) return <p role="status">{t("loading")}</p>;
   const alias = location.pathname.endsWith("/inbox");
+  // Owner's decision 30.11.2026 (delta v1.4): «Прежние обращения» are gone. The earlier requests are threads of the
+  // mailbox (bridged by migration 0065, visible to their participants), so `?archive=1` opens the mailbox.
   if (
-    params.get("archive") !== "1" &&
-    (audience !== "staff" ||
-      me.data?.user.role === "expert" ||
-      ((alias || params.get("inbox") === "1") && me.data?.user.role !== "director"))
-  )
+    audience !== "staff" ||
+    me.data?.user.role === "expert" ||
+    ((alias || params.get("inbox") === "1") && me.data?.user.role !== "director")
+  ) {
+    if (params.has("archive")) {
+      const next = new URLSearchParams(params);
+      next.delete("archive");
+      const query = next.toString();
+      return <Navigate to={location.pathname + (query ? "?" + query : "")} replace state={location.state} />;
+    }
     return <InboxPage audience={role} initialKind={family} />;
+  }
+  // The IMBC General Director has no mailbox of the new section (portal_inquiry_actor): the request register stays.
   return (
     <>
       {me.data?.user.role === role ? (

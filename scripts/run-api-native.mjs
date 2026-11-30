@@ -687,6 +687,7 @@ export async function runNative(options = {}) {
           release2_technical_requirements_read: "current",
           release2_agar_requests: "current",
           release2_export_subscriptions: "current",
+          owner_rulings_30_11: "current",
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
           captured_process: "process",

@@ -70,10 +70,12 @@ export const routes: RouteObject[] = [
             handle: { title: "agarCdp.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/agar-cdp"), (m) => m.Component),
           },
+          // Owner's decision 30.11.2026 (delta v1.4): the earlier operator pages are gone; their records are in
+          // «Работа с компанией» (migration 0107). The old addresses send the operator there and IMBC to its records.
           {
             path: "companies/:profileId/operator-cooperation",
-            handle: { title: "operatorCooperation.title", preserveTransientSession: true } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/operator-cooperation"), (m) => m.Component),
+            handle: { title: "operatorCooperation.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/features/company-profile/staff-activity-page"), (m) => m.EarlierCooperationPage),
           },
           {
             path: "imbc/profiles/:profileId/operator-cooperation",
@@ -82,18 +84,23 @@ export const routes: RouteObject[] = [
           },
           {
             path: "companies/:profileId/operator-visits",
-            handle: { title: "operatorVisits.title", preserveTransientSession: true } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/operator-visits"), (m) => m.Component),
+            handle: { title: "operatorVisits.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/features/company-profile/staff-activity-page"), (m) => m.EarlierVisitsPage),
           },
           {
             path: "imbc/profiles/:profileId/operator-visits",
-            handle: { title: "operatorVisits.title", preserveTransientSession: true } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/operator-visit-reviews"), (m) => m.Component),
+            handle: { title: "operatorVisits.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/features/company-profile/staff-activity-page"), (m) => m.EarlierVisitsPage),
           },
           {
             path: "companies/:profileId/operator-notes",
-            handle: { title: "operatorNotes.title", preserveTransientSession: true } satisfies AppRouteHandle,
-            lazy: lazyPage(() => import("@/routes/app/operator-notes"), (m) => m.Component),
+            handle: { title: "operatorNotes.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/features/company-profile/staff-activity-page"), (m) => m.EarlierNotesPage),
+          },
+          {
+            path: "companies/:profileId/operator-activity",
+            handle: { title: "privateWork.staff.tabs" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/features/company-profile/staff-activity-page"), (m) => m.StaffActivityPage),
           },
           {
             path: "imbc/profiles/:profileId/records",

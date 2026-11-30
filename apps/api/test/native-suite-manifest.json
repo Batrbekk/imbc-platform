@@ -244,6 +244,9 @@
       "test/initial-import.integration.test.ts",
       "test/catalog-full.integration.test.ts"
     ],
+    "owner_rulings_30_11": [
+      "test/operator-work-migration.integration.test.ts"
+    ],
     "migration_invites": [
       "test/migration-invites.integration.test.ts"
     ]
