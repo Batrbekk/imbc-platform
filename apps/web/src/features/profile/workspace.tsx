@@ -110,7 +110,7 @@ export function ProfileWorkspace({
   const canBeginEdit = (state?.profileStatus ?? summary?.profileStatus) === "verified" && !privateReturn && !locked;
   // As in the prototype, the sidebar offers «Отправить изменения» only in edit mode; saved, unsent changes
   // are announced in the section (MAN-46) and sent after «Редактировать профиль».
-  const editing = canBeginEdit && editFlag;
+  const editing = Boolean(canBeginEdit && editFlag);
   const setEditing = (value: boolean) => client.setQueryData(editKey, value);
   useEffect(() => {
     if (summary && state && !canBeginEdit && editFlag) client.setQueryData(editKey, false);
