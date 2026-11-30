@@ -5087,6 +5087,7 @@
       "fileUnavailableHint": "Версия документа для этой компании пока недоступна",
       "documentDetails": "Подробности документа: {name}",
       "documentFileName": "Файл",
+      "documentDetailsShort": "Подробнее",
       "registryExtract": "Выписка из единого реестра",
       "download": "Скачать",
       "contactUnavailable": "Контакт недоступен",

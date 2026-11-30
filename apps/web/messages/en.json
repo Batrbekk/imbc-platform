@@ -5087,6 +5087,7 @@
       "fileUnavailableHint": "The document for this company is unavailable",
       "documentDetails": "Document details: {name}",
       "documentFileName": "File",
+      "documentDetailsShort": "Details",
       "registryExtract": "Unified register extract",
       "download": "Download",
       "contactUnavailable": "Contact Details Unavailable",

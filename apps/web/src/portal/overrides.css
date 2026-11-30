@@ -163,6 +163,8 @@
 /* OPR-09, NFR-14: document details (issuer, dates, group, verification, file name) open by tap instead of a hover-only
  * tooltip, so they are reachable on a phone. The prototype card has no such control; at rest the card stays two lines. */
 .profile-document-item--details { flex-wrap: wrap; }
+/* An open card grows; its neighbour in the grid row keeps its resting height instead of stretching. */
+.profile-documents-grid:has(> .profile-document-item[data-open]) { align-items: start; }
 .profile-document-details-toggle {
   display: inline-flex;
   align-items: center;
@@ -180,6 +182,7 @@
 .profile-document-details-toggle:hover { background: var(--muted); color: var(--foreground); }
 .profile-document-details-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .profile-document-details-toggle > .ph { transition: transform .15s ease; }
+.profile-document-details-label { display: none; }
 .profile-document-details-toggle[data-panel-open] > .ph { transform: rotate(180deg); }
 .profile-document-details {
   flex: 0 0 100%;
@@ -194,3 +197,11 @@
 .profile-document-details > div { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 8px; }
 .profile-document-details dt { color: var(--muted-foreground); }
 .profile-document-details dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
+/* On a phone the details button would squeeze the title column: the text keeps the first row, the buttons move to the
+ * second (details under the text, download on the right), so the resting card stays readable at 375 px. */
+@media (max-width: 640px) {
+  .profile-document-item--details > .min-w-0 { flex: 1 1 calc(100% - 50px); }
+  .profile-document-item--details > .profile-document-details-toggle { margin-left: 42px; width: auto; gap: 6px; padding: 0 12px; font-size: 12px; font-weight: 500; }
+  .profile-document-item--details > :is(a, .profile-file-unavailable) { margin-left: auto; }
+  .profile-document-details-label { display: inline; }
+}

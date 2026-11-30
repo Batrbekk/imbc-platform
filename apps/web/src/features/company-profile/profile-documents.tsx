@@ -103,6 +103,9 @@ function DocumentCard({ title, lines, file, details }: { title: string; lines: R
         aria-label={t("documentDetails", { name: title })}
         title={t("documentDetails", { name: title })}
       >
+        <span className="profile-document-details-label" aria-hidden="true">
+          {t("documentDetailsShort")}
+        </span>
         <Icon name="caret-down" />
       </CollapsibleTrigger>
       <ProfileFile file={file} name={title} />
