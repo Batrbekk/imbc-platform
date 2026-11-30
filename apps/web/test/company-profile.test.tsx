@@ -26,7 +26,7 @@ const API = `/api/v1/catalog/companies/${ID}`;
 const company = en.portal.company;
 const privateFixtures = { [`GET /api/v1/operator/companies/${ID}/work`]: { body: {cooperation:null,legacyPending:false,review:null,items:[],counts:{cooperation:0,visit:0,note:0}} } };
 
-type Role = "operator" | "observer" | "expert" | "director";
+type Role = "operator" | "observer" | "expert" | "director" | "administrator";
 
 function me(role: Role): Me {
   const type = role === "operator" || role === "observer" ? role : "imbc";

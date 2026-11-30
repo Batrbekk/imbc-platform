@@ -1,0 +1,12 @@
+// MAN-26; delta to production and version-bound file storage (0098).
+Table production_photo {
+  id uuid [pk]
+  production_id uuid [not null]
+  organization_id uuid [not null]
+  file_object_id uuid [not null]
+  position_in_list integer [not null, default: 0]
+  category text [not null, default: 'inside', note: 'outside, plan, inside. Existing rows keep their previous order and are assigned inside.']
+  caption text [note: 'Optional, at most 200 characters.']
+}
+Ref: production_photo.(production_id, organization_id) > production.(id, organization_id)
+Ref: production_photo.(file_object_id, organization_id) > file_object.(id, organization_id)

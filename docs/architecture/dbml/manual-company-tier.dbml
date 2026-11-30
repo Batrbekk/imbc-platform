@@ -1,0 +1,11 @@
+// IMBC-19…21; owner decision 2026-11-30. Delta to the existing profile, accounts and audit model (0095).
+Table profile_tier_selection {
+  profile_id uuid [pk]
+  organization_id uuid [not null]
+  tier profile_tier [not null, note: 'tier_1, tier_2 or tier_3 for the company; distinct from AGAR certification of one product.']
+  source text [not null, note: 'initial_review or manual']
+  chosen_by uuid [not null, ref: > user_accounts.id]
+  chosen_at timestamptz [not null, default: `now()`]
+  Note: 'Current explicit choice. Old and new values, the actor and time are recorded in audit_entries. Without a choice the previous inspection-based calculation is retained. No historical profile is backfilled.'
+}
+Ref: profile_tier_selection.(profile_id, organization_id) > manufacturer_profile.(id, organization_id) [delete: cascade]
