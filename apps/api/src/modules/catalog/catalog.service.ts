@@ -201,6 +201,13 @@ export class CatalogService {
     }
     if (f.unifiedRegister !== undefined) where.push(eq(t.unifiedRegister, f.unifiedRegister));
     if (f.updateStatus?.length) where.push(inArray(sql`${mode==='public'?currentUpdate():t.updateStatus}`, f.updateStatus));
+    // «Проверка Adata» (delta v1.4, решение владельца 30.11.2026): опубликованный экспертом отчёт DD той же компании и БИН —
+    // та же проекция, которую читатель открывает в профиле. Каталог до v2 этой таблицы не знает.
+    if (f.adata) {
+      if (mode === 'legacy') throw new ProblemException(400, 'validation', 'Фильтр «Проверка Adata» недоступен');
+      const published = sql`exists(select 1 from portal_diligence_report adata where adata.profile_id=${t.profileId} and adata.bin=${t.bin})`;
+      where.push(f.adata === 'yes' ? published : sql`not ${published}`);
+    }
     if (f.verifiedFrom)
       where.push(sql`${t.verifiedAt} >= (${f.verifiedFrom}::date::timestamp at time zone 'Asia/Almaty')`);
     if (f.verifiedTo)
@@ -213,7 +220,7 @@ export class CatalogService {
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       const productScope=!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register'));
       const observerAgar=v2 && actor?.role==='observer' && actual==='visible' && auth?.policy.can(actor.role,'dashboard.read','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible';
-      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator',v2 && actual==='all');
+      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator',v2 && actual==='all',v2);
       const workOwner=privateWorkTenant(f,actor,auth?.policy);
       const roster=rosterMetadata && f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){

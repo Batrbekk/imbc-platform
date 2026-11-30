@@ -212,8 +212,8 @@ const MARK_LABELS = { clear: "report.clear", finding: "finding", shown_only: "sh
 const MARK_TONES = { clear: "success", finding: "warning", shown_only: "info", no_answer: "neutral" } as const;
 /**
  * `diligenceIndicators` прототипа по тому, что есть в опубликованной версии отчёта: по группе реестров Adata —
- * худшая отметка группы («Выявлено», «Нет ответа», «Справочная запись», «Без замечаний»). Только читателям полного отчёта (эксперт, директор); оператор и
- * наблюдатель видят дату и признак расширенной проверки (IMBC-09, DATA-13). Строк «Суды», «Бенефициары» в данных нет.
+ * худшая отметка группы («Выявлено», «Нет ответа», «Справочная запись», «Без замечаний»). Читателям полного отчёта: эксперт, директор,
+ * администратор, оператор и наблюдатель (решения владельца 30.11.2026, вместо IMBC-09/DATA-13). Строк «Суды», «Бенефициары» в данных нет.
  */
 function ReportIndicators({ report }: { report: NonNullable<PortalDiligenceView["report"]> }) {
   const t = useTranslations("portalDiligence");

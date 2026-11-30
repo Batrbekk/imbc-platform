@@ -34,7 +34,9 @@ export function CreateSubscriptionAction({
     source.success &&
     (source.data.productTier3 !== undefined ||
       source.data.agarYear !== undefined ||
-      source.data.agarStatus !== undefined);
+      source.data.agarStatus !== undefined ||
+      // «Проверка Adata» (delta v1.4): плановые выгрузки этот фильтр не принимают.
+      source.data.adata !== undefined);
   const [draft, setDraft] = useState<{ filters: PortalExportSelection; me: Me } | null>(null);
   function open() {
     if (!authorityCurrent || small || !source.success || unsupported) return;

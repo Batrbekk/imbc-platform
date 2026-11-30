@@ -172,6 +172,17 @@ describe("каталог (OPR-04, OPR-05)", () => {
       .toContain(en.portal.catalogue.unifiedNo);
   });
 
+  // «Проверка Adata» прототипа (решение владельца 30.11.2026, delta v1.4): «Есть проверка Adata» уходит в поиск как adata=yes.
+  it("«Проверка Adata» в «Ещё фильтры» отбирает компании с опубликованным отчётом", async () => {
+    const api = stubCatalog();
+    const { router, user } = renderRoute("/catalog", { locale: "en" });
+    await openMore(user);
+    await user.click(screen.getByRole("button", { name: en.portal.catalogue.adata }));
+    await user.click(await screen.findByRole("option", { name: en.portal.catalogue.adataYes }));
+    await waitFor(() => expect(router.state.location.search).toBe("?adata=yes"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?adata=yes&pageSize=20"));
+  });
+
   it("сеанс истёк после смены фильтра — возврат на вход с новыми фильтрами (OPR-05)", async () => {
     let expired = false;
     const unauthorized = () =>
@@ -653,6 +664,7 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   verifiedFrom: "2026-01-01",
   verifiedTo: "2026-12-31",
   updateStatus: "active,outdated",
+  adata: "yes",
   sort: "verified_at",
   page: "2",
   pageSize: "50",

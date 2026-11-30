@@ -5,8 +5,10 @@ import type { Database } from '../../database/database.module.js';
 import { selectedTierSql } from '../profiles/profile-tier.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
-export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false, profileStatus = false) {
+export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false, profileStatus = false, diligence = false) {
   if ((!products && f.productTier3 !== undefined) || (!publicAgar && f.agarYear !== undefined) || (!unpublished && f.register === 'unpublished') ||
+    // «Проверка Adata» (delta v1.4): каталог и его разовая выгрузка; Pull API и сводки обзора фильтр не принимают.
+    (!diligence && f.adata !== undefined) ||
     // REV-04: статус анкеты фильтруют только роли IMBC, читающие все профили (GEN-08).
     (!profileStatus && f.profileStatus?.length))
     throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');

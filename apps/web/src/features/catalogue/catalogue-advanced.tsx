@@ -163,6 +163,21 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
             {dateField("catalogue-verified-on", t("verifiedOn"), verifiedOn, (value) =>
               set({ verifiedFrom: value, verifiedTo: value }),
             )}
+            {/* «Проверка Adata» (`catalogueAdata` прототипа): все читатели каталога, решение владельца 30.11.2026 (delta v1.4). */}
+            <AdvancedField id="catalogue-adata-select" label={t("adata")}>
+              <FilterChoice
+                id="catalogue-adata-select"
+                value={filters.adata ?? "any"}
+                options={[
+                  { value: "any", label: t("adataAny") },
+                  { value: "yes", label: t("adataYes") },
+                  { value: "no", label: t("adataNo") },
+                ]}
+                onChange={(value) => set({ adata: value === "yes" || value === "no" ? value : null })}
+                label={t("adata")}
+                emptyValue="any"
+              />
+            </AdvancedField>
             {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
             {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>
                 <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} value={filters.work}

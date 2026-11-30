@@ -115,20 +115,31 @@ describe("OP-03 diligence / IMBC-09", () => {
     });
     await screen.findByText(/request completed/i);
   });
-  // Delta v1.4 (owner decision 30.11.2026): the administrator reads the full report like the IMBC staff.
+  // Delta v1.4 (owner decisions 30.11.2026, instead of IMBC-09/DATA-13): the operator and the observer read the risk level
+  // and the four report tabs, as in the approved design; only the operator asks IMBC for a new check.
+  it.each(["operator", "observer"] as const)("%s sees the risk level and opens all four report tabs", async (role) => {
+    stubApi({ "GET /api/auth/me": { body: actor(role) }, ["GET " + path]: { body: { ...staff, canRequest: true } } });
+    const { user } = show();
+    const card = (await screen.findByRole("button", { name: /open.*report/i })).closest("[data-profile-diligence]") as HTMLElement;
+    expect(within(card).getByText("Moderate risk")).toBeTruthy();
+    expect(Array.from(card.querySelectorAll(".profile-review-check")).map((row) => row.textContent)).toEqual(["EnterpriseNo answer"]);
+    expect(!!screen.queryByRole("button", { name: /request.*(check|update)/i })).toBe(role === "operator");
+    expect(screen.queryByRole("button", { name: /publish/i })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: /open.*report/i }));
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    await screen.findByText("Internal review name");
+    await user.click(screen.getByRole("tab", { name: /register/i }));
+    await screen.findByText("Source register");
+  });
   it.each(["operator", "observer"] as const)(
-    "never places report detail in %s markup, even if a wrong upstream projection is returned",
+    "shows only the date to %s while the server still answers with the summary projection",
     async (role) => {
-      stubApi({ "GET /api/auth/me": { body: actor(role) }, ["GET " + path]: { body: { ...staff, canRequest: true } } });
+      stubApi({ "GET /api/auth/me": { body: actor(role) }, ["GET " + path]: { body: summary } });
       show();
       await screen.findByText("20.11.2026");
-      expect(document.body.textContent).not.toContain("Internal review name");
-      expect(document.body.textContent).not.toContain("Source register");
       expect(document.querySelector("[data-report-risk]")).toBeNull();
-      // Индикаторы реестров — только читателям полного отчёта (IMBC-09).
       expect(document.querySelector(".profile-review-check")).toBeNull();
       expect(screen.queryByRole("button", { name: /open.*report/i })).toBeNull();
-      if (role !== "operator") expect(screen.queryByRole("button", { name: /request.*(check|update)/i })).toBeNull();
     },
   );
   it("the administrator opens the full report without request or publication controls (delta v1.4)", async () => {

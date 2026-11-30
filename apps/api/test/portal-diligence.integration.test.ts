@@ -13,7 +13,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { beforeAll, afterAll, it, expect, describe } from 'vitest';
 import {
   ROLES,computeBinCheckDigit,smeDiligenceRunDetailSchema,smeDiligenceJournalSchema,
-  catalogDownloadContext,
+  catalogDownloadContext,catalogFilterSchema,
   portalDiligenceReportSchema,
   portalDiligenceRequestSchema,
   portalDiligenceTasksSchema,
@@ -35,6 +35,8 @@ import {
   PortalDiligenceContext,
 } from '../src/modules/due-diligence/portal-diligence.controller.js';
 import { PortalDiligenceService } from '../src/modules/due-diligence/portal-diligence.service.js';
+import { CatalogService } from '../src/modules/catalog/catalog.service.js';
+import { assertOverviewFiltersAllowed } from '../src/modules/catalog/catalog-overview.js';
 import { sanitizeDiligenceReport } from '../src/modules/due-diligence/portal-diligence-projection.js';
 import { inquiryStore } from '../src/modules/operator-requests/thread-store.js';
 import { inquiryTransaction } from '../src/modules/operator-requests/thread-access.js';
@@ -171,7 +173,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(r.status, role).toBe(role === 'manufacturer' ? 403 : 200);
         if (role === 'manufacturer') continue;
         const b = portalDiligenceViewSchema.parse(await r.json());
-        expect(b.access).toBe(['expert', 'director', 'administrator'].includes(role) ? 'report' : 'summary');
+        // Delta v1.4 (owner decisions 30.11.2026, instead of IMBC-09/DATA-13): every reader of the card gets the report.
+        expect(b.access).toBe('report');
         expect(b.checkedAt).not.toBeNull();
         if (b.access === 'summary') {
           expect(b).toMatchObject({
@@ -281,12 +284,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(eligible.items.find((r) => r.id === task!.id)?.eligibleReportIds).toEqual([report.id]);
       expect((await view('director')).report?.id).toBe(report.id);
       expect((await view('administrator')).report?.id).toBe(report.id);
+      // Delta v1.4 (owner decisions 30.11.2026): the operator and the observer read the risk level and the four tabs
+      // of the published version; publication stays with the expert, and the operator's request keeps no report link.
       for (const role of ['operator', 'observer']) {
         const q = await view(role);
-        expect(q.report).toBeNull();
-        expect(q.reports).toEqual([]);
-        expect(JSON.stringify(q)).not.toContain('9007199254740993');
+        expect(q).toMatchObject({ access: 'report', report: { id: report.id, risk: 'green' }, publication: { sourceVersion: null, canPublish: false } });
+        expect(q.reports.map((x) => x.id)).toContain(report.id);
+        expect(JSON.stringify(q.report)).toContain('9007199254740993.01');
+        expect((await request(role, path + '?reportId=' + report.id)).status).toBe(200);
+        expect((await request(role, path + '?reportId=' + randomUUID())).status).toBe(404);
+        expect((await request(role, path + '/reports', 'POST', draft)).status).toBe(403);
       }
+      expect((await view('operator')).request?.reportId ?? null).toBeNull();
+      // The manufacturer never reads its own report, also by a guessed version (prototype: no `showDueDiligence`).
+      expect((await request('manufacturer', path + '?reportId=' + report.id)).status).toBe(403);
+      // «Проверка Adata» (delta v1.4): the catalogue selects companies with and without a published report for every
+      // catalogue reader; the Pull API and the overview do not accept the filter.
+      const catalog = new CatalogService(drizzle(app, { schema }) as Database, {} as never, audit);
+      const found = async (who: 'operator' | 'observer' | 'expert' | 'director', adata?: 'yes' | 'no') =>
+        (await catalog.search(catalogFilterSchema.parse(adata ? { adata } : {}), who === 'operator' || who === 'observer' ? 'visible' : 'all', actors[who]!))
+          .items.map((item) => item.profileId);
+      for (const who of ['operator', 'observer', 'expert', 'director'] as const) {
+        expect(await found(who, 'yes'), who).toContain(g.profile);
+        expect(await found(who, 'no'), who).not.toContain(g.profile);
+      }
+      expect(() => assertOverviewFiltersAllowed(catalogFilterSchema.parse({ adata: 'yes' }), true)).toThrow();
+      // OPR-01: a red result removes the profile from the catalogue projection, and with it the report.
+      await flow.red!(g);
+      for (const role of ['operator', 'observer']) expect((await request(role, path)).status, role).toBe(404);
+      expect(await found('operator', 'yes')).not.toContain(g.profile);
+      expect((await view('director')).report?.id).toBe(report.id);
+      await flow.green(g);
+      expect((await view('observer')).report?.id).toBe(report.id);
       const completeKey = randomUUID(),
         url = 'portal-diligence/tasks/' + task!.id + '/complete',
         decision = { reportId: report.id, body: 'The review was completed.' };
@@ -348,7 +377,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const db=drizzle(app,{schema}) as Database;await new AdataPrefillJob(db,env,audit,factory,timing).run({attemptId:canonical});await new DiligenceService(app,audit).refresh(x.profile,x.org);await worker.process(run.id);
       const saved=await detail(run.id);expect(saved).toMatchObject({profileId:x.profile,threadId:task.threadId,state:'succeeded',initiator:'operator',report:{overview:{bin:inside}}});expect(starts).toBe(3);
       const profile='profiles/'+x.profile+'/portal-diligence';const staff=portalDiligenceViewSchema.parse(await(await request('expert',profile)).json());expect(staff.report?.id).toBe(saved.reportId);
-      const operator=portalDiligenceViewSchema.parse(await(await request('operator',profile)).json());expect(operator).toMatchObject({access:'summary',report:null,request:{id:task.id,threadId:task.threadId,status:'completed',reportId:null}});
+      const operator=portalDiligenceViewSchema.parse(await(await request('operator',profile)).json());expect(operator).toMatchObject({access:'report',report:{id:saved.reportId},request:{id:task.id,threadId:task.threadId,status:'completed',reportId:null}});
       const conversation=await inquiryTransaction(app,audit,actors.operator!,'inquiry.read','test',null,tx=>inquiryStore.detail(tx,actors.operator!,task.threadId));expect(JSON.stringify(conversation)).toContain(runBody.request.reply);
       const again=await request('expert',r,'POST',{selection:{mode:'bin',bin:inside},basis:'Later failed check'});expect(again.status).toBe(202);
       const bad=smeDiligenceRunDetailSchema.parse(await again.json());expect(bad.profileId).toBe(x.profile);fail=true;const attempt=(await pool.query('select attempt_id from sme_diligence_run where id=$1',[bad.id])).rows[0].attempt_id;await new AdataPrefillJob(db,env,audit,factory,timing).run({attemptId:attempt});await worker.process(bad.id);

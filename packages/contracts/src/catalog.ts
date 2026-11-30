@@ -85,6 +85,12 @@ export const catalogFilterFields = {
     verifiedFrom: z.iso.date().optional(),
     verifiedTo: z.iso.date().optional(),
     updateStatus: csv(z.enum(UPDATE_STATUSES)),
+    /**
+     * «Проверка Adata» прототипа (`catalogueAdata`): есть ли у компании опубликованный отчёт Due Diligence (Adata).
+     * Решение владельца 30.11.2026 (delta v1.4, вместо IMBC-09/OPR-12): фильтр по результату проверки открыт всем
+     * читателям каталога. Pull API и плановые выгрузки его не принимают (в прототипе этих каналов нет).
+     */
+    adata: z.enum(['yes', 'no']).optional(),
     // Выдача
     sort: z.enum(['name', 'verified_at', 'region']).default('name'),
     page: z.coerce.number().int().min(1).default(1),

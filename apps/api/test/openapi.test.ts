@@ -27,8 +27,9 @@ describe('OpenAPI 3.1: staff LPS source evidence', () => {
 
   it('publishes precisely the three staff operations with cookie security, private caching, and real statuses', () => {
     expect(document.openapi).toBe('3.1.0');
+    // Owner decision 30.11.2026 (delta v1.4): the operator reads the same source rows read-only through its own route.
     expect(Object.keys(document.paths).filter(path => path.startsWith('/api/v1/lps/') && path.includes('/source-evidence')).sort())
-      .toEqual([evidence, history]);
+      .toEqual([evidence, history, '/api/v1/lps/operator/projects/{id}/source-evidence']);
     expect(Object.keys(document.paths[evidence] ?? {})).toEqual(['get']);
     expect(Object.keys(document.paths[history] ?? {}).sort()).toEqual(['get', 'post']);
     expect(document.components?.securitySchemes?.cookie).toMatchObject({ type: 'apiKey', in: 'cookie', name: 'custom-session' });
@@ -160,6 +161,7 @@ describe('OpenAPI 3.1: Operator Pull API', () => {
     expect(parameters?.find(({ name }) => name === 'work')).toMatchObject({
       in: 'query', description: expect.stringContaining('returns 403'), schema: { type: 'array', items: { enum: ['cooperation', 'visits', 'notes'] } },
     });
+    expect(parameters?.find(({ name }) => name === 'adata')).toMatchObject({ in: 'query', description: expect.stringContaining('returns 403') });
     expect(parameters?.find(({ name }) => name === 'tier')).toMatchObject({
       in: 'query', style: 'form', explode: false, schema: { type: 'array', items: { enum: ['tier_1', 'tier_2', 'tier_3'] } },
     });

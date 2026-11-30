@@ -16,6 +16,7 @@ const ADVANCED_KEYS = [
   "verifiedFrom",
   "verifiedTo",
   "updateStatus",
+  "adata",
 ] as const satisfies readonly (keyof CatalogueFilters)[];
 
 /** Ключи не про выбор: поиск, сортировка, страница и её размер. */
@@ -77,6 +78,7 @@ export const EMPTY_FILTERS = {
   verifiedFrom: "",
   verifiedTo: "",
   updateStatus: [],
+  adata: null,
 } satisfies Record<Exclude<keyof CatalogueFilters, "q" | "sort" | "page" | "pageSize">, unknown>;
 
 /** «Сбросить доп. фильтры»: только ключи, которые прячет «Ещё фильтры». */
