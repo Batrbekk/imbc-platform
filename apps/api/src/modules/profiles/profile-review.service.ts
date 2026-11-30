@@ -19,6 +19,7 @@ import { eq, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { isUuid, notFound, type QueueDb } from '../../common/actor-transaction.js';
+import { policyForTransaction } from '../../common/policy.js';
 import { AuditService } from '../../common/audit.service.js';
 import { ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
@@ -612,7 +613,8 @@ export class ProfileReviewService {
       // анкета всё же возвращается (сохранённое отклонение раздела без новой проверки), выбор не записывается.
       if (tier !== undefined && !initial)
         throw new ProblemException(422, 'tier_not_applicable', 'Уровень Tier выбирают только при публикации первичной анкеты.');
-      const chosenTier = status === 'verified' ? tier : undefined;
+      const chosenTier = initial && status === 'verified' ? tier : undefined;
+      if (chosenTier !== undefined && (await policyForTransaction(tx)).can(actor.role, 'tier.edit', 'c_imbc') === null) throw forbidden();
       const newAccepted = await tx.execute<{ id: string }>(sql`select quarterly_review_new_decisions(${assignmentId}::uuid,${JSON.stringify(verified)}::jsonb) id`);
       const acceptedChanges = !initial && newAccepted.rows.length > 0;
       const closedAt = new Date();

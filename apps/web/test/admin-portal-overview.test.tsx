@@ -27,7 +27,7 @@ it('deactivates a company from the shared catalogue with the displayed registry 
  let archived=false;const writes:unknown[]=[];
  const {fireEvent,waitFor}=await import('@testing-library/react');
  const row={view:'internal',profileId:id,bin:'900000000212',nameEn:null,nameRu:name,region:'KZ-ATY',regions:['KZ-ATY'],profileStatus:'verified',commodityGroups:['A'],mainTnved:null,certificateTypes:[],siteSurveyed:false,tier:'tier_1',verifiedAt:stamp,updateStatus:'active',pendingChanges:false,worksWithCount:0,published:true};
- const registry=(p:string)=>{const state=new URL(p,'http://x').searchParams.get('state');const item={id,name,bin:'900000000212',archived,published:!archived,version:archived?1:0,updatedAt:stamp};
+ const registry=(p:URL)=>{const state=p.searchParams.get('state');const item={id,name,bin:'900000000212',archived,published:!archived,version:archived?1:0,updatedAt:stamp};
   return Response.json({items:state==='archived'&&!archived?[]:[item],total:state==='archived'&&!archived?0:1,limit:25,offset:0});};
  stubApi({'GET /api/auth/me':{body:{user,gates:{responsibility:true,mfa:true}}},'GET /api/v1/notifications/badge':{body:{unread:0}},
  'GET /api/v1/catalog/search':()=>Response.json({contractVersion:2,view:'internal',items:archived?[]:[row],total:archived?0:1,page:1,pageSize:20}),

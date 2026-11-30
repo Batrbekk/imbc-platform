@@ -1,6 +1,6 @@
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
-import { catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
+import { can, catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
 import { type ReactNode, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";

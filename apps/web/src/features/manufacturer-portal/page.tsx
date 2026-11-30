@@ -88,6 +88,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
   const secs = useOwnSections(),
     t = useTranslations("manufacturerPortal"),
     labels = useTranslations("profileEditor.sections"),
+    tierLabel = useTranslations("portal.catalogue.tier"),
     format = usePortalFormat();
   const small = useSmallScreen(),
     lifecycle = view.lifecycle,
@@ -170,7 +171,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
                             : "neutral"
                   }
                 />
-                {eligible && view.tier && <Badge tone="info" label={view.tier === "tier_2" ? "Tier 2" : "Tier 1"} />}{" "}
+                {eligible && view.tier && <Badge tone="info" label={tierLabel(view.tier)} />}{" "}
                 {eligible && view.surveyed && <Badge tone="success" label={t("surveyed")} />}
               </div>
               {eligible && !view.visibleToOperators && (
@@ -314,6 +315,7 @@ function Kpi({
 function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: number; expiring: number }) {
   const t = useTranslations("manufacturerPortal"),
     f = usePortalFormat(),
+    tierLabel = useTranslations("portal.catalogue.tier"),
     me = useMe(),
     scope = useOwnProfileAuthority("manufacturer-overview-incoming");
   const incoming = useQuery({
@@ -353,9 +355,7 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
           label={t("imbcStatus")}
           value={
             view.tier
-              ? view.tier === "tier_2"
-                ? "Tier 2"
-                : "Tier 1"
+              ? tierLabel(view.tier)
               : t(view.visibleToOperators ? "state.verified" : "verifiedHidden")
           }
           icon="shield-check"

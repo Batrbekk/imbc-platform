@@ -170,7 +170,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(r.status, role).toBe(role === 'manufacturer' ? 403 : 200);
         if (role === 'manufacturer') continue;
         const b = portalDiligenceViewSchema.parse(await r.json());
-        expect(b.access).toBe(['expert', 'director'].includes(role) ? 'report' : 'summary');
+        expect(b.access).toBe(['expert', 'director', 'administrator'].includes(role) ? 'report' : 'summary');
         expect(b.checkedAt).not.toBeNull();
         if (b.access === 'summary') {
           expect(b).toMatchObject({
@@ -269,7 +269,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       );
       expect(eligible.items.find((r) => r.id === task!.id)?.eligibleReportIds).toEqual([report.id]);
       expect((await view('director')).report?.id).toBe(report.id);
-      for (const role of ['operator', 'observer', 'administrator']) {
+      expect((await view('administrator')).report?.id).toBe(report.id);
+      for (const role of ['operator', 'observer']) {
         const q = await view(role);
         expect(q.report).toBeNull();
         expect(q.reports).toEqual([]);

@@ -60,7 +60,7 @@ describe("«Изменить Tier» — панель эксперта IMBC", () 
     mockSmallScreen(false);
     const put = vi.fn((_: URL, init?: RequestInit) => {
       expect(JSON.parse(String(init?.body))).toEqual({ tier: "tier_3" });
-      return Response.json({ profileId: PROFILE, tier: "tier_3", selected: "tier_3", surveyFloor: true, changedAt: "2026-11-30T05:00:00.000Z" });
+      return Response.json({ profileId: PROFILE, tier: "tier_3", selected: "tier_3", siteSurveyed: true, changedAt: "2026-11-30T05:00:00.000Z" });
     });
     stubApi({ [`PUT /api/v1/profiles/${PROFILE}/tier`]: put });
     const onClose = vi.fn(), onSaved = vi.fn();
@@ -72,8 +72,8 @@ describe("«Изменить Tier» — панель эксперта IMBC", () 
     expect(panel.getByText(NAME)).toBeTruthy();
     expect(panel.getAllByRole("radio").map((radio) => radio.closest("label")?.textContent)).toEqual([tierLabel.tier_1, tierLabel.tier_2, tierLabel.tier_3]);
     expect(panel.getByRole("radio", { name: tierLabel.tier_2 })).toHaveProperty("checked", true);
-    // Подсказка тестировщику: действующее обследование держит уровень не ниже Tier 2 (РЗ-02).
-    expect(panel.getByText(en.smeTier.surveyFloor)).toBeTruthy();
+    // Подсказка тестировщику: обследование и решение эксперта показываются раздельно.
+    expect(panel.getByText(en.smeTier.siteSurveyed)).toBeTruthy();
     await user.click(panel.getByRole("radio", { name: tierLabel.tier_3 }));
     await user.click(panel.getByRole("button", { name: en.smeTier.save }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -91,7 +91,7 @@ describe("«Изменить Tier» — панель эксперта IMBC", () 
     });
     const panel = within(await screen.findByRole("dialog", { name: ru.smeTier.title }));
     expect(panel.getByRole("radio", { name: ru.portal.catalogue.tier.tier_1 })).toHaveProperty("checked", true);
-    expect(panel.queryByText(ru.smeTier.surveyFloor)).toBeNull();
+    expect(panel.queryByText(ru.smeTier.siteSurveyed)).toBeNull();
     await user.click(panel.getByRole("button", { name: ru.smeTier.save }));
     expect((await panel.findByRole("alert")).textContent).toBe(ru.smeTier.forbidden);
     expect(onClose).not.toHaveBeenCalled();

@@ -28,7 +28,7 @@ import { seedSubmissionProfile, submissionHandlers } from './support/profile-sub
 
 /**
  * Решение владельца 30.11.2026: Tier компании выбирает эксперт IMBC вручную (вместо вычисления по IMBC-19…21),
- * выбор пишется в аудит. Действующее обследование «Да» держит уровень не ниже Tier 2 (РЗ-02, IMBC-20).
+ * выбор пишется в аудит. Если выбора нет, действует прежнее правило обследования (РЗ-02, IMBC-20).
  */
 describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компании: запись экспертом, аудит, чтение каталогом', () => {
   vi.setConfig({ hookTimeout: 60_000, testTimeout: 30_000 });
@@ -148,7 +148,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
     expect(await selection(g)).toEqual({ tier: 'tier_3', source: 'initial_review', chosenBy: actors.expert.id });
     expect(await tierAudits(g)).toEqual([{ userId: actors.expert.id, organizationId: g.org, diff: {
       source: 'initial_review', assignmentId: run.assignmentId, selectedBefore: null, selectedAfter: 'tier_3',
-      tierBefore: 'tier_1', tierAfter: 'tier_3', surveyFloor: false } }]);
+      tierBefore: 'tier_1', tierAfter: 'tier_3', siteSurveyed: false } }]);
     const result = (await pool.query("select diff from audit_entries where action='review.submit_result' and object_id=$1", [run.assignmentId])).rows[0];
     expect(result.diff.tier).toBe('tier_3');
     // Свой профиль производителя видит ручной Tier и до видимости в каталоге (IMBC-22, GEN-11).
@@ -182,20 +182,40 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
     expect((await new ProfilesService(db).own(g.org)).tier).toBeNull();
   });
 
-  it('«Изменить Tier»: только эксперт IMBC, аудит старого и нового значения, обследование держит не ниже Tier 2', async () => {
+  it('cannot write a tier through initial review after tier.edit is revoked; the same assignment remains actionable', async () => {
+    const g = await seedSubmissionProfile(pool);
+    const run = await reviewed(g, {tier:'tier_3'});
+    const rule = "role='expert' and action='tier.edit' and data_class='c_imbc' and condition='none'";
+    const changed = await pool.query("update policy_rule set effect='deny' where "+rule+" and effect='allow'");
+    expect(changed.rowCount).toBe(1);
+    try {
+      await expect(run.result()).rejects.toMatchObject({status:403});
+      expect(await selection(g)).toBeUndefined();
+      expect(await tierAudits(g)).toEqual([]);
+      expect((await pool.query('select closed_at from review_assignment where id=$1',[run.assignmentId])).rows[0].closed_at).toBeNull();
+    } finally {
+      await pool.query("update policy_rule set effect='allow' where "+rule);
+    }
+    await run.result();
+    expect((await selection(g)).tier).toBe('tier_3');
+  });
+
+  it('«Изменить Tier»: только эксперт IMBC, аудит старого и нового значения, ручной выбор имеет приоритет над обследованием', async () => {
     const g = await seedSubmissionProfile(pool);
     await (await reviewed(g)).result();
     await green(g);
-    expect(await tiers.change(actors.expert, g.profile, { tier: 'tier_2' })).toMatchObject({ profileId: g.profile, tier: 'tier_2', selected: 'tier_2', surveyFloor: false });
+    expect(await tiers.change(actors.expert, g.profile, { tier: 'tier_2' })).toMatchObject({ profileId: g.profile, tier: 'tier_2', selected: 'tier_2', siteSurveyed: false });
     expect(ids(await catalog.search(filter({ tier: 'tier_2' }), 'visible', actors.operator))).toContain(g.profile);
     expect(await exportTier(g)).toEqual(['tier_2']);
     await survey(g);
-    // РЗ-02: при действующем обследовании выбор Tier 1 сохраняется, но действует Tier 2.
-    expect(await tiers.change(actors.expert, g.profile, { tier: 'tier_1' })).toMatchObject({ tier: 'tier_2', selected: 'tier_1', surveyFloor: true });
-    expect((await new ProfilesService(db).own(g.org)).tier).toBe('tier_2');
+    // The inspection remains valid even when the expert explicitly chooses Tier 1.
+    expect(await tiers.change(actors.expert, g.profile, { tier: 'tier_1' })).toMatchObject({ tier: 'tier_1', selected: 'tier_1', siteSurveyed: true });
+    expect((await new ProfilesService(db).own(g.org)).tier).toBe('tier_1');
+    expect(await exportTier(g)).toEqual(['tier_1']);
+    expect(ids(await catalog.search(filter({ tier: 'tier_1' }), 'visible', actors.operator))).toContain(g.profile);
     expect((await tierAudits(g)).map((row) => row.diff)).toEqual([
-      { source: 'manual', selectedBefore: null, selectedAfter: 'tier_2', tierBefore: 'tier_1', tierAfter: 'tier_2', surveyFloor: false },
-      { source: 'manual', selectedBefore: 'tier_2', selectedAfter: 'tier_1', tierBefore: 'tier_2', tierAfter: 'tier_2', surveyFloor: true },
+      { source: 'manual', selectedBefore: null, selectedAfter: 'tier_2', tierBefore: 'tier_1', tierAfter: 'tier_2', siteSurveyed: false },
+      { source: 'manual', selectedBefore: 'tier_2', selectedAfter: 'tier_1', tierBefore: 'tier_2', tierAfter: 'tier_1', siteSurveyed: true },
     ]);
     // GEN-08: сервер отказывает остальным ролям (и производителю) и пишет отказ в аудит.
     for (const kind of ['operator', 'observer', 'director', 'administrator'] as const)

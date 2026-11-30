@@ -1,5 +1,6 @@
 // Ячейки строки каталога (OP-02): разметка функции `catalogueTable` и `catalogueCard` прототипа над строкой выдачи (OPR-06).
 import {
+  can,
   type CatalogPage,
   type CatalogProductSummary,
   entryDisplayName,

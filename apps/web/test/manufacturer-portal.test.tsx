@@ -123,6 +123,13 @@ it("IMBC-11: a profile in the operator catalogue is published", async () => {
   expect(await within(status).findByText(m.published)).toBeTruthy();
   expect(within(status).queryByText(m.verifiedHiddenNotice)).toBeNull();
 });
+it("shows the expert's Tier 3 in both manufacturer overview indicators", async () => {
+  mockSmallScreen(false);
+  stub({ ...portal, published:true, visibleToOperators:true, expanded:true, lifecycle:"verified", tier:"tier_3" });
+  renderRoute("/manufacturer/overview", {locale:"en"});
+  await waitFor(() => expect(screen.getAllByText("Tier 3")).toHaveLength(2));
+  expect(screen.queryByText("Tier 1")).toBeNull();
+});
 async function statusCard() {
   return waitFor(() => {
     const card = document.querySelector<HTMLElement>("[data-manufacturer-status]");

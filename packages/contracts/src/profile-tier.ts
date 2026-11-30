@@ -9,14 +9,13 @@ export const profileTierChangeInputSchema = z.strictObject({ tier: z.enum(PROFIL
 export type ProfileTierChangeInput = z.infer<typeof profileTierChangeInputSchema>;
 
 /**
- * `tier` — действующий уровень после записи: выбор эксперта, но не ниже Tier 2, пока действует обследование
- * площадки (`surveyFloor`, РЗ-02, IMBC-20). `selected` — сохранённый выбор эксперта.
+ * `tier` — действующий уровень после записи: выбор эксперта, независимо от обследования. `siteSurveyed` сообщает о действующем обследовании. `selected` — сохранённый выбор эксперта.
  */
 export const profileTierChangeResultSchema = z.strictObject({
   profileId: z.uuid(),
   tier: z.enum(PROFILE_TIERS),
   selected: z.enum(PROFILE_TIERS),
-  surveyFloor: z.boolean(),
+  siteSurveyed: z.boolean(),
   changedAt: z.iso.datetime(),
 });
 export type ProfileTierChangeResult = z.infer<typeof profileTierChangeResultSchema>;

@@ -22,7 +22,7 @@ export type TierChangePanelProps = {
   companyName: string;
   /** Текущий уровень; без значения отмечен Tier 1 (`c.tier || 'Tier 1'`). */
   current: ProfileTier | null;
-  /** Действует обследование площадки: уровень не опустится ниже Tier 2 (подсказка тестировщику, РЗ-02). */
+  /** Действует обследование площадки: показываем это независимо от выбранного уровня (подсказка тестировщику, РЗ-02). */
   surveyed?: boolean | null;
   onClose: () => void;
   onSaved?: (result: ProfileTierChangeResult) => void;
@@ -92,7 +92,7 @@ function TierChangeForm({ profileId, companyName, current, surveyed, onClose, on
           if (!save.isPending) save.mutate(tier);
         }}
       >
-        <Field label={t("field")} hint={surveyed ? t("surveyFloor") : undefined}>
+        <Field label={t("field")} hint={surveyed ? t("siteSurveyed") : undefined}>
           <div className="sme-radios" role="radiogroup" aria-label={t("field")}>
             {PROFILE_TIERS.map((value) => (
               <label key={value}>

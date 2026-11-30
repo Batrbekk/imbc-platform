@@ -68,7 +68,7 @@ export class ProfilesService {
       {
         ...fields,
         updateStatus: verified ? updateStatus : null,
-        // Решение владельца 30.11.2026: выбор эксперта, не ниже Tier 2 при действующем обследовании.
+        // Решение владельца 30.11.2026: выбор эксперта, обследование определяет уровень только до первого ручного выбора.
         tier: verified ? effectiveTier(selectedTier, siteSurveyed) : null,
         registeredAt: registeredAt.toISOString(),
         verifiedAt: verifiedAt?.toISOString() ?? null,

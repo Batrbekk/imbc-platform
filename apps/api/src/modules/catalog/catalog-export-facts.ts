@@ -41,7 +41,7 @@ type Facts = {
   headcount: number | null;
   certificates: string;
   visitOn: string | null;
-  /** Уровень компании: выбор эксперта, не ниже Tier 2 при действующем обследовании (решение владельца 30.11.2026). */
+  /** Уровень компании: выбор эксперта, обследование определяет уровень только до первого ручного выбора (решение владельца 30.11.2026). */
   tier: 'tier_1' | 'tier_2' | 'tier_3';
   tier3: boolean;
   unifiedRegister: boolean;

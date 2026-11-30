@@ -89,6 +89,7 @@ export function FreshnessBanner({ profile, link = false }: { profile: Manufactur
 export function Development({ view: v }: { view: ManufacturerPortal }) {
   const t = useTranslations("manufacturerPortal"),
     roster = useTranslations("portal.overview.agar.status"),
+    tierLabel = useTranslations("portal.catalogue.tier"),
     f = usePortalFormat(),
     common = useTranslations("common"),
     states = useTranslations("agarCdp.statuses"),
@@ -191,7 +192,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
         </span>
         <div>
           <h2 className="section-title">
-            {v.tier ? t("development.tier", { tier: v.tier === "tier_2" ? "Tier 2" : "Tier 1" }) : t("state.verified")}
+            {v.tier ? t("development.tier", { tier: tierLabel(v.tier) }) : t("state.verified")}
           </h2>
           <p className="section-subtitle">{t("development.tierHint")}</p>
         </div>

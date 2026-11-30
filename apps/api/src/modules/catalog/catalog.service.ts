@@ -73,7 +73,7 @@ function cachedDashboard(raw: string | null): Dashboard | null {
  * ключ проекции profile_id: смысла не несёт, только делает страницы устойчивыми при равных ключах.
  */
 const publicSurvey = () => siteSurveyedPredicate(sql`${t.profileId}`,sql`${t.organizationId}`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`);
-/** Уровень компании: выбор эксперта, не ниже Tier 2 при действующем обследовании (решение владельца 30.11.2026). */
+/** Уровень компании: выбор эксперта, обследование определяет уровень только до первого ручного выбора (решение владельца 30.11.2026). */
 const publicTier = () => effectiveTierSql(sql`${t.profileId}`, publicSurvey());
 /** Прежняя проекция без v2: обследование — из её флага; сгенерированная колонка tier выбора эксперта не знает. */
 const legacyTier = () => effectiveTierSql(sql`${t.profileId}`, sql`${t.siteSurveyed}`);

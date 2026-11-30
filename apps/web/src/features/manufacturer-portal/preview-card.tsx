@@ -45,8 +45,8 @@ export function OperatorCardPreview({ company, hidden, banner, cooperation }: {
             <section key={tab} id={`sec-${tab}`} className="profile-anchor-section" data-profile-section={tab} aria-label={t(`tab.${tab}`)}>
               {tab === "about" ? <ProfileAbout company={company} view={view} cooperation={cooperation} /> : null}
               {tab === "products" ? <ProfileProducts company={company} view={view} rights={NO_RIGHTS} /> : null}
-              {tab === "production" ? <ProfileProduction view={view} /> : null}
-              {tab === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} /> : null}
+              {tab === "production" ? <ProfileProduction profileId={company.profileId} view={view} /> : null}
+              {tab === "docs" ? <ProfileDocuments profileId={company.profileId} items={documentItems(company, view.verified)} /> : null}
               {tab === "contacts" ? <ProfileContacts company={company} view={view} rights={NO_RIGHTS} canRequestData={false} /> : null}
             </section>
           ))}

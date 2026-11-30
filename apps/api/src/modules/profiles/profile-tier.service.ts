@@ -69,14 +69,14 @@ export async function writeTierSelection(
       selectedAfter: input.tier,
       tierBefore,
       tierAfter,
-      surveyFloor: before.surveyed,
+      siteSurveyed: before.surveyed,
     },
   });
   return {
     profileId: input.profileId,
     tier: tierAfter,
     selected: input.tier,
-    surveyFloor: before.surveyed,
+    siteSurveyed: before.surveyed,
     changedAt: changedAt.toISOString(),
   };
 }
@@ -111,6 +111,9 @@ export class ProfileTierService {
           where p.id=${profileId}::uuid for no key update of p`)
       ).rows[0];
       if (!profile) throw notFound();
+      // Archiving takes the same profile lock. Read its committed state after acquiring that lock.
+      const archived = await tx.execute(sql`select 1 from public.admin_registry_state where profile_id=${profileId}::uuid and archived`);
+      if (archived.rows.length) throw notFound();
       if (profile.status !== 'verified')
         throw new ProblemException(409, 'profile_not_verified', 'Уровень Tier задаётся у проверенного профиля.');
       return parseResponse(

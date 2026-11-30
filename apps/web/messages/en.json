@@ -5317,7 +5317,7 @@
     "cancel": "Cancel",
     "saving": "Saving…",
     "saved": "Saved",
-    "surveyFloor": "While the site inspection is in force, the company stays at Tier 2 or above.",
+    "siteSurveyed": "This company has a current site inspection. The company tier is the one you select.",
     "notVerified": "Tier is set after the profile is published",
     "failed": "Tier was not saved. Try again.",
     "forbidden": "Only an IMBC expert can change the tier.",

@@ -143,7 +143,7 @@ export class ManufacturerPortalService {
         const [org] = (
           await tx.execute<{ name: string; bin: string | null; works: number | null }>(
             // OPR-19/20: the same public counter as the catalogue card (confirmed marks only), after publication.
-            sql`select name,bin,case when ${published} then works_with_major_count(${p.id}) end as works
+            sql`select name,bin,case when ${published} and exists (select 1 from public.catalog_visible c where c.profile_id=${p.id} and c.organization_id=${p.organizationId}) and public.catalog_projection_current(${p.id}) then works_with_major_count(${p.id}) end as works
               from public.organizations where id=${p.organizationId}`,
           )
         ).rows;
