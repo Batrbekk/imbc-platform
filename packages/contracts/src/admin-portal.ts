@@ -18,6 +18,9 @@ export const adminRegistryReceipt=z.strictObject({id:z.uuid(),archived:z.boolean
 export type AdminRegistryRow=z.infer<typeof adminRegistryRow>;
 
 export const adminOperatorsSchema=z.strictObject({items:z.array(z.strictObject({id:z.uuid(),name:z.string(),type:z.literal('operator')}))});
+/** Действующие ключи Pull API по организациям операторов: колонка «Доступ к API» на вкладке «Организации» (ADM-03, ADM-05). Секретов и префиксов нет. */
+export const adminOperatorAccessSchema=z.strictObject({items:z.array(z.strictObject({id:z.uuid(),activeKeys:count}))});
+export type AdminOperatorAccess=z.infer<typeof adminOperatorAccessSchema>;
 export const adminFileFormats=['PDF','DOCX','XLSX','JPG','PNG'] as const;
 const portalFileFormats=z.array(z.enum(adminFileFormats)).min(1).max(5).refine(a=>new Set(a).size===a.length);
 export const adminRuntimeSettings=z.strictObject({version:count,maxFileMb:z.int().min(1).max(25),formats:portalFileFormats,idleMinutes:z.int().min(5).max(30)});

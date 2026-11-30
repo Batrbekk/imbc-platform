@@ -16,7 +16,7 @@ describe('ADM-01: administrator operations start page',()=>{
  expect(screen.getByRole('link',{name:/Organizations.*11/i}).getAttribute('href')).toBe('/admin/accounts?tab=organizations');
  const box=document.querySelector('[data-admin-integrations]') as HTMLElement;
  expect(within(box).getByText('No observations')).toBeTruthy();
- expect(within(box).getByText('Latest operation completed')).toBeTruthy();
+ expect(within(box).getByText('Working')).toBeTruthy();
  expect(screen.getByText('No critical events in your audit scope.')).toBeTruthy();
  expect(api.mock.calls.some(([p])=>String(p).includes('/api/v1/admin/portal/overview'))).toBe(true);
  expect(api.mock.calls.some(([p])=>String(p).includes('adata.'))).toBe(false);

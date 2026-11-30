@@ -1,8 +1,6 @@
 import type {
   AdminAccount,
   AdminAccountResult,
-  AdminOrganization,
-  AdminOrganizationResult,
   OrganizationType,
 } from "@imbc/contracts";
 import { MoreHorizontalIcon } from "lucide-react";
@@ -208,40 +206,5 @@ export function AccountActions({
         <ChangeEmailDialog account={account} open={dialog === "email"} onOpenChange={close} finalFocus={trigger} />
       )}
     </>
-  );
-}
-
-/** Отметка major operator у организации оператора (ADM-03, GEN-05) — сразу, без подтверждения. */
-export function MajorOperatorToggle({ organization }: { organization: AdminOrganization }) {
-  const t = useTranslations("adminAccounts");
-  const problem = useProblemMessage();
-  const announce = useAnnounce();
-  const toggle = useAdminAction({
-    request: (isMajorOperator: boolean) =>
-      api<AdminOrganizationResult>(`/v1/admin/organizations/${organization.id}/major-operator`, {
-        method: "PUT",
-        json: { isMajorOperator },
-      }),
-    done: (result) =>
-      result.organization.isMajorOperator
-        ? t("majorMarked", { name: organization.name })
-        : t("majorUnmarked", { name: organization.name }),
-  });
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      // Кнопка остаётся в порядке Tab, пока запрос в пути: фокус не теряется.
-      focusableWhenDisabled
-      disabled={toggle.isPending}
-      onClick={() =>
-        toggle.run(!organization.isMajorOperator, {
-          onError: (error) => announce({ tone: "error", text: problem(error) }),
-        })
-      }
-    >
-      {toggle.isPending && <Spinner aria-hidden="true" />}
-      {organization.isMajorOperator ? t("unmarkMajor") : t("markMajor")}
-    </Button>
   );
 }

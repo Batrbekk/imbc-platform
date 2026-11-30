@@ -14,6 +14,7 @@ import {
 import { api } from "@/lib/api";
 import { useMe, type Me } from "@/lib/session";
 import { useFormat } from "@/i18n/format";
+import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { DataTable } from "@/portal/ui/data-table";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
@@ -46,12 +47,12 @@ export function NewsEditorialPage() {
 }
 function Manager({ user }: { user: Me["user"] }) {
   const t = useTranslations("portalNews"),
-    fmt = useFormat(),
+    day = usePortalFormat(),
     lang = useLocale() as Lang,
     phone = useSmallScreen(),
     [q, S] = useState(""),
     [page, P] = useState(1),
-    [size, Z] = useState(20),
+    [size, Z] = useState(10),
     [modal, M] = useState<Modal | null>(null);
   const data = useQuery({
     queryKey: ["portal-news", "admin", user.id, lang, q, page, size],
@@ -77,13 +78,13 @@ function Manager({ user }: { user: Me["user"] }) {
     >
       {n.title[lang]}
     </button>,
-    <span key="source">
+    <div key="source">
       <Badge label={t(n.source)} tone={n.source === "manual" ? "neutral" : "info"} />
-      {n.source !== "manual" && <span className="admin-secondary">{t("triggers." + n.trigger)}</span>}
-    </span>,
+      {n.source !== "manual" && <div className="admin-secondary">{t("triggers." + n.trigger)}</div>}
+    </div>,
     <Badge key="state" label={t(n.state)} tone={n.state === "published" ? "success" : "neutral"} />,
     <time key="date" dateTime={n.updatedAt}>
-      {fmt.date(n.publishedAt ?? n.updatedAt)}
+      {day.date(n.publishedAt ?? n.updatedAt)}
     </time>,
   ];
   const actions = (n: PortalNewsEditorialEntry) => (

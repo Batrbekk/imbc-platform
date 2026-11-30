@@ -26,28 +26,45 @@ type Issue = "fullName" | "email" | "organizationId" | "role";
 type IssueKind = "value" | "characters";
 
 /** Invite the account to the selected real organization. The identity service sends its one-use action to the recipient. */
-export function InviteAccount({ organizations }: { organizations: AdminOrganization[] }) {
+export function InviteAccount({ organizations, secondary = false }: { organizations: AdminOrganization[]; secondary?: boolean }) {
   const t = useTranslations("adminAccounts"),
     [open, show] = useState(false);
   return (
     <>
-      <button type="button" className="button button--primary h-9 px-4 text-[13px]" onClick={() => show(true)}>
-        <Icon name="plus" />
+      <button
+        type="button"
+        className={secondary ? "button h-9 px-4 text-[13px]" : "button button--primary h-9 px-4 text-[13px]"}
+        onClick={() => show(true)}
+      >
+        <Icon name={secondary ? "user-plus" : "plus"} />
         {t("inviteUser")}
       </button>
       {open && <InviteForm organizations={organizations} close={() => show(false)} />}
     </>
   );
 }
-function InviteForm({ organizations, close }: { organizations: AdminOrganization[]; close: () => void }) {
+/** Форма приглашения; `organizationId` — организация из меню строки «Организации» (роль — по её типу). */
+export function InviteForm({
+  organizations,
+  close,
+  organizationId: initialOrganization,
+}: {
+  organizations: AdminOrganization[];
+  close: () => void;
+  organizationId?: string;
+}) {
   const t = useTranslations("adminAccounts"),
     roles = useTranslations("roles"),
     id = useId(),
     problem = useProblemMessage();
   const [name, setName] = useState(""),
     [email, setEmail] = useState(""),
-    [role, setRole] = useState<FormRole>("operator"),
-    [organizationId, select] = useState("");
+    [role, setRole] = useState<FormRole>(() => {
+      const org = organizations.find((o) => o.id === initialOrganization);
+      return org?.type === "observer" ? "observer" : org?.type === "imbc" ? "expert" : "operator";
+    }),
+    [organizationId, select] = useState(initialOrganization ?? ""),
+    [startRole] = useState(role);
   const [invalid, errors] = useState<Map<Issue, IssueKind>>(new Map());
   const action = useAdminAction({
     request: (input: Input) => api<AdminAccountResult>("/v1/admin/accounts", { method: "POST", json: input }),
@@ -109,7 +126,7 @@ function InviteForm({ organizations, close }: { organizations: AdminOrganization
       onClose={() => {
         if (!action.isPending) close();
       }}
-      dirty={Boolean(name || email || selected || role !== "operator")}
+      dirty={Boolean(name || email || (selected && selected !== initialOrganization) || role !== startRole)}
       footer={
         <>
           <button
