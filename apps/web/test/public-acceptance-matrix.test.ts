@@ -26,7 +26,7 @@ describe("Независимая карта публичной приёмки (G
         for (const { path } of plan)
           expect(matchRoutes(routes, path)?.at(-1)?.route.path, path).not.toMatch(/^(\*|undefined)$/);
         expect(plan.every((r) => r.api.startsWith("/api/") && r.selector.length > 0)).toBe(true);
-        expect(plan.find((r) => r.path === "/notifications")?.params).toEqual({ limit: "20", offset: "0" });
+        expect(plan.find((r) => r.path === "/notifications")).toMatchObject({ api: "/api/v1/notifications/feed", params: { limit: "100", offset: "0" } });
         if (role === "manufacturer") {
           for (const s of SECTION_KINDS)
             expect(plan.find((r) => r.path === sectionPath(s))?.api).toBe("/api/v1/profiles/own/sections/" + s);
@@ -34,9 +34,10 @@ describe("Независимая карта публичной приёмки (G
         }
       });
     }
-  it("отделяет административный аудит от полного и сохраняет разные проекции LPS (GEN-04, LPS-09)", () => {
+  it("различает кабинеты на общем журнале аудита и сохраняет разные проекции LPS (GEN-04, LPS-09)", () => {
     const source = (role: Role, path: string) => publicCabinetPlan(role, true).find((r) => r.path === path)?.api;
-    expect(source("administrator", "/admin/audit")).toBe("/api/v1/audit");
+    expect(source("administrator", "/admin/audit")).toBe("/api/v1/audit/director/events");
+    expect(publicCabinetPlan("administrator", true).find(r => r.path === "/admin/audit")?.selector).toContain("ADM-06");
     expect(source("director", "/admin/audit")).toBe("/api/v1/audit/director/events");
     expect(source("observer", "/lps")).toBe("/api/v1/lps/observer/projects");
     expect(source("expert", "/lps")).toBe("/api/v1/lps/entries");

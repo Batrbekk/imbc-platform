@@ -195,6 +195,7 @@ export function Compose({
                 <button
                   type="button"
                   role="option"
+                  aria-label={nameOf(p)}
                   aria-selected={false}
                   key={p.profileId}
                   className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[7px] text-xs text-slate-700 hover:bg-slate-50 text-left cursor-pointer"

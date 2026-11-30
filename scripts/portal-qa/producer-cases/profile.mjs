@@ -4,15 +4,62 @@ import { pdf, photo } from '../manufacturer-request/profile.mjs';
 const own = '/api/v1/profiles/own',
   all = ['main_information', 'contacts', 'personnel', 'products', 'production', 'certificates', 'documents'];
 const section = (kind) => own + '/sections/' + kind;
-const safeRE = (s) => s.replace(/[.*+?^|{}()[\]\\]/g, '\\$&');
-async function selectRef(ctx, p, kind, code, trigger, search = false) {
+async function selectRef(ctx, p, kind, code, trigger, search = false, scope = p) {
   ctx.mark?.('choose-' + kind);
+  const path = '/api/v1/dictionaries/' + kind + '/choices';
   const q = new URLSearchParams({ lang: 'en', pageSize: '100', q: code });
-  const data = await read(ctx, p, '/api/v1/dictionaries/' + kind + '/choices?' + q);
+  if (kind === 'commodity_type') q.set('scope', 'product');
+  const data = await read(ctx, p, path + '?' + q);
   const item = data.items.find((x) => x.code.toLowerCase() === code.toLowerCase());
   assert(uuid(item?.id), 'missing approved fixture reference');
-  if (search) await field(p, trigger + '-search').fill(code);
-  await choose(p, field(p, trigger), search ? new RegExp('^' + safeRE(item.code) + ' — ') : item.name);
+  if (kind === 'contact_role') {
+    const radio = field(scope, trigger).getByRole('radio', { name: item.name, exact: true });
+    await radio.click();
+    assert(await radio.isChecked(), 'contact role must be selected in the editor');
+  } else {
+    if (search) {
+      const [result] = await Promise.all([
+        p.waitForResponse((r) => {
+          const u = new URL(r.url());
+          return (
+            u.origin === ctx.base &&
+            u.pathname === path &&
+            u.searchParams.get('q') === code &&
+            (kind !== 'commodity_type' || u.searchParams.get('scope') === 'product') &&
+            r.request().method() === 'GET'
+          );
+        }),
+        field(scope, trigger + '-search').fill(code),
+      ]);
+      assert.equal(result.status(), 200);
+      assert(
+        (await result.json()).items.some((x) => x.id === item.id),
+        'the visible picker must offer the approved reference',
+      );
+    }
+    const label =
+      kind === 'commodity_type'
+        ? item.parentCode
+          ? item.parentCode + ' · ' + item.name
+          : item.name
+        : search
+          ? item.code + ' — ' + item.name + (item.parentCode ? ' (' + item.parentCode + ')' : '')
+          : item.name;
+    const picker = field(scope, trigger);
+    await picker.and(p.locator('button:enabled:not([aria-disabled="true"])')).waitFor();
+    await choose(p, picker, label);
+  }
+  return item.id;
+}
+async function recordPanel(p, open) {
+  await open();
+  const panel = p.locator('[role="dialog"][data-panel-kind="manufacturer-profile-row"]');
+  await panel.waitFor();
+  return panel;
+}
+async function applyRow(panel) {
+  await button(panel, en.manufacturerProfileWorkspace.rowApply).click();
+  await panel.waitFor({ state: 'hidden' });
 }
 async function enter(ctx, p, kind) {
   ctx.mark?.('edit-' + kind);
@@ -61,38 +108,49 @@ async function writeSections(ctx, p, f, proof) {
   if (!(await field(p, 'sites.0.address').count())) await button(p, en.profileEditor.addSite).click();
   await field(p, 'sites.0.address').fill(site);
   await field(p, 'sites.0.city').fill(city);
-  await selectRef(ctx, p, 'region', 'KZ-ALA', 'sites.0.regionId');
+  const region = await selectRef(ctx, p, 'region', 'KZ-ALA', 'sites.0.regionId');
   let d = await save(ctx, p, 'main_information', b);
   assert.equal(d.editable.description, title);
-  assert(uuid(d.editable.sites[0].identityId));
+  const siteId = d.editable.sites[0]?.identityId;
+  assert(uuid(siteId));
+  assert.deepEqual(d.editable.sites[0], { identityId: siteId, address: site, city, regionId: region });
   b = await enter(ctx, p, 'contacts');
+  const contacts = [];
+  assert(b.data.contacts.length <= 3, 'unexpected contacts in the owned fixture');
   for (let i = 0; i < 3; i++) {
-    if (!(await field(p, 'contacts.' + i + '.fullName').count())) await button(p, en.profileEditor.addContact).click();
+    const panel = await recordPanel(p, async () => {
+      if (i >= b.data.contacts.length) return button(p, en.profileEditor.addContact).click();
+      await p.locator('button[data-fa="manufacturer-profile-row-menu"][data-fv="' + (i + 1) + '"]').click();
+      await p.getByRole('menuitem', { name: en.manufacturerProfileWorkspace.rowEdit, exact: true }).click();
+    });
     const row = 'contacts.' + i + '.';
-    for (const [k, v] of Object.entries({
+    const contact = {
       fullName: 'SYNTHETIC contact ' + (i + 1),
       position: 'Fixture technician',
       email: i ? 'qa-contact-' + (i + 1) + '-' + f.runId + '@cabinet-qa.local' : f.email,
       phone: '+7000000010' + (i + 1),
-    }))
-      await field(p, row + k).fill(v);
-    await selectRef(ctx, p, 'contact_role', 'management', row + 'roleId');
-    if (!i) {
-      const focal = p.locator('tr[data-manufacturer-profile-row="0"]').getByRole('checkbox');
-      if (!(await focal.isChecked())) await focal.click();
-    }
+    };
+    for (const [k, v] of Object.entries(contact)) await field(panel, row + k).fill(v);
+    const roleId = await selectRef(ctx, p, 'contact_role', 'management', row + 'roleId', false, panel);
+    const focal = panel.getByRole('checkbox', { name: en.profileEditor.focalPoint, exact: true });
+    if ((await focal.isChecked()) !== (i === 0)) await focal.click();
+    assert.equal(await focal.isChecked(), i === 0);
+    await applyRow(panel);
+    await p.getByText(contact.fullName, { exact: true }).first().waitFor();
+    contacts.push({ ...contact, roleId, isFocalPoint: i === 0 });
   }
   d = await save(ctx, p, 'contacts', b);
-  assert.equal(d.contacts.length, 3);
+  assert.deepEqual(d.contacts, contacts);
   b = await enter(ctx, p, 'personnel');
   for (const [k, v] of Object.entries({
     managersCount: 1,
     engineersCount: 2,
     productionWorkersCount: 3,
     nonresidentCount: 0,
+    citizenCount: 5,
   }))
     await field(p, k).fill(String(v));
-  await upload(
+  const chart = await upload(
     ctx,
     p,
     'personnel',
@@ -102,19 +160,44 @@ async function writeSections(ctx, p, f, proof) {
     pdf('CHART ' + f.runId),
     'application/pdf',
   );
-  await save(ctx, p, 'personnel', b);
+  d = await save(ctx, p, 'personnel', b);
+  assert.equal(d.totalHeadcount, 6);
+  assert.equal(d.citizenSharePct, 83);
+  assert.deepEqual(d.editable.organisationChartIds, [chart.fileId]);
   b = await enter(ctx, p, 'products');
-  await button(p, en.profileProducts.add).click();
-  await field(p, 'products.0.nameEn').fill(marker(f, 'equipment'));
-  await field(p, 'products.0.nameRu').fill(marker(f, 'изделие'));
-  await selectRef(ctx, p, 'commodity_type', f.commodityCode, 'products.0.commodityTypeId', true);
-  await selectRef(ctx, p, 'tn_ved', '7308909809', 'products.0.tnVedEntryId', true);
-  await field(p, 'products.0.capacityQuantity').fill('25');
-  await selectRef(ctx, p, 'unit', 'pieces', 'products.0.capacityUnitId', true);
-  await choose(p, field(p, 'products.0.productionSiteIdentityId'), new RegExp(safeRE(site)));
-  await save(ctx, p, 'products', b);
+  const panel = await recordPanel(p, () => button(p, en.profileProducts.add).click());
+  const prefix = 'products.' + b.data.editable.products.length + '.';
+  const product = { nameEn: marker(f, 'equipment'), nameRu: marker(f, 'изделие') };
+  await field(panel, prefix + 'nameEn').fill(product.nameEn);
+  await field(panel, prefix + 'nameRu').fill(product.nameRu);
+  const commodity = await selectRef(ctx, p, 'commodity_type', f.commodityCode, prefix + 'commodityTypeId', true, panel);
+  const tnVed = await selectRef(ctx, p, 'tn_ved', '7308909809', prefix + 'tnVedEntryId', true, panel);
+  await field(panel, prefix + 'capacityQuantity').fill('25');
+  const unit = await selectRef(ctx, p, 'unit', 'pieces', prefix + 'capacityUnitId', true, panel);
+  await choose(p, field(panel, prefix + 'productionSiteIdentityId'), site + ', ' + city);
+  await applyRow(panel);
+  d = await save(ctx, p, 'products', b);
+  const line = d.editable.products.find((x) => x.kind === 'manual' && x.nameEn === product.nameEn);
+  assert(uuid(line?.identityId));
+  assert.equal(line.nameRu, product.nameRu);
+  assert.deepEqual(
+    [
+      line.commodityTypeId,
+      line.tnVedEntryId,
+      line.capacityQuantity,
+      line.capacityUnitId,
+      line.productionSiteIdentityId,
+    ],
+    [commodity, tnVed, '25', unit, siteId],
+  );
   b = await enter(ctx, p, 'production');
-  await upload(
+  const equipment = marker(f, 'press');
+  const equipmentPanel = await recordPanel(p, () => button(p, en.profileProduction.add).click());
+  const equipmentIndex = b.data.editable.equipment.length;
+  await field(equipmentPanel, 'equipment.' + equipmentIndex + '.name').fill(equipment);
+  await field(equipmentPanel, 'equipment.' + equipmentIndex + '.quantity').fill('2');
+  await applyRow(equipmentPanel);
+  const picture = await upload(
     ctx,
     p,
     'production',
@@ -124,22 +207,34 @@ async function writeSections(ctx, p, f, proof) {
     photo,
     'image/png',
   );
-  await save(ctx, p, 'production', b);
+  const caption = marker(f, 'workshop photo');
+  await field(p, 'photoDetails.' + b.data.editable.photoIds.length + '.caption').fill(caption);
+  d = await save(ctx, p, 'production', b);
+  assert(d.editable.equipment.some((x) => x.name === equipment && x.quantity === 2));
+  assert(d.photos.some((x) => x.fileId === picture.fileId && x.versionId === picture.versionId));
+  assert(d.editable.photoDetails.some((x) => x.fileId === picture.fileId && x.caption === caption));
   b = await enter(ctx, p, 'certificates');
-  for (let i = 0; i < 3; i++) {
-    const r = field(p, 'requiredTypes.' + i);
-    await r.getByRole('button').click();
-    await field(p, 'certificates.' + i)
-      .getByRole('checkbox')
-      .click();
+  const certificates = (await read(ctx, p, section('certificates') + '/choices')).requiredTypes;
+  assert.deepEqual(certificates.map((t) => t.code.toUpperCase()).sort(), ['ISO 14001', 'ISO 45001', 'ISO 9001']);
+  for (let i = 0; i < certificates.length; i++) {
+    const card = field(p, 'requiredTypes.' + i);
+    await card.getByRole('checkbox', { name: en.profileCertificates.notHeld, exact: true }).click();
+    await card.locator(':scope > header').getByText(en.profileRecords.status.not_held, { exact: true }).waitFor();
   }
-  await save(ctx, p, 'certificates', b);
+  d = await save(ctx, p, 'certificates', b);
+  assert.deepEqual(
+    d.editable.certificates
+      .filter((x) => x.group === 'company' && x.notHeld)
+      .map((x) => x.certificateTypeId)
+      .sort(),
+    certificates.map((x) => x.id).sort(),
+  );
   b = await enter(ctx, p, 'documents');
+  const documentTypes = (await read(ctx, p, section('documents') + '/choices')).requiredTypes;
+  assert.deepEqual(documentTypes.map((t) => t.code.toLowerCase()).sort(), ['charter', 'registration_certificate']);
   const pins = [];
-  for (let i = 0; i < 2; i++) {
-    await field(p, 'requiredTypes.' + i)
-      .getByRole('button')
-      .click();
+  for (let i = 0; i < documentTypes.length; i++) {
+    await button(field(p, 'requiredTypes.' + i), en.profileDocuments.add).click();
     const name = 'QA-document-' + (i + 1) + '-' + f.runId + '.pdf';
     pins.push(
       await upload(
@@ -159,11 +254,17 @@ async function writeSections(ctx, p, f, proof) {
     d.editable.documents.map((x) => x.fileId),
     pins.map((x) => x.fileId),
   );
+  assert.deepEqual(
+    d.editable.documents.map((x) => x.documentTypeId),
+    documentTypes.map((x) => x.id),
+  );
   // Reload in the actual workbook, verify retained document names, binary versions and byte lengths.
   const again = await enter(ctx, p, 'documents');
   for (const pin of pins) {
     const doc = again.data.documents.find((x) => x.file?.fileId === pin.fileId);
     assert.equal(doc?.file.versionId, pin.versionId);
+    assert.equal(doc.file.byteSize, pin.byteSize);
+    assert.equal(doc.file.contentAvailable, true);
     await p
       .getByText(pin.fileName || pin.originalName || doc.file.originalName, { exact: true })
       .first()
@@ -172,31 +273,48 @@ async function writeSections(ctx, p, f, proof) {
   Object.assign(proof, { sectionsSavedInBrowser: 7, documentsUploadedInBrowser: 2, documentPinsReadBack: 2 });
   return { title, site, pins };
 }
-async function submit(ctx, p, f) {
+async function submit(ctx, p, f, mode) {
   const state = await read(ctx, p, own + '/sections');
   assert.equal(state.profileId, f.profileId);
   assert.equal(state.completenessPct, 100);
   await p.goto(ctx.base + '/profile');
-  await button(p.locator('#submission'), en.profileSubmission.send).click();
-  const dialog = p.getByRole('dialog');
-  await dialog.getByRole('checkbox').click();
+  assert.equal(state.profileStatus, mode === 'resubmit' ? 'returned' : 'draft');
+  const action = state.profileStatus === 'returned' ? en.profileSubmission.resubmit : en.profileSubmission.send;
+  await button(p.locator('#submission'), action).click();
+  const dialog = p.locator('[role="dialog"][data-panel-kind="manufacturer-submit"]');
+  const confirm = button(dialog, en.profileSubmission.confirmSend);
+  await dialog.waitFor();
+  assert(await confirm.isDisabled(), 'accuracy confirmation must precede submission');
+  await dialog.getByRole('checkbox', { name: en.profileSubmission.accuracy, exact: true }).check();
   await ctx.verifyTarget();
-  const result = await got(
-    ctx,
-    p,
-    own + '/submit',
-    'POST',
-    () => button(dialog, en.profileSubmission.confirmSend).click(),
-    201,
-  );
+  const result = await got(ctx, p, own + '/submit', 'POST', () => confirm.click(), 201);
   assert.equal(result.profileId, f.profileId);
   assert.equal(result.profileStatus, 'submitted');
   assert(uuid(result.assignmentId));
-  return result.assignmentId;
+  assert.equal(result.mode, mode);
+  assert.deepEqual(result.sections.map((s) => s.kind).sort(), [...all].sort());
+  await dialog.waitFor({ state: 'hidden' });
+  return result;
 }
-async function review(ctx, p, f, id, returnIt, pins) {
+async function review(ctx, p, f, submission, returnIt, pins) {
+  const id = submission.assignmentId;
   const route = '/api/v1/reviews/assignments/' + id;
-  const queue = await got(ctx, p, '/api/v1/sme/tasks', 'GET', () => p.goto(ctx.base + '/reviews?tab=all&q=' + f.bin));
+  // The navigation badge also reads /sme/tasks, without a company filter.
+  const [listed] = await Promise.all([
+    p.waitForResponse((r) => {
+      const url = new URL(r.url());
+      return (
+        url.origin === ctx.base &&
+        url.pathname === '/api/v1/sme/tasks' &&
+        r.request().method() === 'GET' &&
+        url.searchParams.get('tab') === 'all' &&
+        url.searchParams.get('q') === f.bin
+      );
+    }),
+    p.goto(ctx.base + '/reviews?tab=all&q=' + f.bin),
+  ]);
+  assert.equal(listed.status(), 200);
+  const queue = await listed.json();
   const row = queue.items.find((x) => x.id === id && x.profileId === f.profileId && x.bin === f.bin);
   assert(row && ['initial_profile', 'profile_changes'].includes(row.kind) && !row.closedAt);
   const user = (await read(ctx, p, '/api/auth/me')).user;
@@ -220,12 +338,25 @@ async function review(ctx, p, f, id, returnIt, pins) {
   const work = await got(ctx, p, route + '/open', 'POST', () => elem.locator('a[data-fa="task-open"]').click(), 201);
   assert.equal(work.profileId, f.profileId);
   assert.equal(work.organizationName, f.company);
+  assert.equal(work.assignment.id, id);
+  assert.equal(work.assignment.expertId, user.id);
+  assert.equal(work.hasPendingChanges, false, 'this is an initial publication, including a resubmission after return');
+  for (const section of submission.sections) {
+    const current = work.sections.find((s) => s.kind === section.kind);
+    assert.equal(current?.revisionId, section.revisionId);
+    assert.equal(current.reviewRequired, section.reviewRequired);
+    assert.equal(current.retainedDecisionId, section.retainedDecisionId);
+  }
   const note = marker(f, 'please correct description');
+  const general = marker(f, 'please revise the company profile');
   for (const sec of work.sections.filter((x) => x.reviewRequired)) {
     const k = sec.kind;
     ctx.mark?.((returnIt ? 'return-' : 'approve-') + k);
     await p.locator('.review-nav-item').filter({ hasText: en.profileEditor.sections[k] }).click();
-    const form = p.locator('.review-page form:visible');
+    const area = p
+      .locator('.review-workspace')
+      .getByRole('region', { name: en.profileEditor.sections[k], exact: true });
+    const form = area.locator('form');
     await form.waitFor();
     const capture = await read(ctx, p, route + '/sections/' + k);
     assert.equal(capture.revisionId, sec.revisionId);
@@ -240,11 +371,32 @@ async function review(ctx, p, f, id, returnIt, pins) {
     }
     const prefix = returnIt ? 'return-' : 'approve-';
     ctx.mark?.(prefix + 'outcome-' + k);
-    await choose(
-      p,
-      form.locator('[id="review-decision-' + k + '"]'),
-      en.reviewWorkflow.outcome[returnIt && k === 'main_information' ? 'rejected' : 'verified'],
-    );
+    const reject = returnIt && k === 'main_information';
+    if (reject) {
+      await button(area, en.smeReview.addRemark).click();
+      const editor = p.locator('[role="dialog"][data-panel-kind="sme-review-note"]');
+      await editor.locator('#sme-review-field').click();
+      await p
+        .getByRole('listbox', { name: en.smeReview.field, exact: true })
+        .getByRole('option', { name: en.manufacturerProfileWorkspace.description, exact: true })
+        .click();
+      await editor.locator('#sme-review-text').fill(note);
+      await button(editor, en.smeReview.save).click();
+      await editor.waitFor({ state: 'hidden' });
+      await area.locator('[data-review-note="description"]').getByText(note, { exact: false }).waitFor();
+      assert.equal(
+        (await form.locator('#review-decision-main_information').innerText()).trim(),
+        en.reviewWorkflow.outcome.rejected,
+      );
+      await form.getByLabel(en.reviewWorkflow.sectionComment, { exact: true }).fill(general);
+    } else {
+      // Fresh assignments and saves refetch the workbench; a mounted select can still be disabled.
+      const outcome = form.locator(
+        '[id="review-decision-' + k + '"]:not(:disabled):not([aria-disabled="true"]):not([data-disabled])',
+      );
+      await outcome.waitFor();
+      await choose(p, outcome, en.reviewWorkflow.outcome.verified);
+    }
     // The staff form requires item decisions for a held certificate or a document.
     // Its standalone file decision is explicitly optional; the document version was verified above.
     for (const pick of await form.getByRole('combobox').all()) {
@@ -256,7 +408,6 @@ async function review(ctx, p, f, id, returnIt, pins) {
       ctx.mark?.(prefix + 'item-' + k);
       await choose(p, pick, en.reviewWorkflow.outcome.verified);
     }
-    if (returnIt && k === 'main_information') await form.locator('textarea').fill(note);
     await ctx.verifyTarget();
     const decision = await got(
       ctx,
@@ -266,24 +417,83 @@ async function review(ctx, p, f, id, returnIt, pins) {
       () => form.locator('button[type="submit"]').click(),
       201,
     );
-    assert(
-      decision.decisions.some((x) => x.subject.kind === 'section' && x.subject.sectionRevisionId === sec.revisionId),
+    assert.equal(decision.assignmentId, id);
+    assert.equal(decision.sectionRevisionId, sec.revisionId);
+    const saved = decision.decisions.find(
+      (x) => x.subject.kind === 'section' && x.subject.sectionRevisionId === sec.revisionId,
     );
+    assert.equal(saved?.outcome, reject ? 'rejected' : 'verified');
+    assert.equal(saved.expertId, user.id);
+    for (const { subject } of sec.items.filter((item) => ['certificate', 'document'].includes(item.subject.kind))) {
+      const key = subject.kind + 'Id';
+      const item = decision.decisions.find((d) => d.subject.kind === subject.kind && d.subject[key] === subject[key]);
+      assert.equal(item?.outcome, 'verified');
+      assert.equal(item.assignmentId, id);
+      assert.equal(item.expertId, user.id);
+    }
+    if (reject) {
+      const persisted = (await read(ctx, p, route)).sections.find((s) => s.kind === k)?.decision;
+      assert.equal(persisted?.id, saved.id);
+      assert.equal(persisted.comment, general);
+      assert.deepEqual(persisted.fieldRemarks, [{ path: 'description', text: note }]);
+      const ownerReview = await read(ctx, f.owner.page, own + '/review');
+      assert.equal(ownerReview.profileId, f.profileId);
+      assert(
+        !ownerReview.sections.some((s) => s.decision?.fieldRemarks?.some((n) => n.text === note)),
+        'unsubmitted field remarks must not reach the manufacturer',
+      );
+    }
   }
-  await button(p, returnIt ? en.smeReview.return : en.reviewWorkflow.submitResult).click();
+  await button(p.locator('.review-heading'), returnIt ? en.smeReview.return : en.smeReview.publish).click();
+  let confirm;
+  if (returnIt) {
+    const dialog = p.getByRole('dialog', { name: en.reviewWorkflow.confirmTitle.initial_return, exact: true });
+    await dialog.locator('[data-review-note="description"]').getByText(note, { exact: false }).waitFor();
+    confirm = button(dialog, en.reviewWorkflow.confirmResult);
+  } else {
+    const panel = p.locator('[role="dialog"][data-panel-kind="sme-review-decision"]');
+    await panel.getByRole('radio', { name: en.portal.catalogue.tier.tier_2, exact: true }).check();
+    confirm = button(panel, en.smeReview.publish);
+  }
   await ctx.verifyTarget();
-  const result = await got(
-    ctx,
-    p,
-    route + '/submit-result',
-    'POST',
-    () => button(p.getByRole('dialog'), en.reviewWorkflow.confirmResult).click(),
-    201,
-  );
+  const result = await got(ctx, p, route + '/submit-result', 'POST', () => confirm.click(), 201);
   assert.equal(result.assignmentId, id);
   assert.equal(result.profileId, f.profileId);
   assert.equal(result.profileStatus, returnIt ? 'returned' : 'verified');
+  assert.deepEqual([...result.publishKinds].sort(), returnIt ? [] : [...all].sort());
   return note;
+}
+async function findInCatalogue(ctx, page, f, published) {
+  await page.goto(ctx.base + '/catalog');
+  const search = page.getByRole('searchbox', { name: en.portal.catalogue.searchLabel, exact: true });
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => {
+      const url = new URL(r.url());
+      return (
+        r.request().method() === 'GET' &&
+        url.origin === ctx.base &&
+        url.pathname === '/api/v1/catalog/search' &&
+        url.searchParams.get('q') === f.bin
+      );
+    }),
+    search.fill(f.bin),
+  ]);
+  assert.equal(response.status(), 200);
+  const hits = await response.json();
+  assert.equal(hits.view, 'public');
+  assert.equal(hits.total, published ? 1 : 0);
+  assert.deepEqual(
+    hits.items.map((i) => [i.profileId, i.bin, i.view, i.tier]),
+    published ? [[f.profileId, f.bin, 'public', 'tier_2']] : [],
+  );
+  if (published) {
+    const link = page.locator('a[data-fa="company-open"][data-fv="' + f.profileId + '|about"]:visible');
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'), '/companies/' + f.profileId);
+    const card = await got(ctx, page, '/api/v1/catalog/companies/' + f.profileId, 'GET', () => link.click());
+    assert.equal(card.profileId, f.profileId);
+    assert.equal(card.view, 'public');
+  }
 }
 export async function manufacturerProfileReview(ctx, fixture) {
   const f = await ownedFixture(ctx, 'manufacturer-profile-review', fixture);
@@ -298,36 +508,94 @@ export async function manufacturerProfileReview(ctx, fixture) {
     ctx.mark?.('profile-seven-sections');
     const { title, pins } = await writeSections(ctx, p, f, proof);
     ctx.mark?.('profile-first-submit');
-    const first = await submit(ctx, p, f);
+    const first = await submit(ctx, p, f, 'initial');
+    assert(first.sections.every((s) => s.reviewRequired && s.retainedDecisionId === null));
     ctx.mark?.('profile-fix-request');
     const note = await review(ctx, e, f, first, true, pins);
     const rb = await enter(ctx, p, 'main_information');
     assert.equal(rb.profileStatus, 'returned');
-    await p.getByText(note, { exact: false }).first().waitFor();
-    await read(ctx, o, '/api/v1/catalog/companies/' + f.profileId + '?locale=en', 404);
+    const reviewed = await read(ctx, p, own + '/review');
+    assert.equal(reviewed.assignment?.id, first.assignmentId);
+    assert(reviewed.assignment.closedAt);
+    const returned = reviewed.sections.find((s) => s.kind === 'main_information');
+    assert.equal(returned?.reviewedRevisionId, first.sections.find((s) => s.kind === 'main_information').revisionId);
+    assert.equal(returned.appliesToCurrentRevision, true);
+    assert.equal(returned.decision?.outcome, 'rejected');
+    assert.deepEqual(returned.decision.fieldRemarks, [{ path: 'description', text: note }]);
+    const ownerMain = p.locator('[data-profile-section="main_information"]');
+    await ownerMain.locator('[data-review-field="description"]').getByText(note, { exact: true }).waitFor();
+    await got(
+      ctx,
+      o,
+      '/api/v1/catalog/companies/' + f.profileId,
+      'GET',
+      () => o.goto(ctx.base + '/companies/' + f.profileId),
+      404,
+    );
+    await o.getByText(en.company.notFound, { exact: true }).waitFor();
+    await findInCatalogue(ctx, o, f, false);
     ctx.mark?.('profile-correction');
     const corrected = marker(f, 'corrected qualification');
     assert.equal(await field(p, 'description').inputValue(), title);
     await field(p, 'description').fill(corrected);
     const data = await save(ctx, p, 'main_information', rb);
     assert.equal(data.editable.description, corrected);
-    const second = await submit(ctx, p, f);
-    assert.notEqual(second, first);
+    const second = await submit(ctx, p, f, 'resubmit');
+    assert.notEqual(second.assignmentId, first.assignmentId);
+    assert.deepEqual(
+      second.sections.filter((s) => s.reviewRequired).map((s) => s.kind),
+      ['main_information'],
+    );
+    for (const s of second.sections) {
+      const original = first.sections.find((prior) => prior.kind === s.kind);
+      if (s.kind === 'main_information') assert.notEqual(s.revisionId, original.revisionId);
+      else {
+        assert.equal(s.revisionId, original.revisionId);
+        assert(uuid(s.retainedDecisionId), 'unchanged sections must retain the accepted decision');
+        const previousDecision = reviewed.sections.find((r) => r.kind === s.kind)?.decision;
+        assert.equal(previousDecision?.outcome, 'verified');
+        assert.equal(s.retainedDecisionId, previousDecision.id);
+      }
+    }
     ctx.mark?.('profile-accept');
     await review(ctx, e, f, second, false, pins);
     assert.equal((await read(ctx, p, own)).status, 'verified');
     // Public visibility additionally requires an approved diligence fact; isolated fixtures may use the normal SME decision with no provider.
     if (f.preparePublication) await f.preparePublication(expert);
     ctx.mark?.('profile-publication');
+    await findInCatalogue(ctx, o, f, true);
     const card = await pageCard(ctx, o, f);
-    assert(JSON.stringify(card).includes(corrected));
-    await o.getByText(corrected, { exact: true }).first().waitFor();
+    assert.equal(card.verifiedSections.main_information.description, corrected);
+    assert.equal(card.tier, 'tier_2');
+    assert(!('selectedSections' in card));
+    for (const pin of pins) {
+      const published = card.verifiedSections.documents.documents.find((x) => x.file?.fileId === pin.fileId);
+      assert(
+        published?.verified && published.file.versionId === pin.versionId && published.file.byteSize === pin.byteSize,
+        'the operator must see the same approved document versions',
+      );
+      await o
+        .locator(
+          '[data-profile-section="docs"] a[href="/api/v1/files/' +
+            pin.fileId +
+            '/content?version=' +
+            published.file.versionNumber +
+            '"]',
+        )
+        .first()
+        .waitFor();
+    }
+    await o.locator('[data-profile-section="about"]').getByText(corrected, { exact: true }).waitFor();
     return {
       ...proof,
       remarkSeenByOwner: true,
+      fieldRemarkPersistedAndSeenAtDescription: true,
       unpublishedWhileReturned: true,
       distinctSubmissions: true,
+      retainedUnchangedSections: 6,
       acceptedByExpert: true,
+      foundByBinAndOpenedInCatalogue: true,
+      selectedTierSeenInCatalogue: true,
       publishedMarkerSeenByOperator: true,
     };
   });

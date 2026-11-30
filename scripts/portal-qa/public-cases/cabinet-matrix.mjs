@@ -14,8 +14,8 @@ const item = (path, api, selector, params, also) => ({
 const v = (p, a, s, q, also) => item(p, 'v1/' + a, s, q, also);
 const account = (r) => item('/account', 'auth/me', result('personal-account') + '[data-account-role="' + r + '"]');
 const help = v('/help', 'help', result('role-help'));
-const notifications = v('/notifications', 'notifications', result('personal-notices'), { limit: '20', offset: '0' });
-const settings = v('/notifications?settings=1', 'notifications/settings', '.notification-page-list [role=switch]');
+const notifications = v('/notifications', 'notifications/feed', result('personal-notices'), { limit: '100', offset: '0' });
+const settings = v('/notifications?settings=1', 'notifications/settings', '[data-panel-kind=notification-settings] [data-notification-event] [role=switch]');
 const news = v('/news', 'news', result('news-feed'));
 const catalog = v('/catalog', 'catalog/search', screen('OP-02') + ' #catalogue-page-size');
 const dashboard = (r) =>
@@ -125,12 +125,12 @@ const roleMenus = {
     inquiry(inbox('expert'), 'expert'),
   ],
   administrator: () => [
-    v('/admin/overview', 'admin/portal/overview', screen('ADM-01') + ' .admin-kpis'),
+    v('/admin/overview', 'admin/portal/overview', '[data-overview-lead] .admin-kpis', undefined, ['/api/v1/dashboard/overview']),
     v('/admin/accounts', 'admin/accounts', result('admin-accounts')),
     v('/admin/catalog', 'admin/portal/manufacturers', screen('ADM-03') + '[data-register-total]'),
     v('/admin/content/news', 'admin/news', result('admin-news')),
     v('/admin/system', 'admin/portal/operators', result('admin-operator-list')),
-    v('/admin/audit', 'audit', result('audit')),
+    v('/admin/audit', 'audit/director/events', screen('ADM-06') + ' ' + result('admin-audit')),
   ],
 };
 const extra = {

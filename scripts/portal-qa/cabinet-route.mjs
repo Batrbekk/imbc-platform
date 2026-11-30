@@ -39,12 +39,12 @@ const resultNodes = {
 };
 
 // Compare the response to the visible page. Unknown routes have no default "ready" condition.
-async function screenMarkers(api, pathname, data) {
+async function screenMarkers(api, pathname, data, selector) {
   const key = api.slice('/api/'.length);
   if(key==='v1/admin/portal/overview'){
     const d=await data.json();assert.equal(pathname,'/admin/overview');
     for(const key of ['activeUsers','organizations','events24h'])assert(Number.isSafeInteger(d.metrics[key])&&d.metrics[key]>=0);
-    return {selectors:['[data-screen="ADM-01"] .admin-kpis[data-account-count="'+d.metrics.activeUsers+'"][data-organization-count="'+d.metrics.organizations+'"][data-events-count="'+d.metrics.events24h+'"]','[data-admin-integrations]']};
+    return {selectors:['[data-overview-lead] .admin-kpis[data-account-count="'+d.metrics.activeUsers+'"][data-organization-count="'+d.metrics.organizations+'"][data-events-count="'+d.metrics.events24h+'"]','[data-admin-integrations]']};
   }
   if(key==='v1/admin/portal/manufacturers'){const d=await data.json();assert.equal(pathname,'/admin/catalog');assert(Array.isArray(d.items)&&Number.isInteger(d.total)&&d.total>=d.items.length);return {selectors:['[data-screen="ADM-03"][data-register-total="'+d.total+'"]']};}
   if(key==='v1/admin/portal/operators'){const d=await data.json();assert.equal(pathname,'/admin/system');assert(Array.isArray(d.items)&&d.items.every(o=>o.type==='operator'));return {selectors:['[data-screen="ADM-05"] [data-cabinet-result="admin-operator-list"][data-total="'+d.items.length+'"]']};}
@@ -92,18 +92,41 @@ async function screenMarkers(api, pathname, data) {
   if (key === 'v1/audit/director/events') {
     const dto = await data.json();
     assert(Number.isSafeInteger(dto.total) && dto.total >= 0 && dto.summary?.entries === dto.total && Array.isArray(dto.items));
+    if (selector?.includes('ADM-06')) {
+      const area='[data-screen="ADM-06"] [data-cabinet-result="admin-audit"]';
+      const selectors=[area];
+      if(dto.items.length){assert.match(dto.items[0].id,/^[a-f0-9-]{36}$/i);selectors.push(area+' [data-fa="admin-audit-detail"][data-fv="'+dto.items[0].id+'"]');}
+      return {selectors};
+    }
     const area='[data-screen="GD-audit"]', selectors=[area+' [data-audit-kpi="entries"] .kpi-value'];
     const id=dto.items[0]?.id;
     if (dto.items.length) { assert(typeof id==='string' && /^[0-9a-f-]{36}$/i.test(id)); selectors.push(area+' [data-fa="director-audit-detail"][data-fv="'+id+'"]'); }
     else selectors.push(area+' [data-cabinet-result="director-audit"] .empty-state');
     return {selectors, count:dto.total};
   }
-  if (key === 'v1/notifications') {
+  if (key === 'v1/notifications/feed') {
     const dto=await data.json();
     assert(Array.isArray(dto.items) && Number.isInteger(dto.total) && Number.isInteger(dto.unread) && dto.unread<=dto.total);
     const area='[data-cabinet-result="personal-notices"]', selectors=[area];
     for(const item of dto.items){assert(/^[a-f0-9-]{36}$/i.test(item.id));selectors.push(area+' [data-notification-id="'+item.id+'"]');}
     return {selectors};
+  }
+  if(key==='v1/notifications/settings') {
+    const dto=await data.json();assert(Array.isArray(dto.items)&&dto.items.length>0);
+    const portalSelectors=dto.items.map(p=>{assert.match(p.category,/^[a-zA-Z_]+$/);return '[data-panel-kind="notification-settings"] [data-notification-event="'+p.category+'"]';});
+    return {selectors:['[data-cabinet-result="personal-notices"]'],portalSelectors};
+  }
+  if(key.startsWith('v1/profiles/own/sections/')) {
+    const kind=key.slice('v1/profiles/own/sections/'.length);assert(['main_information','contacts','personnel','products','production','certificates','documents'].includes(kind));
+    const dto=await data.json();assert(dto.kind===kind&&dto.data&&Number.isSafeInteger(dto.editVersion));
+    return {selectors:['#manufacturer-profile-active[data-profile-section="'+kind+'"] #mfr-profile-section-form']};
+  }
+  if(key==='v1/imbc/forecast/editions'||key==='v1/admin/nda/documents') {
+    const d=await data.json();assert(Array.isArray(d.items)&&Number.isSafeInteger(d.total)&&d.total>=d.items.length);
+    return {selectors:['[data-publication="'+(key==='v1/admin/nda/documents'?'nda':'forecast')+'"] .pub-section']};
+  }
+  if(key==='v1/admin/portal/settings') {
+    const d=await data.json();assert(Number.isInteger(d.idleMinutes)&&d.idleMinutes>=5&&d.idleMinutes<=30&&Number.isInteger(d.version));return {selectors:['#admin-settings-form #admin-idle']};
   }
   if (key === 'v1/help' || key === 'v1/admin/help') {
     const dto = await data.json();
@@ -200,7 +223,7 @@ async function screenMarkers(api, pathname, data) {
   return { selectors: [summary, item] };
 }
 
-export async function checkCabinetRoute({ page, base, path, api, nav, staging, timeoutMs, directorSummary = false }) {
+export async function checkCabinetRoute({ page, base, path, api, nav, staging, timeoutMs, directorSummary = false, selector, params = {}, also = [] }) {
   const target = new URL(path, base);
   // One absolute deadline covers navigation, the real response body, and DOM readiness. No per-phase extension.
   const maximum = qaLoginPolicy(staging).navigationTimeout;
@@ -241,7 +264,9 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
   const current = new WeakSet(),
     pending = new Map(),
     firstData = Promise.withResolvers(),
-    executiveData = directorSummary ? Promise.withResolvers() : null;
+    executiveData = directorSummary ? Promise.withResolvers() : null,
+    additional = new Map(also.filter(p=>p!=='/api/v1/dashboard/director-summary').map(p=>[p,Promise.withResolvers()]));
+  const matches = (u) => u.pathname===api && Object.entries(params).every(([k,v])=>u.searchParams.get(k)===v) && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1');
   const onFrame = (frame) => {
     if (frame === page.mainFrame()) committed = frame.url() === target.href;
   };
@@ -251,7 +276,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     if (u.origin !== base || !u.pathname.startsWith('/api/')) return;
     current.add(request);
     pending.set(request, Promise.withResolvers());
-    if (u.pathname === api && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1') && request.method() === 'GET') record.dataRequested = true;
+    if (matches(u) && request.method() === 'GET') record.dataRequested = true;
   };
   const onResp = (response) => {
     const request = response.request();
@@ -259,9 +284,10 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     const u = new URL(response.url());
     if (response.status() >= 400)
       record.failedApi.push({ path: u.pathname.replace(/[a-f0-9-]{36}/gi, ':id'), status: response.status() });
+    if (request.method()==='GET') additional.get(u.pathname)?.resolve(response);
     if (executiveData && u.pathname === '/api/v1/dashboard/director-summary' && request.method() === 'GET')
       executiveData.resolve(response);
-    if (u.pathname === api && !(api==='/api/v1/sme/tasks' && u.searchParams.get('limit')==='1') && request.method() === 'GET' && record.dataStatus === null) {
+    if (matches(u) && request.method() === 'GET' && record.dataStatus === null) {
       record.dataStatus = response.status();
       firstData.resolve(response);
     }
@@ -296,7 +322,16 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     assert.equal(await within(data.finished()), null);
     record.assertions.push('api');
     phase = 'api-shape';
-    const markers = await within(screenMarkers(api, target.pathname, data));
+    const markers = await within(screenMarkers(api, target.pathname, data, selector));
+    if(selector) {
+      if(api==='/api/v1/notifications/settings')markers.portalSelectors.push(selector);
+      else markers.selectors.push(selector);
+    }
+    for(const [path, deferred] of additional){
+      const resp=await within(deferred.promise);assert.equal(resp.status(),200);assert.equal(await within(resp.finished()),null);
+      if(path==='/api/v1/dashboard/overview'){const d=await within(resp.json());assert(Number.isSafeInteger(d.total)&&d.total>=0);markers.summaryTotal=d.total;}
+      record.assertions.push('secondary-api');
+    }
     if (executiveData) {
       phase = 'director-summary-response';
       const response = await within(executiveData.promise);
@@ -310,7 +345,7 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
     phase = 'render';
     // A polling page need not become globally idle. Wait for actual content or an explicit rendered error.
     await page.waitForFunction(
-      ([{ selectors, count, entryCode, directorTotal, journalCounts }, problem]) => {
+      ([{ selectors, count, entryCode, directorTotal, journalCounts, portalSelectors, summaryTotal }, problem]) => {
         const main = document.querySelector('#main-content');
         const visible = (el) => !!el?.getClientRects().length;
         if (Array.from(main?.querySelectorAll(problem) ?? []).some(visible)) return true;
@@ -319,6 +354,8 @@ export async function checkCabinetRoute({ page, base, path, api, nav, staging, t
           !selectors.every((s) => Array.from(main.querySelectorAll(s)).some(visible))
         )
           return false;
+        if(portalSelectors && !portalSelectors.every(s=>Array.from(document.querySelectorAll('#final-overlay '+s)).some(visible)))return false;
+        if(summaryTotal!==undefined){const el=main.querySelector('#kpi-manufacturers[data-cabinet-result=dashboard-total]');if(!visible(el)||Number(el.textContent.replace(/[,\s]/g,''))!==summaryTotal)return false;}
         if (
           entryCode !== undefined &&
           !Array.from(main.querySelectorAll('[role=tabpanel] [data-entry]')).some(

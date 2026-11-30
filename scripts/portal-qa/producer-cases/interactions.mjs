@@ -4,6 +4,19 @@ import { inspectApprovedMajorOperator } from './major-membership.mjs';
 import { ownedFixture, participants, read, actor, got, button, pageCard, en, uuid, marker } from './common.mjs';
 const threads = '/api/v1/inquiries',
   tasks = '/api/v1/sme/tasks';
+
+// Observe the request made by the visible form as well as its response. The write still comes only from the click.
+async function submitForm(ctx, page, path, click, status) {
+  await ctx.verifyTarget();
+  const [request, result] = await Promise.all([
+    page.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).origin === ctx.base && new URL(r.url()).pathname === path,
+    ),
+    got(ctx, page, path, 'POST', click, status),
+  ]);
+  return { input: request.postDataJSON(), result };
+}
+
 export async function anonymousManufacturerInquiry(ctx, fixture) {
   const f = await ownedFixture(ctx, 'anonymous-manufacturer-inquiry', fixture);
   return participants(ctx, f, ['operator', 'expert'], async ({ owner, expert, operator }) => {
@@ -15,18 +28,31 @@ export async function anonymousManufacturerInquiry(ctx, fixture) {
     const operatorAccount = await actor(ctx, operator, 'operator');
     await o.goto(ctx.base + '/operator/requests');
     await o.locator('[data-fa="request-new"][data-fv="manufacturer"]').click();
-    const matches = await got(ctx, o, '/api/v1/catalog/search', 'GET', () =>
-      o.locator('#final-request-company').fill(f.bin),
-    );
+    const form = o.getByRole('dialog').locator('form[data-request-kind="manufacturer"]');
+    const picker = form.getByRole('combobox');
+    const matches = await got(ctx, o, '/api/v1/catalog/search', 'GET', () => picker.fill(f.bin));
     // With no external provider, the published name can legitimately fall back to BIN.
-    const shown = matches.items.find((row) => row.profileId === f.profileId && row.bin === f.bin);
-    assert(shown);
-    const option = o.getByRole('option', { name: shown.nameEn || shown.nameRu, exact: true });
-    await option.click();
-    assert(await o.locator('#final-request-private').isChecked());
-    await o.locator('#final-request-message').fill(question);
-    await ctx.verifyTarget();
-    const sent = await got(ctx, o, threads, 'POST', () => o.locator('#final-request-submit').click(), 201);
+    const owned = matches.items.filter((row) => row.profileId === f.profileId && row.bin === f.bin);
+    assert.equal(owned.length, 1);
+    const name = owned[0].nameEn || owned[0].nameRu;
+    assert(name);
+    await form.getByRole('listbox').getByRole('option', { name, exact: true }).click();
+    assert.equal(await picker.inputValue(), name);
+    assert(await form.locator('#final-request-private').isChecked());
+    await form.locator('#final-request-message').fill(question);
+    const { input, result: sent } = await submitForm(
+      ctx,
+      o,
+      threads,
+      () => o.locator('#final-request-submit').click(),
+      201,
+    );
+    assert(
+      input.counterparty === 'manufacturer' &&
+        input.profileId === f.profileId &&
+        input.anonymous === true &&
+        input.body === question,
+    );
     const id = sent.thread.id;
     assert(uuid(id) && sent.thread.anonymous && sent.thread.profile.id === f.profileId);
     const path = threads + '/' + id;
@@ -119,12 +145,21 @@ export async function confirmedCooperation(ctx, fixture) {
       assert.equal(fresh.confirmedMajorCount, 0);
       assert.equal(fresh.total, 0, 'only a fresh profile may be marked');
       await button(o.locator('.profile-work-quick-actions'), en.privateWork.short.cooperation).click();
-      await o.locator('#final-company-form input[value=yes]').check();
+      const edit = o.locator('[role="dialog"][data-panel-kind="company-form"]');
+      const yes = edit.getByRole('radiogroup').locator('input[value="yes"]');
+      await yes.check();
+      assert(await yes.isChecked());
       const token = marker(f, 'cooperation confirmation');
-      await o.locator('#final-company-comment').fill(token);
-      await ctx.verifyTarget();
-      const saved = await got(ctx, o, work, 'POST', () => o.locator('button[form="final-company-form"]').click(), 201);
-      assert(uuid(saved.id) && saved.kind === 'cooperation' && saved.cooperation === true);
+      await edit.locator('#final-company-comment').fill(token);
+      const { input: mark, result: saved } = await submitForm(
+        ctx,
+        o,
+        work,
+        () => edit.locator('button[form="final-company-form"]').click(),
+        201,
+      );
+      assert(mark.kind === 'cooperation' && mark.cooperation === true && mark.text === token);
+      assert(uuid(saved.id) && saved.kind === 'cooperation' && saved.cooperation === true && saved.text === token);
       assert.equal((await pageCard(ctx, o, f)).worksWithCount, 0);
       await o.getByText(en.company.worksWithValue.replace('{count}', '0'), { exact: true }).first().waitFor();
       await o.locator('[data-cooperation-review="waiting"]').waitFor();
@@ -145,15 +180,15 @@ export async function confirmedCooperation(ctx, fixture) {
       ).click();
       const dlg = e.getByRole('dialog');
       await button(dlg, en.operatorCooperation.states.validated).click();
-      await ctx.verifyTarget();
-      const approved = await got(
+      const { input: decision, result: approved } = await submitForm(
         ctx,
         e,
         staff + '/' + canonical.id + '/decision',
-        'POST',
         () => button(dlg, en.operatorCooperation.saveDecision).click(),
         201,
       );
+      assert.equal(decision.requestId, canonical.requestId);
+      assert.equal(decision.decision, 'validated');
       assert.equal(approved.id, canonical.id);
       assert.equal(approved.confirmed, true);
       assert.equal(approved.pending, false);
@@ -176,23 +211,29 @@ export async function manufacturerSurvey(ctx, fixture) {
     const site = marker(f, 'workshop');
     const before = await got(ctx, m, route, 'GET', () => m.goto(ctx.base + '/manufacturer/development'));
     assert.equal(before.total, 0, 'refusing to use an earlier survey request');
-    await button(m, en.manufacturerPortal.development.surveyRequest).click();
+    const siteList = await got(ctx, m, route + '/sites', 'GET', () =>
+      button(m, en.manufacturerPortal.development.surveyRequest).click(),
+    );
+    assert.equal(siteList.profileId, f.profileId);
+    const ownedSites = siteList.sites.filter((s) => s.address === site);
+    assert.equal(ownedSites.length, 1);
+    const selected = ownedSites[0];
+    assert(uuid(selected.revisionId) && uuid(selected.siteId));
     const dlg = m.getByRole('dialog'),
       sel = dlg.locator('#inspection-request-site');
     const loc = sel.locator('option').filter({ hasText: site });
     await loc.waitFor({ state: 'attached' });
     const value = await loc.getAttribute('value');
-    assert(value);
+    assert.equal(value, selected.revisionId + '|' + selected.siteId);
     await sel.selectOption(value);
-    await ctx.verifyTarget();
-    const sent = await got(
+    const { input, result: sent } = await submitForm(
       ctx,
       m,
       route,
-      'POST',
       () => button(dlg, en.manufacturerPortal.development.send).click(),
       201,
     );
+    assert.deepEqual(input.site, { siteId: selected.siteId, revisionId: selected.revisionId });
     assert(uuid(sent.id) && sent.profileId === f.profileId);
     assert.equal(sent.requestedBy, (await actor(ctx, owner, 'manufacturer')).id);
     const seen = await got(ctx, e, tasks, 'GET', () =>
@@ -200,7 +241,11 @@ export async function manufacturerSurvey(ctx, fixture) {
     );
     const row = seen.items.find((x) => x.id === sent.id);
     assert(
-      row?.kind === 'site_inspection' && row.profileId === f.profileId && row.status === 'free' && row.owner === null,
+      row?.kind === 'site_inspection' &&
+        row.profileId === f.profileId &&
+        row.bin === f.bin &&
+        row.status === 'free' &&
+        row.owner === null,
     );
     const task = e.locator('tr').filter({ has: e.locator('[data-task-id="' + sent.id + '"]') });
     await task.getByText(f.company, { exact: true }).waitFor();
@@ -209,7 +254,9 @@ export async function manufacturerSurvey(ctx, fixture) {
     await e.getByRole('dialog').getByText(f.company, { exact: true }).first().waitFor();
     const reloaded = await got(ctx, m, route, 'GET', () => m.reload());
     assert.equal(reloaded.items[0]?.id, sent.id);
-    await m.locator('.mfr-dev-survey time').waitFor();
+    const submittedAt = m.locator('.mfr-dev-survey time');
+    await submittedAt.waitFor();
+    assert.equal(await submittedAt.getAttribute('datetime'), sent.requestedAt);
     return {
       manufacturerSubmittedSelectedSite: true,
       expertFoundSameUnassignedTask: true,

@@ -12,123 +12,12 @@ import {
   checkDashboardLinks,
 } from './cabinet-navigation.mjs';
 
-const endpoints = {
-  '/account': 'auth/me',
-  '/profile': 'v1/profiles/own',
-  '/manufacturer/overview':'v1/profiles/own/portal',
-  '/manufacturer/preview':'v1/profiles/own/portal/preview',
-  '/manufacturer/development':'v1/profiles/own/portal',
-  '/manufacturer/requests': 'v1/inquiries',
-  '/imbc/overview':'v1/sme/overview',
-  '/imbc/due-diligence':'v1/portal-diligence/journal',
-  '/imbc/due-diligence/tasks':'v1/portal-diligence/tasks',
-  '/reviews':'v1/sme/tasks',
-  '/reviews?archive=1':'v1/reviews/queue',
-  '/catalog': 'v1/catalog/search',
-  '/lps': 'v1/lps/entries',
-  '/lps?view=dashboard': 'v1/lps/dashboard',
-  '/lps?archive=1&view=dashboard': 'v1/lps/dashboard',
-  '/lps/companies': 'v1/lps/companies',
-  '/imbc/forecast': 'v1/imbc/forecast',
-  '/imbc/requests': 'v1/imbc/imbc-requests',
-  '/imbc/requests/operator': 'v1/imbc/operator-requests',
-  '/imbc/site-survey-requests': 'v1/site-survey-requests',
-  '/admin/overview':'v1/admin/portal/overview','/admin/catalog':'v1/admin/portal/manufacturers','/admin/system':'v1/admin/portal/operators',
-  '/admin/accounts': 'v1/admin/accounts',
-  '/imbc/forecast/publication': 'v1/imbc/forecast/versions',
-  '/references': 'v1/dictionaries/certificate_type/entries',
-  '/references?list=region': 'v1/dictionaries/region/entries',
-  '/admin/reviews':'v1/admin/sme-tasks',
-  '/admin/reviews?archive=1':'v1/reviews/assignment-queue',
-  '/admin/nda': 'v1/admin/nda/versions',
-  '/imbc/nda': 'v1/imbc/nda/versions',
-  '/imbc/forecast/standards': 'v1/imbc/technical-requirements/products',
-  '/admin/migration-invitations': 'v1/admin/migration-invitations',
-  '/admin/audit': 'v1/audit',
-  '/lps/audit': 'v1/lps/audit',
-  '/dashboard': 'v1/dashboard',
-  '/lps/operator': 'v1/lps/operator/projects',
-  '/operator/requests': 'v1/inquiries',
-  '/operator/requests/manufacturer': 'v1/inquiries',
-  '/catalog/subscriptions': 'v1/catalog/subscriptions/workspace',
-  '/news': 'v1/news',
-  '/admin/content/news': 'v1/admin/news',
-  '/admin/content/help': 'v1/admin/help',
-  '/help':'v1/help',
-  '/notifications':'v1/notifications',
-  '/manufacturer/forecast': 'v1/forecast',
-  '/technical-requirements': 'v1/technical-requirements',
-  '/imbc/requests/reconciliation': 'v1/imbc/request-reconciliation',
-};
-const plans = {
-  manufacturer: ['/manufacturer/overview','/profile','/manufacturer/preview','/manufacturer/development','/manufacturer/requests'],
-  expert: [
-    '/imbc/overview',
-    '/reviews',
-    '/reviews?archive=1',
-    '/imbc/due-diligence',
-    '/imbc/due-diligence/tasks',
-    '/catalog',
-    '/lps',
-    '/lps?view=dashboard',
-    '/lps/companies',
-    '/imbc/forecast',
-    '/imbc/requests',
-    '/imbc/requests/operator',
-    '/imbc/requests/reconciliation',
-    '/imbc/site-survey-requests',
-    '/imbc/forecast/publication',
-    '/imbc/forecast/standards',
-    '/technical-requirements',
-  ],
-  administrator: [
-    '/admin/overview','/admin/catalog','/admin/system',
-    '/admin/accounts',
-    '/admin/content/news',
-    '/admin/content/help',
-    '/references',
-    '/references?list=region',
-    '/admin/audit',
-    '/admin/reviews',
-    '/admin/reviews?archive=1',
-    '/admin/migration-invitations',
-    '/admin/nda',
-    '/technical-requirements',
-    '/lps',
-    '/imbc/forecast',
-  ],
-  director: [
-    '/dashboard',
-    '/news',
-    '/catalog',
-    '/lps',
-    '/lps?archive=1&view=dashboard',
-    '/lps/companies',
-    '/references',
-    '/admin/audit',
-    '/lps/audit',
-    '/imbc/forecast',
-    '/imbc/nda',
-    '/imbc/requests',
-    '/imbc/requests/operator',
-    '/imbc/requests/reconciliation',
-    '/technical-requirements',
-  ],
-  operator: [
-    '/dashboard',
-    '/catalog',
-    '/lps/operator',
-    '/operator/requests',
-    '/operator/requests/manufacturer',
-    '/catalog/subscriptions',
-    '/news',
-  ],
-  observer: ['/dashboard', '/catalog', '/lps', '/news'],
-};
+import { publicCabinetPlan } from './public-cases/cabinet-matrix.mjs';
+
 const forbidden = {
   manufacturer: ['/lps', '/api/v1/lps/entries'],
   expert: ['/admin/accounts', '/api/v1/admin/accounts'],
-  administrator: ['/catalog', '/api/v1/catalog/search'],
+  administrator: ['/profile', '/api/v1/profiles/own'],
   director: ['/admin/accounts', '/api/v1/admin/accounts'],
   operator: ['/reviews', '/api/v1/lps/entries'],
   observer: ['/lps/companies', '/api/v1/lps/entries'],
@@ -149,31 +38,6 @@ if (process.env.PORTAL_QA_SCOPE === 'isolated-staging') {
   receipt.checkpoint = process.env.PORTAL_STAGE_CHECKPOINT;
 }
 const cleanType = (e) => (e?.code === 'ERR_ASSERTION' ? 'assertion' : e?.name || 'error');
-async function checkPage(s, path, nav) {
-  const { page, role } = s;
-  const api =
-    '/api/' +
-    (path === '/technical-requirements' && role !== 'manufacturer'
-      ? 'v1/staff/technical-requirements'
-      : ['operator', 'observer', 'director'].includes(role) && path === '/dashboard'
-        ? 'v1/dashboard/overview'
-        : path === '/admin/audit' && role === 'director'
-          ? 'v1/audit/director/events'
-          : path === '/lps' && ['observer', 'director'].includes(role)
-          ? 'v1/lps/' + role + '/projects'
-          : role === 'expert' && ['/imbc/requests', '/imbc/requests/operator'].includes(path)
-          ? 'v1/inquiries'
-          : endpoints[path]);
-  return checkCabinetRoute({
-    page,
-    base,
-    path,
-    api,
-    nav,
-    directorSummary: role === 'director' && path === '/dashboard',
-    staging: process.env.PORTAL_QA_SCOPE === 'isolated-staging',
-  });
-}
 
 try {
   const group = groupRequest(process.env);
@@ -206,11 +70,14 @@ try {
         published = state.published;
       }
       const nav = expectedRoleMenu(role, published);
-      const paths = selectCabinetGroup([...new Set([...plans[role], ...nav, '/help', '/notifications', '/account'])], group);
+      const plan = publicCabinetPlan(role, published);
+      const paths = selectCabinetGroup(plan.map((row) => row.path), group);
+      r.plannedPaths = paths;
       step = 'routes';
       for (const path of paths) {
-        assert(endpoints[path], 'Menu route has no declared API assertion');
-        const check = await checkPage(s, path, nav);
+        const row = plan.find((item) => item.path === path);
+        assert(row?.api && row.selector, 'Menu route has no declared API and render assertion');
+        const check = await checkCabinetRoute({ page:s.page, base, ...row, nav, staging:process.env.PORTAL_QA_SCOPE === 'isolated-staging', directorSummary:role === 'director' && path === '/dashboard' });
         r.routes.push(check);
         console.log(
           JSON.stringify({
