@@ -14,12 +14,14 @@ import { readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js'
 import { readLpsOperatorEntries } from './lps-operator-read.js';
 
 type Context={actor:AuthUser;ip:string|null};
+/** OP-04 register: operator, IMBC director, and the IMBC expert who maintains the projects (SME, prototype `localization`). */
+export type LpsProjectReader='operator'|'director'|'expert';
 class OperatorScopeDenied extends ProblemException { constructor(){super(403,'forbidden','Нет прав на операторский реестр LPS');} }
 const logger=new Logger('LpsOperator');
 @Injectable()
 export class LpsOperatorService {
   constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,private readonly audit:AuditService){}
-  private async run<T>(c:Context,action:'lps.read'|'lps.dashboard',route:LpsAuditRoute,work:(tx:Database)=>Promise<T>,reader:'operator'|'director'='operator'){
+  private async run<T>(c:Context,action:'lps.read'|'lps.dashboard',route:LpsAuditRoute,work:(tx:Database)=>Promise<T>,reader:LpsProjectReader='operator'){
     try{return await actorTransaction(this.pool,this.audit,c.actor,{action,route,ip:c.ip},async tx=>{
       const actor=(await tx.execute<{role:string;organizationId:string;type:string}>(sql`select a.role,a.organization_id "organizationId",o.type
         from user_accounts a join organizations o on o.id=a.organization_id where a.id=${c.actor.id} and a.state='active' for share of o`)).rows[0];
@@ -62,29 +64,29 @@ export class LpsOperatorService {
     return lpsOperatorDashboardSchema.parse({totalEntries:counts.find(row=>row.kind==='total')!.count,totalCompanies:counts.find(row=>row.kind==='company')!.count,statuses:buckets('status'),commodityGroups:buckets('group'),regions:buckets('region')});
    }
 
-  private async canLinkCatalog(tx: Database,reader:'operator'|'director') {
+  private async canLinkCatalog(tx: Database,reader:LpsProjectReader) {
     const scope = (await policyForTransaction(tx)).can(reader, 'catalog.search', 'a_register');
     return scope === 'all' || scope === 'visible';
   }
-  projects(c:Context,rawQuery:unknown,reader:'operator'|'director'='operator') {
+  projects(c:Context,rawQuery:unknown,reader:LpsProjectReader='operator') {
     const query=lpsProjectQuerySchema.parse(rawQuery);
-    return this.run(c,'lps.read',reader==='operator'?LPS_AUDIT_ROUTES.operatorProjects:LPS_AUDIT_ROUTES.directorProjects,async tx=>{
+    return this.run(c,'lps.read',reader==='operator'?LPS_AUDIT_ROUTES.operatorProjects:reader==='expert'?LPS_AUDIT_ROUTES.expertProjects:LPS_AUDIT_ROUTES.directorProjects,async tx=>{
       await this.filterReferences(tx,query);
       const page=await lpsOperatorPage(tx,query),graph=await readLpsProjects(tx,page.ids,query.locale,await this.canLinkCatalog(tx,reader));
       return lpsProjectListSchema.parse({total:page.total,offset:query.offset,limit:query.limit,items:page.ids.map(id=>graph.get(id))});
     },reader);
   }
-  project(c:Context,rawId:unknown,locale='kk',reader:'operator'|'director'='operator') {
+  project(c:Context,rawId:unknown,locale='kk',reader:LpsProjectReader='operator') {
     const id=lpsUuidSchema.parse(rawId);
-    return this.run(c,'lps.read',reader==='operator'?LPS_AUDIT_ROUTES.operatorProject:LPS_AUDIT_ROUTES.directorProject,async tx=>{
+    return this.run(c,'lps.read',reader==='operator'?LPS_AUDIT_ROUTES.operatorProject:reader==='expert'?LPS_AUDIT_ROUTES.expertProject:LPS_AUDIT_ROUTES.directorProject,async tx=>{
       const row=(await readLpsProjects(tx,[id],locale,await this.canLinkCatalog(tx,reader))).get(id);
       if(!row)throw notFound();
       return lpsProjectSchema.parse(row);
     },reader);
   }
-  projectOverview(c:Context,rawQuery:unknown,reader:'operator'|'director'='operator') {
+  projectOverview(c:Context,rawQuery:unknown,reader:LpsProjectReader='operator') {
     const query=lpsProjectOverviewQuerySchema.parse(rawQuery);
-    return this.run(c,'lps.dashboard',reader==='operator'?LPS_AUDIT_ROUTES.operatorProjectOverview:LPS_AUDIT_ROUTES.directorProjectOverview,async tx=>{
+    return this.run(c,'lps.dashboard',reader==='operator'?LPS_AUDIT_ROUTES.operatorProjectOverview:reader==='expert'?LPS_AUDIT_ROUTES.expertProjectOverview:LPS_AUDIT_ROUTES.directorProjectOverview,async tx=>{
       await this.filterReferences(tx,query);
       const counts=await this.dashboardData(tx,{...query,statusIds:[],potentials:[]},query.locale);
       return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query)});

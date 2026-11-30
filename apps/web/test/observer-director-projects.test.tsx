@@ -156,22 +156,21 @@ describe("Phase B localization projects", () => {
     });
     const { user, queryClient } = renderRoute("/lps", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
-    const dialog = screen.getByRole("dialog", { name: en.lps.newEntry });
-    const status = await within(dialog).findByRole("combobox", { name: en.lps.statusRequired });
-    await waitFor(() => expect(status.hasAttribute("disabled")).toBe(false));
+    // Prototype `projects()`: the form is the «Добавить проект» panel; the stage is a radio group.
+    const dialog = screen.getByRole("dialog", { name: en.lpsProjects.form.add });
+    const status = await within(dialog).findByRole("radio", { name: /Planning/ });
     await user.click(status);
-    await user.click(await screen.findByRole("option", { name: "planning — Planning" }));
     const scope = within(dialog).getByRole("textbox", { name: en.lps.scopeRequired });
     await user.type(scope, "Unsaved scope");
     pause = true;
     let refetch: Promise<void> | undefined;
     await act(async () => { refetch = queryClient.refetchQueries({ queryKey: meKey, exact: true }); });
     expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("fetching");
-    expect(screen.getByRole("dialog", { name: en.lps.newEntry })).toBe(dialog);
+    expect(screen.getByRole("dialog", { name: en.lpsProjects.form.add })).toBe(dialog);
     await act(async () => { release?.(); await refetch; });
-    expect(screen.getByRole("dialog", { name: en.lps.newEntry })).toBe(dialog);
-    expect((scope as HTMLTextAreaElement).value).toBe("Unsaved scope");
-    expect(status.textContent).toContain("Planning");
+    expect(screen.getByRole("dialog", { name: en.lpsProjects.form.add })).toBe(dialog);
+    expect((scope as HTMLInputElement).value).toBe("Unsaved scope");
+    expect((status as HTMLInputElement).checked).toBe(true);
   });
   it("a director cannot open or resume a mutation from the phone, its archive or the direct company editor", async () => {
     const size = mockSmallScreen(false);
@@ -244,8 +243,7 @@ describe("Phase B localization projects", () => {
     );
     await user.click(within(form).getByRole("combobox", { name: en.lps.companyRequired }));
     await user.click(await screen.findByRole("option", { name: new RegExp(LPS_COMPANY.name) }));
-    await user.click(within(form).getByRole("combobox", { name: en.lps.statusRequired }));
-    await user.click(await screen.findByRole("option", { name: "planning — Planning" }));
+    await user.click(await within(form).findByRole("radio", { name: /Planning/ }));
     await user.type(within(form).getByRole("textbox", { name: en.lps.scopeRequired }), description);
     await user.click(within(form).getByRole("button", { name: en.lps.save }));
     await user.click(
@@ -262,7 +260,7 @@ describe("Phase B localization projects", () => {
     drawer = await screen.findByRole("dialog", { name: LPS_COMPANY.name });
     await user.click(await within(drawer).findByRole("button", { name: en.lps.delete }));
     await user.click(
-      within(await screen.findByRole("dialog", { name: en.lps.deleteEntry })).getByRole("button", {
+      within(await screen.findByRole("alertdialog", { name: en.lpsProjects.form.deleteTitle })).getByRole("button", {
         name: en.lps.delete,
       }),
     );

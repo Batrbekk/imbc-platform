@@ -38,7 +38,7 @@ import { LpsPage } from "@/routes/app/lps";
 import { DirectorFields } from "./director-fields";
 
 const denied = (e: unknown) => e instanceof ApiError && [401, 403, 404, 409].includes(e.status);
-type Role = "observer" | "director";
+type Role = "observer" | "director" | "expert";
 export function RoleProjectsPage() {
   const me = useMe({ revalidateSensitiveView: true }),
     client = useQueryClient(),
@@ -48,27 +48,29 @@ export function RoleProjectsPage() {
   if (!me.data || me.isError || invalid || (me.isFetching && me.data.user.role !== "director"))
     return <SessionStatus error={me.isError || invalid} retry={() => void me.refetch()} />;
   const { user, gates } = me.data;
-  if (user.role !== "director" && user.role !== "observer") return <LpsPage />;
+  // SME «Проекты по локализации» (prototype `localization`): the expert works in the same register as the director.
+  if (user.role !== "director" && user.role !== "observer" && user.role !== "expert") return <LpsPage />;
+  const staffRole = user.role === "observer" ? null : user.role;
   if (
     !gates.mfa ||
     !gates.responsibility ||
     gates.initialNdaRequired ||
-    user.organizationType !== (user.role === "director" ? "imbc" : "observer")
+    user.organizationType !== (staffRole ? "imbc" : "observer")
   )
     return <p role="alert">{t("forbidden")}</p>;
-  if (user.role === "director" && search.get("archive") === "1") return <LpsPage />;
+  if (staffRole && search.get("archive") === "1") return <LpsPage />;
   const a = { identity: catalogDownloadContext(user), proof: client.getQueryState(meKey)?.dataUpdateCount ?? 0 };
-  return user.role === "director" ? (
+  return staffRole ? (
     <LpsStaffBoundary>
-      <DirectorWorkspace key={a.identity} authority={a} verifying={me.isFetching} />
+      <DirectorWorkspace key={a.identity} role={staffRole} authority={a} verifying={me.isFetching} />
     </LpsStaffBoundary>
   ) : (
     <Workspace key={a.identity + ":" + a.proof} role="observer" authority={a} />
   );
 }
-function DirectorWorkspace({ authority, verifying }: { authority: CatalogAuthority; verifying: boolean }) {
+function DirectorWorkspace({ role, authority, verifying }: { role: "director" | "expert"; authority: CatalogAuthority; verifying: boolean }) {
   const staff = useLpsAuthority();
-  return <Workspace role="director" authority={authority} staff={staff} verifying={verifying} />;
+  return <Workspace role={role} authority={authority} staff={staff} verifying={verifying} />;
 }
 
 function Workspace({ role, authority, staff, verifying = false }: {
@@ -85,6 +87,8 @@ function Workspace({ role, authority, staff, verifying = false }: {
   const [selected, select] = useState<string | null>(null),
     [editor, edit] = useState<LpsEntryRead | null | undefined>(),
     [remove, del] = useState<LpsEntryRead | null>(null);
+  // sme.js `projectMenuItems`: «Изменить» / «Удалить» from the row menu open the staff record first.
+  const [intent, setIntent] = useState<"edit" | "delete" | null>(null);
   const [dirty, setDirty] = useState(false),
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState(""),
@@ -153,7 +157,14 @@ function Workspace({ role, authority, staff, verifying = false }: {
     retry: false,
     queryFn: ({ signal }) => staff!.read(signal, () => lpsApi.entry(selected!, locale, signal)),
   });
+  if (intent && inner.data && inner.data.id === selected) {
+    const target = inner.data;
+    setIntent(null);
+    if (intent === "edit") edit(target);
+    else del(target);
+  }
   const retry = () => {
+    setIntent(null);
     select(null);
     setNotice("");
     if (staff && !staff.visible)
@@ -177,7 +188,7 @@ function Workspace({ role, authority, staff, verifying = false }: {
     setNotice(message);
     void client.invalidateQueries({ queryKey: ["portal-projects", role, authority.identity] });
   };
-  const editing = !!staff?.visible && !staff.readOnlyViewport && can("director", "lps.edit", "g_lps") === "all";
+  const editing = !!staff?.visible && !staff.readOnlyViewport && role !== "observer" && can(role, "lps.edit", "g_lps") === "all";
   const row = inner.data,
     title = <PageTitle title={p("title")} />;
   if (!allowed || (!verifying && denied(error)))
@@ -217,6 +228,14 @@ function Workspace({ role, authority, staff, verifying = false }: {
           trigger.current = el;
           select(id);
         }}
+        rowActions={
+          editing
+            ? (id) => [
+                { id: "project-edit", label: l("edit"), icon: "pencil-simple", onSelect: () => { setNotice(""); setIntent("edit"); select(id); } },
+                { id: "project-delete", label: l("delete"), icon: "trash", danger: true, onSelect: () => { setNotice(""); setIntent("delete"); select(id); } },
+              ]
+            : undefined
+        }
         error={list.error || graph.error || facets.error ? err(error) : null}
         headerActions={
           editing ? (
@@ -227,7 +246,7 @@ function Workspace({ role, authority, staff, verifying = false }: {
               <Button
                 primary
                 icon="plus"
-                label={l("newEntry")}
+                label={role === "expert" ? p("addProject") : l("newEntry")}
                 onClick={() => {
                   setNotice("");
                   edit(null);
@@ -237,11 +256,11 @@ function Workspace({ role, authority, staff, verifying = false }: {
           ) : null
         }
       />}
-      {!verifying && selected && !remove && editor === undefined && (
+      {!verifying && selected && !remove && editor === undefined && !intent && (
         <ProjectDetails
           row={details.data ?? null}
           close={close}
-          audience={role}
+          audience={role === "expert" ? "director" : role}
           status={details.isError ? err(details.error) : null}
           internal={
             !observer &&

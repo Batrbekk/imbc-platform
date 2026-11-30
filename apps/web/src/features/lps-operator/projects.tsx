@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { Panel } from "@/portal/ui/panel";
 import { Button, buttonClass } from "@/portal/ui/button";
-import { RowMenu } from "@/portal/ui/row-menu";
+import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { useFormat } from "@/i18n/format";
 import { Choice } from "@/portal/ui/choice";
 import { initials } from "@/portal/ui/format";
@@ -196,10 +196,12 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error, hideBusinessDate=false, headerActions }: {
+export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error, hideBusinessDate=false, headerActions, rowActions }: {
   query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
   pending:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
+  /** Extra row-menu items of a role that edits the register (SME: «Изменить», «Удалить»). */
+  rowActions?:(id:string)=>RowMenuItem[];
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
@@ -216,7 +218,8 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
       const trigger=document.getElementById("project-open-"+row.id)??document.querySelector<HTMLElement>(`[data-card-key="lps:${row.id}"]`);
       if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
     }},
-    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[])
+    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[]),
+    ...(rowActions?.(row.id)??[])
   ]}/>;
   const sort=(column:string)=>change({sort:column,direction:query.sort===column&&query.direction==="asc"?"desc":"asc"});
   const field=(row:ProjectDisplay,column:typeof columns[number])=>{

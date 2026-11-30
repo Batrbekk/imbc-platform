@@ -52,11 +52,12 @@ describe("LPS real shell authority and recovery", () => {
     stubLps("director", { [`DELETE /api/v1/lps/${shape.api}/${shape.id}`]: problem(403, "forbidden") });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.delete }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.delete }));
-    await within(screen.getByRole("dialog")).findByText(en.lps.errors.forbidden);
+    // The delete confirmation is the prototype's alert panel.
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.lps.delete }));
+    await within(screen.getByRole("alertdialog")).findByText(en.lps.errors.forbidden);
     expect(screen.queryByText(shape.marker)).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: en.lps.delete })).toBeNull();
+    expect(within(screen.getByRole("alertdialog")).queryByRole("button", { name: en.lps.delete })).toBeNull();
   });
 
   it.each(shapes)("$path keeps a hidden dirty draft through Me503 and restores only after a successful scoped read", async shape => {
