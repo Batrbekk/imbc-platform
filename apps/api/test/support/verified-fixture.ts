@@ -21,7 +21,7 @@ import { seedSubmissionProfile, submissionHandlers } from './profile-submit.js';
 type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 
 /** Query fixtures acquire real canonical revision/decision/DD proof; this helper does not forge verification. */
-export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
+export async function createVerifiedFixtureWorkflow(pool: pg.Pool, bossConnectionString = process.env.TEST_DATABASE_URL) {
   // A post-notification policy matrix contains actions the archived pre-freshness evaluator
   // cannot validate. Use the contemporary workflow from this boundary. Earlier recovery
   // snapshots still use the actual original submit/review, never manufactured verification.
@@ -73,8 +73,9 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool) {
     fullName: null,
     locale: 'en',
   };
+  // Jobs must commit in the same database as the fixture's domain transactions (also for isolated case copies).
   const boss = new PgBoss({
-    connectionString: process.env.TEST_DATABASE_URL,
+    connectionString: bossConnectionString,
     schema: 'pgboss_auth_test',
     supervise: false,
     schedule: false,

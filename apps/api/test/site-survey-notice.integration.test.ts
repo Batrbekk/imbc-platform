@@ -7,7 +7,7 @@ import { type AccountState, type Locale, type Role, type SiteSurveyRecordView } 
 import { sql, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import nodemailer, { type Transporter } from 'nodemailer';
-import pg from 'pg';
+import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../src/common/audit.service.js';
@@ -27,6 +27,7 @@ import { migrateThrough, openTestPool, resetDatabase } from './support/database.
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 import { startSurveySmtpRelay } from './support/survey-smtp-relay.js';
+import { openSurveyNoticeCase } from './support/survey-notice-case-db.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const smtpUrl = process.env.SURVEY_NOTICE_TEST_SMTP_URL;
@@ -57,8 +58,10 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
   vi.setConfig({ testTimeout: 30000, hookTimeout: 60000 });
   const role = `survey_notice_${randomUUID().replaceAll('-', '')}`;
   const applicationName = `survey-notice-${randomUUID()}`;
-  let pool: pg.Pool, appPool: pg.Pool, db: Database, boss: PgBoss;
+  let template: pg.Pool, pool: pg.Pool, appPool: pg.Pool, db: Database, boss: PgBoss;
   let workflow: Awaited<ReturnType<typeof createVerifiedFixtureWorkflow>>;
+  let currentCase: Awaited<ReturnType<typeof openSurveyNoticeCase>> | undefined;
+  let stopWorkflow: (() => Promise<void>) | undefined;
   let relay: Awaited<ReturnType<typeof startSurveySmtpRelay>>;
   let mailer: Transporter, mail: MailService, worker: SiteSurveyNoticeWorker, survey: SiteSurveyService;
   let imbcId: string;
@@ -220,15 +223,11 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     if (dbUrl.hostname !== '127.0.0.1' || ![String(nativeContext().port)].includes(dbUrl.port) || dbUrl.pathname !== '/imbc_auth_test')
       throw new Error('Verified disposable native database required');
     assertNativeMailpit(mailpitUrl,'http');
-    pool = openTestPool();
-    await pool.query(`create role "${role}" nologin`);
-    appPool = new pg.Pool({
-      connectionString: databaseUrl,
-      options: `-c role=${role}`,
-      max: 12,
-      application_name: applicationName,
-    });
-    db = drizzle(appPool, { schema: s, casing: 'snake_case' });
+    template = openTestPool('survey-notice-template');
+    await template.query(`create role "${role}" nologin`);
+    await resetDatabase(template);
+    await migrateThrough(template);
+    await applyAppRoleGrants(template, role);
     relay = await startSurveySmtpRelay(smtpUrl!);
     mailer = nodemailer.createTransport({
       host: '127.0.0.1',
@@ -240,10 +239,11 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
     });
   });
   beforeEach(async () => {
-    await resetDatabase(pool);
-    await migrateThrough(pool);
-    await applyAppRoleGrants(pool, role);
-    workflow = await createVerifiedFixtureWorkflow(appPool);
+    currentCase = await openSurveyNoticeCase(template, role, applicationName);
+    ({ pool, appPool } = currentCase);
+    db = drizzle(appPool, { schema: s, casing: 'snake_case' });
+    workflow = await createVerifiedFixtureWorkflow(appPool, currentCase.connectionString);
+    stopWorkflow = workflow.close;
     boss = workflow.boss;
     imbcId = workflow.expert.organizationId;
     await boss.updateQueue(QUEUES.notify, { retryLimit: 0, retryDelay: 0, retryBackoff: false });
@@ -261,15 +261,18 @@ describe.skipIf(!databaseUrl || !smtpUrl || !mailpitUrl)('Survey NOT-11 actual d
   afterEach(async () => {
     vi.restoreAllMocks();
     relay.faults.beforeRecipient = null;
-    await workflow?.close();
+    const owned = currentCase, stop = stopWorkflow;
+    currentCase = undefined;
+    stopWorkflow = undefined;
+    try { await stop?.(); }
+    finally { await owned?.close(); }
   });
   afterAll(async () => {
     mailer?.close();
     await relay?.close();
-    await appPool?.end();
-    if (pool) {
-      await pool.query(`drop owned by "${role}";drop role "${role}"`);
-      await pool.end();
+    if (template) {
+      try { await template.query(`drop owned by "${role}";drop role "${role}"`); }
+      finally { await template.end(); }
     }
   });
 
