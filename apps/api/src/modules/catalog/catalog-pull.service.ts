@@ -12,6 +12,7 @@ import {DB,type Database} from '../../database/database.module.js';
 import {AuditService} from '../../common/audit.service.js';
 import {ProblemException} from '../../common/problem.js';
 import {policyForTransaction} from '../../common/policy.js';
+import {liveOrganization} from '../../common/organization-deletion.js';
 import {authorizeCatalogReader,catalogSnapshot,catalogPolicySnapshot} from './catalog-reader.js';
 import {readCatalogCompanyBatch} from './catalog-company-batch.js';
 import type {PolicyEngine} from '../../common/policy.js';
@@ -38,8 +39,9 @@ export class CatalogPullService{
  private async operator(tx:Database,organizationId:string,exclusive=false){
   const lock=exclusive?sql`for update`:sql`for share`;
   // ADM-03: в удалённую организацию ключ не выдаётся; её прежние ключи остаются в истории (`list`).
-  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' ${exclusive?sql`and deleted_at is null`:sql``} ${lock}`)).rows[0];
-  if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
+  const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' ${lock}`)).rows[0];
+  if(!org||(exclusive&&!(await tx.execute(sql`select ${await liveOrganization(tx,sql`${organizationId}::uuid`)} as live`)).rows[0]?.live))
+   throw new ProblemException(404,'not_found','Организация не найдена');
  }
  async list(actor:AuthUser,organizationId:string,tx?:Database,details=false){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{
@@ -113,7 +115,7 @@ export class CatalogPullService{
     const credential=(await tx.execute<{id:string;organizationId:string;active:boolean}>(sql`
       select k.id,k.organization_id as "organizationId",
         (k.revoked_at is null and k.slot_released_at is null and (k.expires_at is null or k.expires_at>clock_timestamp())) as active
-      from api_access k join organizations o on o.id=k.organization_id and o.type='operator' and o.deleted_at is null
+      from api_access k join organizations o on o.id=k.organization_id and o.type='operator'
       where k.key_prefix=${key.slice(0,12)} and k.key_hash=${createHash('sha256').update(key).digest('hex')} for share of k,o`)).rows[0];
     identity=credential;
     if(!credential?.active)throw new ProblemException(401,'unauthenticated','Недействительный API ключ');

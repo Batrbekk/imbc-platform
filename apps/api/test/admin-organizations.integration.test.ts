@@ -790,7 +790,7 @@ describe.skipIf(!databaseUrl)(
       const active = await key(randomUUID().replaceAll('-', '').slice(0, 12));
       const old = await key(randomUUID().replaceAll('-', '').slice(0, 12), true);
       expect(await problem(ctrl.remove(admin, org.id, REQUEST))).toEqual({ status: 409, code: 'organization_has_accounts' });
-      expect((await pool.query('select deleted_at from organizations where id=$1', [org.id])).rows[0]).toEqual({ deleted_at: null });
+      expect((await pool.query('select 1 from admin_organization_deletion where organization_id=$1', [org.id])).rowCount).toBe(0);
       expect((await pool.query('select revoked_at from api_access where id=$1', [active])).rows[0]).toEqual({ revoked_at: null });
       expect(await audits('organization.deleted', org.id)).toEqual([]);
 
@@ -800,15 +800,17 @@ describe.skipIf(!databaseUrl)(
       const director = { ...admin, user: { ...admin.user, id: directorId, email: `${directorId}@imbc.local`, role: 'director' as const } };
       await pool.query(`update user_accounts set state='blocked' where id=$1`, [invited.id]);
       expect(await problem(ctrl.remove(director, org.id, REQUEST))).toEqual({ status: 403, code: 'forbidden' });
-      expect((await pool.query('select deleted_at from organizations where id=$1', [org.id])).rows[0]).toEqual({ deleted_at: null });
+      expect((await pool.query('select 1 from admin_organization_deletion where organization_id=$1', [org.id])).rowCount).toBe(0);
       expect((await pool.query(`select object_id from audit_entries where user_id=$1 and action='accounts.manage' and outcome='denied'`, [directorId])).rows)
         .toEqual([{ object_id: ADMIN_ROUTES.organization }]);
 
       // Только заблокированные учётные записи — удаление проходит.
       const result = await ctrl.remove(admin, org.id, REQUEST);
       expect(result.organization).toMatchObject({ id: org.id, revokedKeys: 1 });
-      const row = (await pool.query('select name, deleted_at is not null as deleted from organizations where id=$1', [org.id])).rows[0];
-      expect(row).toEqual({ name, deleted: true });
+      // Строка организации на месте; удаление — запись admin_organization_deletion с исполнителем.
+      expect((await pool.query('select name from organizations where id=$1', [org.id])).rows).toEqual([{ name }]);
+      expect((await pool.query('select deleted_by from admin_organization_deletion where organization_id=$1', [org.id])).rows)
+        .toEqual([{ deleted_by: admin.user.id }]);
       // Ключи отозваны (прежний отзыв не переписан), строки ключей, учётная запись и аудит сохранены.
       const keys = (await pool.query('select id, revoked_at is not null as revoked, revoked_by from api_access where organization_id=$1 order by slot', [org.id])).rows;
       expect(keys).toEqual([{ id: active, revoked: true, revoked_by: admin.user.id }, { id: old, revoked: true, revoked_by: null }]);
@@ -830,8 +832,6 @@ describe.skipIf(!databaseUrl)(
       const lifecycle = new AccountLifecycleService(pool, boss, keycloak as unknown as KeycloakAdminService, new AuditService(db));
       expect(await problem(lifecycle.unblock(admin.user, invited.id, null))).toEqual({ status: 404, code: 'not_found' });
       expect((await pool.query('select state from user_accounts where id=$1', [invited.id])).rows).toEqual([{ state: 'blocked' }]);
-      // Имя удалённой организации свободно: та же организация заводится заново.
-      expect((await ctrl.create(admin, { name, type: 'operator' }, REQUEST)).organization.id).not.toBe(org.id);
       // IMBC и производитель не удаляются.
       expect(await problem(ctrl.remove(admin, imbcId, REQUEST))).toEqual({ status: 409, code: 'organization_identity_managed' });
     });

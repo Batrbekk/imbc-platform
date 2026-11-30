@@ -377,7 +377,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   writeFileSync(nativeArtifactPath('observer-company.pdf'),bytes,{flag:'wx',mode:0o600});
   const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');const task=getDocument({data:new Uint8Array(bytes),useSystemFonts:false});const pdf=await task.promise;let text='';
   try{for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n),content=await page.getTextContent();expect(content.items.length).toBeGreaterThan(20);text+=content.items.flatMap(i=>'str'in i?[i.str]:[]).join(' ');}}finally{await task.destroy();}
-  expect(pdf.numPages).toBe(3);expect(text).not.toContain('Focal person');expect(text).not.toContain('tier3Products');expect(text).not.toMatch(/\b[0-9a-f]{8,}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);expect(text).toContain('Второе изделие');writeNativeArtifact('observer-pdf-extracted.txt',text);
+  // OPR-13: prototype layout — header and footer on every page, the five sections in order, no focal point or Tier 3 for the observer.
+  expect(pdf.numPages).toBe(4);expect(text.match(/IMBC Manufacturer profile/g)).toHaveLength(4);expect(text).toContain('Page 4 of 4');
+  const order=['Company information','Production','Products','Documents','Contacts'].map(title=>text.indexOf(title));expect(order.every(at=>at>=0)).toBe(true);expect([...order].sort((a,b)=>a-b)).toEqual(order);
+  expect(text).not.toContain('Focal point');expect(text).not.toContain('Tier 3 products');expect(text).not.toContain('Focal person');expect(text).not.toContain('tier3Products');expect(text).not.toMatch(/\b[0-9a-f]{8,}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);expect(text).toContain('Второе изделие');writeNativeArtifact('observer-pdf-extracted.txt',text);
   const audit=(await pool.query(`select organization_id,action,object_type,object_id,outcome,diff,at is not null as timestamped
     from audit_entries where user_id=$1 and object_type='manufacturer_profile' and object_id=$2
     and action in ('file.downloaded','company_page_opened') order by at,id`,[actors.observer.id,g.profile])).rows;

@@ -9,7 +9,8 @@ import {
   imbcMailboxResultSchema,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
+import { liveOrganization } from '../../common/organization-deletion.js';
 import { auditActorDenial, busy, isUuid, lockActor, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
@@ -17,7 +18,7 @@ import { parseResponse } from '../../common/response.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
 import { databaseErrorSummary, uniqueViolation } from '../../database/pg-errors.js';
-import { adminOrganizationNote, organizations, userAccounts } from '../../database/schema/index.js';
+import { adminOrganizationDeletion, adminOrganizationNote, organizations, userAccounts } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 const identityManaged = () => new ProblemException(409,'organization_identity_managed','Системную организацию менять нельзя');
@@ -111,7 +112,7 @@ export class OrganizationsService {
   private async lockedDetail(tx: Database,id: string,mode: "share"|"update"="update"):Promise<OrganizationDetail> {
     // Parent lock also serializes first-note creation and the compare-and-swap with another administrator.
     const [org] = await tx.select(ORGANIZATION_COLUMNS).from(organizations)
-      .where(and(eq(organizations.id,id),isNull(organizations.deletedAt))).for(mode);
+      .where(and(eq(organizations.id,id),await liveOrganization(tx,sql`${organizations.id}`))).for(mode);
     if(!org) throw notFound();
     const [meta] = await tx.select({note:adminOrganizationNote.note}).from(adminOrganizationNote).where(eq(adminOrganizationNote.organizationId,id));
     const [count] = await tx.select({value:sql<number>`count(*)::int`}).from(userAccounts).where(eq(userAccounts.organizationId,id));
@@ -206,7 +207,7 @@ export class OrganizationsService {
       const [row] = await tx
         .select(ORGANIZATION_COLUMNS)
         .from(organizations)
-        .where(and(eq(organizations.id, id), isNull(organizations.deletedAt)))
+        .where(and(eq(organizations.id, id), await liveOrganization(tx, sql`${organizations.id}`)))
         .for('no key update');
       if (!row) throw notFound();
       if (row.type !== 'operator')
@@ -239,8 +240,8 @@ export class OrganizationsService {
   /**
    * Удаление организации оператора или наблюдателя (ADM-03; DBML 28.11 `organizations`: «Удаление допускается без
    * активных участников, отзывает ключи и сохраняет историю»). Действующей считается любая учётная запись, кроме
-   * заблокированной: приглашённая и неактивная могут войти снова. Строка организации остаётся с `deleted_at`
-   * (учётные записи, ключи, записи и журнал не удаляются), ключи Pull API отзываются, каждое событие — в аудит.
+   * заблокированной: приглашённая и неактивная могут войти снова. Строка организации остаётся, удаление — запись
+   * `admin_organization_deletion` (учётные записи, ключи, записи и журнал не удаляются), ключи Pull API отзываются, каждое событие — в аудит.
    * Строка берётся `for update`: приглашение (KEY SHARE внешнего ключа и проверка в транзакции), разблокировка
    * и чтение Pull API (`for share`) ждут решения и видят удалённую организацию.
    */
@@ -248,11 +249,14 @@ export class OrganizationsService {
     if (!isUuid(id)) throw notFound();
     const organization = await this.transaction(actor, ADMIN_ROUTES.organization, ip, async (tx) => {
       const [org] = await tx
-        .select({ ...ORGANIZATION_COLUMNS, deletedAt: organizations.deletedAt })
+        .select(ORGANIZATION_COLUMNS)
         .from(organizations)
         .where(eq(organizations.id, id))
         .for('update');
-      if (!org || org.deletedAt) throw notFound();
+      if (!org) throw notFound();
+      const [gone] = await tx.select({ id: adminOrganizationDeletion.organizationId }).from(adminOrganizationDeletion)
+        .where(eq(adminOrganizationDeletion.organizationId, id));
+      if (gone) throw notFound();
       if ((org.type !== 'operator' && org.type !== 'observer') || org.isMajorOperator || await this.canonicalMajorMember(tx, id))
         throw identityManaged();
       const [members] = await tx.select({ value: sql<number>`count(*)::int` }).from(userAccounts)
@@ -264,13 +268,13 @@ export class OrganizationsService {
       for (const key of keys)
         await this.audit.record({ userId: actor.id, organizationId: id, action: 'pull_api.revoked', objectType: 'api_access',
           objectId: key.id, diff: { reason: 'organization_deleted' }, ip }, tx);
-      const [deleted] = await tx.update(organizations).set({ deletedAt: sql`current_timestamp` })
-        .where(eq(organizations.id, id)).returning({ deletedAt: organizations.deletedAt });
+      const [deleted] = await tx.insert(adminOrganizationDeletion).values({ organizationId: id, deletedBy: actor.id })
+        .returning({ deletedAt: adminOrganizationDeletion.deletedAt });
       await this.audit.record({
         userId: actor.id, organizationId: actor.organizationId, action: 'organization.deleted', objectType: 'organization',
         objectId: id, diff: { name: org.name, type: org.type, revokedKeys: keys.length }, isAccountEvent: true, ip,
       }, tx);
-      return { id, deletedAt: deleted!.deletedAt!.toISOString(), revokedKeys: keys.length };
+      return { id, deletedAt: deleted!.deletedAt.toISOString(), revokedKeys: keys.length };
     });
     return parseResponse(deleteOrganizationResultSchema, { organization }, 'удалённая организация');
   }
