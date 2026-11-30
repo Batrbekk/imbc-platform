@@ -2,9 +2,10 @@ import type { ProfileFile } from "@imbc/contracts";
 import { canDownloadFile } from "./file-capabilities";
 const MAX_PART = 100 * 1024 * 1024;
 const FILE_LIMIT = 25 * 1024 * 1024;
-export type Available = ProfileFile & { versionNumber: number };
+type ArchiveFile = Omit<ProfileFile, "uploadedAt">;
+export type Available = ArchiveFile & { versionNumber: number };
 /** Keep one archive part within a browser memory budget even when the profile contains many documents. */
-export function archiveParts(files: readonly ProfileFile[]) {
+export function archiveParts(files: readonly ArchiveFile[]) {
   const parts: Available[][] = [];
   let current: Available[] = [];
   let size = 0;

@@ -4722,6 +4722,7 @@
       "staffBreakdown": "ИТҚ: {engineers}, өндіріс: {staff}",
       "productCount": "{count, plural, other {{total} позиция}}",
       "documentCount": "{count, plural, other {{total} құжат}}",
+      "downloadAll": "Барлығын жүктеу (ZIP)",
       "documentsAvailable": "Жүктеуге қолжетімді: {total} файлдың {count}-і",
       "contactCount": "{count, plural, other {{total} байланыс}}",
       "productsEmpty": "Өнімдер қосылмаған",

@@ -111,7 +111,7 @@ function ProfileFrame({
             {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
             {key === "production" ? <ProfileProduction view={view} profileId={company.profileId} /> : null}
-            {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} profileId={company.profileId} /> : null}
+            {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} profileId={company.profileId} session={session} /> : null}
             {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}
