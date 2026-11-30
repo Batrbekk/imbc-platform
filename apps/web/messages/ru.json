@@ -2112,7 +2112,9 @@
       "active": "Действующие",
       "published": "Опубликованные",
       "archived": "Неактивные"
-    }
+    },
+    "archivedTitle": "Деактивированные компании",
+    "archivedSub": "Скрыты из каталога, Pull API и новых выгрузок. Восстановите компанию, чтобы вернуть её."
   },
   "adminPortal": {
     "overview": "Обзор",
@@ -2139,7 +2141,9 @@
       "apiKeyRevoked": "Отзыв ключа API",
       "denied": "Отказ в доступе",
       "failed": "Ошибка операции",
-      "other": "Событие аудита"
+      "other": "Событие аудита",
+      "companyArchived": "Компания деактивирована",
+      "ndaPublished": "Опубликована версия NDA"
     }
   },
   "manufacturerProfileWorkspace": {

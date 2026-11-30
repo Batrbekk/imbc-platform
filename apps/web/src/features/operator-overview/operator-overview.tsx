@@ -51,7 +51,9 @@ function overviewFrame(title: string, subtitle: string, children: ReactNode, cat
   );
 }
 
-type OverviewRole = "operator" | "observer" | "director" | "expert";
+// Delta v1.4: the administrator reads the same published analytics under the own overview (other `/catalog` links
+// of this screen lead to `/admin/catalog` through the role gate).
+type OverviewRole = "operator" | "observer" | "director" | "expert" | "administrator";
 export function PortalOverview() {
   const t = useTranslations("portal.overview");
   const common = useTranslations("common");
@@ -127,10 +129,10 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const toggleGroup = (group: CommodityGroup) => set((value) => ({ ...value, group: toggle(value.group, group) }));
   const toggleType = (type: string) => set((value) => ({ ...value, type: toggle(value.type, type) }));
   const drilldown = (filter: string) => {
-    const params = new URLSearchParams(filter); if (role === "director" || role === "expert") params.set("register", "published");
+    const params = new URLSearchParams(filter); if (role === "director" || role === "expert" || role === "administrator") params.set("register", "published");
     return params.size ? "?" + params.toString() : "";
   };
-  const href = "/catalog" + drilldown(query);
+  const href = (role === "administrator" ? "/admin/catalog" : "/catalog") + drilldown(query);
   const catalogLink = <Link className={`section-nav-btn${mobile ? " mobile-overview-catalogue" : ""}`} id="op01-catalogue-btn" to={href} data-selection-active={!!query}>
     <span>{query && selected ? t("filtered", { total: fmt.number(selected.total) }) : t("catalogue")}</span>
     <Icon name="arrow-right" className="text-[15px]" />
@@ -218,7 +220,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           </div>
           <CommodityTypes all={allTypes} rows={selected.production.types} chosen={criteria.type}
             toggle={toggleType} open={typesOpen} setOpen={setTypesOpen} measured={directory.data?typeCounts.data?.production.types:undefined} error={directory.isError?<ErrorState title={common("error")} onRetry={()=>void directory.refetch()}/>:typeCounts.isError?<ErrorState title={common("error")} onRetry={()=>void typeCounts.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
-          {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"||role==="expert"} publishedOnly={role==="observer"} />}
+          {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} /> : null}
           <RegistrySummary data={selected} query={drilldown(query)} />
         </>

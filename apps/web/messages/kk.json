@@ -2112,7 +2112,9 @@
       "active": "Белсенді",
       "published": "Жарияланған",
       "archived": "Белсенді емес"
-    }
+    },
+    "archivedTitle": "Өшірілген компаниялар",
+    "archivedSub": "Олар каталогтан, Pull API-дан және жаңа жүктеулерден жасырылған. Қайтару үшін компанияны қалпына келтіріңіз."
   },
   "adminPortal": {
     "overview": "Шолу",
@@ -2139,7 +2141,9 @@
       "apiKeyRevoked": "API кілті қайтарылды",
       "denied": "Кіруге тыйым салынды",
       "failed": "Операция қатесі",
-      "other": "Аудит оқиғасы"
+      "other": "Аудит оқиғасы",
+      "companyArchived": "Компания өшірілді",
+      "ndaPublished": "NDA нұсқасы жарияланды"
     }
   },
   "manufacturerProfileWorkspace": {

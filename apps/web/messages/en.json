@@ -2112,7 +2112,9 @@
       "active": "Active",
       "published": "Published records",
       "archived": "Inactive"
-    }
+    },
+    "archivedTitle": "Deactivated companies",
+    "archivedSub": "They are hidden from the catalogue, Pull API and new exports. Restore a company to return it."
   },
   "adminPortal": {
     "overview": "Overview",
@@ -2139,7 +2141,9 @@
       "apiKeyRevoked": "API key revoked",
       "denied": "Access denied",
       "failed": "Operation failed",
-      "other": "Audit event"
+      "other": "Audit event",
+      "companyArchived": "Company deactivated",
+      "ndaPublished": "NDA version published"
     }
   },
   "manufacturerProfileWorkspace": {

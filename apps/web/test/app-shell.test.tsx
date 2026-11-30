@@ -127,13 +127,15 @@ const BELL_READ = "/api/v1/notifications?limit=5&offset=0";
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
   expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
-  administrator: ["/api/v1/admin/portal/overview"],
+  // Delta v1.4: the administrator's overview also shows the published manufacturer analytics.
+  administrator: ["/api/v1/admin/portal/overview", "/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
   director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
   operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
   observer: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string) {
-  await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...START_REQUESTS[role],BELL_READ].sort()));
+  // The interface language only changes the `lang` of catalogue reads; the set of start requests is the same.
+  await waitFor(() => expect(apiCalls(api).map((call) => call.replace(/([?&])lang=(?:ru|en)\b/, "$1lang=kk")).sort(), entry).toEqual([...START_REQUESTS[role],BELL_READ].sort()));
 }
 const DASHBOARD: Dashboard = {
   total: 0,

@@ -22,20 +22,27 @@ describe('ADM-01: administrator operations start page',()=>{
  expect(api.mock.calls.some(([p])=>String(p).includes('adata.'))).toBe(false);
  });
 });
-it('retains the confirmation and sends the displayed version for one manufacturer, then refreshes it',async()=>{
+it('deactivates a company from the shared catalogue with the displayed registry version and lists it for restoration (ADM-03, delta v1.4)',async()=>{
  const id='00000000-0000-4000-9000-000000000212',name='Synthetic Components',stamp='2026-11-10T00:00:00.000Z';
  let archived=false;const writes:unknown[]=[];
  const {fireEvent,waitFor}=await import('@testing-library/react');
+ const row={view:'internal',profileId:id,bin:'900000000212',nameEn:null,nameRu:name,region:'KZ-ATY',regions:['KZ-ATY'],profileStatus:'verified',commodityGroups:['A'],mainTnved:null,certificateTypes:[],siteSurveyed:false,tier:'tier_1',verifiedAt:stamp,updateStatus:'active',pendingChanges:false,worksWithCount:0,published:true};
+ const registry=(p:string)=>{const state=new URL(p,'http://x').searchParams.get('state');const item={id,name,bin:'900000000212',archived,published:!archived,version:archived?1:0,updatedAt:stamp};
+  return Response.json({items:state==='archived'&&!archived?[]:[item],total:state==='archived'&&!archived?0:1,limit:25,offset:0});};
  stubApi({'GET /api/auth/me':{body:{user,gates:{responsibility:true,mfa:true}}},'GET /api/v1/notifications/badge':{body:{unread:0}},
- 'GET /api/v1/admin/portal/manufacturers':()=>Response.json({items:[{id,name,bin:null,archived,published:!archived,version:archived?1:0,updatedAt:stamp}],total:1,limit:25,offset:0}),
+ 'GET /api/v1/catalog/search':()=>Response.json({contractVersion:2,view:'internal',items:archived?[]:[row],total:archived?0:1,page:1,pageSize:20}),
+ 'GET /api/v1/admin/portal/manufacturers':registry,
  ['PUT /api/v1/admin/portal/manufacturers/'+id]:(_p,init)=>{writes.push(JSON.parse(String(init?.body)));archived=true;return Response.json({id,archived:true,version:1});}});
  renderRoute('/admin/catalog',{locale:'en'});
+ expect(await screen.findByRole('link',{name})).toBeTruthy();
+ expect(screen.getByRole('tab',{name:'Manufacturers'}).getAttribute('aria-selected')).toBe('true');
  fireEvent.click(await screen.findByRole('button',{name:/Actions.*Synthetic Components|Synthetic Components.*actions/i}));
  fireEvent.click(await screen.findByRole('menuitem',{name:'Deactivate company'}));
  expect(writes).toEqual([]);
- const panel=await screen.findByRole('dialog');fireEvent.click(within(panel).getByRole('button',{name:'Deactivate company'}));
+ const panel=await screen.findByRole('dialog',{name:'Deactivate company'});fireEvent.click(await within(panel).findByRole('button',{name:'Deactivate company'}));
  await waitFor(()=>expect(writes).toEqual([{archived:true,version:0,operationKey:expect.stringMatching(/^[a-f0-9-]{36}$/)}]));
- expect(await screen.findByText('Archived')).toBeTruthy();
+ const block=await waitFor(()=>{const el=document.querySelector('[data-admin-archived]');if(!el)throw new Error('pending');return el as HTMLElement;});
+ expect(within(block).getByText(name)).toBeTruthy();
 });
 it('opens System and API on the signed-in operator key list, showing only public key metadata and the two-slot limit',async()=>{
  const oid='00000000-0000-4000-9000-000000000345',keyid='00000000-0000-4000-9000-000000000346',scope='a'.repeat(64);
