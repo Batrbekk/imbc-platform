@@ -41,6 +41,7 @@ export const ADMIN_PROBLEM_MESSAGES: Record<AdminProblemCode, ProblemMessage> = 
   not_manufacturer_account: "not_manufacturer_account",
   identity_not_bound: "identity_not_bound",
   identity_unavailable: "identity_unavailable",
+  identity_validation_failed: "identity_validation_failed",
   full_name_invalid: "full_name_invalid",
   email_invalid: "email_invalid",
   busy: "busy",

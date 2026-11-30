@@ -47,8 +47,10 @@ describe('check-upload: проверка каталога файлов', () => {
         'ole-native.docx\taccepted\t-',
         'ole-package-zip64.docx\taccepted\t-',
         'ole-zip-stream.docx\taccepted\t-',
-        // Зашифрованный PDF отклоняется до загрузки.
-        'owner-password.pdf\tfile_encrypted\t-',
+        // Ограничение печати не мешает открытию; пароль на открытие отклоняется.
+        'owner-password.pdf\taccepted\t-',
+        'owner-password-aes256.pdf\taccepted\t-',
+        'open-password.pdf\tfile_encrypted\t-',
         'plain.zip\tfile_type_not_allowed\t-',
         'program.exe\tfile_type_not_allowed\t-',
         'sample-deflated.docx\taccepted\t-',

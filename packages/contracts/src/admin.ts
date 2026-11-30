@@ -143,6 +143,7 @@ export const ADMIN_PROBLEM_CODES = [
   'not_manufacturer_account',
   'identity_not_bound',
   'identity_unavailable',
+  'identity_validation_failed',
   'full_name_invalid',
   'email_invalid',
   'busy',

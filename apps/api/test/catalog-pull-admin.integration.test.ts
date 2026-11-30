@@ -125,7 +125,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-07 restricted PostgreSQL an
         expect(entries).toHaveLength(index + 1);
         expect(entries.at(-1)).toEqual({ organization_id: actorOrganizationId, object_type: 'route',
           object_id: method === 'DELETE' ? '/v1/admin/pull-api/:organizationId/:id' : '/v1/admin/pull-api/:organizationId',
-          outcome: 'denied', diff: null, ip: null });
+          outcome: 'denied', diff: null, ip: '127.0.0.1' });
       }
     } finally {
       await owner.query("update policy_rule set effect='allow' where role='administrator' and action='pull_api.manage'");

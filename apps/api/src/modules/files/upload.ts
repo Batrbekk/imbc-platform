@@ -20,7 +20,7 @@ import { ProblemException } from '../../common/problem.js';
 import { detectMediaType } from './file-type.js';
 import { UPLOAD_SLOTS, UploadSlots } from './upload-slots.js';
 import { supportedFormat } from './file-format.js';
-import { isEncryptedPdf } from './pdf-encryption.js';
+import { pdfRequiresOpenPassword } from './pdf-encryption.js';
 
 /** Длина имени файла в символах (кодовых точках), как её хранит `file_version.original_name`. */
 export const MAX_FILE_NAME_LENGTH = 255;
@@ -219,7 +219,7 @@ export async function inspectFile(bytes: Buffer, originalName: string): Promise<
   if (!mediaType) return { ok: false, code: 'file_type_not_allowed', reason: null };
   if (!fileExtensionMatches(originalName, mediaType)) return { ok: false, code: 'file_type_mismatch', reason: null };
   if (!supportedFormat(bytes, mediaType)) return { ok: false, code: 'file_structure_unsupported', reason: null };
-  if (mediaType === 'application/pdf' && isEncryptedPdf(bytes)) return { ok: false, code: 'file_encrypted', reason: null };
+  if (mediaType === 'application/pdf' && pdfRequiresOpenPassword(bytes)) return { ok: false, code: 'file_encrypted', reason: null };
   return { ok: true, mediaType };
 }
 

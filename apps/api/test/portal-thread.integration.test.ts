@@ -169,12 +169,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
       const result = await post(actor, thread, 'First canonical answer', key);
       expect(result.messages.map((x) => x.body)).toEqual([expect.any(String), 'First canonical answer']);
       expect(result.thread.status).toBe('received_reply');
-      await post(actor, thread, 'First canonical answer', key);
-      await post(actor, thread, 'One more');
+      const replay = await post(actor, thread, 'First canonical answer', key);
+      expect(replay.messages.map((x) => x.id)).toEqual(result.messages.map((x) => x.id));
+      if (actor === manufacturer) {
+        await expect(post(actor, thread, 'One more')).rejects.toMatchObject({ status: 409 });
+        expect((await detail(actor, thread)).canReply).toBe(false);
+      } else {
+        await post(actor, thread, 'One more');
+      }
       expect((await detail(actor, thread)).messages.map((x) => x.body)).toEqual([
         expect.any(String),
         'First canonical answer',
-        'One more',
+        ...(actor === manufacturer ? [] : ['One more']),
       ]);
       expect(
         (
@@ -271,8 +277,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
       }),
     ).rejects.toMatchObject({ status: 404 });
     await expect(post(op, id, 'Rebind', randomUUID(), [fid])).rejects.toMatchObject({ status: 404 });
-    expect((await post(expert, id, 'SME comment')).thread.status).toBe('open');
-    expect((await post(manufacturer, id, 'Recipient reply')).thread.status).toBe('received_reply');
+    await expect(post(expert, id, 'SME comment')).rejects.toMatchObject({ status: 409 });
+    const replyKey = randomUUID();
+    const reply = await post(manufacturer, id, 'Recipient reply', replyKey);
+    expect(reply.thread.status).toBe('received_reply');
+    expect((await post(manufacturer, id, 'Recipient reply', replyKey)).messages).toEqual(reply.messages);
+    await expect(post(manufacturer, id, 'One more without files')).rejects.toMatchObject({ status: 409 });
+    await expect(post(manufacturer, id, 'One more with someone else’s file', randomUUID(), [fid]))
+      .rejects.toMatchObject({ status: 404 });
     const r = await list(op, { q: 'Anonymous contact', status: 'open' });
     expect(r.total).toBe(0);
     expect(r.kpis.replied).toBe(1);

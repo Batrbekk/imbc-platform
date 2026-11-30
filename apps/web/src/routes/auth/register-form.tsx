@@ -206,7 +206,9 @@ export function RegisterForm() {
       ? t("rateLimited")
       : serverCode === "nda_unavailable"
         ? t("ndaUnavailable")
-        : t("requestError");
+        : serverCode === "identity_validation_failed"
+          ? t("identityValidationFailed")
+          : t("requestError");
 
   if (submit.isSuccess) {
     return (

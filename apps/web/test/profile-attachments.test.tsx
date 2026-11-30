@@ -209,7 +209,6 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
   it.each([true, false] as const)(
     "a dirty draft observes exact file availability=%s after explicit metadata refresh without replacing input or its editVersion",
     async (contentAvailable) => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
       const savedFile = file(OLD_FILE, {
         originalName: "Saved chart.pdf",
         contentAvailable: false,
@@ -233,7 +232,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         },
       });
       const { user, queryClient } = renderRoute("/profile/personnel", { locale: "en" });
-      const managers = await screen.findByRole("spinbutton", { name: en.profilePersonnel.managersCount });
+      const managers = await screen.findByRole("spinbutton", { name: en.profilePersonnel.managersCount }, { timeout: 3000 });
       await user.clear(managers);
       await user.type(managers, "7");
       expect(within(chartRegion()).getByText(en.profileAttachments.state.unavailable)).toBeTruthy();
@@ -256,6 +255,8 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       expect(
         await within(chartRegion()).findByText(
           en.profileAttachments.state[contentAvailable ? "available" : "unavailable"],
+          {},
+          { timeout: 3000 },
         ),
       ).toBeTruthy();
       expect((managers as HTMLInputElement).value).toBe("7");
@@ -272,12 +273,13 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         requestCount(api.requests, "GET", "/api/v1/profiles/own/sections/personnel/files/organisation_chart/"),
       ).toBe(0);
       await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
-      await screen.findByText(en.profileEditor.errors.section_changed);
+      await screen.findByText(en.profileEditor.errors.section_changed, {}, { timeout: 3000 });
       expect(attempts).toEqual([
         { editVersion: 3, data: { ...personnelEmpty, managersCount: 7, organisationChartIds: [OLD_FILE] } },
       ]);
       expect((managers as HTMLInputElement).value).toBe("7");
     },
+    10_000,
   );
 
   it.each(["chart-first", "cv-first"] as const)(

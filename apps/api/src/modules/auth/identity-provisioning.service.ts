@@ -20,7 +20,7 @@ const identityUnavailable = () =>
 /**
  * Отказ Keycloak при создании пользователя → ответ формы (ADM-01, MAN-01, AUTH-01). `409` — почта занята;
  * `400` профиля по имени — ошибка поля «Имя» (`full_name_invalid`), по логину или почте — ошибка поля «Почта»
- * (`email_invalid`): это исправляет сам человек, а не «служба недоступна». Остальное — `503 identity_unavailable`.
+ * (`email_invalid`). Другой `400` — общая ошибка проверки данных; сбой транспорта или 5xx — `503`.
  * Значения полей в ответ и журнал не попадают.
  */
 export function identityCreateProblem(error: unknown): ProblemException {
@@ -39,6 +39,7 @@ export function identityCreateProblem(error: unknown): ProblemException {
       return new ProblemException(400, 'email_invalid', 'Служба учётных записей не приняла адрес почты', undefined, {
         field: 'email',
       });
+    return new ProblemException(400, 'identity_validation_failed', 'Служба учётных записей не приняла данные. Проверьте их и попробуйте снова.');
   }
   return identityUnavailable();
 }
@@ -112,11 +113,7 @@ export class IdentityProvisioningService {
           catch (error) {
             // Stable durable invitation run token survives failed/unknown transactions and worker retries.
             const recovered = await this.keycloak.findMigratedProvisioning(input.email,input.provisioningKey).catch(()=>null);
-            if (!recovered) {
-              if (error instanceof KeycloakRequestError && error.status===409)
-                throw new ProblemException(409,'email_exists','Этот email уже используется');
-              throw identityUnavailable();
-            }
+            if (!recovered) throw identityCreateProblem(error);
             subject = recovered;
           }
           createdSubject = subject;

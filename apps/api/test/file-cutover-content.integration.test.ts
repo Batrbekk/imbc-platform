@@ -143,7 +143,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('073fe16 verified private conten
    first.stream.destroy();second.stream.destroy();await new Promise(resolve=>setImmediate(resolve));const retry=await files.open(auth,result.upload.fileId,null,null);retry.stream.destroy();await new Promise(resolve=>setImmediate(resolve));
  }finally{await cleanup()}});
  it('actual DATA06 format upload201 accepts PDFs with attachments and embedded/nested OOXML without a scan workflow',async()=>{try{
-   for(const name of ['sample.pdf','sample.jpg','sample.png','sample.docx','sample.xlsx','attachment.pdf','attachment-annotation.pdf','attachment-escaped.pdf','attachment-objstm.pdf','ole-native.docx','ole-package-zip64.docx','ole-zip-stream.docx','ole-encrypted.docx','nested-deep.docx','nested-zip64.docx','zip64-local.docx','zip64-directory.docx']){
+   for(const name of ['sample.pdf','sample.jpg','sample.png','sample.docx','sample.xlsx','attachment.pdf','attachment-annotation.pdf','attachment-escaped.pdf','attachment-objstm.pdf','owner-password.pdf','owner-password-aes256.pdf','ole-native.docx','ole-package-zip64.docx','ole-zip-stream.docx','ole-encrypted.docx','nested-deep.docx','nested-zip64.docx','zip64-local.docx','zip64-directory.docx']){
      const original=readFileSync(new URL('./fixtures/files/'+name,import.meta.url));const form=new FormData();form.append('file',new Blob([original]),name);
      const response=await fetch(base+'/api/v1/org-chart-sample',{method:'POST',body:form});expect(response.status,name).toBe(201);
      const result=await response.json() as {upload:{fileId:string;contentAvailable:boolean}};expect(result.upload.contentAvailable).toBe(true);
@@ -157,7 +157,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('073fe16 verified private conten
      const response=await fetch(base+'/api/v1/org-chart-sample',{method:'POST',body:form});expect(response.status,name).toBe(415);const failure=await response.json() as {code:string};expect(['file_type_not_allowed','file_structure_unsupported']).toContain(failure.code);
    }
    const protectedPdf=new FormData();
-   protectedPdf.append('file',new Blob([readFileSync(new URL('./fixtures/files/owner-password.pdf',import.meta.url))]),'protected.pdf');
+   protectedPdf.append('file',new Blob([readFileSync(new URL('./fixtures/files/open-password.pdf',import.meta.url))]),'protected.pdf');
    const rejected=await fetch(base+'/api/v1/org-chart-sample',{method:'POST',body:protectedPdf});
    expect(rejected.status).toBe(415);
    expect(await rejected.json()).toMatchObject({code:'file_encrypted'});

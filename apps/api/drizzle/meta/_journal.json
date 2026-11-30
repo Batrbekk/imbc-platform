@@ -736,6 +736,13 @@
       "when": 1796003854317,
       "tag": "0104_notice_publication_and_expiry_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796004454317,
+      "tag": "0105_scope_inquiry_attachments_before_reply_limit",
+      "breakpoints": true
     }
   ]
 }

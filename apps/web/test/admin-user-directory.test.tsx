@@ -214,7 +214,10 @@ describe("Administrator account directory", () => {
       "POST /api/v1/admin/accounts": (_url, init) => {
         posted.push(JSON.parse(String(init?.body)));
         return new Response(
-          JSON.stringify({ type: "about:blank", title: "invalid", status: 400, code: "full_name_invalid" }),
+          JSON.stringify({
+            type: "about:blank", title: "invalid", status: 400,
+            code: posted.length === 1 ? "full_name_invalid" : "identity_validation_failed",
+          }),
           { status: 400, headers: { "content-type": "application/problem+json" } },
         );
       },
@@ -246,6 +249,13 @@ describe("Administrator account directory", () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(await dlg.findByText(characters)).toBeTruthy();
     expect(dlg.queryByText(t.errors.identity_unavailable)).toBeNull();
+
+    await user.clear(name);
+    await user.type(name, "Another Synthetic Recipient");
+    await user.click(dlg.getByRole("button", { name: t.invite }));
+    expect(await dlg.findByText(t.errors.identity_validation_failed)).toBeTruthy();
+    expect(dlg.queryByText(t.errors.identity_unavailable)).toBeNull();
+    expect(name).toHaveProperty("value", "Another Synthetic Recipient");
   });
   it("drops an open invitation on phone, keeps read-only cards and never posts when a stale form is submitted", async () => {
     const media = mockSmallScreen(false),

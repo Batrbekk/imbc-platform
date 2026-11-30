@@ -291,6 +291,8 @@ export class AccountLifecycleService {
       await this.keycloak.updateUser(subject, { email, emailVerified: true });
     } catch (error) {
       if (error instanceof KeycloakRequestError && error.status === 409) throw emailExists();
+      if (error instanceof KeycloakRequestError && error.status === 400)
+        throw new ProblemException(400, 'email_invalid', 'Служба учётных записей не приняла адрес почты', undefined, { field: 'email' });
       // Ответа нет (например, тайм-аут после записи): задание вернёт Keycloak к адресу из БД.
       this.logger.warn('Keycloak: email change failed, identity-sync queued');
       await this.queueSync(id, false);

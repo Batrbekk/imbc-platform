@@ -23,6 +23,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { MulterError } from 'multer';
+import PDFDocument from 'pdfkit';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ProblemException } from '../src/common/problem.js';
 import { acceptUpload, uploadFailure, uploadInterceptor } from '../src/modules/files/upload.js';
@@ -228,10 +229,30 @@ describe('загрузка файла: предел, тип по содержи�
       'sample.xlsx', 'sample-deflated.docx', 'nested.docx', 'nested-deep.docx', 'nested-zip64.docx',
       'descriptor.xlsx', 'ole-native.docx', 'ole-package-zip64.docx', 'ole-zip-stream.docx',
       'ole-encrypted.docx', 'ole-equation.docx', 'attachment.pdf',
-      'attachment-annotation.pdf', 'attachment-escaped.pdf', 'attachment-objstm.pdf']) {
+      'attachment-annotation.pdf', 'attachment-escaped.pdf', 'attachment-objstm.pdf',
+      'owner-password.pdf', 'owner-password-aes256.pdf']) {
       expect(await upload(form(['file', fixture(name), name])), name).toMatchObject({ status: 200 });
     }
   });
+  it.each(['1.3', '1.4', '1.7', '1.7ext3'] as const)(
+    'checks the empty user password for PDF %s independently of owner permissions',
+    async (pdfVersion) => {
+      const make = (userPassword?: string) => new Promise<Buffer>((resolve, reject) => {
+        const doc = new PDFDocument({ pdfVersion, ownerPassword: 'synthetic-owner', userPassword,
+          permissions: { copying: false }, info: { Title: 'A synthetic title containing /Encrypt' } });
+        const chunks: Buffer[] = [];
+        doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+        doc.on('end', () => resolve(Buffer.concat(chunks)));
+        doc.on('error', reject);
+        doc.text('Sample document');
+        doc.end();
+      });
+      expect(await upload(form(['file', await make(), 'owner-only.pdf']))).toMatchObject({ status: 200 });
+      expect(await upload(form(['file', await make('synthetic-opening-password'), 'locked.pdf']))).toMatchObject({
+        status: 415, body: { code: 'file_encrypted' },
+      });
+    },
+  );
   it('rejects classic PDF trailer encryption and accepts an ordinary title mentioning /Encrypt', async () => {
     const objects = '%PDF-1.7\n1 0 obj\n<< /Title (Example with /Encrypt 2 0 R) >>\nendobj\n';
     const pdf = (extra: string) => Buffer.from(objects + 'xref\n0 2\n0000000000 65535 f \n' +
@@ -244,7 +265,7 @@ describe('загрузка файла: предел, тип по содержи�
   });
   it('malformed necessary outer structure and unsupported CFB are refused without leaking the name', async () => {
     for (const [file, name, code] of [
-      ['owner-password.pdf', 'protected.pdf', 'file_encrypted'],
+      ['open-password.pdf', 'protected.pdf', 'file_encrypted'],
       ['truncated.docx', 'Секретный план.docx', 'file_structure_unsupported'],
       ['encrypted.docx', 'Секретный план.docx', 'file_type_not_allowed'],
       ['encrypted.docx', 'Секретный план.xlsx', 'file_type_not_allowed'],

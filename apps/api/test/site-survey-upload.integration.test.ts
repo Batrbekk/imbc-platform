@@ -477,13 +477,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         jobs: before.jobs,
         uploads: before.uploads + 1,
       });
-      const version = (
-        await pool.query(
-          'select v.* from file_version v join file_object o on o.id=v.file_object_id where o.organization_id=$1',
+      // The profile fixture already owns other files; resolve exactly the survey candidate.
+      const versions = (
+        await pool.query<{ storage_key: string }>(
+          `select v.storage_key from file_version v join file_object o on o.id=v.file_object_id
+           where o.organization_id=$1 and o.purpose='site_survey_report' and v.version_number=1`,
           [g.org],
         )
-      ).rows[0]!;
-      expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${version.storage_key}`)).toEqual(bytes);
+      ).rows;
+      expect(versions).toHaveLength(1);
+      expect(storage.objects.get(`${env.S3_BUCKET_FILES}/${versions[0]!.storage_key}`)).toEqual(bytes);
     });
     it('lost ROLLBACK acknowledgment keeps uncertain bytes rather than deleting blindly', async () => {
       const g = await seedSubmissionProfile(pool),

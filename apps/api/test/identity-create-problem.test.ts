@@ -78,13 +78,18 @@ describe('ADM-01, MAN-01, AUTH-01: отказ Keycloak при создании �
     );
   });
 
-  it('409 — email_exists; 400 без поля, нечитаемое тело, 5xx и сбой сети — 503 identity_unavailable', async () => {
+  it('409 — email_exists; неизвестный 400 — ошибка данных; только сбой службы — 503', async () => {
     expect(identityCreateProblem(new KeycloakRequestError(409, 'create user')).code).toBe('email_exists');
     const unreadable = await create(keycloakAnswering(() => new Response('<html>', { status: 400 })));
     expect((unreadable as KeycloakRequestError).fields).toEqual([]);
     for (const error of [
       unreadable,
       new KeycloakRequestError(400, 'create user', ['imbcMigrationProvisioning']),
+    ]) {
+      const problem = identityCreateProblem(error);
+      expect([problem.getStatus(), problem.code]).toEqual([400, 'identity_validation_failed']);
+    }
+    for (const error of [
       new KeycloakRequestError(500, 'create user'),
       new TypeError('fetch failed'),
     ]) {
