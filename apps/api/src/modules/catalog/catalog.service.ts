@@ -75,8 +75,6 @@ function cachedDashboard(raw: string | null): Dashboard | null {
 const publicSurvey = () => siteSurveyedPredicate(sql`${t.profileId}`,sql`${t.organizationId}`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`);
 /** Уровень компании: выбор эксперта, обследование определяет уровень только до первого ручного выбора (решение владельца 30.11.2026). */
 const publicTier = () => effectiveTierSql(sql`${t.profileId}`, publicSurvey());
-/** Прежняя проекция без v2: обследование — из её флага; сгенерированная колонка tier выбора эксперта не знает. */
-const legacyTier = () => effectiveTierSql(sql`${t.profileId}`, sql`${t.siteSurveyed}`);
 const currentUpdate = () => sql`(select coalesce(p.update_status,'active') from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
 const currentPending = () => sql`(select p.has_pending_changes from manufacturer_profile p where p.id=${t.profileId} and p.organization_id=${t.organizationId})`;
 export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy'): SQL[] {
@@ -161,7 +159,7 @@ export class CatalogService {
     // Клиент с правом tier.read_products шлёт tier=tier_3 и productTier3=true; без tier_3 фильтры — через AND (OPR-04).
     const tier3Either = f.productTier3 === true && !!f.tier?.includes('tier_3');
     if (f.tier?.length) {
-      const tier = inArray(sql`${mode==='public'?publicTier():mode==='internal'?t.tier:legacyTier()}`,f.tier);
+      const tier = inArray(sql`${mode==='public'?publicTier():mode==='internal'?t.tier:sql`${t.tier}::text`}`,f.tier);
       where.push(tier3Either ? sql`(${tier} or ${hasCurrentTier3(t.profileId)})` : tier);
     }
     if (f.productTier3 !== undefined && !tier3Either) where.push(eq(hasCurrentTier3(t.profileId),f.productTier3));
@@ -222,7 +220,7 @@ export class CatalogService {
           'first',case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines,0}')='object' then jsonb_build_object('nameRu',${t.card} #> '{verifiedSections,products,lines,0,nameRu}','nameEn',${t.card} #> '{verifiedSections,products,lines,0,nameEn}',
             'commodityType',(select jsonb_build_object('code',ct->'code','names',ct->'names') from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}')='array' then ${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}' else '[]'::jsonb end) ct
               where ct->>'id'=${t.card} #>> '{verifiedSections,products,lines,0,commodityTypeId}' limit 1)) end))`}:{}),
-        commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?publicTier():legacyTier(),
+        commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?publicTier():t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
         .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
       const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
@@ -245,13 +243,13 @@ export class CatalogService {
         await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'company_page_opened',objectType:'manufacturer_profile',objectId:profileId},tx);
         return company;
       }
-      return this.companyFromSnapshot(tx,profileId,role,actor);
+      return this.companyFromSnapshot(tx,profileId,role,'legacy',actor);
     });
   }
   async publicCompany(tx:Database,profileId:string,role:Role,actor?:AuthUser):Promise<CatalogPublicCompany>{
     const coherent=(await tx.execute<{valid:boolean}>(sql`select catalog_projection_current(${profileId}) as valid`)).rows[0]?.valid;
     if(!coherent)throw new ProblemException(404,'not_found','Компания не найдена');
-    const base=await this.companyFromSnapshot(tx,profileId,role,actor);
+    const base=await this.companyFromSnapshot(tx,profileId,role,'current',actor);
     const row=(await tx.execute<{card:Record<string,unknown>;regions:string[]}>(sql`select card,array(select code from catalog_profile_facet f
       where f.profile_id=c.profile_id and f.facet='region' order by code) as regions from catalog_visible c where profile_id=${profileId}`)).rows[0]!;
     const pointers=(await tx.execute<{kind:SectionKind;sectionId:string;revisionId:string;organizationId:string}>(sql`
@@ -304,6 +302,7 @@ export class CatalogService {
     tx: Database,
     profileId: string,
     role: Role,
+    projection: 'legacy' | 'current',
     actor?: AuthUser,
   ): Promise<CompanyPage> {
     const policy = await policyForTransaction(tx);
@@ -340,7 +339,8 @@ export class CatalogService {
         certificateTypes: t.certificateTypes,
         certificatesValidUntil: t.certificatesValidUntil,
         siteSurveyed: t.siteSurveyed,
-        selectedTier: selectedTierSql(sql`${t.profileId}`),
+        // The pre-v2 projection has no manual selections. Preserve the survey rule for archived cards.
+        selectedTier: projection === 'current' ? selectedTierSql(sql`${t.profileId}`) : sql<null>`null`,
         unifiedRegister: t.unifiedRegister,
         worksWithCount: sql<number>`works_with_major_count(${t.profileId})`,
         updateStatus: t.updateStatus,
@@ -450,9 +450,8 @@ export class CatalogService {
         active: sql<number>`count(*) filter (where ${t.updateStatus} = 'active')`.mapWith(Number),
         outdated: sql<number>`count(*) filter (where ${t.updateStatus} = 'outdated')`.mapWith(Number),
         unresponsive: sql<number>`count(*) filter (where ${t.updateStatus} = 'unresponsive')`.mapWith(Number),
-        tier1: sql<number>`count(*) filter (where ${legacyTier()} = 'tier_1')`.mapWith(Number),
-        tier2: sql<number>`count(*) filter (where ${legacyTier()} = 'tier_2')`.mapWith(Number),
-        tier3: sql<number>`count(*) filter (where ${legacyTier()} = 'tier_3')`.mapWith(Number),
+        tier1: sql<number>`count(*) filter (where ${t.tier} = 'tier_1')`.mapWith(Number),
+        tier2: sql<number>`count(*) filter (where ${t.tier} = 'tier_2')`.mapWith(Number),
       })
       .from(t);
     const byRegion = await this.db
@@ -474,7 +473,7 @@ export class CatalogService {
         outdated: totals?.outdated ?? 0,
         unresponsive: totals?.unresponsive ?? 0,
       },
-      tier: { tier_1: totals?.tier1 ?? 0, tier_2: totals?.tier2 ?? 0, tier_3: totals?.tier3 ?? 0 },
+      tier: { tier_1: totals?.tier1 ?? 0, tier_2: totals?.tier2 ?? 0 },
       generatedAt: new Date().toISOString(),
     };
     await this.valkey
