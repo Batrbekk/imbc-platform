@@ -8,6 +8,7 @@ import { useLiveRefresh, useRefreshOrigin, REQUEST_REFRESH_MS } from "@/lib/live
 import type { Me } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, inputClass, linkClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
 import { CompanyLogo } from "@/portal/ui/logo";
@@ -194,16 +195,25 @@ export function VersionSelect({
 }) {
   const t = useTranslations("portalDiligence"),
     f = usePortalFormat();
+  const items: { value: string | null; label: string }[] = [
+    { value: null, label: t("choose") },
+    ...versions.map((r, i) => ({ value: r.id, label: `${f.date(r.checkedAt)} · № ${f.number(versions.length - i)}` })),
+  ];
   return (
     <Field id="dd-report-version" label={t("reportVersion")}>
-      <select className={inputClass} id="dd-report-version" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{t("choose")}</option>
-        {versions.map((r, i) => (
-          <option key={r.id} value={r.id}>
-            {f.date(r.checkedAt)} · № {f.number(versions.length - i)}
-          </option>
-        ))}
-      </select>
+      {/* Select shadcn/ui вместо нативного `<select>`: список по ширине поля (`alignItemWithTrigger={false}`). */}
+      <Select items={items} value={value || null} onValueChange={(next) => onChange(typeof next === "string" ? next : "")}>
+        <SelectTrigger id="dd-report-version" className={`${inputClass} justify-between`}>
+          <SelectValue>{items.find((item) => item.value === (value || null))?.label ?? t("choose")}</SelectValue>
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false}>
+          {items.map((item) => (
+            <SelectItem key={item.value ?? "empty"} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </Field>
   );
 }
@@ -320,8 +330,9 @@ function Card({
                 />
               ) : null}
               {canRequest ? (
+                // Как в макете: при открытом отчёте основная кнопка одна, запрос обновления — вторичная.
                 <Button
-                  primary
+                  primary={!(full && v.report)}
                   label={t(update ? "review.requestUpdate" : "review.requestCheck")}
                   icon="paper-plane-tilt"
                   data-fa="profile-diligence-request"
