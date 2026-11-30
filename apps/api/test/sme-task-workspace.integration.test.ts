@@ -201,6 +201,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       );
       expect(assigned.task.owner?.id).toBe(actors[loser]!.id);
       expect(assigned.history[0]?.comment).toBe('Staff transfer');
+      // REV-01: the manager's comment is optional; an empty one is stored as absent.
+      const back = smeTaskDetailSchema.parse(
+        await (
+          await call('administrator', 'admin/sme-tasks/initial_profile/' + assignment + '/assign', {
+            expectedRevision: assigned.task.revision,
+            expertId: actors[winner]!.id,
+            comment: '  ',
+          })
+        ).json(),
+      );
+      expect(back.task.owner?.id).toBe(actors[winner]!.id);
+      expect(back.history[0]).toMatchObject({ action: 'assign', comment: null });
+      const again = smeTaskDetailSchema.parse(
+        await (
+          await call('administrator', 'admin/sme-tasks/initial_profile/' + assignment + '/assign', {
+            expectedRevision: back.task.revision,
+            expertId: actors[loser]!.id,
+          })
+        ).json(),
+      );
+      expect(again.task.owner?.id).toBe(actors[loser]!.id);
+      expect(again.history[0]).toMatchObject({ action: 'assign', comment: null });
       for (const who of [loser, winner]) {
         const q = smeTaskPageSchema.parse(await (await call(who, 'sme/tasks?tab=mine')).json()),
           ov = smeOverviewSchema.parse(await (await call(who, 'sme/overview')).json());

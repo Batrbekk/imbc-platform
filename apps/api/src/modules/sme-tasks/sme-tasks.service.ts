@@ -70,7 +70,8 @@ export class SmeTasksService {
           ? parseOrThrow(smeTaskSurveyResultSchema, input)
           : parseOrThrow(smeTaskActionSchema, input);
     const owner = action === 'release' ? null : 'expertId' in p ? String(p.expertId) : a.id,
-      note = 'comment' in p ? String(p.comment) : null;
+      // REV-01: пустой комментарий назначения — `null` (sme_task_event_comment_ck допускает только null или 1…2000 знаков).
+      note = 'comment' in p && typeof p.comment === 'string' && p.comment ? p.comment : null;
     return this.work(
       a,
       action === 'assign' ? 'administrator' : 'expert',

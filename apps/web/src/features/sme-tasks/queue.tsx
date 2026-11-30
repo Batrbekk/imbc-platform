@@ -175,8 +175,9 @@ export function TaskDrawer({
                 className="space-y-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (choice && note.trim())
-                    void change(r, "assign", { expertId: choice, comment: note.trim() }).then(() => {
+                  // REV-01: комментарий руководителя необязателен.
+                  if (choice)
+                    void change(r, "assign", { expertId: choice, ...(note.trim() ? { comment: note.trim() } : {}) }).then(() => {
                       setChoice("");
                       setNote("");
                     });
@@ -201,12 +202,12 @@ export function TaskDrawer({
                     ))}
                   <label>
                     {t("comment")}
-                    <textarea required maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+                    <textarea maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
                   </label>
                   <Button
                     type="submit"
                     primary
-                    disabled={!choice || !note.trim()}
+                    disabled={!choice}
                     label={t(r.owner ? "reassign" : "assign")}
                   />
                 </fieldset>

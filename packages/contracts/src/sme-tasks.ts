@@ -46,9 +46,10 @@ export const smeTaskPageSchema = z.strictObject({
   assignees: z.array(smeTaskPersonSchema.extend({ open: count })).optional(),
 });
 export const smeTaskActionSchema = z.strictObject({ expectedRevision: revision });
+/** REV-01: комментарий руководителя при назначении необязателен (HANDOFF 28.11, DBML: поле допускает пустое значение). */
 export const smeAssignTaskSchema = smeTaskActionSchema.extend({
   expertId: id,
-  comment: z.string().trim().min(1).max(2000),
+  comment: z.string().trim().max(2000).nullable().optional(),
 });
 export const smeTaskSurveyResultSchema = smeTaskActionSchema.extend({ resultId: id });
 export const smeTaskDetailSchema = z.strictObject({
