@@ -666,7 +666,8 @@
       "green": "Төмен тәуекел",
       "amber": "Орташа тәуекел",
       "checkedOn": "Тексеру күні",
-      "open": "Толық есепті ашу"
+      "open": "Толық есепті ашу",
+      "source": "Дереккөз"
     },
     "report": {
       "title": "Due Diligence есебі (Adata)",
@@ -4654,6 +4655,7 @@
       "mapSourceLabel": "Карта дереккөздері",
       "publicDomain": "қоғамдық игілік",
       "mapToggleHint": "Өңірді сүзгіге қосу немесе алып тастау үшін басыңыз",
+      "mapCompareHint": "Салыстыру үшін бірнеше өңірді таңдаңыз",
       "typePanel": {
         "all": "Барлығы ({n})",
         "companies": "Компаниялар",
@@ -4855,7 +4857,14 @@
         "productCategory": "Санат және СЭҚ ТН/ЭҚТӨЖ кодтары",
         "productCategoryShort": "Санат",
         "tnved": "СЭҚ ТН",
-        "kpved": "ЭҚТӨЖ"
+        "kpved": "ЭҚТӨЖ",
+        "ownSites": "Меншікті алаңдар, дана",
+        "registrySource": "Дереккөз",
+        "registrySourceValue": "e-Ondiris бірыңғай тізілімі",
+        "recordNumber": "Жазба нөмірі",
+        "codes": "СЭҚ ТН / ЭҚТӨЖ",
+        "binStatus": "БСН / мәртебе",
+        "recordConfirmed": "Жазба расталды"
       },
       "copyPhone": "Телефон нөмірін көшіру",
       "legalProfileSource": "Компанияның тексерілген профиліндегі заңды мәліметтер",

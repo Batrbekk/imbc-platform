@@ -339,7 +339,8 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(Array.from(kvValue(about, k.productGroups).querySelectorAll(".badge")).map((b) => b.textContent)).toEqual([
       "Group A", "Group C",
     ]);
-    expect(within(about).queryByText(ABSENT.ownedSites)).toBeNull();
+    // «Собственные площадки, шт.» — число площадок основного раздела; описания в данных нет — строки нет.
+    expect(kvValue(cardOf(P.card.company), k.ownSites).textContent).toBe("1");
     expect(within(about).queryByText(ABSENT.about)).toBeNull();
     // Юридические сведения: ОПФ, ОКЭД, руководитель, учредители, сноска.
     const legalCard = cardOf(P.card.legal);
@@ -351,8 +352,17 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     // e-Ondiris.
     expect(kvValue(about, k.recordStatus).textContent).toBe(en.portal.catalogue.unifiedIn);
     expect(kvValue(about, k.includedOn).textContent).toBe("02.01.2024");
-    for (const absent of [ABSENT.source, ABSENT.recordNumber, ABSENT.codes, ABSENT.binStatus])
-      expect(within(about).queryByText(absent)).toBeNull();
+    // Строки прототипа по позициям e-Ondiris подтверждённой «Продукции» (номер записи, коды) и по БИН.
+    const registry = cardOf(P.card.eondiris);
+    expect(kvValue(registry, k.registrySource).textContent).toBe(k.registrySourceValue);
+    expect(Array.from(registry.querySelectorAll(".kv-label")).map((label) => label.textContent)).toEqual(
+      [k.registrySource, k.recordNumber, k.includedOn, k.recordStatus, k.codes, k.binStatus],
+    );
+    expect(kvValue(registry, k.recordNumber).textContent).toBe("REG-77");
+    expect(kvValue(registry, k.codes).textContent).toContain("8481800000");
+    expect(kvValue(registry, k.codes).textContent).toContain("28.14");
+    expect(kvValue(registry, k.binStatus).textContent).toContain("900000000001");
+    expect(kvValue(registry, k.binStatus).textContent).toContain(k.recordConfirmed);
     const extract = about.querySelector(".profile-doc-row") as HTMLElement;
     expect(extract.textContent).toContain("extract.pdf");
     expect(within(extract).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(103)}/content?version=3`);

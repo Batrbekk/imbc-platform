@@ -666,7 +666,8 @@
       "green": "Low risk",
       "amber": "Moderate risk",
       "checkedOn": "Review date",
-      "open": "Open full report"
+      "open": "Open full report",
+      "source": "Source"
     },
     "report": {
       "title": "Due Diligence Report (Adata)",
@@ -4654,6 +4655,7 @@
       "mapSourceLabel": "Map sources",
       "publicDomain": "public domain",
       "mapToggleHint": "Select to add or remove a region",
+      "mapCompareHint": "Click several regions to compare",
       "typePanel": {
         "all": "All ({n})",
         "companies": "Companies",
@@ -4855,7 +4857,14 @@
         "productCategory": "Category and HS/Product Codes",
         "productCategoryShort": "Category",
         "tnved": "HS Code",
-        "kpved": "Product Classification Code"
+        "kpved": "Product Classification Code",
+        "ownSites": "Own production sites",
+        "registrySource": "Source",
+        "registrySourceValue": "e-Ondiris unified register",
+        "recordNumber": "Record number",
+        "codes": "HS / Product Classification Codes",
+        "binStatus": "BIN / status",
+        "recordConfirmed": "Record confirmed"
       },
       "copyPhone": "Copy Phone Number",
       "legalProfileSource": "Legal information from the verified company profile",

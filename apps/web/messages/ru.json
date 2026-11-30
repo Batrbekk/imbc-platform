@@ -666,7 +666,8 @@
       "green": "Низкий риск",
       "amber": "Умеренный риск",
       "checkedOn": "Дата проверки",
-      "open": "Открыть полный отчёт"
+      "open": "Открыть полный отчёт",
+      "source": "Источник"
     },
     "report": {
       "title": "Отчёт Due Diligence (Adata)",
@@ -4654,6 +4655,7 @@
       "mapSourceLabel": "Источники карты",
       "publicDomain": "общественное достояние",
       "mapToggleHint": "Клик — добавить или убрать из фильтра",
+      "mapCompareHint": "Кликните несколько регионов для сравнения",
       "typePanel": {
         "all": "Все ({n})",
         "companies": "Компании",
@@ -4855,7 +4857,14 @@
         "productCategory": "Категория + коды ТН ВЭД/КПВЭД",
         "productCategoryShort": "Категория",
         "tnved": "ТН ВЭД",
-        "kpved": "КПВЭД"
+        "kpved": "КПВЭД",
+        "ownSites": "Собственные площадки, шт.",
+        "registrySource": "Источник",
+        "registrySourceValue": "Единый реестр e-Ondiris",
+        "recordNumber": "Номер записи",
+        "codes": "ТН ВЭД / КПВЭД",
+        "binStatus": "БИН / статус",
+        "recordConfirmed": "Запись подтверждена"
       },
       "copyPhone": "Скопировать телефон",
       "legalProfileSource": "Юридические сведения из проверенного профиля компании",
