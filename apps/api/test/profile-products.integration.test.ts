@@ -149,10 +149,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
       kpved: [{ code: kpved.code, entryId: kpved.id }] });
     expect(saved.data.selectedReferences.commodityTypes[0]?.group?.code).toBe('A');
     const second = ownProductsSchema.parse(await (await save({ ...saved.data.editable,
-      products: [{ ...row, capacityQuantity: '0009007199254740993.00000000000000000100' }] }, saved.editVersion)).json());
+      products: [{ ...row, capacityQuantity: '0009007199254740993.00000000000000000100', inCountryValueShare: '57.25' }] }, saved.editVersion)).json());
     expect(second.data.lines[0]?.capacityQuantity).toBe('9007199254740993.000000000000000001');
     const [stored] = await db.select().from(s.productLine).where(eq(s.productLine.sectionRevisionId, second.revisionId));
     expect(stored?.capacityQuantity).toBe('9007199254740993.000000000000000001');
+    expect(stored?.inCountryValueShare).toBe('57.25');
+    const oldClient = ownProductsSchema.parse(await (await save({ ...saved.data.editable, products: [{ ...row, note: 'updated' }] }, second.editVersion)).json());
+    expect(oldClient.data.lines[0]?.inCountryValueShare).toBe('57.25');
   });
   it('does not embed huge catalogues in the product read payload', async () => {
     const { row, tn } = await complete();
@@ -341,7 +344,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
     const line = await sourceLine('migration');
     const initial = await read();
     expect(initial.data.editable.products[0]?.kind).toBe('manual');
-    expect(initial.data.lines[0]?.inCountryValueShare).toBe('0');
+    expect(initial.data.lines[0]?.inCountryValueShare).toBe('12.34');
     const first = ownProductsSchema.parse(await (await save({ ...initial.data.editable,
       products: [{ ...initial.data.editable.products[0], note: 'Completing migration' }] })).json());
     expect(first.data.lines[0]).toMatchObject({ source: 'migration', tnVedCode: line.tnVedCode,

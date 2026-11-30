@@ -76,6 +76,7 @@ export function ProductsForm({
           tnVedEntryId: null,
           kpvedEntryIds: [],
           capacityQuantity: null,
+          inCountryValueShare: null,
           capacityUnitId: null,
           productionSiteIdentityId: null,
           note: null,
@@ -314,10 +315,13 @@ export function ProductsForm({
                   />
                 </section>
               )}
-              <SourceValue
-                label={t("dvc")}
-                value={format.decimal(stored?.inCountryValueShare ?? (row.kind === "manual" ? "0" : null))}
-              />
+              {row.kind === "manual" && !disabled ? (
+                <Field><FieldLabel htmlFor={fieldId(`${path}.inCountryValueShare`)}>{t("dvc")}</FieldLabel>
+                  <Input id={fieldId(`${path}.inCountryValueShare`)} inputMode="decimal" value={row.inCountryValueShare ?? ""}
+                    onChange={e => change(row.identityId, { inCountryValueShare: e.target.value || null })} />
+                  <ProfileGroupError path={`${path}.inCountryValueShare`} errors={errors}/>
+                </Field>
+              ) : <SourceValue label={t("dvc")} value={format.decimal(row.kind === "manual" ? row.inCountryValueShare ?? stored?.inCountryValueShare : stored?.inCountryValueShare)} />}
               <ProfileChoiceField
                 path={`${path}.productionSiteIdentityId`}
                 label={t("site")}
