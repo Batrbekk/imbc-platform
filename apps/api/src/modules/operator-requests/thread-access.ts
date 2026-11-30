@@ -24,7 +24,8 @@ export class InquiryContextGuard implements CanActivate {
   }
 }
 
-/** OPR-20 / GEN-08: bind both role and organization to current SQL state before reading any thread or file. */
+/** OPR-20 / GEN-08: bind both role and organization to current SQL state before reading any thread or file.
+ * IMBC-18: the IMBC General Director reads as the SME; SQL refuses every write of that role (migration 0110). */
 export function inquiryTransaction<T>(
   pool: pg.Pool,
   audit: AuditService,
@@ -49,7 +50,7 @@ export function inquiryTransaction<T>(
           ? 'operator'
           : actor.role === 'manufacturer'
             ? 'manufacturer'
-            : actor.role === 'expert'
+            : actor.role === 'expert' || actor.role === 'director'
               ? 'imbc'
               : null;
       if (

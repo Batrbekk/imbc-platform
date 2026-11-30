@@ -212,7 +212,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     expect(portalInquiryDetailSchema.parse(await (await req('colleague', '/' + id)).json()).thread.isRead).toBe(false);
     expect((await req('other', '/' + id)).status).toBe(404);
     expect((await req('manufacturer', '/' + id)).status).toBe(404);
-    for (const role of ['administrator', 'director', 'observer']) expect((await req(role, '/' + id)).status).toBe(403);
+    for (const role of ['administrator', 'observer']) expect((await req(role, '/' + id)).status).toBe(403);
+    // IMBC-18 / NOT-32: the IMBC General Director reads the SME projection over HTTP; every write is 403.
+    const read = await req('director', '/' + id);
+    expect(read.status).toBe(200);
+    const seen = portalInquiryDetailSchema.parse(await read.json());
+    expect(seen.canReply).toBe(false);
+    expect(seen.messages.map((m) => m.body)).toEqual([body.body, 'The drawing is ready.']);
+    const staffList = portalInquiryListSchema.parse(await (await req('director', '?q=Fixture')).json());
+    expect(staffList.items.map((i) => i.id)).toEqual([id]);
+    expect(staffList.tabs.direct).toBe(0);
+    const writes: (() => Promise<Response>)[] = [
+      () => req('director', '', 'POST', body, { 'idempotency-key': randomUUID() }),
+      () => req('director', '/' + id + '/messages', 'POST', { body: 'Refused' }, { 'idempotency-key': randomUUID() }),
+      () => req('director', '/' + id + '/read', 'PUT', { isRead: true, version: 2 }),
+      () => req('director', '/read-all', 'POST', { asOf: staffList.asOf }),
+      () => req('director', '/recipients?kind=operator&q=QA'),
+    ];
+    for (const write of writes) expect((await write()).status).toBe(403);
+    expect(portalInquiryDetailSchema.parse(await (await req('operator', '/' + id)).json()).thread.version).toBe(2);
     expect((await req('operator', '?from=2026-12-01&to=2026-11-01')).status).toBe(400);
   });
   it('keeps an anonymous operator private across the maker inbox, captures actual contact recipients once and routes the answer to the owner', async () => {

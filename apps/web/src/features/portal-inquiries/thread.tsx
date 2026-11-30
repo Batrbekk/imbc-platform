@@ -29,8 +29,10 @@ type Props = {
   mark: (r: PortalInquiryRow, v: boolean) => Promise<boolean>;
   /** SME-07: the thread is an operator's Due Diligence request (from the expert's list row). */
   diligence?: boolean;
+  /** IMBC-18: the IMBC General Director reads the SME thread without replying or marking it. */
+  readOnly?: boolean;
 };
-export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, onRefused, mark, diligence = false }: Props) {
+export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, onRefused, mark, diligence = false, readOnly = false }: Props) {
   const t = useTranslations("portalInquiries"),
     journal = useTranslations("smeJournal"),
     sections = useTranslations("operatorRequests.sections"),
@@ -70,12 +72,12 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
     onRefused,
   );
   useEffect(() => {
-    if (row && detail.isFetchedAfterMount && !detail.isError && !marked.current) {
+    if (row && !readOnly && detail.isFetchedAfterMount && !detail.isError && !marked.current) {
       marked.current = true;
       if (!row.isRead) void mark(row, true);
     }
-  }, [row, mark, detail.isFetchedAfterMount, detail.isError]);
-  const canWrite = !!record?.canReply && (!small || role === "manufacturer");
+  }, [row, mark, readOnly, detail.isFetchedAfterMount, detail.isError]);
+  const canWrite = !readOnly && !!record?.canReply && (!small || role === "manufacturer");
   const formId = (role === "expert" ? "sme" : role) + "-reply-form",
     messageId = role === "expert" ? "sme-reply" : role + "-reply-message";
   const close = () => {
@@ -109,7 +111,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
       onClose={close}
       footer={
         <>
-          {row ? (
+          {row && !readOnly ? (
             <Button
               label={t("markUnread")}
               icon="envelope-simple"
@@ -132,7 +134,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
               </Link>
             ) : null}
             {/* sme.js `thread` contextAction: an open DD request is run from the Due Diligence journal panel. */}
-            {role === "expert" && diligence && !small && row?.status === "open" ? (
+            {role === "expert" && !readOnly && diligence && !small && row?.status === "open" ? (
               <Link to={"/imbc/due-diligence?thread=" + encodeURIComponent(id)} className={buttonClass()} data-fa="sme-dd-request">
                 <Icon name="shield-check" />
                 <span>{journal("run")}</span>

@@ -1078,6 +1078,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'operator_notes.read': 'all', // Operator notes: view
       'imbc_request.read': 'all', // IMBC request: view
       'operator_request.read': 'all', // Operator request: view
+      'inquiry.read': 'all', // IMBC-18 / NOT-32: inquiries, read only
       'audit.read': 'all', // Audit log: all
       'tier.read': 'all', // Tier, AGAR, and CDP: view
       'tier.read_products': 'all',

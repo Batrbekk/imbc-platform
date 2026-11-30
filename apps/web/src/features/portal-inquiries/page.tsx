@@ -6,6 +6,7 @@ import { catalogDownloadContext, type PortalInquiryDetail, type PortalInquiryRow
 import { useMe } from "@/lib/session";
 import { ApiError } from "@/lib/api";
 import { REQUEST_REFRESH_MS, useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
+import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
 import { Tabs } from "@/portal/ui/tabs";
 import { toast } from "@/portal/ui/toast-store";
@@ -63,13 +64,18 @@ export function InboxPage({
     [entry] = useSearchParams(),
     t = useTranslations("portalInquiries");
   if (!me.data && me.isPending) return <p role="status">{t("loading")}</p>;
-  if (!allowed(me.data) || me.data?.user.role !== audience || me.isError) return <p role="alert">{t("unavailable")}</p>;
+  // IMBC-18 / NOT-32: the IMBC General Director reads the SME mailbox. The server refuses every write of the role;
+  // the page only hides the controls (GEN-08).
+  const readOnly = audience === "expert" && me.data?.user.role === "director";
+  if (!allowed(me.data) || (me.data?.user.role !== audience && !readOnly) || me.isError)
+    return <p role="alert">{t("unavailable")}</p>;
   const identity = catalogDownloadContext(me.data.user);
   return (
     <Mailbox
       key={[identity, initialKind, uuid(entry.get("profile")), entry.get("section")].join(":")}
       identity={identity}
       role={audience}
+      readOnly={readOnly}
       initialKind={initialKind}
     />
   );
@@ -77,10 +83,13 @@ export function InboxPage({
 function Mailbox({
   role,
   identity,
+  readOnly,
   initialKind,
 }: {
   role: InboxRole;
   identity: string;
+  /** IMBC-18: the director's view of the SME mailbox — no writes, no personal read marks. */
+  readOnly: boolean;
   initialKind: "imbc" | "manufacturer";
 }) {
   const t = useTranslations("portalInquiries"),
@@ -127,10 +136,11 @@ function Mailbox({
   });
   const terminal = blocked || refused(list.error);
   useEffect(() => {
+    if (readOnly) return;
     if (list.data && !list.isError && !terminal)
       cache.setQueryData(inquiryNavKey(identity), list.data.unreadRepliedCount);
     else if (terminal) cache.removeQueries({ queryKey: inquiryNavKey(identity), exact: true });
-  }, [cache, identity, list.data, list.isError, terminal]);
+  }, [cache, identity, list.data, list.isError, terminal, readOnly]);
   useLiveRefresh(!terminal, REQUEST_REFRESH_MS, () =>
     refresh.run(() => list.refetch({ cancelRefetch: false, throwOnError: true })),
   );
@@ -159,7 +169,7 @@ function Mailbox({
     setError(e instanceof ApiError && e.status === 409 ? "readConflict" : "writeError");
   };
   async function mark(row: PortalInquiryRow, value: boolean) {
-    if (locks.current.has(row.id) || terminal) return false;
+    if (readOnly || locks.current.has(row.id) || terminal) return false;
     locks.current.add(row.id);
     setError("");
     try {
@@ -211,13 +221,16 @@ function Mailbox({
       data-screen={role === "manufacturer" ? "MFR-03" : role === "expert" ? "SME-07" : "OP-05"}
       data-manufacturer-screen={role === "manufacturer" ? "requests" : undefined}
       data-inbox-role={role}
+      data-read-only={readOnly ? "" : undefined}
       className="space-y-5"
     >
       <PortalPageTitle
         title={t("title")}
         subtitle={expert ? undefined : t("subtitle")}
         actions={
-          role === "operator" && !small ? (
+          readOnly ? (
+            <Badge label={t("sme.viewOnly")} tone="neutral" />
+          ) : role === "operator" && !small ? (
             <>
               <Button
                 label={t("newImbc")}
@@ -332,6 +345,7 @@ function Mailbox({
           mark={(r, v) => void mark(r, v)}
           reset={() => update({ ...defaults, direction: f.direction, sort: f.sort, order: f.order })}
           small={small}
+          readOnly={readOnly}
         />
       ) : l ? (
         <InquiryRows
@@ -370,9 +384,10 @@ function Mailbox({
           onSaved={saved}
           onRefused={fail}
           diligence={!!l?.items.find((r) => r.id === selected)?.diligence}
+          readOnly={readOnly}
         />
       ) : null}
-      {create && (role === "manufacturer" || (role === "expert" && !small)) && (
+      {create && !readOnly && (role === "manufacturer" || (role === "expert" && !small)) && (
         <RoleCompose
           role={role}
           identity={identity}

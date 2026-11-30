@@ -134,6 +134,7 @@ export function ExpertInquiryRows({
   mark,
   reset,
   small,
+  readOnly = false,
 }: {
   list: PortalInquiryList;
   f: FilterModel;
@@ -142,12 +143,14 @@ export function ExpertInquiryRows({
   mark: (r: PortalInquiryRow, read: boolean) => void;
   reset: () => void;
   small: boolean;
+  /** IMBC-18: the IMBC General Director reads without personal read marks. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("portalInquiries.sme"),
     s = useTranslations("portalInquiries"),
     fmt = usePortalFormat(),
     { company, type } = useExpertInquiryLabels();
-  const dot = (r: PortalInquiryRow) => (!r.isRead ? <span className="sme-unread" aria-label={s("unread")} role="img" /> : null);
+  const dot = (r: PortalInquiryRow) => (!r.isRead && !readOnly ? <span className="sme-unread" aria-label={s("unread")} role="img" /> : null);
   const menu = (r: PortalInquiryRow) => (
     <RowMenu
       name={r.displayId}
@@ -155,12 +158,16 @@ export function ExpertInquiryRows({
       fv={r.id}
       items={[
         { id: "sme-thread", label: s("openAction"), icon: "chat-circle-text", onSelect: () => open(r.id) },
-        {
-          id: "sme-thread-read",
-          label: s(r.isRead ? "markUnread" : "read"),
-          icon: "envelope-simple",
-          onSelect: () => mark(r, !r.isRead),
-        },
+        ...(readOnly
+          ? []
+          : [
+              {
+                id: "sme-thread-read",
+                label: s(r.isRead ? "markUnread" : "read"),
+                icon: "envelope-simple",
+                onSelect: () => mark(r, !r.isRead),
+              },
+            ]),
       ]}
     />
   );
@@ -187,7 +194,7 @@ export function ExpertInquiryRows({
                 menu={menu(r)}
                 title={r.subject}
                 identifier={r.displayId}
-                unreadMarker={!r.isRead ? <span className="requests-unread-dot" title={s("unread")} /> : undefined}
+                unreadMarker={!r.isRead && !readOnly ? <span className="requests-unread-dot" title={s("unread")} /> : undefined}
                 open={{ onClick: () => open(r.id), fa: "sme-thread", fv: r.id }}
                 fields={[
                   { label: t("company"), value: company(r) },
