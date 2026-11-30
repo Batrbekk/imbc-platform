@@ -41,12 +41,15 @@ const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", s
 
 export function AdminForecastImportPage() {
   const t=useTranslations("forecastAdmin"), c=useTranslations("adminContent"), small=useSmallScreen();
-  const [opening,setOpening]=useState(false);
+  const [openedFor,openFor]=useState<string|null>(null);
   const me = useMe({ revalidateSensitiveView: true });
   const user = me.isError ? null : me.data?.user;
   const scope = user?.role === "expert" && user.organizationType === "imbc"
     ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
-  useEffect(()=>{if(small||!scope)setOpening(false);},[small,scope?.expectedAccountId,!!scope]);
+  const currentScope = scope && !small ? scope.expectedAccountId + ":" + scope.expectedOrganizationId : null;
+  const opening = openedFor !== null && openedFor === currentScope;
+  if (openedFor !== null && openedFor !== currentScope) openFor(null);
+  const setOpening = (next:boolean) => openFor(next ? currentScope : null);
   if(scope&&me.data?.portalForecastDocuments)return <><div key={JSON.stringify(scope)}><PageTitle title={c('forecast')}/><ForecastAdminHome scope={scope} openImport={()=>setOpening(true)} registry={<VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}><StaffForecastPage embedded/></ForecastAdminHome>{opening&&!small&&<ImportForm scope={scope} portalClose={()=>setOpening(false)} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}</div></>;
   return (
     <>
