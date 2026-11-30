@@ -55,8 +55,10 @@ export async function readCatalogSection(tx: Database, context: SectionContext, 
     }
     case 'production': {
       const d=await new ProductionHandler().read(tx,context);
+      const visible=new Set(d.photos.filter((f)=>f.canDownload && f.contentAvailable && (f.mediaType==='image/png'||f.mediaType==='image/jpeg')).map((f)=>f.fileId));
+      const details=d.editable.photoDetails?.filter((p)=>visible.has(p.fileId) && (p.caption!==null || p.category!=='inside')) ?? [];
       return {areaSqm:d.editable.areaSqm,workshopCount:d.editable.workshopCount,utilisationPercent:d.editable.utilisationPercent,
-        processes:d.selectedReferences.processes,photos:d.photos.map(f=>catalogPublicFile(f)!),
+        processes:d.selectedReferences.processes,photos:d.photos.map(f=>catalogPublicFile(f)!),...(details.length?{photoDetails:details}:{}),
         equipment:d.editable.equipment.map(({photoId,...row})=>({...row,
           type:d.selectedReferences.equipmentTypes.find(t=>t.id===row.typeId)??null,
           photo:catalogPublicFile(d.equipmentPhotos.find(file=>file?.fileId===photoId)??null)}))};

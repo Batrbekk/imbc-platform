@@ -2518,6 +2518,8 @@
     "file": "Файл документа"
   },
   "profileCertificates": {
+    "linkedProducts": "Связанная продукция",
+    "linkedProductNumber": "Товар {number}",
     "empty": "Сертификатов пока нет.",
     "expiring": "Истекает в течение 45 дней",
     "provided": "Предоставлен",

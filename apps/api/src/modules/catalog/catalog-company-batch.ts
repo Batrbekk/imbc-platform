@@ -89,7 +89,8 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
           'kpved',coalesce(product_refs.kpved,'[]'::jsonb),'units',coalesce(product_refs.units,'[]'::jsonb)), 'extract',extract.file),
       'production',jsonb_build_object('areaSqm',production.area_sqm::text,'workshopCount',production.workshop_count,
         'utilisationPercent',production.utilisation_percent::text,'processes',coalesce(processes.items,'[]'::jsonb),
-        'photos',coalesce(photos.items,'[]'::jsonb),'equipment',coalesce(equipment.items,'[]'::jsonb)),
+        'photos',coalesce(photos.items,'[]'::jsonb),'equipment',coalesce(equipment.items,'[]'::jsonb))
+        || CASE WHEN photos.details IS NOT NULL THEN jsonb_build_object('photoDetails',photos.details) ELSE '{}'::jsonb END,
       'certificates',jsonb_build_object('certificates',coalesce(cert.items,'[]'::jsonb)),
       'documents',jsonb_build_object('documents',coalesce(doc.items,'[]'::jsonb))
     ) AS sections
@@ -183,7 +184,10 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
       WHERE q.production_id=production.id AND q.organization_id=p.organization_id
     ) processes ON true
     LEFT JOIN LATERAL (
-      SELECT jsonb_agg(${fileMetadata(sql`q.file_object_id`)} ORDER BY q.position_in_list,q.id) AS items FROM production_photo q
+      SELECT jsonb_agg(${fileMetadata(sql`q.file_object_id`)} ORDER BY q.position_in_list,q.id) AS items,
+        jsonb_agg(jsonb_build_object('fileId',q.file_object_id,'category',q.category,'caption',q.caption) ORDER BY q.position_in_list,q.id)
+          FILTER (WHERE v.storage_verified_at IS NOT NULL AND coalesce(v.detected_media_type,v.declared_media_type) IN ('image/png','image/jpeg')
+            AND (q.caption IS NOT NULL OR q.category<>'inside')) AS details FROM production_photo q
       ${fileJoins(sql`q.file_object_id`,sql`p.production`,sql`ARRAY['production_photo']`)}
       WHERE q.production_id=production.id AND q.organization_id=p.organization_id
     ) photos ON true

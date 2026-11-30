@@ -47,6 +47,7 @@ export function CertificatesForm({
   const format = useFormat();
   const current = useCurrentRequirements("certificates", !disabled);
   const requiredTypes = disabled ? source.requiredTypes : (current.data?.requiredTypes ?? []);
+  const linkedProducts = disabled ? source.productLinks : current.data?.productLinks;
   const selected = [
     ...requiredTypes,
     ...source.requiredTypes,
@@ -159,6 +160,21 @@ export function CertificatesForm({
         </CardHeader>
         <CardContent className="space-y-4">
           <ProfileReviewNote kind="certificate" id={row.identityId} />
+          {row.group === "product" && linkedProducts?.some((link) => link.certificateIdentityId === row.identityId) && (
+            <div className="mfr-subheader">
+              <h4>{t("linkedProducts")}</h4>
+              <ul>
+                {linkedProducts
+                  .filter((link) => link.certificateIdentityId === row.identityId)
+                  .map((link, i) => (
+                    <li key={link.productIdentityId}>
+                      {(locale === "en" ? link.nameEn || link.nameRu : link.nameRu || link.nameEn) ||
+                        t("linkedProductNumber", { number: format.number(i + 1) })}
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
           <ProfileGroupError path={`certificates.${index}.identityId`} errors={errors} />
           <div className="grid gap-4 sm:grid-cols-2">
             <ProfileChoiceField

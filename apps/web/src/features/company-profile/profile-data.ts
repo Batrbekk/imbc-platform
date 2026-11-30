@@ -124,8 +124,9 @@ export type GalleryImage = { key: string; src: string; title: string; file: File
 export function galleryImages(verified: CatalogVerifiedSections | null, fallbackTitle: string): GalleryImage[] {
   if (!verified) return [];
   const images: GalleryImage[] = [];
+  const captions=new Map(verified.production.photoDetails?.map(({fileId,caption})=>[fileId,caption]));
   verified.production.photos.forEach((file, index) => {
-    if (isGalleryImage(file)) images.push({ key: `photo-${index}`, src: fileUrl(file)!, title: file.originalName ?? fallbackTitle, file });
+    if (isGalleryImage(file)) images.push({ key: `photo-${index}`, src: fileUrl(file)!, title: captions.get(file.fileId) || file.originalName || fallbackTitle, file });
   });
   verified.production.equipment.forEach((item, index) => {
     if (isGalleryImage(item.photo))

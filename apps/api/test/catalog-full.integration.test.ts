@@ -1,3 +1,5 @@
+import {readCatalogCompanyBatch} from '../src/modules/catalog/catalog-company-batch.js';
+import {readCatalogSection} from '../src/modules/catalog/catalog-company-projector.js';
 import{purgeLegacyCatalogExports}from'../src/modules/catalog/catalog-export-purge.js';
 import 'reflect-metadata';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -790,4 +792,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   await w.green(fresh);
   expect(await portal.read(fresh.actor,null)).toMatchObject({lifecycle:'verified',published:true,visibleToOperators:true});
  });
+ it('projects gallery captions only for visible images from the selected verified production revision',async()=>{
+   const fresh=await seedSubmissionProfile(pool);
+   const photoA=(await pool.query<{id:string}>("INSERT INTO file_object(organization_id,purpose,data_class) VALUES($1,'production_photo','b_manufacturer') RETURNING id",[fresh.org])).rows[0]!.id;
+   await pool.query("INSERT INTO file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at) VALUES($1,1,'gallery.png',1,'image/png','image/png','fixture',$2,now())",[photoA,randomUUID()]);
+   await pool.query("UPDATE production_photo SET category='plan',caption='Private non-image label' WHERE id=$1",[fresh.rows.production_photo!.id]);
+   await pool.query("INSERT INTO production_photo(production_id,organization_id,file_object_id,position_in_list,category,caption) VALUES($1,$2,$3,1,'outside','Accepted entrance')",[fresh.rows.production!.id,fresh.org,photoA]);
+   await w.verify(fresh);await w.green(fresh);
+   const expected=[{fileId:photoA,category:'outside',caption:'Accepted entrance'}];
+   const batch=async()=>(await readCatalogCompanyBatch(w.db,[fresh.profile],{focal:false,tier3:false}))[0]!;
+   expect((await batch()).verifiedSections.production.photoDetails).toEqual(expected);
+   const owner=new ProfileSectionsService(pool,new AuditService(w.db),submissionHandlers());
+   const src=await owner.read(fresh.actor,'production',null);
+   const dto=src.data as {editable:{photoDetails?:Array<{fileId:string;category:string;caption:string|null}>}};
+   await owner.save(fresh.actor,'production',{editVersion:src.editVersion,data:{...dto.editable,photoDetails:dto.editable.photoDetails?.map(p=>p.fileId===photoA?{...p,caption:'Unsubmitted workshop'}:p)}},null);
+   expect((await batch()).verifiedSections.production.photoDetails).toEqual(expected);
+   const section=(await pool.query<{id:string;revision:string}>("SELECT id,verified_revision_id AS revision FROM profile_section WHERE profile_id=$1 AND kind='production'",[fresh.profile])).rows[0]!;
+   const projected=await readCatalogSection(w.db,{organizationId:fresh.org,profileId:fresh.profile,sectionId:section.id,revisionId:section.revision},'production',true);
+   expect(projected).toMatchObject({photoDetails:expected});
+ });
+
 });

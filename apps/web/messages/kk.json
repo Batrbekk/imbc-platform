@@ -2518,6 +2518,8 @@
     "file": "Құжат файлы"
   },
   "profileCertificates": {
+    "linkedProducts": "Байланыстырылған өнімдер",
+    "linkedProductNumber": "{number}-өнім",
     "empty": "Сертификаттар әлі жоқ.",
     "expiring": "45 күн ішінде аяқталады",
     "provided": "Ұсынылды",
