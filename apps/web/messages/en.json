@@ -2268,6 +2268,21 @@
       "file_content_corrupt": "The stored file content is damaged. Choose another file or contact IMBC."
     }
   },
+  "portalReferences": {
+    "add": "Add entry",
+    "search": "Search the directory",
+    "status": "Status",
+    "reset": "Reset",
+    "name": "Name",
+    "directory": "Directory",
+    "active": "Active",
+    "retired": "Retired",
+    "show": {
+      "active": "Active",
+      "retired": "Retired",
+      "all": "All"
+    }
+  },
   "notFound": {
     "title": "Page not found",
     "description": "The address may be mistyped, or the page has moved.",
