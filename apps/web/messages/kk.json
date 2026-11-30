@@ -4965,6 +4965,22 @@
     }
   },
   "portalInquiries": {
+    "sme": {
+      "tabIncoming": "IMBC-ке кіріс ({count})",
+      "tabDirect": "Оператор ↔ Өндіруші диалогтары ({count})",
+      "search": "Сұраулар бойынша іздеу",
+      "type": "Түрі / контрагент",
+      "typeOperators": "Операторлар",
+      "typeManufacturers": "Өндірушілер",
+      "typeDiligence": "Due Diligence сұраулары",
+      "typeDirect": "Оператор ↔ Өндіруші",
+      "company": "Компания",
+      "date": "Күні",
+      "sort": "Сұрыптау",
+      "newest": "Алдымен жаңалары",
+      "oldest": "Алдымен ескілері",
+      "name": "Атауы бойынша"
+    },
     "tabDirect": "Тікелей диалогтер ({count})",
     "direct": "Оператор ↔ Өндіруші",
     "closed_without_reply": "Жауапсыз жабылды",

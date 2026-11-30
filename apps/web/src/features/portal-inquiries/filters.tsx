@@ -82,7 +82,7 @@ export function InquiryFilters({
             id="requests-sort"
             value={f.sort + "|" + f.order}
             iconSvg={<SortGlyph direction={f.order} size={14} />}
-            label={t("sortField", { label: t(columnNames[f.sort]) })}
+            label={t("sortField", { label: t(columnNames[f.sort === "subject" ? "date" : f.sort]) })}
             options={columns.flatMap((c) =>
               (["asc", "desc"] as const).map((order) => ({
                 value: c + "|" + order,

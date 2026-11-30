@@ -4965,6 +4965,22 @@
     }
   },
   "portalInquiries": {
+    "sme": {
+      "tabIncoming": "Входящие в IMBC ({count})",
+      "tabDirect": "Диалоги Оператор ↔ Производитель ({count})",
+      "search": "Поиск по запросам",
+      "type": "Тип / Контрагент",
+      "typeOperators": "Операторы",
+      "typeManufacturers": "Производители",
+      "typeDiligence": "Запросы Due Diligence",
+      "typeDirect": "Оператор ↔ Производитель",
+      "company": "Компания",
+      "date": "Дата",
+      "sort": "Сортировка",
+      "newest": "Сначала новые",
+      "oldest": "Сначала старые",
+      "name": "По названию"
+    },
     "tabDirect": "Прямые диалоги ({count})",
     "direct": "Оператор ↔ Производитель",
     "closed_without_reply": "Закрыт без ответа",

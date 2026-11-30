@@ -18,6 +18,7 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { inquiryNavKey } from "./nav-badge";
 import { InquiryFilters } from "./filters";
 import { InquiryRows } from "./rows";
+import { ExpertInquiryFilters, ExpertInquiryRows } from "./expert-list";
 import { Thread } from "./thread";
 import { RoleCompose } from "./role-compose";
 import { Compose } from "./compose";
@@ -41,10 +42,11 @@ function filtersAt(params: URLSearchParams): FilterModel {
       .getAll("status")
       .filter((s) => s === "open" || s === "received_reply" || s === "closed_without_reply"),
     author: params.getAll("author").slice(0, 50),
+    type: params.getAll("type").filter((s) => s === "operators" || s === "manufacturers" || s === "diligence"),
     anonymous: params.get("anonymous") === "true",
     from: /^\d{4}-\d\d-\d\d$/.test(params.get("from") ?? "") ? params.get("from")! : "",
     to: /^\d{4}-\d\d-\d\d$/.test(params.get("to") ?? "") ? params.get("to")! : "",
-    sort: columns.find((c) => c === params.get("sort")) ?? "date",
+    sort: params.get("sort") === "subject" ? "subject" : (columns.find((c) => c === params.get("sort")) ?? "date"),
     order: params.get("order") === "asc" ? "asc" : "desc",
     limit: Math.max(1, boundedInt(params.get("limit"), 10, 100)),
     offset: boundedInt(params.get("offset"), 0, 2_000_000),
@@ -197,6 +199,7 @@ function Mailbox({
   }
   if (terminal) return <p role="alert">{t("unavailable")}</p>;
   const l = list.data;
+  const expert = role === "expert";
   const metrics = [
     ["all", "totalKpi", "list-checks", "neutral", !f.status.length && !f.anonymous],
     ["waiting", "waitingKpi", "clock", "warning", f.status.length === 1 && f.status[0] === "open"],
@@ -212,7 +215,7 @@ function Mailbox({
     >
       <PortalPageTitle
         title={t("title")}
-        subtitle={t("subtitle")}
+        subtitle={expert ? undefined : t("subtitle")}
         actions={
           role === "operator" && !small ? (
             <>
@@ -243,7 +246,7 @@ function Mailbox({
           ) : undefined
         }
       />
-      <div className="requests-kpis">
+      {!expert ? <div className="requests-kpis">
         {metrics.map(([k, label, icon, tone, active]) => (
           <button
             type="button"
@@ -275,8 +278,8 @@ function Mailbox({
             <strong>{l ? fmt.number(l.kpis[k]) : "—"}</strong>
           </button>
         ))}
-      </div>
-      <div className="requests-tabbar">
+      </div> : null}
+      <div className={expert ? undefined : "requests-tabbar"}>
         <Tabs
           scope="requests"
           current={f.direction}
@@ -286,7 +289,13 @@ function Mailbox({
           ).map((k) => [
             k,
             t(
-              k === "all" ? "tabAll" : k === "incoming" ? "tabIncoming" : k === "direct" ? "tabDirect" : "tabOutgoing",
+              k === "all"
+                ? "tabAll"
+                : k === "incoming"
+                  ? expert ? "sme.tabIncoming" : "tabIncoming"
+                  : k === "direct"
+                    ? "sme.tabDirect"
+                    : "tabOutgoing",
               {
                 count: l ? fmt.number(l.tabs[k] ?? 0) : "—",
               },
@@ -294,7 +303,7 @@ function Mailbox({
           ])}
           onChange={(direction) => update({ ...f, direction, offset: 0 })}
         />
-        {!small ? (
+        {!small && !expert ? (
           <button
             type="button"
             className="requests-read-all section-nav-btn"
@@ -307,10 +316,24 @@ function Mailbox({
           </button>
         ) : null}
       </div>
-      <InquiryFilters value={f} onChange={update} authors={l?.authors ?? []} isOperator={role === "operator"} />
+      {expert ? (
+        <ExpertInquiryFilters value={f} onChange={update} />
+      ) : (
+        <InquiryFilters value={f} onChange={update} authors={l?.authors ?? []} isOperator={role === "operator"} />
+      )}
       {error ? <p role="alert">{t(error)}</p> : null}
       {list.isError ? <ErrorState title={t("loadError")} onRetry={() => void list.refetch()} /> : null}
-      {l ? (
+      {l && expert ? (
+        <ExpertInquiryRows
+          list={l}
+          f={f}
+          change={update}
+          open={select}
+          mark={(r, v) => void mark(r, v)}
+          reset={() => update({ ...defaults, direction: f.direction, sort: f.sort, order: f.order })}
+          small={small}
+        />
+      ) : l ? (
         <InquiryRows
           list={l}
           f={f}

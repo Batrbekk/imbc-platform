@@ -4965,6 +4965,22 @@
     }
   },
   "portalInquiries": {
+    "sme": {
+      "tabIncoming": "Incoming to IMBC ({count})",
+      "tabDirect": "Operator ↔ Manufacturer conversations ({count})",
+      "search": "Search inquiries",
+      "type": "Type / counterparty",
+      "typeOperators": "Operators",
+      "typeManufacturers": "Manufacturers",
+      "typeDiligence": "Due Diligence inquiries",
+      "typeDirect": "Operator ↔ Manufacturer",
+      "company": "Company",
+      "date": "Date",
+      "sort": "Sort",
+      "newest": "Newest first",
+      "oldest": "Oldest first",
+      "name": "By name"
+    },
     "tabDirect": "Direct conversations ({count})",
     "direct": "Operator ↔ Manufacturer",
     "closed_without_reply": "Closed without reply",

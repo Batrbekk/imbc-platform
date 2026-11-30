@@ -34,10 +34,12 @@ export const portalInquiryListQuerySchema = z
     counterparty: selected(party),
     status: selected(status),
     author: selected(bounded(256)),
+    /** SME-07 «Тип / Контрагент»: a direct dialogue matches operators and manufacturers; DD requests are their own type. */
+    type: selected(z.enum(['operators', 'manufacturers', 'diligence'])),
     anonymous: z.union([z.boolean(), z.enum(['true', 'false']).transform((s) => s === 'true')]).default(false),
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
-    sort: z.enum(['id', 'recipient', 'author', 'date', 'status']).default('date'),
+    sort: z.enum(['id', 'recipient', 'author', 'date', 'status', 'subject']).default('date'),
     order: z.enum(['asc', 'desc']).default('desc'),
     offset: z.coerce.number().int().min(0).max(2_000_000).default(0),
     limit: z.coerce.number().int().min(1).max(100).default(10),
@@ -101,6 +103,8 @@ export const portalInquiryRowSchema = z.strictObject({
   updatedAt: instant,
   version,
   attachmentCount: count,
+  /** SME-07: only the expert's list marks a thread opened by an operator's Due Diligence request. */
+  diligence: z.boolean().optional(),
 });
 export const portalInquiryMessageSchema = z.strictObject({
   id: uuid,

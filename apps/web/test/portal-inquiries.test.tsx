@@ -418,13 +418,36 @@ it("opens the expert inbox from a notification path and preserves the operator i
     ["GET " + base + "/" + row.id]: { body: { ...detail, thread: { ...row, isRead: true }, canReply: true } },
   });
   const { user } = renderRoute("/imbc/requests/inbox", { locale: "en" });
-  await user.click(await screen.findByText(row.displayId));
+  // SME-07: the expert opens a thread from its subject; the number is a caption under it.
+  await user.click(await screen.findByRole("button", { name: row.subject }));
   const d = within(await screen.findByRole("dialog"));
   await d.findByText(message.body);
   expect(d.getByText("Test operator")).toBeTruthy();
   expect(d.getByText("Hidden from the manufacturer")).toBeTruthy();
   expect(d.getByRole("textbox", { name: "Your reply" })).toBeTruthy();
   expect(fetch.mock.calls.some(([, opts]) => opts?.method === "POST")).toBe(false);
+});
+it("SME-07: shows the expert's subject, company and type columns and sends the type filter", async () => {
+  const expert: Me = { ...me, user: { ...me.user, role: "expert", organizationType: "imbc", id: id(51), organizationId: id(52) } };
+  const dd = { ...row, id: id(60), displayId: "INQ-060", subject: "Counterparty check", direction: "incoming", counterparty: "operator",
+    counterpartyName: "Fixture buyer", anonymous: false, diligence: true, profile: { id: id(4), organizationName: "Fixture plant" } };
+  const fetch = wire({
+    "GET /api/auth/me": { body: expert },
+    ["GET " + base]: { body: { ...list, items: [dd, { ...row, anonymous: false }], tabs: { ...list.tabs, direct: 3 } } },
+  });
+  const { user } = renderRoute("/imbc/requests", { locale: "en" });
+  const table = await screen.findByRole("table");
+  for (const header of ["Subject", "Company", "Type / counterparty", "Date", "Status"])
+    expect(within(table).getByRole("columnheader", { name: header })).toBeTruthy();
+  expect(within(table).getByText("Due Diligence inquiries")).toBeTruthy();
+  expect(within(table).getByText("Manufacturers")).toBeTruthy();
+  expect(screen.queryByText("Mark all as read")).toBeNull();
+  expect(screen.getByRole("tab", { name: /Incoming to IMBC/ })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /Type \/ counterparty/ }));
+  await user.click(await screen.findByRole("checkbox", { name: "Due Diligence inquiries" }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([u]) => new URL(String(u), "http://x").searchParams.getAll("type").includes("diligence"))).toBe(true),
+  );
 });
 it.each(["administrator", "director", "observer"] as const)(
   "does not fetch conversation data for %s at the incoming-mail alias",
@@ -497,7 +520,7 @@ it.each(["operator", "manufacturer"] as const)(
       },
     });
     const { user } = renderRoute("/imbc/requests", { locale: "en" });
-    await user.click(await screen.findByRole("tab", { name: /direct conversations/i }));
+    await user.click(await screen.findByRole("tab", { name: /Operator ↔ Manufacturer conversations/i }));
     await screen.findByText("Synthetic buyer ↔ Synthetic plant");
     await user.click(screen.getByRole("button", { name: "New inquiry" }));
     const panel = within(await screen.findByRole("dialog"));
