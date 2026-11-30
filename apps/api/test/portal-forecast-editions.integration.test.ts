@@ -354,6 +354,17 @@ it('ADM-12–14/FC-06: upgrade preserves an actual published workbook; real XLSX
     }
     await expect(q('select public.portal_forecast_history($1,$2,0) v',[admin.id,org])).rejects.toMatchObject({code:'42501'});
     await expect(q('select public.technical_requirements_admin_read($1,$2,null,null,1) v',[admin.id,org])).rejects.toMatchObject({code:'42501'});
+    const group = await dic('commodity_group','QA_STANDARD');
+    const createStandard = (who:AuthUser) => q("select public.technical_requirements_admin_product($1,$2,null,'create',$3,'QA pump',null,null,null,null) v", [who.id,org,group]);
+    await expect(createStandard(admin)).rejects.toMatchObject({code:'42501'});
+    const product = await createStandard(sme);
+    const version = await file(sme.id,true,'technical_requirements');
+    const object = (await owner.query('select file_object_id id from file_version where id=$1',[version])).rows[0].id;
+    await q("select public.technical_requirements_admin_file($1,$2,$3,'str',null,$4,$5,'imbc_technical_requirements_prepared_pdf_v1',null) v",[sme.id,org,product.id,object,version]);
+    const filesAs = async (who:AuthUser) => (await q("select public.technical_requirements_staff_list($1,$2,$1,$2,'en',$3,20,null,null) v", [who.id,org,group])).groups[0].products[0].files;
+    const shown = await filesAs(sme);
+    expect(shown).toMatchObject([{kind:'str',publication:{filename:'qa.pdf',uploadedAt:expect.any(String)}}]);
+    expect(await filesAs(admin)).toEqual([{id:shown[0].id,kind:'str'}]);
     const expertEdition = await stage('expert',sme);
     await save(expertEdition,0,sme);
     await bind(expertEdition,await file(sme.id,true),1,sme);
