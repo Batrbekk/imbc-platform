@@ -313,3 +313,6 @@ input[type="file"].form-input:hover::file-selector-button { background: var(--mu
   .review-section-actions > span { grid-column: 1 / -1; grid-row: 1; text-align: center; }
   .review-section-actions > button { justify-content: center; }
 }
+/* SME-04 report opened from the journal: the check's basis sits above the report rail with the report's own padding
+ * instead of touching the dialog edges. */
+.adata-context { flex: none; padding: var(--space-3) var(--report-pad) 0; }

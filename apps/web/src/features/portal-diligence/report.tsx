@@ -317,7 +317,7 @@ export function ReportPanel({ report, company, close,context }: { report: Report
         onValueChange={(v) => setTab(v as keyof typeof tabs)}
         render={(props) => <div {...props} className="contents" />}
       >
-        {context}
+        {context ? <div className="adata-context">{context}</div> : null}
         <div className="adata-rail">
           <div className="adata-meta">
             {report.risk ? (
