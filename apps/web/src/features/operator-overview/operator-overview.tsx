@@ -12,6 +12,7 @@ import { useFormat } from "@/i18n/format";
 import { serializeCatalog } from "@/lib/catalog-params";
 import { meKey, useMe } from "@/lib/session";
 import { ErrorState } from "@/portal/ui/error-state";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
@@ -244,18 +245,18 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
     { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
   ];
   return (
-    <details className="imbc-card p-4">
-      <summary className="text-sm font-semibold cursor-pointer">{t("registrySummary")}</summary>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-3">
+    // shadcn Collapsible вместо нативного <details>; ссылки остаются в DOM закрытыми (keepMounted).
+    <Disclosure title={t("registrySummary")} keepMounted className="imbc-card">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {metrics.map(({ label, value, filter }) => {
           const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
-          return <Link className="border border-border rounded-lg p-3" key={label} to={`/catalog?${params}`}>
-            <span className="block text-xs text-slate-600">{label}</span><strong>{format.number(value)}</strong>
+          return <Link className="grid min-w-0 gap-1 rounded-lg border border-border p-3 hover:border-primary/40 hover:bg-slate-50" key={label} to={`/catalog?${params}`}>
+            <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{label}</span><strong className="text-lg font-bold tabular-nums text-slate-900">{format.number(value)}</strong>
           </Link>;
         })}
       </div>
       <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
-    </details>
+    </Disclosure>
   );
 }
 
