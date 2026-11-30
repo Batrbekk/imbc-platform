@@ -159,3 +159,12 @@
 
 /* OP-03 «Панель специалиста IMBC»: links to the company's records (delta v1.4) sit as a quiet row under the prototype buttons. */
 [data-sme-panel] .sme-panel-links { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 20px 14px; font-size: 13px; }
+
+/* Реестр проектов LPS: плитки «Инвестиции, USD» и «Новые рабочие места» получают только читатели финансовых полей
+   проектов (сотрудники IMBC); у оператора и наблюдателя их нет, и в полосе KPI пять плиток. Сетка прототипа рассчитана
+   на семь; без правила справа оставались бы два пустых столбца. Узкие экраны (до 900px) — по правилам mobile.css. */
+@media (min-width: 901px) {
+  .lps-kpi-grid[data-kpi-tiles="5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

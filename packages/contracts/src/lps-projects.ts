@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lpsUuidSchema } from './lps-fields.js';
+import { lpsInvestmentSchema, lpsUuidSchema } from './lps-fields.js';
 import {
   LPS_OPERATOR_SORT_COLUMNS,
   lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema,
@@ -35,6 +35,15 @@ export const lpsProjectOverviewSchema = lpsOperatorDashboardSchema.extend({
   potentialByStatus: z.array(z.strictObject({
     statusId: lpsUuidSchema, potential: lpsPotentialSchema.nullable(), count: z.number().int().positive(),
   })),
+  /**
+   * Sums of the selected projects' financial fields (investment, new jobs). Only readers of the full LPS record
+   * (LPS_STAFF_ROLES) receive them; the operator's projection has no financial fields (roles-matrix 28.11, «Портфель»),
+   * so the key is absent from its answer. `null` — no project of the selection has the value.
+   */
+  portfolio: z.strictObject({
+    investmentUsd: lpsInvestmentSchema,
+    newJobs: z.number().int().nonnegative().nullable(),
+  }).optional(),
 });
 export type LpsProject = z.infer<typeof lpsProjectSchema>;
 export type LpsProjectQuery = z.infer<typeof lpsProjectQuerySchema>;

@@ -135,6 +135,16 @@ describe('Human-approved LPS7 operator route',()=>{
     expect(document.querySelector("#op04-project-count")?.textContent).toMatch(/1/);
     expect(document.querySelector("#op04-project-count")?.textContent).not.toMatch(/12/);
   });
+  it("has no portfolio tiles: the operator's projection carries no financial figures (roles-matrix 28.11, «Портфель»)", async () => {
+    stub("operator", projectEndpoints);
+    renderRoute("/lps/operator", { locale: "en" });
+    await screen.findByText(en.lpsProjects.total);
+    expect(screen.queryByText(en.lpsProjects.investment)).toBeNull();
+    expect(screen.queryByText(en.lpsProjects.jobs)).toBeNull();
+    expect(document.querySelector("[data-op04-metric]")).toBeNull();
+    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("5");
+    expect(document.body.textContent).not.toMatch(/\$59M|350\+/);
+  });
   it("can reset a filtered empty project portfolio from its empty state",async()=>{
     stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[],total:0}}});
     const {user,router}=renderRoute("/lps/operator?q=Nothing",{locale:"en"});

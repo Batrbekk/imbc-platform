@@ -21,7 +21,7 @@ import { operatorLpsName } from "./name";
 export type ProjectDisplay = Pick<LpsProject,"id"|"scopeDescription"|"status"|"regions"|"commodityTypes"|"potential"|"plannedLaunch"|"manufacturerProfileId"> & {
   company: {name:string}; lastUpdatedOn?:LpsProject["lastUpdatedOn"];
 };
-type ProjectFigures = Pick<LpsProjectOverview,"totalEntries"|"statuses"|"regions"|"commodityTypes"|"potentialByStatus">;
+type ProjectFigures = Pick<LpsProjectOverview,"totalEntries"|"statuses"|"regions"|"commodityTypes"|"potentialByStatus"|"portfolio">;
 const stages = [
   ["planning", "calendar-blank"], ["in_process", "gear"], ["localized", "check-circle"], ["on_hold", "pause-circle"],
 ] as const;
@@ -73,12 +73,23 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
     return {code, icon, status, count, buckets};
   });
   const max = Math.max(1, ...groups.map(group=>group.count));
+  // Portfolio tiles: sums of the selected projects from the server, only for readers of the projects' financial fields
+  // (LPS_STAFF_ROLES); the operator's and observer's answers have no `portfolio`, so they get no tiles at all.
+  const portfolio = overview.portfolio;
+  const investment = (value: string | null) => {
+    const amount = value === null ? NaN : Number(value);
+    if (!Number.isFinite(amount)) return "—";
+    const scaled = (divisor: number) => format.number(Math.round(amount / divisor * 10) / 10);
+    return amount >= 1e9 ? t("investmentBillions", { amount: scaled(1e9) })
+      : amount >= 1e6 ? t("investmentMillions", { amount: scaled(1e6) })
+        : t("investmentAmount", { amount: format.number(Math.round(amount)) });
+  };
   const choose = (id: string, value?: LpsPotential) => change({statusIds:[id],potentials:value?[value]:null});
   const active = (id: string | undefined, level?: LpsPotential) => query.statusIds.length===1&&query.statusIds[0]===id
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
   const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}</dl>;
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
-    <div id="op04-kpi-strip" className="lps-kpi-grid">
+    <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={portfolio?7:5}>
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
         <span className="project-kpi-label"><span>{t("total")}</span><Icon name="stack"/></span><span className="kpi-number">{format.number(total)}</span>
       </button>
@@ -86,12 +97,14 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
         <span className="project-kpi-label"><span>{status?operatorLpsName(status, locale):t(`stages.${code}`)}</span><Icon name={icon}/></span>
         <span className="kpi-number">{format.number(count)}</span>
       </button>)}
-      <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="investmentUsd" title={t("showAll")} onClick={clear}>
-        <span className="project-kpi-label"><span>{t("investment")}</span><Icon name="currency-dollar"/></span><span className="kpi-number">{t("investmentValue")}</span>
-      </button>
-      <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="newJobs" title={t("showAll")} onClick={clear}>
-        <span className="project-kpi-label"><span>{t("jobs")}</span><Icon name="users"/></span><span className="kpi-number">{t("jobsValue")}</span>
-      </button>
+      {portfolio&&<>
+        <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="investmentUsd" title={t("showAll")} onClick={clear}>
+          <span className="project-kpi-label"><span>{t("investment")}</span><Icon name="currency-dollar"/></span><span className="kpi-number" data-op04-metric-value="">{investment(portfolio.investmentUsd)}</span>
+        </button>
+        <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="newJobs" title={t("showAll")} onClick={clear}>
+          <span className="project-kpi-label"><span>{t("jobs")}</span><Icon name="users"/></span><span className="kpi-number" data-op04-metric-value="">{portfolio.newJobs===null?"—":format.number(portfolio.newJobs)}</span>
+        </button>
+      </>}
     </div>
     <div className="lps-dashboard-lower">
       <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3>

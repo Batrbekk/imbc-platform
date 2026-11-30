@@ -132,11 +132,42 @@ describe("Phase B localization projects", () => {
     expect(within(drawer).getByText(en.lpsProjects.noProfile)).toBeTruthy();
     expect(within(drawer).queryByRole("link")).toBeNull();
   });
+  it.each([
+    { locale: "en", messages: en, money: "$59.3M", billions: "$9B", jobs: "1,352" },
+    { locale: "ru", messages: ru, money: "$59,3 млн", billions: "$9 млрд", jobs: "1\u00a0352" },
+    { locale: "kk", messages: kk, money: "$59,3 млн", billions: "$9 млрд", jobs: "1\u00a0352" },
+  ] as const)("portfolio tiles show the server's sums of the selection to the director in $locale; no sum is «—»", async ({ locale, messages: m, money, billions, jobs }) => {
+    const figures = (portfolio: unknown) => ({ ...overview, totalCompanies: 1, commodityGroups: [], portfolio });
+    let portfolio: unknown = { investmentUsd: "59250000.75", newJobs: 1352 };
+    setup("director", { ["GET " + base("director") + "/overview"]: () => Response.json(figures(portfolio)) });
+    const { router } = renderRoute("/lps", { locale });
+    const tile = async (label: string) =>
+      (await screen.findByText(label)).closest("button")!.querySelector(".kpi-number")!.textContent!.replace(/\s/g, " ");
+    expect(await tile(m.lpsProjects.investment)).toBe(money.replace(/\s/g, " "));
+    expect(await tile(m.lpsProjects.jobs)).toBe(jobs.replace(/\s/g, " "));
+    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("7");
+    portfolio = { investmentUsd: "9000000000.0012", newJobs: null };
+    await act(async () => { await router.navigate("/lps?q=Other"); });
+    await waitFor(async () => expect(await tile(m.lpsProjects.investment)).toBe(billions.replace(/\s/g, " ")));
+    expect(await tile(m.lpsProjects.jobs)).toBe("—");
+    portfolio = { investmentUsd: null, newJobs: null };
+    await act(async () => { await router.navigate("/lps?q=None"); });
+    await waitFor(async () => expect(await tile(m.lpsProjects.investment)).toBe("—"));
+    expect(document.body.textContent).not.toMatch(/\$59M\+|350\+/);
+  });
+  it("observer has no portfolio tiles", async () => {
+    setup("observer");
+    renderRoute("/lps", { locale: "en" });
+    await screen.findByText(en.lpsProjects.total);
+    expect(screen.queryByText(en.lpsProjects.investment)).toBeNull();
+    expect(screen.queryByText(en.lpsProjects.jobs)).toBeNull();
+    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("5");
+  });
   it("director opens the register, reads authorized internal details on demand and can manage the project", async () => {
     const api = setup("director"),
       { user } = renderRoute("/lps", { locale: "en" });
     const table = await screen.findByRole("table");
-    expect(screen.getByRole("button", { name: en.lps.newEntry })).toBeTruthy();
+    expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
     expect(api.mock.calls.some(([url]) => String(url).includes("/lps/entries/"))).toBe(false);
     await user.click(within(table).getByText(name));
     const drawer = await screen.findByRole("dialog", { name: publicCompany });
@@ -150,7 +181,7 @@ describe("Phase B localization projects", () => {
     const table = await screen.findByRole("table");
     expect(screen.getByRole("heading", { level: 1, name: en.lpsProjects.title })).toBeTruthy();
     expect(screen.getByRole("tab", { name: en.adminRegistry.localization }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("button", { name: en.lps.newEntry })).toBeTruthy();
+    expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
     expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/administrator/projects"))).toBe(true);
     expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/director/"))).toBe(false);
     await user.click(within(table).getByText(name));
@@ -169,7 +200,7 @@ describe("Phase B localization projects", () => {
       },
     });
     const { user, queryClient } = renderRoute("/lps", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    await user.click(await screen.findByRole("button", { name: en.lpsProjects.addProject }));
     // Prototype `projects()`: the form is the «Добавить проект» panel; the stage is a radio group.
     const dialog = screen.getByRole("dialog", { name: en.lpsProjects.form.add });
     const status = await within(dialog).findByRole("radio", { name: /Planning/ });
@@ -190,13 +221,13 @@ describe("Phase B localization projects", () => {
     const size = mockSmallScreen(false);
     setup("director");
     const { user, router } = renderRoute("/lps", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    await user.click(await screen.findByRole("button", { name: en.lpsProjects.addProject }));
     expect(screen.getByRole("dialog")).toBeTruthy();
     size.set(true);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.queryByRole("button", { name: en.lps.newEntry })).toBeNull();
+    expect(screen.queryByRole("button", { name: en.lpsProjects.addProject })).toBeNull();
     size.set(false);
-    await screen.findByRole("button", { name: en.lps.newEntry });
+    await screen.findByRole("button", { name: en.lpsProjects.addProject });
     expect(screen.queryByRole("dialog")).toBeNull();
     size.set(true);
     await router.navigate("/lps?archive=1");
@@ -250,7 +281,7 @@ describe("Phase B localization projects", () => {
       },
     });
     const { user } = renderRoute("/lps", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
+    await user.click(await screen.findByRole("button", { name: en.lpsProjects.addProject }));
     let form = screen.getByRole("dialog");
     await waitFor(() =>
       expect(within(form).getByRole("combobox", { name: en.lps.companyRequired }).hasAttribute("disabled")).toBe(false),
