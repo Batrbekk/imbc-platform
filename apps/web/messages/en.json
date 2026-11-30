@@ -2761,7 +2761,12 @@
     "issuedOn": "Issue date",
     "expiresOn": "Expiry date",
     "expiryHint": "Leave blank if the certificate does not expire.",
-    "file": "Certificate file"
+    "file": "Certificate file",
+    "groupTitle": {
+      "company": "Other company certificates",
+      "product": "Product certificates",
+      "other": "Other certificates"
+    }
   },
   "profileRecords": {
     "referenceError": "Reference choices could not be loaded.",
@@ -2786,8 +2791,8 @@
   },
   "profileProducts": {
     "link": "Link",
-    "externalRows": "Registry products",
-    "manualRows": "Manually entered products",
+    "externalRows": "From e-Ondiris",
+    "manualRows": "Manual",
     "productName": "Product",
     "title": "Products",
     "add": "Add product",
@@ -2820,7 +2825,7 @@
     "certificateNumber": "Linked certificate {number}",
     "addCertificate": "Select a product certificate",
     "note": "Note",
-    "extract": "Unified register extract (optional)",
+    "extract": "e-Ondiris Extract",
     "source": {
       "manual": "Manual",
       "e_ondiris": "e-Öndiris",
@@ -2830,7 +2835,7 @@
   "profileProduction": {
     "base": "Production facilities",
     "emptyEquipment": "No equipment yet.",
-    "gallery": "Production gallery",
+    "gallery": "Production photos",
     "galleryCount": "{count} of {limit} photos",
     "addPhoto": "Add photo",
     "outside": "Buildings and grounds",

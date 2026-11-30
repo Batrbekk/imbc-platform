@@ -2761,7 +2761,12 @@
     "issuedOn": "Берілген күні",
     "expiresOn": "Жарамдылық мерзімі",
     "expiryHint": "Мерзімсіз сертификат үшін бос қалдырыңыз.",
-    "file": "Сертификат файлы"
+    "file": "Сертификат файлы",
+    "groupTitle": {
+      "company": "Компанияның басқа сертификаттары",
+      "product": "Өнім сертификаттары",
+      "other": "Басқа сертификаттар"
+    }
   },
   "profileRecords": {
     "referenceError": "Анықтамалық мәндерін жүктеу мүмкін болмады.",
@@ -2786,8 +2791,8 @@
   },
   "profileProducts": {
     "link": "Байланыстыру",
-    "externalRows": "Тізілімдегі өнімдер",
-    "manualRows": "Қолмен енгізілген өнімдер",
+    "externalRows": "e-Ondiris жүйесінен",
+    "manualRows": "Қолмен",
     "productName": "Өнім",
     "title": "Өнімдер",
     "add": "Өнім қосу",
@@ -2820,7 +2825,7 @@
     "certificateNumber": "Байланыстырылған сертификат {number}",
     "addCertificate": "Өнім сертификатын таңдау",
     "note": "Ескерту",
-    "extract": "Бірыңғай тізілімнен үзінді (міндетті емес)",
+    "extract": "e-Ondiris үзіндісі",
     "source": {
       "manual": "Қолмен",
       "e_ondiris": "e-Öndiris",
@@ -2830,7 +2835,7 @@
   "profileProduction": {
     "base": "Өндірістік база",
     "emptyEquipment": "Жабдық әлі жоқ.",
-    "gallery": "Өндіріс галереясы",
+    "gallery": "Өндіріс фотосуреттері",
     "galleryCount": "Фотосуреттер: {count} / {limit}",
     "addPhoto": "Фотосурет қосу",
     "outside": "Сыртқы көрініс",

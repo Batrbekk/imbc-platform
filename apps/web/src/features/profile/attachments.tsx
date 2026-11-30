@@ -35,6 +35,7 @@ export function ProfileAttachments({
   renderFile,
   staff,
   uploadLabel,
+  card = false,
 }: {
   target: ProfileUploadTarget;
   path: string;
@@ -50,7 +51,9 @@ export function ProfileAttachments({
   renderFile?: (id: string, file: ProfileFile | undefined) => ReactNode;
   staff?: boolean;
   uploadLabel?: string;
+  card?: boolean;
 }) {
+  const Header = card ? "header" : "div";
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileAttachments");
   const workspace = useTranslations("manufacturerProfileWorkspace");
@@ -228,10 +231,10 @@ export function ProfileAttachments({
     <section
       id={fieldId(path)}
       aria-label={label}
-      className={staff ? "mfr-staff-upload" : "space-y-3 rounded-lg border p-4"}
+      className={card ? "profile-card mfr-card" : staff ? "mfr-staff-upload" : "space-y-3 rounded-lg border p-4"}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">{label}</h3>
+      <Header className={card ? "profile-card-header" : "flex flex-wrap items-center justify-between gap-3"}>
+        <h3 className={card ? undefined : "text-sm font-medium"}>{label}</h3>
         {!disabled && (
           <Button
             type="button"
@@ -244,7 +247,8 @@ export function ProfileAttachments({
             {uploading ? t("uploading") : !multiple && ids.length ? t("replace") : (uploadLabel ?? t("upload"))}
           </Button>
         )}
-      </div>
+      </Header>
+      <div className={card ? "profile-card-body space-y-3" : "contents"}>
       <input
         ref={input}
         type="file"
@@ -277,6 +281,7 @@ export function ProfileAttachments({
           {t(`error.${failureKey}`)}
         </p>
       )}
+      </div>
     </section>
   );
 }

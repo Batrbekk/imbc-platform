@@ -2761,7 +2761,12 @@
     "issuedOn": "Дата выдачи",
     "expiresOn": "Действует до",
     "expiryHint": "Оставьте пустым для бессрочного сертификата.",
-    "file": "Файл сертификата"
+    "file": "Файл сертификата",
+    "groupTitle": {
+      "company": "Другие сертификаты компании",
+      "product": "Сертификаты продукции",
+      "other": "Другие сертификаты"
+    }
   },
   "profileRecords": {
     "referenceError": "Не удалось загрузить значения справочника.",
@@ -2786,8 +2791,8 @@
   },
   "profileProducts": {
     "link": "Связать",
-    "externalRows": "Продукция из реестра",
-    "manualRows": "Продукция, добавленная вручную",
+    "externalRows": "Из e-Ondiris",
+    "manualRows": "Вручную",
     "productName": "Продукция",
     "title": "Товары",
     "add": "Добавить товар",
@@ -2820,7 +2825,7 @@
     "certificateNumber": "Связанный сертификат {number}",
     "addCertificate": "Выбрать сертификат товара",
     "note": "Примечание",
-    "extract": "Выписка из единого реестра (необязательно)",
+    "extract": "Выписка e-Ondiris",
     "source": {
       "manual": "Вручную",
       "e_ondiris": "e-Öndiris",
@@ -2830,7 +2835,7 @@
   "profileProduction": {
     "base": "Производственная база",
     "emptyEquipment": "Оборудования пока нет.",
-    "gallery": "Галерея производства",
+    "gallery": "Фотографии производства",
     "galleryCount": "Фотографий: {count} из {limit}",
     "addPhoto": "Добавить фото",
     "outside": "Внешний вид",

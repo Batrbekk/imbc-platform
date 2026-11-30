@@ -144,7 +144,8 @@ try {
               const iso = ['ISO 9001','ISO 14001','ISO 45001'].map((code, i) => ({
                 id: id(80+i), code, names: {ru:code, kk:code, en:code}, customNameAllowed:false
               }));
-              const documents = [{id:id(85),code:'qa_permit',names:{ru:'Разрешение',kk:'Рұқсат',en:'Permit'},customNameAllowed:false}];
+              const documents = [{id:id(85),code:'qa_registration',names:{ru:'Свидетельство о регистрации',kk:'Тіркеу туралы куәлік',en:'Registration certificate'},customNameAllowed:false},
+                {id:id(86),code:'qa_charter',names:{ru:'Устав',kk:'Жарғы',en:'Charter'},customNameAllowed:false}];
               const values = {
                 '/api/auth/me': {
                   user: {

@@ -436,10 +436,7 @@ export function ProductsForm({
             fields={fields}
           />
         ))}
-        <section className="profile-card mfr-card">
-          <div className="profile-card-body">
-            {" "}
-            <ProfileAttachments
+            <ProfileAttachments card
               target={{ kind: "products", purpose: "unified_register_extract" }}
               path="unifiedRegisterExtractId"
               label={t("extract")}
@@ -450,8 +447,6 @@ export function ProductsForm({
               multiple={false}
               onChange={(ids) => update((current) => ({ ...current, unifiedRegisterExtractId: ids[0] ?? null }))}
             />
-          </div>
-        </section>
       </div>
     </ProfileEntryReferences>
   );

@@ -395,10 +395,13 @@ export function CertificatesForm({
             ? !row.group || (row.group === "company" && !isoIds.has(row.certificateTypeId ?? ""))
             : row.group === group,
         );
+        // Three named ISO cards already cover company certificates. Keep a separate
+        // group when older data contains another company certificate or an unclassified draft.
+        if (group === "company" && members.length === 0) return null;
         return (
           <section key={group} className="profile-card mfr-card">
             <header className="profile-card-header">
-              <h3>{t(`group.${group}`)}</h3>
+              <h3>{t(`groupTitle.${group}`)}</h3>
               {!disabled && (
                 <Button type="button" variant="outline" onClick={() => add(null, group)}>
                   <PlusIcon />
