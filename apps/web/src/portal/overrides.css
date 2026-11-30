@@ -288,3 +288,13 @@ input[type="file"].form-input:hover::file-selector-button { background: var(--mu
 /* Catalogue "more filters": the checkbox row sits on the control line of its neighbours (caption 11.5 px + 4 px). */
 .catalogue-advanced-check { display: flex; align-items: center; min-height: 36px; margin-top: 21px; }
 @media (max-width: 768px) { .catalogue-advanced-check { margin-top: 0; min-height: var(--control-mobile-height); } }
+/* Registry summary on the overviews (shadcn Collapsible instead of a bare <details> with the browser's marker). */
+.registry-summary-trigger {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 14px; font-weight: 600; color: var(--foreground); text-align: start; cursor: pointer;
+}
+.registry-summary-trigger .ph { color: var(--muted-foreground); transition: transform .15s ease; }
+.registry-summary-trigger[data-panel-open] .ph { transform: rotate(180deg); }
+.registry-summary-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+.registry-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 768px) { .registry-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
