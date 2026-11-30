@@ -26,6 +26,17 @@ export const smeTaskItemSchema = z.strictObject({
   threadId: id.nullable(),
   productId: id.nullable(),
   closedAt: at.nullable(),
+  /**
+   * Третья строка задачи в очереди прототипа (`summary`): число разделов с правками, адрес площадки обследования,
+   * продукция AGAR. Только данные профиля, которые роль и так читает; нет данных — `null`.
+   */
+  summary: z
+    .strictObject({
+      changedSections: count.nullable(),
+      site: z.string().nullable(),
+      product: z.strictObject({ nameRu: z.string().nullable(), nameEn: z.string().nullable() }).nullable(),
+    })
+    .optional(),
 });
 export const smeTaskListQuerySchema = z.strictObject({
   tab: smeTaskTabSchema.default('all'),

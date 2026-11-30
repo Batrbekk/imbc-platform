@@ -154,6 +154,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ov = smeOverviewSchema.parse(await (await call('expert', 'sme/overview')).json());
       expect(page.items.map((t) => t.id)).toEqual([assignment]);
       expect(page.items[0]).toMatchObject({ kind: 'initial_profile', owner: null, profileId: profile, revision: '0' });
+      // The prototype's third queue line: an initial questionnaire has no changed-section count, site or product.
+      expect(page.items[0]!.summary).toEqual({ changedSections: null, site: null, product: null });
       expect(ov).toMatchObject({
         free: page.total,
         mine: 0,
@@ -288,6 +290,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         req = await rs.request(g.actor, g.profile, { site: { revisionId: site.revisionId, siteId: site.siteId } }, key);
       await expect(rs.request(g.actor, g.profile, {}, key)).rejects.toMatchObject({ status: 409 });
       const casePath = 'sme/tasks/site_inspection/' + req.id;
+      // The queue row of a sited request shows the named site's address; an unsited request falls back to its type.
+      const queued = smeTaskPageSchema.parse(await (await call('expert', 'sme/tasks?kind=site_inspection&limit=100')).json());
+      const named = queued.items.find((t) => t.id === req.id)!, legacy = queued.items.find((t) => t.id === prior.id)!;
+      const address = (await pool.query("select nullif(concat_ws(', ',nullif(trim(city),''),nullif(trim(address),'')),'') a from production_site where identity_id=$1 limit 1", [site.siteId])).rows[0]?.a ?? null;
+      expect(named.summary).toEqual({ changedSections: null, site: address, product: null });
+      expect(legacy.summary?.site).toBeNull();
       const owned = smeTaskDetailSchema.parse(
         await (await call('expert', casePath + '/claim', { expectedRevision: '0' })).json(),
       );
@@ -514,6 +522,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         data: { ...main.data.editable, sites: main.data.editable.sites.map((r) => ({ ...r, address: siteText })) },
       });
       await flow.verify(g);
+      // The prototype's third queue line for a change review: the number of changed sections.
+      const changes = smeTaskPageSchema
+        .parse(await (await call('expert', 'sme/tasks?tab=done&kind=profile_changes&limit=100')).json())
+        .items.find((t) => t.profileId === g.profile)!;
+      const n = (await pool.query('select count(*) filter(where review_required)::int n from review_assignment_section where review_assignment_id=$1', [changes.id])).rows[0].n;
+      expect(n).toBeGreaterThan(0);
+      expect(changes.summary).toEqual({ changedSections: n, site: null, product: null });
       expect((await view()).sites[0]).toMatchObject({ siteId: site.siteId, address: siteText });
       expect((await view()).sites[0]!.revisionId).not.toBe(site.revisionId);
       expect((await post(body, randomUUID())).status).toBe(409);

@@ -8,7 +8,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { Me } from "@/lib/session";
 import { useFormat } from "@/i18n/format";
 import { PageTitle } from "@/components/app/page-title";
@@ -286,6 +286,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
     common = useTranslations("common"),
     t = useTranslations("smeTasks"),
     users = useTranslations("adminUsers"),
+    locale = useLocale(),
     [p, set] = useSearchParams(),
     navigate = useNavigate(),
     [busy, setBusy] = useState(false),
@@ -411,6 +412,20 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       </>
     );
   };
+  // Третья строка прототипа (`task-views.js` `summary`): правки — «Изменено разделов: N», обследование — адрес
+  // площадки, AGAR — продукция; нет данных — тип задачи.
+  const summary = (r: SmeTaskItem) => {
+    const s = r.summary;
+    if (r.kind === "initial_profile") return t("initialSummary");
+    if (r.kind === "due_diligence") return t("ddSummary");
+    if (r.kind === "profile_changes" && s?.changedSections != null) return t("changed", { n: f.number(s.changedSections) });
+    if (r.kind === "site_inspection" && s?.site) return s.site;
+    if (r.kind === "agar_assessment" && s?.product) {
+      const name = locale === "en" ? (s.product.nameEn ?? s.product.nameRu) : (s.product.nameRu ?? s.product.nameEn);
+      if (name) return name;
+    }
+    return t(r.kind);
+  };
   const name = (r: SmeTaskItem) => (
     <div className="task-subject">
       <button type="button" className="sme-link" onClick={() => details(r)}>
@@ -420,9 +435,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
         {r.bin ? t("bin") + " " + r.bin + ", " : ""}
         <span title={r.id}>{taskNumber(r.id)}</span>
       </small>
-      <span>
-        {r.kind === "initial_profile" ? t("initialSummary") : r.kind === "due_diligence" ? t("ddSummary") : t(r.kind)}
-      </span>
+      <span data-task-summary="">{summary(r)}</span>
     </div>
   );
   const owner = (r: SmeTaskItem) =>
