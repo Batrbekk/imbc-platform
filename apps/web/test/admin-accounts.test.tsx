@@ -178,19 +178,16 @@ async function closeMenu(user: UserEvent) {
 }
 
 /** Выбор варианта в Select по имени поля. */
+/** Выбор в портальном `Choice`: кнопка с подписью поля, список `listbox`. */
+/** Выбор роли в шторке: радиокнопки группы с подписью поля. */
 async function choose(user: UserEvent, field: string, option: string) {
-  await user.click(screen.getByRole("combobox", { name: field }));
-  await user.click(await screen.findByRole("option", { name: option }));
+  await user.click(within(within(screen.getByRole("dialog")).getByRole("group", { name: field })).getByRole("radio", { name: option }));
 }
 
-const options = async (user: UserEvent, field: string) => {
-  await user.click(screen.getByRole("combobox", { name: field }));
-  const list = await screen.findAllByRole("option");
-  const labels = list.map((o) => o.textContent);
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-  return labels;
-};
+const options = async (_user: UserEvent, field: string) =>
+  within(within(screen.getByRole("dialog")).getByRole("group", { name: field }))
+    .getAllByRole("radio")
+    .map((radio) => radio.closest("label")?.textContent?.trim());
 
 describe("организации и аккаунты администратора (ADM-02)", () => {
   it("exposes a cabinet result only after a successful accounts response, including a verified empty list", async () => {
@@ -310,7 +307,7 @@ describe("кабинет администратора: действия (ADM-01,
     );
     expect(dialog.getByText(t.changeRoleHint)).toBeTruthy();
     // Роли сотрудника IMBC, текущая выбрана.
-    expect(dialog.getByRole("combobox", { name: t.role }).textContent).toContain(ru.roles.expert);
+    expect((dialog.getByRole("radio", { name: ru.roles.expert }) as HTMLInputElement).checked).toBe(true);
     expect(await options(user, t.role)).toEqual([ru.roles.expert, ru.roles.administrator, ru.roles.director]);
     await choose(user, t.role, ru.roles.director);
     await user.click(dialog.getByRole("button", { name: t.save }));
@@ -366,7 +363,8 @@ describe("кабинет администратора: действия (ADM-01,
     await user.type(dialog.getByLabelText(t.newEmail), "maker2@maker.local");
     await user.click(dialog.getByRole("button", { name: t.save }));
     expect(await dialog.findByText(t.errors.identity_not_bound)).toBeTruthy();
-    await user.keyboard("{Escape}");
+    // Введённый адрес — правка: «Отмена» закрывает шторку без вопроса о потере правок.
+    await user.click(dialog.getByRole("button", { name: t.cancel }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     // Запись занята — повтор безопасен; неизвестный код — общее сообщение.
@@ -655,7 +653,7 @@ describe("кабинет администратора: диалоги и стр�
 
     expect((dialog.getByRole("button", { name: t.cancel }) as HTMLButtonElement).disabled).toBe(true);
     await user.keyboard("{Escape}");
-    await user.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!);
+    await user.click(document.querySelector<HTMLElement>(".final-backdrop")!);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole("dialog")).not.toBeNull();
 

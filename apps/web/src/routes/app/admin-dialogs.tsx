@@ -1,7 +1,6 @@
 import {
   type AdminAccount,
   type AdminAccountResult,
-  type AdminProblemCode,
   changeEmailSchema,
   INVITABLE_ROLES,
   type Role,
@@ -36,6 +35,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
+import { Button as PortalButton } from "@/portal/ui/button";
+import { Field as PortalField, inputClass } from "@/portal/ui/field";
+import { Panel } from "@/portal/ui/panel";
 
 import { type Action, problemCode, useAdminAction, useProblemMessage } from "./admin-actions";
 
@@ -274,12 +276,10 @@ export function SelectField<T extends string>({
   );
 }
 
-/** Ошибка сервера, которая показывается у поля: после неё фокус уходит на это поле. */
-const focusOn = (fieldCode: AdminProblemCode, request: (update: (n: number) => number) => void) => (error: unknown) => {
-  if (problemCode(error) === fieldCode) request((n) => n + 1);
-};
-
-/** Смена роли сотрудника IMBC (AUTH-06): открытые сеансы завершаются сразу — сказано до сохранения. */
+/**
+ * Смена роли сотрудника IMBC (AUTH-06): открытые сеансы завершаются сразу — сказано до сохранения. Шторка портала
+ * (`Panel`, как `admin-user-form` прототипа); пока запрос в пути, она не закрывается.
+ */
 export function ChangeRoleDialog({
   account,
   open,
@@ -297,23 +297,12 @@ export function ChangeRoleDialog({
       api<AdminAccountResult>(`/v1/admin/accounts/${account.id}/role`, { method: "PUT", json: { role } }),
     done: () => t("roleChanged", { email: account.email }),
   });
-  return (
-    <AdminDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) action.reset();
-        onOpenChange(next);
-      }}
-      locked={action.isPending}
-      finalFocus={finalFocus}
-    >
-      <RoleForm account={account} action={action} close={() => onOpenChange(false)} />
-    </AdminDialog>
-  );
+  if (!open) return null;
+  return <RoleForm account={account} action={action} close={() => { onOpenChange(false); finalFocus.current?.focus(); }} />;
 }
 
 function RoleForm({ account, action, close }: { account: AdminAccount; action: Action<Role>; close: () => void }) {
-  // Адрес на момент открытия: перечитанный после успеха список не меняет заголовок закрывающегося диалога.
+  // Адрес на момент открытия: перечитанный после успеха список не меняет заголовок закрывающейся шторки.
   const [email] = useState(account.email);
   const t = useTranslations("adminAccounts");
   const roles = useTranslations("roles");
@@ -322,46 +311,63 @@ function RoleForm({ account, action, close }: { account: AdminAccount; action: A
   const imbcRoles: readonly Role[] = INVITABLE_ROLES.imbc;
   const [role, setRole] = useState<Role | null>(imbcRoles.includes(account.role) ? account.role : null);
   const [invalid, setInvalid] = useState(false);
-  const [focusRequest, setFocusRequest] = useState(0);
+  useEffect(() => action.reset(), []); // eslint-disable-line react-hooks/exhaustive-deps -- новая шторка начинает без прежней ошибки
   const submit = () => {
     if (!role) {
       setInvalid(true);
-      setFocusRequest((n) => n + 1);
+      document.getElementById(`${id}-role`)?.focus();
       return;
     }
     action.run(role, { onSuccess: close });
   };
   return (
-    <DialogForm
+    <Panel
+      open
+      icon="user-switch"
+      kind="admin-user-role"
       title={t("changeRoleTitle", { email })}
-      description={t("changeRoleHint")}
-      submitLabel={t("save")}
-      pending={action.isPending}
-      submitDisabled={role === account.role}
-      error={action.isError ? problem(action.error) : undefined}
-      focusRequest={focusRequest}
-      onSubmit={submit}
+      dirty={role !== account.role}
+      onClose={() => {
+        if (!action.isPending) close();
+      }}
+      footer={
+        <>
+          <PortalButton label={t("cancel")} disabled={action.isPending} onClick={close} />
+          <PortalButton primary type="submit" form={`${id}-form`} label={t("save")} disabled={action.isPending || role === account.role} />
+        </>
+      }
     >
-      <SelectField
-        id={`${id}-role`}
-        label={t("role")}
-        value={role}
-        placeholder={t("chooseRole")}
-        options={imbcRoles.map((value) => ({ value, label: roles(value) }))}
-        onChange={(next) => {
-          setRole(next);
-          setInvalid(false);
-          if (action.isError) action.reset();
-        }}
-        error={invalid ? t("fieldErrors.role") : undefined}
-      />
-    </DialogForm>
+      <form id={`${id}-form`} className="admin-form" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <p className="admin-secondary">{t("changeRoleHint")}</p>
+        <fieldset id={`${id}-role`} aria-label={t("role")}>
+          <legend>{t("role")} *</legend>
+          {imbcRoles.map((value) => (
+            <label className="admin-check" key={value}>
+              <input
+                type="radio"
+                name={`${id}-role`}
+                value={value}
+                checked={role === value}
+                onChange={() => {
+                  setRole(value);
+                  setInvalid(false);
+                  if (action.isError) action.reset();
+                }}
+              />{" "}
+              {roles(value)}
+            </label>
+          ))}
+          {invalid && <p className="admin-error" role="alert">{t("fieldErrors.role")}</p>}
+        </fieldset>
+        {action.isError && <p className="admin-error" role="alert">{problem(action.error)}</p>}
+      </form>
+    </Panel>
   );
 }
 
 /**
  * Смена почты-логина производителя (ADM-05, MAN-05): сеансы и доверенные устройства завершаются, код
- * следующего входа придёт на новый адрес; приглашённому туда же уйдёт письмо установки пароля.
+ * подтверждения приходит на новый адрес. Шторка портала; ошибка «адрес занят» — у поля.
  */
 export function ChangeEmailDialog({
   account,
@@ -380,30 +386,18 @@ export function ChangeEmailDialog({
       api<AdminAccountResult>(`/v1/admin/accounts/${account.id}/email`, { method: "PUT", json: { email } }),
     done: (result) => t("emailChanged", { email: result.account.email }),
   });
-  return (
-    <AdminDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) action.reset();
-        onOpenChange(next);
-      }}
-      locked={action.isPending}
-      finalFocus={finalFocus}
-    >
-      <EmailForm account={account} action={action} close={() => onOpenChange(false)} />
-    </AdminDialog>
-  );
+  if (!open) return null;
+  return <EmailForm account={account} action={action} close={() => { onOpenChange(false); finalFocus.current?.focus(); }} />;
 }
 
 function EmailForm({ account, action, close }: { account: AdminAccount; action: Action<string>; close: () => void }) {
-  // Адрес на момент открытия: перечитанный после успеха список не меняет заголовок закрывающегося диалога.
   const [email] = useState(account.email);
   const t = useTranslations("adminAccounts");
   const problem = useProblemMessage();
   const id = useId();
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const [focusRequest, setFocusRequest] = useState(0);
+  useEffect(() => action.reset(), []); // eslint-disable-line react-hooks/exhaustive-deps -- новая шторка начинает без прежней ошибки
   const code = problemCode(action.error);
   // Письмо на новый адрес уходит только приглашённому (установка пароля); у неактивного и заблокированного
   // его нет — подсказка не обещает ни сеансов, ни письма.
@@ -417,35 +411,57 @@ function EmailForm({ account, action, close }: { account: AdminAccount; action: 
     const parsed = changeEmailSchema.safeParse({ email: value });
     if (!parsed.success) {
       setInvalid(true);
-      setFocusRequest((n) => n + 1);
+      document.getElementById(`${id}-email`)?.focus();
       return;
     }
-    action.run(parsed.data.email, { onSuccess: close, onError: focusOn("email_exists", setFocusRequest) });
+    action.run(parsed.data.email, {
+      onSuccess: close,
+      onError: (error) => {
+        if (problemCode(error) === "email_exists") document.getElementById(`${id}-email`)?.focus();
+      },
+    });
   };
+  const fieldError = invalid ? t("fieldErrors.email") : code === "email_exists" ? t("errors.email_exists") : undefined;
   return (
-    <DialogForm
+    <Panel
+      open
+      icon="at"
+      kind="admin-user-email"
       title={t("changeEmailTitle", { email })}
-      description={emailHint}
-      submitLabel={t("save")}
-      pending={action.isPending}
-      error={action.isError && code !== "email_exists" ? problem(action.error) : undefined}
-      focusRequest={focusRequest}
-      onSubmit={submit}
+      dirty={Boolean(value)}
+      onClose={() => {
+        if (!action.isPending) close();
+      }}
+      footer={
+        <>
+          <PortalButton label={t("cancel")} disabled={action.isPending} onClick={close} />
+          <PortalButton primary type="submit" form={`${id}-form`} label={t("save")} disabled={action.isPending} />
+        </>
+      }
     >
-      <TextField
-        id={`${id}-email`}
-        label={t("newEmail")}
-        type="email"
-        autoComplete="off"
-        maxLength={254}
-        value={value}
-        onChange={(next) => {
-          setValue(next);
-          setInvalid(false);
-          if (action.isError) action.reset();
-        }}
-        error={invalid ? t("fieldErrors.email") : code === "email_exists" ? t("errors.email_exists") : undefined}
-      />
-    </DialogForm>
+      <form id={`${id}-form`} className="admin-form" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <p className="admin-secondary">{emailHint}</p>
+        <PortalField id={`${id}-email`} label={t("newEmail") + " *"}>
+          <input
+            id={`${id}-email`}
+            type="email"
+            autoFocus
+            autoComplete="off"
+            maxLength={254}
+            className={inputClass}
+            aria-label={t("newEmail")}
+            aria-invalid={Boolean(fieldError) || undefined}
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setInvalid(false);
+              if (action.isError) action.reset();
+            }}
+          />
+          {fieldError && <p className="admin-error" role="alert">{fieldError}</p>}
+        </PortalField>
+        {action.isError && code !== "email_exists" && <p className="admin-error" role="alert">{problem(action.error)}</p>}
+      </form>
+    </Panel>
   );
 }
