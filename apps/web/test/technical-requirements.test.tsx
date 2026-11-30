@@ -222,7 +222,8 @@ describe("published technical requirements for IMBC staff", () => {
     const dialog = await screen.findByRole("dialog");
     const image = await within(dialog).findByRole("img", { name: "STR, page 1" });
     expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,/u);
-    expect(dialog.classList.contains("print:hidden")).toBe(true);
+    // Not printable: the prototype panel kind is hidden from print in manufacturer-portal.css.
+    expect(dialog.getAttribute("data-panel-kind")).toBe("mfr-standard-document");
     expect(dialog.querySelector("iframe, embed, object, a, [download]")).toBeNull();
     expect(fetch.mock.calls.some(([url]) => String(url).startsWith(api) ||
       String(url).includes("/nda/") || String(url).includes("/files/"))).toBe(false);

@@ -34,3 +34,20 @@
   color: var(--destructive);
   font-size: var(--text-sm);
 }
+
+/* Просмотрщик STR/KTRE (PD:209, панель `mfr-standard-document`) не печатается: раньше это давал класс
+   `print:hidden` у диалога shadcn, у панели прототипа своего класса нет. Лист — растровая страница с сервера,
+   а не HTML-лист `mfr-doc-paper`, поэтому рамка листа взята у просмотрщика PDF прогноза (`forecast-pdf-canvas`). */
+@media print {
+  #final-overlay:has([data-panel-kind="mfr-standard-document"]) {
+    display: none !important;
+  }
+}
+[data-panel-kind="mfr-standard-document"] .mfr-doc-canvas {
+  min-height: 8rem;
+  max-height: 65dvh;
+  overflow: auto;
+}
+[data-panel-kind="mfr-standard-document"] .mfr-doc-meta {
+  justify-content: center;
+}

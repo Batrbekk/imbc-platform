@@ -5,7 +5,6 @@ import {
   type TechnicalRequirementsKind,
 } from "@imbc/contracts";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeftIcon, ChevronRightIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -14,10 +13,11 @@ import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Icon } from "@/portal/ui/icon";
+import { Button as PortalButton, GhostButton } from "@/portal/ui/button";
+import { Panel } from "@/portal/ui/panel";
 import { StandardsGrid } from "@/features/technical-requirements/standards-grid";
 import { Button, buttonVariants } from "@/components/ui/button";
 
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { CurrentRequirementsAgreement } from "@/features/technical-requirements/current-agreement";
 import {
@@ -27,6 +27,7 @@ import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import "@/features/manufacturer-portal/manufacturer-portal.css";
 
 const zooms = TECHNICAL_REQUIREMENTS_ZOOMS;
 const freshAccess = {
@@ -167,18 +168,22 @@ function Catalog({ scope, reader, onAccountChanged }: {
   return <StandardsGrid groups={groups} reader={reader} hasNext={!!catalog.hasNextPage} loading={catalog.isFetchingNextPage} more={()=>catalog.fetchNextPage({cancelRefetch:false})}
     renderViewer={(p,d,close)=><DocumentViewer key={d.id} close={close} product={p} document={d} scope={scope} reader={reader} onAuthorityLoss={authorityLost}/>}/>;
 }
+/**
+ * PD:209 `openDocument`: панель `mfr-standard-document` (ui.panel) — строка инструментов с именем документа и масштабом
+ * («−», «По ширине», «+»), лист документа, строка «Страница N из M» и подвал «Только просмотр» / «Закрыть».
+ * Страницы — растровые изображения с сервера (без скачивания файла, как и раньше).
+ */
 export function DocumentViewer({product,document,scope,reader,onAuthorityLoss,close}:{product:Pick<Product,"id"|"label">;document:Document;scope:RequirementsScope;reader:RequirementsReader;onAuthorityLoss(error:unknown):void;close:()=>void}){
   const t=useTranslations("technicalRequirements");
-  return <Dialog open onOpenChange={open=>{if(!open)close()}}>
-    <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-5xl print:hidden">
-      <DialogHeader className="pr-10"><DialogTitle>{t(document.kind)} · {product.label}</DialogTitle><DialogDescription>{t("viewerDescription")}</DialogDescription></DialogHeader>
-      <DialogClose render={<Button variant="ghost" size="icon" className="absolute right-2 top-2" aria-label={t("close")} />}><XIcon/></DialogClose>
-      <PageReader scope={scope} reader={reader} product={product.id} document={document.id} kind={document.kind} onAuthorityLoss={onAuthorityLoss}/>
-    </DialogContent></Dialog>
+  const pdf=useTranslations("portalForecastEditions");
+  return <Panel open title={`${t(document.kind)} · ${product.label}`} icon="file-text" kind="mfr-standard-document" dirty={false} onClose={close}
+    footer={<><p className="mfr-doc-readonly"><Icon name="lock-simple"/>{pdf("readOnly")}</p><PortalButton label={t("close")} data-fa="close-panel"/></>}>
+    <PageReader scope={scope} reader={reader} product={product} document={document.id} kind={document.kind} onAuthorityLoss={onAuthorityLoss}/>
+  </Panel>;
 }
 
 function PageReader({ scope, reader, product, document, kind, onAuthorityLoss }: {
-  scope: RequirementsScope; reader: RequirementsReader; product: string; document: string; kind: TechnicalRequirementsKind; onAuthorityLoss(error: unknown): void;
+  scope: RequirementsScope; reader: RequirementsReader; product: Pick<Product, "id" | "label">; document: string; kind: TechnicalRequirementsKind; onAuthorityLoss(error: unknown): void;
 }) {
   const t = useTranslations("technicalRequirements");
   const format = useFormat();
@@ -186,8 +191,8 @@ function PageReader({ scope, reader, product, document, kind, onAuthorityLoss }:
   const [scale, setScale] = useState(0);
   const zoom = zooms[scale]!;
   const image = useQuery({
-    queryKey: ["technical-requirements", "image", reader, scope.expectedAccountId, scope.expectedOrganizationId, product, document, page, zoom],
-    queryFn: ({ signal }) => readRequirementsPage(scope, product, document, page, zoom, signal, reader),
+    queryKey: ["technical-requirements", "image", reader, scope.expectedAccountId, scope.expectedOrganizationId, product.id, document, page, zoom],
+    queryFn: ({ signal }) => readRequirementsPage(scope, product.id, document, page, zoom, signal, reader),
     ...freshAccess,
     gcTime: 0,
     retry: false,
@@ -197,28 +202,28 @@ function PageReader({ scope, reader, product, document, kind, onAuthorityLoss }:
   const view = image.fetchStatus === "idle" && !image.isError ? image.data : undefined;
   const pages = view?.pages;
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-2 border-y py-2">
-      <div className="flex items-center gap-2">
-        <Button size="icon-sm" variant="outline" aria-label={t("previous")} disabled={page <= 1 || image.isFetching} onClick={() => setPage(page - 1)}><ChevronLeftIcon /></Button>
-        <span className="min-w-20 text-center text-xs" aria-live="polite">{pages ? t("pageOf", { page: format.number(page), pages: format.number(pages) }) : t("pageIndex", { page: format.number(page) })}</span>
-        <Button size="icon-sm" variant="outline" aria-label={t("next")} disabled={!pages || page >= pages} onClick={() => setPage(page + 1)}><ChevronRightIcon /></Button>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button size="icon-sm" variant="outline" aria-label={t("zoomOut")} disabled={scale === 0} onClick={() => setScale(scale - 1)}><MinusIcon /></Button>
-        <span className="min-w-20 text-center text-xs" aria-live="polite">{t(zoom)}</span>
-        <Button size="icon-sm" variant="outline" aria-label={t("zoomIn")} disabled={scale === zooms.length - 1} onClick={() => setScale(scale + 1)}><PlusIcon /></Button>
+    <div className="mfr-doc-toolbar">
+      <div className="mfr-doc-file"><Icon name="file-pdf"/><span translate="no">{t(kind)} · {product.label}</span></div>
+      <div className="mfr-doc-zoom">
+        <GhostButton icon="minus" label={t("zoomOut")} data-fa="mfr-document-zoom" data-fv="out" disabled={scale === 0} onClick={() => setScale(scale - 1)}/>
+        <PortalButton small label={t("fit")} data-fa="mfr-document-zoom" data-fv="fit" disabled={scale === 0} onClick={() => setScale(0)}/>
+        <GhostButton icon="plus" label={t("zoomIn")} data-fa="mfr-document-zoom" data-fv="in" disabled={scale === zooms.length - 1} onClick={() => setScale(scale + 1)}/>
+        <span className="sr-only" aria-live="polite">{t(zoom)}</span>
       </div>
     </div>
-    <div key={`${page}:${zoom}`} tabIndex={0} role="region" aria-label={t("pageViewport")} className="max-h-[65dvh] min-h-32 overflow-auto rounded-lg bg-muted p-2 outline-offset-2">
+    <div key={`${page}:${zoom}`} tabIndex={0} role="region" aria-label={t("pageViewport")} className="forecast-pdf-canvas mfr-doc-canvas" onContextMenu={(event) => event.preventDefault()}>
       {image.isFetching && <p className="flex items-center gap-2 p-2" role="status"><Spinner />{t("loadingPage")}</p>}
-      {image.isError && <Alert variant="destructive">
-        <AlertDescription>
-          {isAuthorityLoss(error) ? t("sessionChanged") : t("pageUnavailable")}
-          {!isAuthorityLoss(error) && <Button variant="link" onClick={() => void image.refetch()}>{t("retry")}</Button>}
-        </AlertDescription>
-      </Alert>}
+      {image.isError && <div className="p-4" role="alert">
+        {isAuthorityLoss(error) ? t("sessionChanged") : t("pageUnavailable")}
+        {!isAuthorityLoss(error) && <> <PortalButton small label={t("retry")} onClick={() => void image.refetch()}/></>}
+      </div>}
       {view && <img src={view.src} draggable={false} onContextMenu={(event) => event.preventDefault()} className={cn("mx-auto h-auto", zoom === "fit" ? "max-w-full" : "max-w-none")}
         alt={t("pageAlt", { kind: t(kind), page: format.number(page) })} />}
+    </div>
+    <div className="mfr-doc-meta">
+      <GhostButton icon="caret-left" label={t("previous")} disabled={page <= 1 || image.isFetching} onClick={() => setPage(page - 1)}/>
+      <span className="tabular-nums" aria-live="polite">{pages ? t("pageOf", { page: format.number(page), pages: format.number(pages) }) : t("pageIndex", { page: format.number(page) })}</span>
+      <GhostButton icon="caret-right" label={t("next")} disabled={!pages || page >= pages} onClick={() => setPage(page + 1)}/>
     </div>
   </>;
 }
