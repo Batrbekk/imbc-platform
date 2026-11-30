@@ -42,7 +42,7 @@ function PotentialBadge({ value }: { value: LpsPotential | null }) {
   const t = useTranslations("lpsProjects");
   return value
     ? <span className={`project-potential-badge project-potential-${value}`}><span className="project-potential-dot" aria-hidden="true"/>{t(`levels.${value}`)}</span>
-    : <span className="text-slate-500">{t("levels.none")}</span>;
+    : <span className="project-potential-badge project-potential-none"><span className="project-potential-dot" aria-hidden="true"/>{t("levels.none")}</span>;
 }
 
 function StageBadge({ status, detail=false }: { status: LpsOperatorReference; detail?:boolean }) {
@@ -89,7 +89,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
   const unrated=overview.potentialByStatus.some(bucket=>bucket.potential===null);
   const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}
-    {unrated&&<><dt><span className="project-potential-badge project-potential-none"><span className="project-potential-dot" aria-hidden="true"/>{t("levels.none")}</span></dt><dd className="text-slate-600 leading-relaxed">{t("definitions.none")}</dd></>}</dl>;
+    {unrated&&<><dt><PotentialBadge value={null}/></dt><dd className="text-slate-600 leading-relaxed">{t("definitions.none")}</dd></>}</dl>;
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
     <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={portfolio?7:5}>
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
