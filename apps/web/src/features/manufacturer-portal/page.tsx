@@ -188,6 +188,8 @@ function Overview({ view }: { view: ManufacturerPortal }) {
             {!small && !sent && (
               <Link
                 className={buttonClass({ primary: true })}
+                // P:459 «Редактировать профиль» opens the profile already in edit mode (`beginEdit`).
+                state={eligible && !first ? { beginEdit: true } : undefined}
                 to={
                   first && lifecycle === "needs_revision"
                     ? sectionPath(first.kind)

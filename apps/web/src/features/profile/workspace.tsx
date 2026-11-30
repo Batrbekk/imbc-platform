@@ -1,7 +1,7 @@
 import { COMPLETENESS_SECTIONS, displayCompleteness, type OwnProfile, type SectionKind } from "@imbc/contracts";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { Button } from "@/components/ui/button";
@@ -115,6 +115,16 @@ export function ProfileWorkspace({
   useEffect(() => {
     if (summary && state && !canBeginEdit && editFlag) client.setQueryData(editKey, false);
   });
+  // «Редактировать профиль» on the overview (P:459 beginEdit) arrives with `state.beginEdit`.
+  const location = useLocation();
+  const begin = (location.state as { beginEdit?: boolean } | null)?.beginEdit === true;
+  const begun = useRef<string | null>(null);
+  useEffect(() => {
+    // Once per navigation entry: a later «Отменить изменения» must not be undone by a refetch.
+    if (!begin || !canBeginEdit || mobile || !summary || begun.current === location.key) return;
+    begun.current = location.key;
+    client.setQueryData(["profile", "edit-mode", summary.profileId], true);
+  }, [begin, canBeginEdit, mobile, summary, client, location.key]);
   // Without the sections summary there is no sidebar: the section keeps its own Edit button.
   const editMode = summary && !mobile ? { editing, setEditing } : null;
   const percent = summary ? displayCompleteness(summary.completenessPct) : null;
