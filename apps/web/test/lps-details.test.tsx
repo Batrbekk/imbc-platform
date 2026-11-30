@@ -29,10 +29,8 @@ describe("LPS-03 full staff record reader; operator projection pending", () => {
     expect(within(dialog).getByText(project.potential, { selector: "dt" }).nextElementSibling?.textContent).toBe(project.levels.high);
     expect(within(dialog).queryByText(profileId)).toBeNull();
     const lookupUrl = () => calls.mock.calls.map(([url])=>new URL(String(url),"http://localhost")).find(url=>url.pathname==="/api/v1/lps/manufacturer-profiles");
-    if(role==="administrator") {
-      expect(within(dialog).queryByText(project.profileLookup.label,{selector:"dt"})).toBeNull();
-      expect(lookupUrl()).toBeUndefined();
-    } else {
+    // Delta v1.4: the administrator reads the catalogue, so the profile link is shown to every staff reader.
+    {
       await within(dialog).findByText(lookup.name+" · "+lookup.bin);
       expect(within(dialog).getByText(project.profileLookup.label,{selector:"dt"}).nextElementSibling?.textContent).toBe(lookup.name+" · "+lookup.bin);
       expect(lookupUrl()?.searchParams.get("profileId")).toBe(profileId);

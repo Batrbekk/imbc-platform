@@ -159,7 +159,7 @@ const NAV: Record<Role, Entry[]> = {
       active: ["/admin/accounts", "/admin/migration-invitations", "/admin/reviews"],
       show: (role) => !!can(role, "accounts.manage"),
     },
-    {id:"catalog",labelKey:"portal.shell.catalog",icon:"buildings",to:"/admin/catalog",active:["/admin/catalog","/lps"],show:(r,c)=>c.organizationType==="imbc"&&!!can(r,"accounts.manage")},
+    {id:"catalog",labelKey:"portal.shell.catalog",icon:"buildings",to:"/admin/catalog",active:["/admin/catalog","/lps","/companies"],show:(r,c)=>c.organizationType==="imbc"&&!!can(r,"accounts.manage")},
     {
       id: "content",
       labelKey: "portal.shell.content",

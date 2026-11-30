@@ -345,13 +345,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     }
     const page = catalogObserverCompanySchema.parse(await company(idOf('Яяя'), 'observer'));
     expect(page).toMatchObject({ profileId: idOf('Яяя'), nameRu: 'Яяя', updateStatus: 'unresponsive', tier: 'tier_1' });
-    for (const role of ['expert', 'director'] as const) {
+    // Delta v1.4 (owner decision 30.11.2026, instead of ADM-06): the administrator reads the internal card too.
+    for (const role of ['expert', 'director', 'administrator'] as const) {
       expect(catalogInternalCompanySchema.parse(await company(outside.profile, role))).toMatchObject({
         profileId: outside.profile, profileStatus: 'verified', published: null,
       });
       expect(await companyError(catalog, UNKNOWN_PROFILE, role, actors[role])).toMatchObject({ status: 404 });
     }
-    for (const role of ['manufacturer', 'administrator'] as const)
+    for (const role of ['manufacturer'] as const)
       expect(await companyError(catalog, outside.profile, role, actors[role])).toMatchObject({ status: 403 });
   });
 

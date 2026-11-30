@@ -180,11 +180,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect((await projects('potentials=high')).total).toBe(0);
   });
   it('M-6 denies a catalogue-free LPS editor both lookup and profile assignment, including create; staff can search by BIN',async()=>{
+    // Delta v1.4 (owner decision 30.11.2026): the administrator now reads the catalogue. The M-6 rule is kept for a
+    // catalogue-free editor, so this disposable database revokes the administrator's catalogue row for the case.
+    const revoke=(effect:'deny'|'allow')=>pool.query("update policy_rule set effect=$1 where role='administrator' and action='catalog.search' and data_class='a_register'",[effect]);
     // Profiles own immutable sections; give this case its own organisation in the disposable database.
     const manufacturer=(await pool.query("insert into organizations(type,name,bin) values('manufacturer','M6 lookup fixture','991129990075') returning id")).rows[0].id;
     const profile=(await pool.query("insert into manufacturer_profile(organization_id) values($1) returning id",[manufacturer])).rows[0].id;
     const {name,bin}= (await pool.query("select name,bin from organizations where id=$1",[manufacturer])).rows[0];
     const base='/api/v1/lps/manufacturer-profiles',exact=base+'?profileId='+profile;
+    await revoke('deny');
+    try {
     expect((await staff.get(exact,'administrator')).status).toBe(403);
     expect((await staff.get(exact,'operator')).status).toBe(403);
     for(const role of ['expert','director'] as const){
@@ -229,6 +234,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     const expertDetail=await body(await staff.get('/api/v1/lps/entries/'+first.id,'expert'));
     expect(lpsEntryReadSchema.parse(expertDetail).manufacturerProfileId).toBe(profile);
     expect((await pool.query('select manufacturer_profile_id from lps_entry where id=$1',[first.id])).rows[0].manufacturer_profile_id).toBe(profile);
+    } finally { await revoke('allow'); }
+    // With the release rule the administrator finds and reads the link like the other staff editors.
+    expect(await body(await staff.get(exact,'administrator'))).toEqual({items:[{id:profile,name,bin}]});
+    expect(lpsEntryReadSchema.parse(await body(await staff.get('/api/v1/lps/entries/'+first.id,'administrator'))).manufacturerProfileId).toBe(profile);
   });
   it('does not reveal the linked draft profile ID to an operator',async()=>{
     const manufacturer=(await pool.query("select organization_id from user_accounts where id=$1",[accounts.manufacturer])).rows[0].organization_id;

@@ -122,6 +122,11 @@ export function destinationFor(role: Role, saved: unknown): string {
   // GEN-13: the observer's open projects are a separate route, never a grant to staff or operator subroutes.
   if (role === 'observer' && pathname === '/lps') return can(role, 'lps.read_open_projects', 'g_lps') ? target : home;
   if ((pathname === '/lps/audit' || pathname.startsWith('/lps/audit/')) && (role === 'operator' || !can(role, 'lps.read', 'g_lps'))) return home;
+  // Delta v1.4 (owner decision 30.11.2026): the administrator reads the shared catalogue and overview inside the
+  // own cabinet, under «Каталог» and «Обзор»; the shared addresses lead there with the same query.
+  if (role === 'administrator' && pathname === '/catalog' && can(role, 'catalog.search'))
+    return '/admin/catalog' + target.slice(target.split(/[?#]/)[0]!.length);
+  if (role === 'administrator' && (pathname === '/dashboard' || pathname.startsWith('/dashboard/'))) return home;
   for (const [page, action] of GUARDED_PAGES) {
     if ((pathname === page || pathname.startsWith(`${page}/`)) && !can(role, action)) return home;
   }

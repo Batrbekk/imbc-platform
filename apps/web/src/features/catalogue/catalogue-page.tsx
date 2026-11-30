@@ -1,7 +1,7 @@
 import { can, catalogDownloadContext, type Role } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
-import { type ReactNode } from "react";
+import { createContext, type ReactNode, use } from "react";
 import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
@@ -18,6 +18,9 @@ import { ErrorState } from "@/portal/ui/error-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { toast } from "@/portal/ui/toast-store";
 
+import { type RowMenuItem } from "@/portal/ui/row-menu";
+
+import { CatalogueMenuExtras, type CatalogueRow } from "./catalogue-cells";
 import { CatalogueExportButton } from "./catalogue-export-dialog";
 import { useCatalogueLabels } from "./catalogue-labels";
 import { CatalogueTable } from "./catalogue-table";
@@ -27,15 +30,39 @@ import { useCatalogueSearch } from "./use-catalogue-search";
 // Presentation only: retained on return from a profile, absent from search, subscriptions and exports.
 const viewParser = parseAsStringLiteral(["table", "cards"] as const).withDefault("table").withOptions({ history: "replace", shallow: false });
 
+/**
+ * Встраивание каталога в кабинет (`catalogueTabs` и `companyMenuItems` прототипа): у администратора — вкладки
+ * «Производители / Локализация» под заголовком, пункты меню строки и блок после выдачи (delta v1.4).
+ */
+export type CatalogueEmbedding = {
+  tabs?: ReactNode;
+  after?: ReactNode;
+  menuExtras?: (row: CatalogueRow, small: boolean) => RowMenuItem[];
+};
+const Embedding = createContext<CatalogueEmbedding>({});
+
 /** Рамка экрана OP-02: единственный `PageTitle` и шапка в любом состоянии страницы, в том числе до подтверждения сеанса. */
 function CatalogueFrame({ subtitle, actions, children }: { subtitle?: string; actions?: ReactNode; children?: ReactNode }) {
   const portal = useTranslations("portal.catalogue");
+  const { tabs } = use(Embedding);
   return (
     <section data-screen="OP-02" className="space-y-5">
       <PageTitle title={portal("title")} />
       <PortalPageTitle title={portal("title")} subtitle={subtitle} actions={actions} />
+      {tabs}
       {children}
     </section>
+  );
+}
+
+/** OP-02 в кабинете другой роли: те же гейты и выдача с вкладками и меню кабинета. */
+export function EmbeddedCataloguePage(embedding: CatalogueEmbedding) {
+  return (
+    <Embedding value={embedding}>
+      <CatalogueMenuExtras value={embedding.menuExtras ?? null}>
+        <CataloguePage />
+      </CatalogueMenuExtras>
+    </Embedding>
   );
 }
 
@@ -84,6 +111,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const [view, setView] = useQueryState("view", viewParser);
   const { filters, set, reset, query, shown, valid, pageSize, result, ready, requestAuthority } = search;
   const labels = useCatalogueLabels(requestAuthority, role, authority);
+  const { after } = use(Embedding);
 
   const rows = result.isError ? undefined : result.data;
 
@@ -156,6 +184,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
           onReset={reset}
         />
       )}
+      {authority && after}
     </CatalogueFrame>
   );
 }

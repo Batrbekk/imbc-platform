@@ -7,6 +7,7 @@ import {
   type Locale,
   type Role,
 } from "@imbc/contracts";
+import { createContext, use } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -117,11 +118,18 @@ function RegionCellContent({ row, labels }: { row: CatalogueRow; labels: Catalog
   );
 }
 
+/**
+ * Дополнительные пункты меню строки от кабинета, который встраивает каталог (`companyMenuItems` прототипа):
+ * у администратора — «Деактивировать / Восстановить компанию». Права проверяет сервер (GEN-08).
+ */
+export const CatalogueMenuExtras = createContext<((row: CatalogueRow, small: boolean) => RowMenuItem[]) | null>(null);
+
 /** Меню строки: «Открыть профиль» и, у оператора на компьютере, «Запросить данные» (GEN-08: права проверяет сервер). */
 export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow; search: string; role: Role; small: boolean }) {
   const t = useTranslations("portal.ui.rowActions");
   const navigate = useNavigate();
   const request = useProfileRequest();
+  const extras = use(CatalogueMenuExtras);
   const items: RowMenuItem[] = [
     {
       id: "company-open",
@@ -137,6 +145,7 @@ export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow
       icon: "chat-circle-text",
       onSelect: () => request(row.profileId, "main_information"),
     });
+  if (extras) items.push(...extras(row, small));
   return <RowMenu fa="company-menu" fv={row.profileId} name={row.nameRu} items={items} />;
 }
 

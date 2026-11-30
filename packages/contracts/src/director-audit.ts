@@ -15,6 +15,19 @@ export const DIRECTOR_AUDIT_CATEGORIES = [
   'catalog',
   'other',
 ] as const;
+/** AUD-03 (delta v1.4): «Тип события» of the administrator's journal, as in the approved design (js/roles/admin.js). */
+export const ADMIN_AUDIT_KINDS = [
+  'session',
+  'moderation',
+  'dd',
+  'subscriptions',
+  'organizations',
+  'content',
+  'requests',
+  'users',
+  'exports',
+] as const;
+export type AdminAuditKind = (typeof ADMIN_AUDIT_KINDS)[number];
 export const DIRECTOR_AUDIT_RESULTS = ['success', 'denied', 'failed', 'other'] as const;
 const id = z.uuid(),
   role = z.enum(ROLES),
@@ -33,6 +46,7 @@ const filters = z.strictObject({
   roles: array(z.enum([...ROLES, 'unknown'])),
   actions: array(code),
   categories: array(cat),
+  kinds: array(z.enum(ADMIN_AUDIT_KINDS)),
   results: array(outcome),
   userId: id.optional(),
   organizationId: id.optional(),
@@ -64,12 +78,28 @@ export const directorAuditEventSchema = z.strictObject({
     role: role.nullable(),
     identitySource: z.enum(['event', 'identifiers']),
   }),
-  object: z.strictObject({ type: code, id: idLabel.nullable() }),
+  object: z.strictObject({
+    type: code,
+    id: idLabel.nullable(),
+    /** Administrator only: display name of a company, account or organisation. */
+    name: label.nullable().optional(),
+  }),
+  /** Design category (AUD-03, delta v1.4); optional so that an older API stays readable. */
+  kind: z.enum(ADMIN_AUDIT_KINDS).optional(),
+  /** Administrator only (AUD-03, delta v1.4). */
+  ip: z.string().max(45).nullable().optional(),
 });
+/** A flat, sanitised copy of the stored before/after values (AUD-03): scalars only, no secrets. */
+const auditValues = z
+  .record(z.string().regex(/^[A-Za-z][A-Za-z0-9_.]{0,63}$/), z.union([z.string().max(300), z.number(), z.boolean(), z.null()]))
+  .refine((v) => Object.keys(v).length <= 40);
 export const directorAuditDetailSchema = directorAuditEventSchema.extend({
   changes: z.array(
     z.strictObject({ field: code, before: z.string().max(96).nullable(), after: z.string().max(96).nullable() }),
   ),
+  /** Administrator only: «До» and «После» of the approved design (AUD-03, delta v1.4). */
+  before: auditValues.nullable().optional(),
+  after: auditValues.nullable().optional(),
 });
 const count = z.int().nonnegative();
 export const directorAuditPageSchema = z.strictObject({

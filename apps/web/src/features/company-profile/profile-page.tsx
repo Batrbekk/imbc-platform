@@ -50,7 +50,8 @@ export function ProfilePage({ company, internal, session, back, onCardUnavailabl
       <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
         back={back} onCardUnavailable={onCardUnavailable} />
     );
-  return internal ? <InternalProfile company={internal} back={back} session={session} showDiligence={session?.user.role === "expert" || session?.user.role === "director"} /> : null;
+  // Delta v1.4 (owner decision 30.11.2026): the administrator reads the internal card with due diligence too.
+  return internal ? <InternalProfile company={internal} back={back} session={session} showDiligence={session?.user.role === "expert" || session?.user.role === "director" || session?.user.role === "administrator"} /> : null;
 }
 
 function ProfileFrame({
@@ -165,12 +166,14 @@ function InternalProfile({ company, back, showDiligence,session }: { company: Ca
                 <CatalogVisibilityNotice profileId={company.profileId} />
               </div>
             ) : null}
-            <div className="mt-3">
-              <Link className={buttonClass({ small: true })} to={`/imbc/profiles/${company.profileId}/records`}
-                state={{ from: `/companies/${company.profileId}` }}>
-                {records("open")}
-              </Link>
-            </div>
+            {session && can(session.user.role, "imbc_records.read", "c_imbc") ? (
+              <div className="mt-3">
+                <Link className={buttonClass({ small: true })} to={`/imbc/profiles/${company.profileId}/records`}
+                  state={{ from: `/companies/${company.profileId}` }}>
+                  {records("open")}
+                </Link>
+              </div>
+            ) : null}
           </div>
         </section>
         {session?.user.role==="expert" && session.user.organizationType==="imbc" ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active />:null}

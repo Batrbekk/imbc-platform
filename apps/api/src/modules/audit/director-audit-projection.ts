@@ -1,5 +1,5 @@
 import { ADATA_ATTEMPT_AUDIT_OBJECT } from '../adata/attempt-status.js';
-import type { DirectorAuditEvent, DirectorAuditDetail } from '@imbc/contracts';
+import type { AdminAuditKind, DirectorAuditEvent, DirectorAuditDetail } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 
 /** Public event dictionary. The ledger may also contain technical/imported records: preserve the row but never display arbitrary strings as labels or identifiers. */
@@ -57,6 +57,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     reference: 'loaded manage read',
     news: 'read manage created updated published unpublished withdrawn hidden deleted',
     help: 'contact_updated created deleted manage read updated published hidden',
+    portal: 'settings_changed',
   }),
   forecast: group({ forecast: 'manage preparation.approved published read row_resolved row_withheld staged' }),
   diligence: group({
@@ -80,6 +81,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
       operator_note: 'created deleted',
       operator_notes: 'read write',
       operator_work: 'created updated deleted file_uploaded',
+      manufacturer: 'archived restored',
     }),
   ],
   other: [],
@@ -88,14 +90,52 @@ function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
 const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
-  ...'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization profile_section review_assignment review_decision route site_survey tech_spec_file'.split(
+  ...'account account_nda_acceptance activity_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file'.split(
     ' ',
   )];
 const map = Object.fromEntries(
   Object.entries(actionsByCategory).flatMap(([c, codes]) => codes.map((code) => [code, c])),
 );
+/** AUD-03 (delta v1.4): the design's «Тип события» for each public event code. Unknown codes are moderation, as in js/roles/admin.js. */
+const kindByCategory: Record<DirectorAuditEvent['category'], AdminAuditKind> = {
+  access: 'session',
+  profiles: 'moderation',
+  inquiries: 'requests',
+  localization: 'moderation',
+  documents: 'content',
+  exports: 'exports',
+  integration: 'organizations',
+  administration: 'content',
+  forecast: 'content',
+  diligence: 'dd',
+  surveys: 'moderation',
+  catalog: 'moderation',
+  other: 'moderation',
+};
+const kindByPrefix: [string, AdminAuditKind][] = [
+  ['nda.published', 'content'],
+  ['file.downloaded', 'exports'],
+  ['file.read', 'exports'],
+  ['subscriptions.', 'subscriptions'],
+  ['subscription.', 'subscriptions'],
+  ['export_subscription.', 'subscriptions'],
+  ['adata.', 'dd'],
+  ['external_checks.', 'dd'],
+  ['account.', 'users'],
+  ['accounts.', 'users'],
+  ['organization.', 'organizations'],
+  ['audit.read', 'session'],
+];
+export function adminKind(action: string): AdminAuditKind {
+  const prefix = kindByPrefix.find(([p]) => action === p || (p.endsWith('.') && action.startsWith(p)));
+  if (prefix) return prefix[1];
+  const category = map[action] as DirectorAuditEvent['category'] | undefined;
+  return kindByCategory[category ?? 'other'];
+}
+const kinds = Object.fromEntries(Object.keys(map).map((code) => [code, adminKind(code)]));
 const publicRow = sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,c.organization_name,c.actor_role::text as actor_role,
 case when dict.value is not null then a.action else 'unclassified' end as action,coalesce(dict.value,'other') as category,
+coalesce(${JSON.stringify(kinds)}::jsonb->>a.action,'moderation') as kind,host(a.ip) as ip,
 case a.outcome when 'ok' then 'success' when 'success' then 'success' when 'denied' then 'denied' when 'failed' then 'failed' else 'other' end as result,
 case when a.object_type=any(${sql.param(objects)}::text[]) then a.object_type else 'unknown' end as object_type,
 case when a.object_type=any(${sql.param(objects)}::text[]) and length(a.object_id)=36 and a.object_id~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then lower(a.object_id) end as object_id
@@ -114,9 +154,19 @@ export interface PublicRow {
   result: DirectorAuditEvent['result'];
   object_type: string;
   object_id: string | null;
+  kind: AdminAuditKind;
+  ip: string | null;
+  object_name?: string | null;
   [key: string]: unknown;
 }
-export function toEvent(r: PublicRow): DirectorAuditEvent {
+/** The administrator's row adds the IP and the object's display name (AUD-03, delta v1.4); the director's stays as before. */
+export function toEvent(r: PublicRow, admin = false): DirectorAuditEvent {
+  const base = directorEvent(r);
+  return admin
+    ? { ...base, object: { ...base.object, name: r.object_name ?? null }, ip: r.ip && r.ip.length <= 45 ? r.ip : null }
+    : base;
+}
+function directorEvent(r: PublicRow): DirectorAuditEvent {
   return {
     id: r.id,
     at: new Date(r.at).toISOString(),
@@ -132,7 +182,44 @@ export function toEvent(r: PublicRow): DirectorAuditEvent {
       identitySource: r.actor_role ? 'event' : 'identifiers',
     },
     object: { type: r.object_type, id: r.object_id },
+    kind: r.kind,
   };
+}
+/** Display names for the objects the administrator manages; others stay unnamed. */
+export const objectName = sql`case p.object_type
+  when 'manufacturer_profile' then (select o.name from manufacturer_profile mp join organizations o on o.id=mp.organization_id where mp.id::text=p.object_id)
+  when 'account' then (select coalesce(nullif(u.full_name,''),u.email) from user_accounts u where u.id::text=p.object_id)
+  when 'organization' then (select o.name from organizations o where o.id::text=p.object_id)
+  end`;
+const secret = /secret|token|hash|password|passwd|otp|credential|cookie|session|api_?key|signature|salt/i;
+const fieldName = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/;
+/** «До» / «После» (AUD-03): flat scalar values only; nested values are summarised and secrets never leave the ledger. */
+export function auditValues(raw: unknown): Record<string, string | number | boolean | null> | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { value: scalar(raw) };
+  const out: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= 40) break;
+    if (!fieldName.test(key) || secret.test(key)) continue;
+    out[key] = scalar(value);
+  }
+  return out;
+}
+function scalar(value: unknown): string | number | boolean | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') return value.length > 300 ? value.slice(0, 299) + '…' : value;
+  const text = JSON.stringify(value);
+  return text.length > 300 ? text.slice(0, 299) + '…' : text;
+}
+/** The stored diff has `before`/`after`, or is itself the recorded change. */
+export function auditDiff(raw: unknown): { before: ReturnType<typeof auditValues>; after: ReturnType<typeof auditValues> } {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && ('before' in raw || 'after' in raw)) {
+    const d = raw as { before?: unknown; after?: unknown };
+    return { before: auditValues(d.before), after: auditValues(d.after) };
+  }
+  return { before: null, after: auditValues(raw) };
 }
 const states = new Set(
   'active inactive blocked invited pending draft working submitted under_review verified rejected published archived deleted open waiting replied closed approved superseded uploaded unverified green amber red under_assessment ceased'.split(

@@ -202,17 +202,13 @@ describe("LPS producer-independent register", () => {
     await user.click(within(dialog).getByRole("button",{name:en.lps.save}));
     await waitFor(()=>expect(JSON.parse(String(responses(calls,"PUT","entries")[0]?.[1]?.body??"{}")).manufacturerProfileId).toBe(profile.id));
   });
-  it("administrators preserve a bound profile without receiving lookup choices or sending its identifier",async()=>{
+  it("administrators may change the company and its profile link like the other staff editors (delta v1.4, owner decision 30.11.2026)",async()=>{
     const entry={...LPS_ENTRY,manufacturerProfileId:lpsId(94)};
-    const calls=stubLps("administrator",{"GET /api/v1/lps/entries":{body:lpsList([entry])},[`GET /api/v1/lps/entries/${entry.id}`]:{body:entry},[`PUT /api/v1/lps/entries/${entry.id}`]:{body:entry}});
+    stubLps("administrator",{"GET /api/v1/lps/entries":{body:lpsList([entry])},[`GET /api/v1/lps/entries/${entry.id}`]:{body:entry},"GET /api/v1/lps/manufacturer-profiles":{body:{items:[]}}});
     const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
-    const dialog=await screen.findByRole("dialog");expect(within(dialog).queryByDisplayValue(entry.manufacturerProfileId)).toBeNull();
-    expect(within(dialog).getByText("Only an expert or director can change the project company or its manufacturer profile link.")).toBeTruthy();
-    expect(within(dialog).getByRole("button",{name:en.lps.newCompany})).toHaveProperty("disabled",true);
-    await user.click(within(dialog).getByRole("button",{name:en.lps.save}));
-    await waitFor(()=>expect(responses(calls,"PUT","entries")).toHaveLength(1));
-    expect(JSON.parse(String(responses(calls,"PUT","entries")[0][1]?.body))).not.toHaveProperty("manufacturerProfileId");
-    expect(calls.mock.calls.some(([url])=>String(url).includes("manufacturer-profiles"))).toBe(false);
+    const dialog=await screen.findByRole("dialog");
+    expect(within(dialog).queryByText("Only an expert or director can change the project company or its manufacturer profile link.")).toBeNull();
+    expect(within(dialog).getByRole("button",{name:en.lps.newCompany})).toHaveProperty("disabled",false);
   });
   it("a new entry reuses the chosen company, uses the LPS default and preserves unknown values", async () => {
     const calls = stubLps("expert", { "POST /api/v1/lps/entries": (_url, init) => {

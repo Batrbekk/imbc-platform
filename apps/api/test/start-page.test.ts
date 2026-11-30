@@ -55,8 +55,12 @@ describe('стартовая страница на сервере (OPR-31, GEN-0
     expect(postLoginPath(role, '/')).toBe(roleHome(role));
     for (const [path, action] of guarded)
       for (const saved of [path, `${path}?q=steel`, `${path}/`, `${path}/123`])
-        expect(postLoginPath(role, saved), saved).toBe(can(role, action) ? saved : roleHome(role));
+        expect(postLoginPath(role, saved), saved).toBe(adminShared(role, path, saved) ?? (can(role, action) ? saved : roleHome(role)));
   });
+  // Delta v1.4: the administrator's catalogue and overview are in the own cabinet.
+  const adminShared = (role: string, path: string, saved: string) =>
+    role !== 'administrator' ? undefined : path === '/dashboard' ? '/admin/overview'
+      : path === '/catalog' && !saved.startsWith('/catalog/123') ? '/admin/catalog' + saved.slice('/catalog'.length).replace(/^\/+/, '') : undefined;
 
   it('страница по сегментам: /catalog/123 сохраняется у роли с каталогом, у остальных — стартовая', () => {
     for (const role of ROLES)
@@ -64,7 +68,7 @@ describe('стартовая страница на сервере (OPR-31, GEN-0
         can(role, 'catalog.search') ? '/catalog/123?tab=docs' : roleHome(role),
       );
     expect(postLoginPath('manufacturer', '/catalog/123')).toBe('/manufacturer/overview');
-    expect(postLoginPath('administrator', '/catalog/123')).toBe('/admin/overview');
+    expect(postLoginPath('administrator', '/catalog?q=1')).toBe('/admin/catalog?q=1');
     expect(postLoginPath('operator', '/catalog/123')).toBe('/catalog/123');
     // Похожее имя — другая страница, шлюз каталога его не касается.
     for (const role of ROLES) expect(postLoginPath(role, '/catalogue'), role).toBe('/catalogue');

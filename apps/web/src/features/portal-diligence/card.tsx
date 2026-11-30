@@ -13,7 +13,7 @@ import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { identity, staff, useActor, useClient, useView, type Client } from "./client";
+import { fullReader, identity, useActor, useClient, useView, type Client } from "./client";
 import { ReportPanel, Risk } from "./report";
 import { PublishPanel } from "./publish";
 import { useWrite } from "./write";
@@ -227,7 +227,7 @@ function Card({
     [version, setVersion] = useState("");
   const v = q.isError ? undefined : q.data,
     role = me.user.role,
-    full = !!v && staff(role) && v.access === "report",
+    full = !!v && fullReader(role) && v.access === "report",
     req = v?.request;
   useLiveRefresh(req?.status === "pending" && !panel, REQUEST_REFRESH_MS, () =>
     origin.run(() => q.refetch({ throwOnError: true, cancelRefetch: false })),

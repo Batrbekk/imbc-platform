@@ -14,7 +14,7 @@ import {ENV,type Env} from '../../config/env.js';
 import {Auth,Can} from '../auth/guards.js';
 import type {AuthContext} from '../auth/auth.types.js';
 import {SessionService} from '../auth/session.service.js';
-import {adminAuditVisibility} from '../audit/activity-audit.service.js';
+// AUD-03 (delta v1.4): the overview reads the administrator's full journal.
 const denied=()=>new ProblemException(403,'forbidden','Нет доступа к административному обзору.');
 @Controller('v1/admin/portal')
 export class AdminPortalOverviewController{
@@ -84,9 +84,10 @@ export class AdminPortalOverviewController{
    const {rows}=await tx.execute<{value:unknown}>(sql`
     with observed as (select transaction_timestamp() as t), visible_events as materialized
     (select a.id,a.at,a.action,a.outcome,ctx.actor_name from audit_entries a left join audit_event_actor_context ctx on ctx.event_id=a.id
-      where ${adminAuditVisibility} and a.at<=(select t from observed)),critical as
-    (select e.*,case when e.outcome='denied' then 'denied' when e.outcome<>'ok' then 'failed' when e.action='account.blocked' then 'accountBlocked' when e.action='pull_api.revoked' then 'apiKeyRevoked' else 'other' end as kind
-      from visible_events e where e.outcome<>'ok' or e.action in ('account.blocked','pull_api.revoked') order by at desc,id desc limit 5),
+      where a.at<=(select t from observed) and a.at>=(select t from observed)-interval '90 days'),critical as
+    (select e.*,case when e.outcome='denied' then 'denied' when e.outcome<>'ok' then 'failed' when e.action='account.blocked' then 'accountBlocked' when e.action='pull_api.revoked' then 'apiKeyRevoked'
+      when e.action='manufacturer.archived' then 'companyArchived' when e.action='nda.published' then 'ndaPublished' else 'other' end as kind
+      from visible_events e where e.outcome<>'ok' or e.action in ('account.blocked','pull_api.revoked','manufacturer.archived','nda.published') order by at desc,id desc limit 5),
     adata as (${lastAdataObservation}),
     eo as (select max(accepted_observed_at) as at from e_ondiris_sync_scope where provenance='provider')
     select jsonb_build_object('asOf',to_char(t at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),

@@ -14,6 +14,8 @@ import { api, ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
 
 export const staff = (role: Me["user"]["role"]) => role === "expert" || role === "director";
+/** IMBC-09: IMBC staff read the full report; delta v1.4 (owner decision 30.11.2026) adds the administrator. */
+export const fullReader = (role: Me["user"]["role"]) => staff(role) || role === "administrator";
 const allowed = (m?: Me) =>
   m?.gates.mfa &&
   m.gates.responsibility &&
@@ -89,7 +91,7 @@ export function useClient(me: Me) {
         });
         // Public sessions may hold only the two approved facts. Drop private fields before the query cache as well as the DOM.
         let projected = raw;
-        if (!staff(role) && raw && typeof raw === "object") {
+        if (!fullReader(role) && raw && typeof raw === "object") {
           const v = raw as Record<string, unknown>,
             req = v.request;
           projected = {

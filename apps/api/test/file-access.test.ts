@@ -43,7 +43,7 @@ describe('manufacturer file selection: saved owner and frozen snapshot (GEN-09, 
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it.each(['administrator', 'operator', 'observer'] as const)(
+  it.each(['operator', 'observer'] as const)(
     '%s cannot read manufacturer content or probe its owners',
     async (role) => {
       const { tx, execute } = txWith();
@@ -52,7 +52,7 @@ describe('manufacturer file selection: saved owner and frozen snapshot (GEN-09, 
     },
   );
 
-  it.each(['expert', 'director'] as const)('%s needs a persisted current or historical owner, including Draft', async (role) => {
+  it.each(['expert', 'director', 'administrator'] as const)('%s needs a persisted current or historical owner, including Draft (administrator: delta v1.4)', async (role) => {
     expect(await manufacturerFileRule({ tx: txWith([], []).tx, auth: auth(role), file })).toEqual({ allowed: false });
     // A retained historical owner can constrain access to its exact version even after the working owner was removed.
     const historical = txWith([], [{ id: VERSION }]);

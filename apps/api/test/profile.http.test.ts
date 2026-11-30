@@ -78,7 +78,7 @@ describe('GET /api/v1/profiles/own', () => {
     expect(own).toHaveBeenCalledExactlyOnceWith(MANUFACTURER_ORG);
   });
 
-  it.each(['operator', 'observer', 'administrator'] as const)(
+  it.each(['operator', 'observer'] as const)(
     '%s — 403 problem+json, отказ в аудите, сервис не вызван (GEN-08)',
     async (role) => {
       const res = await http.get(URL_PATH, role);
@@ -92,7 +92,7 @@ describe('GET /api/v1/profiles/own', () => {
     },
   );
 
-  it.each(['expert', 'director'] as const)('%s без профиля в организации — 404', async (role) => {
+  it.each(['expert', 'director', 'administrator'] as const)('%s без профиля в организации — 404 (delta v1.4: администратор читает профили)', async (role) => {
     const res = await imbc.get(URL_PATH, role);
     expect(res.status).toBe(404);
     expect(res.headers.get('content-type')).toMatch(/^application\/problem\+json/);
@@ -147,8 +147,8 @@ describe('GET /api/v1/profiles/own/adata', () => {
     expect(own).not.toHaveBeenCalled();
   });
 
-  it.each(['operator', 'observer', 'administrator'] as const)(
-    '%s — 403 problem+json, отказ в аудите, сервис не вызван (GEN-08, ADM-06)',
+  it.each(['operator', 'observer'] as const)(
+    '%s — 403 problem+json, отказ в аудите, сервис не вызван (GEN-08)',
     async (role) => {
       const res = await http.get(URL_PATH, role);
       expect(res.status).toBe(403);
@@ -171,7 +171,7 @@ describe('GET /api/v1/profiles/own/adata', () => {
     expect(ownAdata).not.toHaveBeenCalled();
   });
 
-  it.each(['expert', 'director'] as const)('%s без профиля в организации — 404', async (role) => {
+  it.each(['expert', 'director', 'administrator'] as const)('%s без профиля в организации — 404 (delta v1.4: администратор читает профили)', async (role) => {
     const res = await imbc.get(URL_PATH, role);
     expect(res.status).toBe(404);
     expect(res.headers.get('content-type')).toMatch(/^application\/problem\+json/);
