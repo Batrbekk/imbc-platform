@@ -2677,6 +2677,7 @@
     "actions": "Profile submission",
     "send": "Submit for review",
     "sendChanges": "Send changes",
+    "resubmit": "Resubmit",
     "unlock": "Unlock profile",
     "savedHint": "Send includes the saved versions of all seven sections. Save your edits before returning here.",
     "lockedHint": "The profile is under review. Unlock it to make changes; the reviewer will be notified.",

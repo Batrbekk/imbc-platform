@@ -255,7 +255,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(within(article).queryByRole("button", { name: t.edit })).toBeNull();
     await user.click(within(sidebar).getByRole("button", { name: t.edit }));
     expect(within(sidebar).queryByRole("button", { name: t.edit })).toBeNull();
-    expect(within(sidebar).getByRole("button", { name: en.profileSubmission.sendChanges })).toBeTruthy();
+    expect(within(sidebar).getByRole("button", { name: en.profileSubmission.send })).toBeTruthy();
     const phone = screen.getByRole("textbox", { name: t.companyPhone });
     expect(disabled(phone)).toBe(false);
     await user.clear(phone);

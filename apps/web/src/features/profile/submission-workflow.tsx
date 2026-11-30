@@ -237,7 +237,8 @@ export function SubmissionWorkflow({
               </Button>
             ) : (
               <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed || !allAvailable} onClick={openSend}>
-                {t(state?.profileStatus === "verified" ? "sendChanges" : "send")}
+                {/* P:576: «Отправить на проверку», у возвращённого профиля — «Отправить повторно». */}
+                {t(state?.profileStatus === "returned" ? "resubmit" : "send")}
               </Button>
             )}
           </div>
