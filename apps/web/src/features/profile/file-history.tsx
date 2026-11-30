@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { useOwnProfileScope } from "./scope";
 import { canDownloadFile, fileAvailabilityKey } from "./file-capabilities";
 
@@ -26,10 +27,9 @@ export function ProfileFileHistory({ kind }: { kind: SectionKind }) {
       ),
   });
   return (
-    <details className="rounded-lg border p-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-medium">{t("history")}</summary>
+    <Disclosure title={t("history")} open={open} onOpenChange={setOpen}>
       {open && (
-        <div className="mt-4 space-y-4">
+        <div className="space-y-4">
           <p className="text-sm text-muted-foreground">{t("historyHint")}</p>
           {query.isPending && <p role="status">{t("historyLoading")}</p>}
           {query.isError && (
@@ -98,6 +98,6 @@ export function ProfileFileHistory({ kind }: { kind: SectionKind }) {
           )}
         </div>
       )}
-    </details>
+    </Disclosure>
   );
 }

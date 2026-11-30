@@ -111,6 +111,15 @@
   vertical-align: top;
   padding: 0.7rem 0.45rem;
   overflow-wrap: anywhere;
+  /* Размер текста строк таблиц макета (13 px); без него ячейки наследовали 16 px страницы. */
+  font-size: var(--text-sm);
+}
+/* «Ответственное контактное лицо» в узкой колонке роли: бейдж переносится, а не обрезается рамкой ячейки. */
+[data-manufacturer-profile] .mfr-contact-table td .badge {
+  display: inline-flex;
+  max-width: 100%;
+  margin-top: 4px;
+  white-space: normal;
 }
 [data-manufacturer-profile] .mfr-contact-table tr {
   border-bottom: 1px solid var(--border);
@@ -153,14 +162,36 @@
 [data-profile-view] th.row-actions-cell {
   text-align: right;
 }
-/* Карточка «Файлы и история проверки» в режиме правки: свёрнутые списки без собственной рамки. */
-[data-manufacturer-profile] .mfr-editor-tools > details {
+/* Карточка «Файлы и история проверки» в режиме правки: свёрнутые списки без собственной рамки.
+   Списки — shadcn Collapsible (`.portal-disclosure`, src/portal/ui/disclosure.tsx) вместо нативного <details>. */
+[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure {
   border: 0;
   border-top: 1px solid var(--border);
   border-radius: 0;
-  padding: var(--space-3) 0 0;
 }
-[data-manufacturer-profile] .mfr-editor-tools > details:first-child {
+[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure:first-child {
   border-top: 0;
+}
+[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure > [data-slot="collapsible-trigger"] {
+  padding-inline: 0;
+}
+[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure > [data-slot="collapsible-content"] {
+  border-top: 0;
+  padding-inline: 0;
   padding-top: 0;
+}
+
+/* Кнопки под заполненностью в боковой панели (260 px). Подписи «Предпросмотр профиля компании» и «Отправить на
+   проверку» в kk/ru шире колонки: элементы сетки получали ширину по содержимому (min-width: auto) и выходили за
+   рамку карточки. Теперь кнопка не шире колонки, длинная подпись переносится на вторую строку. */
+.mfr-profile-sidebar .grid.gap-2 > * {
+  min-width: 0;
+}
+.mfr-profile-sidebar .grid.gap-2 :is(a, button) {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+  white-space: normal;
+  text-align: center;
 }
