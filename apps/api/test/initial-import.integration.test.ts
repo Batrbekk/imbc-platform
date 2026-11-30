@@ -302,6 +302,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       for (const [dictionary, code] of [
         ['programme', 'LPS'],
         ['lps_status', 'planning'],
+        ['imbc_priority', '1'],
       ]) {
         const d =
           (await pool.query('select id from dictionary where code=$1', [dictionary])).rows[0]?.id ??
@@ -347,6 +348,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             {
               scopeKey: 'product-' + n,
               nameEn: 'Fixture product ' + n,
+              // MIG-09: internal workbook columns become IMBC records with migration provenance.
+              priorityId: n === 2 ? refs['1'] : null,
               agar:
                 n === 2
                   ? {
@@ -360,6 +363,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             },
           ],
           certificates: n === 2 ? [{ scopeKey: 'iso-claim', group: 'company', customTypeName: 'ISO 9001' }] : [],
+          notes: n === 2 ? [{ scopeKey: 'legacy-rank-' + n, kind: 'legacy_ranking', body: 'Invented legacy ranking' }] : [],
+          engagement:
+            n === 2 ? { receiptConfirmed: true, response: 'interested', readyForSiteVisit: true, eoiDates: ['2021-03-04'] } : null,
           surveys: n === 2 ? [{ scopeKey: 'visit-one', visitStartedOn: '2020-01-01', result: 'yes' }] : [],
           cooperationOperatorIds: n === 2 ? [refs.NCOC, refs.TCO, refs.KPO] : [],
           identityDecision: 'Original text BIN is retained with checksum warning.',
@@ -586,6 +592,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           ])
         ).rows[0],
       ).toMatchObject({ result: 'yes', file_object_id: null, expires_on: null });
+      // MIG-09: product context, engagement with EOI history and the legacy note keep migration provenance, no IMBC author.
+      const records = (
+        await pool.query(
+          `select (select jsonb_agg(jsonb_build_object('kind',kind,'source',source,'author',author_id)) from imbc_note where profile_id=$1) notes,
+            (select jsonb_agg(jsonb_build_object('source',source,'by',recorded_by,'response',response)) from imbc_engagement where profile_id=$1) engagement,
+            (select jsonb_agg(jsonb_build_object('source',source,'by',recorded_by,'sentOn',sent_on)) from imbc_eoi_email_event where profile_id=$1) eoi,
+            (select jsonb_agg(jsonb_build_object('source',source,'by',recorded_by,'priority',priority_id)) from imbc_product_context where profile_id=$1) context`,
+          [p.id],
+        )
+      ).rows[0];
+      expect(records).toEqual({
+        notes: [{ kind: 'legacy_ranking', source: 'migration', author: null }],
+        engagement: [{ source: 'migration', by: null, response: 'interested' }],
+        eoi: [{ source: 'migration', by: null, sentOn: '2021-03-04' }],
+        context: [{ source: 'migration', by: null, priority: refs['1'] }],
+      });
       expect(
         (
           await pool.query('select file_object_id,issued_on,expires_on from certificate where organization_id=$1', [
