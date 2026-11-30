@@ -1,6 +1,7 @@
 import { type AdminAccount, type AdminAccounts, adminAccountsSchema } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { asc, sql } from 'drizzle-orm';
+import { liveOrganization } from '../../common/organization-deletion.js';
 import { parseResponse } from '../../common/response.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { organizations, userAccounts } from '../../database/schema/index.js';
@@ -18,6 +19,7 @@ export class AccountsService {
   constructor(@Inject(DB) private readonly db: Database) {}
 
   async list(): Promise<AdminAccounts> {
+    const live = await liveOrganization(this.db, sql`${organizations.id}`);
     const orgs = await this.db
       .select({
         id: organizations.id,
@@ -27,6 +29,8 @@ export class AccountsService {
         notificationMailbox: organizations.notificationMailbox,
       })
       .from(organizations)
+      // ADM-03: удалённая организация (`admin_organization_deletion`, DBML `deleted_at`) и её учётные записи из списков уходят; строки остаются.
+      .where(live)
       .orderBy(TYPE_ORDER, asc(organizations.name), asc(organizations.id));
     const rows = await this.db
       .select({

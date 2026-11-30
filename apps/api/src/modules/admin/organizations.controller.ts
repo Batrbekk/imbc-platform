@@ -1,5 +1,5 @@
 import { editOrganizationSchema, createOrganizationSchema, imbcMailboxSchema, majorOperatorSchema } from '@imbc/contracts';
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { auditIp } from '../../common/audit-ip.js';
@@ -32,6 +32,13 @@ export class OrganizationsController {
   @Can('accounts.manage')
   update(@Auth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
     return this.organizations.update(auth.user,id,parseOrThrow(editOrganizationSchema,body),auditIp(req));
+  }
+
+  /** ADM-03, DBML 28.11: мягкое удаление организации без действующих учётных записей; ключи Pull API отзываются. */
+  @Delete('organizations/:id')
+  @Can('accounts.manage')
+  remove(@Auth() auth: AuthContext, @Param('id') id: string, @Req() req: Request) {
+    return this.organizations.delete(auth.user, id, auditIp(req));
   }
 
   @Put('organizations/:id/major-operator')

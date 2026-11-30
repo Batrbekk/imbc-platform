@@ -12,6 +12,7 @@ import {DB,type Database} from '../../database/database.module.js';
 import {AuditService} from '../../common/audit.service.js';
 import {ProblemException} from '../../common/problem.js';
 import {policyForTransaction} from '../../common/policy.js';
+import {liveOrganization} from '../../common/organization-deletion.js';
 import {authorizeCatalogReader,catalogSnapshot,catalogPolicySnapshot} from './catalog-reader.js';
 import {readCatalogCompanyBatch} from './catalog-company-batch.js';
 import type {PolicyEngine} from '../../common/policy.js';
@@ -37,8 +38,10 @@ export class CatalogPullService{
  }
  private async operator(tx:Database,organizationId:string,exclusive=false){
   const lock=exclusive?sql`for update`:sql`for share`;
+  // ADM-03: в удалённую организацию ключ не выдаётся; её прежние ключи остаются в истории (`list`).
   const org=(await tx.execute<{id:string}>(sql`select id from organizations where id=${organizationId} and type='operator' ${lock}`)).rows[0];
-  if(!org)throw new ProblemException(404,'not_found','Организация не найдена');
+  if(!org||(exclusive&&!(await tx.execute(sql`select ${await liveOrganization(tx,sql`${organizationId}::uuid`)} as live`)).rows[0]?.live))
+   throw new ProblemException(404,'not_found','Организация не найдена');
  }
  async list(actor:AuthUser,organizationId:string,tx?:Database,details=false){
   return this.manage(actor,'/v1/admin/pull-api/:organizationId',tx,async db=>{

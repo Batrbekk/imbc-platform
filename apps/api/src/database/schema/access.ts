@@ -254,6 +254,17 @@ export const apiAccess = pgTable(
   ],
 );
 
+/**
+ * ADM-03, DBML 28.11 `organizations.deleted_at`: мягкое удаление организации оператора или наблюдателя. Отдельная
+ * таблица, а не колонка `organizations`, как у примечания: приложение и схемы прежних версий не меняют запросов к
+ * организациям (NFR-06). Строка организации, учётные записи, ключи и журнал остаются.
+ */
+export const adminOrganizationDeletion = pgTable('admin_organization_deletion', {
+  organizationId: uuid('organization_id').primaryKey().references(() => organizations.id),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedBy: uuid('deleted_by').notNull().references(() => userAccounts.id),
+});
+
 /** ADM-03: private administrative note; it is displayed as text, never used as an email/domain access policy. */
 export const adminOrganizationNote = pgTable('admin_organization_note', {
   organizationId: uuid('organization_id').primaryKey().references(() => organizations.id),

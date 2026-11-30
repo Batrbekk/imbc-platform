@@ -11,6 +11,7 @@ import {
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, ne, sql } from 'drizzle-orm';
+import { liveOrganization } from '../../common/organization-deletion.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
@@ -120,6 +121,10 @@ export class AccountLifecycleService {
    */
   async unblock(actor: AuthUser, id: string, ip: string | null = null): Promise<AdminAccountResult> {
     return this.act(actor, id, ADMIN_ROUTES.unblock, ip, async (tx, target) => {
+      // ADM-03: в удалённой организации учётные записи остаются заблокированными; KEY SHARE ждёт удаления.
+      await tx.execute(sql`select 1 from organizations o join user_accounts a on a.organization_id=o.id where a.id=${id} for key share of o`);
+      const live = await tx.execute(sql`select 1 from user_accounts a where a.id=${id} and ${await liveOrganization(tx, sql`a.organization_id`)}`);
+      if (!live.rows.length) throw notFound();
       if (target.state !== 'blocked') return null;
       const to = target.inactiveSince !== null ? 'inactive' : target.lastSignInAt === null ? 'invited' : 'active';
       await tx.update(userAccounts).set({ state: to }).where(eq(userAccounts.id, id));

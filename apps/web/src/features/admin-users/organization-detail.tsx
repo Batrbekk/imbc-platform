@@ -1,6 +1,7 @@
 import {
   CREATABLE_ORGANIZATION_TYPES,
   createOrganizationSchema,
+  deleteOrganizationResultSchema,
   editOrganizationSchema,
   organizationDetailSchema,
   type AdminOrganization,
@@ -27,6 +28,61 @@ export type OrganizationPanelMode = { kind: "view"; org: AdminOrganization } | {
 export function OrganizationTypeBadge({ type }: { type: AdminOrganization["type"] }) {
   const t = useTranslations("adminAccounts");
   return <Badge label={t(`typeValue.${type}`)} tone={type === "operator" ? "info" : "neutral"} />;
+}
+
+/**
+ * Подтверждение удаления (прототип `admin-org-delete`: шторка `alert` с названием, пояснением, «Отмена» и «Удалить»).
+ * Сервер удаляет мягко и только без действующих учётных записей, отзывает ключи Pull API и пишет аудит (ADM-03,
+ * DBML 28.11); отказ «есть учётные записи» закрывает шторку и перечитывает список, как в прототипе.
+ */
+export function OrganizationDelete({ org, close }: { org: AdminOrganization; close: () => void }) {
+  const t = useTranslations("adminOrganizations");
+  const cache = useQueryClient();
+  const problem = useProblemMessage();
+  const [error, setError] = useState<string | null>(null);
+  const commit = useMutation({
+    mutationFn: async () => deleteOrganizationResultSchema.parse(await api<unknown>("/v1/admin/organizations/" + org.id, { method: "DELETE" })),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ADMIN_ACCOUNTS_KEY });
+      close();
+      toast(t("deleted"), { type: "success" });
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) void cache.invalidateQueries({ queryKey: ADMIN_ACCOUNTS_KEY });
+      if (err instanceof ApiError && (err.code === "organization_has_accounts" || err.code === "not_found")) {
+        close();
+        toast(err.code === "not_found" ? problem(err) : t("hasAccounts"), { type: "warning", important: true });
+      } else setError(problem(err));
+    },
+  });
+  return (
+    <Panel
+      open
+      alert
+      icon="trash"
+      kind="admin-organization-delete"
+      title={t("deleteTitle")}
+      onClose={() => {
+        if (!commit.isPending) close();
+      }}
+      footer={
+        <>
+          <Button label={t("cancel")} data-fa="close-panel" disabled={commit.isPending} />
+          <Button danger label={t("delete")} data-fa="admin-org-delete-confirm" data-fv={org.id} disabled={commit.isPending} onClick={() => commit.mutate()} />
+        </>
+      }
+    >
+      <div className="space-y-2">
+        <strong>{org.name}</strong>
+        <p>{t("deleteBody")}</p>
+        {error && (
+          <p className="text-xs text-red-700" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
 }
 
 /**

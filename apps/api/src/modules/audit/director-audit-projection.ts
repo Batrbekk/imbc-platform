@@ -231,6 +231,7 @@ const specific: Record<string, Record<string, Check>> = {
   'account.role_changed': { role }, 'account.email_changed': { email },
   'account.invited': { email, role }, 'account.invitation_resent': { queued: flag },
   'organization.created': { type: oneOf(ORGANIZATION_TYPES), isMajorOperator: flag },
+  'organization.deleted': { type: oneOf(ORGANIZATION_TYPES), revokedKeys: integer },
   'organization.major_operator_changed': { isMajorOperator: flag }, 'organization.mailbox_changed': { email },
   'manufacturer.archived': { archived: flag, version: integer }, 'manufacturer.restored': { archived: flag, version: integer },
   'portal.settings_changed': { version: integer, maxFileMb: integer, idleMinutes: integer },

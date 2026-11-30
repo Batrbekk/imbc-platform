@@ -111,6 +111,15 @@ export const adminOrganizationResultSchema = z
   .strict();
 export type AdminOrganizationResult = z.infer<typeof adminOrganizationResultSchema>;
 
+/**
+ * Удаление организации оператора или наблюдателя (ADM-03, DBML 28.11 `organizations`): только без действующих учётных
+ * записей; мягкое — строка, история и журнал остаются; ключи Pull API отзываются (`revokedKeys` — сколько).
+ */
+export const deleteOrganizationResultSchema = z.strictObject({
+  organization: z.strictObject({ id: z.uuid(), deletedAt: z.iso.datetime(), revokedKeys: z.number().int().nonnegative() }),
+});
+export type DeleteOrganizationResult = z.infer<typeof deleteOrganizationResultSchema>;
+
 /** Повтор приглашения поставлен в очередь (NOT-24, AUTH-01). */
 export const invitationResentSchema = z.object({ status: z.literal('password_email_queued') }).strict();
 export type InvitationResent = z.infer<typeof invitationResentSchema>;
@@ -135,6 +144,7 @@ export const ADMIN_PROBLEM_CODES = [
   'major_operator_limit',
   'major_operator_not_canonical',
   'organization_not_invitable',
+  'organization_has_accounts',
   'role_not_allowed',
   'email_exists',
   'not_invited',

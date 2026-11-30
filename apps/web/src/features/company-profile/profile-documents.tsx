@@ -5,6 +5,7 @@ import { CompanyDocumentArchive } from "./company-document-archive";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useFormat } from "@/i18n/format";
 import { buttonClass } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
@@ -55,16 +56,22 @@ export function ProfileFile({ file, name }: { file: FileRef | null; name: string
   );
 }
 
+/** Строка подробностей карточки документа: подпись и значение. */
+type Detail = readonly [label: string, value: string] | null;
+
 /**
  * Карточка файла `profileDocuments`: заголовок, строка срока или формата и строка размера (две строки, как в
- * прототипе). Подробности Release 2 (выдавшая организация, даты, группа, проверка, имя файла) — в подсказке `title`
- * карточки, чтобы карточка не росла в 2–3 раза (OPR-10, delta v1.4).
+ * прототипе). Подробности Release 2 (выдавшая организация, даты, группа, проверка, имя файла) раскрываются по нажатию
+ * на кнопку карточки, чтобы их можно было открыть и на телефоне (NFR-14, OPR-09); в покое карточка не растёт
+ * (OPR-10, delta v1.4). Подсказка `title` остаётся для компьютера.
  */
-function DocumentCard({ title, lines, file, details }: { title: string; lines: ReactNode[]; file: FileRef | null; details?: (string | null)[] }) {
+function DocumentCard({ title, lines, file, details }: { title: string; lines: ReactNode[]; file: FileRef | null; details?: Detail[] }) {
+  const t = useTranslations("portal.company");
   const [first, ...rest] = lines.filter(Boolean);
-  const hint = details?.filter(Boolean).join("\n") || undefined;
-  return (
-    <article className="profile-document-item" title={hint}>
+  const rows = (details ?? []).filter((row): row is readonly [string, string] => row !== null);
+  const hint = rows.map(([label, value]) => (label ? `${label}: ${value}` : value)).join("\n") || undefined;
+  const body = (
+    <>
       <span className="profile-document-icon">
         <Icon name="file-pdf" />
       </span>
@@ -79,8 +86,38 @@ function DocumentCard({ title, lines, file, details }: { title: string; lines: R
           ))}
         </p>
       </div>
+    </>
+  );
+  if (!rows.length)
+    return (
+      <article className="profile-document-item">
+        {body}
+        <ProfileFile file={file} name={title} />
+      </article>
+    );
+  return (
+    <Collapsible render={<article />} className="profile-document-item profile-document-item--details" title={hint}>
+      {body}
+      <CollapsibleTrigger
+        className="profile-document-details-toggle"
+        aria-label={t("documentDetails", { name: title })}
+        title={t("documentDetails", { name: title })}
+      >
+        <span className="profile-document-details-label" aria-hidden="true">
+          {t("documentDetailsShort")}
+        </span>
+        <Icon name="caret-down" />
+      </CollapsibleTrigger>
       <ProfileFile file={file} name={title} />
-    </article>
+      <CollapsibleContent render={<dl />} className="profile-document-details">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -99,7 +136,7 @@ function Item({ item }: { item: DocumentItem }) {
   const size = useFileSize();
   const yesNo = (value: boolean) => (value ? common("yes") : common("no"));
   const fileLines = (file: FileRef) => [fileFormat(file), size(file)];
-  const fileName = (file: FileRef) => [file.originalName ?? attachments("unnamed")];
+  const fileName = (file: FileRef): Detail[] => [[t("documentFileName"), file.originalName ?? attachments("unnamed")]];
 
   switch (item.kind) {
     case "certificate": {
@@ -120,11 +157,11 @@ function Item({ item }: { item: DocumentItem }) {
             c.file ? joinParts([fileFormat(c.file), size(c.file)], " · ") : null,
           ]}
           details={[
-            c.issuingBody ? `${certificates("issuer")}: ${c.issuingBody}` : null,
-            c.issuedOn ? `${certificates("issuedOn")}: ${portal.date(c.issuedOn)}` : null,
-            c.group ? `${certificates("groupLabel")}: ${certificates(`group.${c.group}`)}` : null,
-            `${card("verified")}: ${yesNo(c.verified)}`,
-            c.file ? (c.file.originalName ?? attachments("unnamed")) : null,
+            c.issuingBody ? [certificates("issuer"), c.issuingBody] : null,
+            c.issuedOn ? [certificates("issuedOn"), portal.date(c.issuedOn)] : null,
+            c.group ? [certificates("groupLabel"), certificates(`group.${c.group}`)] : null,
+            [card("verified"), yesNo(c.verified)],
+            ...(c.file ? fileName(c.file) : []),
           ]}
         />
       );
@@ -137,7 +174,7 @@ function Item({ item }: { item: DocumentItem }) {
           title={title}
           file={d.file}
           lines={[d.file ? fileFormat(d.file) : null, d.file ? size(d.file) : null]}
-          details={[`${card("verified")}: ${yesNo(d.verified)}`, d.file ? (d.file.originalName ?? attachments("unnamed")) : null]}
+          details={[[card("verified"), yesNo(d.verified)], ...(d.file ? fileName(d.file) : [])]}
         />
       );
     }

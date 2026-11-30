@@ -33,6 +33,7 @@ export const ADMIN_PROBLEM_MESSAGES: Record<AdminProblemCode, ProblemMessage> = 
   major_operator_not_canonical: "major_operator_not_canonical",
   major_operator_limit: "major_operator_limit",
   organization_not_invitable: "organization_not_invitable",
+  organization_has_accounts: "organization_has_accounts",
   role_not_allowed: "role_not_allowed",
   email_exists: "email_exists",
   not_invited: "not_invited",
