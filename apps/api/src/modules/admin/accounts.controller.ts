@@ -58,6 +58,14 @@ export class AccountsController {
     return this.lifecycle.unblock(auth.user, id, auditIp(req));
   }
 
+  /** Ссылка сброса пароля на почту пользователя; администратор ссылку не видит (решение владельца 30.11.2026, AUTH-08). */
+  @Post(':id/password-reset')
+  @HttpCode(202)
+  @Can('accounts.manage')
+  async passwordReset(@Auth() auth: AuthContext, @Param('id') id: string, @Req() req: Request) {
+    return this.lifecycle.sendPasswordReset(auth.user, id, auditIp(req));
+  }
+
   /** Смена роли сотрудника IMBC (AUTH-06). */
   @Put(':id/role')
   @Can('accounts.manage')

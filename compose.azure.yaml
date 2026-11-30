@@ -55,12 +55,20 @@ services:
     ports: !override
       - "127.0.0.1:9001:9001"
 
+  # API показывает ту же границу квоты, что у worker, и по ней отклоняет ручную синхронизацию компании (без токена).
+  api:
+    environment:
+      ADATA_MONTHLY_LIMIT: ${ADATA_MONTHLY_LIMIT:-0}
+      ADATA_QUARTERLY_SYNC_ENABLED: ${ADATA_QUARTERLY_SYNC_ENABLED:-false}
+
   # Публичный стенд не расходует квоту заказчика: чтение Adata закрыто по умолчанию (предел 0).
   # Владелец открывает его на одно чтение строкой ADATA_MONTHLY_LIMIT=1 в серверной .env и закрывает после.
   worker:
     environment:
       ADATA_MONTHLY_LIMIT: ${ADATA_MONTHLY_LIMIT:-0}
       ADATA_AUTOMATIC_DISPATCH_ENABLED: ${ADATA_AUTOMATIC_DISPATCH_ENABLED:-false}
+      # Квартальный прогон по всем компаниям на стенде сам не включается.
+      ADATA_QUARTERLY_SYNC_ENABLED: ${ADATA_QUARTERLY_SYNC_ENABLED:-false}
 
 volumes:
   caddy-data:

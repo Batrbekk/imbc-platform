@@ -47,6 +47,8 @@ export const ADMIN_PROBLEM_MESSAGES: Record<AdminProblemCode, ProblemMessage> = 
   email_invalid: "email_invalid",
   busy: "busy",
   internal: "requestError",
+  not_active: "not_active",
+  password_reset_too_soon: "password_reset_too_soon",
 };
 
 const isAdminProblemCode = (code: string): code is AdminProblemCode =>

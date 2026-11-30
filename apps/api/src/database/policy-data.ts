@@ -7,12 +7,14 @@ import type pg from 'pg';
  * API/worker startup; the migrator completes this atomic data step before reporting success.
  */
 export async function applyReleasePolicyRules(client: pg.PoolClient): Promise<void> {
-  const existence = await client.query<{ adminportal: boolean; expertpublisher: boolean; exists: boolean; requests: boolean; obsprojects:boolean; director: boolean; help: boolean; diligence: boolean; news: boolean; inquiries: boolean }>(
-    "select to_regprocedure('public.portal_notice_audit_events()') is not null as adminportal, to_regprocedure('public.forecast_assert_sme_publisher(uuid,uuid)') is not null as expertpublisher, to_regclass('public.policy_rule') is not null as exists, to_regclass('public.lps_observer_open_project') is not null as obsprojects, to_regprocedure('public.portal_director_overview(uuid,uuid,uuid,text)') is not null as director, to_regclass('public.help_articles') is not null as help, to_regclass('public.request_operation') is not null as requests, to_regclass('public.portal_diligence_report') is not null as diligence, to_regclass('public.portal_news_item') is not null as news, to_regclass('public.portal_inquiry') is not null as inquiries",
+  const existence = await client.query<{ adminportal: boolean; expertpublisher: boolean; exists: boolean; requests: boolean; obsprojects:boolean; director: boolean; help: boolean; diligence: boolean; news: boolean; inquiries: boolean; adminsync: boolean }>(
+    "select to_regprocedure('public.portal_notice_audit_events()') is not null as adminportal, to_regprocedure('public.forecast_assert_sme_publisher(uuid,uuid)') is not null as expertpublisher, to_regclass('public.policy_rule') is not null as exists, to_regclass('public.lps_observer_open_project') is not null as obsprojects, to_regprocedure('public.portal_director_overview(uuid,uuid,uuid,text)') is not null as director, to_regclass('public.help_articles') is not null as help, to_regclass('public.request_operation') is not null as requests, to_regclass('public.portal_diligence_report') is not null as diligence, to_regclass('public.portal_news_item') is not null as news, to_regclass('public.portal_inquiry') is not null as inquiries, to_regclass('public.adata_quarterly_run') is not null as adminsync",
   );
   if (!existence.rows[0]?.exists) return;
   const byStage = validatePolicyRules(existence.rows[0].adminportal ? RELEASE_POLICY_RULES : existence.rows[0].obsprojects ? PRE_ADMIN_PORTAL_POLICY_RULES : existence.rows[0].help ? PRE_OBSERVER_PROJECTS_POLICY_RULES : existence.rows[0].director ? PRE_HELP_POLICY_RULES : existence.rows[0].diligence ? PRE_DIRECTOR_OVERVIEW_POLICY_RULES : existence.rows[0].news ? PRE_PORTAL_DILIGENCE_POLICY_RULES : existence.rows[0].inquiries ? PRE_PORTAL_NEWS_POLICY_RULES : existence.rows[0].requests ? PRE_PORTAL_INQUIRY_POLICY_RULES : PRE_REQUESTS_POLICY_RULES);
-  const release = existence.rows[0].expertpublisher ? byStage : byStage.filter(r => r.action !== 'forecast.publish');
+  const published = existence.rows[0].expertpublisher ? byStage : byStage.filter(r => r.action !== 'forecast.publish');
+  // Owner decision 30.11.2026: the administrator's company sync needs the `admin_sync` attempt trigger of 0107.
+  const release = existence.rows[0].adminsync ? published : published.filter(r => r.action !== 'external_sync.run');
   await client.query('BEGIN');
   try {
     await client.query('LOCK TABLE policy_rule IN SHARE ROW EXCLUSIVE MODE');

@@ -169,6 +169,27 @@ export const adataAllowance = pgTable(
   (t) => [check('adata_allowance_used_check', sql`${t.used} >= 0`)],
 );
 
+/**
+ * Квартальный прогон Adata по всем компаниям (IMBC-07, решение владельца 30.11.2026): одна строка на календарный
+ * квартал по Asia/Almaty. Диспетчер ставит компании в очередь в пределах квоты; остаток (`remaining`) переносится
+ * на следующие такты и периоды квоты, `completed_at` — когда все компании квартала получили запрос.
+ */
+export const adataQuarterlyRun = pgTable(
+  'adata_quarterly_run',
+  {
+    quarterStart: date('quarter_start').primaryKey(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    dispatched: integer('dispatched').notNull().default(0),
+    remaining: integer('remaining').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('adata_quarterly_run_counts_check', sql`${t.dispatched} >= 0 and ${t.remaining} >= 0`),
+    check('adata_quarterly_run_quarter_check', sql`extract(day from ${t.quarterStart}) = 1 and extract(month from ${t.quarterStart}) in (1,4,7,10)`),
+  ],
+);
+
 /** Заметки IMBC и legacy-поля из Excel (IMBC-20, MIG-09). Видят эксперт и директор. */
 export const imbcNotes = pgTable('imbc_notes', {
   id: id(),

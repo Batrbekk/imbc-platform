@@ -120,6 +120,7 @@ function fixedLocal(e) {
     check(
       integration.every((k) => !vars[k]) &&
         ['', 'false'].includes(vars.ADATA_AUTOMATIC_DISPATCH_ENABLED ?? '') &&
+        ['', 'false'].includes(vars.ADATA_QUARTERLY_SYNC_ENABLED ?? '') &&
         ['', 'false'].includes(vars.MP_SMTP_RELAY_ALL ?? ''),
     );
     if (svc === 'api' || svc === 'worker') {

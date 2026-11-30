@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { loadEnv } from '../src/config/env.js';
-import { AdataDispatcher } from '../src/modules/adata/adata-dispatcher.js';
+import { AdataDispatcher, quarterStart } from '../src/modules/adata/adata-dispatcher.js';
 
 const source: NodeJS.ProcessEnv = {
   NODE_ENV: 'production',
@@ -21,6 +21,24 @@ describe('Конфигурация коннектора Adata (EXT-02, NFR-10)',
     expect(loadEnv(source).ADATA_AUTOMATIC_DISPATCH_ENABLED).toBe(false);
     expect(loadEnv({ ...source, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'true' }).ADATA_AUTOMATIC_DISPATCH_ENABLED).toBe(true);
     expect(() => loadEnv({ ...source, ADATA_AUTOMATIC_DISPATCH_ENABLED: 'yes' })).toThrow(/ADATA_AUTOMATIC_DISPATCH_ENABLED/);
+  });
+  it('the quarterly sweep of all companies is off by default and needs an explicit true (owner decision 30.11.2026)', async () => {
+    expect(loadEnv(source).ADATA_QUARTERLY_SYNC_ENABLED).toBe(false);
+    expect(loadEnv({ ...source, ADATA_QUARTERLY_SYNC_ENABLED: 'true' }).ADATA_QUARTERLY_SYNC_ENABLED).toBe(true);
+    expect(() => loadEnv({ ...source, ADATA_QUARTERLY_SYNC_ENABLED: '1' })).toThrow(/ADATA_QUARTERLY_SYNC_ENABLED/);
+    const connect = vi.fn();
+    const enabled = { ...source, PROCESS_ROLE: 'worker', ADATA_API_TOKEN: 'synthetic-fixture', ADATA_MONTHLY_LIMIT: '1',
+      ADATA_QUARTERLY_SYNC_ENABLED: 'true' };
+    for (const inputs of [{ ...enabled, ADATA_QUARTERLY_SYNC_ENABLED: 'false' }, { ...enabled, PROCESS_ROLE: 'api' },
+      { ...enabled, ADATA_API_TOKEN: '' }, { ...enabled, ADATA_MONTHLY_LIMIT: '0' }])
+      await expect(new AdataDispatcher({ connect } as never, {} as never, loadEnv(inputs), {} as never).run()).resolves.toBe(0);
+    expect(connect).not.toHaveBeenCalled();
+  });
+  it('quarter boundaries follow Asia/Almaty calendar quarters', () => {
+    expect(quarterStart(new Date('2026-12-31T18:59:59Z'))).toBe('2026-10-01');
+    expect(quarterStart(new Date('2026-12-31T19:00:00Z'))).toBe('2027-01-01');
+    expect(quarterStart(new Date('2026-11-30T10:00:00Z'), 1)).toBe('2027-01-01');
+    expect(quarterStart(new Date('2027-05-10T10:00:00Z'), 1)).toBe('2027-07-01');
   });
   it('keeps dispatch inert without the worker role, explicit flag, token, or positive allowance', async () => {
     const connect = vi.fn();

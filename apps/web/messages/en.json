@@ -573,6 +573,8 @@
       "account_reactivated": "Account reactivated",
       "account_became_inactive": "Account became inactive",
       "account_role_changed": "Role changed",
+      "account_password_reset_sent": "Password reset link sent",
+      "external_sync_requested": "Adata and e-Ondiris sync requested",
       "account_email_changed": "Email changed",
       "agar_read_published_statistics": "AGAR statistics viewed",
       "agar_cdp_created": "AGAR/CDP record created",
@@ -605,6 +607,7 @@
       "adata_read_completed": "Adata data received",
       "external_checks_read": "External checks viewed",
       "external_checks_run": "External check run",
+      "external_sync_run": "Adata and e-Ondiris sync",
       "file_downloaded": "File downloaded",
       "file_read": "File opened",
       "file_orphan_purged": "Unused file purged",
@@ -2217,6 +2220,8 @@
     "unblocked": "{email} has been unblocked.",
     "unblockedInactive": "{email} has been unblocked. The account is inactive: the person restores access with “Forgot password?” on the sign-in page.",
     "unblockedInvited": "{email} has been unblocked. Send the invitation again if the earlier link has expired.",
+    "sendPasswordReset": "Send password reset link",
+    "passwordResetSent": "A password reset link has been sent to {email}.",
     "roleChanged": "The role of {email} has been changed.",
     "emailChanged": "The login email has been changed to {email}.",
     "fieldErrors": {
@@ -2250,6 +2255,8 @@
       "identity_not_bound": "The account is not linked to its sign-in yet. The link appears at the first sign-in.",
       "identity_validation_failed": "The account service did not accept the details. Check them and try again.",
       "identity_unavailable": "The sign-in service is unavailable. Try again in a few minutes.",
+      "not_active": "A reset link can be sent only to an active account.",
+      "password_reset_too_soon": "The link has just been sent. You can send it again in a minute.",
       "full_name_invalid": "The account service did not accept the name. Remove brackets and other special characters.",
       "email_invalid": "The account service did not accept the email address. Check it or use another one.",
       "busy": "Another action is changing this record. Try again.",
@@ -2516,7 +2523,7 @@
     "denied": "You do not have access to this system.",
     "tab": {
       "api": "API access",
-      "references": "Directories",
+      "references": "Directories and integrations",
       "settings": "Settings"
     },
     "loadingMailbox": "Loading the address…",
@@ -2524,7 +2531,66 @@
     "answerTerm": "Confirmation period",
     "quarterValue": "A calendar quarter from the profile date",
     "answerValue": "7 days after the email to the manufacturer",
+    "freshnessFixed": "These periods are a platform rule and cannot be changed in the settings.",
     "copied": "Identifier copied"
+  },
+  "adminCompanySync": {
+    "title": "Sync Adata and e-Ondiris",
+    "intro": "The platform reads Adata for this company within the monthly limit and applies the local e-Ondiris copy again. The result appears here.",
+    "start": "Start sync",
+    "running": "Sync in progress…",
+    "queued": "The sync has been queued.",
+    "inProgress": "The platform is processing the sync. This panel updates automatically.",
+    "requestedAt": "Requested {at}",
+    "completedAt": "Finished {at}",
+    "observedAt": "Local copy as of {at}",
+    "never": "Not run yet",
+    "eOndirisNoCopy": "There is no local e-Ondiris copy for this BIN",
+    "lastRequested": "Last manual run",
+    "adata": {
+      "none": "Not run",
+      "queued": "Queued",
+      "polling": "Waiting for Adata",
+      "received": "Data received",
+      "unavailable": "Failed",
+      "not_configured": "Connector not configured",
+      "quota_exhausted": "Limit reached"
+    },
+    "eOndiris": {
+      "no_source": "No local copy",
+      "pending": "Applying",
+      "applied": "Applied",
+      "deferred": "Deferred until review ends",
+      "ambiguous": "Needs SME reconciliation",
+      "no_profile": "No profile"
+    },
+    "failureHint": {
+      "unavailable": "Adata did not return the data. Try again later.",
+      "not_configured": "The Adata connector is not configured on this server.",
+      "quota_exhausted": "The Adata limit for this period is used up. Try again after the limit resets."
+    },
+    "errors": {
+      "sync_in_progress": "The sync for this company is already running. Wait for the result.",
+      "adata_quota_exhausted": "The Adata limit for this period is used up.",
+      "bin_invalid": "The company has no valid BIN for Adata.",
+      "adata_scope_conflict": "Check the company BIN and the last Adata attempt before running again.",
+      "forbidden": "Your account cannot run this sync.",
+      "not_found": "The company was not found.",
+      "failed": "The sync could not be started. Check the connection and try again."
+    }
+  },
+  "adminIntegrations": {
+    "quarterly": "Quarterly Adata sync for all companies",
+    "enabled": "On",
+    "disabled": "Off",
+    "lastRunDone": "Last run: started {started}, finished {done}, {queued} companies queued",
+    "lastRunOpen": "Last run: started {started}, {queued} companies queued, {remaining} waiting for the Adata limit",
+    "noRun": "No quarterly run yet",
+    "nextRun": "Next run: {at}",
+    "nextRunOff": "Automatic run is off on this server",
+    "manualHint": "A single company can be synced from the menu of its row in the catalogue.",
+    "allowance": "Adata limit: {used} of {limit} used since {since}",
+    "eOndirisDaily": "Local copy is updated daily"
   },
   "adminRegistry": {
     "allPublicationStatuses": "All statuses",
@@ -2540,6 +2606,7 @@
     "archived": "Archived",
     "published": "Published",
     "unpublished": "Not published",
+    "syncCompany": "Sync Adata and e-Ondiris",
     "archiveCompany": "Deactivate company",
     "restoreCompany": "Restore company",
     "archiveBody": "The profile will be removed from the catalog, Pull API and new exports. The record will remain in the administrative archive.",

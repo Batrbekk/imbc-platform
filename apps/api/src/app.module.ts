@@ -1,4 +1,5 @@
 import { AdminPortalOverviewController } from './modules/admin/portal-overview.controller.js';
+import { AdminCompanySyncController, AdminCompanySyncService } from './modules/admin/company-sync.controller.js';
 import { PortalNoticesController } from './modules/portal-notices/portal-notices.controller.js';
 import { PortalHelpModule } from './modules/portal-help/portal-help.module.js';
 import { PortalNewsModule } from './modules/portal-news/portal-news.module.js';
@@ -199,6 +200,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
   controllers: [
     PortalNoticesController,
     AdminPortalOverviewController,
+    AdminCompanySyncController,
     PrivateWorkController, StaffOperatorActivityController,
     OperatorCooperationController, OperatorCooperationReviewsController,
     ProfileFreshnessController,
@@ -273,6 +275,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     VisitUploadController,
   ],
   providers: [
+    AdminCompanySyncService,
     PrivateWorkService, PrivateWorkContext,
     OperatorCooperationService,
     CooperationSchemaService,

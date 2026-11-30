@@ -45,12 +45,14 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
   integration: group({
     adata: 'read_completed read_requested',
     external_checks: 'run read',
+    // Owner decision 30.11.2026: the administrator's Adata and e-Ondiris sync of one company.
+    external_sync: 'requested run',
     e_ondiris: 'scope.accepted',
     migration: 'access applied imbc_acceptance invite pdf_attached pdf_map_staged resolved sme_seal staged',
     pull_api: 'issued manage revoked use',
   }),
   administration: group({
-    account: 'became_inactive blocked email_changed invitation_resent invited reactivated role_changed unblocked',
+    account: 'became_inactive blocked email_changed invitation_resent invited password_reset_sent reactivated role_changed unblocked',
     accounts: 'manage',
     organization: 'created mailbox_changed major_operator_changed',
     audit: 'read',

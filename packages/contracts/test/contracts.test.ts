@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_PROBLEM_CODES,
+  PRE_ADMIN_PORTAL_POLICY_RULES,
   type Action,
   can,
   catalogFilterSchema,
@@ -1058,6 +1059,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'tier.read_products': 'all',
       'focal_point.read': 'all',
       'audit.read': 'all', // AUD-03 (delta v1.4): full journal
+      'external_sync.run': 'all', // Owner decision 30.11.2026: Adata and e-Ondiris sync of one company
     },
     director: {
       'help.read': 'all',
@@ -1225,6 +1227,18 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     expect(POLICY_MATRIX.administrator['catalog.export']).toBeUndefined();
     expect(POLICY_MATRIX.administrator['operator_notes.read']).toBeUndefined();
     expect(POLICY_MATRIX.administrator['audit.read']).toBe('all');
+  });
+
+  it('синхронизацию Adata и e-Ondiris по компании запускает только администратор (решение владельца 30.11.2026)', () => {
+    expect(row('external_sync.run')).toEqual({
+      manufacturer: null,
+      expert: null,
+      administrator: 'all',
+      director: null,
+      operator: null,
+      observer: null,
+    });
+    expect(PRE_ADMIN_PORTAL_POLICY_RULES.some((r) => r.action === 'external_sync.run')).toBe(false);
   });
 
   it('директор изменяет только LPS, остальные записи только читает (GEN-04/LPS-03 073)', () => {

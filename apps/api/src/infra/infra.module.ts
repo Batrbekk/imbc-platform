@@ -116,6 +116,8 @@ export class InfraModule implements OnModuleInit, OnApplicationShutdown {
     await this.queue.createQueue(QUEUES.adataPrefill, ADATA_QUEUE_OPTIONS);
     // Действия администратора ставят identity-sync в своей транзакции (ADM-02, ADM-05); повторы — как у worker.
     await this.queue.createQueue(QUEUES.identitySync, { retryLimit: 5, retryDelay: 30, retryBackoff: true });
+    // Ссылку сброса пароля ставит действие администратора (AUTH-08) — до старта worker; повторы — как у worker.
+    await this.queue.createQueue(QUEUES.adminPasswordReset, { retryLimit: 10, retryDelay: 30, retryBackoff: true });
     // Письма событий ставятся в транзакции события (раздел 8.2) — до старта worker.
     await this.queue.createQueue(QUEUES.notify, NOTIFY_QUEUE_OPTIONS);
     await this.valkey.connect().catch((error: unknown) => this.logger.warn(`Valkey недоступен: ${String(error)}`));

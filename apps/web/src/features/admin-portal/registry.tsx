@@ -1,6 +1,6 @@
 // ADM-03 «Каталог» администратора. Delta v1.4 (решение владельца 30.11.2026, вместо ADM-06): вкладка
 // «Производители» — общий каталог прототипа (`workspace.renderManufacturers(cap)`), строка открывает профиль компании;
-// `companyMenuItems` добавляет «Деактивировать компанию». Деактивированные компании в каталог не попадают, поэтому
+// `companyMenuItems` добавляет «Синхронизировать Adata и e-Ondiris» (решение владельца 30.11.2026) и «Деактивировать компанию». Деактивированные компании в каталог не попадают, поэтому
 // их список с «Восстановить компанию» идёт после выдачи (АД-10).
 import {adminRegistryPage,adminRegistryReceipt,CATALOG_DOWNLOAD_CONTEXT_HEADER,can,catalogDownloadContext,type AdminRegistryRow} from '@imbc/contracts';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -25,6 +25,7 @@ import {RowMenu} from '@/portal/ui/row-menu';
 import {Tabs} from '@/portal/ui/tabs';
 import {useSmallScreen} from '@/portal/ui/use-small-screen';
 import {AdministratorProjects} from '@/features/role-projects/page';
+import {CompanySyncPanel,type CompanySyncTarget} from './company-sync';
 
 export function AdminRegistry(){
  // The embedded catalogue revalidates the session itself; waiting for each refetch here would remount it in a loop.
@@ -46,8 +47,9 @@ function CatalogTabs({current}:{current:'manufacturers'|'localization'}){
 function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:boolean}){
  const t=useTranslations('adminRegistry'),client=useQueryClient(),[search]=useSearchParams(),small=useSmallScreen();
  const tab=search.get('tab')==='localization'?'localization':'manufacturers';
- const [intent,setIntent]=useState<Intent|null>(null),[lookup,setLookup]=useState<{profileId:string;bin:string|null;name:string}|null>(null);
- const [wasSmall,setWasSmall]=useState(small);if(wasSmall!==small){setWasSmall(small);setIntent(null);setLookup(null);}
+ const [intent,setIntent]=useState<Intent|null>(null),[lookup,setLookup]=useState<{profileId:string;bin:string|null;name:string}|null>(null),[sync,setSync]=useState<CompanySyncTarget|null>(null);
+ const [wasSmall,setWasSmall]=useState(small);if(wasSmall!==small){setWasSmall(small);setIntent(null);setLookup(null);setSync(null);}
+ const canSync=can('administrator','external_sync.run')!==null;
  const refresh=()=>client.invalidateQueries({predicate:q=>q.queryKey[0]==='catalog'});
  if(tab==='localization')return <AdministratorProjects navigation={<CatalogTabs current="localization"/>}/>;
  const confirm=!small&&intent?<Confirm key={intent.key} intent={intent} authority={authority} dismiss={()=>setIntent(null)} refresh={refresh}/>:null;
@@ -55,9 +57,10 @@ function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:bo
  if(!catalogue)return <section data-screen="ADM-03" className="space-y-5"><PageTitle title={t('title')}/><CatalogTabs current="manufacturers"/><Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>{confirm}</section>;
  return <>
   <EmbeddedCataloguePage tabs={<CatalogTabs current="manufacturers"/>}
-   menuExtras={(row,isSmall)=>isSmall?[]:[{id:'company-toggle',label:t('archiveCompany'),icon:'power',danger:true,onSelect:()=>setLookup({profileId:row.profileId,bin:row.bin??null,name:row.nameRu})}]}
+   menuExtras={(row,isSmall)=>isSmall?[]:[...(canSync?[{id:'company-sync',label:t('syncCompany'),icon:'arrows-clockwise',onSelect:()=>setSync({profileId:row.profileId,name:row.nameRu})}]:[]),{id:'company-toggle',label:t('archiveCompany'),icon:'power',danger:true,onSelect:()=>setLookup({profileId:row.profileId,bin:row.bin??null,name:row.nameRu})}]}
    after={<Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>}/>
   {resolving}{confirm}
+  {!small&&sync&&<CompanySyncPanel key={sync.profileId} target={sync} onClose={()=>setSync(null)}/>}
  </>;
 }
 

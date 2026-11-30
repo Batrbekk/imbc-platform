@@ -764,6 +764,13 @@
       "when": 1796006254317,
       "tag": "0108_portal_news_digest",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1796006854317,
+      "tag": "0109_admin_integration_sync",
+      "breakpoints": true
     }
   ]
 }

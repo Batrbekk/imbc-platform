@@ -64,6 +64,7 @@ export function attest() {
     }));
     assert(!integration.some((key) => vars[key]));
     assert(!vars.ADATA_AUTOMATIC_DISPATCH_ENABLED || vars.ADATA_AUTOMATIC_DISPATCH_ENABLED === 'false');
+    assert(!vars.ADATA_QUARTERLY_SYNC_ENABLED || vars.ADATA_QUARTERLY_SYNC_ENABLED === 'false');
     assert(!vars.MP_SMTP_RELAY_ALL || vars.MP_SMTP_RELAY_ALL === 'false');
     if (name === 'api' || name === 'worker') {
       assert.equal(vars.SMTP_URL, 'smtp://mailpit:1025');

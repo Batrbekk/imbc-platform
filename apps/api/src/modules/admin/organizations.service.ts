@@ -47,6 +47,7 @@ export const ADMIN_ROUTES = {
   unblock: '/api/v1/admin/accounts/:id/unblock',
   role: '/api/v1/admin/accounts/:id/role',
   email: '/api/v1/admin/accounts/:id/email',
+  passwordReset: '/api/v1/admin/accounts/:id/password-reset',
 } as const;
 
 /**
