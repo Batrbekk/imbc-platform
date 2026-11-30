@@ -142,14 +142,14 @@ function stubVisibility(visibleToOperators: boolean) {
   return api;
 }
 
-it("renewing the Class F NDA keeps own development available while linking to protected documents", async () => {
+it("renewing the Class F NDA keeps own development available; the agreement is reached from the protected sections", async () => {
   mockSmallScreen(false);
   const api = stub({ ...portal, published: true, visibleToOperators: true, expanded: true, lifecycle: "verified" });
   renderRoute("/manufacturer/development", { locale: "en" });
-  expect((await screen.findByRole("link", { name: "Review the NDA" })).getAttribute("href")).toBe(
-    "/manufacturer/forecast",
-  );
-  expect(document.querySelector('[data-screen="MFR-DEVELOPMENT"]')).toBeTruthy();
+  await waitFor(() => expect(document.querySelector('[data-screen="MFR-DEVELOPMENT"]')).toBeTruthy());
+  // MFR-DEVELOPMENT as in the prototype: no NDA link above the page; «Demand forecast» stays in the menu.
+  expect(screen.queryByRole("link", { name: "Review the NDA" })).toBeNull();
+  expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === "/manufacturer/forecast")).toBe(true);
   expect(api.mock.calls.some(([url]) => String(url).includes("site-survey"))).toBe(true);
   expect(api.mock.calls.some(([url]) => String(url).includes("/api/v1/forecast"))).toBe(false);
 });

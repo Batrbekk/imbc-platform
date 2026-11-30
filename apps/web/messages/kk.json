@@ -2514,6 +2514,19 @@
     "productType": "Өнім түрі",
     "englishName": "Ағылшын тіліндегі атауы"
   },
+  "manufacturerNda": {
+    "open": "Келісімді ашу",
+    "forecastHeading": "Болжам позициялары",
+    "forecastLocked": "Болжам NDA қабылданғаннан кейін ашылады",
+    "forecastLockedText": "IMBC сұраныс болжамын құпиялылық туралы келісімнің ағымдағы нұсқасын қабылдаған өндірушілерге көрсетеді",
+    "standardsHeading": "STR және KTRE құжаттары",
+    "standardsLocked": "STR және KTRE NDA қабылданғаннан кейін ашылады",
+    "standardsLockedText": "IMBC техникалық талаптарды құпиялылық туралы келісімнің ағымдағы нұсқасын қабылдаған өндірушілерге көрсетеді",
+    "forecastEmpty": "IMBC сұраныс болжамын әлі жарияламады",
+    "forecastEmptyText": "Позициялар IMBC сарапшысы болжамды жариялағаннан кейін осында шығады",
+    "standardsEmpty": "IMBC STR және KTRE әлі жарияламады",
+    "standardsEmptyText": "Құжаттар IMBC сарапшысы жариялағаннан кейін осында шығады"
+  },
   "manufacturerPortal": {
     "dateRestricted": "IMBC ішкі жазбасының күні өндірушіге жарияланбайды.",
     "prev": "Артқа",

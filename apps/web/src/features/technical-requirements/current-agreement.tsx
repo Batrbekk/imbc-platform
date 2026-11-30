@@ -14,6 +14,7 @@ import type { RequirementsScope } from "./page-image";
 /** Reuses the account-bound exact-version agreement operation also used at first sign-in. */
 export function CurrentRequirementsAgreement({ scope, onAccepted }: { scope: RequirementsScope; onAccepted(): Promise<void> }) {
   const t = useTranslations("technicalRequirements");
+  const lock = useTranslations("manufacturerNda");
   const format = useFormat();
   const [checked, setChecked] = useState<{ version: number; body: string } | null>(null);
   const [changed, setChanged] = useState(false);
@@ -59,6 +60,9 @@ export function CurrentRequirementsAgreement({ scope, onAccepted }: { scope: Req
   // Временный текст NDA на стенде принимается так же, как на первом входе и перед прогнозом (FC-02):
   // раньше страница STR его отвергала и не пускала производителя к STR и к запросу AGAR.
   return <ManufacturerNdaCard
+    heading={lock("standardsHeading")}
+    lockedTitle={lock("standardsLocked")}
+    lockedText={lock("standardsLockedText")}
     title={t("agreementVersion", { version: format.number(state.nda.version) })}
     description={t("agreementDescription")}
     body={state.nda.body}

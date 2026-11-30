@@ -145,6 +145,8 @@ describe("manufacturer technical requirements", () => {
     const { user } = renderRoute(route, { locale: "ru" });
     const checkbox = () => screen.getByRole("checkbox", { name: ru.technicalRequirements.agreementTick });
     const accept = () => screen.getByRole<HTMLButtonElement>("button", { name: ru.technicalRequirements.agreementAccept });
+    // MFR-STANDARDS: the agreement opens from the prototype card in a side panel.
+    await user.click(await screen.findByRole("button", { name: ru.manufacturerNda.open }));
     await screen.findByText("Synthetic legal version 7.");
     expect(accept().disabled).toBe(true);
     await user.click(checkbox());
@@ -171,6 +173,7 @@ describe("manufacturer technical requirements", () => {
       "POST /api/v1/nda/initial": () => { accepted = true; return Response.json(state()); },
     });
     const { user } = renderRoute(route, { locale: "ru" });
+    await user.click(await screen.findByRole("button", { name: ru.manufacturerNda.open }));
     await screen.findByText(body);
     expect(screen.getByText(ru.legal.placeholder)).toBeTruthy();
     expect(screen.queryByText(ru.technicalRequirements.agreementUnavailable)).toBeNull();

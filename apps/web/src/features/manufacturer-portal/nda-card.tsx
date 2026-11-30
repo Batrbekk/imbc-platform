@@ -1,20 +1,26 @@
 import { LEGAL_PLACEHOLDER_MARKER } from "@imbc/contracts";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
+import { Panel } from "@/portal/ui/panel";
 
 import "./manufacturer-portal.css";
 
 /**
- * Шаг NDA перед прогнозом спроса и STR/KTRE (FC-01, FC-02). Отдельного экрана NDA в прототипе нет, поэтому шаг
- * оформлен карточкой кабинета производителя (`imbc-card` + `mfr-dev-table-head`, как блоки «Развития»), а флажок —
- * как флажок точности в панели отправки профиля (`js/roles/manufacturer.js`, `manufacturer-accuracy`).
- * Временный текст соглашения (стенд) помечен «Заглушка», как на первом входе, и принимается так же (FC-02).
+ * Шаг NDA перед прогнозом спроса и STR/KTRE (FC-01, FC-02). Отдельного экрана NDA в прототипе нет, поэтому страница
+ * остаётся в вёрстке прототипа: под заголовком раздела — карточка таблицы (`imbc-card mfr-dev-table-card`) с пустым
+ * состоянием `F.empty` и кнопкой «Открыть соглашение»; текст соглашения, флажок и принятие — в боковой панели
+ * `F.panel`, как просмотр STR/KTRE (PD:209). Временный текст соглашения (стенд) помечен «Заглушка» и принимается
+ * так же, как на первом входе (FC-02). После принятия раздел показывает данные, как в прототипе.
  */
 export function ManufacturerNdaCard({
+  heading,
+  lockedTitle,
+  lockedText,
   title,
   description,
   body,
@@ -28,6 +34,10 @@ export function ManufacturerNdaCard({
   notice,
   error,
 }: {
+  /** Заголовок карточки раздела, как у таблицы в прототипе («Позиции прогноза», «STR и KTRE»). */
+  heading: string;
+  lockedTitle: string;
+  lockedText: string;
   title: string;
   description?: string;
   body: string;
@@ -42,42 +52,63 @@ export function ManufacturerNdaCard({
   error?: ReactNode;
 }) {
   const legal = useTranslations("legal");
+  const t = useTranslations("manufacturerNda");
+  const ui = useTranslations("portal.ui");
   const titleId = useId();
   const checkbox = useId();
+  // После смены версии (409) карточка монтируется заново: панель сразу открыта с пояснением.
+  const [open, setOpen] = useState(Boolean(notice || error));
+  const placeholder = LEGAL_PLACEHOLDER_MARKER.test(body.trimStart());
   return (
-    <section className="imbc-card mfr-nda-card" aria-labelledby={titleId} data-manufacturer-nda="">
-      <header className="mfr-dev-table-head">
-        <h2 id={titleId} className="section-title">{title}</h2>
-        {LEGAL_PLACEHOLDER_MARKER.test(body.trimStart()) ? <Badge label={legal("placeholder")} tone="warning" /> : null}
-      </header>
-      <form
-        className="mfr-nda-body"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!busy && (accepted || checked)) onSubmit();
-        }}
+    <>
+      <section className="imbc-card mfr-dev-table-card mfr-nda-card" aria-labelledby={titleId} data-manufacturer-nda="">
+        <header className="mfr-dev-table-head">
+          <h2 id={titleId} className="section-title">{heading}</h2>
+        </header>
+        <EmptyState
+          icon="lock-simple"
+          title={lockedTitle}
+          subtitle={lockedText}
+          action={<Button primary icon="file-text" label={t("open")} onClick={() => setOpen(true)} />}
+        />
+        {notice && !open ? <p className="mfr-dev-note" role="status"><Icon name="info" /><span>{notice}</span></p> : null}
+      </section>
+      <Panel
+        open={open}
+        title={title}
+        icon="file-text"
+        kind="mfr-nda"
+        dirty={false}
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <Button label={ui("close")} data-fa="close-panel" />
+            <Button primary label={submitLabel} disabled={busy || (!accepted && !checked)} onClick={() => {
+              if (!busy && (accepted || checked)) onSubmit();
+            }} />
+          </>
+        }
       >
-        {description ? <p className="section-subtitle">{description}</p> : null}
-        {notice ? <p className="mfr-dev-note" role="status"><Icon name="info" /><span>{notice}</span></p> : null}
-        <div className="mfr-nda-text thin-scroll" role="document" aria-labelledby={titleId} tabIndex={0}>{body}</div>
-        {!accepted ? (
-          <label htmlFor={checkbox} className="flex items-start gap-2 text-sm font-medium text-slate-900">
-            <input
-              type="checkbox"
-              id={checkbox}
-              className="accent-primary"
-              checked={checked}
-              disabled={busy}
-              onChange={(event) => onTick(event.target.checked)}
-            />
-            <span>{tick}</span>
-          </label>
-        ) : null}
-        {error ? <p className="mfr-nda-error" role="alert">{error}</p> : null}
-        <div>
-          <Button type="submit" primary label={submitLabel} disabled={busy || (!accepted && !checked)} />
+        <div className="mfr-nda-body">
+          {placeholder ? <div><Badge label={legal("placeholder")} tone="warning" /></div> : null}
+          {description ? <p className="section-subtitle">{description}</p> : null}
+          {notice ? <p className="mfr-dev-note" role="status"><Icon name="info" /><span>{notice}</span></p> : null}
+          <div className="mfr-nda-text thin-scroll" role="document" aria-label={title} tabIndex={0}>{body}</div>
+          {!accepted ? (
+            <label htmlFor={checkbox} className="mfr-check">
+              <input
+                type="checkbox"
+                id={checkbox}
+                checked={checked}
+                disabled={busy}
+                onChange={(event) => onTick(event.target.checked)}
+              />
+              <span>{tick}</span>
+            </label>
+          ) : null}
+          {error ? <p className="mfr-nda-error" role="alert">{error}</p> : null}
         </div>
-      </form>
-    </section>
+      </Panel>
+    </>
   );
 }

@@ -2514,6 +2514,19 @@
     "productType": "Product type",
     "englishName": "English name"
   },
+  "manufacturerNda": {
+    "open": "Open the agreement",
+    "forecastHeading": "Forecast items",
+    "forecastLocked": "The forecast opens once you accept the NDA",
+    "forecastLockedText": "IMBC shows the demand forecast to manufacturers who have accepted the current non-disclosure agreement",
+    "standardsHeading": "STR and KTRE documents",
+    "standardsLocked": "STR and KTRE open once you accept the NDA",
+    "standardsLockedText": "IMBC shows the technical requirements to manufacturers who have accepted the current non-disclosure agreement",
+    "forecastEmpty": "IMBC has not published the demand forecast yet",
+    "forecastEmptyText": "Items will appear here once an IMBC expert publishes the forecast",
+    "standardsEmpty": "IMBC has not published STR and KTRE yet",
+    "standardsEmptyText": "Documents will appear here once an IMBC expert publishes them"
+  },
   "manufacturerPortal": {
     "dateRestricted": "The internal IMBC record date is not shared with manufacturers.",
     "prev": "Previous",

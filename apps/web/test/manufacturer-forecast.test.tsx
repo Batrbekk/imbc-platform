@@ -343,6 +343,8 @@ describe("manufacturer forecast workspace", () => {
     const messages = kk.manufacturerForecast;
     const tick = () => screen.getByRole("checkbox", { name: messages.ndaCheck });
     const accept = () => screen.getByRole("button", { name: messages.accept }) as HTMLButtonElement;
+    // MFR-FORECAST: the page keeps the prototype card; the agreement opens in a side panel.
+    await user.click(await screen.findByRole("button", { name: kk.manufacturerNda.open }));
     expect((await screen.findByText(/Synthetic legal version 43/)).querySelector("a")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     expect(accept().disabled).toBe(true);

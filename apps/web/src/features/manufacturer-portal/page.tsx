@@ -67,16 +67,8 @@ function PortalRoute({ development = false }: { development?: boolean }) {
             </Link>{" "}
           </section>
         ) : (
-          <>
-            {!view.currentNdaAccepted && (
-              <p>
-                <Link className={buttonClass({})} to="/manufacturer/forecast">
-                  {t("nda")}
-                </Link>
-              </p>
-            )}
-            <Development key={view.accountId + view.profileId} view={view} />
-          </>
+          // В прототипе над «Развитием» ссылки на NDA нет: соглашение открывается в «Прогнозе спроса» и «STR и KTRE».
+          <Development key={view.accountId + view.profileId} view={view} />
         )
       ) : (
         <Overview key={view.accountId + view.profileId} view={view} />

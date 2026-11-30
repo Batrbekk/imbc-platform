@@ -16,6 +16,7 @@ import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { ManufacturerNdaCard } from "@/features/manufacturer-portal/nda-card";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -142,6 +143,7 @@ function ForecastContent({
   refreshIdentity: () => Promise<unknown>;
 }) {
   const t = useTranslations("manufacturerForecast");
+  const nda = useTranslations("manufacturerNda");
   const forecastPath = forecastPaths[reader];
   const manufacturer = reader === "manufacturer";
   const formatter = useFormat();
@@ -327,9 +329,13 @@ function ForecastContent({
     return (
       <>
         {heading}
-        <p data-cabinet-result={result ? `forecast-${reader}` : undefined} role="status">
-          {t("unpublished")}
-        </p>
+        {/* Пустое состояние прототипа (`F.empty`) в карточке таблицы прогноза. */}
+        <section className="imbc-card mfr-dev-table-card" data-cabinet-result={result ? `forecast-${reader}` : undefined} role="status">
+          <EmptyState
+            title={manufacturer ? nda("forecastEmpty") : t("unpublished")}
+            subtitle={manufacturer ? nda("forecastEmptyText") : undefined}
+          />
+        </section>
       </>
     );
   const label = (d: Dimension) =>
@@ -366,7 +372,7 @@ function ForecastContent({
       <div data-cabinet-result={`forecast-${reader}`}>
         {!embedded&&<PortalPageTitle
           title={t("title")}
-          subtitle={gridT("published", { date: formatter.date(result.edition.publishedAt) })}
+          subtitle={gridT("published", { date: formatter.dateNumeric(result.edition.publishedAt) })}
           actions={documents&&role!=="director"?<ReaderForecastDocuments key={result.edition.id} scope={expected} editionId={result.edition.id}/>:undefined}
         />}
       </div>
@@ -551,6 +557,7 @@ function ForecastNda({
   refreshIdentity: () => Promise<unknown>;
 }) {
   const t = useTranslations("manufacturerForecast");
+  const nda = useTranslations("manufacturerNda");
   const format = useFormat();
   const [tick, setTick] = useState<CurrentNdaState["nda"] | null>(null);
   const [changed, setChanged] = useState(false);
@@ -596,6 +603,9 @@ function ForecastNda({
     <>
       <PortalPageTitle title={t("title")} subtitle={t("description")} />
       <ManufacturerNdaCard
+        heading={nda("forecastHeading")}
+        lockedTitle={nda("forecastLocked")}
+        lockedText={nda("forecastLockedText")}
         title={t("ndaTitle", { version: format.number(current.nda.version) })}
         body={current.nda.body}
         accepted={current.accepted}

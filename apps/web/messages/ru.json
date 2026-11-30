@@ -2514,6 +2514,19 @@
     "productType": "Тип продукции",
     "englishName": "Название на английском"
   },
+  "manufacturerNda": {
+    "open": "Открыть соглашение",
+    "forecastHeading": "Позиции прогноза",
+    "forecastLocked": "Прогноз откроется после принятия NDA",
+    "forecastLockedText": "IMBC показывает прогноз спроса производителям, принявшим текущую версию соглашения о неразглашении",
+    "standardsHeading": "Документы STR и KTRE",
+    "standardsLocked": "STR и KTRE откроются после принятия NDA",
+    "standardsLockedText": "IMBC показывает технические требования производителям, принявшим текущую версию соглашения о неразглашении",
+    "forecastEmpty": "IMBC ещё не опубликовал прогноз спроса",
+    "forecastEmptyText": "Позиции появятся здесь после публикации прогноза экспертом IMBC",
+    "standardsEmpty": "IMBC ещё не опубликовал STR и KTRE",
+    "standardsEmptyText": "Документы появятся здесь после публикации экспертом IMBC"
+  },
   "manufacturerPortal": {
     "dateRestricted": "Для производителя дата внутренней записи IMBC не публикуется.",
     "prev": "Назад",
