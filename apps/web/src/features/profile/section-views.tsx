@@ -36,6 +36,7 @@ import { canDownloadFile } from "./file-capabilities";
 import { useProfileChoices } from "./form-data";
 import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
 import { StaffFilePreview } from "./staff-file-preview";
+import { useFileScope } from "./file-scope";
 import { ProfileEditModeContext } from "./workspace-state";
 
 type Locale = "en" | "ru" | "kk";
@@ -210,7 +211,8 @@ export function MainInformationView({ data }: { data: MainInformationRead }) {
   const t = useView(),
     w = useTranslations("manufacturerProfileWorkspace"),
     mode = useContext(ProfileEditModeContext),
-    regions = useProfileChoices("region", data.selectedRegions);
+    // Проверка анкеты (REV-05, MAN-23): подписи — из сохранённой редакции, без текущего справочника.
+    regions = useProfileChoices("region", data.selectedRegions, !useFileScope().staff);
   const value = data.editable;
   const regionName = (id: string | null) => (id && regions.choices.find((choice) => choice.value === id)?.label) || "";
   const logo = data.logo && value.logoFileId === data.logo.fileId && canDownloadFile(data.logo) &&
@@ -285,7 +287,9 @@ export function MainInformationView({ data }: { data: MainInformationRead }) {
 export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
   const t = useView(),
     e = useTranslations("profileEditor"),
-    format = useFormat();
+    format = useFormat(),
+    // Специалист IMBC в проверке анкеты (REV-05) не видит адрес входа производителя: это учётные данные, не раздел.
+    staff = useFileScope().staff;
   const legal = data.legalInformation;
   // Источник Adata: в прототипе плашка без пояснения; пояснение остаётся, только когда сведения не получены.
   const source =
@@ -331,10 +335,12 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
             ) : null}
             <Note>{t("foundersHint")}</Note>
           </Property>
-          <Property label={t("loginEmail")}>
-            {data.loginEmail}
-            <Note>{t("loginHint")}</Note>
-          </Property>
+          {staff ? null : (
+            <Property label={t("loginEmail")}>
+              {data.loginEmail}
+              <Note>{t("loginHint")}</Note>
+            </Property>
+          )}
           {/* Название на английском из Adata (MAN-07) в прототипе не показано; остаётся последним, когда оно есть. */}
           {legal.alternativeName ? (
             <Property label={t("englishName")}>
@@ -347,10 +353,11 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
 }
 
 /** PP:547 `contacts`: таблица контактов с меню «Просмотреть». */
-export function ContactsView({ data }: { data: ContactsRead }) {
+export function ContactsView({ data, selectedRoles }: { data: ContactsRead; selectedRoles?: MainInformationRead["selectedRegions"] }) {
   const t = useView(),
     e = useTranslations("profileEditor"),
-    roles = useProfileChoices("contact_role"),
+    // Проверка анкеты (REV-05) передаёт роли, сохранённые с редакцией: снятая со справочника роль всё равно подписана.
+    roles = useProfileChoices("contact_role", selectedRoles, !useFileScope().staff),
     details = useDetails();
   const role = (id: string | null) => (id && roles.choices.find((choice) => choice.value === id)?.label) || null;
   const rows = data.contacts.map((contact, index) => ({ contact, index }));
@@ -516,8 +523,19 @@ export function CertificatesView({ data }: { data: CertificatesRead }) {
       ? entryDisplayName(entry.record.certificateType.names, locale, entry.record.certificateType.code)
       : "");
   const hasFile = (entry: (typeof rows)[number]) => !!entry.row.fileId && entry.record?.file?.fileId === entry.row.fileId;
-  const required = data.requiredTypes;
-  const requiredIds = new Set(required.map((type) => type.id));
+  const requiredIds = new Set(data.requiredTypes.map((type) => type.id));
+  // REV-05: специалист IMBC видит и заявленное отсутствие сертификата, тип которого при подаче не был обязательным.
+  const staff = useFileScope().staff;
+  const declared = staff
+    ? rows.flatMap((entry) => {
+        const type = entry.record?.certificateType;
+        return entry.row.notHeld && type && !requiredIds.has(type.id) ? [{ id: type.id, code: type.code, names: type.names }] : [];
+      })
+    : [];
+  const required: { id: string; code: string; names: (typeof data.requiredTypes)[number]["names"] }[] = [
+    ...data.requiredTypes,
+    ...declared.filter((type, index) => declared.findIndex((other) => other.id === type.id) === index),
+  ];
   const description = (code: string) => {
     const index = COMPANY_ISO_CODES.findIndex((iso) => iso.toLowerCase() === code.toLowerCase());
     return index < 0 ? undefined : t((["iso9001", "iso14001", "iso45001"] as const)[index]);
@@ -687,7 +705,10 @@ export function ProductsView({ data }: { data: ProductsRead }) {
     format = useFormat(),
     locale = useLocale() as Locale,
     details = useDetails(),
-    files = useFileViewer();
+    files = useFileViewer(),
+    staff = useFileScope().staff,
+    review = useTranslations("profileProducts"),
+    yesNo = useTranslations("reviewWorkflow");
   type Line = ProductsRead["lines"][number];
   const name = (line: Line) => (locale === "en" ? line.nameEn || line.nameRu : line.nameRu || line.nameEn) ?? "";
   const siteLabel = (line: Line) => {
@@ -760,6 +781,15 @@ export function ProductsView({ data }: { data: ProductsRead }) {
           [t("certificateIds"), certificates(line)],
           [t("note"), line.note],
           [t("source"), sourceBadge(line)],
+          // REV-05: специалисту IMBC — сведения реестра позиции в том виде, как их сохранил производитель.
+          ...(staff
+            ? ([
+                [review("registration"), line.unifiedRegisterRegistrationNumber],
+                [review("includedOn"), line.unifiedRegisterIncludedOn ? format.date(line.unifiedRegisterIncludedOn) : null],
+                [review("registerActive"), line.unifiedRegisterActive === null ? null : yesNo(line.unifiedRegisterActive ? "yes" : "no")],
+                [review("enstru"), [line.enstruCode, line.enstruName].filter(Boolean).join(" — ") || null],
+              ] as [string, ReactNode][])
+            : []),
         ]),
     },
   ];

@@ -38,9 +38,12 @@ export function useFieldMessage(code: string | undefined) {
 export function useProfileChoices(
   kind: "region" | "contact_role" | "document_type" | "certificate_type",
   selected: readonly (MainInformationRead["selectedRegions"][number] & { customNameAllowed?: boolean })[] = [],
+  /** `false` — замороженная редакция (проверка анкеты, REV-05): только сохранённые подписи, без запроса справочника. */
+  enabled = true,
 ) {
   const locale = useLocale() as "kk" | "ru" | "en";
   const query = useQuery({
+    enabled,
     queryKey: ["profile", "choices", kind, locale],
     queryFn: async () => {
       const first = await api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?lang=${locale}&pageSize=100`);

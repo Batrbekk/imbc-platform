@@ -1,28 +1,29 @@
 import { MAX_FILE_BYTES, type ProfileFile } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/portal/ui/panel";
 import { useFormat } from "@/i18n/format";
 import { canDownloadFile } from "./file-capabilities";
-import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
+import { useFileScope } from "./file-scope";
 import type { OfficePart } from "./office-file-preview";
 
 const PdfPreview = lazy(() => import("./pdf-file-preview"));
 type Preview = { kind: "office"; parts: OfficePart[] } | { kind: "pdf"; bytes: Uint8Array } | { kind: "unsupported" };
 export function StaffFilePreview({ file, onClose }: { file: ProfileFile; onClose: () => void }) {
-  const scope = useOwnProfileScope();
+  // Сеанс просмотра: владелец профиля или специалист IMBC в проверке анкеты (`StaffFileScope`, REV-05).
+  const scope = useFileScope();
   if (!scope.allowed || !canDownloadFile(file)) return null;
-  return <Body key={scope.identity + file.versionId} file={file} identity={scope.identity} onClose={onClose} />;
+  return <Body key={scope.identity + file.versionId} file={file} isCurrent={scope.current} onClose={onClose} />;
 }
 function Body({
   file,
-  identity,
+  isCurrent,
   onClose,
 }: {
   file: ProfileFile & { versionNumber: number };
-  identity: string;
+  isCurrent: (client: ReturnType<typeof useQueryClient>) => boolean;
   onClose: () => void;
 }) {
   const t = useTranslations("profileAttachments"),
@@ -33,9 +34,11 @@ function Body({
     label = file.originalName ?? t("unnamed");
   const image = file.mediaType === "image/png" || file.mediaType === "image/jpeg";
   const [preview, setPreview] = useState<Preview | null>(null);
+  // Сеанс закреплён ключом `Body`; проверка — по текущему кэшу сеанса в момент ответа.
+  const fresh = useEffectEvent(() => isCurrent(client));
   useEffect(() => {
     const abort = new AbortController(),
-      current = () => !abort.signal.aborted && isOwnProfileScopeCurrent(client, identity);
+      current = () => !abort.signal.aborted && fresh();
     if (!image && current()) {
       void (async () => {
         const pdf = file.mediaType === "application/pdf",
@@ -88,7 +91,7 @@ function Body({
       });
     }
     return () => abort.abort();
-  }, [image, file.mediaType, file.byteSize, client, identity, url]);
+  }, [image, file.mediaType, file.byteSize, url]);
   return (
     <Panel
       open
