@@ -19,7 +19,8 @@ export function DirectorInteractions({
   company,
   role,
 }: {
-  company: { profileId: string; worksWithCount: number; pendingChanges: boolean };
+  /** `worksWithCount: null` — профиль не опубликован, счётчика «N из 3» у него нет (ответ Абая 13.11 №26). */
+  company: { profileId: string; worksWithCount: number | null; pendingChanges: boolean };
   role: Role;
 }) {
   const t = useTranslations("directorProfile");
@@ -49,7 +50,7 @@ export function DirectorInteractions({
     <ProfileCard title={t("title")}>
       <div data-director-interactions="">
         <Kv label={t("majorOperators")}>
-          {can(role, "works_with.read_who") !== null ? (
+          {company.worksWithCount === null ? null : can(role, "works_with.read_who") !== null ? (
             <Link className={`${linkClass} tabular-nums`} to={`/imbc/profiles/${id}/operator-cooperation`} state={{ from }}>
               {format.number(company.worksWithCount)}
             </Link>

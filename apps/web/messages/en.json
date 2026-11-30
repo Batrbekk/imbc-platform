@@ -1835,6 +1835,7 @@
     "next": "Next"
   },
   "company": {
+    "notPublished": "Not published: operators and observers do not see this profile. The current questionnaire data is shown.",
     "title": "Company page",
     "bin": "BIN",
     "tnved": "HS (TN VED) codes",

@@ -1,6 +1,7 @@
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
-import { can, catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
+import { can, catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale,
+  type ProfileStatus as ProfileLifecycle } from "@imbc/contracts";
 import { type ReactNode, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -25,7 +26,8 @@ import { WorkProvider, WorkQuick, WorkHistory } from "./private-work";
 import { CURRENT_REVISIONS_ID, InternalSelectedSections } from "./internal-selected-sections";
 import { ProfileAbout } from "./profile-about";
 import { ProfileContacts } from "./profile-contacts";
-import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, DIRECTOR_PROFILE_TABS, profileRights, profileView } from "./profile-data";
+import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, DIRECTOR_PROFILE_TABS, profileRights, profileView,
+  unpublishedCard } from "./profile-data";
 import { DirectorInteractions } from "./director-interactions";
 import { ProfileDocuments } from "./profile-documents";
 import { ProfileProducts } from "./profile-products";
@@ -56,23 +58,40 @@ export function ProfilePage({ company, internal, session, back, onCardUnavailabl
       <ProfileFrame key={company.profileId} company={company} internal={internal !== undefined} session={session}
         adminSections={adminSections} back={back} onCardUnavailable={onCardUnavailable} />
     );
+  // Ответ Абая 13.11 №26: эксперт и директор IMBC читают неопубликованный профиль целиком, в той же рамке — по текущим
+  // редакциям внутреннего чтения (`view: "internal"`). Права решает сервер: оператору и наблюдателю такой профиль — 404.
+  const staff = internal && session?.user.organizationType === "imbc" && (session.user.role === "expert" || session.user.role === "director");
+  if (internal && staff)
+    return <UnpublishedFrame internal={internal} session={session} back={back} onCardUnavailable={onCardUnavailable} />;
   // Delta v1.4 (owner decision 30.11.2026): the administrator reads the internal card with due diligence too.
   return internal ? <InternalProfile company={internal} adminSections={adminSections} back={back} session={session}
     showDiligence={session?.user.role === "expert" || session?.user.role === "director" || session?.user.role === "administrator"} /> : null;
 }
 
+function UnpublishedFrame({ internal, session, back, onCardUnavailable }: {
+  internal: CatalogInternalCompany; session: Me | undefined; back: string; onCardUnavailable: () => void;
+}) {
+  const locale = useLocale();
+  const focal = session ? can(session.user.role, "focal_point.read") !== null : false;
+  const { company, status } = unpublishedCard(internal, locale, focal);
+  return <ProfileFrame key={company.profileId} company={company} internal unpublished={status} session={session}
+    adminSections={null} back={back} onCardUnavailable={onCardUnavailable} />;
+}
+
 function ProfileFrame({
   company,
   internal,
+  unpublished,
   adminSections,
   session,
   back,
   onCardUnavailable,
-}: Omit<Props, "internal"> & { company: CompanyPage | CatalogPublicCompany; internal: boolean; adminSections: ReactNode }) {
+}: Omit<Props, "internal"> & { company: CompanyPage | CatalogPublicCompany; internal: boolean; adminSections: ReactNode;
+  unpublished?: ProfileLifecycle }) {
   const t = useTranslations("portal.company");
   const editions = useTranslations("internalProfileSections");
   const rights = profileRights(company, session?.user);
-  const view = profileView(company, useLocale() as Locale, rights);
+  const view = profileView(company, useLocale() as Locale, rights, unpublished);
   const ownWork = session?.user.role === "operator" && session.user.organizationType === "operator" && session.gates.mfa && session.gates.responsibility && !session.gates.initialNdaRequired && !internal;
   const sme=internal && session?.user.role==="expert" && session.user.organizationType==="imbc";
   const director = internal && session?.user.role === "director" && session.user.organizationType === "imbc";
@@ -97,7 +116,7 @@ function ProfileFrame({
   const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
   const canRequestData = canSendProfileRequest(session) && !internal;
   const actions = (compact: boolean) => (
-    <ProfileHeaderActions profileId={company.profileId} download={internal && session?.user.role !== "director" ? null : download}
+    <ProfileHeaderActions profileId={company.profileId} download={internal && (session?.user.role !== "director" || unpublished) ? null : download}
       compact={compact} messages={compact === spy.stickyVisible} />
   );
   const frame = (
@@ -110,7 +129,8 @@ function ProfileFrame({
         {/* У Оператора блока ссылок нет, как в прототипе: заметки, визиты и сотрудничество — в разделе «Работа с
             компанией», запросы — шторкой «Запросить данные» / «Уточнить данные» (OPR-09, OPR-26). */}
         {/* У директора ссылки блока собраны в раздел «Взаимодействия» (`directorProfile` прототипа). */}
-        {session?.user.role === "operator" || director ? null : <ProfileLinks company={company} role={session?.user.role} name={view.name} />}
+        {session?.user.role === "operator" || director ? null : <ProfileLinks company={company} role={session?.user.role} name={view.name}
+          unpublished={unpublished} />}
         {adminSections && <header className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="section-title">{editions("publishedTitle")}</h2>
           <a className={linkClass} href={`#${CURRENT_REVISIONS_ID}`}>{editions("currentTitle")}</a>
@@ -120,13 +140,15 @@ function ProfileFrame({
             aria-label={t(`tab.${key}`)}>
             {/* IMBC-11, REV-07: видны ли компания операторам — и положительный ответ, не только причина скрытия. */}
             {key === "about" && internal ? <div className="mb-4 empty:hidden"><CatalogVisibilityNotice profileId={company.profileId} /></div> : null}
-            {key === "about" ? <ProfileAbout company={company} view={view} work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
+            {key === "about" ? <ProfileAbout company={company} view={view} cooperation={!unpublished}
+              work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
             {key === "work" ? <WorkHistory legacy={<OperatorLegacyLinks profileId={company.profileId} />} /> : null}
             {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
             {key === "production" ? <ProfileProduction view={view} profileId={company.profileId} /> : null}
             {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} profileId={company.profileId} session={session} /> : null}
-            {key === "interactions" && director ? <DirectorInteractions company={company} role="director" /> : null}
+            {key === "interactions" && director ? <DirectorInteractions role="director"
+              company={unpublished ? { ...company, worksWithCount: null } : company} /> : null}
             {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}

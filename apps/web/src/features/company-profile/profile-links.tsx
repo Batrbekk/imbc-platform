@@ -1,4 +1,4 @@
-import { can, type ProfileTier, type Role } from "@imbc/contracts";
+import { can, type ProfileStatus as ProfileLifecycle, type ProfileTier, type Role } from "@imbc/contracts";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
@@ -14,12 +14,15 @@ import { TierChangePanel } from "@/features/profile-tier/tier-change-panel";
  * Ссылки на страницы, которые профиль открывал и раньше (заметки, запросы, сотрудничество, визиты, записи IMBC);
  * условия те же, что были в карточке (GEN-08: интерфейс только прячет, права решает сервер). Нет ссылок — нет блока.
  */
-export function ProfileLinks({ company, role, name }: {
+export function ProfileLinks({ company, role, name, unpublished }: {
   company: { profileId: string; tier?: ProfileTier | null; siteSurveyed?: boolean | null };
   role: Role | undefined;
   /** Название компании для панели «Изменить Tier». */
   name?: string;
+  /** Профиль не опубликован: статус анкеты вместо «Опубликован», Tier не меняется (ответ Абая 13.11 №26). */
+  unpublished?: ProfileLifecycle;
 }) {
+  const profile = useTranslations("profile");
   const t = useTranslations("portal.company");
   const panel = useTranslations("portal.company.smePanel"),
     field = useTranslations("smeField"),
@@ -71,12 +74,13 @@ export function ProfileLinks({ company, role, name }: {
     // sme.js `profileActions`: «Панель специалиста IMBC» — статус, «Записать обследование», «Изменить Tier».
     // Ссылки на записи компании (заметки и визиты операторов, сотрудничество, DD, обследования, записи IMBC,
     // AGAR/CDP — приняты в delta v1.4, OPR-22, IMBC-04) — строкой под кнопками.
-    const canTier = can(role, "tier.edit", "c_imbc") !== null;
+    const canTier = can(role, "tier.edit", "c_imbc") !== null && !unpublished;
     return (
       <section className="imbc-card sme-block" data-sme-panel="">
         <header>
           <h2 className="section-title">{panel("title")}</h2>
-          <Badge label={panel("published")} tone="success" />
+          {unpublished ? <Badge label={profile(`statusValue.${unpublished}`)} tone={unpublished === "returned" ? "warning" : "neutral"} />
+            : <Badge label={panel("published")} tone="success" />}
         </header>
         {!small ? (
           <div className="sme-buttons">
