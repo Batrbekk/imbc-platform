@@ -183,6 +183,12 @@
     "clear": "Reset"
   },
   "smeReview": {
+    "viewOnly": "View only",
+    "viewClosed": "Review closed",
+    "viewOnlyHint": "{name} is reviewing this profile. Section decisions, remarks and the Tier stay with the assigned specialist.",
+    "viewOnlyClosedHint": "The review was closed on {date}. Sections and decisions are shown as they were decided.",
+    "ownerUnnamed": "IMBC specialist",
+    "ownerNone": "No assignee",
     "editRemark": "Edit remark",
     "cancelRemark": "Cancel",
     "tasks": "Tasks",
@@ -242,6 +248,7 @@
     }
   },
   "smeTasks": {
+    "view": "View review",
     "queue": "Tasks",
     "management": "IMBC tasks",
     "next": "Upcoming tasks",
@@ -1859,6 +1866,7 @@
     "next": "Next"
   },
   "company": {
+    "notPublished": "Not published: operators and observers do not see this profile. The current questionnaire data is shown.",
     "title": "Company page",
     "bin": "BIN",
     "tnved": "HS (TN VED) codes",
@@ -4911,6 +4919,14 @@
       }
     },
     "catalogue": {
+      "profileStatuses": {
+        "under_review": "Under IMBC review",
+        "pending_changes": "Changes under review",
+        "returned": "Needs revision",
+        "verified": "Verified",
+        "draft": "Draft"
+      },
+      "profileStatus": "Profile status",
       "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3 or AGAR filters. Use a one-off export.",
       "view": {
         "label": "Catalogue view",

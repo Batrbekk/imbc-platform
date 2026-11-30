@@ -146,27 +146,49 @@ const sectionMetadata = {
   decision: profileOwnReviewDecisionSchema.nullable(),
   items: z.array(evidenceSchema),
 };
+const workbenchFields = {
+  profileId: uuid,
+  organizationName: text(10_000),
+  profileStatus: z.enum(PROFILE_STATUSES),
+  hasPendingChanges: z.boolean(),
+  sections: z.array(z.strictObject(sectionMetadata)).length(SECTION_KINDS.length),
+  canSubmitResult: z.boolean(),
+};
+const workbenchChecks = (
+  value: { sections: { kind: string; reviewRequired: boolean; retainedDecisionId: string | null; items: { subject: { kind: string } }[] }[] },
+  context: z.RefinementCtx,
+) => {
+  if (new Set(value.sections.map((section) => section.kind)).size !== SECTION_KINDS.length)
+    context.addIssue({ code: 'custom', message: 'review_sections_mismatch' });
+  for (const section of value.sections) {
+    if (!section.reviewRequired && section.retainedDecisionId === null)
+      context.addIssue({ code: 'custom', message: 'review_retained_mismatch' });
+    if (section.items.some((item) => item.subject.kind === 'section'))
+      context.addIssue({ code: 'custom', message: 'section_is_not_item' });
+  }
+};
 export const reviewWorkbenchSchema = z
   .strictObject({
-    profileId: uuid,
-    organizationName: text(10_000),
-    profileStatus: z.enum(PROFILE_STATUSES),
-    hasPendingChanges: z.boolean(),
+    ...workbenchFields,
     assignment: z.strictObject({ id: uuid, expertId: uuid, receivedAt: timestamp, assignedAt: timestamp }),
-    sections: z.array(z.strictObject(sectionMetadata)).length(SECTION_KINDS.length),
-    canSubmitResult: z.boolean(),
   })
-  .superRefine((value, context) => {
-    if (new Set(value.sections.map((section) => section.kind)).size !== SECTION_KINDS.length)
-      context.addIssue({ code: 'custom', message: 'review_sections_mismatch' });
-    for (const section of value.sections) {
-      if (!section.reviewRequired && section.retainedDecisionId === null)
-        context.addIssue({ code: 'custom', message: 'review_retained_mismatch' });
-      if (section.items.some((item) => item.subject.kind === 'section'))
-        context.addIssue({ code: 'custom', message: 'section_is_not_item' });
-    }
-  });
+  .superRefine(workbenchChecks);
 export type ReviewWorkbench = z.infer<typeof reviewWorkbenchSchema>;
+/**
+ * REV-02, REV-03 и таблица прав v1.4 (SME видит все профили): любой SME открывает чужую или закрытую проверку только на
+ * просмотр — те же разделы и решения; решения, замечания и Tier остаются у назначенного. Писать по этому чтению нельзя.
+ */
+export const reviewObservationSchema = z
+  .strictObject({
+    ...workbenchFields,
+    canSubmitResult: z.literal(false),
+    assignment: z.strictObject({
+      id: uuid, expertId: uuid.nullable(), expertName: z.string().nullable(), receivedAt: timestamp,
+      assignedAt: timestamp.nullable(), closedAt: timestamp.nullable(),
+    }),
+  })
+  .superRefine(workbenchChecks);
+export type ReviewObservation = z.infer<typeof reviewObservationSchema>;
 const dataBranch = <K extends (typeof SECTION_KINDS)[number], S extends z.ZodType>(kind: K, data: S) =>
   z.strictObject({
     ...sectionMetadata,

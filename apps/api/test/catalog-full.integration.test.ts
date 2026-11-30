@@ -347,6 +347,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const preview=await delivery.preview(actors.director,selected);
   expect(preview.profileCount).toBe(visible.total);expect(preview.selectionBasis).toBe('visible_verified_products');
  });
+ it('A01b Abai 13.11 #26: expert and director read the full unpublished profile; operator and observer get 404',async()=>{
+  for(const role of['expert','director'] as const){
+   const response=await http.get('/api/v1/catalog/companies/'+draft.profile,role);expect(response.status).toBe(200);
+   const c=catalogInternalCompanySchema.parse(await response.json());expect(c.published).toBeNull();
+   const main=c.selectedSections.find(s=>s.kind==='main_information')!;expect(main.basis).not.toBe('missing');expect(main.data).not.toBeNull();
+  }
+  for(const role of['operator','observer'] as const){
+   const response=await http.get('/api/v1/catalog/companies/'+draft.profile,role);expect(response.status).toBe(404);
+   expect(JSON.stringify(await response.json())).not.toContain('selectedSections');
+   await expect(catalog.company(draft.profile,role,actors[role])).rejects.toMatchObject({status:404});
+  }
+ });
+ it('A01c REV-04: IMBC roles filter the catalogue by profile status; operator and observer are refused',async()=>{
+  const status=(await pool.query('select status from manufacturer_profile where id=$1',[draft.profile])).rows[0].status as string;
+  const bucket=status==='submitted'||status==='under_review'?'under_review':status;
+  for(const actor of[actors.expert,actors.director,actors.administrator]){
+   const own=await catalog.search(filter({profileStatus:bucket}),'all',actor);expect(ids(own)).toContain(draft.profile);expect(ids(own)).not.toContain(g.profile);
+   const verified=await catalog.search(filter({profileStatus:'verified,pending_changes'}),'all',actor);expect(ids(verified)).toContain(g.profile);expect(ids(verified)).not.toContain(draft.profile);
+  }
+  for(const actor of[actors.operator,actors.observer]){
+   await expect(catalog.search(filter({profileStatus:'draft'}),'visible',actor)).rejects.toMatchObject({status:403});
+   expect((await http.get('/api/v1/catalog/search?profileStatus=draft',actor.role)).status).toBe(403);
+  }
+  await expect(delivery.preview(actors.operator,filter({profileStatus:'verified'}))).rejects.toMatchObject({status:403});
+  await expect(delivery.preview(actors.expert,filter({profileStatus:'verified'}))).resolves.toMatchObject({contractVersion:2});
+ });
  it('A02 stale blocked actor is denied before reads and storage IO',async()=>{
   const before={...storageCalls};await pool.query("update user_accounts set state='blocked' where id=$1",[actors.operator.id]);
   try{await expect(catalog.search(filter(),'visible',actors.operator)).rejects.toMatchObject({status:403});await expect(delivery.export(actors.operator,filter(),'csv')).rejects.toMatchObject({status:403});}finally{await pool.query("update user_accounts set state='active' where id=$1",[actors.operator.id]);}

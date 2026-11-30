@@ -5,6 +5,7 @@ import {
   reviewAssignmentMetadataSchema,
   reviewExpertOptionsSchema,
   reviewWorkbenchSchema,
+  reviewObservationSchema,
   reviewSectionReadSchema,
   reviewSectionDecisionResultSchema,
   reviewSubmitResultSchema,
@@ -21,6 +22,7 @@ export const reviewKeys = {
     ["review-workflow", "queue", admin ? "assignment" : "operational", query] as const,
   workbench: (id: string) => ["review-workflow", "assignment", id] as const,
   section: (id: string, kind: SectionKind) => ["review-workflow", "assignment", id, kind] as const,
+  observation: (id: string) => ["review-workflow", "observation", id] as const,
 };
 const route = (id: string) => `/v1/reviews/assignments/${encodeURIComponent(id)}`;
 export const reviewsApi = {
@@ -42,6 +44,10 @@ export const reviewsApi = {
   open: async (id: string) => reviewWorkbenchSchema.parse(await api(`${route(id)}/open`, { method: "POST", json: {} })),
   section: async (id: string, kind: SectionKind, signal?: AbortSignal, preview = false) =>
     reviewSectionReadSchema.parse(await api(`${route(id)}/sections/${kind}${preview ? "?preview=1" : ""}`, { signal })),
+  // REV-02, REV-03: чужая или закрытая проверка — только просмотр.
+  view: async (id: string, signal?: AbortSignal) => reviewObservationSchema.parse(await api(`${route(id)}/view`, { signal })),
+  viewSection: async (id: string, kind: SectionKind, signal?: AbortSignal) =>
+    reviewSectionReadSchema.parse(await api(`${route(id)}/view/sections/${kind}`, { signal })),
   preview: async (id: string, signal?: AbortSignal) =>
     manufacturerPreviewSchema.parse(await api(`${route(id)}/operator-preview`, { signal })),
   decide: async (id: string, value: ReviewSectionDecisionInput) =>

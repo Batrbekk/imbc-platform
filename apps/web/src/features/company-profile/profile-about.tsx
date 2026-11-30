@@ -159,7 +159,18 @@ export function ProfileAbout({ company, view, work, cooperation = true }: {
     </>
   );
 
-  const categoryBody: ReactNode = (
+  // Неопубликованный профиль (ответ Абая 13.11 №26): статус анкеты и даты; признаков публикации нет.
+  const categoryBody: ReactNode = view.unpublished ? (
+    <>
+      <Kv label={profile("status")}>
+        <Badge label={profile(`statusValue.${view.unpublished}`)} tone={view.unpublished === "returned" ? "warning" : "neutral"} />
+        <KvNote>{old("notPublished")}</KvNote>
+      </Kv>
+      {"profileRegisteredAt" in company ? (
+        <Kv label={profile("registeredAt")}>{portal.date(company.profileRegisteredAt)}</Kv>
+      ) : null}
+    </>
+  ) : (
     <>
       <Kv label={t("kv.verified")}>
         <Badge label={t("verifiedImbc")} tone="success" />

@@ -4,9 +4,12 @@ import {
   type CatalogInternalCompany,
   type CatalogPublicCompany,
   type CatalogVerifiedSections,
+  COMMODITY_GROUPS,
   type CompanyPage,
   entryDisplayName,
   type Locale,
+  PROFILE_STATUSES,
+  type ProfileStatus as ProfileLifecycle,
   type ProfileTier,
   type Role,
   type UpdateStatus,
@@ -25,6 +28,7 @@ export const isProfileTab = (value: string | null): value is ProfileTab =>
 
 /** Плашка шапки (`profileStatusBadges`): вид и данные; подпись и тон выбирает компонент шапки. */
 export type ProfileStatus =
+  | { kind: "profile"; status: ProfileLifecycle }
   | { kind: "verified" }
   | { kind: "tier"; tier: ProfileTier }
   | { kind: "eondiris" }
@@ -43,7 +47,96 @@ export type ProfileView = {
   counts: { products: number; docs: number; contacts: number };
   /** Проверенные разделы; у старой карточки без `contractVersion` — `null`. */
   verified: CatalogVerifiedSections | null;
+  /**
+   * Профиль не опубликован (нет в проекции видимых): статус анкеты. Разделы — текущие редакции внутреннего чтения
+   * сотрудника IMBC, а не проверенные; Tier, актуальности и обследования у такой карточки нет (ответ Абая 13.11 №26).
+   */
+  unpublished?: ProfileLifecycle;
 };
+
+/**
+ * Неопубликованный профиль в той же рамке OP-03 (ответ Абая 13.11 №26: эксперт и директор IMBC читают в каталоге и на
+ * странице компании все профили, включая Draft, Returned и профили с красным due diligence). Источник — внутреннее
+ * чтение `view: "internal"` с текущими редакциями разделов; проекцию видимых профилей это не затрагивает. Отсутствующий
+ * раздел — пустой. Признаков публикации (Tier, актуальность, обследование, «N из 3») у такой карточки нет: `profileView`
+ * с `unpublished` их не показывает.
+ */
+export function unpublishedCard(
+  internal: CatalogInternalCompany,
+  locale: string,
+  focalPoint: boolean,
+): { company: CatalogPublicCompany; status: ProfileLifecycle } {
+  const pick = <K extends keyof CatalogVerifiedSections>(kind: K) =>
+    internal.selectedSections.find((section) => section.kind === kind)?.data ?? null;
+  const main = (pick("main_information") as CatalogVerifiedSections["main_information"] | null) ?? {
+    description: null, logo: null, website: null, companyPhone: null, contactEmail: null, regions: [], sites: [],
+    legalInformation: { legalName: null, alternativeName: null, legalForm: null, directorFullName: null, stateRegisteredOn: null,
+      legalAddress: null, founders: [], oked: [] },
+    registry: { registered: null, firstInclusionOn: null },
+  };
+  const people = internal.selectedSections.find((section) => section.kind === "contacts");
+  const all = people?.kind === "contacts" ? (people.data?.contacts ?? []) : [];
+  const complete = (c: (typeof all)[number]) => !!(c.fullName && c.position && c.email && c.phone);
+  const focal = focalPoint ? all.find((c) => c.isFocalPoint && complete(c)) : undefined;
+  const products = (pick("products") as CatalogVerifiedSections["products"] | null) ?? {
+    lines: [], extract: null, selectedReferences: { commodityTypes: [], tnVed: [], kpved: [], units: [] },
+  };
+  const groups = new Set<string>(products.selectedReferences.commodityTypes.flatMap((type) => (type.group ? [type.group.code] : [])));
+  const tnved = [...new Set(products.lines.flatMap((line) => (line.tnVedCode ? [line.tnVedCode] : [])))];
+  const name = internalProfileName(internal, locale) ?? internal.bin;
+  const verified: CatalogVerifiedSections = {
+    main_information: main,
+    contacts: {
+      contacts: all
+        .filter((c) => c !== focal)
+        .map(({ fullName, position, email, phone, roleId }) => ({ fullName, position, email, phone, roleId, role: null })),
+    },
+    personnel: (pick("personnel") as CatalogVerifiedSections["personnel"] | null) ?? {
+      managersCount: null, engineersCount: null, productionWorkersCount: null, nonresidentCount: null, totalHeadcount: null,
+      organisationCharts: [], cvs: [],
+    },
+    products,
+    production: (pick("production") as CatalogVerifiedSections["production"] | null) ?? {
+      areaSqm: null, workshopCount: null, utilisationPercent: null, processes: [], photos: [], equipment: [],
+    },
+    certificates: (pick("certificates") as CatalogVerifiedSections["certificates"] | null) ?? { certificates: [] },
+    documents: (pick("documents") as CatalogVerifiedSections["documents"] | null) ?? { documents: [] },
+  };
+  const status = PROFILE_STATUSES.find((value) => value === internal.profileStatus) ?? "draft";
+  return {
+    status,
+    company: {
+      contractVersion: 2,
+      view: "public",
+      profileId: internal.profileId,
+      bin: internal.bin,
+      nameRu: internal.nameRu ?? main.legalInformation.legalName ?? name,
+      nameEn: internal.nameEn ?? main.legalInformation.alternativeName ?? main.legalInformation.legalName ?? name,
+      legalName: main.legalInformation.legalName,
+      suppliedNameEn: main.legalInformation.alternativeName,
+      region: "",
+      regions: [],
+      commodityGroups: COMMODITY_GROUPS.filter((group) => groups.has(group)),
+      tnvedCodes: tnved,
+      mainTnved: null,
+      headcountTotal: verified.personnel.totalHeadcount,
+      certificates: [],
+      // Признаки публикации у неопубликованного профиля не показываются (`unpublished`), значения ниже — заглушки типа.
+      siteSurveyed: false,
+      tier: "tier_1",
+      unifiedRegister: main.registry.registered === true,
+      worksWithCount: 0,
+      updateStatus: "active",
+      pendingChanges: false,
+      verifiedAt: internal.verifiedAt ?? internal.profileRegisteredAt,
+      companyPhone: main.companyPhone,
+      companyEmail: main.contactEmail,
+      ...(focalPoint ? { focalPoint: focal ? { fullName: focal.fullName!, position: focal.position!, email: focal.email!, phone: focal.phone! } : null } : {}),
+      profileRegisteredAt: internal.profileRegisteredAt,
+      verifiedSections: verified,
+    },
+  };
+}
 
 /** Название на языке интерфейса и второе: en — nameEn, kk и ru — nameRu. */
 export function companyNames(company: CompanyPage, locale: string): [string, string] {
@@ -57,7 +150,11 @@ export function internalProfileName(company: CatalogInternalCompany, locale: str
 }
 
 /** Строка `profileView`: «Проверен IMBC» → тир → e-Ondiris → актуальность → обследование → ожидающие изменения (OPR-11). */
-function statusesOf(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null): ProfileStatus[] {
+function statusesOf(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null,
+  unpublished?: ProfileLifecycle): ProfileStatus[] {
+  // Неопубликованный профиль: статус анкеты вместо признаков публикации (ответ Абая 13.11 №26).
+  if (unpublished)
+    return [{ kind: "profile", status: unpublished }, ...(verified?.main_information.registry.registered === true ? [{ kind: "eondiris" } as const] : [])];
   const items: ProfileStatus[] = [
     // Страница читает только проекцию видимых профилей: показанная карточка проверена.
     { kind: "verified" },
@@ -220,6 +317,7 @@ export function profileView(
   company: CompanyPage | CatalogPublicCompany,
   locale: Locale,
   rights: ProfileRights = NO_RIGHTS,
+  unpublished?: ProfileLifecycle,
 ): ProfileView {
   const verified = "verifiedSections" in company ? company.verifiedSections : null;
   const labels = verified?.main_information.regions.map((region) => entryDisplayName(region.names, locale, region.code)) ?? [];
@@ -228,7 +326,7 @@ export function profileView(
     name: companyNames(company, locale)[0],
     bin: company.bin,
     regions: labels.length ? labels : codes,
-    statuses: statusesOf(company, verified),
+    statuses: statusesOf(company, verified, unpublished),
     counts: {
       // Строки таблицы: позиции профиля и (для оператора) убранные позиции Tier 3.
       products:
@@ -239,6 +337,7 @@ export function profileView(
       contacts: contactCount(company, verified, rights),
     },
     verified,
+    ...(unpublished ? { unpublished } : {}),
   };
 }
 

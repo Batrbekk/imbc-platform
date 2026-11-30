@@ -34,7 +34,10 @@ function StatusBadge({ status }: { status: ProfileStatus }) {
   const t = useTranslations("portal.company");
   const catalogue = useTranslations("portal.catalogue");
   const company = useTranslations("company");
+  const profile = useTranslations("profile");
   switch (status.kind) {
+    case "profile":
+      return <Badge label={profile(`statusValue.${status.status}`)} tone={status.status === "returned" ? "warning" : "neutral"} />;
     case "verified":
       return <Badge label={t("verifiedImbc")} tone="success" />;
     case "tier":

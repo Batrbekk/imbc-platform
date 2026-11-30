@@ -8,7 +8,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import type { Me } from "@/lib/session";
 import { useFormat } from "@/i18n/format";
 import { PageTitle } from "@/components/app/page-title";
@@ -112,6 +112,11 @@ export function TaskDrawer({
             <Link className={buttonClass({ primary: true })} state={origin} to={entry(r)}>
               {t("open")}
             </Link>
+          ) : r && observable(r, client.id, client.manager) ? (
+            // REV-02, REV-03: чужая или закрытая проверка анкеты — любому SME только на просмотр.
+            <Link className={buttonClass({})} state={origin} to={observe(r)}>
+              {t("view")}
+            </Link>
           ) : null}
         </>
       }
@@ -170,8 +175,9 @@ export function TaskDrawer({
                 className="space-y-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (choice && note.trim())
-                    void change(r, "assign", { expertId: choice, comment: note.trim() }).then(() => {
+                  // REV-01: комментарий руководителя необязателен.
+                  if (choice)
+                    void change(r, "assign", { expertId: choice, ...(note.trim() ? { comment: note.trim() } : {}) }).then(() => {
                       setChoice("");
                       setNote("");
                     });
@@ -196,12 +202,12 @@ export function TaskDrawer({
                     ))}
                   <label>
                     {t("comment")}
-                    <textarea required maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+                    <textarea maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
                   </label>
                   <Button
                     type="submit"
                     primary
-                    disabled={!choice || !note.trim()}
+                    disabled={!choice}
                     label={t(r.owner ? "reassign" : "assign")}
                   />
                 </fieldset>
@@ -264,6 +270,11 @@ export function TaskDrawer({
     </Panel>
   );
 }
+/** Чужая (взятая другим SME) или закрытая проверка анкеты: открывается только на просмотр (REV-02, REV-03). */
+const observable = (r: SmeTaskItem, me: string, manager: boolean) =>
+  !manager && (r.kind === "initial_profile" || r.kind === "profile_changes") &&
+  (r.closedAt !== null || (r.owner !== null && r.owner.id !== me));
+const observe = (r: SmeTaskItem) => `/reviews/assignments/${r.id}?view=1`;
 type QueueDraft = { kind: string; owner: string; sort: string };
 /** Short task number of the prototype (`TASK-0101`): the tail of the task id, which the server search matches. */
 const taskNumber = (id: string) => "TASK-" + id.slice(-6).toUpperCase();
@@ -275,6 +286,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
     common = useTranslations("common"),
     t = useTranslations("smeTasks"),
     users = useTranslations("adminUsers"),
+    locale = useLocale(),
     [p, set] = useSearchParams(),
     navigate = useNavigate(),
     [busy, setBusy] = useState(false),
@@ -341,6 +353,15 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   const actions = (r: SmeTaskItem) => {
     const own = r.owner?.id === client.id,
       menu = [{ id: "task-details", label: t("details"), icon: "eye", onSelect: () => details(r) }];
+    if (!small && observable(r, client.id, manager))
+      menu.push({
+        id: "task-view",
+        label: t("view"),
+        icon: "eye",
+        onSelect: () => {
+          void navigate(observe(r), { state: { from: "/reviews?" + p } });
+        },
+      });
     if (!small && !r.closedAt) {
       if (manager)
         menu.push({
@@ -391,6 +412,20 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       </>
     );
   };
+  // Третья строка прототипа (`task-views.js` `summary`): правки — «Изменено разделов: N», обследование — адрес
+  // площадки, AGAR — продукция; нет данных — тип задачи.
+  const summary = (r: SmeTaskItem) => {
+    const s = r.summary;
+    if (r.kind === "initial_profile") return t("initialSummary");
+    if (r.kind === "due_diligence") return t("ddSummary");
+    if (r.kind === "profile_changes" && s?.changedSections != null) return t("changed", { n: f.number(s.changedSections) });
+    if (r.kind === "site_inspection" && s?.site) return s.site;
+    if (r.kind === "agar_assessment" && s?.product) {
+      const name = locale === "en" ? (s.product.nameEn ?? s.product.nameRu) : (s.product.nameRu ?? s.product.nameEn);
+      if (name) return name;
+    }
+    return t(r.kind);
+  };
   const name = (r: SmeTaskItem) => (
     <div className="task-subject">
       <button type="button" className="sme-link" onClick={() => details(r)}>
@@ -400,9 +435,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
         {r.bin ? t("bin") + " " + r.bin + ", " : ""}
         <span title={r.id}>{taskNumber(r.id)}</span>
       </small>
-      <span>
-        {r.kind === "initial_profile" ? t("initialSummary") : r.kind === "due_diligence" ? t("ddSummary") : t(r.kind)}
-      </span>
+      <span data-task-summary="">{summary(r)}</span>
     </div>
   );
   const owner = (r: SmeTaskItem) =>

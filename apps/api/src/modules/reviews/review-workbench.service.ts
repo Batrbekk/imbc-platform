@@ -3,12 +3,14 @@ import {
   reviewFieldTargets,
   manufacturerPreviewSchema,
   reviewWorkbenchSchema,
+  reviewObservationSchema,
   reviewSectionReadSchema,
   reviewSectionDecisionInputSchema,
   reviewSectionDecisionResultSchema,
   reviewSubmitResultSchema,
   type SectionKind,
   type ReviewWorkbench,
+  type ReviewObservation,
   type ReviewSectionRead,
   type ReviewSectionDecisionResult,
   type ReviewSubmitResult,
@@ -116,7 +118,29 @@ export class ReviewWorkbenchService {
       assignmentId,
       async (tx, graph) => {
         if (!preview) requireOpened(graph);
-        const workbench = await this.workbench(tx, graph);
+        return this.sectionRead(tx, graph, kind, (await this.workbench(tx, graph)).sections);
+      },
+      { authorizationAction: 'profile.read', route: 'v1/reviews/assignments/:id/sections/:kind', ip },
+    );
+  }
+  /** REV-02, REV-03: чужая или закрытая проверка — только просмотр, для любого SME. */
+  view(actor: AuthUser, assignmentId: string, ip: string | null = null): Promise<ReviewObservation> {
+    return this.review.observe(actor, assignmentId, (tx, graph) => this.observation(tx, graph), {
+      route: 'v1/reviews/assignments/:id/view',
+      ip,
+    });
+  }
+  viewSection(actor: AuthUser, assignmentId: string, rawKind: string, ip: string | null = null): Promise<ReviewSectionRead> {
+    if (!isUuid(assignmentId) || !SECTION_KINDS.includes(rawKind as SectionKind)) throw notFound();
+    const kind = rawKind as SectionKind;
+    return this.review.observe(
+      actor,
+      assignmentId,
+      async (tx, graph) => this.sectionRead(tx, graph, kind, (await this.observation(tx, graph)).sections),
+      { route: 'v1/reviews/assignments/:id/view/sections/:kind', ip },
+    );
+  }
+  private async sectionRead(tx: Database, graph: LockedProfileReview, kind: SectionKind, metadata: ReviewWorkbench['sections']) {
         const mapped = graph.map.find((section) => section.kind === kind)!;
         const handler = this.handlers.get(kind)!;
         const version = async (revisionId: string) => {
@@ -157,12 +181,9 @@ export class ReviewWorkbenchService {
         const candidate = await version(mapped.revisionId);
         return parseResponse(
           reviewSectionReadSchema,
-          { ...workbench.sections.find((section) => section.kind === kind)!, ...candidate, accepted },
+          { ...metadata.find((section) => section.kind === kind)!, ...candidate, accepted },
           'раздел рассмотрения',
         );
-      },
-      { authorizationAction: 'profile.read', route: 'v1/reviews/assignments/:id/sections/:kind', ip },
-    );
   }
   operatorPreview(actor: AuthUser, assignmentId: string, ip: string | null = null) {
     return this.review.inspect(
@@ -245,6 +266,31 @@ export class ReviewWorkbenchService {
   }
 
   private async workbench(tx: Database, graph: LockedProfileReview): Promise<ReviewWorkbench> {
+    const assignment = (
+      await tx.execute(sql`
+      select id,expert_id as "expertId",to_char(received_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "receivedAt",
+        to_char(assigned_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "assignedAt"
+      from review_assignment where id=${graph.assignment.id} and profile_id=${graph.profile.id} and organization_id=${graph.profile.organizationId}`)
+    ).rows[0];
+    return parseResponse(reviewWorkbenchSchema, { ...(await this.body(tx, graph)), assignment }, 'рабочее рассмотрение');
+  }
+  /** Просмотр чужой или закрытой проверки: назначенный, даты и решения; отправить результат по нему нельзя. */
+  private async observation(tx: Database, graph: LockedProfileReview): Promise<ReviewObservation> {
+    const ts = (column: string) => sql`to_char(${sql.identifier('a')}.${sql.identifier(column)} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+    const assignment = (
+      await tx.execute(sql`
+      select a.id,a.expert_id as "expertId",nullif(u.full_name,'') as "expertName",${ts('received_at')} as "receivedAt",
+        ${ts('assigned_at')} as "assignedAt",${ts('closed_at')} as "closedAt"
+      from review_assignment a left join user_accounts u on u.id=a.expert_id
+      where a.id=${graph.assignment.id} and a.profile_id=${graph.profile.id} and a.organization_id=${graph.profile.organizationId}`)
+    ).rows[0];
+    return parseResponse(
+      reviewObservationSchema,
+      { ...(await this.body(tx, graph)), canSubmitResult: false, assignment },
+      'просмотр рассмотрения',
+    );
+  }
+  private async body(tx: Database, graph: LockedProfileReview) {
     const facts = await profileReviewEvidence(tx, graph);
     const rows = (
       await tx.execute<{ id: string; state: string; completeness: string }>(sql`
@@ -252,23 +298,14 @@ export class ReviewWorkbenchService {
       where id=any(${sql.param(graph.map.map((section) => section.revisionId))}::uuid[])
       and organization_id=${graph.profile.organizationId}`)
     ).rows;
-    const assignment = (
-      await tx.execute(sql`
-      select id,expert_id as "expertId",to_char(received_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "receivedAt",
-        to_char(assigned_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "assignedAt"
-      from review_assignment where id=${graph.assignment.id} and profile_id=${graph.profile.id} and organization_id=${graph.profile.organizationId}`)
-    ).rows[0];
     const organizationName = (
       await tx.execute<{ name: string }>(sql`select name from organizations where id=${graph.profile.organizationId}`)
     ).rows[0]!.name;
-    return parseResponse(
-      reviewWorkbenchSchema,
-      {
+    return {
         profileId: graph.profile.id,
         organizationName,
         profileStatus: graph.profile.status,
         hasPendingChanges: graph.assignment.submissionMode === 'verified_changes',
-        assignment,
         sections: SECTION_KINDS.map((kind) => {
           const mapped = graph.map.find((section) => section.kind === kind)!;
           const row = rows.find((revision) => revision.id === mapped.revisionId)!;
@@ -310,8 +347,6 @@ export class ReviewWorkbenchService {
               )
             );
           }),
-      },
-      'рабочее рассмотрение',
-    );
+    };
   }
 }

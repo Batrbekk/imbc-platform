@@ -86,12 +86,29 @@ describe("exact submitted SME workbench REV05–09", () => {
     const api = stubReview("expert", {}, f);
     const { user } = mount();
     await screen.findByText("Submitted manufacturer description");
-    expect(await screen.findByText("company-mark.png")).toBeTruthy();
+    // REV-05, карточка «Бренд и описание» прототипа: недоступные байты логотипа не показываются и не скачиваются.
+    expect(document.querySelector('img[src*="' + logo.fileId + '"]')).toBeNull();
     expect(document.querySelector('a[href*="' + logo.fileId + '"]')).toBeNull();
     await user.click(screen.getByRole("button", { name: en.smeReview.accept }));
     expect(
       api.mock.calls.some(([path, init]) => String(path).endsWith("/section-decision") && init?.method === "POST"),
     ).toBe(false);
+  });
+  it("REV-05: the section body uses the prototype's profile cards; the manufacturer's login address is not shown", async () => {
+    const f = reviewFixture(),
+      main = f.sections.main_information;
+    if (main.kind !== "main_information") throw Error();
+    main.data.loginEmail = "producer-login@review.local";
+    stubReview("expert", {}, f);
+    mount();
+    await screen.findAllByText("Demo city, Demo submitted factory address");
+    const section = active(en.profileEditor.sections.main_information);
+    const titles = Array.from(section.querySelectorAll(".profile-card.mfr-card h3"), (node) => node.textContent);
+    expect(titles).toEqual([en.manufacturerProfileWorkspace.brand, en.profileView.legal, en.manufacturerProfileWorkspace.connection]);
+    expect(within(section).queryByText("producer-login@review.local")).toBeNull();
+    expect(within(section).queryByText(en.profileView.loginEmail)).toBeNull();
+    // The decision block and field remarks stay under the section.
+    expect(within(section).getByRole("region", { name: en.reviewWorkflow.sectionDecision })).toBeTruthy();
   });
   it("REV-06: explains why a section with an undecided document cannot be accepted yet", async () => {
     stubReview("expert");
@@ -224,7 +241,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         f,
       );
       mount();
-      await screen.findByText("Demo submitted factory address");
+      await screen.findAllByText("Demo city, Demo submitted factory address");
       expect(api.mock.calls.some(([url, opts]) => String(url).startsWith(REVIEW_API) && opts?.method === "POST")).toBe(
         false,
       );
@@ -274,7 +291,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       f,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: en.smeReview.preview }));
     await within(await screen.findByRole("dialog")).findByRole("heading", { name: REVIEW_NAME });
     await user.keyboard("{Escape}");
@@ -304,7 +321,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         api = stubReview();
       const { user } = mount(locale);
       await screen.findByRole("heading", { name: messages.reviewWorkflow.reviewTitle.replace("{name}", REVIEW_NAME) });
-      await screen.findByText("Demo submitted factory address");
+      await screen.findAllByText("Demo city, Demo submitted factory address");
       expect(api.mock.calls.filter(([url]) => String(url).includes(`${REVIEW_API}/sections/`))).toHaveLength(7);
       expect(
         api.mock.calls.some(
@@ -317,23 +334,31 @@ describe("exact submitted SME workbench REV05–09", () => {
       await user.click(
         screen.getByRole("button", { name: new RegExp(`^${messages.profileEditor.sections.products}`) }),
       );
+      // REV-05: таблица продукции прототипа; подробности позиции — в панели «Просмотреть».
       const products = within(active(messages.profileEditor.sections.products));
       await products.findByText("0012345678");
-      expect(products.getByText("Demo held product certificate — Demo cert 003")).toBeTruthy();
       expect(products.getByText((content) => content.replace(/\D/g, "") === "9007199254740993125")).toBeTruthy();
+      await user.click(active(messages.profileEditor.sections.products).querySelector("[data-row-menu]") as HTMLElement);
+      await user.click(await screen.findByRole("menuitem", { name: messages.profileView.view }));
+      const details = within(await screen.findByRole("dialog"));
+      expect(details.getByText("Demo held product certificate, Demo cert 003")).toBeTruthy();
+      await user.keyboard("{Escape}");
       await user.click(
         screen.getByRole("button", { name: new RegExp(`^${messages.profileEditor.sections.production}`) }),
       );
       expect(
         within(active(messages.profileEditor.sections.production)).getByText(
-          locale === "en" ? "Demo submitted pump — 0012345678" : "Демо насос — 0012345678",
+          locale === "en" ? "Demo submitted pump" : "Демо насос",
         ),
       ).toBeTruthy();
       await user.click(
         screen.getByRole("button", { name: new RegExp(`^${messages.profileEditor.sections.personnel}`) }),
       );
-      const link = within(active(messages.profileEditor.sections.personnel)).getByRole("link");
+      // Файл — «Просмотреть» прототипа: панель просмотра в сеансе специалиста IMBC со ссылкой на закреплённую версию.
+      await user.click(within(active(messages.profileEditor.sections.personnel)).getAllByRole("button", { name: messages.profileView.view })[0]!);
+      const link = within(await screen.findByRole("dialog")).getByRole("link");
       expect(link.getAttribute("href")).toBe(`/api/v1/files/${uuid(830)}/content?version=2`);
+      await user.keyboard("{Escape}");
       expect(screen.queryByRole("button", { name: messages.profileEditor.edit })).toBeNull();
     },
   );
@@ -370,7 +395,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
     await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.rejected);
@@ -423,10 +448,10 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Certificates ·/ }));
     const certificates = within(active(en.profileEditor.sections.certificates));
-    expect(certificates.getByText(en.profileRecords.status.not_held)).toBeTruthy();
+    expect((certificates.getByRole("checkbox", { name: en.profileView.declareAbsence }) as HTMLInputElement).checked).toBe(true);
     expect(certificates.getAllByRole("combobox")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: /^Production ·/ }));
     const production = within(active(en.profileEditor.sections.production));
@@ -438,7 +463,7 @@ describe("exact submitted SME workbench REV05–09", () => {
   it("rejected section needs its comment and does not send an invalid request", async () => {
     const api = stubReview(),
       { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.rejected);
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.saveDecision }));
@@ -490,7 +515,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.verified);
     await user.type(panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }), "Demo preserved intent");
@@ -517,7 +542,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     doc.data.documents[0]!.file = { ...doc.data.documents[0]!.file!, contentAvailable: false, canDownload: false };
     stubReview("expert", {}, fixture);
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
     expect(panel.queryByRole("link")).toBeNull();
@@ -582,7 +607,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       });
       const api = stubReview("expert", {}, fixture),
         { user } = mount(locale);
-      await screen.findByText("Demo submitted factory address");
+      await screen.findAllByText("Demo city, Demo submitted factory address");
       await user.click(
         screen.getByRole("button", { name: new RegExp(`^${messages.profileEditor.sections.documents}`) }),
       );
@@ -597,7 +622,8 @@ describe("exact submitted SME workbench REV05–09", () => {
       expect(decision.queryByRole("textbox")).toBeNull();
       expect(decision.queryByRole("combobox")).toBeNull();
       expect(decision.queryByRole("button", { name: messages.reviewWorkflow.saveDecision })).toBeNull();
-      expect(panel.getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(832)}/content?version=2`);
+      await user.click(panel.getAllByRole("button", { name: messages.profileView.view })[0]!);
+      expect(within(await screen.findByRole("dialog")).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(832)}/content?version=2`);
       expect(
         api.mock.calls.some(([url, init]) => String(url).endsWith("/section-decision") || init?.method === "PUT"),
       ).toBe(false);
@@ -655,7 +681,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
     expect(panel.getByRole("combobox", { name: en.reviewWorkflow.sectionOutcome }).textContent).toContain(
@@ -736,7 +762,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
     expect(panel.getByText("Demo final OWN source comment", { selector: "p" })).toBeTruthy();
@@ -806,7 +832,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         { path: "/reviews", element: <h1>Demo queue</h1> },
       ],
     });
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await nextUser.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const retained = within(
       within(active(en.profileEditor.sections.documents)).getByRole("region", {
@@ -867,7 +893,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),
     );
@@ -912,7 +938,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await user.type(panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }), "Demo unsaved");
     expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
@@ -955,7 +981,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     const w = en.reviewWorkflow;
     stubReview("expert", {}, decided("contacts"));
     const first = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: en.smeReview.return }).hasAttribute("disabled")).toBe(false),
     );
@@ -1083,13 +1109,13 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(api.mock.calls.filter(([url]) => String(url).includes("/sections/"))).toHaveLength(0);
     fail = false;
     await user.click(screen.getByRole("button", { name: en.common.retry }));
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     expect(api.mock.calls.filter(([url]) => String(url).endsWith("/open"))).toHaveLength(2);
   });
   it("dirty navigation offers Stay and keeps the section comment", async () => {
     stubReview();
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await user.type(
       panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }),
@@ -1111,7 +1137,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     production.data.equipmentPhotos[0] = null;
     stubReview("expert", {}, fixture);
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Production ·/ }));
     const panel = within(active(en.profileEditor.sections.production));
     expect(panel.queryByRole("link")).toBeNull();
@@ -1141,7 +1167,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         fixture,
       );
       const { user } = mount();
-      await screen.findByText("Demo submitted factory address");
+      await screen.findAllByText("Demo city, Demo submitted factory address");
       const panel = within(active(en.profileEditor.sections.main_information));
       await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.verified);
       const comment = panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }) as HTMLTextAreaElement;
@@ -1165,7 +1191,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       );
       await user.click(screen.getByRole("button", { name: /^Main information ·/ }));
       await user.click(panel.getByRole("button", { name: en.reviewWorkflow.reload }));
-      await waitFor(() => expect(screen.queryByText("Demo submitted factory address")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Demo city, Demo submitted factory address")).toBeNull());
       expect(comment.value).toBe("Retain intent after terminal scope change");
       expect(
         within(screen.getByRole("region", { name: en.reviewWorkflow.reload })).getByRole("button", {
@@ -1197,7 +1223,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.verified);
     await user.type(
@@ -1232,7 +1258,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     });
     const api = stubReview("expert", { [`POST ${REVIEW_API}/submit-result`]: problem(403, "forbidden") }, fixture);
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: SUBMIT }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: en.smeReview.publish }),
@@ -1269,14 +1295,14 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.verified);
     await user.type(panel.getByRole("textbox", { name: en.reviewWorkflow.sectionComment }), "Demo own intent");
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.saveDecision }));
     await panel.findByText(en.reviewWorkflow.errors.forbidden);
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.reload }));
-    await waitFor(() => expect(screen.queryByText("Demo submitted factory address")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Demo city, Demo submitted factory address")).toBeNull());
     expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
     expect(api.mock.calls.filter(([url]) => String(url).endsWith("/section-decision"))).toHaveLength(1);
   });
@@ -1306,7 +1332,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       fixture,
     );
     const { user } = mount();
-    await screen.findByText("Demo submitted factory address");
+    await screen.findAllByText("Demo city, Demo submitted factory address");
     const panel = within(active(en.profileEditor.sections.main_information));
     await choose(user, panel, en.reviewWorkflow.sectionOutcome, en.reviewWorkflow.outcome.verified);
     await user.type(

@@ -41,6 +41,12 @@ describe('REV-01/02, IMBC-09/16/21: SME queue contracts', () => {
     ).toBe('993992839223982398');
     expect(smeTaskActionSchema.safeParse({ expectedRevision: '1', expertId: u }).success).toBe(false);
   });
+  it('REV-01: the assignment comment is optional, still capped at 2000 characters', () => {
+    for (const comment of [undefined, null, '', '   '])
+      expect(smeAssignTaskSchema.safeParse({ expectedRevision: '1', expertId: u, comment }).success).toBe(true);
+    expect(smeAssignTaskSchema.parse({ expectedRevision: '1', expertId: u, comment: '  Note ' }).comment).toBe('Note');
+    expect(smeAssignTaskSchema.safeParse({ expectedRevision: '1', expertId: u, comment: 'x'.repeat(2001) }).success).toBe(false);
+  });
   it('distinguishes a known empty working queue from absent annual program data', () => {
     const overview = {
       free: 0,

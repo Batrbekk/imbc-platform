@@ -822,37 +822,59 @@ describe("внутренняя карточка без публикации и �
     expect(within(sections).getByText("Current draft")).toBeTruthy();
     expect(within(sections).getAllByText("No data submitted")).toHaveLength(6);
   });
-  it("внутренняя карточка без публикации — сведения и ссылка на записи IMBC", async () => {
-    open("director", internalCard(null), `/companies/${ID}?tab=docs`);
+  // Ответ Абая 13.11 №26: эксперт и директор читают неопубликованный профиль целиком — та же рамка OP-03 по текущим
+  // редакциям внутреннего чтения; признаков публикации (Tier, актуальность, «N из 3», PDF) у неё нет.
+  const unpublished = () => {
+    const card = internalCard(null);
+    card.profileStatus = "returned";
+    const main = card.selectedSections.find((s) => s.kind === "main_information")!;
+    if (main.kind !== "main_information" || !main.data) throw new Error("Missing synthetic main section");
+    main.data.legalInformation.legalAddress = "Synthetic returned draft address";
+    const contacts = card.selectedSections.findIndex((s) => s.kind === "contacts");
+    card.selectedSections[contacts] = { kind: "contacts", revisionId: uuid(51), basis: "candidate", state: "submitted", data: { contacts: [
+      { fullName: "Synthetic Focal", position: "Lead", email: "focal@example.local", phone: "+77000000000", roleId: null, isFocalPoint: true },
+      { fullName: "Synthetic Staff", position: null, email: "staff@example.local", phone: null, roleId: null, isFocalPoint: false },
+    ] } };
+    const products = card.selectedSections.findIndex((s) => s.kind === "products");
+    card.selectedSections[products] = { kind: "products", revisionId: uuid(52), basis: "working", state: "working",
+      data: { lines: [line("Synthetic product")], selectedReferences: { commodityTypes: [], tnVed: [], kpved: [], units: [] }, extract: null } };
+    return card;
+  };
+  it("директор: неопубликованный профиль — полная рамка с разделами, статус анкеты, без PDF (ответ Абая 13.11 №26)", async () => {
+    open("director", unpublished(), `/companies/${ID}?tab=docs`);
     const title = await screen.findByRole("heading", { level: 1, name: "Synthetic Works LLP" });
-    const page = title.closest("section") as HTMLElement;
-    expect(page.matches('section[data-screen="OP-03"].profile-page')).toBe(true);
+    const page = title.closest('section[data-screen="OP-03"]') as HTMLElement;
     expect(page.querySelector("nav.profile-breadcrumbs")).toBeTruthy();
-    // Без навигации, липкой панели и якорных разделов.
-    expect(page.querySelector("nav.profile-tabs")).toBeNull();
-    expect(page.querySelector("[data-profile-sticky-bar]")).toBeNull();
-    expect(page.querySelector("[data-profile-section]")).toBeNull();
-    expect(page.querySelector(".profile-statuses")?.textContent).toBe(en.profile.statusValue.verified);
-
-    const card = page.querySelector("section.profile-card") as HTMLElement;
-    expect(card.querySelector("h2")?.textContent).toBe(company.tab.about);
-    const rows = Array.from(card.querySelectorAll(".kv-row")).map((row) => [
-      row.querySelector(".kv-label")?.textContent,
-      row.querySelector(".kv-value")?.textContent,
-    ]);
-    expect(rows).toEqual([
-      [en.company.bin, "900000000001"],
-      [en.profile.status, en.profile.statusValue.verified],
-      [en.profile.registeredAt, "Nov 1, 2026"],
-      [en.company.verifiedAt, "Nov 12, 2026"],
-    ]);
-    expect(within(card).getByText(en.catalogCompany.noPublishedCard)).toBeTruthy();
-    const records = within(card).getByRole("link", { name: en.imbcRecords.open });
-    expect(records.getAttribute("href")).toBe(`/imbc/profiles/${ID}/records`);
+    expect(Array.from(page.querySelectorAll("[data-profile-section]"), (n) => n.getAttribute("data-profile-section")))
+      .toEqual(["about", "products", "production", "docs", "contacts", "interactions"]);
+    expect(Array.from(page.querySelectorAll(".profile-header .profile-statuses .badge, .profile-header .profile-statuses > *"), (n) => n.textContent))
+      .toContain(en.profile.statusValue.returned);
+    expect(page.querySelector(".profile-header")?.textContent).not.toContain(company.verifiedImbc);
+    expect(within(page).getByText("Synthetic returned draft address")).toBeTruthy();
+    expect(within(page).getByText(en.company.notPublished)).toBeTruthy();
+    expect(within(page).queryByText(company.kv.tier)).toBeNull();
+    expect(within(page).getByText("Synthetic product")).toBeTruthy();
+    // Контактное лицо — первым, затем контакты раздела.
+    const contacts = page.querySelector('[data-profile-section="contacts"]') as HTMLElement;
+    expect(within(contacts).getByText("Synthetic Focal")).toBeTruthy();
+    expect(within(contacts).getByText("Synthetic Staff")).toBeTruthy();
+    const interactions = page.querySelector('[data-profile-section="interactions"]') as HTMLElement;
+    const major = Array.from(interactions.querySelectorAll(".kv-row")).find((row) =>
+      row.querySelector(".kv-label")?.textContent === en.directorProfile.majorOperators)!;
+    expect(major.querySelector("a")).toBeNull();
+    expect(document.querySelector('[data-fa="profile-pdf-download"]')).toBeNull();
     expect(document.title).toBe(`Synthetic Works LLP · ${en.common.appName}`);
-    expect(document.querySelectorAll("title")).toHaveLength(1);
   });
-
+  it("эксперт: неопубликованный профиль — панель специалиста со статусом анкеты, без «Изменить Tier»; раздел истории проверок", async () => {
+    open("expert", unpublished());
+    await screen.findByRole("heading", { level: 1, name: "Synthetic Works LLP" });
+    const block = document.querySelector("section.imbc-card.sme-block") as HTMLElement;
+    expect(within(block).getByText(en.profile.statusValue.returned)).toBeTruthy();
+    expect(within(block).queryByText(en.portal.company.smePanel.published)).toBeNull();
+    expect(within(block).queryByRole("button", { name: en.smeTier.title })).toBeNull();
+    expect(document.querySelector('[data-profile-section="history"]')).toBeTruthy();
+    expect(screen.getByText("Synthetic returned draft address")).toBeTruthy();
+  });
   it("IMBC-11: внутренняя карточка говорит сотруднику IMBC, почему операторы не видят компанию", async () => {
     stubApi({
       ...privateFixtures,

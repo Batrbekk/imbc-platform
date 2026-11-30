@@ -41,12 +41,19 @@ export const AGAR_PROGRAM_STATUSES = [
 ] as const;
 
 export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
+/**
+ * REV-04, таблица прав v1.4 (SME — все профили): «Статус профиля» в каталоге сотрудника IMBC, значения прототипа
+ * (`moderation`). Только для ролей, читающих все профили; оператору и наблюдателю сервер отвечает 403 (GEN-08).
+ */
+export const CATALOG_PROFILE_STATUSES = ['under_review', 'pending_changes', 'returned', 'verified', 'draft'] as const;
+export type CatalogProfileStatus = (typeof CATALOG_PROFILE_STATUSES)[number];
 
 export const catalogFilterFields = {
     /** Operator-only selection. No private field is included in catalogue rows or exports. */
     work: csv(z.enum(CATALOG_PRIVATE_WORK)),
     /** Explicitly narrow a staff catalogue to the same published facts as its dashboard. */
     register: z.enum(['published','unpublished']).optional(),
+    profileStatus: csv(z.enum(CATALOG_PROFILE_STATUSES)),
     // Обычные фильтры
     q: z.string().trim().max(200).optional(),
     region: csv(z.string().max(32)),

@@ -7,16 +7,16 @@ import { Button } from "@/components/ui/button";
 import { Button as PortalButton } from "@/portal/ui/button";
 import { useFormat } from "@/i18n/format";
 import { archiveParts, makeArchive, type Available } from "./document-archive-data";
-import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
+import { useFileScope } from "./file-scope";
 
 /** `label` — подпись кнопки прототипа («Скачать все (ZIP)», PP:528) в просмотре раздела. */
 export function DocumentArchive({ files, label }: { files: readonly ProfileFile[]; label?: string }) {
-  const scope=useOwnProfileScope(), parts=archiveParts(files);
+  const scope=useFileScope(), parts=archiveParts(files);
   const key=JSON.stringify([scope.identity,parts.map((part)=>part.map((file)=>file.versionId))]);
   return <ArchiveDownload key={key} parts={parts} label={label}/>;
 }
 function ArchiveDownload({parts,label}:{parts:Available[][];label?:string}) {
-  const t=useTranslations("profileDocuments"),format=useFormat(), scope=useOwnProfileScope(),client=useQueryClient();
+  const t=useTranslations("profileDocuments"),format=useFormat(), scope=useFileScope(),client=useQueryClient();
   const job = useRef<AbortController | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
@@ -32,7 +32,7 @@ function ArchiveDownload({parts,label}:{parts:Available[][];label?:string}) {
     job.current = controller;
     setBusy(true);
     setError(false);
-    const current = () => job.current === controller && isOwnProfileScopeCurrent(client, scope.identity);
+    const current = () => job.current === controller && scope.current(client);
     try {
       const blob = await makeArchive(part, controller.signal, current);
       if (!current()) return;

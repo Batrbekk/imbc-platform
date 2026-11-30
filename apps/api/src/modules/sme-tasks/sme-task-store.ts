@@ -57,6 +57,60 @@ function sources(a: AuthUser) {
  ), ready as (select s.*,o.name company,o.bin,case when s.terminal is not null then s.terminal when s.owner_id is null then 'free' else 'in_progress' end status,${person('u')} owner from src s join manufacturer_profile p on p.id=s.profile_id join organizations o on o.id=p.organization_id left join user_accounts u on u.id=s.owner_id),
  tasks as (select ready.*,jsonb_build_object('id',id,'kind',kind,'profileId',profile_id,'company',company,'bin',bin,'createdAt',created_at,'closedAt',closed_at,'owner',owner,'status',status,'revision',coalesce(revision,0)::text,'threadId',case when ${a.role}='expert' then thread_id end,'productId',case when ${a.role}='expert' then product_id end) item from ready)`;
 }
+type SummaryRow = { id: string; kind: SmeTaskKind; profileId: string; productId: string | null; summary?: unknown };
+/**
+ * Сводка третьей строки задачи (прототип `task-views.js` `summary`): правки — число разделов, которые требуют проверки;
+ * обследование — адрес названной площадки; AGAR — продукция из опубликованной редакции. Отдельные запросы по странице.
+ */
+async function withSummaries<T extends SummaryRow>(tx: Database, items: T[]): Promise<T[]> {
+  const ids = (kind: SmeTaskKind) => items.filter((item) => item.kind === kind).map((item) => item.id);
+  const changes = ids('profile_changes'),
+    surveys = ids('site_inspection'),
+    agar = items.filter((item) => item.kind === 'agar_assessment' && item.productId);
+  const counts = new Map(
+    changes.length
+      ? (
+          await tx.execute<{ id: string; n: number }>(sql`select review_assignment_id as id,count(*) filter(where review_required)::int as n
+            from review_assignment_section where review_assignment_id=any(${sql.param(changes)}::uuid[]) group by review_assignment_id`)
+        ).rows.map((row) => [row.id, row.n])
+      : [],
+  );
+  const sited =
+    surveys.length &&
+    (await tx.execute<{ ok: boolean }>(sql`select to_regclass('public.sme_inspection_site') is not null as ok`)).rows[0]?.ok;
+  const sites = new Map(
+    sited
+      ? (
+          await tx.execute<{ id: string; site: string | null }>(sql`select s.request_id as id,
+            nullif(concat_ws(', ',nullif(trim(ps.city),''),nullif(trim(ps.address),'')),'') as site
+            from sme_inspection_site s join production_site ps on ps.id=s.production_site_id
+            where s.kind='requested' and s.request_id=any(${sql.param(surveys)}::uuid[])`)
+        ).rows.map((row) => [row.id, row.site])
+      : [],
+  );
+  const products = agar.length
+    ? (
+        await tx.execute<{ profileId: string; identityId: string; nameRu: string | null; nameEn: string | null }>(sql`
+          select ps.profile_id as "profileId",pl.identity_id as "identityId",pl.name_ru as "nameRu",pl.name_en as "nameEn"
+          from profile_section ps join product_line pl on pl.section_revision_id=ps.verified_revision_id and pl.organization_id=ps.organization_id
+          where ps.kind='products' and ps.profile_id=any(${sql.param(agar.map((item) => item.profileId))}::uuid[])
+            and pl.identity_id=any(${sql.param(agar.map((item) => item.productId!))}::uuid[])`)
+      ).rows
+    : [];
+  return items.map((item) => {
+    const product = item.kind === 'agar_assessment'
+      ? products.find((row) => row.profileId === item.profileId && row.identityId === item.productId)
+      : undefined;
+    return {
+      ...item,
+      summary: {
+        changedSections: item.kind === 'profile_changes' ? (counts.get(item.id) ?? null) : null,
+        site: item.kind === 'site_inspection' ? (sites.get(item.id) ?? null) : null,
+        product: product ? { nameRu: product.nameRu, nameEn: product.nameEn } : null,
+      },
+    };
+  });
+}
 export async function taskList(tx: Database, a: AuthUser, q: SmeTaskListQuery) {
   const where: SQL[] = [];
   if (q.kind) where.push(sql`kind=${q.kind}`);
@@ -80,8 +134,8 @@ export async function taskList(tx: Database, a: AuthUser, q: SmeTaskListQuery) {
  'tabs',jsonb_build_object('all',count(*),'free',count(*)filter(where ${free}),'mine',count(*)filter(where ${mine}),'done',count(*)filter(where ${done}),'in_progress',count(*)filter(where closed_at is null and owner_id is not null)),
  'assignees',(select coalesce(jsonb_agg(person order by person->>'name',person->>'id'),'[]') from (select ${person('u')}||jsonb_build_object('open',(select count(*) from tasks where owner_id=u.id and closed_at is null)) person from user_accounts u join organizations o on o.id=u.organization_id where u.role='expert' and u.state='active' and o.type='imbc' and u.organization_id=${a.organizationId}::uuid) active),
  'owners',(select coalesce(jsonb_agg(v order by v->>'name',v->>'id'),'[]') from (select distinct owner v from tasks where owner is not null union select ${person('u')} from user_accounts u join organizations o on o.id=u.organization_id where u.state='active' and u.role='expert' and o.type='imbc') people)) v from f`)
-  ).rows[0]!.v;
-  return parseResponse(smeTaskPageSchema, result, 'список задач');
+  ).rows[0]!.v as { items: SummaryRow[] };
+  return parseResponse(smeTaskPageSchema, { ...result, items: await withSummaries(tx, result.items) }, 'список задач');
 }
 export async function taskDetail(tx: Database, a: AuthUser, kind: SmeTaskKind, id: string) {
   const column = eventRef(kind);
@@ -116,6 +170,6 @@ export async function taskOverview(tx: Database, a: AuthUser) {
  select jsonb_build_object('free',count(*)filter(where owner_id is null),'mine',count(*)filter(where owner_id=${a.id}::uuid),'pendingDiligence',count(*)filter(where kind='due_diligence'),'unanswered',(select count(*) from incoming),'upcoming',(select coalesce(jsonb_agg(item order by rn),'[]') from actionable),
  'recent',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'threadId',thread,'subject',subject,'company',company,'date',at,'kind',kind) order by at desc,id),'[]') from recent4),
  'agar',(select jsonb_build_object('year',y.year,'total',count(r.status),'rosterLoaded',count(r.status)>0,'counts',jsonb_build_object('under_assessment',count(*)filter(where r.status='under_assessment'),'recommendations_issued',count(*)filter(where r.status='recommendations_issued'),'in_implementation',count(*)filter(where r.status='in_implementation'),'ceased',count(*)filter(where r.status='ceased'))) from yr y left join roster r on r.program_year=y.year group by y.year)) v from open_tasks`)
-  ).rows[0]!.v;
-  return parseResponse(smeOverviewSchema, value, 'обзор задач');
+  ).rows[0]!.v as { upcoming: SummaryRow[] };
+  return parseResponse(smeOverviewSchema, { ...value, upcoming: await withSummaries(tx, value.upcoming) }, 'обзор задач');
 }

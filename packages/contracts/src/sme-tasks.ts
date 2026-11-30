@@ -26,6 +26,17 @@ export const smeTaskItemSchema = z.strictObject({
   threadId: id.nullable(),
   productId: id.nullable(),
   closedAt: at.nullable(),
+  /**
+   * Третья строка задачи в очереди прототипа (`summary`): число разделов с правками, адрес площадки обследования,
+   * продукция AGAR. Только данные профиля, которые роль и так читает; нет данных — `null`.
+   */
+  summary: z
+    .strictObject({
+      changedSections: count.nullable(),
+      site: z.string().nullable(),
+      product: z.strictObject({ nameRu: z.string().nullable(), nameEn: z.string().nullable() }).nullable(),
+    })
+    .optional(),
 });
 export const smeTaskListQuerySchema = z.strictObject({
   tab: smeTaskTabSchema.default('all'),
@@ -46,9 +57,10 @@ export const smeTaskPageSchema = z.strictObject({
   assignees: z.array(smeTaskPersonSchema.extend({ open: count })).optional(),
 });
 export const smeTaskActionSchema = z.strictObject({ expectedRevision: revision });
+/** REV-01: комментарий руководителя при назначении необязателен (HANDOFF 28.11, DBML: поле допускает пустое значение). */
 export const smeAssignTaskSchema = smeTaskActionSchema.extend({
   expertId: id,
-  comment: z.string().trim().min(1).max(2000),
+  comment: z.string().trim().max(2000).nullable().optional(),
 });
 export const smeTaskSurveyResultSchema = smeTaskActionSchema.extend({ resultId: id });
 export const smeTaskDetailSchema = z.strictObject({

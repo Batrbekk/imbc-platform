@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { catalogDownloadContext, type SmeTaskItem } from "@imbc/contracts";
-import { SmeTasksPage, SmeOverviewPage } from "@/features/sme-tasks/pages";
+import { SmeAssignmentsPage, SmeTasksPage, SmeOverviewPage } from "@/features/sme-tasks/pages";
 import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
@@ -124,6 +124,75 @@ describe("REV-01/02: live SME workspaces", () => {
     const origin=router.state.location.pathname+router.state.location.search;
     await user.click(links.find(a=>a.getAttribute("href")?.endsWith("/due-diligence"))!);
     expect(router.state.location.state).toEqual({from:origin});
+  });
+  it("REV-02, REV-03: a review taken by another SME opens only for viewing, from the drawer", async () => {
+    const api = setup();
+    const foreign = { ...row, owner: { id: u(9), name: "Other SME" }, status: "in_progress" as const, revision: "2" };
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path.includes("/api/v1/sme/tasks/initial_profile/" + row.id)) return json({ task: foreign, history: [], surveyResults: [] });
+      if (path.includes("/api/v1/sme/tasks?"))
+        return json({ items: [foreign], total: 1, offset: 0, limit: 20, tabs: { all: 1, free: 0, mine: 0, done: 0 }, owners: [] });
+      return base(input, init);
+    });
+    const { user } = renderRoute("/reviews", { locale: "en", routes: [{ path: "/reviews", element: <SmeTasksPage /> }] });
+    await user.click(await screen.findByRole("button", { name: row.company }));
+    const detail = await screen.findByRole("dialog");
+    const view = await waitFor(() => {
+      const link = Array.from(detail.querySelectorAll("a")).find((a) => a.textContent === en.smeTasks.view);
+      expect(link).toBeTruthy();
+      return link!;
+    });
+    expect(view.getAttribute("href")).toBe("/reviews/assignments/" + row.id + "?view=1");
+    expect(Array.from(detail.querySelectorAll("a")).some((a) => a.textContent === en.smeTasks.open)).toBe(false);
+  });
+  it("REV-01: the manager assigns a task without a comment; the comment stays optional", async () => {
+    const admin = { ...me, user: { ...who, role: "administrator" as const } };
+    const sent: unknown[] = [];
+    const page = { items: [row], total: 1, offset: 0, limit: 20, tabs: { all: 1, free: 1, mine: 0, in_progress: 0, done: 0 }, owners: [],
+      assignees: [{ id: u(9), name: "Second SME", open: 0 }] };
+    stubApi({
+      "GET /api/auth/me": { body: admin },
+      "GET /api/v1/admin/sme-tasks": { body: page },
+      ["GET /api/v1/admin/sme-tasks/initial_profile/" + row.id]: { body: { task: row, history: [], surveyResults: [] } },
+      ["POST /api/v1/admin/sme-tasks/initial_profile/" + row.id + "/assign"]: (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return json({ task: { ...row, owner: { id: u(9), name: "Second SME" }, status: "in_progress", revision: "1" }, history: [], surveyResults: [] });
+      },
+    });
+    const { user } = renderRoute("/admin/tasks", { locale: "en", routes: [{ path: "/admin/tasks", element: <SmeAssignmentsPage /> }] });
+    await user.click(await screen.findByRole("button", { name: row.company }));
+    const detail = await screen.findByRole("dialog");
+    await user.click(await within(detail).findByRole("radio", { name: "Second SME" }));
+    expect((within(detail).getByRole("textbox") as HTMLTextAreaElement).required).toBe(false);
+    const submit = within(detail).getByRole("button", { name: en.smeTasks.assign });
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    await user.click(submit);
+    await waitFor(() => expect(sent).toEqual([{ expectedRevision: "0", expertId: u(9) }]));
+  });
+  it("SME-TASKS: the third line of a task row is the prototype's summary — changed sections, survey site, AGAR product", async () => {
+    const items: SmeTaskItem[] = [
+      { ...row, id: u(21), kind: "profile_changes", summary: { changedSections: 3, site: null, product: null } },
+      { ...row, id: u(22), kind: "site_inspection", summary: { changedSections: null, site: "Synthetic city, Synthetic street 1", product: null } },
+      { ...row, id: u(23), kind: "agar_assessment", productId: u(30), summary: { changedSections: null, site: null, product: { nameRu: "Синтетическая продукция", nameEn: "Synthetic product" } } },
+      { ...row, id: u(24), kind: "site_inspection", summary: { changedSections: null, site: null, product: null } },
+      { ...row, id: u(25), kind: "initial_profile" },
+    ];
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/sme/tasks": () => json({ items, total: items.length, offset: 0, limit: 20, tabs: { all: 5, free: 5, mine: 0, done: 0 }, owners: [] }),
+    });
+    renderRoute("/reviews", { locale: "en", routes: [{ path: "/reviews", element: <SmeTasksPage /> }] });
+    await screen.findAllByRole("button", { name: row.company });
+    const lines = Array.from(document.querySelectorAll("[data-task-summary]"), (node) => node.textContent);
+    expect(lines).toEqual([
+      en.smeTasks.changed.replace("{n}", "3"),
+      "Synthetic city, Synthetic street 1",
+      "Synthetic product",
+      en.smeTasks.site_inspection,
+      en.smeTasks.initialSummary,
+    ]);
   });
   it("claims at the displayed revision then enters the canonical submission", async () => {
     setup();

@@ -49,6 +49,17 @@ export class ReviewActionsController {
   ) {
     return this.workbench.section(auth.user, id, kind, auditIp(req), preview === '1');
   }
+  /** REV-02, REV-03: чужая или закрытая проверка — любому SME только на просмотр; записи по этому пути нет. */
+  @Get('view')
+  @Can('profile.read')
+  view(@Auth() auth: AuthContext, @Param('id') id: string, @Req() req: Request) {
+    return this.workbench.view(auth.user, id, auditIp(req));
+  }
+  @Get('view/sections/:kind')
+  @Can('profile.read')
+  viewSection(@Auth() auth: AuthContext, @Param('id') id: string, @Param('kind') kind: string, @Req() req: Request) {
+    return this.workbench.viewSection(auth.user, id, kind, auditIp(req));
+  }
   @Get('operator-preview')
   @Can('profile.read')
   operatorPreview(@Auth() auth: AuthContext, @Param('id') id: string, @Req() req: Request) {
