@@ -251,7 +251,8 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
         <span>{t("registrySummary")}</span>
         <Icon name="caret-down" className="registry-summary-caret" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="registry-summary-body">
+      {/* keepMounted: плитки остаются в DOM закрытыми, как у прежнего <details>. */}
+      <CollapsibleContent keepMounted className="registry-summary-body">
         <div className="registry-summary-grid">
           {metrics.map(({ label, value, filter }) => {
             const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
