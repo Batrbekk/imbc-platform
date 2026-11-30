@@ -67,7 +67,7 @@ export function PortalReferences() {
   const add = canManage && !closed && <AddEntryDialog dictionary={list} trigger={<Button icon="plus" label={p("add")} />} fallbackFocus={anchor} />;
   return (
     <AnnounceContext.Provider value={announce}>
-      <div className="space-y-5" data-cabinet-result="admin-references" data-dictionary={list}>
+      <div className="space-y-5 pt-4" data-cabinet-result="admin-references" data-dictionary={list}>
         <ActionStatus status={status} onDismiss={dismiss} dismissLabel={t("dismiss")} />
         <div className="filter-panel admin-toolbar">
           <Choice
