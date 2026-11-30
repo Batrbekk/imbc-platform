@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { catalogFilterSchema, type CatalogFilter } from '@imbc/contracts';
+import { catalogFilterSchema, catalogObserverCompanySchema, type CatalogFilter } from '@imbc/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -19,11 +19,12 @@ import { DiligenceService } from '../src/modules/due-diligence/diligence.service
 import { profileCandidateRevisions, profileSubmissionRevisions } from '../src/modules/profiles/profile-candidate.js';
 import { ProfileReviewService, profileReviewEvidence } from '../src/modules/profiles/profile-review.service.js';
 import { ProfileSubmitService } from '../src/modules/profiles/profile-submit.service.js';
-import { ProfileTierService } from '../src/modules/profiles/profile-tier.service.js';
+import { ProfileTierController, ProfileTierService } from '../src/modules/profiles/profile-tier.service.js';
 import { ProfilesService } from '../src/modules/profiles/profiles.service.js';
 import { SiteSurveyService } from '../src/modules/site-survey/site-survey.service.js';
 import { SiteSurveyPublicationService } from '../src/modules/site-survey/site-survey-publication.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
+import { startHttp, type HttpStand } from './support/http.js';
 import { seedSubmissionProfile, submissionHandlers } from './support/profile-submit.js';
 
 /**
@@ -34,7 +35,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
   vi.setConfig({ hookTimeout: 60_000, testTimeout: 30_000 });
   type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
   type Kind = 'operator' | 'observer' | 'director' | 'administrator' | 'expert';
-  let pool: pg.Pool, appPool: pg.Pool, db: Database, boss: PgBoss;
+  let pool: pg.Pool, appPool: pg.Pool, db: Database, boss: PgBoss, http: HttpStand;
   let review: ProfileReviewService, submit: ProfileSubmitService, tiers: ProfileTierService, catalog: CatalogService;
   let diligence: DiligenceService, surveys: SiteSurveyService;
   const actors = {} as Record<Kind, AuthUser>;
@@ -87,7 +88,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
   const selection = async (g: Fixture) =>
     (await pool.query('select tier::text,source,chosen_by as "chosenBy" from profile_tier_selection where profile_id=$1', [g.profile])).rows[0];
   const tierAudits = async (g: Fixture, outcome = 'ok') =>
-    (await pool.query("select user_id as \"userId\",organization_id as \"organizationId\",diff from audit_entries where action='tier.edit' and object_id=$1 and outcome=$2 order by created_at,id", [g.profile, outcome])).rows;
+    (await pool.query("select user_id as \"userId\",organization_id as \"organizationId\",diff from audit_entries where action='tier.edit' and object_id=$1 and outcome=$2 order by at,id", [g.profile, outcome])).rows;
   const exportTier = async (g: Fixture) => {
     const today = (await pool.query("select (current_timestamp at time zone 'Asia/Almaty')::date::text as d")).rows[0].d as string;
     const { rows } = await db.transaction(async (raw) => readCatalogExportRows(raw as unknown as Database, 'visible',
@@ -112,11 +113,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
     review = new ProfileReviewService(appPool, audit, boss);
     submit = new ProfileSubmitService(appPool, audit, boss, submissionHandlers());
     tiers = new ProfileTierService(appPool, audit);
+    http = await startHttp({
+      controllers: [ProfileTierController],
+      providers: [{ provide: ProfileTierService, useValue: tiers }],
+      actors,
+    });
     catalog = new CatalogService(db, {} as never, audit);
     diligence = new DiligenceService(appPool, audit);
     surveys = new SiteSurveyService(appPool, audit, new SiteSurveyPublicationService());
   });
   afterAll(async () => {
+    await http?.close();
     await boss?.stop();
     await appPool?.end();
     if (pool) {
@@ -166,6 +173,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
     const internal = await catalog.search(filter({ tier: 'tier_3' }), 'all', actors.expert);
     expect(internal.items.find((item) => item.profileId === g.profile)?.tier).toBe('tier_3');
     expect((await catalog.company(g.profile, 'operator', actors.operator) as { tier: string }).tier).toBe('tier_3');
+    const observerCard = catalogObserverCompanySchema.parse(await catalog.company(g.profile, 'observer', actors.observer));
+    expect(observerCard.tier).toBe('tier_3');
+    expect(observerCard).not.toHaveProperty('tier3Products');
+    expect(observerCard).not.toHaveProperty('focalPoint');
+    await expect(catalog.search(filter({ productTier3: 'true' }), 'visible', actors.observer))
+      .rejects.toMatchObject({ status: 403, code: 'forbidden' });
+    const observerOverview = await catalog.overview(filter(), actors.observer);
+    expect(observerOverview.tier.tier_3).toBeGreaterThanOrEqual(1);
+    expect(observerOverview).not.toHaveProperty('tier3Manufacturers');
     expect((await catalog.dashboard(filter(), actors.operator)).tier.tier_3).toBeGreaterThanOrEqual(1);
     expect((await catalog.overview(filter(), actors.operator)).tier3Manufacturers).toBeGreaterThanOrEqual(1);
     expect(await exportTier(g)).toEqual(['tier_3']);
@@ -224,7 +240,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Ручной Tier компан�
     const denied = (await pool.query("select count(*)::int as n from audit_entries where action='tier.edit' and outcome='denied' and object_id='/v1/profiles/:profileId/tier'")).rows[0].n;
     expect(denied).toBeGreaterThanOrEqual(5);
     expect(await selection(g)).toMatchObject({ tier: 'tier_1', source: 'manual' });
-    await expect(tiers.change(actors.expert, g.profile, { tier: 'Tier 3' })).rejects.toMatchObject({ status: 400 });
+    const invalid = await http.send('PUT', `/api/v1/profiles/${g.profile}/tier`, 'expert', { tier: 'Tier 3' });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ code: 'validation', errors: [{ path: 'tier' }] });
+    expect(await selection(g)).toMatchObject({ tier: 'tier_1', source: 'manual' });
     await expect(tiers.change(actors.expert, randomUUID(), { tier: 'tier_3' })).rejects.toMatchObject({ status: 404 });
     const draft = await seedSubmissionProfile(pool);
     await expect(tiers.change(actors.expert, draft.profile, { tier: 'tier_3' })).rejects.toMatchObject({ status: 409, code: 'profile_not_verified' });

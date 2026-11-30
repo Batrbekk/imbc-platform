@@ -322,7 +322,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
 
   it('дашборд: счётчики по тирам (OPR-32)', async () => {
     const d = await dashboard();
-    expect(d.tier).toEqual({ tier_1: 5, tier_2: 2 });
+    expect(d.tier).toEqual({ tier_1: 5, tier_2: 2, tier_3: 0 });
   });
 
   it('0043 applies filters and current actor authority without using the archived dashboard cache', async () => {
@@ -465,6 +465,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('исторический ада
     const [key, value, ...ttl] = valkey.set.mock.calls[0]!;
     expect([key, ...ttl]).toEqual(['dashboard:v2', 'EX', 60]);
     expect(JSON.parse(value as string)).toEqual(d);
+  });
+
+  it('0037: фильтр использует два исторических уровня; выбор нового уровня возвращает пустую страницу', async () => {
+    const search = (tier: string) => catalog.search(catalogFilterSchema.parse({ tier }), 'visible');
+    const firstTier = await search('tier_1');
+    expect(firstTier.total).toBe(2);
+    expect(firstTier.items.map((row) => row.tier)).toEqual(['tier_1', 'tier_1']);
+    expect(await search('tier_3')).toMatchObject({ items: [], total: 0 });
   });
 
   it('card старой формы — контакты null, ответ проходит companyPageSchema', async () => {
