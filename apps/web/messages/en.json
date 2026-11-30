@@ -2349,6 +2349,8 @@
     "referenceLoadError": "Could not load the reference values.",
     "legalTitle": "Legal company information",
     "legalReadOnly": "These values come from the company sources and are read-only. They do not need your confirmation.",
+    "adataReadOnly": "Information from Adata is read-only",
+    "siteCityAddress": "Site city and address",
     "sourceMigration": "Retained migration information.",
     "sourceReceived": "Adata information read on {date}.",
     "sourceWaiting": "Company source data is being requested.",

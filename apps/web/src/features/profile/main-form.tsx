@@ -13,6 +13,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/i18n/format";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
+import { DataTable } from "@/portal/ui/data-table";
+import { Icon } from "@/portal/ui/icon";
+import { Property } from "@/portal/ui/property";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 export function MainInformationForm({
   value,
@@ -20,12 +24,15 @@ export function MainInformationForm({
   onChange,
   disabled,
   errors,
+  view = false,
 }: {
   value: MainInformationWrite;
   source: MainInformationRead;
   onChange: (value: MainInformationWrite) => void;
   disabled: boolean;
   errors: SectionFieldErrors;
+  /** Режим просмотра (PP:267, ветка `!editable()`): значения через Property и таблица площадок без полей ввода. */
+  view?: boolean;
 }) {
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileEditor");
@@ -33,6 +40,12 @@ export function MainInformationForm({
   const w = useTranslations("manufacturerProfileWorkspace");
   const brandError = useFieldMessage(errors.description);
   const regions = useProfileChoices("region", source.selectedRegions);
+  const mobile = useSmallScreen();
+  const ui = useTranslations("portal.ui");
+  const regionName = (id: string | null) =>
+    (id && regions.choices.find((choice) => choice.value === id)?.label) || ui("notSpecified");
+  const siteText = (site: MainInformationWrite["sites"][number]) =>
+    [site.city, site.address].filter(Boolean).join(", ") || ui("notSpecified");
   const set = (field: "website" | "companyPhone" | "contactEmail", text: string) =>
     onChange({ ...value, [field]: text });
   return (
@@ -53,7 +66,7 @@ export function MainInformationForm({
                   src={`/api/v1/files/${source.logo.fileId}/content?version=${source.logo.versionNumber}`}
                 />
               )}
-            <div className="mfr-brand-files">
+            {!view && <div className="mfr-brand-files">
               <ProfileAttachments
                 multiple={false}
                 path="logoFileId"
@@ -65,9 +78,13 @@ export function MainInformationForm({
                 errors={errors}
                 onChange={(ids) => onChange({ ...value, logoFileId: ids[0] ?? null })}
               />
-            </div>
+            </div>}
           </div>
-          <Field>
+          {view ? (
+            <Property label={w("description")}>
+              <span id={fieldId("description")} className="whitespace-pre-wrap">{value.description}</span>
+            </Property>
+          ) : <Field>
             <FieldLabel htmlFor={fieldId("description")}>{w("description")}</FieldLabel>
             {disabled ? (
               <p id={fieldId("description")} className="mfr-read-value">
@@ -86,10 +103,62 @@ export function MainInformationForm({
               />
             )}
             {brandError && <FieldError id={`${fieldId("description")}-error`}>{brandError}</FieldError>}
-          </Field>
+          </Field>}
         </div>
       </section>
       <LegalInformationCard data={source} />
+      {view ? (
+        <section className="profile-card mfr-card">
+          <header className="profile-card-header">
+            <h3>{w("connection")}</h3>
+          </header>
+          <div className="profile-card-body">
+            <div className="mfr-field-grid">
+              <Property label={t("companyPhone")}><span className="tabular-nums">{value.companyPhone}</span></Property>
+              <Property label={t("contactEmail")}>{value.contactEmail}</Property>
+              <Property label={t("website")}>{value.website}</Property>
+            </div>
+            <div className="mfr-subheader">
+              <div>
+                <h4 id={fieldId("sites-heading")}>{t("sitesTitle")}</h4>
+                <p className="section-subtitle">{t("sitesHint")}</p>
+              </div>
+            </div>
+            <div id={fieldId("sites")} aria-labelledby={fieldId("sites-heading")} role="group">
+              {!value.sites.length ? (
+                <p className="section-subtitle">{t("noSites")}</p>
+              ) : mobile ? (
+                <ul className="grid gap-2.5" data-manufacturer-mobile-cards="sites">
+                  {value.sites.map((site, index) => (
+                    <li key={site.identityId ?? index} className="mobile-row-card card">
+                      <header className="mobile-card-header">
+                        <h3 className="mobile-card-heading">{regionName(site.regionId)}</h3>
+                      </header>
+                      <dl className="mobile-card-fields">
+                        <div className="mobile-card-field">
+                          <dt className="mobile-card-label">{t("siteCityAddress")}</dt>
+                          <dd className="mobile-card-value">{siteText(site)}</dd>
+                        </div>
+                      </dl>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <DataTable
+                  rows={value.sites.map((site, index) => ({ site, index }))}
+                  rowKey={({ site, index }) => site.identityId ?? String(index)}
+                  columnWidths={[36, 64]}
+                  columns={[
+                    { id: "region", header: t("region"), cell: ({ site }) => regionName(site.regionId), className: "font-medium text-slate-900" },
+                    { id: "address", header: t("siteCityAddress"), cell: ({ site }) => siteText(site) },
+                  ]}
+                  empty={null}
+                />
+              )}
+            </div>
+          </div>
+        </section>
+      ) : (
       <section className="profile-card mfr-card">
         <header className="profile-card-header">
           <h3>{w("connection")}</h3>
@@ -229,6 +298,7 @@ export function MainInformationForm({
           </section>
         </div>
       </section>
+      )}
     </div>
   );
 }
@@ -248,60 +318,57 @@ export function LegalInformationCard({ data }: { data: MainInformationRead }) {
     [t("registeredOn"), format.date(legal.stateRegisteredOn)],
     [t("legalAddress"), legal.legalAddress],
   ];
+  const source =
+    data.source.provenance === "migration"
+      ? t("sourceMigration")
+      : data.source.state === "received"
+        ? t("sourceReceived", { date: format.dateTime(data.source.readAt) })
+        : data.source.state === "waiting"
+          ? t("sourceWaiting")
+          : t("sourceUnavailable");
+  // PP:458 general: «Юридические сведения» — плашка mfr-notice и сетка Property (mfr-legal-grid).
   return (
-    <Card className="mfr-card" role="region" aria-label={t("legalTitle")}>
-      <CardHeader className="profile-card-header">
+    <section className="profile-card mfr-card" role="region" aria-label={t("legalTitle")}>
+      <header className="profile-card-header">
         <h3>{workspace("legal")}</h3>
-      </CardHeader>
-      <CardContent className="profile-card-body">
-        <p className="text-sm text-muted-foreground">{t("legalReadOnly")}</p>
-        <p className="text-xs text-muted-foreground">
-          {data.source.provenance === "migration"
-            ? t("sourceMigration")
-            : data.source.state === "received"
-              ? t("sourceReceived", { date: format.dateTime(data.source.readAt) })
-              : data.source.state === "waiting"
-                ? t("sourceWaiting")
-                : t("sourceUnavailable")}
-        </p>
-        <dl className="mfr-legal-grid text-sm">
+      </header>
+      <div className="profile-card-body">
+        <div className="mfr-notice">
+          <Icon name="info" />
+          <div>
+            <p>{t("adataReadOnly")}</p>
+            <p className="section-subtitle">{source}</p>
+          </div>
+        </div>
+        <div className="mfr-legal-grid">
           {fields.map(([label, value]) => (
-            <div key={label} className="grid gap-1">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="break-words [overflow-wrap:anywhere]">{value || "—"}</dd>
-            </div>
+            <Property key={label} label={label}>
+              {value ? <span className="[overflow-wrap:anywhere]">{value}</span> : "—"}
+            </Property>
           ))}
-          <div className="grid gap-1">
-            <dt className="text-muted-foreground">{t("founders")}</dt>
-            <dd>
+          <Property label={t("founders")}>
+            {legal.founders.length ? (
               <ul className="space-y-1">
-                {legal.founders.length
-                  ? legal.founders.map((name, index) => (
-                      <li key={index} className="break-words [overflow-wrap:anywhere]">
-                        {name}
-                      </li>
-                    ))
-                  : "—"}
+                {legal.founders.map((name, index) => (
+                  <li key={index} className="break-words [overflow-wrap:anywhere]">{name}</li>
+                ))}
               </ul>
-            </dd>
-          </div>
-          <div className="grid gap-1">
-            <dt className="text-muted-foreground">{t("oked")}</dt>
-            <dd>
+            ) : "—"}
+          </Property>
+          <Property label={t("oked")}>
+            {legal.oked.length ? (
               <ul className="space-y-1">
-                {legal.oked.length
-                  ? legal.oked.map((entry) => (
-                      <li key={entry.code} className="break-words [overflow-wrap:anywhere]">
-                        <span className="font-mono">{entry.code}</span>
-                        {entry.name ? ` — ${entry.name}` : ""}
-                      </li>
-                    ))
-                  : "—"}
+                {legal.oked.map((entry) => (
+                  <li key={entry.code} className="break-words [overflow-wrap:anywhere]">
+                    <span className="tabular-nums">{entry.code}</span>
+                    {entry.name ? ` — ${entry.name}` : ""}
+                  </li>
+                ))}
               </ul>
-            </dd>
-          </div>
-        </dl>
-      </CardContent>
-    </Card>
+            ) : "—"}
+          </Property>
+        </div>
+      </div>
+    </section>
   );
 }

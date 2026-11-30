@@ -301,6 +301,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
               onChange={editor.change}
               disabled={editor.disabled}
               errors={editor.errors}
+              view={editor.disabled && !editor.saving}
             />
           </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider>
