@@ -233,3 +233,8 @@
 .adata-more-trigger > .ph { transition: transform .15s ease; }
 .adata-more-trigger[data-panel-open] > .ph { transform: rotate(180deg); }
 .adata-more-trigger:not([data-panel-open]) > span:nth-child(2), .adata-more-trigger[data-panel-open] > span:first-child { display: none; }
+/* OP-04 on a phone: the amount «$147,8 млн» is longer than the prototype's «$59M+» and broke over two lines, so the
+ * investment tile stood taller than its row neighbour. A smaller figure keeps it on one line in a 2-column grid. */
+@media (max-width: 768px) {
+  .project-kpi[data-op04-metric="investmentUsd"] .kpi-number { font-size: 22px; white-space: nowrap; }
+}
