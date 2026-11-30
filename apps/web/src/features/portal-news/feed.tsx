@@ -10,7 +10,9 @@ import {
   type Role,
 } from "@imbc/contracts";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { useMe, type Me } from "@/lib/session";
+import { SettingsPanel } from "@/features/portal-notices/view";
+import { DigestButton, DigestSummary } from "./digest";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
 import { CompanyLogo } from "@/portal/ui/logo";
@@ -81,9 +83,9 @@ export function NewsPage() {
   if (!me.data) return <SkeletonCards />;
   const a = me.data.user;
   if (!["operator", "director", "observer"].includes(a.role)) return <p role="alert">{t("denied")}</p>;
-  return <Feed key={a.id + ":" + a.organizationId + ":" + a.role} role={a.role} actor={a.id} />;
+  return <Feed key={a.id + ":" + a.organizationId + ":" + a.role} role={a.role} actor={a.id} me={me.data} />;
 }
-function Feed({ role, actor }: { role: Role; actor: string }) {
+function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
   const t = useTranslations("portalNews"),
     lang = useLocale(),
     format = useFormat(),
@@ -91,6 +93,7 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
     nav = useNavigate(),
     [active, setActive] = useState<string | null>(null);
   const [sheet, setSheet] = useState<URLSearchParams | null>(null);
+  const [digestOpen, setDigestOpen] = useState(false);
   const filterParams = sheet ?? params;
   const q = params.get("q") ?? "",
     encoded = params.toString(),
@@ -177,7 +180,13 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
     };
   return (
     <section className="space-y-5" data-screen={role === "operator" ? "OP-07" : role + "-news"}>
-      <PortalPageTitle title={t("title")} subtitle={t("subtitle")} />
+      {/* OP-07: «Дайджест новостей» — только на платформе, без писем (предварительно, решение владельца 30.11.2026). */}
+      <PortalPageTitle
+        title={t("title")}
+        subtitle={t("subtitle")}
+        actions={role === "operator" ? <DigestButton actor={actor} onOpen={() => setDigestOpen(true)} /> : undefined}
+      />
+      {role === "operator" ? <DigestSummary actor={actor} onShow={(period) => update(period)} /> : null}
       {role === "operator" && (
         <MobileFilterDrawer
           scope="news"
@@ -283,6 +292,7 @@ function Feed({ role, actor }: { role: Role; actor: string }) {
           </div>}
         </>
       )}
+      {digestOpen ? <SettingsPanel me={me} focusDigest onClose={() => setDigestOpen(false)} /> : null}
       <Panel
         open={active !== null}
         onClose={() => setActive(null)}

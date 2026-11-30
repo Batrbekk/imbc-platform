@@ -732,6 +732,7 @@
       "migration_sme_seal": "Migration sealed by SME",
       "migration_staged": "Data migration staged",
       "news_created": "News created",
+      "news_digest_changed": "News digest settings changed",
       "news_deleted": "News deleted",
       "news_hidden": "News hidden",
       "news_published": "News published",
@@ -745,6 +746,7 @@
       "operator_work_created": "Company work record added",
       "operator_work_deleted": "Company work record deleted",
       "operator_work_updated": "Company work record updated",
+      "operator_work_migrated": "Company work record moved from the earlier section",
       "portal_settings_changed": "Portal settings changed",
       "profile_freshness_accepted_change": "Change accepted on freshness confirmation",
       "profile_freshness_certificate": "Freshness: certificate expired",
@@ -885,6 +887,24 @@
     "actions": "Actions"
   },
   "portalNews": {
+    "digest": {
+      "title": "News digest",
+      "configure": "Configure the news digest: {state}",
+      "off": "Off",
+      "frequency": {
+        "immediate": "Immediately",
+        "weekly": "Weekly",
+        "monthly": "Monthly"
+      },
+      "description": "A summary of manufacturer updates, certificates and site surveys on the News page of the platform. No email is sent.",
+      "legend": "Frequency",
+      "summaryWeekly": "News digest for the week",
+      "summaryMonthly": "News digest for the month",
+      "period": "{from} – {to}",
+      "count": "{count, plural, one {{total} news item} other {{total} news items}}",
+      "empty": "There was no news in this period.",
+      "showAll": "Show all for the period"
+    },
     "targets": {
       "about": "About the company",
       "products": "Products",
@@ -5400,7 +5420,17 @@
       "loading": "Loading operator records…",
       "empty": "No operator records yet.",
       "previous": "Previous",
-      "next": "Next"
+      "next": "Next",
+      "pageNote": "Operator notes",
+      "pageVisit": "Operator visits",
+      "hintNote": "Notes operators keep in Company activity, including those moved from the earlier pages. Visible to the operator organisation, IMBC SMEs and the IMBC general director.",
+      "hintVisit": "Visits operators record in Company activity, including those moved from the earlier pages. Visible to the operator organisation, IMBC SMEs and the IMBC general director.",
+      "tabs": "Operator records",
+      "backCompany": "Back to company",
+      "forbidden": "These operator records are not available to your role.",
+      "decision": "Earlier IMBC decision:",
+      "author": "{author} · {organization}",
+      "attachments": "Attachments"
     },
     "short": {
       "cooperation": "Status",

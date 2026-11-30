@@ -79,10 +79,11 @@ export class PrivateWorkService {
   }
   /**
    * Numbers for the director's «Взаимодействия» (roles-matrix 28.11: «читает сводные показатели»): visits and notes of
-   * operators on the profile, from the earlier pages (`operator_visit_mark`, `operator_note`) and from the new section
-   * (`operator_relation_entries`). The two stores share no rows: nothing is copied between them, so the sum counts each
-   * record once. Counts only — no text, author or file leaves; like the lists, a read is not an audit event (only a
-   * refusal is), so opening a profile does not write the journal.
+   * operators on the profile. Since migration 0107 (owner's decision 30.11.2026) the earlier records live in the new
+   * section (`operator_relation_entries`) with a «перенесено из» link; an earlier row is counted from its own table only
+   * when it has no such entry (an author who moved to another organisation), so each record is counted once, and a
+   * moved record deleted in the new section is no longer counted. Counts only — no text, author or file leaves; like the
+   * lists, a read is not an audit event (only a refusal is), so opening a profile does not write the journal.
    */
   summary(a: AuthUser, p: string, ip: string | null) {
     return runOperatorNotes(this.pool, this.audit, a, p, false, '/v1/profiles/:profileId/operator-activity/summary', ip, async (tx, scope) => {
@@ -91,12 +92,14 @@ export class PrivateWorkService {
         !!(await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc');
       const row = await only<{ visits: number; notes: number }>(tx, sql`select
         (select count(*)::int from operator_visit_mark n
-          where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId})
+          where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId}
+          and not exists(select 1 from operator_relation_entries m where m.migrated_from='operator_visit_mark' and m.migrated_from_id=n.id))
         + (select count(*)::int from operator_company_relations r join operator_relation_entries e on e.relation_id=r.id
           join organizations o on o.id=r.operator_organization_id and o.type='operator'
           where r.profile_id=${scope.profileId} and e.kind='visit' and e.deleted_at is null) visits,
         (select count(*)::int from operator_note n
-          where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId} and n.deleted_at is null)
+          where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId} and n.deleted_at is null
+          and not exists(select 1 from operator_relation_entries m where m.migrated_from='operator_note' and m.migrated_from_id=n.id))
         + (select count(*)::int from operator_company_relations r join operator_relation_entries e on e.relation_id=r.id
           join organizations o on o.id=r.operator_organization_id and o.type='operator'
           where r.profile_id=${scope.profileId} and e.kind='note' and e.deleted_at is null) notes`);
@@ -262,9 +265,9 @@ export class PrivateWorkService {
       audience === 'staff' ? this.runStaff(a, p, ip, 'visit', fn, true) : this.run(a, p, ip, false, fn);
     const access = audience === 'staff' ? sql`e.kind='visit'` : sql`r.operator_organization_id=${a.organizationId}`;
     const load = async (tx: Database) => {
-      const r = await only<{ id: string; name: string; mime: string; size: number; digest: string }>(
+      const r = await only<{ id: string; name: string; mime: string; size: number; digest: string; key: string }>(
         tx,
-        sql`select f.id,f.name,f.media_type as mime,f.size_bytes as size,f.digest from operator_relation_files f join operator_relation_entries e on e.id=f.entry_id and e.deleted_at is null join operator_company_relations r on r.id=e.relation_id where r.profile_id=${p} and ${access} and e.id=${id} and f.id=${file} and f.removed_at is null`,
+        sql`select f.id,f.name,f.media_type as mime,f.size_bytes as size,f.digest,coalesce(f.storage_key,'operator-work/'||f.id) as key from operator_relation_files f join operator_relation_entries e on e.id=f.entry_id and e.deleted_at is null join operator_company_relations r on r.id=e.relation_id where r.profile_id=${p} and ${access} and e.id=${id} and f.id=${file} and f.removed_at is null`,
       );
       if (!r) throw notFound();
       return r;
@@ -277,7 +280,8 @@ export class PrivateWorkService {
         bytes = await verifyStoredContent(
           this.storage,
           this.env.S3_BUCKET_FILES,
-          'operator-work/' + before.id,
+          // A visit moved from the earlier page keeps its original private object (migration 0107).
+          before.key,
           { byteSize: before.size, checksum: before.digest },
           !head,
           { signal },
@@ -289,7 +293,8 @@ export class PrivateWorkService {
       }
       await run(async (tx) => {
         const now = await load(tx);
-        if (now.digest !== before.digest || now.size !== before.size || signal?.aborted) throw unavailable();
+        if (now.digest !== before.digest || now.size !== before.size || now.key !== before.key || signal?.aborted)
+          throw unavailable();
         if (!head)
           await this.audit.record(
             {

@@ -120,7 +120,9 @@ describe("REV-01/02: live SME workspaces", () => {
     await user.click(await screen.findByRole("button",{name:row.company}));
     const detail=await screen.findByRole("dialog");
     const links=Array.from(detail.querySelectorAll("a"));
-    for(const segment of ["due-diligence","site-surveys","operator-visits","operator-cooperation"]) expect(links.some(a=>a.getAttribute("href")==="/imbc/profiles/"+row.profileId+"/"+segment)).toBe(true);
+    for(const segment of ["due-diligence","site-surveys","operator-cooperation"]) expect(links.some(a=>a.getAttribute("href")==="/imbc/profiles/"+row.profileId+"/"+segment)).toBe(true);
+    // Owner's decision 30.11.2026: operator visits are read on the records page of «Работа с компанией».
+    expect(links.some(a=>a.getAttribute("href")==="/companies/"+row.profileId+"/operator-activity?kind=visit")).toBe(true);
     const origin=router.state.location.pathname+router.state.location.search;
     await user.click(links.find(a=>a.getAttribute("href")?.endsWith("/due-diligence"))!);
     expect(router.state.location.state).toEqual({from:origin});

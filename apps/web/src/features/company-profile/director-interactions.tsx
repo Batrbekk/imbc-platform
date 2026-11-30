@@ -15,8 +15,8 @@ import { Kv, ProfileCard } from "./profile-card";
  * Раздел «Взаимодействия» директора IMBC: `directorProfile` прототипа (js/roles/director.js) — строки «Крупных
  * операторов», «Визиты операторов», «Заметки операторов» и «Правки на проверке». Число визитов и заметок — сводный
  * показатель (матрица ролей 28.11: ГД «читает сводные показатели»): отдельный запрос
- * `GET /v1/profiles/:id/operator-activity/summary` считает записи прежних страниц и нового раздела оператора, без текста
- * и без события аудита. Сами записи директор читает на их страницах по ссылке «Открыть» (OPR-22, IMBC-04). Прежние внутренние страницы IMBC (проверка благонадёжности, обследования, записи, AGAR/CDP — ТЗ
+ * `GET /v1/profiles/:id/operator-activity/summary` считает записи раздела оператора «Работа с компанией» (с перенесёнными
+ * из прежних страниц, миграция 0107), без текста и без события аудита. Сами записи директор читает по ссылке «Открыть» (OPR-22, IMBC-04). Прежние внутренние страницы IMBC (проверка благонадёжности, обследования, записи, AGAR/CDP — ТЗ
  * IMBC-04…09, IMBC-15, IMBC-22) в макете не показаны: они собраны тихой строкой под разделом. Права решает сервер (GEN-08).
  */
 export function DirectorInteractions({
@@ -36,6 +36,7 @@ export function DirectorInteractions({
   const origin = useLocation();
   const id = company.profileId;
   const from = `/companies/${id}`;
+  const companyState = { from, companyFrom: (origin.state as { from?: unknown } | null)?.from };
   const imbc = can(role, "imbc_records.read") !== null;
   const notesVisible = can(role, "operator_notes.read") !== null;
   const actor = useMe().data?.user;
@@ -87,14 +88,13 @@ export function DirectorInteractions({
             <span className="tabular-nums">{format.number(company.worksWithCount)}</span>
           )}
         </Kv>
-        {imbc ? <Kv label={t("visits")}>{counted(summary.data?.visits, `/imbc/profiles/${id}/operator-visits`)}</Kv> : null}
-        {notesVisible ? (
-          <Kv label={t("notes")}>
-            {counted(summary.data?.notes, `/companies/${id}/operator-notes`, {
-              from,
-              companyFrom: (origin.state as { from?: unknown } | null)?.from,
-            })}
+        {imbc ? (
+          <Kv label={t("visits")}>
+            {counted(summary.data?.visits, `/companies/${id}/operator-activity?kind=visit`, companyState)}
           </Kv>
+        ) : null}
+        {notesVisible ? (
+          <Kv label={t("notes")}>{counted(summary.data?.notes, `/companies/${id}/operator-activity?kind=note`, companyState)}</Kv>
         ) : null}
         {company.pendingChanges ? (
           <Kv label={t("pending")}>

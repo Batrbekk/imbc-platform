@@ -262,7 +262,8 @@ export function TaskDrawer({
                 ] : []),
                 ...(client.canReadCooperation ? [["operator-cooperation", cooperation("title")]] : []),
               ].map(([segment,label]) => <Link className="sme-link" key={segment} state={origin}
-                to={`/imbc/profiles/${r.profileId}/${segment}`}>{label}</Link>)}
+                to={segment === "operator-visits" ? `/companies/${r.profileId}/operator-activity?kind=visit`
+                  : `/imbc/profiles/${r.profileId}/${segment}`}>{label}</Link>)}
             </div>
           ) : null}
         </>

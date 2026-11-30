@@ -33,7 +33,7 @@ import { ProfileDocuments } from "./profile-documents";
 import { ProfileProducts } from "./profile-products";
 import { ProfileProduction } from "./profile-production";
 import { ProfileBreadcrumbs, ProfileHeader, ProfileHeaderActions, ProfileHeaderFrame, ProfileStickyBar } from "./profile-header";
-import { OperatorLegacyLinks, ProfileLinks } from "./profile-links";
+import { ProfileLinks } from "./profile-links";
 import { useProfileSpy } from "./use-profile-spy";
 
 type Props = {
@@ -142,7 +142,7 @@ function ProfileFrame({
             {key === "about" && internal ? <div className="mb-4 empty:hidden"><CatalogVisibilityNotice profileId={company.profileId} /></div> : null}
             {key === "about" ? <ProfileAbout company={company} view={view} cooperation={!unpublished}
               work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
-            {key === "work" ? <WorkHistory legacy={<OperatorLegacyLinks profileId={company.profileId} />} /> : null}
+            {key === "work" ? <WorkHistory /> : null}
             {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
             {key === "production" ? <ProfileProduction view={view} profileId={company.profileId} /> : null}

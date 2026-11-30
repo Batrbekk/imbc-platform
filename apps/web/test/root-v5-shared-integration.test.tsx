@@ -7,7 +7,7 @@ import ru from "../messages/ru.json";
 import kk from "../messages/kk.json";
 import { stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
-import { setup, PROFILE, ORG, PRODUCT, URL, me, uuid, TIME } from "./support/agar-cdp";
+import { setup, PROFILE, PRODUCT, URL, me, uuid, TIME } from "./support/agar-cdp";
 import { stubLps } from "./support/lps";
 const messages = { en, ru, kk };
 const company: CompanyPage = {
@@ -18,28 +18,28 @@ const company: CompanyPage = {
   tier3Products: [{ productLineIdentityId: PRODUCT, nameEn: "Permitted operator product", nameRu: "Разрешённый продукт оператора" }],
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const notes = { profileId: PROFILE, manufacturerOrganizationId: ORG, operatorOrganizationId: null,
-  canWrite: false, total: 0, offset: 0, limit: 25, items: [] };
+const notes = { items: [], hasMore: false };
 describe("Root v5 shared routes, company actions and role navigation compose together", () => {
   it.each(["en", "ru", "kk"] as const)("normal company→Notes→company→AGAR lazy routes keep both actions and translated scopes in %s", async (locale: Locale) => {
     const t = messages[locale], { user, router } = setup({ whole: true, locale, entry: `/companies/${PROFILE}`, overrides: {
       [`GET /api/v1/catalog/companies/${PROFILE}`]: { body: company },
-      [`GET /api/v1/profiles/${PROFILE}/operator-notes`]: { body: notes },
+      // Owner's decision 30.11.2026: operator notes are read on the IMBC records page of «Работа с компанией».
+      [`GET /api/v1/profiles/${PROFILE}/operator-activity?kind=note&offset=0`]: { body: notes },
     } });
     const name = locale === "en" ? company.nameEn : company.nameRu;
     await screen.findByRole("heading", { level: 1, name });
     expect(screen.getByRole("link", { name: t.agarCdp.open }).getAttribute("href")).toBe(URL);
     await user.click(screen.getByRole("link", { name: t.operatorNotes.title }));
-    await screen.findByRole("heading", { level: 1, name: t.operatorNotes.title });
-    await screen.findByText(t.operatorNotes.empty);
-    await user.click(screen.getByRole("link", { name: t.operatorNotes.backCompany }));
+    await screen.findByRole("heading", { level: 1, name: t.privateWork.staff.pageNote });
+    await screen.findByText(t.privateWork.staff.empty);
+    await user.click(screen.getByRole("link", { name: t.privateWork.staff.backCompany }));
     await screen.findByRole("heading", { level: 1, name });
     expect(screen.getByRole("link", { name: t.operatorNotes.title })).toBeTruthy();
     await user.click(screen.getByRole("link", { name: t.agarCdp.open }));
     await screen.findByText(t.agarCdp.privateHint);
     expect(router.state.location.pathname).toBe(URL);
   });
-  it("operator's normal menu opens only the public projects projection and retains company Notes without staff AGAR", async () => {
+  it("operator's normal menu opens only the public projects projection, without staff AGAR or a link to the earlier notes page", async () => {
     const id = uuid(1900), ref = { id: uuid(1901), code: "planning", names: { en: "Planning", ru: "Планирование", kk: "Жоспарлау" } };
     const entry = { id, company: { id: uuid(1902), name: "Permitted localization company" }, scopeDescription: "Permitted scope",
       status: ref, commodityGroups: [], regions: [], plannedLaunch: "TBD", lastUpdatedOn: null,
@@ -54,7 +54,8 @@ describe("Root v5 shared routes, company actions and role navigation compose tog
     await screen.findByRole("heading", { level: 1, name: company.nameEn });
     expect(await screen.findByText("Permitted operator product")).toBeTruthy();
     expect(screen.queryByRole("link", { name: en.agarCdp.open })).toBeNull();
-    expect(screen.getByRole("link", { name: en.operatorNotes.title })).toBeTruthy();
+    // Owner's decision 30.11.2026: the operator's notes are in «Работа с компанией»; no link to the earlier page.
+    expect(screen.queryByRole("link", { name: en.operatorNotes.title })).toBeNull();
     await user.click(screen.getByRole("link", { name: en.portal.shell.localization }));
     await screen.findByText(entry.company.name); expect(router.state.location.pathname).toBe("/lps/operator");
     expect(within(screen.getByRole("table")).getAllByRole("columnheader")).toHaveLength(8);

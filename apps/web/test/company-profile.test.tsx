@@ -645,13 +645,12 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     await screen.findByRole("heading", { level: 1 });
     expect(block()).toBeNull();
     expect(document.querySelectorAll("h2.section-title")).toHaveLength(0);
-    // Записи прежних страниц (в новый раздел не перенесены) — тихой строкой под разделом «Работа с компанией».
-    const legacy = document.querySelector('[data-profile-section="work"] [data-operator-legacy-links]') as HTMLElement;
-    expect(Array.from(legacy.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
-      [en.operatorVisits.title, `/companies/${ID}/operator-visits`],
-      [en.operatorCooperation.title, `/companies/${ID}/operator-cooperation`],
-    ]);
+    // Решение владельца 30.11.2026: записи прежних страниц перенесены в «Работу с компанией» (миграция 0107) —
+    // строки «Записи прежних разделов» и ссылок на прежние страницы больше нет.
+    expect(document.querySelector("[data-operator-legacy-links]")).toBeNull();
+    for (const page of ["operator-notes", "operator-visits", "operator-cooperation"])
+      expect(document.querySelector(`a[href$="/${page}"]`), page).toBeNull();
+    expect(screen.queryByText(en.portal.company.legacyRecords, { exact: false })).toBeNull();
     expect(document.querySelector(`.profile-content a[href^="/operator/requests"]`)).toBeNull();
   });
 
@@ -664,9 +663,9 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     expect(within(block()!).getByRole("button", { name: en.smeTier.title })).toBeTruthy();
     const records = Array.from(block()!.querySelectorAll(".sme-panel-links > a")).map((a) => [a.textContent, a.getAttribute("href")]);
     expect(records).toEqual([
-      [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
+      [en.operatorNotes.title, `/companies/${ID}/operator-activity?kind=note`],
       [en.operatorCooperation.title, `/imbc/profiles/${ID}/operator-cooperation`],
-      [en.operatorVisits.title, `/imbc/profiles/${ID}/operator-visits`],
+      [en.operatorVisits.title, `/companies/${ID}/operator-activity?kind=visit`],
       [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],
       [en.siteSurvey.openSurveys, `/imbc/profiles/${ID}/site-surveys`],
       [en.imbcRecords.open, `/imbc/profiles/${ID}/records`],
@@ -690,8 +689,8 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     // Числа визитов и заметок (RM 28.11: ГД «читает сводные показатели»), ссылка «Открыть» остаётся.
     await waitFor(() => expect(rows()).toEqual([
       [d.majorOperators, null, `/imbc/profiles/${ID}/operator-cooperation`],
-      [d.visits, "3", `/imbc/profiles/${ID}/operator-visits`],
-      [d.notes, "0", `/companies/${ID}/operator-notes`],
+      [d.visits, "3", `/companies/${ID}/operator-activity?kind=visit`],
+      [d.notes, "0", `/companies/${ID}/operator-activity?kind=note`],
       [d.pending, null, d.pending],
     ]));
     for (const row of Array.from(section.querySelectorAll("[data-director-count]")))

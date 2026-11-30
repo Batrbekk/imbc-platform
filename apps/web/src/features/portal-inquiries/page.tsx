@@ -350,16 +350,13 @@ function Mailbox({
           {small ? <SkeletonCards /> : <SkeletonTable />}
         </div>
       ) : null}
-      <nav className="flex flex-wrap gap-3 text-xs text-slate-500">
-        {profile && location.state?.from === "/companies/" + profile ? (
+      {profile && location.state?.from === "/companies/" + profile ? (
+        <nav className="flex flex-wrap gap-3 text-xs text-slate-500">
           <Link className="hover:underline" to={"/companies/" + profile}>
             {t("profile")}
           </Link>
-        ) : null}
-        <Link className="hover:underline" to={location.pathname + "?archive=1"}>
-          {t("archive")}
-        </Link>
-      </nav>
+        </nav>
+      ) : null}
       {selected ? (
         <Thread
           key={selected}
