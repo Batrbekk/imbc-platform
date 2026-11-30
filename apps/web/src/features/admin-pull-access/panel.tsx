@@ -1,5 +1,9 @@
 import {PortalKeyRegister} from './portal-key-register';
 import {useSmallScreen} from '@/portal/ui/use-small-screen';
+import {Button as PortalButton} from '@/portal/ui/button';
+import {Field as PortalField,inputClass} from '@/portal/ui/field';
+import {Panel} from '@/portal/ui/panel';
+import {Property} from '@/portal/ui/property';
 import {
   PULL_ADMIN_DETAILS_HEADER, PULL_ADMIN_SESSION_HEADER, pullAdminDetailsSchema, pullAdminIssuedSchema, pullAdminListSchema, pullAdminRevokedSchema,
   pullAdminSessionScopeSchema, type AdminOrganization, type PullAdminCredential,
@@ -65,6 +69,8 @@ export function AdminPullAccess({organizations,portal=false,initialOrg}:{organiz
 
 function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operators:readonly Operator[];portal:boolean;small:boolean;initialOrg?:string|null}) {
   const t = useTranslations("adminPull"),
+    sys = useTranslations("adminSystem"),
+    accounts = useTranslations("adminAccounts"),
     format = useFormat(),
     client = useQueryClient(),
     selectId = useId();
@@ -430,7 +436,33 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
             </>}
           </>}
       </CardContent></Card>}
-      {!small&&confirmation && operator && !retired && <AlertDialog open onOpenChange={open => { if (!open) setConfirmation(null); }}>
+      {/* Портал (прототип `admin-key-issue`, `api-secret`, `alert`): те же шаги в шторках `Panel`. */}
+      {portal&&!small&&confirmation && operator && !retired && (confirmation.kind === "issue" ?
+        <Panel open icon="key" title={sys("issue")} onClose={() => setConfirmation(null)} footer={<>
+          <PortalButton label={t("cancel")} onClick={() => setConfirmation(null)}/>
+          <PortalButton primary label={sys("issue")} disabled={!purpose.trim()} onClick={() => void perform(confirmation)}/></>}>
+          <form className="admin-form" noValidate onSubmit={e => { e.preventDefault(); if (purpose.trim()) void perform(confirmation); }}>
+            <Property label={accounts("organization")}>{operator.name}</Property>
+            <PortalField id="admin-key-purpose" label={sys("keyPurpose") + " *"}><input id="admin-key-purpose" className={inputClass} maxLength={160} required value={purpose} onChange={e=>setPurpose(e.target.value)}/></PortalField>
+            <p className="admin-secondary">{t("issueConfirmHint", { organization: operator.name })}</p>
+          </form>
+        </Panel> :
+        <Panel open alert icon="key" title={t("revokeConfirm")} onClose={() => setConfirmation(null)} footer={<>
+          <PortalButton label={t("cancel")} onClick={() => setConfirmation(null)}/>
+          <PortalButton danger label={sys("revoke")} onClick={() => void perform(confirmation)}/></>}>
+          <p>{t("revokeConfirmHint", { organization: operator.name, prefix: confirmation.row.keyPrefix })}</p>
+        </Panel>)}
+      {portal&&!small&&disclosed && <Panel open kind="api-secret" icon="key" title={t("secretTitle")} onClose={clearSecret} footer={<>
+        <PortalButton label={t("dismissSecret")} onClick={clearSecret}/>
+        <PortalButton primary icon="copy" label={t("copy")} onClick={() => void copy(disclosed)}/></>}>
+        <div className="admin-form">
+          {operator && <Property label={accounts("organization")}>{operator.name}</Property>}
+          <code className="api-secret" translate="no">{disclosed.key}</code>
+          <p className="section-subtitle">{t("secretHint")}</p>
+          {copyStatus && <p role="status">{t(copyStatus)}</p>}
+        </div>
+      </Panel>}
+      {!portal&&!small&&confirmation && operator && !retired && <AlertDialog open onOpenChange={open => { if (!open) setConfirmation(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t(confirmation.kind === "issue" ? "issueConfirm" : "revokeConfirm")}</AlertDialogTitle>
@@ -447,7 +479,7 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>}
-      {!small&&disclosed && <Dialog open onOpenChange={open => { if (!open) clearSecret(); }}>
+      {!portal&&!small&&disclosed && <Dialog open onOpenChange={open => { if (!open) clearSecret(); }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader><DialogTitle>{t("secretTitle")}</DialogTitle><DialogDescription>{t("secretHint")}</DialogDescription></DialogHeader>
           <code className="rounded-md border bg-muted p-2 wrap-anywhere">{disclosed.key}</code>

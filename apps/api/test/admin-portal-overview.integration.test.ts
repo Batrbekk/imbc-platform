@@ -16,7 +16,7 @@ import pg from 'pg';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {z} from 'zod';
-import {ROLES,adminRuntimeSettings,adminOperationsOverviewSchema,adminRegistryPage,catalogDownloadContext,type Role} from '@imbc/contracts';
+import {ROLES,adminOperatorAccessSchema,adminRuntimeSettings,adminOperationsOverviewSchema,adminRegistryPage,catalogDownloadContext,type Role} from '@imbc/contracts';
 import {applyAppRoleGrants} from '../src/database/app-role.js';
 import * as schema from '../src/database/schema/index.js';
 import {AdminPortalOverviewController} from '../src/modules/admin/portal-overview.controller.js';
@@ -107,6 +107,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
   const latest=adminRuntimeSettings.parse(await(await settings(who)).json());expect(latest.version).toBe(cfg.version+1);
   expect((await settings(who,{...cfg,version:latest.version})).status).toBe(200);expect((await uploads(png,'synthetic.png')).status).toBe(201);
   expect((await owner.query("select count(*)::int as n from audit_entries where action='portal.settings_changed'")).rows[0].n).toBe(2);
+ });
+ it('ADM-03: reports only the number of live Pull API keys per operator organisation to the administrator',async()=>{
+  const admin=actors.administrator,operatorOrg=actors.operator.user.organizationId;
+  const access=(a:Who,context=catalogDownloadContext(a.user))=>fetch(http.base+'/api/v1/admin/portal/operator-access',{headers:{cookie:'imbc-session='+a.token,'x-imbc-catalog-context':context}});
+  const count=async()=>{const r=await access(admin);expect(r.status).toBe(200);expect(r.headers.get('cache-control')).toContain('no-store');
+   const body=adminOperatorAccessSchema.parse(await r.json());expect(JSON.stringify(body)).not.toMatch(/imbc_|keyPrefix|secret/i);return body.items.find(x=>x.id===operatorOrg)?.activeKeys;};
+  const operators=(await owner.query("select count(*)::int as n from organizations where type='operator'")).rows[0].n;
+  const first=adminOperatorAccessSchema.parse(await(await access(admin)).json());expect(first.items).toHaveLength(operators);
+  const before=await count();
+  const {id:keyId}=await pull.issue(admin.user,operatorOrg,null);
+  expect(await count()).toBe((before??0)+1);
+  await pull.revoke(admin.user,operatorOrg,keyId);
+  expect(await count()).toBe(before);
+  for(const role of ROLES.filter(r=>r!=='administrator'))expect((await access(actors[role])).status,role).toBe(403);
+  expect((await access(admin,catalogDownloadContext(actors.director.user))).status).toBe(409);
  });
  it('counts live accounts and organisations; never labels an unobserved integration healthy, or returns audit payloads',async()=>{
   const admin=actors.administrator;

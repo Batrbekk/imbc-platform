@@ -23,7 +23,9 @@ import { SearchInput } from "@/portal/ui/search-input";
 import { Tabs } from "@/portal/ui/tabs";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Panel } from "@/portal/ui/panel";
+import { Icon } from "@/portal/ui/icon";
 import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
+import { AdminUserTabs } from "@/features/admin-users/tabs";
 import { Pagination } from "@/portal/ui/pagination";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -254,6 +256,9 @@ export function TaskDrawer({
     </Panel>
   );
 }
+/** Короткий номер задачи, как `TASK-0101` в прототипе: первые восемь знаков идентификатора (по ним работает поиск). */
+const taskNumber = (id: string) => "TASK-" + id.slice(0, 8).toUpperCase();
+
 export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   const client = useSmeClient(me, manager),
     cache = useQueryClient(),
@@ -261,6 +266,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
     f = useFormat(),
     common = useTranslations("common"),
     t = useTranslations("smeTasks"),
+    users = useTranslations("adminUsers"),
     [p, set] = useSearchParams(),
     navigate = useNavigate(),
     [busy, setBusy] = useState(false),
@@ -273,7 +279,8 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
     query = new URLSearchParams({ tab, limit: String(size), offset: String(offset) });
   for (const k of ["q", "owner"] as const) {
     const v = p.get(k);
-    if (v) query.set(k, v.slice(0, 160));
+    // «TASK-XXXXXXXX» — номер задачи на экране; сервер ищет по началу идентификатора без префикса.
+    if (v) query.set(k, (k === "q" ? v.trim().replace(/^task-/i, "") : v).slice(0, 160));
   }
   if (kind.success) query.set("kind", kind.data);
   if (p.get("sort") === "oldest" || p.get("sort") === "company") query.set("sort", p.get("sort")!);
@@ -382,7 +389,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       </button>
       <small className="tabular-nums">
         {r.bin ? t("bin") + " " + r.bin + ", " : ""}
-        {r.id}
+        <span title={r.id}>{taskNumber(r.id)}</span>
       </small>
       <span>
         {r.kind === "initial_profile" ? t("initialSummary") : r.kind === "due_diligence" ? t("ddSummary") : t(r.kind)}
@@ -419,7 +426,16 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   return (
     <section className="space-y-5 task-workspace" data-screen={manager ? "ADM-TASKS" : "SME-TASKS"}>
       <PageTitle title={title} />
-      <PortalTitle title={title} />
+      {manager ? (
+        <>
+          {/* ADM-02 в прототипе: «Пользователи», полоса вкладок и подзаголовок «Назначение задач». */}
+          <PortalTitle title={users("title")} />
+          <AdminUserTabs current="assignment" />
+          <h2 className="section-title">{users("assignment")}</h2>
+        </>
+      ) : (
+        <PortalTitle title={title} />
+      )}
       {manager && page ? (
         <>
           <section aria-label={t("workload")}>
@@ -427,7 +443,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
             <div className="sme-kpis">
               {[{ id: "free", name: t("free"), open: page.tabs.free }, ...(page.assignees ?? [])].map((p) => (
                 <article className="kpi-card task-load" key={p.id}>
-                  <span className="sme-kpi-head">{p.name ?? t("unknown")}</span>
+                  <span className="sme-kpi-head">{p.name ?? t("unknown")}<Icon name={p.id === "free" ? "tray" : "user-circle"} /></span>
                   <strong className="kpi-value tabular-nums">{f.number(p.open)}</strong>
                   <small>{t(p.id === "free" ? "available" : "in_progress")}</small>
                 </article>

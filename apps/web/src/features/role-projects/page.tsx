@@ -11,7 +11,7 @@ import {
   type LpsEntryRead,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
@@ -38,7 +38,7 @@ import { LpsPage } from "@/routes/app/lps";
 import { DirectorFields } from "./director-fields";
 
 const denied = (e: unknown) => e instanceof ApiError && [401, 403, 404, 409].includes(e.status);
-type Role = "observer" | "director";
+type Role = "observer" | "director" | "administrator";
 export function RoleProjectsPage() {
   const me = useMe({ revalidateSensitiveView: true }),
     client = useQueryClient(),
@@ -71,15 +71,40 @@ function DirectorWorkspace({ authority, verifying }: { authority: CatalogAuthori
   return <Workspace role="director" authority={authority} staff={staff} verifying={verifying} />;
 }
 
-function Workspace({ role, authority, staff, verifying = false }: {
-  role: Role; authority: CatalogAuthority; staff?: LpsAuthority; verifying?: boolean;
+/**
+ * ADM-03, вкладка «Каталог → Локализация» администратора: тот же реестр проектов прототипа, что у директора
+ * (`workspace.renderLps`), с вкладками каталога под заголовком; добавление и правка — редактор записи LPS.
+ */
+export function AdministratorProjects({ navigation }: { navigation: ReactNode }) {
+  const me = useMe({ revalidateSensitiveView: true }),
+    client = useQueryClient(),
+    invalid = useCatalogSessionInvalidated(client),
+    t = useTranslations("lpsOperator");
+  if (!me.data || me.isError || invalid) return <SessionStatus error={me.isError || invalid} retry={() => void me.refetch()} />;
+  const { user, gates } = me.data;
+  if (user.role !== "administrator" || user.organizationType !== "imbc" || !gates.mfa || !gates.responsibility || gates.initialNdaRequired)
+    return <p role="alert">{t("forbidden")}</p>;
+  const a = { identity: catalogDownloadContext(user), proof: client.getQueryState(meKey)?.dataUpdateCount ?? 0 };
+  return (
+    <LpsStaffBoundary>
+      <AdministratorWorkspace key={a.identity} authority={a} verifying={me.isFetching} navigation={navigation} />
+    </LpsStaffBoundary>
+  );
+}
+function AdministratorWorkspace({ authority, verifying, navigation }: { authority: CatalogAuthority; verifying: boolean; navigation: ReactNode }) {
+  const staff = useLpsAuthority();
+  return <Workspace role="administrator" authority={authority} staff={staff} verifying={verifying} navigation={navigation} />;
+}
+
+function Workspace({ role, authority, staff, verifying = false, navigation }: {
+  role: Role; authority: CatalogAuthority; staff?: LpsAuthority; verifying?: boolean; navigation?: ReactNode;
 }) {
   const locale = useLocale(),
     t = useTranslations("lpsOperator"),
     p = useTranslations("lpsProjects"),
     l = useTranslations("lps"),
     client = useQueryClient();
-  const [search, setSearch] = useSearchParams(),
+  const [address, setAddress] = useSearchParams(),
     mobile = useSmallScreen(),
     trigger = useRef<HTMLElement | null>(null);
   const [selected, select] = useState<string | null>(null),
@@ -89,6 +114,15 @@ function Workspace({ role, authority, staff, verifying = false }: {
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState(""),
     [epoch, next] = useState(0);
+  // У администратора реестр — вкладка каталога (`?tab=localization`): этот ключ не фильтр, он сохраняется в адресе.
+  const tab = role === "administrator" ? address.get("tab") : null;
+  const search = new URLSearchParams(address);
+  if (role === "administrator") search.delete("tab");
+  const setSearch = (next: URLSearchParams | Record<string, string>) => {
+    const value = new URLSearchParams(next);
+    if (tab) value.set("tab", tab);
+    setAddress(value);
+  };
   const observer = role === "observer",
     parsed = readOperatorLpsParams(search, locale, true, mobile);
   // The observer URL is itself a strict public query: no filter, ordering or date on a hidden value.
@@ -177,7 +211,7 @@ function Workspace({ role, authority, staff, verifying = false }: {
     setNotice(message);
     void client.invalidateQueries({ queryKey: ["portal-projects", role, authority.identity] });
   };
-  const editing = !!staff?.visible && !staff.readOnlyViewport && can("director", "lps.edit", "g_lps") === "all";
+  const editing = !!staff?.visible && !staff.readOnlyViewport && role !== "observer" && can(role, "lps.edit", "g_lps") === "all";
   const row = inner.data,
     title = <PageTitle title={p("title")} />;
   if (!allowed || (!verifying && denied(error)))
@@ -211,6 +245,7 @@ function Workspace({ role, authority, staff, verifying = false }: {
         pending={list.isPending || graph.isPending || facets.isPending}
         cards={search.get("view") === "cards"}
         hideBusinessDate={observer}
+        navigation={navigation}
         change={(patch, reset = true) => setSearch(changeOperatorLpsParams(search, patch, reset))}
         clear={() => setSearch({})}
         open={(id, el) => {
@@ -241,7 +276,7 @@ function Workspace({ role, authority, staff, verifying = false }: {
         <ProjectDetails
           row={details.data ?? null}
           close={close}
-          audience={role}
+          audience={role === "administrator" ? "director" : role}
           status={details.isError ? err(details.error) : null}
           internal={
             !observer &&

@@ -24,7 +24,7 @@ import {Panel} from '@/portal/ui/panel';
 import {RowMenu} from '@/portal/ui/row-menu';
 import {Tabs} from '@/portal/ui/tabs';
 import {useSmallScreen} from '@/portal/ui/use-small-screen';
-import {LpsPage} from '@/routes/app/lps';
+import {AdministratorProjects} from '@/features/role-projects/page';
 
 export function AdminRegistry(){
  // The embedded catalogue revalidates the session itself; waiting for each refetch here would remount it in a loop.
@@ -49,7 +49,7 @@ function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:bo
  const [intent,setIntent]=useState<Intent|null>(null),[lookup,setLookup]=useState<{profileId:string;bin:string|null;name:string}|null>(null);
  const [wasSmall,setWasSmall]=useState(small);if(wasSmall!==small){setWasSmall(small);setIntent(null);setLookup(null);}
  const refresh=()=>client.invalidateQueries({predicate:q=>q.queryKey[0]==='catalog'});
- if(tab==='localization')return <section data-screen="ADM-03" className="space-y-5"><CatalogTabs current="localization"/><LpsPage/></section>;
+ if(tab==='localization')return <AdministratorProjects navigation={<CatalogTabs current="localization"/>}/>;
  const confirm=!small&&intent?<Confirm key={intent.key} intent={intent} authority={authority} dismiss={()=>setIntent(null)} refresh={refresh}/>:null;
  const resolving=lookup&&!intent?<ResolveRow key={lookup.profileId} target={lookup} authority={authority} found={row=>{setLookup(null);setIntent({row,key:crypto.randomUUID()});}} cancel={()=>setLookup(null)}/>:null;
  if(!catalogue)return <section data-screen="ADM-03" className="space-y-5"><PageTitle title={t('title')}/><CatalogTabs current="manufacturers"/><Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>{confirm}</section>;

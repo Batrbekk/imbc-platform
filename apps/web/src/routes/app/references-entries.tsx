@@ -62,7 +62,7 @@ function StateBadge({ entry }: { entry: DictionaryEntry }) {
  * Группа значения (только тип товара): код товарной группы бейджем; без группы — прочерк и предупреждение:
  * такой тип производитель выбрать не может (MAN-23, `scope=product` справочника и проверка товаров).
  */
-function GroupBadge({ entry }: { entry: DictionaryEntry }) {
+export function GroupBadge({ entry }: { entry: DictionaryEntry }) {
   const t = useTranslations("references");
   return entry.parentCode ? (
     <Badge variant="outline" className="font-mono">
@@ -131,7 +131,7 @@ function MandatorySwitch({
  * названий. Диалоги возвращают фокус на кнопку меню; если строка пропала, фокус уходит на заголовок карточки.
  * Права проверяет сервер (GEN-08): меню лишь не показывается тому, у кого права нет.
  */
-function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & RowContext) {
+export function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & RowContext) {
   const t = useTranslations("references");
   const problem = useReferenceProblemMessage();
   const announce = useAnnounce();
@@ -269,7 +269,7 @@ function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & RowContext
 }
 
 /** «Обязательный»: переключатель у администратора, «Да»/«Нет» у директора (GEN-08). */
-function MandatoryCell({ entry, ...row }: { entry: DictionaryEntry } & RowContext) {
+export function MandatoryCell({ entry, ...row }: { entry: DictionaryEntry } & RowContext) {
   const t = useTranslations("references");
   if (row.canManage) return <MandatorySwitch dictionary={row.dictionary} entry={entry} />;
   return <span>{entry.mandatory ? t("yes") : t("no")}</span>;

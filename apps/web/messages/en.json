@@ -330,7 +330,7 @@
     "selectResult": "Select a result",
     "yes": "Positive",
     "no": "Negative",
-    "catalogueTitle": "Manufacturer overview",
+    "catalogueTitle": "Manufacturer database",
     "menuDD": "Due Diligence",
     "prior": "Previous assignee"
   },
@@ -876,7 +876,7 @@
     "error": "Could not load news",
     "saveError": "Could not save. Refresh the list to check the result before trying again.",
     "manager": "News",
-    "intro": "The feed contains verified public changes and announcements from IMBC.",
+    "intro": "News is generated when a manufacturer is published, a site is inspected, an AGAR status changes, a Localization Project is added, or a forecast or STR is published. The administrator can edit, hide or delete news and add announcements manually",
     "editorSearch": "Find news or a company",
     "add": "Add announcement",
     "edit": "Edit news",
@@ -886,7 +886,7 @@
     "visibility": "Visibility",
     "date": "Date",
     "manual": "Manual",
-    "auto": "Automatic",
+    "auto": "Auto",
     "published": "Published",
     "hidden": "Hidden",
     "body": "News text",
@@ -1150,7 +1150,7 @@
     "notFilled": "Incomplete",
     "cancel": "Cancel",
     "close": "Close",
-    "empty": "No new editions yet",
+    "empty": "No NDA versions yet",
     "historical": "Published edition history",
     "error": "Could not load or save the edition. Please try again.",
     "discard": "Discard changes",
@@ -2046,6 +2046,48 @@
     "yes": "Yes",
     "no": "No"
   },
+  "adminOrganizations": {
+    "title": "Organizations",
+    "subtitle": "Operator and Observer organizations. Portal access and API keys are linked to the organization",
+    "add": "Add organization",
+    "editTitle": "Edit organization",
+    "total": "Total organizations",
+    "operators": "Operators",
+    "observers": "Observers",
+    "mainCount": "Primary operators: {n}",
+    "activeAccounts": "Active accounts",
+    "search": "Search organizations",
+    "type": "Type",
+    "main": "Primary operator",
+    "mainHint": "Primary operators have extended status in reporting and the API",
+    "accountsCount": "Accounts",
+    "api": "API access",
+    "issued": "Granted",
+    "notIssued": "Not granted",
+    "yes": "Yes",
+    "no": "No",
+    "all": "All",
+    "sort": "Sort",
+    "sortName": "Name",
+    "sortAccounts": "Account count",
+    "reset": "Reset filters",
+    "name": "Name",
+    "orgName": "Organization name",
+    "domain": "Contact domain / note",
+    "create": "Add",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "invite": "Invite user",
+    "goKeys": "View API keys",
+    "view": "View",
+    "empty": "No organizations found",
+    "emptyHint": "Change the search or add an organization",
+    "added": "Organization added",
+    "saved": "Organization saved",
+    "typeFixed": "The type is set when the organization is added",
+    "enterName": "Enter an organization name of 2 to 300 characters"
+  },
   "adminAccounts": {
     "title": "Organisations and accounts",
     "typeValue": {
@@ -2326,6 +2368,21 @@
       "file_content_corrupt": "The stored file content is damaged. Choose another file or contact IMBC."
     }
   },
+  "portalReferences": {
+    "add": "Add entry",
+    "search": "Search the directory",
+    "status": "Status",
+    "reset": "Reset",
+    "name": "Name",
+    "directory": "Directory",
+    "active": "Active",
+    "retired": "Retired",
+    "show": {
+      "active": "Active",
+      "retired": "Retired",
+      "all": "All"
+    }
+  },
   "notFound": {
     "title": "Page not found",
     "description": "The address may be mistyped, or the page has moved.",
@@ -2402,7 +2459,13 @@
       "api": "API access",
       "references": "Directories",
       "settings": "Settings"
-    }
+    },
+    "loadingMailbox": "Loading the address…",
+    "freshnessTerm": "Update cycle",
+    "answerTerm": "Confirmation period",
+    "quarterValue": "A calendar quarter from the profile date",
+    "answerValue": "7 days after the email to the manufacturer",
+    "copied": "Identifier copied"
   },
   "adminRegistry": {
     "allPublicationStatuses": "All statuses",
@@ -2449,7 +2512,7 @@
     "critical": "Recent critical audit events",
     "emptyCritical": "No critical events in your audit scope.",
     "state": {
-      "accepted": "Latest operation completed",
+      "accepted": "Working",
       "working": "In progress",
       "unobserved": "No observations",
       "unavailable": "Unavailable"

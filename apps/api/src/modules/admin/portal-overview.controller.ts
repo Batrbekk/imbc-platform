@@ -3,7 +3,7 @@ import {readRuntimeSettings} from './runtime-settings.js';
 import {z} from 'zod';
 import {auditIp} from '../../common/audit-ip.js';
 import type {Database} from '../../database/database.module.js';
-import {adminRuntimeSettings,adminOperatorsSchema,adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
+import {adminRuntimeSettings,adminOperatorsSchema,adminOperatorAccessSchema,adminRegistryFilterSchema,adminRegistryPage,adminRegistryChangeSchema,adminRegistryReceipt,adminOperationsOverviewSchema,CATALOG_DOWNLOAD_CONTEXT_HEADER,catalogDownloadContext} from '@imbc/contracts';
 import {Body,Param,Put,Query,Controller,Get,Header,Headers,Inject,Req} from '@nestjs/common';
 import {sql} from 'drizzle-orm';
 import type {Request} from 'express';
@@ -49,6 +49,16 @@ export class AdminPortalOverviewController{
    if(!(await policyForTransaction(tx)).can(a.user.role,'pull_api.manage'))throw denied();
    const {rows}=await tx.execute(sql`select id,name,type from organizations where type='operator' order by name,id`);
    return parseResponse(adminOperatorsSchema,{items:rows},'организации для Pull API');
+  });
+ }
+ // ADM-03 (prototype «Организации»): «Доступ к API» — число действующих ключей у каждой организации оператора.
+ @Get('operator-access') @Can('pull_api.manage') @Header('Cache-Control','private, no-store')
+ operatorAccess(@Auth() a:AuthContext,@Req() req:Request,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) context?:string){
+  return this.scoped(a,req,context,async tx=>{
+   if(!(await policyForTransaction(tx)).can(a.user.role,'pull_api.manage'))throw denied();
+   const {rows}=await tx.execute(sql`select o.id,count(k.id) filter (where k.revoked_at is null and (k.expires_at is null or k.expires_at>now()))::int as "activeKeys"
+    from organizations o left join api_access k on k.organization_id=o.id where o.type='operator' group by o.id order by o.id`);
+   return parseResponse(adminOperatorAccessSchema,{items:rows},'доступ операторов к Pull API');
   });
  }
  @Get('manufacturers') @Can('accounts.manage') @Header('Cache-Control','private, no-store')
