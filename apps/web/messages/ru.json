@@ -4930,7 +4930,7 @@
         "draft": "Черновик"
       },
       "profileStatus": "Статус профиля",
-      "subscriptionFilterUnavailable": "Фильтры Tier 3 и AGAR пока доступны только для разовой выгрузки.",
+      "subscriptionFilterUnavailable": "Фильтры Tier 3, AGAR и «Проверка Adata» пока доступны только для разовой выгрузки.",
       "view": {
         "label": "Вид каталога",
         "table": "Таблица",

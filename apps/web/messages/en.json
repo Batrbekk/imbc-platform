@@ -4930,7 +4930,7 @@
         "draft": "Draft"
       },
       "profileStatus": "Profile status",
-      "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3 or AGAR filters. Use a one-off export.",
+      "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3, AGAR or Adata check filters. Use a one-off export.",
       "view": {
         "label": "Catalogue view",
         "table": "Table",

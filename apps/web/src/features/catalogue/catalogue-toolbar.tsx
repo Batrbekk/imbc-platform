@@ -15,9 +15,10 @@ import { InlineReset } from "@/portal/ui/filter-chips";
 import type { FilterOption } from "@/portal/ui/filter-state";
 import { Icon } from "@/portal/ui/icon";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 
-import { CatalogueAdvanced } from "./catalogue-advanced";
+import { AdataChoice, CatalogueAdvanced } from "./catalogue-advanced";
 import { CatalogueChips } from "./catalogue-chips";
 import { advancedCount, catalogueFilterCount, EMPTY_FILTERS, inactiveShown, toggleInactive } from "./catalogue-filters";
 import type { CatalogueLabels } from "./catalogue-labels";
@@ -59,6 +60,8 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
   const t = useTranslations("portal.catalogue");
   const registry = useTranslations("adminRegistry");
   const format = useFormat();
+  // «Проверка Adata» на телефоне — в самой шторке, вне «Ещё фильтры» (`catalogueAdvanced` прототипа).
+  const small = useSmallScreen();
   const { filters, set, setText } = search;
   // Панель открыта, если в адресе есть расширенный ключ (кроме актуальности: её пишет и переключатель списка) — при входе и
   // когда ключ появляется позже (Назад, ссылка внутри приложения); пока пользователь не закрыл её в этом визите.
@@ -298,6 +301,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
                 </span>
               </button>
             </div>
+            {small && <AdataChoice value={filters.adata} write={write} />}
             <CatalogueAdvanced canReadWork={canReadWork} canFilterCooperation={canFilterCooperation} search={search} open={open} write={write} writeText={writeText} />
           </>
         )}
