@@ -21,7 +21,10 @@ import { catalogSessionProof, readCatalog } from "@/features/catalog-downloads/s
 import { catalogExportPreviewSchema } from "@/features/catalog-downloads/preview";
 
 import { meKey, type Me } from "@/lib/session";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/portal/ui/button";
+import { FilterChoice } from "@/portal/ui/filter-choice";
 import { Panel } from "@/portal/ui/panel";
 import { inactiveShown, toggleInactive } from "@/features/catalogue/catalogue-filters";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
@@ -32,6 +35,7 @@ import { saveSelection, type Scope, type FormValues } from "./api";
 
 const css =
   "w-full h-9 px-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 focus:outline-none focus:border-primary";
+const labelCss = "block text-[13px] font-medium text-slate-800 mb-1.5";
 const fieldKeys = [
   "tnved",
   "kpved",
@@ -400,7 +404,7 @@ export function ExportSelectionForm({
           <section className="space-y-3">
             <h3 className="text-[13px] font-semibold text-slate-800">{t("parameters")}</h3>
             <label className="block text-[13px]">
-              <span>{t("q")}</span>
+              <span className={labelCss}>{t("q")}</span>
               <input
                 className={css}
                 id={prefix + "-selection-q"}
@@ -428,22 +432,24 @@ export function ExportSelectionForm({
                 </div>
               ))}
             </div>
-            <label className="flex items-center gap-2 text-[13px] text-slate-700">
-              <input
+            <div className="flex items-center gap-2 text-[13px] text-slate-700">
+              <Checkbox
                 id={prefix + "-selection-include"}
-                type="checkbox"
-                className="accent-blue-600"
                 checked={inactiveShown(selection.updateStatus ?? [])}
-                onChange={(e) => set("updateStatus", toggleInactive(selection.updateStatus ?? [], e.target.checked))}
+                onCheckedChange={(checked) => set("updateStatus", toggleInactive(selection.updateStatus ?? [], checked))}
               />
-              {cat("inactive")}
-            </label>
-            <details className="rounded-[8px] border border-border p-3">
-              <summary className="text-[13px] font-medium cursor-pointer text-slate-700">{t("advanced")}</summary>
-              <div className="subscription-draft-grid mt-3">
+              <label htmlFor={prefix + "-selection-include"} className="cursor-pointer">{cat("inactive")}</label>
+            </div>
+            {/* Раскрывающийся блок — Collapsible shadcn/ui вместо нативного `<details>`; поля в оформлении формы. */}
+            <Collapsible className="rounded-[8px] border border-border">
+              <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-[8px] px-3 py-2.5 text-left text-[13px] font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>i]:rotate-180">
+                {t("advanced")}<Icon name="caret-down" className="text-slate-500 transition-transform" />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="border-t border-border p-3">
+              <div className="subscription-draft-grid">
                 {fieldKeys.map((k) => (
-                  <label key={k}>
-                    {t(k)}
+                  <label key={k} className="block min-w-0">
+                    <span className={labelCss}>{t(k)}</span>
                     <input
                       className={css}
                       value={selection[k] ?? ""}
@@ -464,22 +470,21 @@ export function ExportSelectionForm({
                   </label>
                 ))}
                 {boolKeys.map((k) => (
-                  <label key={k}>
-                    {t(k)}
-                    <select
-                      className={css}
+                  <div key={k} className="subscription-draft-facet min-w-0">
+                    <span className={labelCss}>{t(k)}</span>
+                    <FilterChoice
+                      id={prefix + "-" + k}
+                      label={t(k)}
                       value={selection[k] === undefined ? "" : String(selection[k])}
-                      onChange={(e) => set(k, e.target.value === "" ? undefined : e.target.value === "true")}
-                    >
-                      <option value="">{t("all")}</option>
-                      <option value="true">{t("yes")}</option>
-                      <option value="false">{t("no")}</option>
-                    </select>
-                  </label>
+                      options={[{ value: "", label: t("all") }, { value: "true", label: t("yes") }, { value: "false", label: t("no") }]}
+                      onChange={(v) => set(k, v === "" ? undefined : v === "true")}
+                      idleText={t("all")}
+                    />
+                  </div>
                 ))}
                 {(["worksWith", "oked", "work"] as const).map((k) => (
-                  <div key={k}>
-                    <span>{t(k)}</span>
+                  <div key={k} className="subscription-draft-facet min-w-0">
+                    <span className={labelCss}>{t(k)}</span>
                     <Filter
                       id={prefix + "-" + k}
                       label={t(k)}
@@ -492,8 +497,8 @@ export function ExportSelectionForm({
                   </div>
                 ))}
                 {once && (
-                  <label>
-                    {t("agarYear")}
+                  <label className="block min-w-0">
+                    <span className={labelCss}>{t("agarYear")}</span>
                     <input
                       className={css}
                       type="number"
@@ -506,35 +511,34 @@ export function ExportSelectionForm({
                 )}
                 {once && (
                   <>
-                    <label>
-                      {t("agarStatus")}
-                      <select
-                        className={css}
+                    {/* Статус AGAR недоступен без года: отключённая группа выключает кнопку выбора. */}
+                    <fieldset disabled={!selection.agarYear} className="subscription-draft-facet min-w-0 disabled:opacity-60">
+                      <span className={labelCss}>{t("agarStatus")}</span>
+                      <FilterChoice
+                        id={prefix + "-agarStatus"}
+                        label={t("agarStatus")}
                         value={selection.agarStatus ?? ""}
-                        disabled={!selection.agarYear}
-                        onChange={(e) => set("agarStatus", e.target.value)}
-                      >
-                        <option value="">{t("all")}</option>
-                        {AGAR_PROGRAM_STATUSES.map((v) => (
-                          <option key={v} value={v}>
-                            {t(v)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={selection.productTier3 === true}
-                        onChange={(e) => set("productTier3", e.target.checked || undefined)}
-                      />{" "}
-                      {t("productTier3")}
-                    </label>
+                        options={[{ value: "", label: t("all") }, ...AGAR_PROGRAM_STATUSES.map((v) => ({ value: v, label: t(v) }))]}
+                        onChange={(v) => set("agarStatus", v)}
+                        idleText={t("all")}
+                      />
+                    </fieldset>
+                    <div className="flex min-h-9 items-end gap-2 text-[13px] text-slate-700">
+                      <span className="flex h-9 items-center gap-2">
+                        <Checkbox
+                          id={prefix + "-productTier3"}
+                          checked={selection.productTier3 === true}
+                          onCheckedChange={(checked) => set("productTier3", checked || undefined)}
+                        />
+                        <label htmlFor={prefix + "-productTier3"} className="cursor-pointer">{t("productTier3")}</label>
+                      </span>
+                    </div>
                   </>
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-2">{t(once ? "onceLimits" : "scheduledLimits")}</p>
-            </details>
+              </CollapsibleContent>
+            </Collapsible>
             <div id={prefix + "-draft-chips"}>
               {chips.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
