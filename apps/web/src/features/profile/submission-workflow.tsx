@@ -13,16 +13,9 @@ import { useContext, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
+import { Button as PortalButton } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
+import { Panel } from "@/portal/ui/panel";
 import { api, ApiError } from "@/lib/api";
 import { CurrentSubmissionRequirements } from "./current-requirements";
 import { type MissingItem } from "./missing-label";
@@ -256,41 +249,21 @@ export function SubmissionWorkflow({
         </p>
       )}
       {!action && errorContent()}
-      <Dialog
+      {/* P:353 submit: портальная панель (ui.panel) вместо shadcn Dialog; недостающее по разделам и флажок точности. */}
+      <Panel
         open={action !== null}
-        onOpenChange={(open) => {
-          if (!open && !busyRef.current) setAction(null);
+        title={t(action?.kind === "unlock" ? "unlockTitle" : "sendTitle")}
+        icon={action?.kind === "unlock" ? "lock-simple-open" : "paper-plane-tilt"}
+        kind={action?.kind === "unlock" ? "manufacturer-unlock" : "manufacturer-submit"}
+        dirty={false}
+        onClose={() => {
+          if (!busyRef.current) setAction(null);
         }}
-      >
-        <DialogContent showCloseButton={false} className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{t(action?.kind === "unlock" ? "unlockTitle" : "sendTitle")}</DialogTitle>
-            <DialogDescription>
-              {t(action?.kind === "unlock" ? "unlockDescription" : "sendDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          {action?.kind === "send" && knownMissing.length > 0 && !failure && (
-            <Alert role="status">
-              <AlertDescription>
-                <p className="mb-2">{t("missingBefore")}</p>
-                <MissingBySection items={knownMissing} onNavigate={() => setAction(null)} />
-              </AlertDescription>
-            </Alert>
-          )}
-          {action?.kind === "send" && (
-            <Field orientation="horizontal">
-              <Checkbox id="profile-accuracy" checked={accurate} disabled={busy} onCheckedChange={setAccurate} />
-              <FieldContent>
-                <FieldLabel htmlFor="profile-accuracy">{t("accuracy")}</FieldLabel>
-              </FieldContent>
-            </Field>
-          )}
-          {errorContent()}
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setAction(null)}>
-              {t("cancel")}
-            </Button>
-            <Button
+        footer={
+          <>
+            <PortalButton label={t("cancel")} disabled={busy} onClick={() => setAction(null)} />
+            <PortalButton
+              primary
               disabled={
                 busy ||
                 requiresReread ||
@@ -298,14 +271,42 @@ export function SubmissionWorkflow({
                 Boolean(failure && !retryable)
               }
               onClick={() => void confirm()}
-            >
-              {t(
+              label={t(
                 busy ? "processing" : retryable ? "retry" : action?.kind === "unlock" ? "confirmUnlock" : "confirmSend",
               )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            />
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            {t(action?.kind === "unlock" ? "unlockDescription" : "sendDescription")}
+          </p>
+          {action?.kind === "send" && knownMissing.length > 0 && !failure && (
+            <div className="mfr-notice mfr-notice-warning" role="status">
+              <Icon name="warning" />
+              <div className="min-w-0">
+                <p className="mb-2">{t("missingBefore")}</p>
+                <MissingBySection items={knownMissing} onNavigate={() => setAction(null)} />
+              </div>
+            </div>
+          )}
+          {action?.kind === "send" && (
+            <label htmlFor="profile-accuracy" className="flex items-start gap-2 text-sm font-medium text-slate-900">
+              <input
+                type="checkbox"
+                id="profile-accuracy"
+                className="accent-primary"
+                checked={accurate}
+                disabled={busy}
+                onChange={(event) => setAccurate(event.target.checked)}
+              />
+              <span>{t("accuracy")}</span>
+            </label>
+          )}
+          {errorContent()}
+        </div>
+      </Panel>
     </section>
   );
 }

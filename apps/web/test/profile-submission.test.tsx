@@ -166,7 +166,7 @@ describe("manufacturer Send and Unlock", () => {
     await user.click(dialog.getByRole("button", { name: messages.profileSubmission.cancel }));
     dialog = await openSend(user, messages.profileSubmission.send);
     expect(
-      dialog.getByRole("checkbox", { name: messages.profileSubmission.accuracy }).getAttribute("aria-checked"),
+      String((dialog.getByRole("checkbox", { name: messages.profileSubmission.accuracy }) as HTMLInputElement).checked),
     ).toBe("false");
     await user.click(dialog.getByRole("checkbox"));
     await user.click(dialog.getByRole("button", { name: messages.profileSubmission.confirmSend }));
@@ -234,7 +234,7 @@ describe("manufacturer Send and Unlock", () => {
     await user.click(dialog.getByRole("button", { name: en.profileSubmission.reload }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = await openSend(user);
-    expect(dialog.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+    expect(String((dialog.getByRole("checkbox") as HTMLInputElement).checked)).toBe("false");
     await user.click(dialog.getByRole("checkbox"));
     await user.click(dialog.getByRole("button", { name: en.profileSubmission.confirmSend }));
     await waitFor(() => expect(postBodies(api.requests)).toHaveLength(2));
@@ -274,7 +274,7 @@ describe("manufacturer Send and Unlock", () => {
         ),
       );
       dialog = await openSend(user);
-      expect(dialog.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+      expect(String((dialog.getByRole("checkbox") as HTMLInputElement).checked)).toBe("false");
       await user.click(dialog.getByRole("checkbox"));
       await user.click(dialog.getByRole("button", { name: en.profileSubmission.confirmSend }));
       await waitFor(() => expect(postBodies(api.requests)).toHaveLength(2));
@@ -329,7 +329,7 @@ describe("manufacturer Send and Unlock", () => {
       ),
     );
     dialog = await openSend(user);
-    expect(dialog.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+    expect(String((dialog.getByRole("checkbox") as HTMLInputElement).checked)).toBe("false");
     await user.click(dialog.getByRole("checkbox"));
     await user.click(dialog.getByRole("button", { name: en.profileSubmission.confirmSend }));
     await waitFor(() => expect(postBodies(api.requests)).toHaveLength(2));
@@ -597,12 +597,13 @@ describe("completed upload evidence errors on Send", () => {
       expect(document.body.textContent).not.toContain(code);
       const first = postBodies(api.requests)[0];
       if (status === 503) {
-        await user.click(screen.getByRole("button", { name: messages.profileSubmission.retry }));
+        await user.click(dialog.getByRole("button", { name: messages.profileSubmission.retry }));
         await waitFor(() => expect(postBodies(api.requests)).toHaveLength(2));
         expect(postBodies(api.requests)[1]).toEqual(first);
       } else {
         expect(postBodies(api.requests)).toHaveLength(1);
-        expect(screen.queryByRole("button", { name: messages.profileSubmission.retry })).toBeNull();
+        // The portal panel leaves the page readable (no aria-hidden), so look inside the panel only.
+        expect(dialog.queryByRole("button", { name: messages.profileSubmission.retry })).toBeNull();
       }
       expect(api.state().activeAssignmentId).toBeNull();
     },
