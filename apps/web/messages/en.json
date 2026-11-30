@@ -864,6 +864,7 @@
     "company": "Company",
     "count": "Updates: {n}",
     "empty": "No Updates Found",
+    "emptyFeed": "No news items match these criteria",
     "emptyHint": "Change your search, date range or filters",
     "open": "Open news item",
     "openProfile": "Open profile",
