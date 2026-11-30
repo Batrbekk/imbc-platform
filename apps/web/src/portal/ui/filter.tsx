@@ -12,6 +12,7 @@ export function Filter({
   id,
   label,
   triggerId,
+  idleText, descriptionId,
   options,
   value,
   onChange,
@@ -20,6 +21,9 @@ export function Filter({
 }: {
   id: string;
   triggerId?: string;
+  /** Draft forms label the facet above its button and show “Any Value” inside it. */
+  idleText?: string;
+  descriptionId?: string;
   label: string;
   options: Array<FilterValue | FilterOption>;
   value: FilterValue[];
@@ -44,9 +48,10 @@ export function Filter({
       <FilterControl
         label={label}
         labels={labels}
+        idleText={idleText}
         fa="filter"
         fv={id}
-        trigger={{ id: triggerId, "aria-haspopup": "dialog", onClick: () => setOpen((was) => !was) }}
+        trigger={{ id: triggerId, "aria-describedby":descriptionId, "aria-haspopup": "dialog", onClick: () => setOpen((was) => !was) }}
         triggerRef={setButton}
         clearFa="clear-facet"
         onClear={() => change([])}

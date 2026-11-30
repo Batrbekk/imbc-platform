@@ -80,6 +80,9 @@ describe("export subscription workspace", () => {
     await waitFor(()=>expect(previews).toContainEqual({q:"pipes",region:["KZ-ATY"],sort:"name"}));
     await panel.findByText(portal.preview.replace("{companies}","4").replace("{rows}","7"));
     await user.click(panel.getByRole("button",{name:/Clear: Region:/}));
+    const region=panel.getByRole("button",{name:portal.region});
+    expect(region.textContent).toBe(en.portal.catalogue.unifiedAny);
+    expect(region.getAttribute("aria-describedby")).toBe("subscription-label-region");
     await user.click(panel.getByRole("radio",{name:"CSV"}));
     await user.click(panel.getByRole("radio",{name:label.periods.monthly}));
     await user.type(panel.getByLabelText(portal.subName+" *"),"Chosen suppliers");
