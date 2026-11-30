@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useCommodityDirectory } from "./use-commodity-directory";
 import { CommodityTypesPanel } from "./commodity-types-panel";
 import { type CatalogAuthority, readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
@@ -244,18 +245,23 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
     { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
   ];
   return (
-    <details className="imbc-card p-4">
-      <summary className="text-sm font-semibold cursor-pointer">{t("registrySummary")}</summary>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-3">
+    <Collapsible className="imbc-card p-4">
+      <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-md text-left text-sm font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>i]:rotate-180">
+        {t("registrySummary")}<Icon name="caret-down" className="text-slate-500 transition-transform" />
+      </CollapsibleTrigger>
+      {/* `keepMounted`: свёрнутые показатели остаются в разметке, как у прежнего `<details>`. */}
+      <CollapsibleContent keepMounted>
+      <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] md:grid-cols-3 xl:grid-cols-6 gap-3 mt-3">
         {metrics.map(({ label, value, filter }) => {
           const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
-          return <Link className="border border-border rounded-lg p-3" key={label} to={`/catalog?${params}`}>
-            <span className="block text-xs text-slate-600">{label}</span><strong>{format.number(value)}</strong>
+          return <Link className="border border-border rounded-lg p-3 hover:border-slate-300 transition-colors" key={label} to={`/catalog?${params}`}>
+            <span className="block text-xs text-slate-600">{label}</span><strong className="mt-1 block text-lg tabular-nums text-slate-900">{format.number(value)}</strong>
           </Link>;
         })}
       </div>
       <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
-    </details>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
