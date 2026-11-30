@@ -5078,6 +5078,8 @@
       "validityNone": "Срок действия —",
       "fileUnavailable": "Файл недоступен",
       "fileUnavailableHint": "Версия документа для этой компании пока недоступна",
+      "documentDetails": "Подробности документа: {name}",
+      "documentFileName": "Файл",
       "registryExtract": "Выписка из единого реестра",
       "download": "Скачать",
       "contactUnavailable": "Контакт недоступен",

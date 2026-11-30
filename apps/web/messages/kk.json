@@ -5078,6 +5078,8 @@
       "validityNone": "Мерзімі —",
       "fileUnavailable": "Файл қолжетімсіз",
       "fileUnavailableHint": "Бұл компанияның құжаты әзірге қолжетімсіз",
+      "documentDetails": "Құжат туралы толығырақ: {name}",
+      "documentFileName": "Файл",
       "registryExtract": "Бірыңғай тізілімнен үзінді",
       "download": "Жүктеп алу",
       "contactUnavailable": "Байланыс деректері қолжетімсіз",

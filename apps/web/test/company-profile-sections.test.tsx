@@ -621,6 +621,22 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(iso.getAttribute("title")).toContain(`${en.profileCertificates.issuedOn}: 02.01.2025`);
     expect(iso.getAttribute("title")).toContain("iso.pdf");
     expect(iso.textContent).toContain("PDF");
+    // NFR-14, OPR-09: подробности не только в подсказке — кнопка раскрывает их по нажатию, и на телефоне тоже.
+    expect(iso.querySelector("dl.profile-document-details")).toBeNull();
+    expect(iso.textContent).not.toContain("Issuer Body");
+    const toggle = within(iso as HTMLElement).getByRole("button", { name: P.documentDetails.replace("{name}", "ISO 9001 · C-1") });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("true"));
+    const details = iso.querySelector("dl.profile-document-details") as HTMLElement;
+    const pairs = Array.from(details.querySelectorAll("div")).map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent]);
+    expect(pairs).toContainEqual([en.profileCertificates.issuer, "Issuer Body"]);
+    expect(pairs).toContainEqual([en.profileCertificates.issuedOn, "02.01.2025"]);
+    expect(pairs).toContainEqual([en.catalogCompany.verified, en.common.yes]);
+    expect(pairs).toContainEqual([P.documentFileName, "iso.pdf"]);
+    expect(toggle.getAttribute("aria-controls")).toBe(details.id);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(iso.querySelector("dl.profile-document-details")).toBeNull());
     expect(iso.textContent).toContain("2 MB");
     expect(items[1]!.textContent).toContain(en.catalogCompany.certificateValidity.expired);
     expect(items[2]!.textContent).toContain("DOCX");

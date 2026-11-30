@@ -5078,6 +5078,8 @@
       "validityNone": "Valid until —",
       "fileUnavailable": "File Unavailable",
       "fileUnavailableHint": "The document for this company is unavailable",
+      "documentDetails": "Document details: {name}",
+      "documentFileName": "File",
       "registryExtract": "Unified register extract",
       "download": "Download",
       "contactUnavailable": "Contact Details Unavailable",

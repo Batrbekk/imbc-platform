@@ -159,3 +159,38 @@
 
 /* OP-03 «Панель специалиста IMBC»: links to the company's records (delta v1.4) sit as a quiet row under the prototype buttons. */
 [data-sme-panel] .sme-panel-links { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 20px 14px; font-size: 13px; }
+
+/* OPR-09, NFR-14: document details (issuer, dates, group, verification, file name) open by tap instead of a hover-only
+ * tooltip, so they are reachable on a phone. The prototype card has no such control; at rest the card stays two lines. */
+.profile-document-item--details { flex-wrap: wrap; }
+.profile-document-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--slate-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.profile-document-details-toggle:hover { background: var(--muted); color: var(--foreground); }
+.profile-document-details-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.profile-document-details-toggle > .ph { transition: transform .15s ease; }
+.profile-document-details-toggle[data-panel-open] > .ph { transform: rotate(180deg); }
+.profile-document-details {
+  flex: 0 0 100%;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.profile-document-details > div { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 8px; }
+.profile-document-details dt { color: var(--muted-foreground); }
+.profile-document-details dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
