@@ -159,6 +159,13 @@
 
 /* OP-03 «Панель специалиста IMBC»: links to the company's records (delta v1.4) sit as a quiet row under the prototype buttons. */
 [data-sme-panel] .sme-panel-links { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 20px 14px; font-size: 13px; }
+/* On a phone the prototype hides the panel buttons; the links then follow the header directly and need its padding.
+ * Each link keeps the 44 px touch height (mobile.css), so the rows need no extra gap. */
+[data-sme-panel] > header + .sme-panel-links { padding-top: 12px; }
+@media (max-width: 768px) {
+  [data-sme-panel] .sme-panel-links { gap: 0 16px; padding: 8px 16px 8px; }
+  [data-sme-panel] .sme-panel-links .sme-link { display: inline-flex; align-items: center; }
+}
 
 /* Реестр проектов LPS: плитки «Инвестиции, USD» и «Новые рабочие места» получают только читатели финансовых полей
    проектов (сотрудники IMBC); у оператора и наблюдателя их нет, и в полосе KPI пять плиток. Сетка прототипа рассчитана
@@ -298,3 +305,11 @@ input[type="file"].form-input:hover::file-selector-button { background: var(--mu
 .registry-summary-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 .registry-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 768px) { .registry-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* SME-REVIEW section pager: the counter reads as a caption between the buttons; on a phone it takes its own row and
+ * the two buttons share the next one instead of wrapping unevenly ("previous + counter", then "next" alone). */
+.review-section-actions > span { color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .review-section-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-section-actions > span { grid-column: 1 / -1; grid-row: 1; text-align: center; }
+  .review-section-actions > button { justify-content: center; }
+}
