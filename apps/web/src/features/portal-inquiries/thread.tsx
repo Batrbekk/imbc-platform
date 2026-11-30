@@ -158,38 +158,78 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
               {t("writeError")}
             </p>
           ) : null}
-          <dl className="request-detail-meta">
-            <div>
-              <dt>{t("counterparty")}</dt>
-              <dd>
-                {role === "expert" && row.staffDirect
-                  ? row.staffDirect.operator + " ↔ " + row.staffDirect.manufacturer
-                  : row.counterparty === "imbc"
-                    ? t("support")
-                    : (row.counterpartyName ??
-                      (row.anonymous && row.counterparty === "operator" ? t("anonymous") : t(row.counterparty)))}
-                {row.counterparty === "imbc" && row.profile ? (
-                  <span className="block mt-0.5 text-xs font-normal text-slate-500">
-                    {t("relatedCompany")}: {row.profile.organizationName}
-                  </span>
+          {role === "manufacturer" ? (
+            <>
+              {/* MFR-03 (PR:252): «Контрагент, Дата, Направление»; a hidden operator is a neutral badge. */}
+              <dl className="request-detail-meta">
+                <div>
+                  <dt>{t("counterparty")}</dt>
+                  <dd>
+                    {row.counterparty === "imbc" ? (
+                      <Badge label={t("support")} tone="info" />
+                    ) : row.anonymous && row.counterparty === "operator" && !row.counterpartyName ? (
+                      <Badge label={t("anonymousSender")} />
+                    ) : (
+                      <span className="requests-recipient-name">{row.counterpartyName ?? t(row.counterparty)}</span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("date")}</dt>
+                  <dd className="tabular-nums">{pf.date(row.createdAt)}</dd>
+                </div>
+                <div>
+                  <dt>{t("directionLabel")}</dt>
+                  <dd>{t(row.direction)}</dd>
+                </div>
+                {row.sectionKind ? (
+                  <div>
+                    <dt>{t("section")}</dt>
+                    <dd>{sections.has(row.sectionKind) ? sections(row.sectionKind) : t("unknown")}</dd>
+                  </div>
                 ) : null}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("directionLabel")}</dt>
-              <dd>{t(row.direction)}</dd>
-            </div>
-            <div>
-              <dt>{t(row.sectionKind ? "section" : "date")}</dt>
-              <dd>
-                {row.sectionKind
-                  ? sections.has(row.sectionKind)
-                    ? sections(row.sectionKind)
-                    : t("unknown")
-                  : pf.date(row.createdAt)}
-              </dd>
-            </div>
-          </dl>
+              </dl>
+              {row.anonymous && row.counterparty === "operator" ? (
+                <div className="request-detail-waiting">
+                  <Icon name="shield-check" />
+                  <span>{t("anonymousSenderHint")}</span>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <dl className="request-detail-meta">
+              <div>
+                <dt>{t("counterparty")}</dt>
+                <dd>
+                  {role === "expert" && row.staffDirect
+                    ? row.staffDirect.operator + " ↔ " + row.staffDirect.manufacturer
+                    : row.counterparty === "imbc"
+                      ? t("support")
+                      : (row.counterpartyName ??
+                        (row.anonymous && row.counterparty === "operator" ? t("anonymous") : t(row.counterparty)))}
+                  {row.counterparty === "imbc" && row.profile ? (
+                    <span className="block mt-0.5 text-xs font-normal text-slate-500">
+                      {t("relatedCompany")}: {row.profile.organizationName}
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("directionLabel")}</dt>
+                <dd>{t(row.direction)}</dd>
+              </div>
+              <div>
+                <dt>{t(row.sectionKind ? "section" : "date")}</dt>
+                <dd>
+                  {row.sectionKind
+                    ? sections.has(row.sectionKind)
+                      ? sections(row.sectionKind)
+                      : t("unknown")
+                    : pf.date(row.createdAt)}
+                </dd>
+              </div>
+            </dl>
+          )}
           <ol className="request-thread">
             {record.messages.map((m) => {
               const hidden = row.anonymous && role === "manufacturer" && m.senderRole === "operator",

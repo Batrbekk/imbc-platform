@@ -15,12 +15,11 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
+import { ManufacturerNdaCard } from "@/features/manufacturer-portal/nda-card";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InlineReset } from "@/portal/ui/filter-chips";
@@ -548,7 +547,6 @@ function ForecastNda({
 }) {
   const t = useTranslations("manufacturerForecast");
   const format = useFormat();
-  const checkboxId = useId();
   const [tick, setTick] = useState<CurrentNdaState["nda"] | null>(null);
   const [changed, setChanged] = useState(false);
   const query = new URLSearchParams(expected);
@@ -588,41 +586,24 @@ function ForecastNda({
 
   const current = agreement.data;
   const checked = tick?.version === current.nda.version && tick.body === current.nda.body;
+  // Шаг NDA остаётся по ТЗ (FC-01, FC-02); вид — карточка кабинета под заголовком «Прогноз спроса».
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("ndaTitle", { version: format.number(current.nda.version) })}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!accept.isPending && (current.accepted || checked)) accept.mutate(current.nda.version);
-          }}
-        >
-          {changed && <p role="status">{t("ndaChanged")}</p>}
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{current.nda.body}</p>
-          {!current.accepted && (
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id={checkboxId}
-                checked={checked}
-                disabled={accept.isPending}
-                onCheckedChange={(value) => setTick(value ? current.nda : null)}
-              />
-              <Label className="leading-normal" htmlFor={checkboxId}>
-                {t("ndaCheck")}
-              </Label>
-            </div>
-          )}
-          <Button type="submit" disabled={accept.isPending || (!current.accepted && !checked)}>
-            {t(current.accepted ? "openForecast" : "accept")}
-          </Button>
-          {accept.isError && code(accept.error) !== "nda_version_changed" && <Status message={t("ndaError")} />}
-        </form>
-      </CardContent>
-    </Card>
+    <>
+      <PortalPageTitle title={t("title")} subtitle={t("description")} />
+      <ManufacturerNdaCard
+        title={t("ndaTitle", { version: format.number(current.nda.version) })}
+        body={current.nda.body}
+        accepted={current.accepted}
+        checked={checked}
+        busy={accept.isPending}
+        tick={t("ndaCheck")}
+        submitLabel={t(current.accepted ? "openForecast" : "accept")}
+        notice={changed ? t("ndaChanged") : undefined}
+        error={accept.isError && code(accept.error) !== "nda_version_changed" ? t("ndaError") : undefined}
+        onTick={(value) => setTick(value ? current.nda : null)}
+        onSubmit={() => accept.mutate(current.nda.version)}
+      />
+    </>
   );
 }
 

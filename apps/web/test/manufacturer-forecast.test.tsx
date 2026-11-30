@@ -350,7 +350,7 @@ describe("manufacturer forecast workspace", () => {
     await user.click(accept());
     await screen.findByText(messages.ndaChanged);
     await screen.findByText(/Synthetic legal version 44/);
-    expect(tick().getAttribute("aria-checked")).toBe("false");
+    expect((tick() as HTMLInputElement).checked).toBe(false);
     expect(accept().disabled).toBe(true);
     expect(screen.queryByRole("table")).toBeNull();
     await user.click(tick());

@@ -286,7 +286,8 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
     <>
       <EditorHeading kind="main_information" section={initial} />
       <EditorState {...initial} editing={editor.editing} />
-      <form id="mfr-profile-section-form" className="mfr-stack"
+      {/* PP:598: the read view is not a form in the prototype; its CSS narrows `#mfr-profile-section-form` grids. */}
+      <form id={editor.disabled && !editor.saving ? undefined : "mfr-profile-section-form"} className="mfr-stack"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -301,6 +302,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
               onChange={editor.change}
               disabled={editor.disabled}
               errors={editor.errors}
+              view={editor.disabled && !editor.saving}
             />
           </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider>

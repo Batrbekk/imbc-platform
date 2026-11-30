@@ -2,7 +2,7 @@ import type { SectionKind, SectionRead } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
-import { ProfileChangesContext, ProfileReturnedContext, ProfileReviewLockContext } from "./workspace-state";
+import { ProfileChangesContext, ProfileEditModeContext, ProfileReturnedContext, ProfileReviewLockContext } from "./workspace-state";
 import { useBeforeUnload, useBlocker } from "react-router";
 import type { z } from "zod";
 
@@ -25,10 +25,16 @@ export function useSectionDraft<Read, Write>(
   const [draft, setDraft] = useState<Write>(() => editable(initial.data));
   const returned = useContext(ProfileReturnedContext),
     reviewLocked = useContext(ProfileReviewLockContext);
-  const [editing, setEditing] = useState(initial.profileStatus !== "verified" || returned);
+  const [localEditing, setLocalEditing] = useState(initial.profileStatus !== "verified" || returned);
+  // MAN-45: the published profile is edited in one workspace-wide mode («Редактировать профиль» in the
+  // sidebar, as in the prototype); a returned or unpublished profile is always editable in place.
+  const mode = useContext(ProfileEditModeContext);
+  const shared = mode !== null && initial.profileStatus === "verified" && !returned;
+  const editing = shared ? mode.editing : localEditing;
+  const setEditing = (value: boolean) => (shared ? mode.setEditing(value) : setLocalEditing(value));
   const wasReturned = useRef(returned);
   useLayoutEffect(() => {
-    if (returned && !wasReturned.current) setEditing(true);
+    if (returned && !wasReturned.current) setLocalEditing(true);
     wasReturned.current = returned;
   }, [returned]);
   const [saving, setSaving] = useState(false);
@@ -94,7 +100,8 @@ export function useSectionDraft<Read, Write>(
       if (!isOwnProfileScopeCurrent(cache, scope.identity)) return;
       reset(next);
       setSaved(true);
-      if (next.profileStatus === "verified") setEditing(false);
+      // «Сохранить черновик» keeps the shared edit mode on, so «Отправить изменения» stays in reach.
+      if (next.profileStatus === "verified" && !shared) setEditing(false);
       cache.setQueryData(scope.queryKey, next);
       await cache.invalidateQueries({ queryKey: ["profile"], exact: false });
     } catch (error) {

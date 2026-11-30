@@ -58,11 +58,17 @@ export function InquiryRows({
       aria-hidden={r.isRead || undefined}
     />
   );
+  // MFR-03 (PR:62 senderLabel): the manufacturer sees a hidden operator as a neutral badge.
+  const manufacturer = !isOperator && !isExpert;
+  const hiddenSender = (r: PortalInquiryRow) =>
+    manufacturer && r.anonymous && r.counterparty === "operator" && !r.counterpartyName;
   const recipient = (r: PortalInquiryRow) => (
     <>
       <div className="requests-recipient">
         {r.counterparty === "imbc" ? (
           <Badge label={t("support")} tone="info" />
+        ) : hiddenSender(r) ? (
+          <Badge label={t("anonymousSender")} />
         ) : r.profile && isOperator && !small ? (
           <Link
             to={"/companies/" + r.profile.id}
@@ -144,7 +150,7 @@ export function InquiryRows({
                   open={{ onClick: () => open(r.id), fa: "request-detail", fv: r.id }}
                   badges={[
                     <Status key="status" row={r} />,
-                    r.anonymous ? <Badge key="private" label={t("private")} tone="info" /> : null,
+                    r.anonymous && !manufacturer ? <Badge key="private" label={t("private")} tone="info" /> : null,
                   ]}
                   fields={[
                     { label: t("counterparty"), value: recipient(r) },
@@ -232,7 +238,7 @@ export function InquiryRows({
                     >
                       {r.displayId}
                     </button>
-                    {r.anonymous ? <Badge label={t("private")} tone="info" /> : null}
+                    {r.anonymous && !manufacturer ? <Badge label={t("private")} tone="info" /> : null}
                     {r.attachmentCount > 0 ? (
                       <span
                         className="requests-attachment-mark"

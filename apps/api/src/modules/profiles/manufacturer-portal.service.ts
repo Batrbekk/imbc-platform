@@ -139,8 +139,10 @@ export class ManufacturerPortalService {
           );
         }
         const [org] = (
-          await tx.execute<{ name: string; bin: string | null }>(
-            sql`select name,bin from public.organizations where id=${p.organizationId}`,
+          await tx.execute<{ name: string; bin: string | null; works: number | null }>(
+            // OPR-19/20: the same public counter as the catalogue card (confirmed marks only), after publication.
+            sql`select name,bin,case when ${published} then works_with_major_count(${p.id}) end as works
+              from public.organizations where id=${p.organizationId}`,
           )
         ).rows;
         return parseResponse(
@@ -153,6 +155,7 @@ export class ManufacturerPortalService {
             organizationName: org!.name,
             bin: org!.bin,
             sections: result,
+            worksWithCount: org!.works === null ? null : Number(org!.works),
           },
           'предпросмотр собственного профиля',
         );

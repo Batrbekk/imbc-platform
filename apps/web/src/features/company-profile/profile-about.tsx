@@ -21,7 +21,13 @@ import { fileUrl, joinParts, refLabel, type ProfileView } from "./profile-data";
 /** Значение источника (`sourceText`): пустое — `null`, чтобы строка показала «—». */
 const source = (value: string | null | undefined) => (value ? <span translate="no">{value}</span> : null);
 
-export function ProfileAbout({ company, view, work }: { work?: ReactNode; company: CompanyPage | CatalogPublicCompany; view: ProfileView }) {
+export function ProfileAbout({ company, view, work, cooperation = true }: {
+  work?: ReactNode;
+  company: CompanyPage | CatalogPublicCompany;
+  view: ProfileView;
+  /** `false` — предпросмотр производителя: счётчика «N из 3» в его данных нет (вопрос в отчёте MFR-PREVIEW). */
+  cooperation?: boolean;
+}) {
   const t = useTranslations("portal.company");
   const catalogue = useTranslations("portal.catalogue");
   const old = useTranslations("company");
@@ -178,7 +184,7 @@ export function ProfileAbout({ company, view, work }: { work?: ReactNode; compan
           <span className="profile-unconfirmed">{t("kv.surveyUnconfirmed")}</span>
         )}
       </Kv>
-      <Kv label={t("kv.largeOperators")}>{old("worksWithValue", { count: format.number(company.worksWithCount) })}</Kv>
+      {cooperation ? <Kv label={t("kv.largeOperators")}>{old("worksWithValue", { count: format.number(company.worksWithCount) })}</Kv> : null}
       <Kv label={t("kv.profileUpdates")}>
         <FreshnessStatusBadge status={company.updateStatus} />
         <KvNote>{catalogue("updated", { date: portal.date(company.verifiedAt) })}</KvNote>

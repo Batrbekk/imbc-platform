@@ -1,0 +1,53 @@
+/* Переопределения кабинета производителя поверх стилей прототипа (как features/profile/workspace.css).
+   Файлы прототипа не правятся; у каждого правила — причина. Отдельный файл, а не src/portal/overrides.css,
+   чтобы правки кабинетов разных ролей не сталкивались в одном месте. */
+
+/* Шаг NDA перед прогнозом и STR/KTRE (FC-01, FC-02). Экрана NDA в прототипе нет: карточка собрана из
+   `imbc-card` и шапки `mfr-dev-table-head`; тело — с отступами карточек «Развития», текст соглашения
+   прокручивается в рамке (он может быть длинным), как текст NDA на первом входе (`.auth-record`). */
+.mfr-nda-card .mfr-dev-table-head {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.mfr-nda-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+.mfr-nda-text {
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mfr-nda-text:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.mfr-nda-error {
+  color: var(--destructive);
+  font-size: var(--text-sm);
+}
+
+/* Просмотрщик STR/KTRE (PD:209, панель `mfr-standard-document`) не печатается: раньше это давал класс
+   `print:hidden` у диалога shadcn, у панели прототипа своего класса нет. Лист — растровая страница с сервера,
+   а не HTML-лист `mfr-doc-paper`, поэтому рамка листа взята у просмотрщика PDF прогноза (`forecast-pdf-canvas`). */
+@media print {
+  #final-overlay:has([data-panel-kind="mfr-standard-document"]) {
+    display: none !important;
+  }
+}
+[data-panel-kind="mfr-standard-document"] .mfr-doc-canvas {
+  min-height: 8rem;
+  max-height: 65dvh;
+  overflow: auto;
+}
+[data-panel-kind="mfr-standard-document"] .mfr-doc-meta {
+  justify-content: center;
+}

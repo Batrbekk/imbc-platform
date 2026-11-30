@@ -217,7 +217,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(within(legal).getByText("01120")).toBeTruthy();
     expect(within(legal).getByText("01120").parentElement?.textContent).toBe("01120 — Выращивание риса");
     expect(within(legal).getByText("28220")).toBeTruthy();
-    expect(within(legal).getByText(messages.profileEditor.legalReadOnly)).toBeTruthy();
+    expect(within(legal).getByText(messages.profileEditor.adataReadOnly)).toBeTruthy();
     expect(within(legal).queryAllByRole("textbox")).toHaveLength(0);
     expect(within(legal).queryAllByRole("checkbox")).toHaveLength(0);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/adata"))).toBe(false);
@@ -228,7 +228,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(document.querySelectorAll("title")).toHaveLength(1);
   });
 
-  it("Verified opens read-only with wrapped complete values, requires Edit and returns to viewing after a successful save", async () => {
+  it("Verified opens read-only with wrapped complete values, requires Edit profile in the sidebar and keeps editing after Save draft", async () => {
     const initial = mainSection({ profileStatus: "verified", revisionState: "verified" });
     initial.data.editable = {
       website: null,
@@ -241,28 +241,35 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     initial.completeness = { percent: 100, missing: [] };
     const api = sectionApi("main_information", initial);
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
-    await screen.findByRole("textbox", { name: t.companyPhone });
-    expect(screen.getAllByRole("textbox").every((field) => (field as HTMLTextAreaElement).readOnly)).toBe(true);
-    const address = screen.getByRole("textbox", { name: t.productionAddress }) as HTMLTextAreaElement;
-    expect(address.tagName).toBe("TEXTAREA");
-    expect(address.value).toBe("Тестовая производственная площадка, 1");
-    expect(address.classList.contains("field-sizing-content")).toBe(true);
-    expect(address.disabled).toBe(false);
+    // PP:267: the read view shows values (Property) and a sites table, no fields.
+    const view = await screen.findByRole("article", { name: en.profileEditor.sections.main_information });
+    await within(view).findByText("+442079460958");
+    expect(within(view).queryAllByRole("textbox")).toHaveLength(0);
+    const sites = within(view).getByRole("table");
+    expect(within(sites).getByRole("columnheader", { name: t.siteCityAddress })).toBeTruthy();
+    expect(within(sites).getByText("Алматы, Тестовая производственная площадка, 1")).toBeTruthy();
     expect(screen.queryByRole("button", { name: t.save })).toBeNull();
-    expect(screen.getByText(t.verifiedHint)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: t.edit }));
-    // MAN-45: the "press Edit" hint belongs to the read view only.
-    expect(screen.queryByText(t.verifiedHint)).toBeNull();
+    // MAN-45, prototype PP:577: «Edit profile» is the primary action of the sidebar, not of the section.
+    const sidebar = document.querySelector<HTMLElement>(".mfr-profile-sidebar")!;
+    const article = document.getElementById("manufacturer-profile-active")!;
+    expect(within(article).queryByRole("button", { name: t.edit })).toBeNull();
+    await user.click(within(sidebar).getByRole("button", { name: t.edit }));
+    expect(within(sidebar).queryByRole("button", { name: t.edit })).toBeNull();
+    expect(within(sidebar).getByRole("button", { name: en.profileSubmission.send })).toBeTruthy();
     const phone = screen.getByRole("textbox", { name: t.companyPhone });
     expect(disabled(phone)).toBe(false);
     await user.clear(phone);
     await user.type(phone, "+49 30 12345678");
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
-    expect(await screen.findByRole("button", { name: t.edit })).toBeTruthy();
+    // «Save draft» keeps the edit mode, as in the prototype, so the changes can be sent next.
     const savedPhone = screen.getByRole("textbox", { name: t.companyPhone }) as HTMLTextAreaElement;
-    expect(savedPhone.readOnly).toBe(true);
     expect(savedPhone.value).toBe("+493012345678");
+    expect(disabled(savedPhone)).toBe(false);
+    await user.click(screen.getByRole("button", { name: t.cancel }));
+    expect(await within(sidebar).findByRole("button", { name: t.edit })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: t.companyPhone })).toBeNull();
+    expect(screen.getByText("+493012345678")).toBeTruthy();
     expect(api.writes).toHaveLength(1);
   });
 

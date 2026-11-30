@@ -155,16 +155,16 @@ it("lists exactly seven unresponsive sections, confirms the last from its prefil
   await screen.findByText("ТОО «Adata Металл»");
   const section = within(await screen.findByRole("region", { name: t.sectionTitle }));
   expect(writes).toHaveLength(0);
-  const workingField = await screen.findByDisplayValue("+77001111111") as HTMLTextAreaElement;
+  // The working value is shown in the read view (Property, PP:267), not as a field.
+  const workingField = await screen.findByText("+77001111111");
   expect(section.queryByRole("button", { name: t.confirmSection })).toBeNull();
   await user.click(section.getByRole("button", { name: t.showVerified }));
   const reviewedField = await section.findByLabelText(en.profileEditor.companyPhone, { selector: "textarea" }) as HTMLTextAreaElement;
   expect(reviewedField.value).toBe("+77001231212");
   expect(reviewedField.readOnly).toBe(true);
-  expect(reviewedField.id).not.toBe(workingField.id);
   await user.click(section.getByText(en.profileEditor.companyPhone, { selector: "label" }));
   expect(document.activeElement).toBe(reviewedField);
-  expect(workingField.value).toBe("+77001111111");
+  expect(workingField.textContent).toBe("+77001111111");
   expect(section.queryByDisplayValue("+77001111111")).toBeNull();
   await user.click(await section.findByRole("button", { name: t.confirmSection }));
   await waitFor(() => expect(writes).toEqual([{ ...EXPECTED, operationKey: expect.any(String), generation: "12", version: 34, sectionKind: "main_information" }]));
