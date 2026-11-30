@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { useFormat } from "@/i18n/format";
 import { fieldId } from "./form-data";
 
@@ -163,9 +164,8 @@ export function EditorMissing({
 }) {
   const t = useTranslations("profileEditor");
   return section.completeness.missing.length ? (
-    <details className="rounded-lg border p-3">
-      <summary className="cursor-pointer text-sm font-medium">{t("missingTitle")}</summary>
-      <ul className="mt-2 space-y-1 text-sm">
+    <Disclosure title={t("missingTitle")}>
+      <ul className="space-y-1 text-sm">
         {section.completeness.missing.map((missing) => (
           <li key={`${missing.path}-${missing.code}`}>
             <a className="text-primary underline-offset-4 hover:underline" href={`#${fieldId(missing.path)}`}>
@@ -174,6 +174,6 @@ export function EditorMissing({
           </li>
         ))}
       </ul>
-    </details>
+    </Disclosure>
   ) : null;
 }

@@ -279,7 +279,7 @@ export function ProfileWorkspace({
                         </p>
                       </div>
                     )}
-                    <div className="grid gap-2">
+                    <div className="mfr-sidebar-actions grid gap-2">
                       {preview}
                       {summary && canBeginEdit && !editing ? (
                         <PortalButton

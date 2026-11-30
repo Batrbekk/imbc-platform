@@ -745,7 +745,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     expect(requestCount(api.requests, "GET", historyPath)).toBe(0);
     await user.click(screen.getByText(en.profileAttachments.history));
     await screen.findByText("Old v1.pdf");
-    const history = screen.getByText(en.profileAttachments.history).closest("details")!;
+    const history = screen.getByText(en.profileAttachments.history).closest<HTMLElement>(".portal-disclosure")!;
     expect(
       within(history)
         .getByRole("link", { name: downloadLabel(1) })
@@ -805,7 +805,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     const { user } = renderRoute("/profile/personnel", { locale: "en" });
     await screen.findByText("Current v3.pdf");
     await user.click(screen.getByText(en.profileAttachments.history));
-    const history = screen.getByText(en.profileAttachments.history).closest("details")!;
+    const history = screen.getByText(en.profileAttachments.history).closest<HTMLElement>(".portal-disclosure")!;
     await within(history).findByText(en.profileAttachments.historyError);
     expect(within(chartRegion()).getByRole("link", { name: downloadLabel(3) })).toBeTruthy();
     failed = false;

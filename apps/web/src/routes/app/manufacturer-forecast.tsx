@@ -16,6 +16,7 @@ import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { ManufacturerNdaCard } from "@/features/manufacturer-portal/nda-card";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { PageTitle } from "@/components/app/page-title";
@@ -488,8 +489,8 @@ function ForecastContent({
         }
         onSize={(size) => setWindow({ size, offset: 0, editionId: "" })}
       />
-      <details className="forecast-detail-filters">
-        <summary className="sme-link">{gridT("advanced")}</summary>
+      {/* shadcn Collapsible вместо нативного <details> («▶ …» без стилей в отчёте аналитика 01.12.2026). */}
+      <Disclosure title={gridT("advanced")} keepMounted className="forecast-detail-filters">
         <div className="filter-panel forecast-extra">
           {" "}
           {dimensions.slice(6).map(facetButton)}
@@ -509,7 +510,7 @@ function ForecastContent({
             maxLength={64}
           />
         </div>
-      </details>
+      </Disclosure>
     </>
   );
 }

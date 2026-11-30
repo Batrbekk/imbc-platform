@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 
@@ -31,10 +32,9 @@ export function ProfileReviewDetails({ kind, returned }: { kind: SectionKind; re
     !scope.authorityDenied && scope.allowed ? query.data?.sections.find((section) => section.kind === kind) : undefined;
   const format = useFormat();
   return (
-    <details open={open} className="rounded-lg border p-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-medium">{t("title")}</summary>
+    <Disclosure title={t("title")} open={open} onOpenChange={setOpen}>
       {open && (
-        <div className="mt-4 space-y-3">
+        <div className="space-y-3">
           {query.isPending && <p role="status">{t("loading")}</p>}
           {query.isError && (
             <div className="flex flex-wrap items-center gap-3">
@@ -76,7 +76,7 @@ export function ProfileReviewDetails({ kind, returned }: { kind: SectionKind; re
             ))}
         </div>
       )}
-    </details>
+    </Disclosure>
   );
 }
 function ReviewItemLabel({ label }: { label: ProfileOwnReviewItemLabel }) {

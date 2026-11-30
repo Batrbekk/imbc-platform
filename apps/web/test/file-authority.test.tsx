@@ -188,7 +188,8 @@ describe("current file authority and retained drafts", () => {
     await screen.findByLabelText(
       en.profileAttachments.choose.replace("{label}", en.profilePersonnel.organisationCharts),
     );
-    await user.click(screen.getByText(en.profileAttachments.history, { selector: "summary" }));
+    // shadcn Collapsible вместо <details>: заголовок истории — кнопка раскрытия.
+    await user.click(screen.getByRole("button", { name: en.profileAttachments.history }));
     await screen.findByText(old.originalName);
     denied = true;
     await act(async () => {
