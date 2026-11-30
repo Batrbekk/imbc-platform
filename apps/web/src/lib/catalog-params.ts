@@ -23,7 +23,8 @@ export const catalogParsers = {
   group: parseAsArrayOf(parseAsStringLiteral(COMMODITY_GROUPS)).withDefault([]),
   type: parseAsArrayOf(parseAsString).withDefault([]),
   cert: parseAsArrayOf(parseAsString).withDefault([]),
-  // Тир профиля (OPR-02); неизвестное значение (tier_3) парсер отбрасывает, и в API оно не уходит.
+  // Уровень компании (OPR-02): Tier 1/2/3, Tier 3 — выбор эксперта (решение владельца 30.11.2026); неизвестное значение
+  // (tier_4) парсер отбрасывает, и в API оно не уходит.
   tier: parseAsArrayOf(parseAsStringLiteral(PROFILE_TIERS)).withDefault([]),
   productTier3: parseAsBoolean,
   agarYear: parseAsInteger,
@@ -45,7 +46,7 @@ export const catalogParsers = {
   sort: parseAsStringLiteral(["name", "verified_at", "region"] as const).withDefault("name"),
   page: parseAsInteger.withDefault(1),
   // Размер страницы выбирает пользователь (OPR-06); без умолчания: 20 на компьютере и 10 на телефоне подставляет страница,
-  // неизвестное значение отбрасывается, как tier_3.
+  // неизвестное значение отбрасывается, как tier_4.
   pageSize: parseAsNumberLiteral([10, 20, 50, 100] as const),
 };
 

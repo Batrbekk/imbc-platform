@@ -1,6 +1,7 @@
 import{siteSurveyedPredicate}from'../site-survey/survey-state.js';
 import { sql } from 'drizzle-orm';
 import { profileCandidateRevisionSql } from '../profiles/profile-candidate.js';
+import { effectiveTierSql } from '../profiles/profile-tier.js';
 /** Bounded relational projection of the current producer graph, including incomplete profiles. No Class C rows. */
 export function catalogInternalCte(){return sql`
 with chosen as (
@@ -32,7 +33,7 @@ with chosen as (
  case when n.managers_count is not null and n.engineers_count is not null and n.production_workers_count is not null
  then n.managers_count::bigint+n.engineers_count::bigint+n.production_workers_count::bigint else null end as headcount_total,
  case when published.profile_id is not null then ${siteSurveyedPredicate(sql`p.id`,sql`p.organization_id`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`)} else null end as site_surveyed,
- case when published.profile_id is null then null else case when ${siteSurveyedPredicate(sql`p.id`,sql`p.organization_id`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`)} then 'tier_2'::profile_tier else 'tier_1'::profile_tier end end as tier,coalesce(m.unified_register_registered,false) as unified_register,
+ case when published.profile_id is null then null else ${effectiveTierSql(sql`p.id`,siteSurveyedPredicate(sql`p.id`,sql`p.organization_id`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`))} end as tier,coalesce(m.unified_register_registered,false) as unified_register,
  p.update_status,p.has_pending_changes as pending_changes,p.verified_at,p.status as profile_status,published.profile_id is not null as published,
  jsonb_build_object('certificateEvidence',coalesce((select jsonb_agg(jsonb_build_object('type',c.type_code,'expiresOn',c.expires_on,'notHeld',c.not_held,'verified',c.verified)) from certs c where c.profile_id=p.id),'[]'::jsonb)) as card
  from manufacturer_profile p join organizations o on o.id=p.organization_id

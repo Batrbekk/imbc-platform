@@ -140,7 +140,7 @@ export const siteSurveyListReadSchema = z.strictObject({
   organizationId: uuid,
   organizationName: z.string(),
   profileStatus: z.enum(PROFILE_STATUSES),
-  tier: z.union([z.literal(1), z.literal(2)]).nullable(),
+  tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable(),
   summary: siteSurveySummarySchema,
   canEdit: z.boolean(),
   items: z.array(siteSurveyRecordViewSchema).max(100),

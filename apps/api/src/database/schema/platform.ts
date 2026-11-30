@@ -99,7 +99,10 @@ export const catalogVisible = pgTable(
     // Three canonical INTEGER personnel components can sum above INTEGER, still safely below JS 2^53.
     headcountTotal: bigint('headcount_total', { mode: 'number' }),
     siteSurveyed: boolean('site_surveyed').notNull().default(false),
-    /** Тир профиля (IMBC-19, IMBC-20): вычисляется из site_surveyed, отдельно не записывается. */
+    /**
+     * Прежний тир (IMBC-19, IMBC-20) из site_surveyed — для предыдущей версии приложения (NFR-06). Текущий код читает
+     * уровень через effectiveTierSql: выбор эксперта из profile_tier_selection (решение владельца 30.11.2026).
+     */
     tier: profileTier('tier')
       .notNull()
       .generatedAlwaysAs(

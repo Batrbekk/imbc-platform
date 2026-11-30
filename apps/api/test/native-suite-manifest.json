@@ -111,6 +111,7 @@
       "test/profile-unlock.integration.test.ts",
       "test/profile-upload.integration.test.ts",
       "test/profile.integration.test.ts",
+      "test/profile-tier.integration.test.ts",
       "test/queues.integration.test.ts",
       "test/reference-data.integration.test.ts",
       "test/registration-initial-retry.integration.test.ts",

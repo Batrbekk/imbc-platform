@@ -10,6 +10,7 @@ import {
   reviewSubmitResultSchema,
   type ReviewAssignInput,
   type ReviewSectionDecisionInput,
+  type ProfileTier,
   type SectionKind,
 } from "@imbc/contracts";
 import { api } from "@/lib/api";
@@ -47,6 +48,9 @@ export const reviewsApi = {
     reviewSectionDecisionResultSchema.parse(
       await api(`${route(id)}/section-decision`, { method: "POST", json: value }),
     ),
-  submit: async (id: string) =>
-    reviewSubmitResultSchema.parse(await api(`${route(id)}/submit-result`, { method: "POST", json: {} })),
+  // Tier — только в «Одобрить и опубликовать» первичной анкеты (решение владельца 30.11.2026).
+  submit: async (id: string, tier?: ProfileTier) =>
+    reviewSubmitResultSchema.parse(
+      await api(`${route(id)}/submit-result`, { method: "POST", json: tier ? { tier } : {} }),
+    ),
 };

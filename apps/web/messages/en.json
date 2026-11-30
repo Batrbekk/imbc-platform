@@ -1690,11 +1690,13 @@
     "tier": "Tier",
     "tierValue": {
       "tier_1": "Tier 1 — verified",
-      "tier_2": "Tier 2 — site surveyed"
+      "tier_2": "Tier 2 — site surveyed",
+      "tier_3": "Tier 3 — set by IMBC"
     },
     "tierShort": {
       "tier_1": "Tier 1",
-      "tier_2": "Tier 2"
+      "tier_2": "Tier 2",
+      "tier_3": "Tier 3"
     },
     "copyLink": "Copy link",
     "linkCopied": "Link with filters copied",
@@ -5307,5 +5309,18 @@
       "export_subscription": "Subscription",
       "catalog": "Catalogue"
     }
+  },
+  "smeTier": {
+    "title": "Change tier",
+    "field": "Tier",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "surveyFloor": "While the site inspection is in force, the company stays at Tier 2 or above.",
+    "notVerified": "Tier is set after the profile is published",
+    "failed": "Tier was not saved. Try again.",
+    "forbidden": "Only an IMBC expert can change the tier.",
+    "ddAction": "Run Due Diligence"
   }
 }

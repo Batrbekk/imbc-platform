@@ -51,7 +51,8 @@ describe('GET /api/v1/catalog/search', () => {
   });
 
   it('неизвестный тир — 400 problem+json, поиск не вызывается', async () => {
-    const res = await fetch(`${base}/api/v1/catalog/search?tier=tier_3`);
+    // tier_3 теперь допустим (ручной Tier, решение владельца 30.11.2026); неизвестное значение — tier_4.
+    const res = await fetch(`${base}/api/v1/catalog/search?tier=tier_4`);
     expect(res.status).toBe(400);
     expect(res.headers.get('content-type')).toMatch(/^application\/problem\+json/);
     expect(await res.json()).toMatchObject({ status: 400, code: 'validation', errors: [{ path: 'tier.0' }] });

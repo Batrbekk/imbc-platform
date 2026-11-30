@@ -21,6 +21,7 @@ import {
   sectionRevisions,
 } from '../../database/schema/index.js';
 import { siteSurveyedPredicate } from '../site-survey/survey-state.js';
+import { effectiveTier, selectedTierSql } from './profile-tier.js';
 
 /**
  * Профиль производителя. Семь актуальных секций создаёт миграционный триггер profile_section.
@@ -49,6 +50,7 @@ export class ProfilesService {
         hasPendingChanges: p.hasPendingChanges,
         updateStatus: p.updateStatus,
         siteSurveyed: siteSurveyedPredicate(sql`${p.id}`, sql`${p.organizationId}`).mapWith(Boolean),
+        selectedTier: selectedTierSql(sql`${p.id}`),
         completenessPct: p.completenessPct,
         registeredAt: p.registeredAt,
         verifiedAt: p.verifiedAt,
@@ -59,14 +61,15 @@ export class ProfilesService {
       .limit(1);
     if (!row) throw new ProblemException(404, 'not_found', 'Профиль не найден');
 
-    const { siteSurveyed, updateStatus, registeredAt, verifiedAt, ...fields } = row;
+    const { siteSurveyed, selectedTier, updateStatus, registeredAt, verifiedAt, ...fields } = row;
     const verified = row.status === 'verified';
     return parseResponse(
       ownProfileSchema,
       {
         ...fields,
         updateStatus: verified ? updateStatus : null,
-        tier: verified ? (siteSurveyed ? 'tier_2' : 'tier_1') : null,
+        // Решение владельца 30.11.2026: выбор эксперта, не ниже Tier 2 при действующем обследовании.
+        tier: verified ? effectiveTier(selectedTier, siteSurveyed) : null,
         registeredAt: registeredAt.toISOString(),
         verifiedAt: verifiedAt?.toISOString() ?? null,
       },

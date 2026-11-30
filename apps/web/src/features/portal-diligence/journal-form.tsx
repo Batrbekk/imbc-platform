@@ -24,6 +24,7 @@ export function JournalForm({
   me,
   request,
   prior,
+  preset,
   close,
   saved,
 }: {
@@ -31,6 +32,8 @@ export function JournalForm({
   me: Me;
   request?: string;
   prior?: SmeDiligenceRun;
+  /** Компания, выбранная заранее (меню ⋯ каталога «Провести Due Diligence», прототип `sme.js` `sme-dd`). */
+  preset?: Company;
   close: () => void;
   saved: (r: SmeDiligenceRunDetail) => void;
 }) {
@@ -41,11 +44,11 @@ export function JournalForm({
   const [mode, selectMode] = useState<"profile" | "bin">(prior && !prior.profileId ? "bin" : "profile"),
     [bin, setBin] = useState(prior?.bin ?? ""),
     [name, setName] = useState(prior?.companyName ?? ""),
-    [find, setFind] = useState(prior?.companyName ?? ""),
+    [find, setFind] = useState(prior?.companyName ?? preset?.name ?? ""),
     [chosen, choose] = useState<Company | null>(
       prior?.profileId && prior.companyName
         ? { profileId: prior.profileId, bin: prior.bin, name: prior.companyName }
-        : null,
+        : (preset ?? null),
     ),
     [basis, setBasis] = useState(""),
     [reply, setReply] = useState(""),
@@ -111,7 +114,7 @@ export function JournalForm({
       icon="shield-check"
       kind="sme-dd"
       onClose={close}
-      dirty={!!basis || !!reply || !!bin || !!chosen}
+      dirty={!!basis || !!reply || !!bin || (!!chosen && chosen.profileId !== preset?.profileId)}
       footer={
         <>
           <Button label={t("cancel")} data-fa="close-panel" />

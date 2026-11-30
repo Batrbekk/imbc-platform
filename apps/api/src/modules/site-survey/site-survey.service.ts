@@ -31,6 +31,7 @@ import { parseResponse } from '../../common/response.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { profileSurveyTier } from './effective-survey.js';
+import { selectedTierSql } from '../profiles/profile-tier.js';
 import { captureSurveyReport } from './survey-report.js';
 import { runSurveyAction, type SurveyScope } from './survey-scope.js';
 import {
@@ -106,12 +107,14 @@ export class SiteSurveyService {
           (select count(*) from filtered)::text as total`)
         ).rows[0]!;
         const summary = await surveySummary(tx, scope!);
+        const selected = (await tx.execute<{ tier: string | null }>(sql`select ${selectedTierSql(sql`${scope!.profileId}::uuid`)}::text as tier`)).rows[0]?.tier;
         return parseResponse(
           siteSurveyListReadSchema,
           {
             ...scope,
             summary,
-            tier: profileSurveyTier(scope!.profileStatus === 'verified', summary.siteSurveyed),
+            tier: profileSurveyTier(scope!.profileStatus === 'verified', summary.siteSurveyed,
+              selected === 'tier_3' ? 3 : selected === 'tier_2' ? 2 : selected === 'tier_1' ? 1 : null),
             canEdit: actor.role === 'expert',
             items: await surveyViews(tx, scope!, payload.records),
             total: Number(payload.total),

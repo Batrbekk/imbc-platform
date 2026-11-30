@@ -11,6 +11,7 @@ import {
   type ReviewSectionRead,
   type ReviewSectionDecisionResult,
   type ReviewSubmitResult,
+  type ProfileTier,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -220,7 +221,7 @@ export class ReviewWorkbenchService {
       'решение по разделу',
     );
   }
-  async submitResult(actor: AuthUser, assignmentId: string, ip: string | null = null): Promise<ReviewSubmitResult> {
+  async submitResult(actor: AuthUser, assignmentId: string, ip: string | null = null, tier?: ProfileTier): Promise<ReviewSubmitResult> {
     return parseResponse(
       reviewSubmitResultSchema,
       await this.review.submitResult(actor, assignmentId, {
@@ -228,7 +229,7 @@ export class ReviewWorkbenchService {
         route: 'v1/reviews/assignments/:id/submit-result',
         ip,
         beforeMutation: async (_tx, _actor, graph) => requireOpened(graph),
-      }),
+      }, tier),
       'результат рассмотрения',
     );
   }

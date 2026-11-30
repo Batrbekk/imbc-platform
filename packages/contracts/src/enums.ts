@@ -24,10 +24,13 @@ export const UPDATE_STATUSES = ['active', 'outdated', 'unresponsive'] as const;
 export type UpdateStatus = (typeof UPDATE_STATUSES)[number];
 
 /**
- * Тир профиля (IMBC-19, IMBC-20): tier_1 — верифицирован, tier_2 — пока профиль site surveyed.
- * Тир выводится, отдельно не записывается. Tier 3 принадлежит продукту (IMBC-21) и сюда не входит.
+ * Уровень компании (Tier). Решение владельца 30.11.2026: уровень выбирает эксперт IMBC вручную, как в прототипе
+ * (Tier 1/2/3), вместо вычисления по IMBC-19…21; выбор пишется в аудит. Без выбора действует прежнее правило:
+ * tier_1 — верифицирован, tier_2 — пока действует обследование площадки; действующее обследование держит уровень
+ * не ниже tier_2 (РЗ-02). tier_3 добавлен в конец (порядок перечисления в PostgreSQL — по возрастанию уровня).
+ * Tier 3 по товарам (IMBC-21, AGAR/CDP) — отдельная квалификация продукции (`productTier3`), не этот уровень.
  */
-export const PROFILE_TIERS = ['tier_1', 'tier_2'] as const;
+export const PROFILE_TIERS = ['tier_1', 'tier_2', 'tier_3'] as const;
 export type ProfileTier = (typeof PROFILE_TIERS)[number];
 
 /** Восемь секций профиля (раздел 5.2). Production — не входит в полноту (MAN-41). */

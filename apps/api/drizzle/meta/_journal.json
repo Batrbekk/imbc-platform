@@ -666,6 +666,13 @@
       "when": 1795996307997,
       "tag": "0094_portal_notice_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795999392689,
+      "tag": "0095_manual_company_tier",
+      "breakpoints": true
     }
   ]
 }

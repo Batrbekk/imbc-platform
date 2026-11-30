@@ -896,11 +896,16 @@ describe("exact submitted SME workbench REV05–09", () => {
       expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),
     );
     await user.click(screen.getByRole("button", { name: SUBMIT }));
-    await user.click(
-      await within(await screen.findByRole("dialog")).findByRole("button", { name: en.reviewWorkflow.confirmResult }),
-    );
+    // Решение владельца 30.11.2026: панель «Одобрить и опубликовать» с выбором Tier (по умолчанию Tier 1).
+    const decision = within(await screen.findByRole("dialog", { name: en.smeReview.publish }));
+    expect(decision.getByText(en.reviewWorkflow.confirmText.initial_approve)).toBeTruthy();
+    expect(decision.getByRole("radio", { name: en.portal.catalogue.tier.tier_1 })).toHaveProperty("checked", true);
+    await user.click(decision.getByRole("radio", { name: en.portal.catalogue.tier.tier_3 }));
+    await user.click(decision.getByRole("button", { name: en.smeReview.publish }));
     await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
-    expect(api.mock.calls.filter(([url]) => String(url).endsWith("/submit-result"))).toHaveLength(1);
+    const sent = api.mock.calls.filter(([url]) => String(url).endsWith("/submit-result"));
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(String(sent[0]![1]?.body))).toEqual({ tier: "tier_3" });
     expect(screen.queryByRole("button", { name: SUBMIT })).toBeNull();
   });
   it("REV-07/REV-08: the return and approve dialogs say what will happen, and the approve button is named by its text", async () => {
@@ -1025,7 +1030,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await waitFor(() => expect(publish.hasAttribute("disabled")).toBe(false));
     await user.click(publish);
     await user.click(
-      await within(await screen.findByRole("dialog")).findByRole("button", { name: ru.reviewWorkflow.confirmResult }),
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: ru.smeReview.publish }),
     );
     const result = await screen.findByRole("region", { name: ru.reviewWorkflow.resultSaved });
     const notice = await within(result).findByRole("status");
@@ -1205,7 +1210,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await screen.findByText("Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: SUBMIT }));
     await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: en.reviewWorkflow.confirmResult }),
+      within(await screen.findByRole("dialog")).getByRole("button", { name: en.smeReview.publish }),
     );
     const barrier = within(await screen.findByRole("region", { name: en.reviewWorkflow.reload }));
     await barrier.findByText(en.reviewWorkflow.errors.forbidden);

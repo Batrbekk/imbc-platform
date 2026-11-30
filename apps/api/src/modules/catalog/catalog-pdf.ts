@@ -117,7 +117,7 @@ export async function catalogCompanyPdf(input: CatalogPublicCompany, locale: Cat
     const siteName=(id:string|null)=>{const site=s.main_information.sites.find(site=>site.identityId===id);return site?[ref(s.main_information.regions.find(r=>r.id===site.regionId))??site.regionCode,site.city,site.address].filter(Boolean).join(' | '):null;};
     pdf.fontSize(19).text(company.legalName??company.nameRu,{lineGap:4}).moveDown(0.6).fontSize(9.5);
     row('BIN',company.bin);row('profileRegisteredAt',company.profileRegisteredAt);row('verifiedAt',company.verifiedAt);row('updateStatus',l(company.updateStatus));
-    row('pendingChanges',company.pendingChanges);row('tier',company.tier==='tier_2'?'2':'1');row('siteSurveyed',company.siteSurveyed);row('worksWithCount',company.worksWithCount);
+    row('pendingChanges',company.pendingChanges);row('tier',company.tier.replace('tier_',''));row('siteSurveyed',company.siteSurveyed);row('worksWithCount',company.worksWithCount);
     if(company.diligence){row('checkedOn',company.diligence.checkedOn);row('enhancedDone',company.diligence.enhancedDone);}
     if(company.siteSurvey){row('visitStartedOn',company.siteSurvey.visitStartedOn);row('visitEndedOn',company.siteSurvey.visitEndedOn);row('expiresOn',company.siteSurvey.expiresOn);file('surveyReport',company.siteSurvey.report);}
     if(company.focalPoint){heading('focalPoint');contact(company.focalPoint);}

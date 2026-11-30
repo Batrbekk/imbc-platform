@@ -54,7 +54,8 @@ describe("operator overview OP-01", () => {
       new Headers(request?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER) === catalogDownloadContext(OPERATOR.user),
     )).toBe(true));
     expect(within(screen.getByRole("group", { name: en.portal.overview.map })).getByRole("button", { name: "Astana: 4" }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("link", { name: "Tier 3: 1" }).getAttribute("href")).toBe("/catalog?region=KZ-ATY&productTier3=true");
+    // «Tier 3: N» (прототип metrics.tier3): уровень компании Tier 3 или продукция Tier 3 — каталог с обоими признаками (OR).
+    expect(screen.getByRole("link", { name: "Tier 3: 1" }).getAttribute("href")).toBe("/catalog?region=KZ-ATY&productTier3=true&tier=tier_3");
   });
 
   it("computes the share relative to all companies allowed by the inactive toggle", async () => {
