@@ -34,7 +34,9 @@ export class CatalogDeliveryService{
    const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
    // REV-04: «Статус профиля» в выгрузке — только у ролей IMBC со всеми профилями (scope `all`).
-   assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'),undefined,undefined,scope==='all');
+   // «Проверка Adata» (delta v1.4): разовая выгрузка каталога повторяет его выборку; плановая и рабочее место выгрузок
+   // этот ключ не принимают по своим схемам.
+   assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'),undefined,undefined,scope==='all',true);
    const selection = filters.register === 'published' ? 'visible' : scope;
    // Subscription upgrades and processing share the same database. Determine the available projection
    // inside this authority snapshot; neither an empty selection table nor revoked privileges are a fallback.

@@ -45,6 +45,8 @@ export const catalogParsers = {
   verifiedFrom: parseAsString.withDefault(""),
   verifiedTo: parseAsString.withDefault(""),
   updateStatus: parseAsArrayOf(parseAsStringLiteral(UPDATE_STATUSES)).withDefault([]),
+  // «Проверка Adata» прототипа (`catalogueAdata`): есть ли опубликованный отчёт DD; решение владельца 30.11.2026 (delta v1.4).
+  adata: parseAsStringLiteral(["yes", "no"] as const),
   sort: parseAsStringLiteral(["name", "verified_at", "region"] as const).withDefault("name"),
   page: parseAsInteger.withDefault(1),
   // Размер страницы выбирает пользователь (OPR-06); без умолчания: 20 на компьютере и 10 на телефоне подставляет страница,

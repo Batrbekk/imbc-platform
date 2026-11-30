@@ -48,6 +48,10 @@ export const pullSearchQuery = () => applyDecorators(...Object.entries(filters).
   name === 'work'
     ? ApiQuery({ name, required: false, style: 'form', explode: false, schema,
         description: 'Personal activity is available only to a signed-in operator in the portal. Supplying this filter with a Pull API key returns 403; it never exposes personal activity.' })
+    : name === 'adata'
+    // «Проверка Adata» (delta v1.4, 30.11.2026) is a portal catalogue filter; the Pull API does not offer the DD result.
+    ? ApiQuery({ name, required: false, schema,
+        description: 'The due diligence (Adata) filter is available only in the signed-in portal catalogue. Supplying it with a Pull API key returns 403.' })
     : 'type' in schema && schema.type === 'array'
     ? ApiQuery({ name, schema, required: false, style: 'form', explode: false,
         description: 'Comma-separated values; repeated parameters are also accepted. Values within this filter are ORed.' })

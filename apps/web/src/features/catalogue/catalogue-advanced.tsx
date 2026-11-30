@@ -10,6 +10,7 @@ import { inputClass } from "@/portal/ui/field";
 import { Filter } from "@/portal/ui/filter";
 import { FilterChoice } from "@/portal/ui/filter-choice";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 import { advancedCount, cooperationOf, EMPTY_ADVANCED, worksWithFor } from "./catalogue-filters";
 import type { CatalogueSearch } from "./use-catalogue-search";
@@ -67,11 +68,32 @@ function HeadcountField({
   );
 }
 
+/** «Проверка Adata» (`catalogueAdata` прототипа): без значения на компьютере кнопка показывает «Все» (`idleText`). */
+export function AdataChoice({ value, write, idle = false }: { value: CatalogueSearch["filters"]["adata"]; write: Writer; idle?: boolean }) {
+  const t = useTranslations("portal.catalogue");
+  return (
+    <FilterChoice
+      id="catalogue-adata-select"
+      value={value ?? "any"}
+      options={[
+        { value: "any", label: t("adataAny") },
+        { value: "yes", label: t("adataYes") },
+        { value: "no", label: t("adataNo") },
+      ]}
+      onChange={(next) => write({ adata: next === "yes" || next === "no" ? next : null })}
+      label={t("adata")}
+      emptyValue="any"
+      idleText={idle ? t("adataAny") : undefined}
+    />
+  );
+}
+
 /** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
 export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
   search: CatalogueSearch; open: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
 }) {
   const t = useTranslations("portal.catalogue");
+  const small = useSmallScreen();
   const activity = useTranslations("privateWork");
   const filterText = useTranslations("catalog.filters");
   const status = useTranslations("catalog.status");
@@ -162,6 +184,13 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
             </AdvancedField>
             {dateField("catalogue-verified-on", t("verifiedOn"), verifiedOn, (value) =>
               set({ verifiedFrom: value, verifiedTo: value }),
+            )}
+            {/* «Проверка Adata» (`catalogueAdata` прототипа): все читатели каталога, решение владельца 30.11.2026 (delta v1.4).
+                На телефоне прототип выносит её из «Ещё фильтры» прямо в шторку (`CatalogueToolbar`). */}
+            {!small && (
+              <AdvancedField id="catalogue-adata-select" label={t("adata")}>
+                <AdataChoice value={filters.adata} write={set} idle />
+              </AdvancedField>
             )}
             {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
             {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>

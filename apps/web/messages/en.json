@@ -4369,7 +4369,10 @@
     "attachments": "Attachments",
     "site": "Production site",
     "siteUnavailable": "Not provided",
-    "filesUnavailable": "Attachment information is not available in this view."
+    "filesUnavailable": "Attachment information is not available in this view.",
+    "emptyAttachments": "This project has no attachments yet",
+    "attachmentRow": "Sheet {sheet}, row {number}",
+    "attachmentsShown": "Shown {shown} of {total}"
   },
   "lpsOperator": {
     "title": "LPS register",
@@ -4927,7 +4930,7 @@
         "draft": "Draft"
       },
       "profileStatus": "Profile status",
-      "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3 or AGAR filters. Use a one-off export.",
+      "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3, AGAR or Adata check filters. Use a one-off export.",
       "view": {
         "label": "Catalogue view",
         "table": "Table",
@@ -4984,6 +4987,10 @@
       "unifiedAny": "Any Value",
       "unifiedIn": "In the Register",
       "unifiedNo": "Not in the Register",
+      "adata": "Adata check",
+      "adataAny": "All",
+      "adataYes": "Has Adata report",
+      "adataNo": "No report",
       "verifiedOn": "IMBC Verification Date",
       "resetAdvanced": "Reset Advanced Filters",
       "inactive": "Include Inactive",

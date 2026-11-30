@@ -14,8 +14,13 @@ import { api, ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
 
 export const staff = (role: Me["user"]["role"]) => role === "expert" || role === "director";
-/** IMBC-09: IMBC staff read the full report; delta v1.4 (owner decision 30.11.2026) adds the administrator. */
-export const fullReader = (role: Me["user"]["role"]) => staff(role) || role === "administrator";
+/**
+ * Who reads the risk level and the full report. IMBC-09 kept it for IMBC staff; delta v1.4 (owner decisions
+ * 30.11.2026): the administrator, the operator and the observer read it too, as in the approved design. The server
+ * decides (`access: "report"`); the manufacturer gets no card at all.
+ */
+export const fullReader = (role: Me["user"]["role"]) =>
+  staff(role) || role === "administrator" || role === "operator" || role === "observer";
 const allowed = (m?: Me) =>
   m?.gates.mfa &&
   m.gates.responsibility &&
@@ -89,24 +94,7 @@ export function useClient(me: Me) {
           signal,
           passive,
         });
-        // Public sessions may hold only the two approved facts. Drop private fields before the query cache as well as the DOM.
-        let projected = raw;
-        if (!fullReader(role) && raw && typeof raw === "object") {
-          const v = raw as Record<string, unknown>,
-            req = v.request;
-          projected = {
-            profileId: v.profileId,
-            access: "summary",
-            checkedAt: v.checkedAt,
-            enhanced: v.enhanced,
-            reports: [],
-            report: null,
-            request: role === "operator" && req && typeof req === "object" ? { ...req, reportId: null } : null,
-            canRequest: role === "operator" && v.canRequest === true,
-            publication: { sourceVersion: null, canPublish: false },
-          };
-        }
-        const dto = portalDiligenceViewSchema.parse(projected);
+        const dto = portalDiligenceViewSchema.parse(raw);
         if (dto.profileId !== p || (version && dto.report?.id !== version)) throw new ApiError(404, "not_found", "");
         return dto;
       },

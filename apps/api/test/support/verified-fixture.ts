@@ -114,10 +114,10 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool, bossConnectio
       await review.decide(expert, sent.assignmentId, { subject: fact.subject, outcome: 'verified', comment: null });
     await review.submitResult(expert, sent.assignmentId);
   }
-  async function green(g: Fixture) {
+  async function green(g: Fixture, result: 'green' | 'red' = 'green') {
     const current = await diligence.read({ actor: expert }, g.profile);
     await diligence.override({ actor: expert }, g.profile, {
-      result: 'green',
+      result,
       comment: null,
       reportFileId: null,
       expectedUpdatedAt: current.record?.updatedAt ?? null,
@@ -155,5 +155,7 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool, bossConnectio
       randomUUID(),
     );
   }
-  return { db, expert, boss, verify, green, addSurvey, close: () => boss.stop() };
+  /** OPR-01: a red result takes the profile out of the catalogue projection. */
+  const red = (g: Fixture) => green(g, 'red');
+  return { db, expert, boss, verify, green, red, addSurvey, close: () => boss.stop() };
 }

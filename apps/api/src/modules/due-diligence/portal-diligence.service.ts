@@ -50,8 +50,15 @@ const queueQuery = z.strictObject({
 const reportDto = sql`r.projection || jsonb_build_object('id',r.id,'checkedAt',r.checked_on)`;
 const taskDto = (internal: boolean) =>
   sql`jsonb_build_object('id',t.id,'threadId',t.thread_id,'status',case when t.completed_at is null then 'pending' else 'completed' end,'createdAt',t.requested_at,'completedAt',t.completed_at,'reportId',${internal ? sql`t.report_id` : sql`null`})`;
-/** IMBC-09: the full report is for IMBC staff. Delta v1.4 (owner decision 30.11.2026): the administrator reads it too. */
-const fullReader = (role: string) => role === 'expert' || role === 'director' || role === 'administrator';
+/** IMBC staff read every profile, also one outside the catalogue projection. */
+const staffReader = (role: string) => role === 'expert' || role === 'director' || role === 'administrator';
+/**
+ * Who reads the risk level and the four tabs of a published report. IMBC-09 kept them for IMBC staff; delta v1.4
+ * (owner decisions 30.11.2026): the administrator, then the operator and the observer read them too, as in the
+ * approved design (`showDueDiligence`, roles-matrix 28.11). The operator and the observer still reach only a profile
+ * of their visible catalogue projection (OPR-01: a red profile is not there); the manufacturer has no access at all.
+ */
+const fullReader = (role: string) => staffReader(role) || role === 'operator' || role === 'observer';
 type Source = {
   id: string;
   bin: string;
@@ -93,7 +100,7 @@ export class PortalDiligenceService {
     });
   }
   private async profile(tx: Database, a: AuthUser, pid: string) {
-    const staff = fullReader(a.role);
+    const staff = staffReader(a.role);
     if (a.role === 'operator' || a.role === 'observer')
       await lockActor(tx, a.id, undefined, 'catalog.search', 'a_register');
     else if (a.role === 'administrator') await lockActor(tx, a.id, undefined, 'external_checks.read', 'c_imbc');

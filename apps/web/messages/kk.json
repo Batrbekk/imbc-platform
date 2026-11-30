@@ -4369,7 +4369,10 @@
     "attachments": "Тіркемелер",
     "site": "Өндірістік алаң",
     "siteUnavailable": "Берілмеген",
-    "filesUnavailable": "Бұл көріністе тіркемелер туралы мәлімет қолжетімсіз."
+    "filesUnavailable": "Бұл көріністе тіркемелер туралы мәлімет қолжетімсіз.",
+    "emptyAttachments": "Жобаға әлі файл тіркелмеген",
+    "attachmentRow": "{sheet} парағы, {number} жол",
+    "attachmentsShown": "{total} ішінен {shown} көрсетілді"
   },
   "lpsOperator": {
     "title": "LPS тізілімі",
@@ -4927,7 +4930,7 @@
         "draft": "Нобай"
       },
       "profileStatus": "Профиль күйі",
-      "subscriptionFilterUnavailable": "Tier 3 және AGAR сүзгілері әзірге бір реттік жүктеуге ғана қолжетімді.",
+      "subscriptionFilterUnavailable": "Tier 3, AGAR және «Adata тексеруі» сүзгілері әзірге бір реттік жүктеуге ғана қолжетімді.",
       "view": {
         "label": "Каталог көрінісі",
         "table": "Кесте",
@@ -4984,6 +4987,10 @@
       "unifiedAny": "Кез келген мән",
       "unifiedIn": "Тізілімде бар",
       "unifiedNo": "Тізілімде жоқ",
+      "adata": "Adata тексеруі",
+      "adataAny": "Барлығы",
+      "adataYes": "Adata тексеруі бар",
+      "adataNo": "Тексеру жоқ",
       "verifiedOn": "IMBC тексерген күн",
       "resetAdvanced": "Қосымша сүзгілерді тазарту",
       "inactive": "Белсенді еместерді көрсету",

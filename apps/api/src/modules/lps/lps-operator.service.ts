@@ -1,4 +1,4 @@
-import { lpsProjectQuerySchema, lpsProjectOverviewQuerySchema, lpsProjectOverviewSchema, lpsProjectSchema, lpsProjectListSchema, type LpsProjectOverviewQuery, lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema, lpsOperatorListSchema, lpsOperatorQuerySchema, lpsUuidSchema, type LpsOperatorFilters } from '@imbc/contracts';
+import { lpsEvidenceQuerySchema, lpsOperatorEvidencePageSchema, lpsOperatorProjectSchema, lpsProjectQuerySchema, lpsProjectOverviewQuerySchema, lpsProjectOverviewSchema, lpsProjectSchema, lpsProjectListSchema, type LpsProjectOverviewQuery, lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema, lpsOperatorListSchema, lpsOperatorQuerySchema, lpsUuidSchema, type LpsOperatorFilters } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -10,7 +10,8 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { LPS_AUDIT_ROUTES, type LpsAuditRoute } from './lps-audit-routes.js';
 import { lpsOperatorCounts, lpsOperatorPage, lpsOperatorReferences, publicOperatorReference } from './lps-operator-query.js';
-import { readLpsPortfolio, readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
+import { readLpsPortfolio, readLpsProjectDetails, readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
+import { listLpsEvidence } from './lps-evidence.js';
 import { readLpsOperatorEntries } from './lps-operator-read.js';
 
 type Context={actor:AuthUser;ip:string|null};
@@ -81,8 +82,19 @@ export class LpsOperatorService {
     return this.run(c,'lps.read',{operator:LPS_AUDIT_ROUTES.operatorProject,director:LPS_AUDIT_ROUTES.directorProject,expert:LPS_AUDIT_ROUTES.expertProject,administrator:LPS_AUDIT_ROUTES.administratorProject}[reader],async tx=>{
       const row=(await readLpsProjects(tx,[id],locale,await this.canLinkCatalog(tx,reader))).get(id);
       if(!row)throw notFound();
+      // Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): the operator's card carries every field of the record;
+      // IMBC staff read the same record through the staff register.
+      if(reader==='operator'){const details=await readLpsProjectDetails(tx,id,locale);if(!details)throw notFound();return lpsOperatorProjectSchema.parse({...row,details});}
       return lpsProjectSchema.parse(row);
     },reader);
+  }
+  /** The project's attachments for the operator: original source rows and the accepted import plan, read only. */
+  projectEvidence(c:Context,rawId:unknown,rawQuery:unknown) {
+    const id=lpsUuidSchema.parse(rawId),query=lpsEvidenceQuerySchema.parse(rawQuery);
+    return this.run(c,'lps.read',LPS_AUDIT_ROUTES.operatorProjectEvidence,async tx=>{
+      const page=await listLpsEvidence(tx,this.audit,c,id,query);
+      return lpsOperatorEvidencePageSchema.parse({...page,items:page.items.map(({currentResolution:_imbc,...row})=>row)});
+    });
   }
   projectOverview(c:Context,rawQuery:unknown,reader:LpsProjectReader='operator') {
     const query=lpsProjectOverviewQuerySchema.parse(rawQuery);

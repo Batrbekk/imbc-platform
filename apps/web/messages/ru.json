@@ -4369,7 +4369,10 @@
     "attachments": "Вложения",
     "site": "Производственная площадка",
     "siteUnavailable": "Не предоставлено",
-    "filesUnavailable": "Сведения о вложениях недоступны."
+    "filesUnavailable": "Сведения о вложениях недоступны.",
+    "emptyAttachments": "У проекта пока нет вложений",
+    "attachmentRow": "Лист {sheet}, строка {number}",
+    "attachmentsShown": "Показано {shown} из {total}"
   },
   "lpsOperator": {
     "title": "Реестр LPS",
@@ -4927,7 +4930,7 @@
         "draft": "Черновик"
       },
       "profileStatus": "Статус профиля",
-      "subscriptionFilterUnavailable": "Фильтры Tier 3 и AGAR пока доступны только для разовой выгрузки.",
+      "subscriptionFilterUnavailable": "Фильтры Tier 3, AGAR и «Проверка Adata» пока доступны только для разовой выгрузки.",
       "view": {
         "label": "Вид каталога",
         "table": "Таблица",
@@ -4984,6 +4987,10 @@
       "unifiedAny": "Любое значение",
       "unifiedIn": "В реестре",
       "unifiedNo": "Нет в реестре",
+      "adata": "Проверка Adata",
+      "adataAny": "Все",
+      "adataYes": "Есть проверка Adata",
+      "adataNo": "Нет проверки",
       "verifiedOn": "Дата проверки IMBC",
       "resetAdvanced": "Сбросить доп. фильтры",
       "inactive": "Показать неактивные",

@@ -11,7 +11,8 @@ import { lpsApi } from "./api";
 import { isLpsDenial, useLpsAuthority } from "./authority";
 import { LpsError } from "./feedback";
 
-type SourceRow = Awaited<ReturnType<typeof lpsApi.evidence>>["items"][number];
+/** A source row as the staff read it; the operator reads the same row without the IMBC decision history. */
+type SourceRow = Omit<Awaited<ReturnType<typeof lpsApi.evidence>>["items"][number], "currentResolution">;
 const pageSize = 10;
 const readOptions = { gcTime: 0, staleTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
 
@@ -32,7 +33,7 @@ function SourcePagination({ offset, total, disabled, change, label }: {
   </nav>;
 }
 
-function OriginalRow({ row }: { row: SourceRow }) {
+export function OriginalRow({ row }: { row: SourceRow }) {
   const t = useTranslations("lps.sourceEvidence"), format = useFormat();
   return <div className="min-w-0 space-y-4 rounded-lg border p-3">
     <h4 className="font-medium">{t("original")}</h4>

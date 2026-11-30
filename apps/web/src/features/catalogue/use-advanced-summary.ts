@@ -40,6 +40,7 @@ export function useAdvancedSummary(filters: CatalogueFilters): string {
     if (filters.verifiedFrom) parts.push(line(t("verifiedFrom"), format.date(filters.verifiedFrom)));
     if (filters.verifiedTo) parts.push(line(t("verifiedTo"), format.date(filters.verifiedTo)));
   }
+  if (filters.adata) parts.push(line(portal("adata"), portal(filters.adata === "yes" ? "adataYes" : "adataNo")));
   if (filters.updateStatus.length)
     parts.push(line(t("updateStatus"), filters.updateStatus.map((value) => status(value)).join(", ")));
   return parts.join(", ");
