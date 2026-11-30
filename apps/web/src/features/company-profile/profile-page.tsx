@@ -1,3 +1,4 @@
+import { InternalSelectedSections } from "./internal-selected-sections";
 // Профиль компании (OP-03): перенос `F.views.op03` — крошки, шапка, якорная навигация, липкая панель, блок ссылок
 // и пять якорных разделов (`profile-about` … `profile-contacts`).
 import { can, catalogDownloadContext, PROFILE_STATUSES, type CatalogInternalCompany, type CatalogPublicCompany, type CompanyPage, type Locale } from "@imbc/contracts";
@@ -176,6 +177,7 @@ function InternalProfile({ company, back, showDiligence,session }: { company: Ca
             ) : null}
           </div>
         </section>
+        {session?.user.role === "administrator" && session.user.organizationType === "imbc" && <InternalSelectedSections company={company} name={name} />}
         {session?.user.role==="expert" && session.user.organizationType==="imbc" ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active />:null}
         {showDiligence ? <DiligenceCard profileId={company.profileId} companyName={name} bin={company.bin} /> : null}
       </div>

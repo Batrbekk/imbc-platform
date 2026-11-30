@@ -689,6 +689,18 @@ describe("MAN-06/MAN-09: название, не подтверждённое и�
 });
 
 describe("внутренняя карточка без публикации и состояния", () => {
+  it("shows the administrator the server-selected draft separately from the public profile", async () => {
+    const card=internalCard(null);
+    const main=card.selectedSections.find(s=>s.kind==="main_information")!;
+    if (!main.data) throw new Error("Missing synthetic main section");
+    main.data.legalInformation.legalAddress="Synthetic admin-only draft address";
+    main.basis="working";main.state="working";
+    open("administrator",card);
+    const sections=await screen.findByRole("region",{name:"Profile sections"});
+    expect(within(sections).getByText("Synthetic admin-only draft address")).toBeTruthy();
+    expect(within(sections).getByText("Current draft")).toBeTruthy();
+    expect(within(sections).getAllByText("No data submitted")).toHaveLength(6);
+  });
   it("внутренняя карточка без публикации — сведения и ссылка на записи IMBC", async () => {
     open("director", internalCard(null), `/companies/${ID}?tab=docs`);
     const title = await screen.findByRole("heading", { level: 1, name: "Synthetic Works LLP" });

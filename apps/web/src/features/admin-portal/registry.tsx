@@ -63,13 +63,13 @@ function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:bo
 
 /** Строка реестра (версия и состояние) для компании из каталога: подтверждение меняет именно её (OCC, ADM-03). */
 function ResolveRow({target,authority,found,cancel}:{target:{profileId:string;bin:string|null;name:string};authority:CatalogAuthority;found:(row:AdminRegistryRow)=>void;cancel:()=>void}){
- const client=useQueryClient(),t=useTranslations('adminRegistry'),common=useTranslations('common');
+ const client=useQueryClient(),common=useTranslations('common');
  const args=new URLSearchParams({offset:'0',limit:'100',state:'all',q:(target.bin??target.name).slice(0,150)});
  const q=useQuery({queryKey:['catalog',authority.identity,authority.proof,'admin-registry-row',target.profileId],gcTime:0,retry:false,
   queryFn:async({signal})=>{const page=adminRegistryPage.parse(await readCatalog(client,authority,'/v1/admin/portal/manufacturers?'+args,signal));const row=page.items.find(r=>r.id===target.profileId);if(!row)throw new Error('missing');return row;}});
  const row=q.isSuccess?q.data:undefined,select=useEffectEvent(found);
  useEffect(()=>{if(row)select(row);},[row]);
- return <Panel open title={t('archiveCompany')} icon="power" onClose={cancel} dirty={false}>{q.isError?<ErrorState onRetry={()=>void q.refetch()}/>:<p role="status">{common('loading')}</p>}</Panel>;
+ return <Panel open title={common('loading')} icon="power" onClose={cancel} dirty={false}>{q.isError?<ErrorState onRetry={()=>void q.refetch()}/>:<p role="status">{common('loading')}</p>}</Panel>;
 }
 
 /** Деактивированные компании (`state=archived`) и «Восстановить компанию»; блок скрыт, пока таких нет. */

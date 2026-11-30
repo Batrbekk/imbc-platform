@@ -5322,5 +5322,14 @@
     "failed": "Tier was not saved. Try again.",
     "forbidden": "Only an IMBC expert can change the tier.",
     "ddAction": "Run Due Diligence"
+  },
+  "internalProfileSections": {
+    "title": "Profile sections",
+    "hint": "These records are visible to IMBC. They have not been published in the operator catalogue.",
+    "working": "Current draft",
+    "pending": "Submitted for review",
+    "candidate": "Submission version",
+    "verified": "Verified version",
+    "missing": "No data submitted"
   }
 }
