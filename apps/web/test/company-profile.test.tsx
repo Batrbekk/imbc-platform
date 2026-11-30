@@ -24,7 +24,9 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const ID = uuid(10);
 const API = `/api/v1/catalog/companies/${ID}`;
 const company = en.portal.company;
-const privateFixtures = { [`GET /api/v1/operator/companies/${ID}/work`]: { body: {cooperation:null,legacyPending:false,review:null,items:[],counts:{cooperation:0,visit:0,note:0}} } };
+const privateFixtures = { [`GET /api/v1/operator/companies/${ID}/work`]: { body: {cooperation:null,legacyPending:false,review:null,items:[],counts:{cooperation:0,visit:0,note:0}} },
+  // «Взаимодействия» директора: число визитов и заметок операторов (обе части хранилища уже сложены сервером).
+  [`GET /api/v1/profiles/${ID}/operator-activity/summary`]: { body: { visits: 3, notes: 0 } } };
 
 type Role = "operator" | "observer" | "expert" | "director" | "administrator";
 
@@ -680,16 +682,22 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     expect(Array.from(document.querySelectorAll("[data-profile-tabs=main] a"), (a) => a.getAttribute("data-fv")).at(-1)).toBe("interactions");
     const section = document.querySelector('[data-profile-section="interactions"]') as HTMLElement;
     expect(within(section).getByRole("heading", { level: 2, name: d.title })).toBeTruthy();
-    const rows = Array.from(section.querySelectorAll(".kv-row"), (row) => [
+    const rows = () => Array.from(section.querySelectorAll(".kv-row"), (row) => [
       row.querySelector(".kv-label")?.textContent,
+      row.querySelector("[data-director-count]")?.textContent ?? null,
       row.querySelector("a")?.getAttribute("href") ?? row.querySelector(".kv-value")?.textContent,
     ]);
-    expect(rows).toEqual([
-      [d.majorOperators, `/imbc/profiles/${ID}/operator-cooperation`],
-      [d.visits, `/imbc/profiles/${ID}/operator-visits`],
-      [d.notes, `/companies/${ID}/operator-notes`],
-      [d.pending, d.pending],
-    ]);
+    // Числа визитов и заметок (RM 28.11: ГД «читает сводные показатели»), ссылка «Открыть» остаётся.
+    await waitFor(() => expect(rows()).toEqual([
+      [d.majorOperators, null, `/imbc/profiles/${ID}/operator-cooperation`],
+      [d.visits, "3", `/imbc/profiles/${ID}/operator-visits`],
+      [d.notes, "0", `/companies/${ID}/operator-notes`],
+      [d.pending, null, d.pending],
+    ]));
+    for (const row of Array.from(section.querySelectorAll("[data-director-count]")))
+      expect(row.parentElement?.querySelector("a")?.textContent).toBe(d.open);
+    const summary = (vi.mocked(fetch).mock.calls as [unknown, RequestInit | undefined][]).find(([url]) => String(url).endsWith("/operator-activity/summary"));
+    expect(new Headers(summary?.[1]?.headers).get("x-imbc-work-context")).toBeTruthy();
     const internal = section.querySelector("[data-director-internal-links]") as HTMLElement;
     expect(Array.from(internal.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")])).toEqual([
       [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],

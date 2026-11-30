@@ -199,11 +199,32 @@ describe("OPR21/IMBC04 mounted operator visits", () => {
     if (["operator", "expert", "director"].includes(role)) {
       await screen.findByText("Visit author", PAGE);
       expect(!!screen.queryByRole("button", { name: en.operatorVisits.create })).toBe(role === "operator");
+      // Visits of the new operator section: the expert and the director (owner's decision 30.11.2026).
+      expect(!!screen.queryByRole("button", { name: en.privateWork.staff.visit })).toBe(role === "expert" || role === "director");
     } else {
       await waitFor(() => expect(mock.mock.calls.some(([u]) => String(u).includes("/auth/me"))).toBe(true));
       expect(screen.queryByText("Visit author", PAGE)).toBeNull();
       expect(mock.mock.calls.filter(([u]) => String(u).includes("/operator-visit"))).toHaveLength(0);
     }
+  });
+  it("director reads the visits of the new operator section, read only (owner's decision 30.11.2026, OPR-22)", async () => {
+    const activity = `/api/v1/profiles/${P}/operator-activity`;
+    const mock = fixture("director", {
+      [`GET ${activity}`]: {
+        body: {
+          items: [{ id: id(1890), kind: "visit", authorName: "Synthetic visitor", organizationName: "Synthetic operator",
+            date: "2026-11-20", text: "Synthetic visit text", attachments: [] }],
+          hasMore: false,
+        },
+      },
+    });
+    const { user } = renderRoute(staffUrl, { locale: "en" });
+    await screen.findByText("Visit author", PAGE);
+    await user.click(screen.getByRole("button", { name: en.privateWork.staff.visit }));
+    expect(await screen.findByText("Synthetic visit text")).toBeTruthy();
+    const read = mock.mock.calls.find(([u]) => String(u).startsWith(activity));
+    expect(new URL(String(read?.[0]), "http://x").searchParams.get("kind")).toBe("visit");
+    expect(mock.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")).toHaveLength(0);
   });
   it("director opens full history and preserved exact version without any decision or upload request", async () => {
     const file = {

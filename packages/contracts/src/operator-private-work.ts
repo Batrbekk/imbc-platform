@@ -75,3 +75,13 @@ export const staffWorkPageSchema = z.strictObject({
   })),
   hasMore: z.boolean(),
 });
+/**
+ * «Взаимодействия» of the IMBC director (roles-matrix 28.11: «читает сводные показатели»): numbers of operator visits and
+ * notes on a profile across the earlier pages and the operator's new «Работа с компанией» section. Counts only, no content.
+ * `visits` is `null` for a reader without the IMBC visit review (IMBC-04).
+ */
+export const staffWorkSummarySchema = z.strictObject({
+  visits: z.int().nonnegative().nullable(),
+  notes: z.int().nonnegative(),
+});
+export type StaffWorkSummary = z.infer<typeof staffWorkSummarySchema>;

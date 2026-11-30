@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import {
   staffWorkQuerySchema,
+  staffWorkSummarySchema,
   workCreateSchema,
   workUpdateSchema,
   workVersionSchema,
@@ -28,6 +29,8 @@ import { OBJECT_STORAGE, type ObjectStorage } from '../files/object-storage.js';
 import { conflict, invalid, listStaffWork, listWork, only, relation, writeEntry } from './store.js';
 import { runOperatorNotes } from '../operator-notes/operator-notes-scope.js';
 const path = '/api/v1/operator/companies/:profileId/work';
+/** IMBC roles that read operator visits of the new section (owner's decision 30.11.2026: the director reads, the expert reviews). */
+const STAFF_VISIT_READERS: readonly AuthUser['role'][] = ['expert', 'director'];
 const unavailable = () => new ProblemException(503, 'storage_unavailable', 'Хранилище недоступно');
 @Injectable()
 export class PrivateWorkService {
@@ -66,11 +69,38 @@ export class PrivateWorkService {
     const route = '/v1/profiles/:profileId/operator-activity' + (attachment ? '/:id/attachments/:fileId' : '');
     return runOperatorNotes(this.pool, this.audit, a, p, false, route, ip, async (tx, scope) => {
       // The existing notes boundary admits operators through their own organisation. This surface is staff only.
-      if (scope.operatorOrganizationId !== null || (kind === 'visit' && a.role !== 'expert'))
+      // Visits: the expert and, by the owner's decision of 30.11.2026 (OPR-22, IMBC-04), the director — read only.
+      if (scope.operatorOrganizationId !== null || (kind === 'visit' && !STAFF_VISIT_READERS.includes(a.role)))
         throw new ActorDenied();
       if (kind === 'visit' && !(await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc'))
         throw new ActorDenied();
       return fn(tx);
+    });
+  }
+  /**
+   * Numbers for the director's «Взаимодействия» (roles-matrix 28.11: «читает сводные показатели»): visits and notes of
+   * operators on the profile, from the earlier pages (`operator_visit_mark`, `operator_note`) and from the new section
+   * (`operator_relation_entries`). The two stores share no rows: nothing is copied between them, so the sum counts each
+   * record once. Counts only — no text, author or file leaves; like the lists, a read is not an audit event (only a
+   * refusal is), so opening a profile does not write the journal.
+   */
+  summary(a: AuthUser, p: string, ip: string | null) {
+    return runOperatorNotes(this.pool, this.audit, a, p, false, '/v1/profiles/:profileId/operator-activity/summary', ip, async (tx, scope) => {
+      if (scope.operatorOrganizationId !== null) throw new ActorDenied();
+      const visits = STAFF_VISIT_READERS.includes(a.role) &&
+        !!(await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc');
+      const row = await only<{ visits: number; notes: number }>(tx, sql`select
+        (select count(*)::int from operator_visit_mark n
+          where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId})
+        + (select count(*)::int from operator_company_relations r join operator_relation_entries e on e.relation_id=r.id
+          join organizations o on o.id=r.operator_organization_id and o.type='operator'
+          where r.profile_id=${scope.profileId} and e.kind='visit' and e.deleted_at is null) visits,
+        (select count(*)::int from operator_note n
+          where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId} and n.deleted_at is null)
+        + (select count(*)::int from operator_company_relations r join operator_relation_entries e on e.relation_id=r.id
+          join organizations o on o.id=r.operator_organization_id and o.type='operator'
+          where r.profile_id=${scope.profileId} and e.kind='note' and e.deleted_at is null) notes`);
+      return staffWorkSummarySchema.parse({ visits: visits ? row!.visits : null, notes: row!.notes });
     });
   }
   listStaff(a: AuthUser, p: string, raw: unknown, ip: string | null) {
