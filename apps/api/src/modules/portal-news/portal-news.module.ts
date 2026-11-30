@@ -15,6 +15,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -30,6 +31,13 @@ export class PortalNewsController {
   constructor(private readonly s: PortalNewsService) {}
   @Get() @Can('news.read') list(@Auth() a: AuthContext, @Query() q: unknown, @Req() r: Request) {
     return this.s.list(a.user, q, auditIp(r));
+  }
+  // Before `:id`: the digest choice of the reader (preliminary, owner's decision 30.11.2026; platform only, no email).
+  @Get('digest') @Can('news.read') digest(@Auth() a: AuthContext, @Req() r: Request) {
+    return this.s.digest(a.user, auditIp(r));
+  }
+  @Put('digest') @Can('news.read') setDigest(@Auth() a: AuthContext, @Body() b: unknown, @Req() r: Request) {
+    return this.s.setDigest(a.user, b, auditIp(r));
   }
   @Get(':id') @Can('news.read') get(
     @Auth() a: AuthContext,

@@ -10,10 +10,12 @@ import {
   index,
   check,
   primaryKey,
+  boolean,
 } from 'drizzle-orm/pg-core';
 import { id } from './_shared.js';
 import { manufacturerProfile } from './profile.js';
-import { userAccounts } from './access.js';
+import { organizations, userAccounts } from './access.js';
+import { role } from './enums.js';
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 6 });
 export const portalNewsItem = pgTable(
   'portal_news_item',
@@ -74,3 +76,21 @@ export const portalNewsCatalogCursor = pgTable('portal_news_catalog_cursor', {
     .references(() => manufacturerProfile.id, { onDelete: 'cascade' }),
   productsRevision: uuid('products_revision'),
 });
+
+/** OP-07 news digest choice (preliminary, owner's decision 30.11.2026): platform only, no email; no row — on, weekly. */
+export const portalNewsDigest = pgTable(
+  'portal_news_digest',
+  {
+    userId: uuid('user_id').notNull().references(() => userAccounts.id),
+    orgId: uuid('org_id').notNull().references(() => organizations.id),
+    role: role('role').notNull(),
+    enabled: boolean('enabled').notNull(),
+    frequency: text('frequency').notNull(),
+    version: integer('version').notNull().default(1),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'portal_news_digest_pk', columns: [t.userId, t.orgId, t.role] }),
+    check('portal_news_digest_ck', sql`${t.frequency} in ('immediate','weekly','monthly') and ${t.version}>0`),
+  ],
+);

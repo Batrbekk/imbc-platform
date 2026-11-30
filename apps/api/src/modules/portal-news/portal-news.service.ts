@@ -4,6 +4,8 @@ import type pg from 'pg';
 import { z } from 'zod';
 import {
   portalNewsAdminQuery,
+  portalNewsDigest,
+  portalNewsDigestWrite,
   portalNewsQuery,
   portalNewsEditorialEntry,
   portalNewsEditorialList,
@@ -103,6 +105,58 @@ export class PortalNewsService {
    'categories',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'category' v from all_items)v))v`);
       return parseResponse(portalNewsList, rows[0]?.v, 'news');
     });
+  }
+  /**
+   * OP-07 news digest of the reader (preliminary, owner's decision 30.11.2026, delta v1.4): only the choice is kept;
+   * the digest is the news of the previous calendar week or month (Asia/Almaty) shown on the news page — no email.
+   */
+  digest(a: AuthUser, ip: string | null) {
+    return this.run(a, false, '/v1/news/digest', ip, (tx) => this.readDigest(tx, a));
+  }
+  setDigest(a: AuthUser, raw: unknown, ip: string | null) {
+    const input = parseOrThrow(portalNewsDigestWrite, raw);
+    return this.run(a, false, '/v1/news/digest', ip, async (tx) => {
+      const prev = (
+        await tx.execute<{ version: number; enabled: boolean; frequency: string }>(
+          sql`select version,enabled,frequency from portal_news_digest where user_id=${a.id} and org_id=${a.organizationId} and role=${a.role} for update`,
+        )
+      ).rows[0];
+      if ((prev?.version ?? 0) !== input.expectedVersion) throw conflict();
+      if (prev && prev.enabled === input.enabled && prev.frequency === input.frequency) return this.readDigest(tx, a);
+      const written = prev
+        ? await tx.execute(
+            sql`update portal_news_digest set enabled=${input.enabled},frequency=${input.frequency},version=version+1,updated_at=clock_timestamp() where user_id=${a.id} and org_id=${a.organizationId} and role=${a.role}`,
+          )
+        : await tx.execute(
+            sql`insert into portal_news_digest(user_id,org_id,role,enabled,frequency) values(${a.id},${a.organizationId},${a.role},${input.enabled},${input.frequency}) on conflict do nothing`,
+          );
+      if (!written.rowCount) throw conflict();
+      await this.audit.record(
+        {
+          userId: a.id,
+          organizationId: a.organizationId,
+          action: 'news.digest_changed',
+          objectType: 'news',
+          objectId: a.id,
+          ip,
+          diff: { enabled: input.enabled, frequency: input.frequency },
+        },
+        tx,
+      );
+      return this.readDigest(tx, a);
+    });
+  }
+  private async readDigest(tx: Database, a: AuthUser) {
+    const row = (
+      await tx.execute<{ v: unknown }>(sql`with s as(select coalesce(d.enabled,true) enabled,coalesce(d.frequency,'weekly') frequency,coalesce(d.version,0) version
+       from (values(1)) seed(n) left join portal_news_digest d on d.user_id=${a.id} and d.org_id=${a.organizationId} and d.role=${a.role}),
+       today as(select (clock_timestamp() at time zone 'Asia/Almaty')::date d)
+       select jsonb_build_object('enabled',s.enabled,'frequency',s.frequency,'version',s.version,'period',case
+        when s.enabled and s.frequency='weekly' then jsonb_build_object('from',(date_trunc('week',t.d)::date-7)::text,'to',(date_trunc('week',t.d)::date-1)::text)
+        when s.enabled and s.frequency='monthly' then jsonb_build_object('from',(date_trunc('month',t.d)-interval '1 month')::date::text,'to',(date_trunc('month',t.d)::date-1)::text)
+       end) v from s,today t`)
+    ).rows[0];
+    return parseResponse(portalNewsDigest, row?.v, 'news digest');
   }
   async detail(a: AuthUser, wanted: string, language: unknown, ip: string | null) {
     id(wanted);

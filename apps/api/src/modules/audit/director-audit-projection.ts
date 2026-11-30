@@ -57,7 +57,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     activity: 'snapshot.created',
     dictionary: 'entry_created entry_deleted entry_mandatory_changed entry_restored entry_retired entry_updated',
     reference: 'loaded manage read',
-    news: 'read manage create edit visibility remove created updated published unpublished withdrawn hidden deleted',
+    news: 'read manage create edit visibility remove created updated published unpublished withdrawn hidden deleted digest_changed',
     help: 'contact_updated created deleted manage read updated published hidden',
     portal: 'settings_changed',
   }),

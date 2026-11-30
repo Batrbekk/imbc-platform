@@ -112,3 +112,25 @@ export type PortalNewsEditorialEntry = z.infer<typeof portalNewsEditorialEntry>;
 export type PortalNewsEditorialList = z.infer<typeof portalNewsEditorialList>;
 export type PortalNewsWrite = z.infer<typeof portalNewsWrite>;
 export type PortalNewsQuery = z.infer<typeof portalNewsQuery>;
+
+/**
+ * News digest of the operator (OP-07 prototype: «Дайджест новостей», «Сразу / Еженедельно / Ежемесячно»). Preliminary,
+ * owner's decision 30.11.2026 (delta v1.4): shown on the platform only, on the news page; no email is ever sent.
+ */
+export const PORTAL_NEWS_DIGEST_FREQUENCIES = ['immediate', 'weekly', 'monthly'] as const;
+const digestFrequency = z.enum(PORTAL_NEWS_DIGEST_FREQUENCIES);
+export const portalNewsDigest = z.strictObject({
+  enabled: z.boolean(),
+  frequency: digestFrequency,
+  /** 0 — the default of the approved design (on, weekly), not saved yet. */
+  version: z.int().nonnegative(),
+  /** The previous calendar week (Monday–Sunday) or month in Asia/Almaty; null when off or «Сразу». */
+  period: z.strictObject({ from: z.iso.date(), to: z.iso.date() }).nullable(),
+});
+export const portalNewsDigestWrite = z.strictObject({
+  enabled: z.boolean(),
+  frequency: digestFrequency,
+  expectedVersion: z.int().nonnegative(),
+});
+export type PortalNewsDigest = z.infer<typeof portalNewsDigest>;
+export type PortalNewsDigestFrequency = (typeof PORTAL_NEWS_DIGEST_FREQUENCIES)[number];

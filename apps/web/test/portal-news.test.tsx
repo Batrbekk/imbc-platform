@@ -190,3 +190,66 @@ describe("OP-07 portal route and editorial UI", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+// OP-07 «Дайджест новостей» — preliminary, owner's decision 30.11.2026 (delta v1.4): on the platform only, no email.
+describe("OP-07 news digest on the platform", () => {
+  const digest = (over: Record<string, unknown> = {}) => ({
+    enabled: true, frequency: "weekly", version: 0, period: { from: "2026-11-23", to: "2026-11-29" }, ...over,
+  });
+  const prefs = { items: [{ category: "publications", inApp: true, email: false, emailConfigurable: false, version: 1 }] };
+  it("shows the state on the button and the previous week's digest; «Show all» applies the period", async () => {
+    const calls: string[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/v1/news/digest": { body: digest() },
+      "GET /api/v1/news": (u) => {
+        calls.push(u.search);
+        return Response.json(u.searchParams.get("limit") === "3" ? { ...list, total: 4 } : list);
+      },
+    });
+    const { user, router } = renderRoute("/news", { locale: "en" });
+    const button = await screen.findByRole("button", { name: en.portalNews.digest.configure.replace("{state}", en.portalNews.digest.frequency.weekly) });
+    expect(button.textContent).toContain(en.portalNews.digest.title);
+    const card = await screen.findByRole("region", { name: en.portalNews.digest.summaryWeekly });
+    expect(within(card).getByText("4 news items")).toBeTruthy();
+    expect(within(card).getByText(article.title)).toBeTruthy();
+    expect(calls.some((s) => s.includes("from=2026-11-23") && s.includes("to=2026-11-29"))).toBe(true);
+    await user.click(within(card).getByRole("button", { name: en.portalNews.digest.showAll }));
+    await waitFor(() => expect(router.state.location.search).toBe("?from=2026-11-23&to=2026-11-29"));
+  });
+  it("«Immediately» and «Off» show no digest card; the panel saves the choice against its version, no email field", async () => {
+    let saved: unknown;
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/v1/news/digest": { body: digest({ frequency: "immediate", period: null, version: 2 }) },
+      "PUT /api/v1/news/digest": (_u, init) => {
+        saved = JSON.parse(String(init?.body));
+        return Response.json(digest({ frequency: "monthly", version: 3, period: { from: "2026-10-01", to: "2026-10-31" } }));
+      },
+      "GET /api/v1/news": { body: list },
+      "GET /api/v1/notifications/settings": { body: prefs },
+    });
+    const { user } = renderRoute("/news", { locale: "en" });
+    const button = await screen.findByRole("button", { name: en.portalNews.digest.configure.replace("{state}", en.portalNews.digest.frequency.immediate) });
+    expect(screen.queryByRole("region", { name: en.portalNews.digest.summaryWeekly })).toBeNull();
+    await user.click(button);
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getByRole("switch", { name: en.portalNews.digest.title }).getAttribute("aria-checked")).toBe("true");
+    expect(panel.getByText(en.portalNews.digest.description)).toBeTruthy();
+    await user.click(panel.getByRole("radio", { name: en.portalNews.digest.frequency.monthly }));
+    await user.click(panel.getByRole("button", { name: en.portalNotices.panel.save }));
+    await waitFor(() => expect(saved).toEqual({ enabled: true, frequency: "monthly", expectedVersion: 2 }));
+    await screen.findByRole("region", { name: en.portalNews.digest.summaryMonthly });
+  });
+  it("is the operator's: the observer and the director see the feed without the digest", async () => {
+    for (const role of ["observer", "director"] as const) {
+      const f = stubApi({ "GET /api/auth/me": { body: me(role) }, "GET /api/v1/news": { body: list } });
+      const view = renderRoute("/news", { locale: "en" });
+      await screen.findByRole("heading", { name: article.title });
+      expect(screen.queryByRole("button", { name: new RegExp(en.portalNews.digest.title) })).toBeNull();
+      expect(f.mock.calls.some(([u]) => String(u).includes("/news/digest"))).toBe(false);
+      view.router.dispose();
+      document.body.innerHTML = "";
+    }
+  });
+});

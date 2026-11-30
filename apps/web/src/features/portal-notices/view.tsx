@@ -1,4 +1,4 @@
-import {noticeEvents,type NoticeCategory,type NoticeEvent,type NoticeFeedItem,type NoticeSort,type Role} from "@imbc/contracts";
+import {can,noticeEvents,type NoticeCategory,type NoticeEvent,type NoticeFeedItem,type NoticeSort,type Role} from "@imbc/contracts";
 import {useDeferredValue,useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {Link,useLocation,useNavigate,useSearchParams} from "react-router";
@@ -23,6 +23,8 @@ import {SkeletonCards} from "@/portal/ui/skeleton";
 import {toast} from "@/portal/ui/toast-store";
 import {useSmallScreen} from "@/portal/ui/use-small-screen";
 import {scope,useStream,useNoticeActions,useSettings,type FeedQuery} from "./stream";
+import {DigestCard} from "@/features/portal-news/digest";
+import {useDigestDraft,useSaveDigest} from "@/features/portal-news/digest-state";
 
 /**
  * Уведомления портала по утверждённому прототипу (28.11.2026): у оператора — `js/roles/operator.js`
@@ -205,20 +207,30 @@ function NoticeCard({n,variant,text,busy,onOpen,onToggle}:{n:NoticeFeedItem;vari
  {variant!=="business"&&<GhostButton icon={icon} label={t(n.read?"markUnread":"markRead")} disabled={busy} onClick={onToggle}/>}</div></article>;
 }
 
-/** Панель `notification-settings` прототипа: сетка «событие × В портале / Email», сохранение одной кнопкой. */
-function SettingsPanel({me,onClose}:{me:Me;onClose:()=>void}){
- const t=useTranslations("portalNotices"),{read,busy,error,save}=useSettings(me),role=me.user.role,[draft,setDraft]=useState<Record<string,{inApp:boolean;email:boolean}>>({});
+/**
+ * Панель `notification-settings` прототипа: сетка «событие × В портале / Email», сохранение одной кнопкой. У оператора
+ * сверху — карточка «Дайджест новостей» (только на платформе, предварительно — решение владельца 30.11.2026); с кнопки
+ * дайджеста на странице новостей панель открывается с фокусом на ней.
+ */
+export function SettingsPanel({me,onClose,focusDigest=false}:{me:Me;onClose:()=>void;focusDigest?:boolean}){
+ const t=useTranslations("portalNotices"),{read,busy:savingEvents,error:eventsError,save}=useSettings(me),role=me.user.role,[draft,setDraft]=useState<Record<string,{inApp:boolean;email:boolean}>>({});
+ const digest=useDigestDraft(me.user.id),saveDigest=useSaveDigest(me.user.id),[digestState,setDigestState]=useState<"idle"|"busy"|"changed"|"failed">("idle");
+ const withDigest=role==="operator"&&!!can(role,"news.read"),busy=savingEvents||digestState==="busy";
+ const error=eventsError??(digestState==="changed"?"changed":digestState==="failed"?"failed":null);
  const items=read.data?.items??[],withEmail=role==="operator"||role==="manufacturer";
  const value=(c:NoticeCategory,k:"inApp"|"email")=>draft[c]?.[k]??items.find(p=>p.category===c)?.[k]??true;
  const label=(c:NoticeCategory)=>role==="operator"?t("labels.operator."+c):t("categories."+c);
  const changes=items.filter(p=>draft[p.category]&&(draft[p.category]!.inApp!==p.inApp||draft[p.category]!.email!==p.email)).map(p=>({category:p.category,version:p.version,...draft[p.category]!}));
  const flip=(c:NoticeCategory,k:"inApp"|"email")=>setDraft(d=>({...d,[c]:{inApp:value(c,"inApp"),email:value(c,"email"),[k]:!value(c,k)}}));
- const submit=async()=>{if(!changes.length){onClose();return}if(await save(changes)){setDraft({});onClose();toast(t("panel.saved"))}};
+ const submit=async()=>{if(!changes.length&&!digest.changed){onClose();return}
+  if(digest.changed&&digest.read.data&&digest.value){setDigestState("busy");const r=await saveDigest(digest.read.data,digest.value);setDigestState(r==="saved"?"idle":r);if(r!=="saved"){if(r==="changed")digest.reset();return}digest.reset()}
+  if(!changes.length||await save(changes)){setDraft({});onClose();toast(t("panel.saved"))}};
  const toggle=(c:NoticeCategory,k:"inApp"|"email")=><button type="button" className="notification-setting-toggle" role="switch" aria-checked={value(c,k)} disabled={busy} aria-label={t(k)+" · "+label(c)} onClick={()=>flip(c,k)}><span className="notification-switch-track" aria-hidden="true"><span className="notification-switch-thumb"/></span></button>;
  const footer=<><Button label={t(role==="operator"?"panel.cancel":"panel.close")} data-fa="close-panel"/><Button primary label={t(role==="operator"?"panel.save":"panel.saveShort")} disabled={busy||!read.data} onClick={()=>void submit()}/></>;
- return <Panel open title={t("settings")} kind="notification-settings" icon="bell-ringing" dirty={changes.length>0} onClose={onClose} footer={footer}>
- {read.isError?<ErrorState title={t("error")} onRetry={()=>void read.refetch()}/>:!read.data?<SkeletonCards cards={1}/>:
- <div className="notification-settings-content"><section className="notification-events-block" aria-labelledby="notification-events-label"><h3 id="notification-events-label">{t("panel.events")}</h3>
+ return <Panel open title={t("settings")} kind="notification-settings" icon="bell-ringing" dirty={changes.length>0||digest.changed} onClose={onClose} footer={footer}>
+ {read.isError?<ErrorState title={t("error")} onRetry={()=>void read.refetch()}/>:!read.data||(withDigest&&!digest.value&&!digest.read.isError)?<SkeletonCards cards={1}/>:
+ <div className="notification-settings-content">{withDigest&&digest.value&&<DigestCard value={digest.value} busy={busy} focus={focusDigest} onChange={next=>{setDigestState("idle");digest.setDraft(next)}}/>}
+ <section className="notification-events-block" aria-labelledby="notification-events-label"><h3 id="notification-events-label">{t("panel.events")}</h3>
  <p className="notification-events-description">{t(role==="manufacturer"?"panel.preferenceHint":"panel.eventsHint")}</p>
  {error&&<p role="alert" className="text-xs text-red-700">{t(error==="changed"?"changed":"error")}</p>}
  <div className="notification-event-list"><div className="notification-event-columns"><span aria-hidden="true"/><span id="notification-channel-inApp" title={t("panel.inAppHint")}>{t("panel.inApp")}</span>{withEmail&&<span id="notification-channel-email">{t("panel.email")}</span>}</div>
