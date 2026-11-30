@@ -5,6 +5,7 @@ import { CATALOG_PRIVATE_WORK, UPDATE_STATUSES } from "@imbc/contracts";
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 
+import { Checkbox } from "@/components/ui/checkbox";
 import { buttonClass } from "@/portal/ui/button";
 import { inputClass } from "@/portal/ui/field";
 import { Filter } from "@/portal/ui/filter";
@@ -214,6 +215,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
             <HeadcountField
               id="catalogue-headcount-min"
               label={filterText("headcountMin")}
+              placeholder={t("headcountMaxPlaceholder")}
               value={filters.headcountMin}
               stamp={shown}
               onCommit={(headcountMin) => setText({ headcountMin })}
@@ -246,16 +248,18 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
                 />
               </div>
             </AdvancedField>
-            <div className="catalogue-advanced-field">
-              <label className="inline-flex items-center gap-2 text-[13px] text-slate-800">
-                <input
-                  type="checkbox"
-                  className="w-3.5 h-3.5 accent-blue-600"
+            {/* Флажок shadcn/ui на строке полей: по высоте элемента управления, подпись через отступ (не `> label` поля). */}
+            <div className="catalogue-advanced-field flex items-end">
+              <div className="flex min-h-(--control-height) items-center gap-2">
+                <Checkbox
+                  id="catalogue-cert-any-status"
                   checked={filters.certAnyStatus === true}
-                  onChange={(event) => set({ certAnyStatus: event.target.checked ? true : null })}
+                  onCheckedChange={(checked) => set({ certAnyStatus: checked ? true : null })}
                 />
-                {filterText("certAnyStatus")}
-              </label>
+                <label htmlFor="catalogue-cert-any-status" className="cursor-pointer text-[13px] leading-snug text-slate-800">
+                  {filterText("certAnyStatus")}
+                </label>
+              </div>
             </div>
           </div>
           <div className="catalogue-advanced-footer">
