@@ -372,6 +372,7 @@ function Mailbox({
           mark={mark}
           onSaved={saved}
           onRefused={fail}
+          diligence={!!l?.items.find((r) => r.id === selected)?.diligence}
         />
       ) : null}
       {create && (role === "manufacturer" || (role === "expert" && !small)) && (

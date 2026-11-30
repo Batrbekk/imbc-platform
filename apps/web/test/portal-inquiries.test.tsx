@@ -1,4 +1,5 @@
 import { mockSmallScreen } from "./support/media";
+import en from "../messages/en.json";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderRoute } from "./support/render";
@@ -434,6 +435,7 @@ it("SME-07: shows the expert's subject, company and type columns and sends the t
   const fetch = wire({
     "GET /api/auth/me": { body: expert },
     ["GET " + base]: { body: { ...list, items: [dd, { ...row, anonymous: false }], tabs: { ...list.tabs, direct: 3 } } },
+    ["GET " + base + "/" + dd.id]: { body: { ...detail, thread: { ...dd, isRead: true }, canReply: true } },
   });
   const { user } = renderRoute("/imbc/requests", { locale: "en" });
   const table = await screen.findByRole("table");
@@ -448,6 +450,10 @@ it("SME-07: shows the expert's subject, company and type columns and sends the t
   await waitFor(() =>
     expect(fetch.mock.calls.some(([u]) => new URL(String(u), "http://x").searchParams.getAll("type").includes("diligence"))).toBe(true),
   );
+  // sme.js `thread` contextAction: an open DD request thread leads to the journal's run panel.
+  await user.click(await screen.findByRole("button", { name: dd.subject }));
+  const panel = within(await screen.findByRole("dialog"));
+  expect((await panel.findByRole("link", { name: en.smeJournal.run })).getAttribute("href")).toBe("/imbc/due-diligence?thread=" + dd.id);
 });
 it.each(["administrator", "director", "observer"] as const)(
   "does not fetch conversation data for %s at the incoming-mail alias",

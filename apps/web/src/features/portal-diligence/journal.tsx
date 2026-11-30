@@ -1,6 +1,6 @@
 import { type SmeDiligenceRun } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
@@ -151,6 +151,12 @@ function Journal({ me }: { me: Me }) {
     gcTime: 0,
     retry: false,
   });
+  // SME-07 → SME-04: «Провести проверку» in a DD request thread opens the run panel for that request.
+  const fromThread = search.get("thread") ? pending.data?.items.find((v) => v.threadId === search.get("thread")) : undefined;
+  useEffect(() => {
+    if (fromThread) patch({ request: small ? null : fromThread.id, thread: null }, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromThread?.id]);
   useLiveRefresh(!show && !current && !q.isError, WORKFLOW_REFRESH_MS, () =>
     origin.run(async () => {
       await q.refetch({ throwOnError: true, cancelRefetch: false });
