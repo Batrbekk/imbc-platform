@@ -10,7 +10,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { personnel, personnelCv, personnelOrgChart } from '../../database/schema/index.js';
-import { profileFileComplete, profileFiles, validateProfileFileBindings } from './profile-files.js';
+import { PROFILE_FILE_BINDING_BATCH_SIZE, profileFileComplete, profileFiles, validateProfileFileBindings } from './profile-files.js';
 import type { SectionContext, TypedSectionHandler } from './section-handler.js';
 
 /** MAN-17–20: own manufacturer-entered counts and ordered file references, with no source prefill. */
@@ -127,18 +127,18 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
     await tx
       .delete(personnelCv)
       .where(and(eq(personnelCv.personnelId, saved.id), eq(personnelCv.organizationId, context.organizationId)));
-    for (let start = 0; start < input.organisationChartIds.length; start += 1000)
+    for (let start = 0; start < input.organisationChartIds.length; start += PROFILE_FILE_BINDING_BATCH_SIZE)
       await tx.insert(personnelOrgChart).values(
-        input.organisationChartIds.slice(start, start + 1000).map((fileObjectId, index) => ({
+        input.organisationChartIds.slice(start, start + PROFILE_FILE_BINDING_BATCH_SIZE).map((fileObjectId, index) => ({
           personnelId: saved.id,
           organizationId: context.organizationId,
           fileObjectId,
           positionInList: start + index,
         })),
       );
-    for (let start = 0; start < input.cvFileIds.length; start += 1000)
+    for (let start = 0; start < input.cvFileIds.length; start += PROFILE_FILE_BINDING_BATCH_SIZE)
       await tx.insert(personnelCv).values(
-        input.cvFileIds.slice(start, start + 1000).map((fileObjectId, index) => ({
+        input.cvFileIds.slice(start, start + PROFILE_FILE_BINDING_BATCH_SIZE).map((fileObjectId, index) => ({
           personnelId: saved.id,
           organizationId: context.organizationId,
           fileObjectId,

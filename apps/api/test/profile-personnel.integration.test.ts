@@ -484,6 +484,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(result.data.editable.organisationChartIds).toEqual(ids);
       expect(result.data.organisationCharts.map(({ fileId }) => fileId)).toEqual(ids);
       expect(result.completeness.percent).toBe(100);
+      expect((await read()).data.editable.organisationChartIds).toEqual(ids);
+      const history = await db
+        .select({ fileId: s.profileFileHistory.fileObjectId, versionId: s.profileFileHistory.fileVersionId })
+        .from(s.profileFileHistory)
+        .where(and(
+          eq(s.profileFileHistory.sectionRevisionId, result.revisionId),
+          eq(s.profileFileHistory.organizationId, profile.organizationId),
+          eq(s.profileFileHistory.editVersion, result.editVersion),
+          eq(s.profileFileHistory.actorId, accountId),
+        ));
+      expect(history).toHaveLength(ids.length);
+      expect(new Map(history.map(file => [file.fileId, file.versionId]))).toEqual(
+        new Map(result.data.organisationCharts.map(file => [file.fileId, file.versionId])),
+      );
     });
 
     it('a stale edit version and a locked submitted profile preserve the stored personnel data', async () => {
