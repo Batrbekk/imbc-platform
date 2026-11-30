@@ -9,6 +9,7 @@ import type { Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { Field, inputClass, linkClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
+import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -57,7 +58,8 @@ function RequestPanel({
   close: () => void;
   saved: (r: PortalDiligenceRequest) => void;
 }) {
-  const t = useTranslations("portalDiligence");
+  const t = useTranslations("portalDiligence"),
+    inquiries = useTranslations("portalInquiries");
   const originalSubject = t(update ? "review.updateSubject" : "review.checkSubject"),
     originalBody = bin
       ? t(update ? "review.updateMessage" : "review.checkMessage", { company: name, bin })
@@ -129,9 +131,17 @@ function RequestPanel({
             onChange={(e) => setBody(e.target.value)}
           />
         </Field>
-        <Field label={t("review.company")} id="dd-related">
-          <input id="dd-related" className={inputClass} readOnly value={name} />
-        </Field>
+        {/* `newRequest('diligence')` прототипа: карточка компании (знак, название, БИН) вместо поля только для чтения. */}
+        <div className="profile-recipient" id="dd-related">
+          <span className="text-xs text-slate-500">{t("review.company")}</span>
+          <div className="flex items-center gap-3 mt-2">
+            <CompanyLogo name={name} />
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold text-slate-900">{name}</div>
+              {bin ? <div className="text-xs text-slate-500 mt-1 tabular-nums">{inquiries("binValue", { bin })}</div> : null}
+            </div>
+          </div>
+        </div>
         <Uploads
           id="final-request-files"
           client={client}
@@ -141,7 +151,9 @@ function RequestPanel({
           onBusy={setUploading}
           locked={locked}
           maxFiles={10}
+          variant="chips"
         />
+        <p className="text-xs text-slate-500 leading-relaxed">{inquiries("replyOnce")}</p>
         {write.error ? <p role="alert">{t(write.error)}</p> : null}
       </form>
     </Panel>
