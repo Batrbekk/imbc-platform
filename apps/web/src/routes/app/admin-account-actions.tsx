@@ -27,6 +27,8 @@ function accountActions(account: AdminAccount, organizationType: OrganizationTyp
     unblock: account.state === "blocked",
     changeRole: !isSelf && organizationType === "imbc",
     changeEmail: !isSelf && account.role === "manufacturer",
+    // Решение владельца 30.11.2026 (AUTH-08): ссылка сброса пароля — только активной учётной записи.
+    passwordReset: !isSelf && account.state === "active",
   };
 }
 
@@ -67,17 +69,22 @@ export function AccountActions({
           ? t("unblockedInvited", { email: account.email })
           : t("unblocked", { email: account.email }),
   });
+  const passwordReset = useAdminAction({
+    request: () => api<AdminAccountResult>(`${path}/password-reset`, { method: "POST" }),
+    // Ссылку получает только пользователь: администратору — лишь итог (ссылки в ответе нет).
+    done: () => t("passwordResetSent", { email: account.email }),
+  });
   const block = useAdminAction({
     request: () => api<AdminAccountResult>(`${path}/block`, { method: "POST" }),
     done: () => t("blocked", { email: account.email }),
   });
-  const immediate = (action: typeof resend | typeof unblock) =>
+  const immediate = (action: typeof resend | typeof unblock | typeof passwordReset) =>
     action.run(undefined, {
       onError: (error) => announce({ tone: "error", text: problem(error) }),
     });
 
   if (!Object.values(offered).some(Boolean)) return null;
-  const pending = resend.isPending || unblock.isPending || block.isPending;
+  const pending = resend.isPending || unblock.isPending || block.isPending || passwordReset.isPending;
   const close = (open: boolean) => {
     if (!open) setDialog(null);
   };
@@ -94,6 +101,9 @@ export function AccountActions({
     ...(offered.unblock ? [{ id: "admin-user-unblock", label: t("unblock"), icon: "lock-open", onSelect: () => immediate(unblock) }] : []),
     ...(offered.changeRole ? [{ id: "admin-user-role", label: t("changeRole"), icon: "user-switch", onSelect: () => setDialog("role") }] : []),
     ...(offered.changeEmail ? [{ id: "admin-user-email", label: t("changeEmail"), icon: "at", onSelect: () => setDialog("email") }] : []),
+    ...(offered.passwordReset
+      ? [{ id: "admin-user-reset", label: t("sendPasswordReset"), icon: "key", onSelect: () => immediate(passwordReset) }]
+      : []),
     ...(offered.block
       ? [{ id: "admin-user-block", label: t("block"), icon: "lock", danger: true, onSelect: () => { block.reset(); setDialog("block"); } }]
       : []),

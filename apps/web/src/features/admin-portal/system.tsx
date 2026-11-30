@@ -13,6 +13,7 @@ import {ErrorState} from '@/portal/ui/error-state';
 import {Tabs} from '@/portal/ui/tabs';
 import {PortalReferences} from './references';
 import {PortalSettings} from './settings';
+import {AdminIntegrations} from './integrations';
 export function AdminSystem(){
  const me=useMe({revalidateSensitiveView:true}),client=useQueryClient(),invalid=useCatalogSessionInvalidated(client),[params,setParams]=useSearchParams(),t=useTranslations('adminSystem');
  if(!me.data||me.isFetching||me.isError||invalid)return <SessionStatus error={me.isError||invalid} retry={()=>void me.refetch()}/>;
@@ -21,7 +22,7 @@ export function AdminSystem(){
  const tab=params.get('tab')==='settings'?'settings':params.get('tab')==='references'?'references':'api';
  return <section className="admin-page space-y-5" data-screen="ADM-05"><PageTitle title={t('system')}/><PortalPageTitle title={t('system')}/>
  <Tabs className="access-tabs" scope={t('system')} current={tab} items={['api','references','settings'].map(k=>[k,t('tab.'+k)] as const)} onChange={v=>setParams(v==='api'?{}:{tab:v},{replace:true})}/>
- {tab==='api'?<Keys key={authority.identity+':'+authority.proof} authority={authority} initialOrg={params.get('org')}/>:tab==='references'?<PortalReferences/>:<PortalSettings key={authority.identity+':'+authority.proof} authority={authority}/>}</section>;
+ {tab==='api'?<Keys key={authority.identity+':'+authority.proof} authority={authority} initialOrg={params.get('org')}/>:tab==='references'?<><PortalReferences/><AdminIntegrations/></>:<PortalSettings key={authority.identity+':'+authority.proof} authority={authority}/>}</section>;
 }
 function Keys({authority,initialOrg}:{authority:CatalogAuthority;initialOrg:string|null}){
  const client=useQueryClient(),c=useTranslations('common');const q=useQuery({queryKey:['catalog',authority.identity,authority.proof,'admin-operator-list'],gcTime:0,

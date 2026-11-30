@@ -251,7 +251,8 @@ describe("кабинет администратора: действия (ADM-01,
     // Неактивный: повтора приглашения нет (вернётся через «Забыли пароль»), блокировать можно.
     expect(await openMenu(user, en, "observer@observer.local")).toEqual([t.block]);
     await closeMenu(user);
-    expect(await openMenu(user, en, "maker@maker.local")).toEqual([t.changeEmail, t.block]);
+    // Активный: ссылка сброса пароля (решение владельца 30.11.2026); у приглашённого, заблокированного и неактивного её нет.
+    expect(await openMenu(user, en, "maker@maker.local")).toEqual([t.changeEmail, t.sendPasswordReset, t.block]);
     await closeMenu(user);
 
     // Повтор приглашения — сразу, без подтверждения.
@@ -287,6 +288,28 @@ describe("кабинет администратора: действия (ADM-01,
     expect(await screen.findByText(fill(t.unblockedInactive, { email: "operator@operator.local" }))).toBeTruthy();
     expect(sent(api, "POST", accountPath(OPERATOR_ACCOUNT_ID, "unblock"))).toEqual([undefined]);
     await waitFor(() => expect(listCalls(api)).toHaveLength(4));
+  });
+
+  it("ссылка сброса пароля: письмо уходит пользователю, администратор видит только итог; повтор чаще раза в минуту — понятная ошибка (AUTH-08)", async () => {
+    const resetPath = `${ACCOUNTS_PATH}/${MAKER_ID}/password-reset`;
+    let calls = 0;
+    const api = stubAdmin({
+      [`POST ${resetPath}`]: (url) =>
+        ++calls === 1 ? Response.json({ account: accountOf(MAKER_ID) }, { status: 202 }) : (problem(429, "password_reset_too_soon") as (u: URL) => Response)(url),
+    });
+    const { user } = renderRoute("/admin/accounts", { locale: "ru" });
+    const t = ru.adminAccounts;
+    await screen.findByText("Оператор (демо)");
+    await openMenu(user, ru, "maker@maker.local");
+    await user.click(screen.getByRole("menuitem", { name: t.sendPasswordReset }));
+    expect(await screen.findByText(fill(t.passwordResetSent, { email: "maker@maker.local" }))).toBeTruthy();
+    expect(sent(api, "POST", resetPath)).toEqual([undefined]);
+    // Ни ссылки, ни адреса Keycloak на странице нет.
+    expect(document.body.textContent).not.toMatch(/https?:|\/kc\//u);
+    await openMenu(user, ru, "maker@maker.local");
+    await user.click(screen.getByRole("menuitem", { name: t.sendPasswordReset }));
+    expect(await screen.findByText(t.errors.password_reset_too_soon)).toBeTruthy();
+    expect(sent(api, "POST", resetPath)).toHaveLength(2);
   });
 
   it("смена роли и почты: последствие сказано до сохранения, тело запроса", async () => {
@@ -491,6 +514,8 @@ describe("кабинет администратора: действия (ADM-01,
     await user.keyboard("{Enter}");
     await screen.findByRole("menu");
     await waitFor(() => expect(document.activeElement?.textContent).toBe(t.changeEmail));
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(t.sendPasswordReset));
     await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(document.activeElement?.textContent).toBe(t.block));
     await user.keyboard("{Enter}");
