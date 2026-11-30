@@ -1,6 +1,7 @@
 import { catalogPublicCompanySchema, productCapacitySchema, type CatalogPublicCompany } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
+import { productionPhotoDetailsSql } from '../profiles/production-photo-projection.js';
 import { effectiveTierSql } from '../profiles/profile-tier.js';
 import { fileJoins, fileMetadata, itemIsVerified, reportMetadata, verifiedFile } from './catalog-company-batch-sql.js';
 
@@ -13,6 +14,7 @@ type BatchRow = {
 /** One authority snapshot for the complete page. Only exact verified pointers can enter the DTO. */
 export async function readCatalogCompanyBatch(tx: Database, ids: readonly string[], access: PublicAccess) {
   if (ids.length === 0) return [];
+  const photo = productionPhotoDetailsSql(sql`q`);
   const result = await tx.execute<BatchRow>(sql`
     WITH selected AS MATERIALIZED (
       SELECT c.profile_id,c.organization_id,c.bin,c.name_en,c.name_ru,c.region,c.commodity_groups,c.tnved_codes,
@@ -186,9 +188,9 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
     ) processes ON true
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(${fileMetadata(sql`q.file_object_id`)} ORDER BY q.position_in_list,q.id) AS items,
-        jsonb_agg(jsonb_build_object('fileId',q.file_object_id,'category',q.category,'caption',q.caption) ORDER BY q.position_in_list,q.id)
+        jsonb_agg(jsonb_build_object('fileId',q.file_object_id,'category',${photo.category},'caption',${photo.caption}) ORDER BY q.position_in_list,q.id)
           FILTER (WHERE v.storage_verified_at IS NOT NULL AND coalesce(v.detected_media_type,v.declared_media_type) IN ('image/png','image/jpeg')
-            AND (q.caption IS NOT NULL OR q.category<>'inside')) AS details FROM production_photo q
+            AND (${photo.caption} IS NOT NULL OR ${photo.category}<>'inside')) AS details FROM production_photo q
       ${fileJoins(sql`q.file_object_id`,sql`p.production`,sql`ARRAY['production_photo']`)}
       WHERE q.production_id=production.id AND q.organization_id=p.organization_id
     ) photos ON true

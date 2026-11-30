@@ -23,6 +23,7 @@ import {
   equipmentProductLine,
   sectionRevision,
 } from '../../database/schema/index.js';
+import { productionPhotoDetailsSql } from './production-photo-projection.js';
 import { profileFiles, validateProfileFileBindings } from './profile-files.js';
 import { sectionFieldError } from './section-errors.js';
 import type { SectionContext, TypedSectionHandler } from './section-handler.js';
@@ -68,7 +69,7 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
       : [];
     const photos = row
       ? await tx
-          .select()
+          .select({ fileObjectId: productionPhoto.fileObjectId, ...productionPhotoDetailsSql(productionPhoto) })
           .from(productionPhoto)
           .where(
             and(eq(productionPhoto.productionId, row.id), eq(productionPhoto.organizationId, context.organizationId)),
