@@ -1,5 +1,5 @@
 import { DataTable } from "@/portal/ui/data-table";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -21,7 +21,8 @@ import { Button } from "@/portal/ui/button";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { PdfRows, PdfPanel, fh, polling, type ForecastScope } from "./edition-documents";
+import { PdfRows, PdfPanel } from "./edition-documents";
+import { fh, polling, type ForecastScope } from "./publication-session";
 const ep = "/v1/imbc/forecast/editions";
 const hist = (scope: ForecastScope, offset = 0) => ["portal-forecast-history", scope, offset] as const;
 function useHistory(scope: ForecastScope, off = 0) {
@@ -68,9 +69,8 @@ export function ForecastAdminHome({
     show({ id: r.id, restore, base: current?.id });
   };
   const active = view && (d?.items.find((r) => r.id === view.id) ?? (current?.id === view.id ? current : null));
-  useEffect(() => {
-    if (small && view?.restore) show(null);
-  }, [small, view?.restore]);
+  // Discard a desktop-only proposal before committing the compact layout; keep read-only release details.
+  if (small && view?.restore) show(null);
   const restore = async () => {
     if (!active || !current || !view?.base || current.id !== view.base || !why.trim() || pending || small || q.isError)
       return;

@@ -65,7 +65,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
   const [submitting, setSubmitting] = useState(false);
   const write = useRef<AbortController | undefined>(undefined);
   const mobile = useSmallScreen();
-  useEffect(() => { if (mobile) setProposal(undefined); }, [mobile]);
+  if (mobile && proposal) setProposal(undefined);
   const { id, organizationId } = account;
   const stillAllowed = () => {
     const state = client.getQueryState<Me>(meKey);

@@ -8,12 +8,8 @@ import { Button, GhostButton } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { api } from "@/lib/api";
 import { readProtectedPage } from "@/features/technical-requirements/page-image";
-export type ForecastScope = { expectedAccountId: string; expectedOrganizationId: string };
-export const fh = (s: ForecastScope) => ({
-  "x-imbc-forecast-account": s.expectedAccountId,
-  "x-imbc-forecast-organization": s.expectedOrganizationId,
-});
-export const polling = { retry: false, gcTime: 0, refetchInterval: 30000, refetchIntervalInBackground: false } as const;
+import {fh,polling,type ForecastScope} from "./publication-session";
+export type { ForecastScope } from "./publication-session";
 function Bitmap({ src, label, scale, page }: { src: string; label: string; scale: number; page: number }) {
   const t = useTranslations("portalForecastEditions"),
     ref = useRef<HTMLCanvasElement>(null),

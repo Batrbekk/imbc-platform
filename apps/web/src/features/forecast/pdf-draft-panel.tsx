@@ -7,7 +7,7 @@ import { useFormat } from "@/i18n/format";
 import { Button } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
 import { ForecastEditionDesk } from "./edition-admin";
-import type { ForecastScope } from "./edition-documents";
+import type { ForecastScope } from "./publication-session";
 
 // Existing releases are immutable: select the real staged workbook before changing its direction PDF.
 export function PdfDraftPanel({scope,checking,close}:{scope:ForecastScope;checking:boolean;close:()=>void}) {
