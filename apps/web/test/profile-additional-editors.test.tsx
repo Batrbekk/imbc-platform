@@ -116,6 +116,15 @@ describe("additional profile editors", () => {
     expect((api.writes[0].data.certificates as unknown[])[0]).toEqual({ ...row, notHeld: true, number: null, issuingBody: null, issuedOn: null });
   });
 
+  it("shows the current linked product names on a product certificate without exposing technical identifiers",async()=>{
+    const row:import("@imbc/contracts").CertificatesWrite["certificates"][number]={identityId:second,group:"product",certificateTypeId:null,customTypeName:null,notHeld:false,number:"T-1",issuingBody:null,issuedOn:null,expiresOn:null,fileId:null};
+    sectionApi("certificates",{editable:{certificates:[row]},certificates:[{identityId:second,certificateType:null,status:"missing",file:null}],requiredTypes:[],requirementSource:"current"},{
+      "GET /api/v1/profiles/own/sections/certificates/choices":{body:{requiredTypes:[],productLinks:[{certificateIdentityId:second,productIdentityId:id,nameEn:"Valve assembly",nameRu:"Клапан"}]}},
+      "GET /api/v1/dictionaries/certificate_type/choices":{body:choices},
+    });
+    renderRoute("/profile/certificates",{locale:"en"});expect(await screen.findByText("Valve assembly")).toBeTruthy();expect(screen.queryByText(id)).toBeNull();
+  });
+
   const editProduct=async(user:ReturnType<typeof renderRoute>["user"],lang:"en"|"ru"="en")=>{
     const m=lang==="en"?en:ru;
     const table=await screen.findByRole("table",{name:m.profileProducts.manualRows});

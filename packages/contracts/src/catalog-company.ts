@@ -4,7 +4,7 @@ import { mainInformationReadSchema } from './profile-main.js';
 import { profileContactSchema } from './profile-contacts.js';
 import { citizenShareSchema, personnelCountSchema } from './profile-personnel.js';
 import { productsReadSchema, productReferenceSchema } from './profile-products.js';
-import { productionEquipmentWriteSchema } from './profile-production.js';
+import { productionEquipmentWriteSchema, productionPhotoDetailSchema } from './profile-production.js';
 import { profileCertificateTypeSchema } from './profile-certificates.js';
 import { profileDocumentTypeSchema } from './profile-documents.js';
 import { profileFileSchema } from './profile-files.js';
@@ -38,7 +38,7 @@ export const catalogProductsSchema = z.strictObject({
 });
 export const catalogProductionSchema = z.strictObject({
   areaSqm: z.string().nullable(), workshopCount: z.number().int().nonnegative().nullable(), utilisationPercent: z.string().nullable(),
-  processes: z.array(productReferenceSchema), photos: z.array(catalogPublicFileSchema),
+  processes: z.array(productReferenceSchema), photos: z.array(catalogPublicFileSchema), photoDetails:z.array(productionPhotoDetailSchema).optional(),
   equipment: z.array(productionEquipmentWriteSchema.omit({ photoId: true }).extend({
     type: productReferenceSchema.nullable(), photo: catalogPublicFileSchema.nullable(),
   })),

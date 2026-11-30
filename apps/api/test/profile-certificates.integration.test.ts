@@ -272,7 +272,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
       .values({
         sectionRevisionId: section!.workingRevisionId!,
         organizationId: profile.organizationId,
-        identityId: identity!.id,
+        identityId: identity!.id, nameEn:"Draft linked valve",
       })
       .returning();
     await db.insert(s.productLineCertificate).values({
@@ -280,6 +280,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
       organizationId: profile.organizationId,
       certificateIdentityId: productCert.identityId,
     });
+    const links=[{certificateIdentityId:productCert.identityId,productIdentityId:identity!.id,nameEn:"Draft linked valve",nameRu:null}];
+    expect((await read()).data.productLinks).toEqual(links);
+    expect(await (await http.get(ROOT+'/choices','manufacturer')).json()).toMatchObject({productLinks:links});
     expect((await send([], 1)).status).toBe(400);
     expect((await send([{ ...productCert, group: 'company' }], 1)).status).toBe(400);
     const replacement = { ...productCert, fileId: await file() };
@@ -306,6 +309,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
         .set({ workingRevisionId: working!.id })
         .where(eq(s.profileSection.id, section!.id));
     });
+    expect((await read()).data.productLinks).toBeUndefined();
     expect((await save([], 2)).editVersion).toBe(3);
     expect(
       (await db.select().from(s.productLineCertificate).where(eq(s.productLineCertificate.productLineId, product!.id)))

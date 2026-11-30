@@ -15,14 +15,14 @@ export const productionEquipmentWriteSchema = z.strictObject({
 });
 export const PRODUCTION_GALLERY_LIMIT = 10;
 export const productionPhotoCategories = ['outside', 'plan', 'inside'] as const;
-const photoDetailSchema = z.strictObject({
+export const productionPhotoDetailSchema = z.strictObject({
   fileId: uuid, category: z.enum(productionPhotoCategories),
   caption: draftTextSchema.refine((caption) => !caption || [...caption].length <= 200, { message: 'text_format' }),
 });
-export type ProductionPhotoDetail = z.infer<typeof photoDetailSchema>;
+export type ProductionPhotoDetail = z.infer<typeof productionPhotoDetailSchema>;
 export const productionWriteSchema = z.strictObject({
   areaSqm: productCapacitySchema, workshopCount: productionCountSchema, utilisationPercent: productionUtilisationSchema,
-  processEntryIds: z.array(uuid), photoIds: z.array(uuid), photoDetails: z.array(photoDetailSchema).optional(), equipment: z.array(productionEquipmentWriteSchema),
+  processEntryIds: z.array(uuid), photoIds: z.array(uuid), photoDetails: z.array(productionPhotoDetailSchema).optional(), equipment: z.array(productionEquipmentWriteSchema),
 }).superRefine((data, ctx) => {
   const processes = new Set<string>();
   data.processEntryIds.forEach((id, index) => {

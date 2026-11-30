@@ -2709,6 +2709,8 @@
     "file": "Document file"
   },
   "profileCertificates": {
+    "linkedProducts": "Linked products",
+    "linkedProductNumber": "Product {number}",
     "empty": "No certificates yet.",
     "expiring": "Expires within 45 days",
     "provided": "Provided",

@@ -48,6 +48,9 @@ export const profileCertificateTypeSchema = z.strictObject({
   customNameAllowed: z.boolean(),
 });
 export type ProfileCertificateType = z.infer<typeof profileCertificateTypeSchema>;
+const certificateProductLinksSchema=z.array(z.strictObject({
+  certificateIdentityId:z.uuid(),productIdentityId:z.uuid(),nameRu:z.string().nullable(),nameEn:z.string().nullable(),
+}));
 export const certificatesReadSchema = z.strictObject({
   editable: certificatesWriteSchema,
   certificates: z.array(
@@ -58,11 +61,12 @@ export const certificatesReadSchema = z.strictObject({
       file: profileFileSchema.nullable(),
     }),
   ),
+  productLinks:certificateProductLinksSchema.optional(),
   requiredTypes: z.array(profileCertificateTypeSchema),
   requirementSource: z.enum(['current', 'submission']),
 });
 export type CertificatesRead = z.infer<typeof certificatesReadSchema>;
-export const certificateEditorChoicesSchema = certificatesReadSchema.pick({ requiredTypes: true });
+export const certificateEditorChoicesSchema = certificatesReadSchema.pick({ requiredTypes: true,productLinks:true });
 export type CertificateEditorChoices = z.infer<typeof certificateEditorChoicesSchema>;
 export const ownCertificatesSchema = sectionReadSchema(certificatesReadSchema);
 export const saveCertificatesSchema = sectionSaveInputSchema(certificatesWriteSchema);

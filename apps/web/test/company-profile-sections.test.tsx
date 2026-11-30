@@ -540,10 +540,12 @@ describe("«Производство» и галерея", () => {
     // пользователя: три плитки сразу дали бы три записи «скачано» и 503 на третьей.
     const s = sections();
     s.production = { ...s.production, photos: [image(4, "shop floor.png"), image(12, "line.png"), image(13, "store.png")] } as never;
+    s.production={...s.production,photoDetails:[{fileId:uuid(104),category:"outside",caption:"Accepted workshop"}]} as never;
     const { user } = open("operator", operatorCard({ verifiedSections: s }));
     await ready();
     const previews = section("production").querySelectorAll<HTMLButtonElement>("button.profile-gallery-preview");
     expect(previews).toHaveLength(4);
+    expect(previews[0]!.getAttribute("aria-label")).toBe(P.galleryOpen.replace("{name}","Accepted workshop"));
     /** Элементы, которые запрашивают содержимое файла сами (не ссылки: `a[href]` грузит только по щелчку). */
     const loaders = () =>
       Array.from(document.querySelectorAll<HTMLElement>("*")).filter((el) => {

@@ -115,10 +115,24 @@ export class CertificatesHandler implements TypedSectionHandler<CertificatesWrit
     }
     return types;
   }
-  async editorChoices(tx: Database) {
+  private async productLinks(tx:Database,context:SectionContext){
+    const revision=context.verifiedReview ? sql`p.verified_revision_id` : profileCandidateRevisionSql('p');
+    const {rows}=await tx.execute<NonNullable<CertificatesRead['productLinks']>[number]>(sql`
+      SELECT l.certificate_identity_id AS "certificateIdentityId",line.identity_id AS "productIdentityId",line.name_ru AS "nameRu",line.name_en AS "nameEn"
+      FROM profile_section p JOIN section_revision r ON r.id=${revision} AND r.profile_section_id=p.id AND r.organization_id=p.organization_id
+      JOIN product_line line ON line.section_revision_id=r.id AND line.organization_id=p.organization_id
+      JOIN product_line_identity pi ON pi.id=line.identity_id AND pi.profile_id=p.profile_id AND pi.organization_id=p.organization_id
+      JOIN product_line_certificate l ON l.product_line_id=line.id AND l.organization_id=p.organization_id
+      JOIN certificate_identity ci ON ci.id=l.certificate_identity_id AND ci.organization_id=p.organization_id AND ci.profile_id=p.profile_id
+      WHERE p.profile_id=${context.profileId} AND p.organization_id=${context.organizationId} AND p.kind='products'
+      ORDER BY line.position_in_list,line.id,l.certificate_identity_id`);
+    return rows;
+  }
+  async editorChoices(tx: Database,context:SectionContext) {
     const ids = await currentRequirementIds(tx, 'certificates');
     const types = await this.types(tx, ids);
-    return { requiredTypes: ids.flatMap((id) => (types.get(id) ? [types.get(id)!] : [])) };
+    const links=await this.productLinks(tx,context);
+    return { ...(links.length?{productLinks:links}:{}), requiredTypes: ids.flatMap((id) => (types.get(id) ? [types.get(id)!] : [])) };
   }
   async read(tx: Database, context: SectionContext): Promise<CertificatesRead> {
     const rows = await this.rows(tx, context);
@@ -158,9 +172,11 @@ export class CertificatesHandler implements TypedSectionHandler<CertificatesWrit
       ).map((file) => [file.fileId, file]),
     );
     const today = certificateToday(new Date());
+    const links=working || context.verifiedReview ? await this.productLinks(tx,context) : [];
     const reviews = working ? new Map() : await profileItemReviews(tx, context, 'certificate');
     return {
       editable: { certificates: rows.map(({ status: _status, ...row }) => row) },
+      ...(links.length?{productLinks:links}:{}),
       certificates: rows.map((row) => ({
         identityId: row.identityId,
         certificateType: row.certificateTypeId ? (types.get(row.certificateTypeId) ?? null) : null,
