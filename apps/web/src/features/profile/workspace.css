@@ -186,10 +186,10 @@
 /* Кнопки под заполненностью в боковой панели (260 px). Подписи «Предпросмотр профиля компании» и «Отправить на
    проверку» в kk/ru шире колонки: элементы сетки получали ширину по содержимому (min-width: auto) и выходили за
    рамку карточки. Теперь кнопка не шире колонки, длинная подпись переносится на вторую строку. */
-.mfr-profile-sidebar .grid.gap-2 > * {
+.mfr-profile-sidebar .mfr-sidebar-actions > * {
   min-width: 0;
 }
-.mfr-profile-sidebar .grid.gap-2 :is(a, button) {
+.mfr-profile-sidebar .mfr-sidebar-actions :is(a, button) {
   max-width: 100%;
   height: auto;
   min-height: 36px;

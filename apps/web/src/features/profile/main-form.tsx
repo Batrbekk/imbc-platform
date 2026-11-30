@@ -287,7 +287,7 @@ export function LegalInformationCard({ data }: { data: MainInformationRead }) {
             {legal.founders.length ? (
               <ul className="space-y-1">
                 {legal.founders.map((name, index) => (
-                  <li key={index} className="break-words [overflow-wrap:anywhere]">{name}</li>
+                  <li key={index} className="[overflow-wrap:anywhere]">{name}</li>
                 ))}
               </ul>
             ) : "—"}
@@ -296,7 +296,7 @@ export function LegalInformationCard({ data }: { data: MainInformationRead }) {
             {legal.oked.length ? (
               <ul className="space-y-1">
                 {legal.oked.map((entry) => (
-                  <li key={entry.code} className="break-words [overflow-wrap:anywhere]">
+                  <li key={entry.code} className="[overflow-wrap:anywhere]">
                     <span className="tabular-nums">{entry.code}</span>
                     {entry.name ? ` — ${entry.name}` : ""}
                   </li>
