@@ -1,20 +1,14 @@
 import { z } from 'zod';
 import { draftTextSchema } from './profile-fields.js';
 import { profileFileSchema } from './profile-files.js';
-import { productCapacitySchema, productReferenceSchema } from './profile-products.js';
+import { productCapacitySchema, productReferenceSchema, profilePercentSchema } from './profile-products.js';
 import { sectionReadSchema, sectionSaveInputSchema } from './profile-sections.js';
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 /** Nullable draft counts; the ceiling belongs to PostgreSQL int storage, not business completeness. */
 export const productionCountSchema = z.number().int().min(0).max(2_147_483_647).nullable();
 /** DBML numeric(5,2): reject precision loss instead of letting PostgreSQL round a submitted value. */
-export const productionUtilisationSchema = productCapacitySchema.superRefine((value, ctx) => {
-  if (value === null) return;
-  const [whole, fraction] = value.split('.');
-  if (whole!.length > 3 || whole! > '100' && whole!.length === 3 || whole === '100' && fraction !== undefined)
-    ctx.addIssue({ code: 'custom', message: 'percent_range' });
-  if (fraction && fraction.length > 2) ctx.addIssue({ code: 'custom', message: 'decimal_precision' });
-});
+export const productionUtilisationSchema = profilePercentSchema;
 export const productionEquipmentWriteSchema = z.strictObject({
   name: draftTextSchema, typeId: uuid.nullable(), quantity: productionCountSchema,
   photoId: uuid.nullable(), productIdentityIds: z.array(uuid),

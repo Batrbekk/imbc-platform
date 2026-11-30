@@ -172,6 +172,7 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
               ),
               capacityQuantity: capacity(line.capacityQuantity),
               capacityUnitId: line.capacityUnitId,
+              inCountryValueShare: capacity(line.inCountryValueShare),
             };
       }),
       unifiedRegisterExtractId: graph.extractId,
@@ -311,7 +312,7 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
         capacityQuantity: capacity(row.capacityQuantity),
         capacityUnitId: row.capacityUnitId,
         capacityText: row.capacityText,
-        inCountryValueShare: registry(row) ? row.inCountryValueShare : '0',
+        inCountryValueShare: registry(row) ? row.inCountryValueShare : capacity(row.inCountryValueShare),
         enstruCode: row.enstruCode,
         enstruName: row.enstruName,
         unifiedRegisterRegistrationNumber: row.unifiedRegisterRegistrationNumber,
@@ -590,7 +591,8 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
                   : null,
               capacityQuantity: row.capacityQuantity,
               capacityUnitId: row.capacityUnitId,
-              inCountryValueShare: '0',
+              // Clients predating the optional field must not erase the value of an existing product.
+              inCountryValueShare: row.inCountryValueShare === undefined ? (previous ? previous.inCountryValueShare : '0') : row.inCountryValueShare,
               productionSiteIdentityId: row.productionSiteIdentityId,
               note: row.note,
               positionInList,

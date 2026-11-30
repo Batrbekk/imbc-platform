@@ -20,6 +20,14 @@ export const productCapacitySchema = z.string().trim().max(2000).nullable().tran
   const fractional = fraction?.replace(/0+$/, '');
   return fractional ? `${whole}.${fractional}` : whole;
 });
+/** Share of local content: the stored percentage is exact numeric(5,2). */
+export const profilePercentSchema = productCapacitySchema.superRefine((value, ctx) => {
+  if (value === null) return;
+  const [whole, fraction] = value.split('.');
+  if (whole!.length > 3 || (whole!.length === 3 && (whole! > '100' || whole === '100' && fraction !== undefined)))
+    ctx.addIssue({ code: 'custom', message: 'percent_range' });
+  if (fraction && fraction.length > 2) ctx.addIssue({ code: 'custom', message: 'decimal_precision' });
+});
 const associations = {
   identityId: uuid,
   productionSiteIdentityId: uuid.nullable(),
@@ -31,7 +39,7 @@ export const profileProductWriteSchema = z.discriminatedUnion('kind', [
     kind: z.literal('manual'), ...associations,
     nameEn: draftTextSchema, nameRu: draftTextSchema,
     commodityTypeId: uuid.nullable(), tnVedEntryId: uuid.nullable(), kpvedEntryIds: z.array(uuid),
-    capacityQuantity: productCapacitySchema, capacityUnitId: uuid.nullable(),
+    capacityQuantity: productCapacitySchema, capacityUnitId: uuid.nullable(), inCountryValueShare: profilePercentSchema.optional(),
   }),
   // Source-owned facts and source record IDs cannot appear in a manufacturer's write body.
   z.strictObject({ kind: z.literal('registry'), ...associations }),

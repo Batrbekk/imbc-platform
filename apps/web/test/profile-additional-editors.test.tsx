@@ -108,17 +108,16 @@ describe("additional profile editors", () => {
     expect((api.writes[0].data.certificates as unknown[])[0]).toEqual({ ...row, notHeld: true, number: null, issuingBody: null, issuedOn: null });
   });
 
-  it("manual products keep exact capacity above JS safe integers and source DVC remains readonly", async () => {
+  it("manual products keep exact capacity and the manufacturer's own local content share", async () => {
     const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null, commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const api = sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, productReplies);
     const { user } = renderRoute("/profile/products", { locale: "en" });
     await user.type(await screen.findByRole("textbox", { name: en.profileProducts.capacity }), "9007199254740993.123456789");
-    expect(screen.getByText(en.profileProducts.dvc).nextElementSibling?.textContent).toBe("0");
-    expect(screen.queryByRole("textbox", { name: en.profileProducts.dvc })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: en.profileProducts.dvc }), "57.25");
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect((api.writes[0].data.products as ProfileProductWrite[])[0]).toMatchObject({ capacityQuantity: "9007199254740993.123456789", kind: "manual" });
-    expect((api.writes[0].data.products as Record<string, unknown>[])[0]).not.toHaveProperty("inCountryValueShare");
+    expect((api.writes[0].data.products as Record<string, unknown>[])[0]).toHaveProperty("inCountryValueShare", "57.25");
   });
 
   it("MAN-23: the site hint appears only while there is no saved site and names the section as in the navigation", async () => {
