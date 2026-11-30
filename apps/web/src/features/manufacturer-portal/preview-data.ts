@@ -40,8 +40,8 @@ export function operatorCard(
     siteSurveyed: portal.surveyed,
     tier: portal.tier,
     unifiedRegister: main.registry.registered === true,
-    // Счётчика сотрудничества в данных производителя нет; строка в карточке скрыта (cooperation={false}).
-    worksWithCount: 0,
+    // OPR-19/20: публичный счётчик «N из 3» из предпросмотра (только подтверждённые отметки).
+    worksWithCount: preview.worksWithCount ?? 0,
     updateStatus,
     pendingChanges: false,
     verifiedAt,

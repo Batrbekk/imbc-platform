@@ -50,5 +50,10 @@ export const manufacturerPreviewSchema = z.strictObject({
   organizationName: z.string(),
   bin: z.string().nullable(),
   sections: catalogVerifiedSectionsSchema.partial(),
+  /**
+   * OPR-19/20: the public «N of 3» counter operators see (confirmed marks only); `null` before publication.
+   * Optional so that a response without it (previous API) still parses.
+   */
+  worksWithCount: z.number().int().min(0).max(3).nullable().optional(),
 });
 export type ManufacturerPreview = z.infer<typeof manufacturerPreviewSchema>;

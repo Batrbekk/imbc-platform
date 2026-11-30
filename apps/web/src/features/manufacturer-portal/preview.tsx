@@ -76,7 +76,8 @@ function PublishedPreview({ view, portal, hidden }: { view: ManufacturerPreview;
   const freshness = useFreshnessConfirmation(portal.profileId).view;
   const company = operatorCard(view, portal, freshness?.state ?? "active");
   return company ? (
-    <OperatorCardPreview company={company} hidden={hidden} banner={<PreviewBanner text={t(hidden ? "previewHidden" : "previewPublished")} />} />
+    <OperatorCardPreview company={company} hidden={hidden} cooperation={typeof view.worksWithCount === "number"}
+      banner={<PreviewBanner text={t(hidden ? "previewHidden" : "previewPublished")} />} />
   ) : (
     <PreviewContent view={view} hidden={hidden} />
   );

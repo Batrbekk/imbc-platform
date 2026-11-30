@@ -18,7 +18,13 @@ import { useProfileSpy } from "@/features/company-profile/use-profile-spy";
 import { buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 
-export function OperatorCardPreview({ company, hidden, banner }: { company: CatalogPublicCompany; hidden: boolean; banner: ReactNode }) {
+export function OperatorCardPreview({ company, hidden, banner, cooperation }: {
+  company: CatalogPublicCompany;
+  hidden: boolean;
+  banner: ReactNode;
+  /** Счётчик «Работают крупные операторы» пришёл с сервера (решение владельца 30.11.2026: показывать). */
+  cooperation: boolean;
+}) {
   const t = useTranslations("portal.company");
   const view = profileView(company, useLocale() as Locale, NO_RIGHTS);
   const page = useRef<HTMLElement>(null);
@@ -37,7 +43,7 @@ export function OperatorCardPreview({ company, hidden, banner }: { company: Cata
         <div className="profile-content">
           {PROFILE_TABS.map((tab) => (
             <section key={tab} id={`sec-${tab}`} className="profile-anchor-section" data-profile-section={tab} aria-label={t(`tab.${tab}`)}>
-              {tab === "about" ? <ProfileAbout company={company} view={view} cooperation={false} /> : null}
+              {tab === "about" ? <ProfileAbout company={company} view={view} cooperation={cooperation} /> : null}
               {tab === "products" ? <ProfileProducts company={company} view={view} rights={NO_RIGHTS} /> : null}
               {tab === "production" ? <ProfileProduction view={view} /> : null}
               {tab === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} /> : null}

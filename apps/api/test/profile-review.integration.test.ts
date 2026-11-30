@@ -441,6 +441,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await development.count()).toEqual({surveys:1,agar:0});
       const preview=await portal.preview(g.actor,null);
       expect(preview.published).toBe(true);
+      // OPR-19/20: the published preview carries the public cooperation counter (no confirmed marks here).
+      expect(preview.worksWithCount).toBe(0);
       expect(preview.sections.personnel?.managersCount).toBe(1);
       expect(preview.sections.contacts?.contacts.map(c=>c.email)).not.toContain('new@review.local');
       await expect(portal.preview({...g.actor,organizationId:other.organizationId},null)).rejects.toMatchObject({status:403});

@@ -85,7 +85,7 @@ const portal: ManufacturerPortal = {
   remarks: [],
   history: [{ kind: "registered", at: "2026-10-01T07:00:00.000Z" }],
 };
-function stub(previewSections: unknown, value = portal) {
+function stub(previewSections: unknown, value = portal, worksWithCount?: number) {
   return stubApi({
     "GET /api/auth/me": {
       body: {
@@ -99,14 +99,14 @@ function stub(previewSections: unknown, value = portal) {
     "GET /api/v1/profiles/own/portal": { body: value },
     "GET /api/v1/profiles/own/portal/preview": {
       body: { accountId, organizationId, profileId, published: value.published, organizationName: value.organizationName,
-        bin: value.bin, sections: previewSections },
+        bin: value.bin, sections: previewSections, ...(worksWithCount === undefined ? {} : { worksWithCount }) },
     },
     "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
   });
 }
 
 describe("MFR-PREVIEW · as operators see it", () => {
-  it("renders the published profile as the operator card OP-03 without the cooperation counter", async () => {
+  it("renders the published profile as the operator card OP-03, without the counter when the server omits it", async () => {
     mockSmallScreen(false);
     const api = stub(sections);
     renderRoute("/manufacturer/preview", { locale: "en" });
@@ -122,6 +122,14 @@ describe("MFR-PREVIEW · as operators see it", () => {
     // Own preview: no operator actions and no catalogue requests.
     expect(within(page).queryByText(en.portal.company.requestData)).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).includes("/catalog/"))).toBe(false);
+  });
+
+  it("shows the public cooperation counter «N of 3» when the server sends it (OPR-19/20)", async () => {
+    mockSmallScreen(false);
+    stub(sections, portal, 2);
+    renderRoute("/manufacturer/preview", { locale: "en" });
+    const label = await screen.findByText(en.portal.company.kv.largeOperators);
+    expect(label.closest(".kv-row")?.textContent).toContain(en.company.worksWithValue.replace("{count}", "2"));
   });
 
   it("keeps the section list while a published section is missing", async () => {
