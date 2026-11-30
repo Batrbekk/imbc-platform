@@ -256,3 +256,10 @@
 @media (max-width: 768px) {
   .project-kpi[data-op04-metric] .kpi-number { white-space: nowrap; font-size: clamp(18px, 5.6vw, 28px); }
 }
+/* The prototype's preflight in utilities.css is unlayered: `button, a, input { color: inherit }` beats every layered
+ * Tailwind colour utility, so shadcn buttons (`Button`, `buttonVariants` on links) showed dark text on blue and an
+ * uncoloured destructive action. The button variants' own text colours are restored here; state variants that only
+ * change the text to `foreground` match the inherited colour anyway. */
+:is(button, a, input).text-primary-foreground { color: var(--primary-foreground); }
+:is(button, a, input).text-secondary-foreground { color: var(--secondary-foreground); }
+:is(button, a, input).text-destructive { color: var(--destructive); }
