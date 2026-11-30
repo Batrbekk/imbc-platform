@@ -10,7 +10,13 @@ export function InternalSelectedSections({ company, name }: { company: CatalogIn
     if (!row.data) continue;
     switch (row.kind) {
       case "main_information": sections.main_information = row.data; break;
-      case "contacts": sections.contacts = { contacts: row.data.contacts.map(({isFocalPoint: _, ...contact}) => ({...contact, role:null})) }; break;
+      case "contacts":
+        sections.contacts = {
+          contacts: row.data.contacts.map(({ fullName, position, email, phone, roleId }) => ({
+            fullName, position, email, phone, roleId, role: null,
+          })),
+        };
+        break;
       case "personnel": sections.personnel = row.data; break;
       case "products": sections.products = row.data; break;
       case "production": sections.production = row.data; break;

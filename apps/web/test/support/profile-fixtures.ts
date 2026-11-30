@@ -77,7 +77,7 @@ export function overview(overrides: Partial<OwnSectionsOverview> = {}): OwnSecti
   });
 }
 
-function section(kind: SectionKind) {
+export function draftSectionMeta(kind: SectionKind) {
   return {
     kind,
     available: true as const,
@@ -95,7 +95,7 @@ function section(kind: SectionKind) {
 
 export function mainSection(overrides: Partial<SectionRead<MainInformationRead>> = {}): SectionRead<MainInformationRead> {
   return ownMainInformationSchema.parse({
-    ...section("main_information"),
+    ...draftSectionMeta("main_information"),
     data: {
       bin: "240100000001",
       loginEmail: "manufacturer@demo.local",
@@ -134,7 +134,7 @@ export function contactsSection(
   data: ContactsRead = { contacts: [contact(1), contact(2), contact(3)] },
   overrides: Partial<SectionRead<ContactsRead>> = {},
 ): SectionRead<ContactsRead> {
-  return { ...section("contacts"), completeness: { percent: 100, missing: [] }, data: contactsReadSchema.parse(data), ...overrides };
+  return { ...draftSectionMeta("contacts"), completeness: { percent: 100, missing: [] }, data: contactsReadSchema.parse(data), ...overrides };
 }
 
 export const regionChoices = {

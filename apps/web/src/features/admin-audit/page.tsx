@@ -3,7 +3,6 @@
 import {
   ADMIN_AUDIT_KINDS,
   CATALOG_DOWNLOAD_CONTEXT_HEADER,
-  catalogDownloadContext,
   directorAuditDetailSchema,
   directorAuditPageSchema,
   ROLES,
