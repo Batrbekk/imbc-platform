@@ -4,13 +4,16 @@ import {
   PROFILE_TIERS,
   UPDATE_STATUSES,
   catalogFilterSchema,
+  createExportSubscriptionSchema,
   catalogDownloadContext,
   type PortalExportSelection,
   type PortalSubscriptionView,
   type DictionaryChoicesPage,
 } from "@imbc/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { UNSAFE_DataRouterContext } from "react-router";
+import { ApiError } from "@/lib/api";
 import { useLocale, useTranslations } from "use-intl";
 import { downloadLink, scopeDenied } from "@/features/export-subscriptions/api";
 import { useDictionaryFilter } from "@/features/catalogue/use-dictionary-filter";
@@ -20,10 +23,12 @@ import { catalogExportPreviewSchema } from "@/features/catalog-downloads/preview
 import { meKey, type Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
+import { inactiveShown, toggleInactive } from "@/features/catalogue/catalogue-filters";
+import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
-import { saveSelection, type Scope } from "./api";
+import { saveSelection, type Scope, type FormValues } from "./api";
 
 const css =
   "w-full h-9 px-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 focus:outline-none focus:border-primary";
@@ -45,6 +50,9 @@ export function ExportSelectionForm({
   onClose,
   onSaved,
   onDenied,
+  initialFilters,
+  visible = true,
+  onAcknowledgedOutOfView,
 }: {
   scope: Scope;
   me: Me;
@@ -53,9 +61,13 @@ export function ExportSelectionForm({
   onClose: () => void;
   onSaved: () => void;
   onDenied: () => void;
+  initialFilters?: PortalExportSelection;
+  visible?: boolean;
+  onAcknowledgedOutOfView?: () => void;
 }) {
   const t = useTranslations("portalExports"),
     old = useTranslations("exportSubscriptions"),
+    cat = useTranslations("portal.catalogue"),
     fresh = useTranslations("catalog.status"),
     fmt = usePortalFormat(),
     locale = useLocale();
@@ -74,14 +86,18 @@ export function ExportSelectionForm({
   const [name, setName] = useState(record?.name ?? (once ? t("defaultReport") : "")),
     [format, setFormat] = useState<"csv" | "xlsx">(record?.format ?? "xlsx"),
     [period, setPeriod] = useState(record?.period ?? "weekly");
-  const [selection, setSelection] = useState<PortalExportSelection>(record?.filters ?? { sort: "name" }),
-    [reported, setReported] = useState(false),
-    [unknown, setUnknown] = useState(false);
+  const [selection, setSelection] = useState<PortalExportSelection>(
+      record?.filters ?? initialFilters ?? { sort: "name" },
+    ),
+    [reported, setReported] = useState(false);
   const [debounced, setDebounced] = useState(selection);
   useEffect(() => {
     const id = setTimeout(() => setDebounced(selection), 250);
     return () => clearTimeout(id);
   }, [selection]);
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  const sent = useRef<FormValues | null>(null);
+  const currentIntent = useRef<() => boolean>(() => false);
   const op = useRef(crypto.randomUUID()),
     sending = useRef(false);
   const set = (k: string, v: unknown) =>
@@ -99,9 +115,9 @@ export function ExportSelectionForm({
     authority,
     kind: "commodity_type",
     selected: selection.type ?? [],
-    enabled: true,
+    enabled: visible,
   });
-  const oked = useDictionaryFilter({ authority, kind: "oked", selected: selection.oked ?? [], enabled: true });
+  const oked = useDictionaryFilter({ authority, kind: "oked", selected: selection.oked ?? [], enabled: visible });
   const dict = async (kind: string, signal: AbortSignal) => {
     const rows: DictionaryChoicesPage["items"] = [];
     for (let n = 1; ; n++) {
@@ -120,6 +136,7 @@ export function ExportSelectionForm({
     queryKey: ["export-choices", scope, authority.proof, locale],
     gcTime: 0,
     retry: false,
+    enabled: visible,
     queryFn: async ({ signal }) => {
       const [region, cert] = await Promise.all(["region", "certificate_type"].map((k) => dict(k, signal)));
       return { region, cert };
@@ -131,7 +148,7 @@ export function ExportSelectionForm({
     queryKey: ["export-draft-preview", scope, authority.proof, debounced, record?.id],
     gcTime: 0,
     retry: false,
-    enabled: catalogFilterSchema.safeParse(debounced).success,
+    enabled: visible && catalogFilterSchema.safeParse(debounced).success,
     queryFn: async ({ signal }) =>
       catalogExportPreviewSchema.parse(
         await readCatalog(
@@ -145,15 +162,13 @@ export function ExportSelectionForm({
   });
   const write = useMutation({
     retry: false,
-    mutationFn: () =>
-      saveSelection(
-        scope,
-        { name: name.trim(), format, period, filters: selection, operationId: op.current },
-        mode,
-        record,
-      ),
+    mutationFn: (values: FormValues) => saveSelection(scope, values, mode, record),
     onSuccess: (result) => {
-      if (!live.current || !catalogSessionProof(client, catalogDownloadContext(me.user))?.current()) return;
+      if (!live.current) return;
+      if (!currentIntent.current()) {
+        onAcknowledgedOutOfView?.();
+        return;
+      }
       if ("source" in result && result.fileId) {
         const a = document.createElement("a");
         a.href = downloadLink(scope, result.fileId);
@@ -165,13 +180,32 @@ export function ExportSelectionForm({
       onSaved();
     },
     onError: (error) => {
-      if (scopeDenied(error)) onDenied();
-      else setUnknown(true);
+      if (live.current && currentIntent.current() && scopeDenied(error)) onDenied();
     },
   });
+  const denied = scopeDenied(write.error);
+  const conflict = write.error instanceof ApiError && write.error.code === "subscription_operation_conflict";
+  const uncertain =
+    write.isError && !denied && !conflict && (!(write.error instanceof ApiError) || write.error.status >= 500);
+  const locked = write.isPending || denied || conflict || uncertain;
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (sending.current || unknown) return;
+    if (
+      window.matchMedia(SMALL_SCREEN_QUERY).matches ||
+      sending.current ||
+      denied ||
+      conflict ||
+      !visible ||
+      (router && router.state.navigation.state !== "idle")
+    )
+      return;
+    const proof = catalogSessionProof(client, catalogDownloadContext(me.user)),
+      locationKey = router?.state.location.key;
+    if (!proof?.current()) return;
+    currentIntent.current = () =>
+      !!proof.current() &&
+      !window.matchMedia(SMALL_SCREEN_QUERY).matches &&
+      (!router || (router.state.navigation.state === "idle" && router.state.location.key === locationKey));
     setReported(true);
     if (
       !name.trim() ||
@@ -179,15 +213,27 @@ export function ExportSelectionForm({
       (once && (!preview.data || preview.isError || debounced !== selection || preview.data.rowCount === 0))
     )
       return;
+    const values = uncertain
+      ? sent.current
+      : { name: name.trim(), format, period, filters: selection, operationId: op.current };
+    if (!values || (mode === "create" && !createExportSubscriptionSchema.safeParse({ ...scope, ...values }).success))
+      return;
+    sent.current = values;
     sending.current = true;
-    write.mutate(undefined, {
+    write.mutate(values, {
       onSettled: () => {
         sending.current = false;
       },
     });
   }
-  function options(key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work") {
-    if (key === "work") return (["cooperation", "visits", "notes"] as const).map(value=>({value,label:activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}));
+  function options(
+    key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work",
+  ) {
+    if (key === "work")
+      return (["cooperation", "visits", "notes"] as const).map((value) => ({
+        value,
+        label: activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`),
+      }));
     if (key === "group" || key === "tier" || key === "updateStatus" || key === "worksWith")
       return (
         key === "group"
@@ -197,7 +243,19 @@ export function ExportSelectionForm({
             : key === "updateStatus"
               ? UPDATE_STATUSES
               : [0, 1, 2, 3]
-      ).map((v) => ({ value: v, label: key === "updateStatus" ? fresh(String(v)) : String(v) }));
+      ).map((v) => ({
+        value: v,
+        label:
+          key === "updateStatus"
+            ? fresh(String(v))
+            : key === "tier"
+              ? cat("tier." + v)
+              : key === "group"
+                ? cat("groupValue", { group: String(v) })
+                : typeof v === "number"
+                  ? fmt.number(v)
+                  : String(v),
+      }));
     if (key === "type" || key === "oked") return (key === "type" ? type : oked).options;
     const o = (choices.data?.[key] ?? []).map((x) => ({ value: x.code, label: x.name }));
     for (const v of selection[key] ?? []) {
@@ -205,12 +263,54 @@ export function ExportSelectionForm({
     }
     return o;
   }
+  const facets = ["region", "group", "type", "cert", "tier", "updateStatus", "oked", "worksWith", "work"] as const;
+  const chips: { key: string; label: string; clear: () => void }[] = [];
+  for (const key of facets) {
+    for (const value of selection[key] ?? []) {
+      const selected = options(key).find((o) => o.value === value);
+      const label = cat("selectionChip", { label: t(key), value: selected?.label ?? String(value) });
+      chips.push({
+        key: key + ":" + value,
+        label,
+        clear: () =>
+          set(
+            key,
+            (selection[key] as readonly (string | number)[]).filter((v) => v !== value),
+          ),
+      });
+    }
+  }
+  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "agarYear", "agarStatus"] as const) {
+    const value = selection[key];
+    if (value === undefined || value === "") continue;
+    const display =
+      typeof value === "boolean"
+        ? t(value ? "yes" : "no")
+        : typeof value === "number"
+          ? fmt.number(value)
+          : key === "agarStatus"
+            ? cat("agarStatuses." + value)
+            : key.startsWith("verified") || key === "certValidUntil"
+              ? fmt.date(value)
+              : String(value);
+    chips.push({
+      key,
+      label: cat("selectionChip", { label: t(key), value: display }),
+      clear: () =>
+        setSelection((draft) => {
+          const next = { ...draft };
+          delete next[key];
+          if (key === "agarYear") delete next.agarStatus;
+          return next;
+        }),
+    });
+  }
   const close = () => {
     if (!write.isPending) onClose();
   };
   return (
     <Panel
-      open
+      open={visible}
       subscription
       title={t(mode)}
       kind={once ? "report-export" : mode === "edit" ? "subscription-edit" : "subscription-create"}
@@ -228,7 +328,8 @@ export function ExportSelectionForm({
             label={write.isPending ? t("saving") : t(once ? "generate" : "save")}
             disabled={
               write.isPending ||
-              unknown ||
+              denied ||
+              conflict ||
               (once && (!preview.data || preview.isError || debounced !== selection || preview.data.rowCount === 0))
             }
           />
@@ -236,7 +337,7 @@ export function ExportSelectionForm({
       }
     >
       <form id={id} noValidate className="space-y-5" onSubmit={submit}>
-        <fieldset className="space-y-5" disabled={write.isPending || unknown}>
+        <fieldset className="space-y-5" disabled={locked}>
           {!once && <p className="text-xs text-slate-500">{t("required")}</p>}
           <div>
             <label
@@ -324,6 +425,16 @@ export function ExportSelectionForm({
                 </div>
               ))}
             </div>
+            <label className="flex items-center gap-2 text-[13px] text-slate-700">
+              <input
+                id={prefix + "-selection-include"}
+                type="checkbox"
+                className="accent-blue-600"
+                checked={inactiveShown(selection.updateStatus ?? [])}
+                onChange={(e) => set("updateStatus", toggleInactive(selection.updateStatus ?? [], e.target.checked))}
+              />
+              {cat("inactive")}
+            </label>
             <details className="rounded-[8px] border border-border p-3">
               <summary className="text-[13px] font-medium cursor-pointer text-slate-700">{t("advanced")}</summary>
               <div className="subscription-draft-grid mt-3">
@@ -421,8 +532,33 @@ export function ExportSelectionForm({
               </div>
               <p className="text-xs text-slate-500 mt-2">{t(once ? "onceLimits" : "scheduledLimits")}</p>
             </details>
+            <div id={prefix + "-draft-chips"}>
+              {chips.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {chips.map((chip) => (
+                    <button
+                      type="button"
+                      key={chip.key}
+                      data-fa="selection-clear"
+                      aria-label={cat("removeChip", { label: chip.label })}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-primary-soft border border-primary-border text-primary text-xs font-medium text-left"
+                      onClick={chip.clear}
+                    >
+                      <span>{chip.label}</span>
+                      <Icon name="x" />
+                    </button>
+                  ))}
+                  <Button
+                    small
+                    label={t("reset")}
+                    data-fa="selection-reset"
+                    onClick={() => setSelection({ sort: "name" })}
+                  />
+                </div>
+              )}
+            </div>
           </section>
-          <div className="subscription-draft-preview" role="status">
+          <div id={prefix + "-draft-preview"} className="subscription-draft-preview" role="status" aria-live="polite">
             {legacy && <p>{t("legacyMatch")}</p>}
             {!valid.success
               ? t("invalid")
@@ -436,10 +572,21 @@ export function ExportSelectionForm({
                   : t("loading")}
           </div>
           {once && <p className="text-xs text-slate-500">{t("oneRow")}</p>}
+          {mode === "create" &&
+            reported &&
+            name.trim() &&
+            !createExportSubscriptionSchema.safeParse({
+              ...scope,
+              name: name.trim(),
+              format,
+              period,
+              filters: selection,
+              operationId: op.current,
+            }).success && <p role="alert">{old("invalid")}</p>}
         </fieldset>
         {write.isError && (
           <p role="alert" className="text-xs text-red-700">
-            {t("uncertain")}
+            {old(denied ? "scopeChanged" : conflict ? "operationConflict" : uncertain ? "retrySame" : "error")}
           </p>
         )}
       </form>
