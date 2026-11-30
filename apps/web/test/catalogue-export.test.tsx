@@ -246,7 +246,7 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
   it("предпросмотр несёт контекст каталога и фильтры адреса", async () => {
     const calls: { headers: Headers; body: unknown }[] = [];
     stubApi({
-      "GET /api/auth/me": { body: me("director") },
+      "GET /api/auth/me": { body: me("expert") },
       "GET /api/v1/catalog/search": emptySearch,
       [`POST ${previewApi}`]: (_url, init) => {
         calls.push({ headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
@@ -257,7 +257,7 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
     await openDialog(user);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.headers.get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(`${person}:${org}:director:imbc`);
+    expect(calls[0]!.headers.get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(`${person}:${org}:expert:imbc`);
     expect(calls[0]!.headers.get("content-type")).toBe("application/json");
     // Тело — сами фильтры, без обёртки: так их читает сервер.
     expect(calls[0]!.body).toMatchObject({ q: "steel", region: ["KZ-ATY"], surveyed: true });
@@ -302,7 +302,7 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
 
   it("отказ предпросмотра 403 — сообщение под кнопкой, кнопка недоступна", async () => {
     const api = stubApi({
-      "GET /api/auth/me": { body: me("director") },
+      "GET /api/auth/me": { body: me("expert") },
       "GET /api/v1/catalog/search": emptySearch,
       [`POST ${previewApi}`]: problem(403, "forbidden"),
     });
@@ -320,19 +320,24 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
 
 describe("кнопки шапки по ролям (GEN-08)", () => {
   // Права проверяет сервер; интерфейс только прячет недоступное.
+  // Директор и наблюдатель — как в прототипе: действий в шапке нет (`canExport`/`canSubscribe` = false, `rbac.js`).
   it.each([
-    ["operator", "operator", true, true],
-    ["expert", "imbc", true, false],
-    ["director", "imbc", true, false],
-    ["observer", "observer", false, false],
-  ] as const)("%s (%s): «Выгрузить» %s, «Создать подписку» %s, «Скопировать ссылку» есть", async (role, type, exporting, subscribing) => {
+    ["operator", "operator", true, true, true],
+    ["expert", "imbc", true, false, true],
+    ["director", "imbc", false, false, false],
+    ["observer", "observer", false, false, false],
+  ] as const)("%s (%s): «Выгрузить» %s, «Создать подписку» %s, «Скопировать ссылку» %s", async (role, type, exporting, subscribing, linking) => {
     stubApi({ "GET /api/auth/me": { body: me(role, type) }, "GET /api/v1/catalog/search": emptySearch });
     renderRoute("/catalog", { locale: "en" });
 
-    const copy = await screen.findByRole("button", { name: portal.copyLink });
+    await screen.findByText(portal.emptyTitle);
+    const copy = screen.queryByRole("button", { name: portal.copyLink });
+    expect(copy !== null).toBe(linking);
     // Ссылка копируется как кнопка набора, без вложенных атрибутов «только компьютер».
-    expect(copy.classList.contains("button")).toBe(true);
-    expect(copy.hasAttribute("data-mobile-desktop-only")).toBe(false);
+    if (copy) {
+      expect(copy.classList.contains("button")).toBe(true);
+      expect(copy.hasAttribute("data-mobile-desktop-only")).toBe(false);
+    }
     expect(screen.queryByRole("button", { name: portal.export }) !== null).toBe(exporting);
     expect(screen.queryByRole("button", { name: portal.subscribe }) !== null).toBe(subscribing);
     // Ссылки «Подписки» в шапке нет ни у кого: переход — в меню Оператора.

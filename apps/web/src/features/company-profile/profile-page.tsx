@@ -86,7 +86,7 @@ function ProfileFrame({
   const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
   const canRequestData = canSendProfileRequest(session) && !internal;
   const actions = (compact: boolean) => (
-    <ProfileHeaderActions profileId={company.profileId} download={internal ? null : download}
+    <ProfileHeaderActions profileId={company.profileId} download={internal && session?.user.role !== "director" ? null : download}
       compact={compact} messages={compact === spy.stickyVisible} />
   );
   const frame = (

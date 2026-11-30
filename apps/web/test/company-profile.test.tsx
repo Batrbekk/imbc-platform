@@ -566,7 +566,19 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     expect(stickyBar().querySelector(".profile-sticky-request")?.getAttribute("data-fa")).toBe("profile-pdf-download");
   });
 
-  it.each(["expert", "director"] as const)("%s: ни запроса, ни PDF — ни с публикацией, ни без", async (role) => {
+  it("director: PDF опубликованной карточки (`profilePdf` прототипа), без публикации — нет; запроса нет", async () => {
+    open("director", internalCard(operatorCard()));
+    await screen.findByRole("heading", { level: 1 });
+    expect(request()).toBeNull();
+    expect(pdf()?.getAttribute("data-fa")).toBe("profile-pdf-download");
+    cleanup();
+    open("director", internalCard(null));
+    await screen.findByRole("heading", { level: 1 });
+    expect(pdf()).toBeNull();
+    expect(request()).toBeNull();
+  });
+
+  it.each(["expert"] as const)("%s: ни запроса, ни PDF — ни с публикацией, ни без", async (role) => {
     for (const card of [internalCard(operatorCard()), internalCard(null)]) {
       open(role, card);
       await screen.findByRole("heading", { level: 1 });

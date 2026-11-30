@@ -79,7 +79,7 @@ type ProfileDocument = CatalogVerifiedSections["documents"]["documents"][number]
 
 /**
  * Права, которые интерфейс только отражает (GEN-08): контактное лицо — роль с `focal_point.read` и ключ `focalPoint`
- * в ответе (GEN-13); продукция Tier 3 — оператор оператор-организации с `tier.read_products` и ключ `tier3Products`
+ * в ответе (GEN-13); продукция Tier 3 — оператор оператор-организации или директор IMBC с `tier.read_products` и ключ `tier3Products`
  * (IMBC-22). Решает сервер: наблюдателю ключей в ответе нет.
  */
 export type ProfileRights = { focalPoint: boolean; tier3: boolean };
@@ -92,9 +92,10 @@ export function profileRights(
   if (!user) return NO_RIGHTS;
   return {
     focalPoint: can(user.role, "focal_point.read") !== null && "focalPoint" in company && company.focalPoint !== undefined,
+    // `showProductTier` прототипа: оператор и директор (`manufacturer:read-all`); API отдаёт директору `tier3Products`.
     tier3:
-      user.role === "operator" &&
-      user.organizationType === "operator" &&
+      ((user.role === "operator" && user.organizationType === "operator") ||
+        (user.role === "director" && user.organizationType === "imbc")) &&
       can(user.role, "tier.read_products", "a_register") !== null &&
       (company.tier3Products?.length ?? 0) > 0,
   };

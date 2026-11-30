@@ -25,8 +25,11 @@ function scopeFor(me: Me | undefined, kind: Kind) {
   if (!me?.gates.mfa || !me.gates.responsibility || me.gates.initialNdaRequired) return null;
   const { role, organizationType } = me.user;
   if (kind === "company") {
-    // OPR-13 is the visible, role-shaped public card, without notes or internal records.
-    if (
+    // OPR-13 is the visible, role-shaped public card, without notes or internal records. The director also gets it
+    // for a published card, as `profilePdf` in the prototype (`director.js:321`); the server renders the same card.
+    if (role === "director") {
+      if (organizationType !== "imbc" || can(role, "catalog.search") !== "all") return null;
+    } else if (
       (role !== "operator" && role !== "observer") ||
       organizationType !== role ||
       can(role, "catalog.search") !== "visible"

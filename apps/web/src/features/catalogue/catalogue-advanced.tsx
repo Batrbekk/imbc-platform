@@ -68,8 +68,8 @@ function HeadcountField({
 }
 
 /** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
-export function CatalogueAdvanced({ search, open, canReadWork, write: set, writeText: setText }: {
-  search: CatalogueSearch; open: boolean; canReadWork?: boolean; write: Writer; writeText: Writer;
+export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
+  search: CatalogueSearch; open: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
 }) {
   const t = useTranslations("portal.catalogue");
   const activity = useTranslations("privateWork");
@@ -120,6 +120,8 @@ export function CatalogueAdvanced({ search, open, canReadWork, write: set, write
                 onChange={(event) => setText({ kpved: event.target.value.replace(/[^\d.]/g, "").slice(0, 12) })}
               />
             </AdvancedField>
+{/* `showWorkFilter` прототипа: у наблюдателя и директора фильтра по сотрудничеству нет (IMBC-16, OPR-20). */}
+            {canFilterCooperation && (
             <AdvancedField id="catalogue-cooperation" label={t("cooperation")}>
               <FilterChoice
                 id="catalogue-cooperation"
@@ -134,6 +136,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, write: set, write
                 emptyValue="any"
               />
             </AdvancedField>
+            )}
             <HeadcountField
               id="catalogue-headcount-max"
               label={t("headcountMax")}
