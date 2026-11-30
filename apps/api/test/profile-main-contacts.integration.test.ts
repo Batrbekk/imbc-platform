@@ -298,6 +298,41 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     expect(await mainRead()).toEqual(before);
   });
 
+  // Owner decision 30.11.2026 (delta v1.4): data received from Adata cannot be changed by any role. The section write
+  // contract has no such field, and no role other than the producer has a write route to the section at all.
+  it('Adata legal data stays as received: every Adata field is refused for the producer and every other role is denied', async () => {
+    await storedSource(profile, sourcePayload('Adata legal name', 2));
+    const saved = ownMainInformationSchema.parse(await (await mainSave(main())).json());
+    const before = await mainRead();
+    expect(before.data.legalInformation).toMatchObject({
+      legalName: 'Adata legal name', legalForm: 'Unmapped legal form as supplied', directorFullName: 'Source director',
+      stateRegisteredOn: '2020-02-29', legalAddress: 'Source legal address',
+    });
+    const attempts: Record<string, unknown> = {
+      legalName: 'Changed', alternativeName: 'Changed', nameEn: 'Changed', legalForm: 'Changed', legalFormId: randomUUID(),
+      directorFullName: 'Changed', stateRegisteredOn: '2001-01-01', legalAddress: 'Changed', founders: ['Changed'],
+      shareholders: ['Changed'], oked: [{ code: '99999', name: 'Changed' }], activity: ['99999'], bin: '000000000000',
+      source: { state: 'received' }, legalInformation: { legalName: 'Changed' },
+    };
+    for (const [key, value] of Object.entries(attempts)) {
+      const response = await http.send('PUT', `${ROOT}/main_information`, 'manufacturer', {
+        editVersion: before.editVersion,
+        data: { ...main(), [key]: value },
+      });
+      expect(response.status, key).toBe(400);
+    }
+    for (const role of ['expert', 'administrator', 'director', 'operator', 'observer'] as const) {
+      const response = await http.send('PUT', `${ROOT}/main_information`, role, {
+        editVersion: before.editVersion,
+        data: { ...main(), legalName: 'Changed' },
+      });
+      expect(response.status, role).toBe(403);
+    }
+    expect((await mainRead()).data.legalInformation).toEqual(before.data.legalInformation);
+    const [stored] = await db.select().from(s.mainInformation).where(eq(s.mainInformation.sectionRevisionId, saved.revisionId));
+    expect(stored).toMatchObject({ legalName: 'Adata legal name', directorFullName: 'Source director', legalAddress: 'Source legal address' });
+  });
+
   it('unavailable Adata is a source state, never a completeness requirement or leaked diagnostic payload', async () => {
     const source = await storedSource(profile, sourcePayload('Unavailable private payload', 1));
     await db
