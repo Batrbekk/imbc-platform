@@ -24,7 +24,7 @@ import { useContext, type ReactNode } from "react";
 import { ProfileUnsavedUploads, ProfileUploadActivity, useReportedIds } from "@/features/profile/upload-activity";
 import type { z } from "zod";
 import { ProfileReturnedContext } from "@/features/profile/workspace-state";
-import { ReviewAnnotations } from "@/features/profile/review-notes";
+import { FieldRemarkScope, ReviewAnnotations } from "@/features/profile/review-notes";
 import { ProfileWorkspace } from "@/features/profile/workspace";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -252,13 +252,14 @@ function AdditionalEditor<Read, Write>({
       >
         <ProfileUploadActivity.Provider value={reportActivity}>
           <ProfileUnsavedUploads.Provider value={reportUnsaved}>
+            <FieldRemarkScope kind={kind} editable={editor.draft} original={editable(editor.server.data)} revisionId={editor.server.revisionId}>
             {form({
               value: editor.draft,
               source: mergeFileObservations(editor.server.data, initial.data),
               onChange: editor.change,
               disabled: editor.disabled,
               errors: editor.errors,
-            })}
+            })}</FieldRemarkScope>
           </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider>
       </form>
@@ -296,14 +297,14 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
       >
         <ProfileUploadActivity.Provider value={report}>
           <ProfileUnsavedUploads.Provider value={reportUnsaved}>
-            <MainInformationForm
+            <FieldRemarkScope kind="main_information" editable={editor.draft} original={editor.server.data.editable} revisionId={editor.server.revisionId}><MainInformationForm
               value={editor.draft}
               source={initial.data}
               onChange={editor.change}
               disabled={editor.disabled}
               errors={editor.errors}
               view={editor.disabled && !editor.saving}
-            />
+            /></FieldRemarkScope>
           </ProfileUnsavedUploads.Provider>
         </ProfileUploadActivity.Provider>
       </form>
@@ -335,13 +336,13 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
           if (!editor.disabled) void editor.save();
         }}
       >
-        <ContactsForm
+        <FieldRemarkScope kind="contacts" editable={editor.draft} original={editor.server.data} revisionId={editor.server.revisionId}><ContactsForm
           value={editor.draft}
           onChange={editor.change}
           disabled={editor.disabled}
           errors={editor.errors}
           onError={(path, code) => editor.setErrors((previous) => ({ ...previous, [path]: code }))}
-        />
+        /></FieldRemarkScope>
       </form>
       <EditorMissing section={editor.server} fieldLabel={label} />
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />

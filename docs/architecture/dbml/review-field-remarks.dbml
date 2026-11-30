@@ -1,0 +1,13 @@
+// REV-06, MAN-44. Excerpt; the subject, expert and organization FKs and all older decision checks remain.
+Table review_decision {
+  id uuid [pk]
+  review_assignment_id uuid [not null]
+  organization_id uuid [not null]
+  expert_id uuid [not null]
+  subject_revision_id uuid [not null]
+  section_revision_id uuid [note: 'Set only on a section decision; references the exact submitted revision.']
+  outcome text [not null]
+  comment text
+  field_remarks jsonb [not null, default: `'[]'::jsonb`, note: 'Up to 64 unique {path,text} entries on a rejected section decision; documents/certificates retain their separate outcomes. Example: contacts.0.email. Stable row UUIDs are used where the domain has them.']
+  Note: 'Each edit appends a new decision under the existing assignment lock and compares the previous decision ID. Producers receive structured feedback after the assignment is closed.'
+}

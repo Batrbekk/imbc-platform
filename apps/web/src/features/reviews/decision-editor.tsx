@@ -1,4 +1,4 @@
-import { reviewSectionDecisionInputSchema, type ReviewWorkbench } from "@imbc/contracts";
+import { reviewSectionDecisionInputSchema, type ReviewWorkbench, type ReviewFieldTarget, type ReviewFieldRemark } from "@imbc/contracts";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
@@ -13,13 +13,16 @@ import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import { ReviewFailure } from "./feedback";
 import { reviewAuthorityLost, reviewItemTitle, reviewSubjectKey } from "./data";
 
+import { FieldRemarkEditor, FieldRemarkList } from "./field-remark-editor";
+
 type Section = ReviewWorkbench["sections"][number];
 type Outcome = "verified" | "rejected";
-type Draft = { outcome: Outcome | null; comment: string; items: Record<string, Outcome | null> };
+type Draft = { outcome: Outcome | null; comment: string; items: Record<string, Outcome | null>; fieldRemarks:ReviewFieldRemark[] };
 function draftFrom(section: Section): Draft {
   return {
     outcome: section.decision?.outcome ?? null,
-    comment: section.decision?.comment ?? "",
+    comment: section.decision?.fieldRemarks?.[0]?.text === section.decision?.comment ? "" : section.decision?.comment ?? "",
+    fieldRemarks:section.decision?.fieldRemarks??[],
     items: Object.fromEntries(
       section.items.map((item) => [reviewSubjectKey(item.subject), item.decision?.outcome ?? null]),
     ),
@@ -28,6 +31,7 @@ function draftFrom(section: Section): Draft {
 export type ReviewShortcuts = { accept: () => void; remark: (field?: string) => void };
 export function ReviewDecisionEditor({
   commands,
+  targets=[],
   readOnly,
   assignmentId,
   section,
@@ -40,6 +44,7 @@ export function ReviewDecisionEditor({
   authorityLost,
 }: {
   commands?: Ref<ReviewShortcuts>;
+  targets?:ReviewFieldTarget[];
   readOnly?: boolean;
   assignmentId: string;
   section: Section;
@@ -57,6 +62,7 @@ export function ReviewDecisionEditor({
   const [draft, setDraft] = useState(() => draftFrom(section)),
     [baseline, setBaseline] = useState(() => draftFrom(section)),
     [token, setToken] = useState(section.decision?.id ?? null);
+  const [notePath,setNotePath]=useState<string|null>(null);
   const [failure, setFailure] = useState<unknown>(null),
     [pending, setPending] = useState(false),
     [needsReload, setNeedsReload] = useState(false),
@@ -126,6 +132,7 @@ export function ReviewDecisionEditor({
       expectedDecisionId: token,
       outcome: intent.outcome,
       comment: intent.comment || null,
+      ...(intent.fieldRemarks.length || baseline.fieldRemarks.length ? {fieldRemarks:intent.fieldRemarks}:{}),
       items: section.items.flatMap((item) => {
         const outcome = intent.items[reviewSubjectKey(item.subject)];
         return outcome ? [{ subject: item.subject, outcome }] : [];
@@ -223,11 +230,9 @@ export function ReviewDecisionEditor({
         window.matchMedia(SMALL_SCREEN_QUERY).matches
       )
         return;
-      update({
-        outcome: "rejected",
-        ...(field ? { comment: (draft.comment ? draft.comment + "\n" : "") + field + ": " } : {}),
-      });
-      document.getElementById("review-decision-" + section.kind + "-comment")?.focus();
+      const target=field ? targets.find(f=>f.diffKey===field) : targets.find(f=>!draft.fieldRemarks.some(n=>n.path===f.path)) ?? targets[0];
+      if(target)setNotePath(target.path);
+      else { update({outcome:"rejected"});document.getElementById("review-decision-"+section.kind+"-comment")?.focus(); }
     },
   }));
   const choices = [
@@ -250,6 +255,10 @@ export function ReviewDecisionEditor({
           {!section.reviewRequired && <Badge variant="outline">{t("retained")}</Badge>}
         </div>
       </div>
+      {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} notes={draft.fieldRemarks} options={targets} onClose={()=>setNotePath(null)} onSave={(note,previousPath)=>{
+        update({outcome:"rejected",fieldRemarks:[...draft.fieldRemarks.filter(n=>n.path!==note.path&&n.path!==previousPath),note]});setNotePath(null);
+      }}/>}
+      <FieldRemarkList notes={draft.fieldRemarks} targets={targets} edit={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?setNotePath:undefined} remove={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?path=>update({fieldRemarks:draft.fieldRemarks.filter(n=>n.path!==path)}):undefined}/>
       {section.decision && (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">
@@ -312,7 +321,7 @@ export function ReviewDecisionEditor({
                   <SelectItem
                     key={choice.value ?? "none"}
                     value={choice.value}
-                    disabled={choice.value === "verified" && fileBlocked}
+                    disabled={choice.value === "verified" && (fileBlocked || !!draft.fieldRemarks.length)}
                   >
                     {choice.label}
                   </SelectItem>

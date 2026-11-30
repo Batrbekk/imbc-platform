@@ -43,6 +43,32 @@ async function choose(
   await user.click(await screen.findByRole("option", { name: value }));
 }
 describe("exact submitted SME workbench REV05–09", () => {
+  it("prepares, edits and removes a field remark; sends its canonical path separately from the section comment",async()=>{
+    const submitted:ReviewSectionDecisionInput[]=[];
+    const f=reviewFixture();
+    stubReview("expert",{[`POST ${REVIEW_API}/section-decision`]:(_url,init)=>{
+      submitted.push(JSON.parse(String(init?.body)));return Response.json({status:409,code:"assignment_changed"},{status:409});
+    }},f);
+    const {user}=mount();await screen.findByText(REVIEW_NAME);
+    const area=within(active(en.profileEditor.sections.main_information));
+    await user.click(await area.findByRole("button",{name:en.smeReview.addRemark}));
+    let drawer=within(await screen.findByRole("dialog"));
+    await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"First website comment");
+    await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
+    expect(await area.findByText("First website comment",{exact:false})).toBeTruthy();
+    await user.click(area.getByRole("button",{name:en.smeReview.editRemark}));
+    drawer=within(await screen.findByRole("dialog"));await user.clear(drawer.getByRole("textbox",{name:/Comment text/}));
+    await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Please correct the website.");
+    await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
+    await user.click(area.getByRole("button",{name:en.smeReview.addRemark}));
+    drawer=within(await screen.findByRole("dialog"));await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Discard phone comment");
+    await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
+    await user.click(within(area.getByText("Discard phone comment",{exact:false}).closest("aside")!).getByRole("button",{name:en.smeReview.delete}));
+    expect(area.queryByText("Discard phone comment",{exact:false})).toBeNull();
+    await user.click(area.getByRole("button",{name:en.reviewWorkflow.saveDecision}));
+    await waitFor(()=>expect(submitted).toHaveLength(1));
+    expect(submitted[0]).toMatchObject({outcome:"rejected",comment:null,expectedDecisionId:null,fieldRemarks:[{path:"website",text:"Please correct the website."}]});
+  });
   it("shows the captured description and pinned logo and refuses an acceptance when those logo bytes are unavailable", async () => {
     const f = reviewFixture(),
       main = f.sections.main_information;
@@ -260,11 +286,10 @@ describe("exact submitted SME workbench REV05–09", () => {
     );
     await user.click(screen.getByRole("button", { name: en.smeReview.next }));
     await user.click(screen.getByRole("button", { name: en.smeReview.addRemark }));
-    expect(document.activeElement).toBe(
-      within(active(en.profileEditor.sections.contacts)).getByRole("textbox", {
-        name: en.reviewWorkflow.sectionComment,
-      }),
-    );
+    const notePanel=within(await screen.findByRole("dialog"));
+    expect(notePanel.getByRole("textbox",{name:/Comment text/})).toBeTruthy();
+    expect(notePanel.getByText(/Contact 1.*Full name/i)).toBeTruthy();
+    expect(values).toHaveLength(1);
   });
   it.each(ROLES.filter((role) => role !== "expert"))("%s never opens or reads a workbench", async (role) => {
     const api = stubReview(role);

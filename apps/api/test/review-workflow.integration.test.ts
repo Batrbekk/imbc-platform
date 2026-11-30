@@ -26,6 +26,7 @@ import * as s from '../src/database/schema/index.js';
 import { QUEUES } from '../src/jobs/queues.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { profileCandidateRevisions } from '../src/modules/profiles/profile-candidate.js';
+import { ProfileReviewDetailsService } from '../src/modules/profiles/profile-review-details.service.js';
 import { ProfileReviewService } from '../src/modules/profiles/profile-review.service.js';
 import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
 import { ProfileSubmitService } from '../src/modules/profiles/profile-submit.service.js';
@@ -411,6 +412,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     ).rows;
     expect(history[0].diff.before.id).toBe(next.decision!.id);
     expect(history[0].diff.after.outcome).toBe('verified');
+  });
+  it('binds field feedback to the submitted row and releases it only with the assigned expert’s result', async () => {
+    const {g,sent}=await ready(),id=sent.assignmentId;
+    const own=new ProfileReviewDetailsService(appPool,new AuditService(db));
+    const section=(await workbench.read(expert,id)).sections.find(v=>v.kind==='contacts')!;
+    const body={...batch(section,'rejected'),fieldRemarks:[{path:'contacts.0.email',text:'Correct this test address'}]};
+    const before=await snapshot(id);
+    await expect(workbench.decideSection(other,id,body)).rejects.toMatchObject({code:'forbidden'});
+    for(const path of ['contacts.999.email','sites.0.email','contacts.0.internalNotes']){
+      await expect(workbench.decideSection(expert,id,{...body,fieldRemarks:[{path,text:'x'}]})).rejects.toMatchObject({code:'validation'});
+    }
+    expect(await snapshot(id)).toEqual(before);
+    await workbench.decideSection(expert,id,body);
+    let read=await workbench.section(expert,id,'contacts');
+    expect(read.decision?.fieldRemarks).toEqual(body.fieldRemarks);
+    expect((await own.read(g.actor)).sections.find(s=>s.kind==='contacts')!.decision).toBeNull();
+    const update={...batch(read,'rejected','General feedback'),fieldRemarks:[{path:'contacts.0.phone',text:'Correct this telephone'}]};
+    await workbench.decideSection(expert,id,update);
+    await expect(workbench.decideSection(expert,id,update)).rejects.toMatchObject({code:'review_section_changed'});
+    read=await workbench.section(expert,id,'contacts');
+    await expect(workbench.decideSection(expert,id,batch(read,'verified'))).rejects.toMatchObject({code:'review_section_changed'});
+    expect(read.decision?.fieldRemarks).toEqual(update.fieldRemarks);
+    for(const s of (await workbench.read(expert,id)).sections.filter(s=>s.kind!=='contacts'))
+      await workbench.decideSection(expert,id,batch(s));
+    expect((await workbench.submitResult(expert,id)).profileStatus).toBe('returned');
+    const result=(await own.read(g.actor)).sections.find(s=>s.kind==='contacts')!.decision;
+    expect(result).toMatchObject({outcome:'rejected',comment:'General feedback',fieldRemarks:update.fieldRemarks});
+    const otherCompany=await seedSubmissionProfile(pool);
+    expect((await own.read(otherCompany.actor)).sections.every(s=>s.decision===null)).toBe(true);
   });
   it('refuses omitted, foreign, duplicate and ISO-absence decisions without writing any partial result', async () => {
     const { g, sent } = await ready(),

@@ -173,6 +173,8 @@
     "clear": "Reset"
   },
   "smeReview": {
+    "editRemark": "Edit remark",
+    "cancelRemark": "Cancel",
     "tasks": "Tasks",
     "initial": "Initial profile review",
     "diff": "Profile change review",
@@ -3301,7 +3303,7 @@
     "optionalFileDecision": "Optional file decision. A rejected file prevents section verification.",
     "requiredItemDecision": "A decision is required for this document or held certificate.",
     "sectionComment": "Comment on this section",
-    "oneCommentHint": "Use one section comment for its decisions. A rejection requires an explanation.",
+    "oneCommentHint": "Explain a returned section with a field remark or a general comment. A rejected document or certificate needs a general comment. Save the section decision to record your remarks.",
     "saveDecision": "Save section decisions",
     "rebased": "Current version loaded. Your draft is kept; review it and save explicitly.",
     "currentSavedDecision": "Current saved decision",

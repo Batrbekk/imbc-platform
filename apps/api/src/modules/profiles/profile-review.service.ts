@@ -8,6 +8,7 @@ import {
   type ProfileReviewDecisionInput,
   type ProfileReviewSubject,
   type SectionKind,
+  type ReviewFieldRemark,
   type ProfileOwnReviewItemLabel,
   type ReviewSectionDecisionInput,
   type ReviewSectionDecisionResult,
@@ -24,7 +25,7 @@ import { AuditService } from '../../common/audit.service.js';
 import { ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
-import { auditEntries, manufacturerProfile, reviewAssignment, reviewDecision } from '../../database/schema/index.js';
+import { auditEntries, manufacturerProfile, reviewAssignment } from '../../database/schema/index.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import { enqueueNotification } from '../../notifications/enqueue.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -82,6 +83,7 @@ export interface ReviewEvidence {
   outcome: Outcome | null;
   comment: string | null;
   decidedAt: Date | string | null;
+  fieldRemarks?: ReviewFieldRemark[];
 }
 
 /** Exact mapped facts and globally effective decisions in four batched reads; no current/latest revision lookup. */
@@ -99,7 +101,8 @@ export async function profileReviewEvidence(
     outcome: Outcome | null;
     comment: string | null;
     decidedAt: Date | string | null;
-  }>(sql`select s.kind,s.id as "sectionId",r.id as "revisionId",d.id as "decisionId",d.outcome,d.comment,d.decided_at as "decidedAt"
+    fieldRemarks: ReviewFieldRemark[] | undefined;
+  }>(sql`select s.kind,s.id as "sectionId",r.id as "revisionId",d.id as "decisionId",d.outcome,d.comment,d.decided_at as "decidedAt",coalesce(to_jsonb(d)->'field_remarks','[]'::jsonb) as "fieldRemarks"
     from section_revision r join profile_section s on s.id=r.profile_section_id and s.organization_id=r.organization_id
     left join review_decision d on d.id=profile_review_effective_decision(${profile.id},${profile.organizationId},r.id)
     where r.id=any(${sql.param(ids)}::uuid[]) and s.profile_id=${profile.id} and s.organization_id=${profile.organizationId}`);
@@ -390,6 +393,7 @@ export class ProfileReviewService {
     normalized: ProfileReviewDecisionInput,
     options: ProfileReviewOptions,
     requiredRevisionId?: string,
+    fieldRemarks?: ReviewFieldRemark[],
   ): Promise<ProfileReviewDecision> {
     const evidence = await profileReviewEvidence(tx, graph);
     // A shared captured file can occur in multiple sections; choose a review-required exact owner deterministically.
@@ -429,24 +433,18 @@ export class ProfileReviewService {
           .value
       : null;
     const subject = normalized.subject;
-    const [decision] = await tx
-      .insert(reviewDecision)
-      .values({
-        reviewAssignmentId: assignmentId,
-        organizationId: graph.profile.organizationId,
-        expertId: actor.id,
-        profileSectionId: fact.sectionId,
-        subjectRevisionId: fact.revisionId,
-        sectionRevisionId: subject.kind === 'section' ? subject.sectionRevisionId : null,
-        certificateId: subject.kind === 'certificate' ? subject.certificateId : null,
-        documentId: subject.kind === 'document' ? subject.documentId : null,
-        fileVersionId: subject.kind === 'file' ? subject.fileVersionId : null,
-        fileObjectId: subject.kind === 'file' ? fact.fileObjectId : null,
-        outcome: normalized.outcome,
-        comment: normalized.comment,
-        decidedAt: new Date(),
-      })
-      .returning();
+    // Explicit legacy column list: the runner also exercises older schema boundaries,
+    // and a pre-expansion database must still accept ordinary section/item decisions.
+    const extra=fieldRemarks?.length ? sql`,field_remarks` : sql.empty();
+    const notes=fieldRemarks?.length ? sql`,${JSON.stringify(fieldRemarks)}::jsonb` : sql.empty();
+    const [decision]=(await tx.execute<{id:string;outcome:Outcome;comment:string|null;decidedAt:Date|string}>(sql`
+      insert into review_decision(review_assignment_id,organization_id,expert_id,profile_section_id,subject_revision_id,
+        section_revision_id,certificate_id,document_id,file_version_id,file_object_id,outcome,comment,decided_at${extra})
+      values (${assignmentId},${graph.profile.organizationId},${actor.id},${fact.sectionId},${fact.revisionId},
+        ${subject.kind==='section'?subject.sectionRevisionId:null},${subject.kind==='certificate'?subject.certificateId:null},
+        ${subject.kind==='document'?subject.documentId:null},${subject.kind==='file'?subject.fileVersionId:null},
+        ${subject.kind==='file'?fact.fileObjectId:null},${normalized.outcome},${normalized.comment},clock_timestamp()${notes})
+      returning id,outcome,comment,decided_at as "decidedAt"`)).rows;
     const after = (await tx.execute(sql`select to_jsonb(d) as value from review_decision d where id=${decision!.id}`))
       .rows[0]!.value;
     await this.audit.record(
@@ -470,7 +468,7 @@ export class ProfileReviewService {
         subject,
         outcome: decision!.outcome,
         comment: decision!.comment,
-        decidedAt: decision!.decidedAt.toISOString(),
+        decidedAt: new Date(decision!.decidedAt).toISOString(),
       },
       'решение рассмотрения',
     );
@@ -494,7 +492,7 @@ export class ProfileReviewService {
       const facts = evidence.filter((fact) => fact.revisionId === section.revisionId);
       const current = facts.find((fact) => fact.subject.kind === 'section');
       if (!current) throw changed();
-      if (current.decisionId !== normalized.expectedDecisionId)
+      if (current.decisionId !== normalized.expectedDecisionId || (current.fieldRemarks?.length && normalized.fieldRemarks === undefined))
         throw new ProblemException(
           409,
           'review_section_changed',
@@ -548,10 +546,11 @@ export class ProfileReviewService {
           {
             subject: { kind: 'section', sectionRevisionId: section.revisionId },
             outcome: normalized.outcome,
-            comment: normalized.comment,
+            comment: normalized.comment ?? normalized.fieldRemarks?.[0]?.text ?? null,
           },
           options,
           section.revisionId,
+          normalized.fieldRemarks,
         ),
       );
       return { assignmentId, sectionRevisionId: section.revisionId, decisions };

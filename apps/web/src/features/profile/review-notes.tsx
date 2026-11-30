@@ -1,6 +1,6 @@
-import { profileOwnReviewDetailsSchema, type ProfileOwnReviewDetails, type SectionKind } from "@imbc/contracts";
+import { reviewFieldTargets, profileOwnReviewDetailsSchema, type ProfileOwnReviewDetails, type SectionKind } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { api } from "@/lib/api";
 import { Icon } from "@/portal/ui/icon";
@@ -62,4 +62,32 @@ export function ProfileReviewNote({
       </div>
     </div>
   );
+}
+
+const FieldNotes=createContext<ReadonlyMap<string,string>|undefined>(undefined);
+export function FieldRemarkScope({kind,editable,original,revisionId,children}:{kind:SectionKind;editable:unknown;original:unknown;revisionId:string|null;children:ReactNode}){
+ const section=useContext(ReviewNotes);
+ const notes=useMemo(()=>{
+  const out=new Map<string,string>();
+  if(!section?.reviewedRevisionId || section.kind!==kind || section.decision?.outcome!=="rejected" || !section.decision.fieldRemarks?.length)return out;
+  const byPath=new Map(section.decision.fieldRemarks.map(n=>[n.path,n.text]));
+  for(const t of reviewFieldTargets(kind,editable)){
+   const value=byPath.get(t.path);if(!value)continue;
+   // Position-only rows must not acquire another contact's/equipment's comment
+   // after a new version, local removal or reorder. The history remains available.
+   if(t.rowIndex!==undefined && (kind==="contacts"||kind==="production")){
+    if(revisionId!==section.reviewedRevisionId)continue;
+    const group=t.path.split(".")[0]!,idx=t.rowIndex;
+    const rows=(editable as Record<string,unknown[]>)[group],old=(original as Record<string,unknown[]>)[group];
+    if(!old?.[idx] || JSON.stringify(rows?.[idx])!==JSON.stringify(old[idx]))continue;
+   }
+   out.set(t.formPath,value);
+  }return out;
+ },[section,kind,editable,original,revisionId]);
+ return <FieldNotes.Provider value={notes}>{children}</FieldNotes.Provider>;
+}
+export function useFieldRemarkLookup(){return useContext(FieldNotes);}
+export function ProfileFieldRemark({path}:{path:string}){
+ const value=useFieldRemarkLookup()?.get(path);
+ return value ? <aside className="mfr-feedback review-note" role="note" data-review-field={path}><Icon name="chat-text"/><span>{value}</span></aside>:null;
 }

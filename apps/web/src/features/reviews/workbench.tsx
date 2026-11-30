@@ -11,6 +11,7 @@ import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen
 import { Panel } from "@/portal/ui/panel";
 import { PreviewContent } from "@/features/manufacturer-portal/preview";
 import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
+import { reviewFieldTargets } from "@imbc/contracts";
 import { compareSection } from "./comparison";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -28,6 +29,7 @@ import { useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
+import { FieldRemarkList } from "./field-remark-editor";
 import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { InitialApprovalPanel } from "./initial-approval-panel";
@@ -321,7 +323,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   : r("fieldsChanged", {
                       count: format.number(Object.values(diffs).reduce((n, d) => n + (d?.length ?? 0), 0)),
                     })
-                : r("notes", { count: format.number(exact.sections.filter((v) => v.decision?.comment).length) })}
+                : r("notes", { count: format.number(exact.sections.reduce((count, v) => count + (v.decision?.fieldRemarks?.length ?? 0) + Number(!!v.decision?.comment && v.decision.comment!==v.decision.fieldRemarks?.[0]?.text),0)) })}
             </span>
           </div>
         )}
@@ -397,7 +399,8 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
               {exact.sections.map((metadata) => {
                 const query = sections[SECTION_KINDS.indexOf(metadata.kind)],
                   v = query?.data,
-                  delta = diffs[metadata.kind];
+                  delta = diffs[metadata.kind],
+                  targets = v ? reviewFieldTargets(v.kind,"editable" in v.data ? v.data.editable : v.data) : [];
                 const locked =
                   small ||
                   changed ||
@@ -494,8 +497,8 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                                       small
                                       icon="chat-text"
                                       label={r("remark")}
-                                      disabled={locked}
-                                      onClick={() => editorCommands.current?.remark(field.label)}
+                                      disabled={locked || !targets.some(target => target.diffKey === field.key)}
+                                      onClick={() => editorCommands.current?.remark(field.key)}
                                     />
                                   )}
                                 </header>
@@ -528,6 +531,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                       readOnly={small}
                       assignmentId={assignmentId}
                       section={metadata}
+                      targets={targets}
                       disabled={locked}
                       unverifiable={v ? reviewUnverifiableItems(v) : new Set()}
                       fileBlocked={v ? reviewSectionFileBlocked(v) : true}
@@ -626,6 +630,10 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
               })}
             </DialogDescription>
           </DialogHeader>
+          {confirm==="return" && exact?.sections.map(s=>{
+            const notes=s.decision?.fieldRemarks, v=graph[s.kind];
+            return s.reviewRequired && notes?.length && v ? <section key={s.kind}><h3>{sectionName(s.kind)}</h3><FieldRemarkList notes={notes} targets={reviewFieldTargets(s.kind,"editable" in v.data?v.data.editable:v.data)}/></section>:null;
+          })}
           <DialogFooter>
             <Button variant="outline" disabled={submit.isPending} onClick={() => setConfirm(null)}>
               {t("cancel")}

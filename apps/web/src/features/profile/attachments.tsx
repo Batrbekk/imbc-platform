@@ -1,3 +1,4 @@
+import { ProfileFieldRemark } from "./review-notes";
 import { ProfileReviewNote } from "./review-notes";
 import { ALLOWED_FILE_TYPES, profileUploadSchema, type ProfileFile, type ProfileUploadTarget } from "@imbc/contracts";
 import { DownloadIcon, LoaderCircleIcon, UploadIcon } from "lucide-react";
@@ -150,6 +151,7 @@ export function ProfileAttachments({
         onChange={(event) => void upload(event.target.files)}
       />
       {!disabled && <p className="text-xs text-muted-foreground">{target.purpose==="company_logo"?workspace("logoHint"):t("hint", { size: format.number(25) })}</p>}
+      <ProfileFieldRemark path={path}/>
       {!ids.length && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
       <ul className="space-y-3">
         {ids.map((id, index) => {
