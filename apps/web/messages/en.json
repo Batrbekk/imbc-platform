@@ -2143,6 +2143,10 @@
     }
   },
   "manufacturerProfileWorkspace": {
+    "rowView": "View",
+    "rowEdit": "Edit",
+    "rowApply": "Apply",
+    "removeContactConfirm": "Remove {name} from this draft?",
     "citizenCountSummary": "{percent}% ({count} of {total} employees)",
     "emptyContacts": "No contacts yet",
     "actions": "Actions",

@@ -2143,6 +2143,10 @@
     }
   },
   "manufacturerProfileWorkspace": {
+    "rowView": "Қарау",
+    "rowEdit": "Өзгерту",
+    "rowApply": "Қолдану",
+    "removeContactConfirm": "{name} байланыс тұлғасын осы жоба нұсқасынан жою керек пе?",
     "citizenCountSummary": "{percent}% ({count} / {total} адам)",
     "emptyContacts": "Байланыстар әлі қосылмаған",
     "actions": "Әрекеттер",

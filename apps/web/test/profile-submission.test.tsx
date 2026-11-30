@@ -490,10 +490,12 @@ describe("manufacturer Send and Unlock", () => {
 
   it("keeps all retained active sections read only when opening an editor", async () => {
     fixture({}, { profileStatus: "verified", activeAssignmentId: uuid(900) });
-    renderRoute("/profile/contacts", { locale: "en" });
-    expect(
-      (await screen.findAllByRole("textbox", { name: en.profileEditor.fullName }))[0].hasAttribute("readonly"),
-    ).toBe(true);
+    const {user}=renderRoute("/profile/contacts", { locale: "en" });
+    const group=await screen.findByRole("group",{name:"Contact 1"});
+    await user.click(within(group).getByRole("button"));
+    expect(screen.queryByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit})).toBeNull();
+    await user.click(screen.getByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
+    expect((await screen.findByRole("textbox", { name: en.profileEditor.fullName })).hasAttribute("readonly")).toBe(true);
     expect(screen.queryByRole("button", { name: en.profileEditor.save })).toBeNull();
     expect(screen.queryByRole("button", { name: en.profileEditor.edit })).toBeNull();
   });

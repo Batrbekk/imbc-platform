@@ -1,121 +1,185 @@
-import { useProfileFieldId, moveRow, useFieldMessage, useProfileChoices } from "./form-data";
-import type { ContactsWrite } from "@imbc/contracts";
+import { contactsWriteSchema, type ContactsWrite } from "@imbc/contracts";
+import { Radio } from "@base-ui/react/radio";
+import { RadioGroup } from "@base-ui/react/radio-group";
 import { PlusIcon } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
-import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/field";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { useFormat } from "@/i18n/format";
+import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
-import { ProfileChoiceField, ProfileTextField } from "./form-fields";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { moveRow, useFieldMessage, useProfileChoices, useProfileFieldId } from "./form-data";
+import { ProfileTextField } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
 
 type Contact = ContactsWrite["contacts"][number];
-type RoleChoice = { value: string; label: string; disabled?: boolean };
+const empty = (): Contact => ({
+  fullName: null,
+  position: null,
+  email: null,
+  phone: null,
+  roleId: null,
+  isFocalPoint: false,
+});
+type ContactPanel = { mode: "view" | "edit" | "add" | "remove"; index: number; original: Contact; draft: Contact };
 
 export function ContactsForm({
   value,
   onChange,
   disabled,
   errors,
-  onError,
+  onPanelChange,
 }: {
   value: ContactsWrite;
   onChange: (value: ContactsWrite) => void;
   disabled: boolean;
   errors: SectionFieldErrors;
-  onError: (path: string, code: string) => void;
+  onPanelChange?: (open: boolean) => void;
 }) {
-  const fieldId = useProfileFieldId();
-  const t = useTranslations("profileEditor");
-  const id = useId();
-  const titleId = `${id}-contacts-title`;
-  const hintId = `${id}-contacts-hint`;
-  const roles = useProfileChoices("contact_role");
-  const phoneView = useSmallScreen(),
-    w = useTranslations("manufacturerProfileWorkspace");
-
-  function changeRows(contacts: Contact[]) {
-    onChange({ ...value, contacts });
-  }
-
-  function changeContact(index: number, patch: Partial<Contact>) {
-    changeRows(value.contacts.map((contact, position) => (position === index ? { ...contact, ...patch } : contact)));
-  }
-
-  function changeFocalPoint(index: number, checked: boolean) {
-    if (checked && value.contacts.some((contact, position) => position !== index && contact.isFocalPoint)) {
-      onError(`contacts.${index}.isFocalPoint`, "multiple_focal_points");
+  const format = useFormat();
+  const t = useTranslations("profileEditor"),
+    w = useTranslations("manufacturerProfileWorkspace"),
+    ui = useTranslations("portal.ui");
+  const fieldId = useProfileFieldId(),
+    id = useId(),
+    small = useSmallScreen(),
+    roles = useProfileChoices("contact_role");
+  const [panel, setPanel] = useState<ContactPanel | null>(null),
+    [localErrors, setLocalErrors] = useState<SectionFieldErrors>({});
+  const path = (index: number) => `contacts.${index}`;
+  const name = (row: Contact, index: number) => row.fullName || t("contactNumber", { number: format.number(index + 1) });
+  const role = (row: Contact) => roles.choices.find((item) => item.value === row.roleId)?.label || "—";
+  const open = (mode: ContactPanel["mode"], index: number) => {
+    const original = value.contacts[index] ?? empty();
+    setPanel({ mode, index, original, draft: { ...original } });
+    setLocalErrors({});
+    onPanelChange?.(!disabled);
+  };
+  const close = () => {
+    setPanel(null);
+    setLocalErrors({});
+    onPanelChange?.(false);
+  };
+  const editable = !!panel && !disabled && (panel.mode === "add" || panel.mode === "edit");
+  const patch = (changes: Partial<Contact>) => {
+    setPanel((current) => (current ? { ...current, draft: { ...current.draft, ...changes } } : null));
+    setLocalErrors({});
+  };
+  const currentErrors = { ...errors, ...localErrors };
+  const focalPath = panel ? path(panel.index) + ".isFocalPoint" : "",
+    focalError = useFieldMessage(currentErrors[focalPath]);
+  const rolePath = panel ? path(panel.index) + ".roleId" : "",
+    roleError = useFieldMessage(currentErrors[rolePath]);
+  function apply() {
+    if (!editable || !panel) return;
+    const contacts =
+      panel.mode === "add"
+        ? [...value.contacts, panel.draft]
+        : value.contacts.map((item, i) => (i === panel.index ? panel.draft : item));
+    const result = contactsWriteSchema.safeParse({ contacts });
+    if (!result.success) {
+      const issues = result.error.issues.map((issue) => [
+        issue.message.startsWith("duplicate_") ? path(panel.index) + "." + String(issue.path.at(-1)) : issue.path.join("."),
+        issue.message,
+      ]);
+      setLocalErrors(Object.fromEntries(issues));
       return;
     }
-    changeContact(index, { isFocalPoint: checked });
+    onChange(result.data);
+    close();
   }
-
-  function addContact() {
-    changeRows([
-      ...value.contacts,
-      {
-        fullName: null,
-        position: null,
-        email: null,
-        phone: null,
-        roleId: null,
-        isFocalPoint: false,
-      },
-    ]);
-  }
-
+  const menu = (row: Contact, index: number) => (
+    <div role="group" aria-label={t("contactNumber", { number: format.number(index + 1) })}>
+      <RowMenu
+        name={name(row, index)}
+        fa="manufacturer-profile-row-menu"
+        fv={String(index + 1)}
+        items={[
+          { id: "view", icon: "eye", label: w("rowView"), onSelect: () => open("view", index) },
+          ...(!disabled
+            ? [
+                { id: "edit", icon: "pencil-simple", label: w("rowEdit"), onSelect: () => open("edit", index) },
+                ...(index > 0
+                  ? [
+                      {
+                        id: "up",
+                        icon: "arrow-up",
+                        label: t("moveUp"),
+                        onSelect: () => onChange({ contacts: moveRow(value.contacts, index, index - 1) }),
+                      },
+                    ]
+                  : []),
+                ...(index < value.contacts.length - 1
+                  ? [
+                      {
+                        id: "down",
+                        icon: "arrow-down",
+                        label: t("moveDown"),
+                        onSelect: () => onChange({ contacts: moveRow(value.contacts, index, index + 1) }),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "remove",
+                  icon: "trash",
+                  label: t("remove"),
+                  danger: true,
+                  onSelect: () => open("remove", index),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </div>
+  );
+  const referenceError = roles.isError && (
+    <div role="alert" className="flex gap-2 text-sm text-destructive">
+      <p>{t("referenceLoadError")}</p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={roles.isFetching}
+        onClick={() => void roles.refetch()}
+      >
+        {t("retry")}
+      </Button>
+    </div>
+  );
   return (
-    <section
-      id={fieldId("contacts")}
-      className="mfr-main profile-card mfr-card"
-      aria-labelledby={titleId}
-      aria-describedby={hintId}
-    >
+    <section id={fieldId("contacts")} className="mfr-main profile-card mfr-card" aria-labelledby={id + "-title"}>
       <header className="profile-card-header mfr-contact-header">
         <div>
-          <h2 id={titleId} className="text-base font-medium">
-            {t("contactsTitle")}
-          </h2>
-          <p id={hintId} className="text-sm text-muted-foreground">
+          <h2 id={id + "-title"}>{t("contactsTitle")}</h2>
+          <p id={id + "-hint"} className="text-sm text-muted-foreground">
             {t("contactsHint")}
           </p>
         </div>
         {!disabled && (
-          <Button type="button" variant="outline" onClick={addContact}>
+          <Button type="button" variant="outline" onClick={() => open("add", value.contacts.length)}>
             <PlusIcon />
             {t("addContact")}
           </Button>
         )}
       </header>
       <div className="profile-card-body">
-        {roles.isError && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
-            <p>{t("referenceLoadError")}</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={roles.isFetching}
-              onClick={() => void roles.refetch()}
-            >
-              {t("retry")}
-            </Button>
-          </div>
-        )}
+        {!panel && referenceError}
         {!value.contacts.length ? (
-          <p className="text-sm text-muted-foreground">{w("emptyContacts")}</p>
-        ) : phoneView ? (
+          <p>{w("emptyContacts")}</p>
+        ) : small ? (
           <MobileCardList label={t("contactsTitle")}>
-            {value.contacts.map((contact, index) => (
+            {value.contacts.map((row, i) => (
               <MobileRowCard
-                key={index}
-                title={contact.fullName || t("contactNumber", { number: index + 1 })}
+                key={i}
+                title={name(row, i)}
+                open={{ onClick: () => open("view", i), fa: "manufacturer-profile-row", fv: String(i) }}
+                menu={menu(row, i)}
                 badges={
-                  contact.isFocalPoint
+                  row.isFocalPoint
                     ? [
                         <span key="focal" className="badge badge--info">
                           {t("focalPoint")}
@@ -124,169 +188,160 @@ export function ContactsForm({
                     : []
                 }
                 fields={[
-                  {
-                    label: t("role"),
-                    value: roles.choices.find((choice) => choice.value === contact.roleId)?.label ?? "—",
-                  },
-                  { label: t("position"), value: contact.position || "—" },
-                  { label: t("email"), value: contact.email || "—" },
-                  { label: t("phone"), value: contact.phone || "—" },
+                  { label: t("role"), value: role(row) },
+                  { label: t("position"), value: row.position },
+                  { label: t("email"), value: row.email },
+                  { label: t("phone"), value: row.phone },
                 ]}
               />
             ))}
           </MobileCardList>
         ) : (
           <div className="w-full overflow-x-auto thin-scroll">
-            <table className="data-table w-full table-fixed border-collapse text-left mfr-contact-table">
-              <colgroup>
-                {[21, 15, 17, 21, 16, 10].map((width, i) => (
-                  <col key={i} style={{ width: width + "%" }} />
-                ))}
-              </colgroup>
+            <table className="data-table w-full text-left mfr-contact-table">
               <thead>
                 <tr>
                   {[t("fullName"), t("role"), t("position"), t("email"), t("phone"), w("actions")].map((label) => (
-                    <th scope="col" key={label}>
+                    <th key={label} scope="col">
                       {label}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {value.contacts.map((contact, index) => (
-                  <ContactRow
-                    key={index}
-                    value={contact}
-                    index={index}
-                    count={value.contacts.length}
-                    hintId={hintId}
-                    disabled={disabled}
-                    errors={errors}
-                    choices={roles.choices}
-                    choicesDisabled={roles.isPending || roles.isError}
-                    onChange={(patch) => changeContact(index, patch)}
-                    onFocalChange={(checked) => changeFocalPoint(index, checked)}
-                    onMove={(to) => changeRows(moveRow(value.contacts, index, to))}
-                    onRemove={() => changeRows(value.contacts.filter((_, position) => position !== index))}
-                  />
+                {value.contacts.map((row, index) => (
+                  <tr data-manufacturer-profile-row={index} key={index}>
+                    {(["fullName", "roleId", "position", "email", "phone"] as const).map((key) => (
+                      <td key={key} id={panel?.index === index ? undefined : fieldId(path(index) + "." + key)}>
+                        {key === "roleId" ? role(row) : key === "fullName" ? name(row, index) : row[key] || "—"}
+                        {key === "roleId" && row.isFocalPoint && (
+                          <span className="badge badge--info">{t("focalPoint")}</span>
+                        )}
+                      </td>
+                    ))}
+                    <td>{menu(row, index)}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
       </div>
-    </section>
-  );
-}
-
-function ContactRow({
-  value,
-  index,
-  count,
-  hintId,
-  disabled,
-  errors,
-  choices,
-  choicesDisabled,
-  onChange,
-  onFocalChange,
-  onMove,
-  onRemove,
-}: {
-  value: Contact;
-  index: number;
-  count: number;
-  hintId: string;
-  disabled: boolean;
-  errors: SectionFieldErrors;
-  choices: readonly RoleChoice[];
-  choicesDisabled: boolean;
-  onChange: (patch: Partial<Contact>) => void;
-  onFocalChange: (checked: boolean) => void;
-  onMove: (to: number) => void;
-  onRemove: () => void;
-}) {
-  const fieldId = useProfileFieldId();
-  const t = useTranslations("profileEditor");
-  const format = useFormat();
-  const path = `contacts.${index}`;
-  const titleId = `${fieldId(path)}-title`;
-  const focalPath = `${path}.isFocalPoint`;
-  const focalError = useFieldMessage(errors[focalPath]);
-  const focalErrorId = `${fieldId(focalPath)}-error`;
-  const selectedRole = choices.some((choice) => choice.value === value.roleId) ? value.roleId : null;
-
-  const textField = (key: "fullName" | "position" | "email" | "phone", type: "text" | "email" | "tel" = "text") => (
-    <ProfileTextField
-      path={`${path}.${key}`}
-      label={t(key)}
-      value={value[key]}
-      onChange={(next) => onChange({ [key]: next })}
-      disabled={disabled}
-      errors={errors}
-      type={type}
-    />
-  );
-  return (
-    <tr data-manufacturer-profile-row={index}>
-      <td>{textField("fullName")}</td>
-      <td>
-        <ProfileChoiceField
-          path={`${path}.roleId`}
-          label={t("role")}
-          value={selectedRole}
-          onChange={(roleId) => onChange({ roleId })}
-          disabled={disabled || choicesDisabled}
-          errors={errors}
-          choices={choices}
-        />
-        <Field orientation="horizontal" data-invalid={Boolean(focalError)} className="mt-2 mfr-focal">
-          <Checkbox
-            id={fieldId(focalPath)}
-            checked={value.isFocalPoint}
-            onCheckedChange={onFocalChange}
-            disabled={disabled}
-            aria-invalid={Boolean(focalError)}
-            aria-describedby={focalError ? `${hintId} ${focalErrorId}` : hintId}
-          />
-          <FieldContent>
-            <FieldLabel htmlFor={fieldId(focalPath)}>{t("focalPoint")}</FieldLabel>
-            {focalError && <FieldError id={focalErrorId}>{focalError}</FieldError>}
-          </FieldContent>
-        </Field>
-      </td>
-      <td>{textField("position")}</td>
-      <td>{textField("email", "email")}</td>
-      <td>{textField("phone", "tel")}</td>
-      <td>
-        <div role="group" aria-labelledby={titleId} className="mfr-contact-actions">
-          <span className="sr-only" id={titleId}>
-            {t("contactNumber", { number: format.number(index + 1) })}
-          </span>
-          {!disabled && (
-            <RowMenu
-              name={value.fullName || t("contactNumber", { number: format.number(index + 1) })}
-              fa="manufacturer-profile-row-menu"
-              fv={String(index + 1)}
-              items={[
-                {
-                  id: "edit",
-                  icon: "pencil-simple",
-                  label: t("edit"),
-                  onSelect: () => document.getElementById(fieldId(path + ".fullName"))?.focus(),
-                },
-                ...(index > 0
-                  ? [{ id: "up", icon: "arrow-up", label: t("moveUp"), onSelect: () => onMove(index - 1) }]
-                  : []),
-                ...(index < count - 1
-                  ? [{ id: "down", icon: "arrow-down", label: t("moveDown"), onSelect: () => onMove(index + 1) }]
-                  : []),
-                { id: "remove", icon: "trash", label: t("remove"), danger: true, onSelect: onRemove },
-              ]}
-            />
+      {panel && (
+        <Panel
+          open
+          kind="manufacturer-profile-row"
+          icon={panel.mode === "remove" ? "trash" : "user"}
+          title={panel.mode === "add" ? t("addContact") : name(panel.original, panel.index)}
+          dirty={editable && JSON.stringify(panel.original) !== JSON.stringify(panel.draft)}
+          onClose={close}
+          footer={
+            <>
+              <Button type="button" variant="outline" data-fa="panel-close">
+                {panel.mode === "view" ? ui("close") : ui("cancel")}
+              </Button>
+              {editable && (
+                <Button type="submit" form={id + "-entry"}>
+                  {w("rowApply")}
+                </Button>
+              )}
+              {panel.mode === "remove" && !disabled && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => {
+                    onChange({ contacts: value.contacts.filter((_, i) => i !== panel.index) });
+                    close();
+                  }}
+                >
+                  {t("remove")}
+                </Button>
+              )}
+            </>
+          }
+        >
+          {panel.mode === "remove" ? (
+            <p>{w("removeContactConfirm", { name: name(panel.original, panel.index) })}</p>
+          ) : (
+            <form
+              id={id + "-entry"}
+              className="mfr-form-stack grid gap-4"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                apply();
+              }}
+            >
+              {referenceError}
+              {(["fullName", "position", "email", "phone"] as const).map((key) => (
+                <ProfileTextField
+                  key={key}
+                  path={path(panel.index) + "." + key}
+                  label={t(key)}
+                  value={panel.draft[key]}
+                  disabled={!editable}
+                  errors={currentErrors}
+                  type={key === "phone" ? "tel" : key === "email" ? "email" : "text"}
+                  onChange={(text) => patch({ [key]: text })}
+                />
+              ))}
+              {editable ? (
+                <Field data-invalid={!!roleError}>
+                  <span id={fieldId(rolePath) + "-label"}>{t("role")}</span>
+                  <RadioGroup
+                    id={fieldId(rolePath)}
+                    aria-labelledby={fieldId(rolePath) + "-label"}
+                    aria-describedby={roleError ? fieldId(rolePath) + "-error" : undefined}
+                    aria-invalid={!!roleError}
+                    className="mfr-contact-roles"
+                    value={panel.draft.roleId ?? ""}
+                    disabled={roles.isPending || roles.isError}
+                    onValueChange={(next: string) => patch({ roleId: next || null })}
+                  >
+                    {[{ value: "", label: t("selectPlaceholder"), disabled: false }, ...roles.choices].map((item) => (
+                      <label key={item.value} className="mfr-certificate-choice">
+                        <Radio.Root
+                          value={item.value}
+                          disabled={item.disabled}
+                          className="grid size-4 place-items-center rounded-full border border-input data-checked:border-primary"
+                        >
+                          <Radio.Indicator className="size-2 rounded-full bg-primary" />
+                        </Radio.Root>
+                        {item.label}
+                      </label>
+                    ))}
+                  </RadioGroup>
+                  {roleError && <FieldError id={fieldId(rolePath) + "-error"}>{roleError}</FieldError>}
+                </Field>
+              ) : (
+                <div>
+                  <span>{t("role")}</span>
+                  <p>{role(panel.draft)}</p>
+                </div>
+              )}
+              <Field orientation="horizontal" data-invalid={!!focalError} className="mfr-primary-contact">
+                <Checkbox
+                  id={fieldId(focalPath)}
+                  checked={panel.draft.isFocalPoint}
+                  disabled={!editable}
+                  aria-invalid={!!focalError}
+                  aria-describedby={focalError ? id + "-hint " + fieldId(focalPath) + "-error" : id + "-hint"}
+                  onCheckedChange={(checked) => {
+                    if (checked && value.contacts.some((row, i) => i !== panel.index && row.isFocalPoint))
+                      setLocalErrors({ [focalPath]: "multiple_focal_points" });
+                    else patch({ isFocalPoint: checked });
+                  }}
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor={fieldId(focalPath)}>{t("focalPoint")}</FieldLabel>
+                  {focalError && <FieldError id={fieldId(focalPath) + "-error"}>{focalError}</FieldError>}
+                </FieldContent>
+              </Field>
+            </form>
           )}
-        </div>
-      </td>
-    </tr>
+        </Panel>
+      )}
+    </section>
   );
 }

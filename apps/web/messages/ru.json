@@ -2143,6 +2143,10 @@
     }
   },
   "manufacturerProfileWorkspace": {
+    "rowView": "Просмотр",
+    "rowEdit": "Изменить",
+    "rowApply": "Применить",
+    "removeContactConfirm": "Удалить контакт «{name}» из черновика?",
     "citizenCountSummary": "{percent}% ({count} из {total} чел.)",
     "emptyContacts": "Контакты ещё не добавлены",
     "actions": "Действия",

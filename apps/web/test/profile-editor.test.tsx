@@ -351,248 +351,98 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
 });
 
 describe("contacts editor (MAN-13–15, MAN-40)", () => {
-  it("adds, reorders and removes rows without losing partially entered values", async () => {
-    const initial = contactsSection(
-      {
-        contacts: [
-          contact(1, {
-            fullName: "Existing",
-            position: null,
-            email: null,
-            phone: null,
-            roleId: null,
-            isFocalPoint: false,
-          }),
-        ],
-      },
-      { completeness: { percent: 0, missing: [] } },
-    );
-    const api = sectionApi("contacts", initial);
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findByRole("textbox", { name: t.fullName });
-    await user.type(screen.getByRole("textbox", { name: t.position }), "Инженер");
-    await user.click(screen.getByRole("button", { name: t.addContact }));
-    await user.type(screen.getAllByRole("textbox", { name: t.fullName })[1], "Second");
-    await user.type(screen.getAllByRole("textbox", { name: t.email })[1], "second@demo.local");
-    await user.click(within(contactGroups()[0]).getByRole("button"));
-    await user.click(screen.getByRole("menuitem",{name:t.moveDown}));
-    expect(screen.getAllByRole("textbox", { name: t.fullName }).map(valueOf)).toEqual(["Second", "Existing"]);
-    expect(screen.getAllByRole("textbox", { name: t.position }).map(valueOf)).toEqual(["", "Инженер"]);
-    await user.click(within(contactGroups()[0]).getByRole("button"));
-    await user.click(screen.getByRole("menuitem",{name:t.remove}));
-    expect(valueOf(screen.getByRole("textbox", { name: t.fullName }))).toBe("Existing");
-    expect(valueOf(screen.getByRole("textbox", { name: t.position }))).toBe("Инженер");
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.saved);
-    const saved = api.writes[0].data as ContactsRead;
-    expect(saved.contacts).toEqual([
-      { fullName: "Existing", position: "Инженер", email: null, phone: null, roleId: null, isFocalPoint: false },
-    ]);
-    expect(screen.getByText(t.contactsHint)).toBeTruthy();
+  const w=en.manufacturerProfileWorkspace;
+  type User = ReturnType<typeof renderRoute>["user"];
+  const action=async(user:User,index:number,label:string)=>{
+    const group=await screen.findByRole("group",{name:`Contact ${index+1}`});
+    await user.click(within(group).getByRole("button"));
+    await user.click(await screen.findByRole("menuitem",{name:label}));
+  };
+  const edit=(user:User,index=0)=>action(user,index,w.rowEdit);
+  const apply=async(user:User)=>user.click(within(screen.getByRole("dialog")).getByRole("button",{name:w.rowApply}));
+  const save=async(user:User)=>user.click(screen.getByRole("button",{name:t.save}));
+  const input=(name:string)=>screen.getByRole("textbox",{name});
+  it("adds incomplete contacts, reorders entered rows, cancels a deletion and confirms the selected row", async()=>{
+    const api=sectionApi("contacts",contactsSection({contacts:[contact(1,{fullName:"Existing"})]}));
+    const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
+    await user.clear(input(t.position));await user.type(input(t.position),"Инженер");await apply(user);
+    await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"Second");await apply(user);
+    await action(user,0,t.moveDown);
+    const table=screen.getByRole("table");expect(within(table).getAllByRole("row").slice(1).map((row)=>row.firstElementChild?.textContent)).toEqual(["Second","Existing"]);
+    await action(user,0,t.remove);await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:en.portal.ui.cancel}));
+    expect(within(table).getByText("Second")).toBeTruthy(); await action(user,0,t.remove);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:t.remove}));
+    expect(api.writes).toHaveLength(0);await save(user);await screen.findByText(t.saved);
+    expect((api.writes[0].data as ContactsRead).contacts).toEqual([contact(1,{fullName:"Existing",position:"Инженер"})]);
   });
-
-  it.each([
-    ["email", " PERSON1@DEMO.LOCAL ", "duplicate_email"],
-    ["phone", "+44 20 7946 0001", "duplicate_phone"],
-  ] as const)(
-    "rejects normalized duplicate %s before issuing PUT and keeps the input",
-    async (field, duplicate, error) => {
-      const api = sectionApi("contacts", contactsSection());
-      const { user } = renderRoute("/profile/contacts", { locale: "en" });
-      await screen.findAllByRole("textbox", { name: t.fullName });
-      const input = screen.getAllByRole("textbox", { name: t[field] })[1];
-      await user.clear(input);
-      await user.type(input, duplicate);
-      const entered = valueOf(input);
-      await user.click(screen.getByRole("button", { name: t.save }));
-      const message = await screen.findByText(t.errors[error]);
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(input.getAttribute("aria-describedby")).toBe(message.id);
-      expect(valueOf(input)).toBe(entered);
-      expect(api.writes).toHaveLength(0);
-    },
-  );
-
-  it.each([
-    ["email", "bad-address", "email_format"],
-    ["phone", "12345", "phone_format"],
-  ] as const)("keeps an invalid %s draft and explains its format before PUT", async (field, invalid, error) => {
-    const api = sectionApi("contacts", contactsSection());
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    const input = screen.getAllByRole("textbox", { name: t[field] })[1];
-    await user.clear(input);
-    await user.type(input, invalid);
-    await user.click(screen.getByRole("button", { name: t.save }));
-    expect(await screen.findByText(t.errors[error])).toBeTruthy();
-    expect(valueOf(input)).toBe(invalid);
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(api.writes).toHaveLength(0);
+  it.each([["email"," PERSON1@DEMO.LOCAL ","duplicate_email"],["phone","+44 20 7946 0001","duplicate_phone"],["email","bad-address","email_format"],["phone","12345","phone_format"]] as const)
+  ("retains invalid %s in its entry panel: %s",async(field,value,error)=>{
+    const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);
+    const el=input(t[field]);await user.clear(el);await user.type(el,value);const typed=valueOf(el);await apply(user);
+    const message=await screen.findByText(t.errors[error]);expect(valueOf(el)).toBe(typed);expect(el.getAttribute("aria-invalid")).toBe("true");
+    expect(el.getAttribute("aria-describedby")).toBe(message.id);expect(api.writes).toHaveLength(0);
   });
-
-  it("refuses a second focal point immediately, retains the first and lets the manufacturer switch explicitly", async () => {
-    const api = sectionApi("contacts", contactsSection());
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    const [first, second] = screen.getAllByRole("checkbox", { name: t.focalPoint });
-    expect(first.getAttribute("aria-checked")).toBe("true");
-    await user.click(second);
-    const message = await screen.findByText(t.errors.multiple_focal_points);
-    expect(first.getAttribute("aria-checked")).toBe("true");
-    expect(second.getAttribute("aria-checked")).toBe("false");
-    expect(second.getAttribute("aria-describedby")?.split(" ")).toContain(message.id);
-    expect(api.writes).toHaveLength(0);
-    await user.click(first);
-    await user.click(second);
-    expect(first.getAttribute("aria-checked")).toBe("false");
-    expect(second.getAttribute("aria-checked")).toBe("true");
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts.map((row) => row.isFocalPoint)).toEqual([false, true, false]);
+  it("requires an explicit focal-point switch, retaining the first until changed",async()=>{
+    const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);
+    const focal=()=>screen.getByRole("checkbox",{name:t.focalPoint});await user.click(focal());
+    const msg=await screen.findByText(t.errors.multiple_focal_points);expect(focal().getAttribute("aria-describedby")).toContain(msg.id);
+    expect(focal().getAttribute("aria-checked")).toBe("false");await user.keyboard("{Escape}");
+    await edit(user,0);expect(focal().getAttribute("aria-checked")).toBe("true");await user.click(focal());await apply(user);
+    await edit(user,1);await user.click(focal());await apply(user);await save(user);await screen.findByText(t.saved);
+    expect((api.writes[0].data as ContactsRead).contacts.map(row=>row.isFocalPoint)).toEqual([false,true,false]);
   });
-
-  it("supports more than fifty contacts and permits another incomplete row", async () => {
-    const api = sectionApi(
-      "contacts",
-      contactsSection({ contacts: Array.from({ length: 51 }, (_, index) => contact(index + 1)) }),
-    );
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    expect(contactGroups()).toHaveLength(51);
-    await user.click(screen.getByRole("button", { name: t.addContact }));
-    await user.type(screen.getAllByRole("textbox", { name: t.fullName })[51], "New contact");
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.saved);
-    const saved = api.writes[0].data as ContactsRead;
-    expect(saved.contacts).toHaveLength(52);
-    expect(saved.contacts[51]).toMatchObject({ fullName: "New contact", email: null, roleId: null });
-  }, 20_000);
-
-  it("loads role labels asynchronously, never displays the UUID and saves a dictionary choice", async () => {
-    const pending = deferred<Response>();
-    const initial = contactsSection({ contacts: [contact(1, { roleId: null })] });
-    const api = sectionApi("contacts", initial, {
-      choices: () => pending.promise.then((response) => response.clone()),
-    });
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    const select = await screen.findByRole("combobox", { name: t.role });
-    expect(disabled(select)).toBe(true);
-    expect(screen.queryByText(ROLE_ID)).toBeNull();
-    await act(async () => {
-      pending.resolve(Response.json(roleChoices));
-    });
-    await waitFor(() => expect(disabled(select)).toBe(false));
-    await user.click(select);
-    await user.click(await screen.findByRole("option", { name: "Technical" }));
-    expect(select.textContent).toContain("Technical");
-    expect(select.textContent).not.toContain(ROLE_ID);
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts[0].roleId).toBe(ROLE_ID);
+  it("supports more than fifty contacts and another partial row",async()=>{
+    const api=sectionApi("contacts",contactsSection({contacts:Array.from({length:51},(_,i)=>contact(i+1))}));const {user}=renderRoute("/profile/contacts",{locale:"en"});
+    await screen.findByRole("table");expect(contactGroups()).toHaveLength(51);await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"New contact");
+    await apply(user);await save(user);await screen.findByText(t.saved);
+    expect((api.writes[0].data as ContactsRead).contacts[51]).toEqual({fullName:"New contact",position:null,email:null,phone:null,roleId:null,isFocalPoint:false});
   });
-
-  it("retries failed role choices without losing entered contact data", async () => {
-    let unavailable = true;
-    const initial = contactsSection({ contacts: [contact(1, { roleId: null })] });
-    const api = sectionApi("contacts", initial, {
-      choices: () =>
-        unavailable ? Response.json({ status: 503, code: "unavailable" }, { status: 503 }) : Response.json(roleChoices),
-    });
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    const input = await screen.findByRole("textbox", { name: t.fullName });
-    await screen.findByText(t.referenceLoadError);
-    await user.clear(input);
-    await user.type(input, "Keep while retrying");
-    const select = screen.getByRole("combobox", { name: t.role });
-    expect(disabled(select)).toBe(true);
-    unavailable = false;
-    await user.click(screen.getByRole("button", { name: t.retry }));
-    await waitFor(() => expect(disabled(select)).toBe(false));
-    expect(valueOf(input)).toBe("Keep while retrying");
-    expect(screen.queryByText(t.referenceLoadError)).toBeNull();
-    await user.click(select);
-    await user.click(await screen.findByRole("option", { name: "Technical" }));
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts[0]).toMatchObject({
-      fullName: "Keep while retrying",
-      roleId: ROLE_ID,
-    });
+  it("loads role labels asynchronously, never displays a UUID and saves the selected dictionary role",async()=>{
+    const pending=deferred<Response>();const api=sectionApi("contacts",contactsSection({contacts:[contact(1,{roleId:null})]}),{choices:()=>pending.promise.then(r=>r.clone())});
+    const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
+    expect(screen.queryByText(ROLE_ID)).toBeNull();expect(screen.queryByRole("radio",{name:"Technical"})).toBeNull();
+    await act(async()=>pending.resolve(Response.json(roleChoices)));await user.click(await screen.findByRole("radio",{name:"Technical"}));
+    await apply(user);await save(user);await screen.findByText(t.saved);expect((api.writes[0].data as ContactsRead).contacts[0].roleId).toBe(ROLE_ID);
   });
-
-  it("links the missing contacts group to its existing form container", async () => {
-    sectionApi(
-      "contacts",
-      contactsSection(
-        { contacts: [] },
-        { completeness: { percent: 0, missing: [{ path: "contacts", code: "required" }] } },
-      ),
-    );
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findByRole("button", { name: t.addContact });
-    await user.click(screen.getByText(t.missingTitle));
-    const link = screen.getByRole("link", { name: t.contactsTitle });
-    expect(document.getElementById(link.getAttribute("href")!.slice(1))).toBeTruthy();
+  it("retries unavailable roles without dropping an edited name",async()=>{
+    let unavailable=true;const api=sectionApi("contacts",contactsSection({contacts:[contact(1,{roleId:null})]}),{choices:()=>unavailable?Response.json({code:"unavailable"},{status:503}):Response.json(roleChoices)});
+    const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);await screen.findByText(t.referenceLoadError);await user.clear(input(t.fullName));await user.type(input(t.fullName),"Keep name");
+    unavailable=false;await user.click(screen.getByRole("button",{name:t.retry}));await user.click(await screen.findByRole("radio",{name:"Technical"}));
+    expect(valueOf(input(t.fullName))).toBe("Keep name");await apply(user);await save(user);await screen.findByText(t.saved);
+    expect((api.writes[0].data as ContactsRead).contacts[0]).toMatchObject({fullName:"Keep name",roleId:ROLE_ID});
   });
-
-  it("keeps draft input after a failed save and enables retry", async () => {
-    const api = sectionApi("contacts", contactsSection(), { put: problem(500, "internal") });
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    const input = screen.getAllByRole("textbox", { name: t.fullName })[0];
-    await user.clear(input);
-    await user.type(input, "Unsaved person");
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.errors.internal);
-    expect(valueOf(input)).toBe("Unsaved person");
-    expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(false);
-    expect(api.writes).toHaveLength(1);
+  it("links the missing group to the empty editor",async()=>{
+    sectionApi("contacts",contactsSection({contacts:[]},{completeness:{percent:0,missing:[{path:"contacts",code:"required"}]}}));
+    const {user}=renderRoute("/profile/contacts",{locale:"en"});await screen.findByRole("button",{name:t.addContact});await user.click(screen.getByText(t.missingTitle));
+    const link=screen.getByRole("link",{name:t.contactsTitle});expect(document.getElementById(link.getAttribute("href")!.slice(1))).toBeTruthy();
   });
-
-  it("409 preserves the draft until an explicit reload replaces it with the newer server values", async () => {
-    const api = sectionApi("contacts", contactsSection(), { put: problem(409, "section_changed") });
-    const { user } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    const input = screen.getAllByRole("textbox", { name: t.fullName })[0];
-    await user.clear(input);
-    await user.type(input, "My local edit");
-    api.setState(
-      contactsSection(
-        { contacts: [contact(1, { fullName: "Newer server edit" }), contact(2), contact(3)] },
-        { editVersion: 4 },
-      ),
-    );
-    await user.click(screen.getByRole("button", { name: t.save }));
-    await screen.findByText(t.errors.section_changed);
-    expect(valueOf(input)).toBe("My local edit");
-    expect(
-      api.requests.mock.calls.filter(([url]) => String(url) === api.path && !String(url).includes("?")),
-    ).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: t.reloadReplace }));
-    await waitFor(() =>
-      expect(valueOf(screen.getAllByRole("textbox", { name: t.fullName })[0])).toBe("Newer server edit"),
-    );
-    expect(screen.queryByText(t.errors.section_changed)).toBeNull();
-    expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(true);
+  it("retains the version from when row editing began across a background refetch",async()=>{
+    const api=sectionApi("contacts",contactsSection(),{put:problem(409,"section_changed")});
+    const {user,queryClient}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
+    await user.clear(input(t.fullName));await user.type(input(t.fullName),"Local edit for first row");
+    api.setState(contactsSection({contacts:[contact(2),contact(1)]},{editVersion:4}));
+    await act(async()=>{await queryClient.invalidateQueries({queryKey:["profile","sections","contacts"]});});
+    await apply(user);await save(user);await screen.findByText(t.errors.section_changed);
+    expect(api.writes[0].editVersion).toBe(3);
+    expect((api.writes[0].data as ContactsRead).contacts[0]).toMatchObject({fullName:"Local edit for first row",email:contact(1).email});
   });
-
-  it("unsaved navigation offers Stay without losing input and Discard before leaving", async () => {
-    const api = sectionApi("contacts", contactsSection());
-    const { user, router } = renderRoute("/profile/contacts", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: t.fullName });
-    const input = screen.getAllByRole("textbox", { name: t.fullName })[0];
-    await user.clear(input);
-    await user.type(input, "Keep this person");
-    await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
-    let dialog = await screen.findByRole("alertdialog", { name: t.unsavedTitle });
-    await user.click(within(dialog).getByRole("button", { name: t.stay }));
-    expect(router.state.location.pathname).toBe("/profile/contacts");
-    expect(valueOf(input)).toBe("Keep this person");
-    await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
-    dialog = await screen.findByRole("alertdialog", { name: t.unsavedTitle });
-    await user.click(within(dialog).getByRole("button", { name: t.discard }));
-    await waitFor(()=>expect(router.state.location.pathname).toBe("/profile/main-information"));
-    expect(router.state.location.pathname).toBe("/profile/main-information");
-    expect(api.writes).toHaveLength(0);
+  it.each([[500,"internal"],[409,"section_changed"]] as const)("retains the applied row when the server returns %s",async(status,code)=>{
+    const api=sectionApi("contacts",contactsSection(),{put:problem(status,code)});const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
+    await user.clear(input(t.fullName));await user.type(input(t.fullName),"My local edit");await apply(user);
+    api.setState(contactsSection({contacts:[contact(1,{fullName:"Newer server edit"}),contact(2),contact(3)]},{editVersion:4}));
+    await save(user);await screen.findByText(t.errors[code]);expect(screen.getByText("My local edit")).toBeTruthy();expect(api.writes).toHaveLength(1);
+    if(status===409){await user.click(screen.getByRole("button",{name:t.reloadReplace}));await screen.findByText("Newer server edit");expect(screen.queryByText("My local edit")).toBeNull();}
+    else expect(disabled(screen.getByRole("button",{name:t.save}))).toBe(false);
+  });
+  it("asks before abandoning a staged row; applied local changes still guard navigation without a PUT",async()=>{
+    const api=sectionApi("contacts",contactsSection());const {user,router}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
+    await user.clear(input(t.fullName));await user.type(input(t.fullName),"Staged name");await user.keyboard("{Escape}");
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button",{name:en.portal.ui.keepEditing}));
+    expect(valueOf(input(t.fullName))).toBe("Staged name");await apply(user);
+    const link=screen.getByRole("link",{name:new RegExp("^"+t.sections.main_information+",")});await user.click(link);
+    await user.click(within(await screen.findByRole("alertdialog",{name:t.unsavedTitle})).getByRole("button",{name:t.stay}));
+    expect(screen.getByText("Staged name")).toBeTruthy();await user.click(link);
+    await user.click(within(await screen.findByRole("alertdialog",{name:t.unsavedTitle})).getByRole("button",{name:t.discard}));
+    await waitFor(()=>expect(router.state.location.pathname).toBe("/profile/main-information"));expect(api.writes).toHaveLength(0);
   });
 });
