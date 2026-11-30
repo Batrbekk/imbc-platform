@@ -28,7 +28,7 @@ import {
 import { ProfileView } from "./workspace-summary";
 import "./workspace.css";
 
-export const WORKSPACE_SECTIONS = [
+const WORKSPACE_SECTIONS = [
   "main_information",
   "contacts",
   "personnel",

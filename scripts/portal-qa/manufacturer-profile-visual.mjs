@@ -1,4 +1,5 @@
 // Actual approved MFR-02 renderer vs. the built route. All requests are intercepted; no sessions or real organisations.
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -407,6 +408,17 @@ try {
         await context.close();
       }
   if (errors.length) throw Error(errors.join('; '));
+  const pairKey = ({section, locale, width}) => JSON.stringify([section, locale, width]);
+  const references = new Map(measurements.filter(row => row.variant === 'reference').map(row => [pairKey(row), row]));
+  const candidates = measurements.filter(row => row.variant === 'candidate');
+  assert.equal(references.size, 42);
+  assert.equal(candidates.length, 42);
+  for (const row of candidates) {
+    const reference = references.get(pairKey(row));
+    assert.ok(reference, 'missing approved reference scene: '+pairKey(row));
+    // The synthetic required document types are equal on both sides. Real tenant types remain data-driven.
+    assert.deepEqual(row.cards, reference.cards, 'card order or title differs: '+pairKey(row));
+  }
   await fs.writeFile(path.join(out, 'geometry.json'), JSON.stringify(measurements, null, 2));
 } finally {
   await browser.close();
