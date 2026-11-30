@@ -34,6 +34,13 @@ describe('MAN-26–32 optional production transport', () => {
       { ...equipment(), photoId: ID }] }).success).toBe(true);
     expect(productionWriteSchema.safeParse({ ...empty(), equipment: [{ ...equipment(), productIdentityIds: [ID, ID.toUpperCase()] }] }).success).toBe(false);
   });
+  it('validates gallery descriptions only for selected files, with bounded captions and known categories', () => {
+    const good = {fileId:ID,category:'outside',caption:'  Workshop  '};
+    const parse = (details: unknown[]) => productionWriteSchema.safeParse({...empty(),photoIds:[ID],photoDetails:details});
+    expect(parse([good]).data?.photoDetails?.[0]?.caption).toBe('Workshop');
+    for (const details of [[good,good],[{...good,fileId:'00000000-0123-4567-8901-abcdefabcdef'}],[{...good,category:'other'}],[{...good,caption:'a'.repeat(201)}]])
+      expect(parse(details).success).toBe(false);
+  });
   it('rejects forged row identities, year, storage fields and source facts', () => {
     for (const field of ['id', 'identityId', 'year', 'sectionRevisionId', 'storageKey', 'source'])
       expect(productionWriteSchema.safeParse({ ...empty(), equipment: [{ ...equipment(), [field]: ID }] }).success).toBe(false);

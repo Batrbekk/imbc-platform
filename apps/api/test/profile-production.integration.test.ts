@@ -138,6 +138,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     expect(owners.every((owner) => owner.valid)).toBe(true);
     expect(JSON.stringify(saved.data)).not.toContain('storageKey');
   });
+  it('keeps captions and categories attached to their files across old-client saves, reorder and copy-on-write', async () => {
+    const a = (await file()).object.id, b = (await file()).object.id;
+    const details = [{fileId:a, category:'outside', caption:'North entrance'}, {fileId:b, category:'plan', caption:'Site plan'}];
+    const first = ownProductionSchema.parse(await (await save({...empty(), photoIds:[a,b], photoDetails:details})).json());
+    expect(first.data.editable.photoDetails).toEqual(details);
+    const noop = ownProductionSchema.parse(await (await save({...empty(), photoIds:[a,b]},first.editVersion)).json());
+    expect(noop.editVersion).toBe(first.editVersion);
+    await verify('production', first.revisionId);
+    const next = ownProductionSchema.parse(await (await save({...empty(), photoIds:[b,a]}, first.editVersion)).json());
+    expect(next.revisionId).not.toBe(first.revisionId);
+    expect(next.data.editable.photoDetails).toEqual([details[1],details[0]]);
+    const cleared = ownProductionSchema.parse(await (await save({...next.data.editable, photoDetails:[{fileId:a,category:'inside',caption:null}]}, next.editVersion)).json());
+    expect(cleared.data.editable.photoDetails).toEqual([details[1],{fileId:a,category:'inside',caption:null}]);
+    const frozen = await db.select({caption:s.productionPhoto.caption}).from(s.productionPhoto).innerJoin(s.production,eq(s.productionPhoto.productionId,s.production.id)).where(eq(s.production.sectionRevisionId,first.revisionId));
+    expect(frozen.map((row)=>row.caption).sort()).toEqual(['North entrance','Site plan']);
+  });
+  it('rejects eleven new gallery photos and preserves oversized historical galleries while editing unrelated data', async () => {
+    const ids = []; for(let i=0;i<11;i++) ids.push((await file()).object.id);
+    const denied = await save({...empty(),photoIds:ids}); expect(denied.status).toBe(400);
+    expect(await denied.json()).toMatchObject({errors:[{path:'photoIds',code:'gallery_limit'}]});
+    const ten = ownProductionSchema.parse(await (await save({...empty(),photoIds:ids.slice(0,10)})).json());
+    const [root] = await db.select().from(s.production).where(eq(s.production.sectionRevisionId,ten.revisionId));
+    await db.insert(s.productionPhoto).values({productionId:root!.id,organizationId:profile.organizationId,fileObjectId:ids[10]!,positionInList:10});
+    const legacy = ownProductionSchema.parse(await (await save({...empty(),areaSqm:'5',photoIds:ids},ten.editVersion)).json());
+    expect(legacy.data.editable.photoIds).toEqual(ids);
+    const extra=(await file()).object.id;
+    expect((await save({...legacy.data.editable,photoIds:[...ids,extra]},legacy.editVersion)).status).toBe(400);
+  });
   it.each(['pending', 'rejected'] as const)('%s photographs remain valid partial drafts and never lower optional completeness', async (state) => {
     const photo = await file(state);
     const saved = ownProductionSchema.parse(await (await save({ ...empty(), photoIds: [photo.object.id],

@@ -48,7 +48,7 @@ export function useSectionDraft<Read, Write>(
     return () => reportChanges(false);
   }, [reportChanges, dirty, uploading, saving]);
   // Sync a clean draft when a new server value arrives; dirty input keeps its original editVersion.
-  if (!dirty && !saving && initial !== server) {
+  if (!dirty && !uploading && !saving && initial !== server) {
     setServer(initial);
     const refreshed = editable(initial.data);
     // An availability-only refresh must keep equivalent equipment row objects and their in-flight upload controls.

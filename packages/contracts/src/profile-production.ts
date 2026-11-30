@@ -13,9 +13,16 @@ export const productionEquipmentWriteSchema = z.strictObject({
   name: draftTextSchema, typeId: uuid.nullable(), quantity: productionCountSchema,
   photoId: uuid.nullable(), productIdentityIds: z.array(uuid),
 });
+export const PRODUCTION_GALLERY_LIMIT = 10;
+export const productionPhotoCategories = ['outside', 'plan', 'inside'] as const;
+const photoDetailSchema = z.strictObject({
+  fileId: uuid, category: z.enum(productionPhotoCategories),
+  caption: draftTextSchema.refine((caption) => !caption || [...caption].length <= 200, { message: 'text_format' }),
+});
+export type ProductionPhotoDetail = z.infer<typeof photoDetailSchema>;
 export const productionWriteSchema = z.strictObject({
   areaSqm: productCapacitySchema, workshopCount: productionCountSchema, utilisationPercent: productionUtilisationSchema,
-  processEntryIds: z.array(uuid), photoIds: z.array(uuid), equipment: z.array(productionEquipmentWriteSchema),
+  processEntryIds: z.array(uuid), photoIds: z.array(uuid), photoDetails: z.array(photoDetailSchema).optional(), equipment: z.array(productionEquipmentWriteSchema),
 }).superRefine((data, ctx) => {
   const processes = new Set<string>();
   data.processEntryIds.forEach((id, index) => {
@@ -26,6 +33,12 @@ export const productionWriteSchema = z.strictObject({
   data.photoIds.forEach((id, index) => {
     if (photos.has(id)) ctx.addIssue({ code: 'custom', path: ['photoIds', index], message: 'duplicate_file' });
     photos.add(id);
+  });
+  const described = new Set<string>();
+  data.photoDetails?.forEach((details, index) => {
+    if (!photos.has(details.fileId)) ctx.addIssue({ code: 'custom', path: ['photoDetails', index, 'fileId'], message: 'file_invalid' });
+    if (described.has(details.fileId)) ctx.addIssue({ code: 'custom', path: ['photoDetails', index, 'fileId'], message: 'duplicate_file' });
+    described.add(details.fileId);
   });
   data.equipment.forEach((row, index) => {
     const products = new Set<string>();

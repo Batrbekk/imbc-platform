@@ -1,4 +1,5 @@
 import {
+  PRODUCTION_GALLERY_LIMIT,
   productionReadSchema,
   productionWriteSchema,
   productionEditorChoicesSchema,
@@ -112,6 +113,7 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
       utilisationPercent: productCapacitySchema.parse(graph.row?.utilisationPercent ?? null),
       processEntryIds: graph.processes.map((row) => row.processEntryId),
       photoIds: graph.photos.map((row) => row.fileObjectId),
+      ...(graph.photos.length ? { photoDetails: graph.photos.map(({fileObjectId: fileId, category, caption}) => ({fileId, category, caption})) } : {}),
       equipment: graph.equipment.map((row) => ({
         name: row.name,
         typeId: row.equipmentTypeId,
@@ -120,6 +122,13 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
         productIdentityIds: graph.products.get(row.id) ?? [],
       })),
     };
+  }
+  // Older clients send only ordered IDs. Omission never clears metadata or creates a spurious revision.
+  preserveOmitted(incoming: ProductionWrite, stored: ProductionWrite): ProductionWrite {
+    const {photoDetails, ...input} = incoming;
+    if (!input.photoIds.length) return input;
+    const details = new Map([...(stored.photoDetails ?? []), ...(photoDetails ?? [])].map((item) => [item.fileId, item]));
+    return {...input, photoDetails: input.photoIds.map((fileId) => details.get(fileId) ?? {fileId, category: 'inside', caption: null})};
   }
   async editable(tx: Database, context: SectionContext): Promise<ProductionWrite> {
     return this.write(await this.graph(tx, context));
@@ -213,6 +222,10 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
   async save(tx: Database, context: SectionContext, input: ProductionWrite): Promise<void> {
     const graph = await this.graph(tx, context);
     const previous = this.write(graph);
+    const retainedPhotos = new Set(previous.photoIds);
+    if (input.photoIds.length > PRODUCTION_GALLERY_LIMIT && input.photoIds.some((id) => !retainedPhotos.has(id)))
+      throw sectionFieldError('photoIds', 'gallery_limit');
+    const metadata = new Map(this.preserveOmitted(input, previous).photoDetails?.map((row) => [row.fileId, row]));
     const retainedProcesses = new Set(previous.processEntryIds);
     const retainedTypes = new Map<string, number>();
     for (const row of previous.equipment)
@@ -330,6 +343,8 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
             productionId: saved!.id,
             organizationId: context.organizationId,
             fileObjectId,
+            category: metadata.get(fileObjectId)?.category ?? 'inside',
+            caption: metadata.get(fileObjectId)?.caption ?? null,
             positionInList: i + index,
           })),
         );

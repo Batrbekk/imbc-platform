@@ -20,7 +20,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import { useTranslations } from "use-intl";
-import { useContext, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { ProfileUnsavedUploads, ProfileUploadActivity, useReportedIds } from "@/features/profile/upload-activity";
 import type { z } from "zod";
 import { ProfileReturnedContext } from "@/features/profile/workspace-state";
@@ -151,7 +151,7 @@ function VerifiedSectionFields({ section }: { section: ProfileFreshnessReview["s
     case "main_information": return <>
       <MainInformationForm {...locked} source={section.data} value={section.data.editable} />
     </>;
-    case "contacts": return <ContactsForm {...locked} value={section.data} onError={() => {}} />;
+    case "contacts": return <ContactsForm {...locked} value={section.data} />;
     case "personnel": return <PersonnelForm {...locked} source={section.data} value={section.data.editable} />;
     case "products": return <ProductsForm {...locked} source={section.data} value={section.data.editable} />;
     case "production": return <ProductionForm {...locked} source={section.data} value={section.data.editable} />;
@@ -323,7 +323,8 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
   );
 }
 function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
-  const editor = useSectionDraft("contacts", initial, contactsEditable, contactsWriteSchema);
+  const [entryOpen, setEntryOpen] = useState(false);
+  const editor = useSectionDraft("contacts", initial, contactsEditable, contactsWriteSchema, entryOpen);
   const label = useMissingLabel("contacts");
   return (
     <>
@@ -341,7 +342,7 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
           onChange={editor.change}
           disabled={editor.disabled}
           errors={editor.errors}
-          onError={(path, code) => editor.setErrors((previous) => ({ ...previous, [path]: code }))}
+          onPanelChange={setEntryOpen}
         /></FieldRemarkScope>
       </form>
       <EditorMissing section={editor.server} fieldLabel={label} />

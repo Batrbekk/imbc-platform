@@ -127,7 +127,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     });
 
     const upload = async (kind = 'personnel', purpose = 'organisation_chart') => {
-      const response = await http.upload(route(kind, purpose), 'manufacturer', purpose === 'company_logo' ? form('Company logo.png', fixture('sample.png'), 'image/png') : form());
+      const response = await http.upload(route(kind, purpose), 'manufacturer', (purpose === 'company_logo' || purpose === 'production_photo') ? form('Image.png', fixture('sample.png'), 'image/png') : form());
       expect(response.status).toBe(201);
       return profileUploadSchema.parse(await response.json());
     };
@@ -187,7 +187,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     )(
       '%s/%s registers an exact pending object/version and no scan job without saving any section binding',
       async (kind, purpose) => {
-        const isLogo=purpose==='company_logo', content=fixture(isLogo?'sample.png':'sample.pdf');
+        const isLogo=purpose==='company_logo' || purpose==='production_photo', content=fixture(isLogo?'sample.png':'sample.pdf');
         const result = await upload(kind, purpose);
         expect(result.upload).toMatchObject({
           versionNumber: 1,
@@ -237,8 +237,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).toHaveLength(1);
     });
 
-    it('rejects a real PDF as a logo before staging any object', async () => {
-      const res=await http.upload(route('main_information','company_logo'),'manufacturer',form());
+    it.each([['main_information','company_logo'],['production','production_photo']])('rejects a real PDF for %s/%s before staging any object', async (kind,purpose) => {
+      const res=await http.upload(route(kind,purpose),'manufacturer',form());
       expect(res.status).toBe(415); expect((await res.json()) as object).toMatchObject({code:'file_type_not_allowed'}); expect(storage.keys(FILES)).toEqual([]);
     });
     it.each(['expert', 'administrator', 'director', 'operator', 'observer'] as const)(

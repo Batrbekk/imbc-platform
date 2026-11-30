@@ -324,8 +324,12 @@ export const productionPhoto = pgTable(
     organizationId: uuid('organization_id').notNull(),
     fileObjectId: uuid('file_object_id').notNull(),
     positionInList: position(),
+    category: text('category').$type<'outside' | 'plan' | 'inside'>().notNull().default('inside'),
+    caption: text('caption'),
   },
   (t) => [
+    check('production_photo_category_ck', sql`${t.category} IN ('outside','plan','inside')`),
+    check('production_photo_caption_ck', sql`length(${t.caption}) <= 200`),
     tenantFk('production_photo_parent_org_fk', t.productionId, t.organizationId, production),
     tenantFk('production_photo_file_org_fk', t.fileObjectId, t.organizationId, fileObject),
   ],

@@ -106,6 +106,8 @@ export function PersonnelForm({
           <ProfileOrgChartSample />
           <ProfileAttachments
             target={{ kind: "personnel", purpose: "organisation_chart" }}
+            staff
+            uploadLabel={t("addChart")}
             path="organisationChartIds"
             label={t("organisationCharts")}
             ids={value.organisationChartIds}
@@ -116,6 +118,8 @@ export function PersonnelForm({
           />
           <ProfileAttachments
             target={{ kind: "personnel", purpose: "cv" }}
+            staff
+            uploadLabel={t("addCv")}
             path="cvFileIds"
             label={t("cvs")}
             ids={value.cvFileIds}

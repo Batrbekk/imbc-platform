@@ -2322,6 +2322,10 @@
     }
   },
   "manufacturerProfileWorkspace": {
+    "rowView": "Просмотр",
+    "rowEdit": "Изменить",
+    "rowApply": "Применить",
+    "removeContactConfirm": "Удалить контакт «{name}» из черновика?",
     "citizenCountSummary": "{percent}% ({count} из {total} чел.)",
     "emptyContacts": "Контакты ещё не добавлены",
     "actions": "Действия",
@@ -2617,6 +2621,7 @@
     }
   },
   "profileAttachments": {
+    "imageHint": "JPEG или PNG, до 25 МБ.",
     "upload": "Загрузить файл",
     "replace": "Заменить файл",
     "uploading": "Загрузка…",
@@ -2634,6 +2639,7 @@
       "unavailable": "Содержимое файла недоступно"
     },
     "error": {
+      "gallery_limit": "В галерею можно добавить не более 10 фотографий.",
       "file_too_large": "Файл больше 25 МБ.",
       "file_type_not_allowed": "Допустимые типы: PDF, JPG, PNG, DOCX, XLSX.",
       "file_type_mismatch": "Содержимое файла не соответствует его расширению.",
@@ -2659,6 +2665,8 @@
     "historyRecord": "Сохранено с изменением раздела {version} · {date}"
   },
   "profilePersonnel": {
+    "addChart": "Загрузить схему",
+    "addCv": "Добавить резюме",
     "citizenship": "Гражданство",
     "citizenCount": "Число граждан РК",
     "citizenSharePct": "Доля граждан РК",
@@ -2768,6 +2776,16 @@
     }
   },
   "profileProduction": {
+    "gallery": "Галерея производства",
+    "galleryCount": "Фотографий: {count} из {limit}",
+    "addPhoto": "Добавить фото",
+    "outside": "Внешний вид",
+    "plan": "План и схема",
+    "inside": "Цеха и оборудование",
+    "emptyCategory": "В этой категории пока нет фотографий.",
+    "caption": "Подпись фотографии",
+    "category": "Категория",
+    "openPhoto": "Открыть фото: {name}",
     "optionalHint": "Весь раздел необязательный. Можно сохранять незаполненные строки оборудования.",
     "areaSqm": "Производственная площадь (м²)",
     "workshopCount": "Количество цехов",
