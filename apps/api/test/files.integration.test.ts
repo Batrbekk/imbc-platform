@@ -473,7 +473,7 @@ describe.skipIf(!databaseUrl)('files: completed private registration and exact a
       expect(await res.json()).toMatchObject({ status: 403, code: 'forbidden' });
     };
     await denied(foreign.fileObjectId, 'manufacturer');
-    // Администратор не читает файлы производителя и своей организации стенда (ADM-06).
+    // Файл без сохранённого владельца в профиле администратор не читает (delta v1.4: только файлы профиля).
     await denied(foreign.fileObjectId, 'administrator');
     await denied(own.fileObjectId, 'administrator');
 
@@ -528,7 +528,8 @@ describe.skipIf(!databaseUrl)('files: completed private registration and exact a
     const unboundVisit = await createFile({ purpose: 'operator_visit_file', dataClass: 'd_operator' });
     await attachPersonnelFile(cv.fileObjectId, 'cv');
 
-    const allowed = new Set<Role>(['manufacturer', 'expert', 'director']);
+    // Delta v1.4: the administrator reads the profile with its files, like the director.
+    const allowed = new Set<Role>(['manufacturer', 'expert', 'director', 'administrator']);
     for (const role of ROLES) {
       const res = await http.get(content(cv.fileObjectId), role);
       expect(res.status, `cv ${role}`).toBe(allowed.has(role) ? 200 : 403);

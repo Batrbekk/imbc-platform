@@ -277,8 +277,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("администратор с закрытой страницы (например /companies/x) попадает на /admin/overview", async () => {
-    for (const entry of ["/companies/x", "/catalog?q=steel", "/dashboard/", "/reviews", "/profile?tab=main"]) {
+  it("администратор с закрытой страницы (например /reviews) попадает на /admin/overview", async () => {
+    // Delta v1.4: /companies is open to the administrator; /catalog leads to /admin/catalog (tested in contracts).
+    for (const entry of ["/dashboard/", "/reviews", "/profile?tab=main"]) {
       const api = stubWorkspace(me("administrator"));
       const { router } = renderRoute(entry, { locale: "ru" });
       await waitFor(() => expect(router.state.location.pathname, entry).toBe("/admin/overview"));
@@ -386,8 +387,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(router.state.location.pathname).toBe("/catalog/");
   });
 
-  it("вложенный путь каталога закрыт для роли без каталога: производитель и администратор — на стартовую", async () => {
-    for (const role of ["manufacturer", "administrator"] as const) {
+  it("вложенный путь каталога закрыт для роли без каталога: производитель — на стартовую", async () => {
+    for (const role of ["manufacturer"] as const) {
       const api = stubWorkspace(me(role));
       const { router } = renderRoute("/catalog/123", { routes: withCompanyPage() });
 
@@ -399,8 +400,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     }
   });
 
-  it("производитель на /companies/x уходит в обзор производителя, администратор — на /admin/overview", async () => {
-    for (const role of ["manufacturer", "administrator"] as const) {
+  it("производитель на /companies/x уходит в обзор производителя (администратору страница открыта, delta v1.4)", async () => {
+    for (const role of ["manufacturer"] as const) {
       const api = stubWorkspace(me(role));
       const { router } = renderRoute("/companies/00000000-0000-4000-8000-000000000010?x=1");
 

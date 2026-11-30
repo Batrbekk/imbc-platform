@@ -1040,7 +1040,15 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.read': 'all',
       'lps.edit': 'all',
       'lps.dashboard': 'all',
-      'audit.read': 'account_events', // Audit log: account events only
+      // Owner decision 30.11.2026 (delta v1.4 instead of ADM-06): full catalogue, profile with DD, overview analytics.
+      'catalog.search': 'all',
+      'dashboard.read': 'all',
+      'profile.read': 'all',
+      'external_checks.read': 'all',
+      'tier.read': 'all',
+      'tier.read_products': 'all',
+      'focal_point.read': 'all',
+      'audit.read': 'all', // AUD-03 (delta v1.4): full journal
     },
     director: {
       'help.read': 'all',
@@ -1143,7 +1151,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     expect(row('tier.read')).toEqual({
       manufacturer: 'own',
       expert: 'all',
-      administrator: null,
+      administrator: 'all',
       director: 'all',
       operator: 'visible',
       observer: 'visible',
@@ -1151,7 +1159,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     expect(row('tier.read_products')).toEqual({
       manufacturer: 'own',
       expert: 'all',
-      administrator: null,
+      administrator: 'all',
       director: 'all',
       operator: 'visible',
       observer: null,
@@ -1174,11 +1182,11 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     });
   });
 
-  it('focal point: оператор видит, наблюдатель и администратор — нет (GEN-13, OPR-09)', () => {
+  it('focal point: оператор и администратор видят, наблюдатель — нет (GEN-13, OPR-09, delta v1.4)', () => {
     expect(row('focal_point.read')).toEqual({
       manufacturer: 'own',
       expert: 'all',
-      administrator: null,
+      administrator: 'all',
       director: 'all',
       operator: 'visible',
       observer: null,
@@ -1196,10 +1204,18 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     });
   });
 
-  it('администратор не читает содержимое профилей и записи IMBC (ADM-06)', () => {
-    expect(POLICY_MATRIX.administrator['profile.read']).toBeUndefined();
+  it('администратор читает каталог, профиль и журнал, но не записи IMBC и ничего в профиле не меняет (delta v1.4 вместо ADM-06)', () => {
+    expect(POLICY_MATRIX.administrator['profile.read']).toBe('all');
+    expect(POLICY_MATRIX.administrator['catalog.search']).toBe('all');
+    expect(POLICY_MATRIX.administrator['dashboard.read']).toBe('all');
     expect(POLICY_MATRIX.administrator['imbc_records.read']).toBeUndefined();
-    expect(POLICY_MATRIX.administrator['audit.read']).toBe('account_events');
+    expect(POLICY_MATRIX.administrator['imbc_records.edit']).toBeUndefined();
+    expect(POLICY_MATRIX.administrator['profile.edit']).toBeUndefined();
+    expect(POLICY_MATRIX.administrator['profile.verify']).toBeUndefined();
+    expect(POLICY_MATRIX.administrator['external_checks.run']).toBeUndefined();
+    expect(POLICY_MATRIX.administrator['catalog.export']).toBeUndefined();
+    expect(POLICY_MATRIX.administrator['operator_notes.read']).toBeUndefined();
+    expect(POLICY_MATRIX.administrator['audit.read']).toBe('all');
   });
 
   it('директор изменяет только LPS, остальные записи только читает (GEN-04/LPS-03 073)', () => {

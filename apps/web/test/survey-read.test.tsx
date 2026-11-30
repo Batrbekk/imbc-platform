@@ -319,12 +319,13 @@ describe("Site Survey exact read projections", () => {
       }
       await screen.findByRole("heading", { name: "Demo public company" });
       if (["expert", "director"].includes(role)) await screen.findByRole("link", { name: messages.en.openSurveys });
-      if (["expert", "director", "operator", "observer"].includes(role))
+      // Delta v1.4: the administrator reads the company page with today's survey report, without the staff link.
+      if (["expert", "director", "operator", "observer", "administrator"].includes(role))
         await screen.findByText(messages.en.report, { selector: "h3" });
       const link = screen.queryByRole("link", { name: messages.en.openSurveys });
       expect(Boolean(link)).toBe(["expert", "director"].includes(role));
       expect(Boolean(screen.queryByText(messages.en.report, { selector: "h3" }))).toBe(
-        ["expert", "director", "operator", "observer"].includes(role),
+        ["expert", "director", "operator", "observer", "administrator"].includes(role),
       );
       if (link) expect(link.getAttribute("href")).toBe(URL);
       expect(api.mock.calls.some(([url]) => String(url).includes("/site-surveys"))).toBe(false);

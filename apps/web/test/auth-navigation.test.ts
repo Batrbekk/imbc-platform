@@ -18,9 +18,10 @@ describe("authDestination", () => {
     }
   });
 
-  it("a saved catalogue URL cannot send a manufacturer or administrator to forbidden content", () => {
+  it("a saved catalogue URL cannot send a manufacturer to forbidden content; the administrator gets the own catalogue (delta v1.4)", () => {
     expect(authDestination({ user: { role: "manufacturer" } }, "/catalog?q=steel")).toBe("/manufacturer/overview");
-    expect(authDestination({ user: { role: "administrator" } }, "/catalog")).toBe("/admin/overview");
+    expect(authDestination({ user: { role: "administrator" } }, "/catalog?q=steel")).toBe("/admin/catalog?q=steel");
+    expect(authDestination({ user: { role: "administrator" } }, "/dashboard")).toBe("/admin/overview");
     expect(authDestination({ user: { role: "expert" } }, "/dashboard")).toBe("/imbc/overview");
     // Профиль компании — только у производителя (profile.edit).
     expect(authDestination({ user: { role: "operator" } }, "/profile")).toBe("/dashboard");
@@ -39,7 +40,6 @@ describe("authDestination", () => {
     expect(authDestination({ user: { role: "operator" } }, "/catalog/123")).toBe("/catalog/123");
     // Вложенный и закодированный путь каталога для роли без права — стартовая страница.
     expect(authDestination({ user: { role: "manufacturer" } }, "/catalog/123")).toBe("/manufacturer/overview");
-    expect(authDestination({ user: { role: "administrator" } }, "/catalog/123")).toBe("/admin/overview");
     expect(authDestination({ user: { role: "manufacturer" } }, "/%63atalog")).toBe("/manufacturer/overview");
     expect(authDestination({ user: { role: "manufacturer" } }, "/catalogue")).toBe("/catalogue");
     expect(authDestination({ user: { role: "manufacturer" } }, "/account")).toBe("/account");

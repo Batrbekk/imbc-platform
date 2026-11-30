@@ -10,7 +10,7 @@ import {
   type PolicyScope,
 } from './policy-actions.js';
 
-/** account_events preserves the existing narrower administrator audit scope; condition is DBML text. */
+/** account_events stays in the SQL check constraint (expand/contract, NFR-06); the release no longer grants it. Condition is DBML text. */
 export const POLICY_CONDITIONS = [
   'own_organisation',
   'visible_profile',
@@ -109,8 +109,18 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'lps.read',
       'lps.edit',
       'lps.dashboard',
+      // Owner decision 30.11.2026 (delta v1.4, instead of ADM-06): the administrator reads the full catalogue,
+      // the company profile with the due diligence report and the overview analytics, as in the approved design.
+      'catalog.search',
+      'dashboard.read',
+      'profile.read',
+      'external_checks.read',
+      'tier.read',
+      'tier.read_products',
+      'focal_point.read',
     ]),
-    ...allow('administrator', 'account_events', ['audit.read']),
+    // AUD-03 (delta v1.4): the administrator reads the full journal, not only account and LPS events.
+    ...allow('administrator', 'none', ['audit.read']),
     ...allow('director', 'none', [
       'profile.read',
       'imbc_records.read',

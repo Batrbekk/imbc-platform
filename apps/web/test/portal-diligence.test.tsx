@@ -115,7 +115,8 @@ describe("OP-03 diligence / IMBC-09", () => {
     });
     await screen.findByText(/request completed/i);
   });
-  it.each(["operator", "observer", "administrator"] as const)(
+  // Delta v1.4 (owner decision 30.11.2026): the administrator reads the full report like the IMBC staff.
+  it.each(["operator", "observer"] as const)(
     "never places report detail in %s markup, even if a wrong upstream projection is returned",
     async (role) => {
       stubApi({ "GET /api/auth/me": { body: actor(role) }, ["GET " + path]: { body: { ...staff, canRequest: true } } });
@@ -128,6 +129,14 @@ describe("OP-03 diligence / IMBC-09", () => {
       if (role !== "operator") expect(screen.queryByRole("button", { name: /request.*(check|update)/i })).toBeNull();
     },
   );
+  it("the administrator opens the full report without request or publication controls (delta v1.4)", async () => {
+    stubApi({ "GET /api/auth/me": { body: actor("administrator") }, ["GET " + path]: { body: { ...staff, canRequest: true } } });
+    const { user } = show();
+    await user.click(await screen.findByRole("button", { name: /open.*report/i }));
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    await screen.findByText("Internal review name");
+    expect(screen.queryByRole("button", { name: /request.*(check|update)/i })).toBeNull();
+  });
   it("opens all four report tabs, keeps missing different from zero and drops detail immediately on role change", async () => {
     stubApi({ "GET /api/auth/me": { body: actor("director") }, ["GET " + path]: { body: staff } });
     const { user, queryClient } = show();

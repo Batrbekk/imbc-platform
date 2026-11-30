@@ -50,6 +50,8 @@ const queueQuery = z.strictObject({
 const reportDto = sql`r.projection || jsonb_build_object('id',r.id,'checkedAt',r.checked_on)`;
 const taskDto = (internal: boolean) =>
   sql`jsonb_build_object('id',t.id,'threadId',t.thread_id,'status',case when t.completed_at is null then 'pending' else 'completed' end,'createdAt',t.requested_at,'completedAt',t.completed_at,'reportId',${internal ? sql`t.report_id` : sql`null`})`;
+/** IMBC-09: the full report is for IMBC staff. Delta v1.4 (owner decision 30.11.2026): the administrator reads it too. */
+const fullReader = (role: string) => role === 'expert' || role === 'director' || role === 'administrator';
 type Source = {
   id: string;
   bin: string;
@@ -91,9 +93,10 @@ export class PortalDiligenceService {
     });
   }
   private async profile(tx: Database, a: AuthUser, pid: string) {
-    const staff = a.role === 'expert' || a.role === 'director';
+    const staff = fullReader(a.role);
     if (a.role === 'operator' || a.role === 'observer')
       await lockActor(tx, a.id, undefined, 'catalog.search', 'a_register');
+    else if (a.role === 'administrator') await lockActor(tx, a.id, undefined, 'external_checks.read', 'c_imbc');
     else if (staff) await lockActor(tx, a.id, undefined, 'imbc_records.read', 'c_imbc');
     const p = (
       await tx.execute<Source>(sql`select p.id,o.bin,coalesce(nullif(c.name_ru,''),o.name) name,d.checked_on::text checked,
@@ -145,7 +148,7 @@ export class PortalDiligenceService {
     const { reportId } = parseOrThrow(viewQuery, params);
     return this.work(a, 'portal_diligence.read_summary', ip, '/v1/profiles/:id/portal-diligence', async (tx) => {
       const p = await this.profile(tx, a, pid),
-        full = a.role === 'expert' || a.role === 'director';
+        full = fullReader(a.role);
       if (reportId && !full) throw new ActorDenied();
       let report: PortalDiligenceView['report'] = null;
       let reports: PortalDiligenceView['reports'] = [];

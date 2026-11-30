@@ -41,10 +41,10 @@ describe('GEN-10 release policy dataset / LPS-01–09', () => {
     expect(policyScopeFor(RELEASE_POLICY_RULES, 'administrator', 'lps.edit', 'e_administration')).toBeNull();
     expect(policyScopeFor(RELEASE_POLICY_RULES, 'operator', 'lps.read', 'a_register')).toBeNull();
   });
-  it('keeps forecast NDA, operator ownership and administrator account-event audit conditions distinct', () => {
+  it('keeps forecast NDA and operator ownership conditions distinct; the administrator reads the full journal (AUD-03, delta v1.4)', () => {
     expect(compiled.manufacturer['forecast.read']).toBe('after_nda');
     expect(compiled.operator['operator_notes.write']).toBe('own');
-    expect(compiled.administrator['audit.read']).toBe('account_events');
+    expect(compiled.administrator['audit.read']).toBe('all');
     expect(compiled.observer['catalog.export']).toBeUndefined();
   });
   it('rejects duplicate/unknown/ambiguous persisted policy rows instead of broadening access', () => {

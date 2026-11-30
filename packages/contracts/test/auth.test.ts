@@ -91,8 +91,22 @@ describe('страница после входа: destinationFor', () => {
     for (const [path, action] of guarded) {
       const allowed = can(role, action) !== null;
       for (const saved of [path, `${path}?q=steel&page=2#results`, `${path}/`, `${path}//`, `${path}/123?tab=docs`])
-        expect(destinationFor(role, saved), saved).toBe(allowed ? saved : roleHome(role));
+        expect(destinationFor(role, saved), saved).toBe(adminShared(role, path, saved) ?? (allowed ? saved : roleHome(role)));
     }
+  });
+
+  // Delta v1.4: the administrator's catalogue and overview live in the own cabinet; the query is preserved.
+  const adminShared = (role: string, path: string, saved: string) => {
+    if (role !== 'administrator') return undefined;
+    if (path === '/dashboard') return '/admin/overview';
+    if (path !== '/catalog' || saved.startsWith('/catalog/123')) return undefined;
+    return '/admin/catalog' + saved.slice('/catalog'.length).replace(/^\/+/, '');
+  };
+
+  it('administrator: shared catalogue and overview addresses open the own cabinet (delta v1.4)', () => {
+    expect(destinationFor('administrator', '/catalog?q=steel#results')).toBe('/admin/catalog?q=steel#results');
+    expect(destinationFor('administrator', '/dashboard')).toBe('/admin/overview');
+    expect(destinationFor('administrator', '/companies/x')).toBe('/companies/x');
   });
 
   it('preserves the private export link through sign-in for the operator role only', () => {
@@ -197,14 +211,15 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor('administrator', '/%72eferences')).toBe('/%72eferences');
   });
 
-  it('/companies/<id>: открыт ролям с catalog.search, производитель и администратор уходят на стартовую (GEN-08)', () => {
+  it('/companies/<id>: открыт ролям с catalog.search, производитель уходит на стартовую (GEN-08)', () => {
     for (const role of ROLES) {
       const allowed = can(role, 'catalog.search') !== null;
       for (const saved of ['/companies/x?y', '/companies', '/companies/'])
         expect(destinationFor(role, saved), `${role} ${saved}`).toBe(allowed ? saved : roleHome(role));
     }
     expect(destinationFor('manufacturer', '/companies/x?y')).toBe('/manufacturer/overview');
-    expect(destinationFor('administrator', '/companies/x?y')).toBe('/admin/overview');
+    // Delta v1.4: the administrator opens the company profile from the own catalogue.
+    expect(destinationFor('administrator', '/companies/x?y')).toBe('/companies/x?y');
     // Путь сравнивается декодированным, как у роутера.
     expect(destinationFor('manufacturer', '/%63ompanies/x')).toBe('/manufacturer/overview');
   });
@@ -225,7 +240,7 @@ describe('страница после входа: destinationFor', () => {
     expect(destinationFor('expert', '/catalog/123?tab=docs')).toBe('/catalog/123?tab=docs');
     // Роль без права уходит на стартовую страницу и с вложенного адреса.
     expect(destinationFor('manufacturer', '/catalog/123')).toBe('/manufacturer/overview');
-    expect(destinationFor('administrator', '/catalog/123')).toBe('/admin/overview');
+    expect(destinationFor('observer', '/catalog/123')).toBe('/catalog/123');
     expect(destinationFor('expert', '/dashboard/x')).toBe('/imbc/overview');
     expect(destinationFor('operator', '/profile/edit')).toBe('/dashboard');
     // Другое имя страницы — не каталог и не дашборд: его разбирает маршрутизатор («не найдено»).
@@ -267,7 +282,7 @@ describe('страница после входа: destinationFor', () => {
 
   it('путь сравнивается декодированным, как его сопоставляет React Router; адрес возвращается как был', () => {
     expect(destinationFor('manufacturer', '/%63atalog')).toBe('/manufacturer/overview');
-    expect(destinationFor('administrator', '/%63atalog/123')).toBe('/admin/overview');
+    expect(destinationFor('manufacturer', '/%63atalog/123')).toBe('/manufacturer/overview');
     expect(destinationFor('expert', '/%64ashboard')).toBe('/imbc/overview');
     expect(destinationFor('operator', '/%70rofile')).toBe('/dashboard');
     expect(destinationFor('operator', '/%6Cogin')).toBe('/dashboard');

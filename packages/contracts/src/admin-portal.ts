@@ -6,7 +6,7 @@ export const adminIntegrationStatus=z.strictObject({
 export const adminOperationsOverviewSchema=z.strictObject({
  asOf:z.iso.datetime(),metrics:z.strictObject({activeUsers:count,activeRoles:count,userOrganizations:count,organizations:count,activeKeys:count,events24h:count}),
  integrations:z.tuple([adminIntegrationStatus.extend({provider:z.literal('adata')}),adminIntegrationStatus.extend({provider:z.literal('e_ondiris')})]),
- critical:z.array(z.strictObject({id:z.uuid(),at:z.iso.datetime(),kind:z.enum(['accountBlocked','apiKeyRevoked','denied','failed','other']),actorLabel:z.string().max(512).nullable()})).max(5),
+ critical:z.array(z.strictObject({id:z.uuid(),at:z.iso.datetime(),kind:z.enum(['accountBlocked','apiKeyRevoked','companyArchived','ndaPublished','denied','failed','other']),actorLabel:z.string().max(512).nullable()})).max(5),
 });
 export type AdminOperationsOverview=z.infer<typeof adminOperationsOverviewSchema>;
 

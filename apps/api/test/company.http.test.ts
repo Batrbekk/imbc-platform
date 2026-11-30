@@ -72,6 +72,16 @@ describe('GET /api/v1/catalog/companies/:profileId', () => {
     );
   });
 
+  it('администратор — 200, сервис вызван с ролью администратора (delta v1.4 вместо ADM-06)', async () => {
+    const res = await http.get(url(ID), 'administrator');
+    expect(res.status).toBe(200);
+    expect(company).toHaveBeenCalledWith(
+      ID,
+      'administrator',
+      expect.objectContaining({ role: 'administrator', organizationType: 'imbc' }),
+    );
+  });
+
   it('наблюдатель — 200, ключа focalPoint нет, телефон и email компании есть (GEN-13)', async () => {
     const res = await http.get(url(ID), 'observer');
     expect(res.status).toBe(200);
@@ -86,7 +96,7 @@ describe('GET /api/v1/catalog/companies/:profileId', () => {
     expect(companyPageSchema.parse(body)).toEqual(PAGE);
   });
 
-  it.each(['manufacturer', 'administrator'] as const)(
+  it.each(['manufacturer'] as const)(
     '%s — 403 problem+json, отказ в аудите, сервис не вызван (GEN-08)',
     async (role) => {
       const res = await http.get(url(ID), role);

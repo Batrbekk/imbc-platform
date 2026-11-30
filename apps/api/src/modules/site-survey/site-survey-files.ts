@@ -36,6 +36,9 @@ export const siteSurveyReportReadRule: FileReadRule = async ({ tx, auth, file })
             or (op.after_file_object_id=${file.id} and op.after_file_version_id=v.id)))) order by v.id`)).rows;
     return versions.length ? { allowed: true, versions: versions.map(v => v.id) } : { allowed: false };
   }
+  // Delta v1.4 (owner decision 30.11.2026): the administrator reads the company page, so only today's report too.
+  if (actor.role === 'administrator' && actor.type === 'imbc' && policy.can(actor.role, 'catalog.search') === 'all'
+    && policy.can(actor.role, 'profile.read') === 'all') return catalogPublicSurveyReportDecision(tx,file);
   if (!['operator','observer'].includes(actor.role) || actor.type !== actor.role
     || policy.can(actor.role, 'catalog.search') !== 'visible') return { allowed: false };
   return catalogPublicSurveyReportDecision(tx,file);

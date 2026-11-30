@@ -150,12 +150,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  it('OP-01 overview HTTP requires the dashboard grant and checks browser identity before showing totals',async()=>{
   const path='/api/v1/dashboard/overview';
   expect((await http.get(path)).status).toBe(401);
-  expect((await http.get(path,'administrator')).status).toBe(403);
-  const request=(role:'operator'|'observer',bound:AuthUser)=>fetch(http.base+path,{headers:{
+  expect((await http.get(path,'expert')).status).toBe(403);
+  const request=(role:'operator'|'observer'|'administrator',bound:AuthUser)=>fetch(http.base+path,{headers:{
     cookie:'imbc-session='+role,[CATALOG_DOWNLOAD_CONTEXT_HEADER]:catalogDownloadContext(bound)}});
   const ok=await request('operator',actors.operator);expect(ok.status).toBe(200);expect(await ok.json()).toHaveProperty('agar');
   const wrong=await request('operator',actors.observer);expect(wrong.status).toBe(409);expect(await wrong.json()).not.toHaveProperty('total');
   const restricted=await request('observer',actors.observer);expect(restricted.status).toBe(200);
+  // Delta v1.4: the administrator's overview shows the same published analytics.
+  const admin=await request('administrator',actors.administrator);expect(admin.status).toBe(200);expect(await admin.json()).toHaveProperty('agar');
   const publicResult=catalogOverviewSchema.parse(await restricted.json());expect(publicResult.agar).toEqual({year:expect.any(Number),total:0,counts:{under_assessment:0,recommendations_issued:0,in_implementation:0,ceased:0}});expect(publicResult).not.toHaveProperty('tier3Manufacturers');
  });
  it('G01 all Main sites include the unused R2 and duplicate R1 does not multiply profiles',async()=>{

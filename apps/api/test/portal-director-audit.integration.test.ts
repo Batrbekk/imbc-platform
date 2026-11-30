@@ -191,7 +191,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       const a = (await asAdmin.json()) as { items: [{ ip: string | null; diff: unknown }] };
       expect(a.items[0].ip).toBe('192.0.2.10');
       expect(JSON.stringify(a.items[0].diff)).toContain('fixture-private');
-      expect(JSON.stringify(a.items[0].diff)).not.toContain(objectId);
+      // Delta v1.4: with the catalogue the administrator also reads the internal profile link.
+      expect(JSON.stringify(a.items[0].diff)).toContain(objectId);
     }
     expect((await legacy('expert', 'audit')).status).toBe(403);
     const specialist = await legacy('expert', 'lps/audit');
@@ -238,7 +239,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     });
     for (const path of ['', '/' + current, '/export']) {
       expect((await get('director', path, 'stale')).status).toBe(409);
-      for (const r of ROLES.filter((r) => r !== 'director')) expect((await get(r, path)).status, r + path).toBe(403);
+      // AUD-03 (delta v1.4): the administrator reads the same journal.
+      for (const r of ROLES.filter((r) => r !== 'director' && r !== 'administrator')) expect((await get(r, path)).status, r + path).toBe(403);
+      expect((await get('administrator', path)).status, 'administrator' + path).toBe(200);
     }
     await pool.query(
       "update policy_rule set effect='deny' where role='director' and action='audit.read' and data_class='e_administration'",
@@ -250,5 +253,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
         "update policy_rule set effect='allow' where role='director' and action='audit.read' and data_class='e_administration'",
       );
     }
+  });
+  it('AUD-03 (delta v1.4): the administrator gets the design categories, IP, object name and sanitised before/after; the director does not', async () => {
+    const secretEvent = randomUUID();
+    await app.query(
+      "insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,ip,diff) values($1,$2,$3,'account.blocked','account',$4,'192.0.2.44',$5)",
+      [secretEvent, actors.administrator.id, actors.administrator.organizationId, actors.operator.id,
+        JSON.stringify({ before: { state: 'active', tokenHash: 'never-shown' }, after: { state: 'blocked', nested: { a: 1 } } })],
+    );
+    const list = directorAuditPageSchema.parse(await (await get('administrator', '?kinds=users&objectId=' + actors.operator.id)).json());
+    expect(list.items.map((x) => x.id)).toEqual([secretEvent]);
+    expect(list.items[0]).toMatchObject({ kind: 'users', ip: '192.0.2.44', object: { type: 'account', name: 'Audit operator' } });
+    const detail = directorAuditDetailSchema.parse(await (await get('administrator', '/' + secretEvent)).json());
+    expect(detail.before).toEqual({ state: 'active' });
+    expect(detail.after).toEqual({ state: 'blocked', nested: '{"a":1}' });
+    expect(JSON.stringify(detail)).not.toContain('never-shown');
+    const director = await (await get('director', '/' + secretEvent)).text();
+    expect(director).not.toMatch(/192\.0\.2\.44|"before"|Audit operator/);
+    const csv = await (await get('administrator', '/export?kinds=users&objectId=' + actors.operator.id)).text();
+    expect(csv).toContain('event_kind');
+    expect(csv).toContain(secretEvent);
+    expect(csv).not.toContain('192.0.2.44');
+    expect((await get('administrator', '?kinds=nothing')).status).toBe(400);
   });
 });
