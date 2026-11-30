@@ -246,3 +246,11 @@ a:where([data-slot], .group\/button) {
   color: revert-layer;
   text-decoration: revert-layer;
 }
+/* Шапка карточки запроса (`dl.request-detail-meta`): у подписей dt в прототипе своего правила нет, в приложении
+   они наследовали 16 px панели и были крупнее значений (13 px). Подпись — как у остальных сводок макета
+   (`.profile-review-meta dt`, `.adata-finding dt`): мелкий приглушённый текст. */
+.request-detail-meta dt {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
