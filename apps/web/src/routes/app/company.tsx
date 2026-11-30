@@ -1,6 +1,5 @@
 import {
-  can, catalogDownloadContext, catalogInternalCompanySchema,
-  catalogObserverCompanySchema, catalogPublicCompanySchema, companyPageSchema,
+  can, catalogDownloadContext,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useParams } from "react-router";
@@ -8,6 +7,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
 import { readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
+import { parseCompanyCard } from "@/features/company-profile/parse-company-card";
 import { companyNames, internalProfileName } from "@/features/company-profile/profile-data";
 import { ProfileError, ProfileLoading, ProfileNotFound, ProfilePage } from "@/features/company-profile/profile-page";
 import { ApiError } from "@/lib/api";
@@ -46,16 +46,7 @@ export function CompanyPage() {
     queryFn: async ({ signal }) => {
       if (identity === null) throw new DOMException("Catalog session is not current", "AbortError");
       const data = await readCatalog<unknown>(client, { identity, proof }, `/v1/catalog/companies/${encodeURIComponent(profileId)}`, signal);
-      const card = !data || typeof data !== "object" || !("contractVersion" in data)
-        ? companyPageSchema.parse(data)
-        : role === "observer" ? catalogObserverCompanySchema.parse(data)
-        : role === "operator" ? catalogPublicCompanySchema.parse(data)
-        : catalogInternalCompanySchema.parse(data);
-      const expected = profileId.toLowerCase();
-      if (card.profileId.toLowerCase() !== expected ||
-          ("published" in card && card.published && card.published.profileId.toLowerCase() !== expected))
-        throw new ApiError(404, "not_found", "Company does not match the requested profile");
-      return card;
+      return parseCompanyCard(data, role, profileId);
     },
   });
   const read = identity !== null && result.isSuccess && result.fetchStatus === "idle" ? result.data : undefined;

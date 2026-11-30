@@ -144,6 +144,16 @@ export type DocumentItem =
   | { kind: "survey"; key: string; survey: NonNullable<CompanyPage["siteSurvey"]> }
   | { kind: "legacy"; key: string; type: string; validUntil: string | null };
 
+export function documentFile(item: DocumentItem): FileRef | null {
+  switch (item.kind) {
+    case "certificate": return item.certificate.verified && !item.certificate.notHeld ? item.certificate.file : null;
+    case "document": return item.document.verified ? item.document.file : null;
+    case "survey": return item.survey.report;
+    case "legacy": return null;
+    default: return item.file;
+  }
+}
+
 /** Порядок по таблице: сертификаты, документы, схемы, резюме, фото вне галереи, отчёт обследования. */
 export function documentItems(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null): DocumentItem[] {
   const items: DocumentItem[] = [];

@@ -4722,6 +4722,7 @@
       "staffBreakdown": "Engineers: {engineers}, production: {staff}",
       "productCount": "{count, plural, one {{total} product} other {{total} products}}",
       "documentCount": "{count, plural, one {{total} document} other {{total} documents}}",
+      "downloadAll": "Download all (ZIP)",
       "documentsAvailable": "Available to download: {count} of {total}",
       "contactCount": "{count, plural, one {{total} contact} other {{total} contacts}}",
       "productsEmpty": "No Products Added",

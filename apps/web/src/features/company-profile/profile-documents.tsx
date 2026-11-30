@@ -1,5 +1,7 @@
 // «Документы» (`profileDocuments`): сетка файлов профиля и действие `companyDocumentAction` (OPR-09, OPR-13, GEN-08).
 import type { Locale } from "@imbc/contracts";
+import type { Me } from "@/lib/session";
+import { CompanyDocumentArchive } from "./company-document-archive";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -15,6 +17,7 @@ import { useFileSize } from "./use-file-size";
 import {
   type DocumentItem,
   type FileRef,
+  documentFile,
   fileFormat,
   fileUrl,
   joinParts,
@@ -170,22 +173,10 @@ function Item({ item }: { item: DocumentItem }) {
   }
 }
 
-/** Файл позиции, который ответ отмечает доступным для скачивания (`downloadFilesFor` прототипа). */
-function downloadable(item: DocumentItem) {
-  const file =
-    item.kind === "certificate" ? item.certificate.file
-    : item.kind === "document" ? item.document.file
-    : item.kind === "survey" ? item.survey.report
-    : item.kind === "legacy" ? null
-    : item.file;
-  return !!fileUrl(file);
-}
-
-export function ProfileDocuments({ items, profileId }: { items: DocumentItem[]; profileId: string }) {
+export function ProfileDocuments({ items, profileId, session }: { items: DocumentItem[]; profileId: string; session?: Me }) {
   const t = useTranslations("portal.company");
   const format = useFormat();
-  const available = items.filter(downloadable).length;
-  // «Скачать все (ZIP)» прототипа не перенесена: архива документов профиля в API нет (вопрос OPR-09/12).
+  const available = items.filter((item) => fileUrl(documentFile(item))).length;
   const toolbar = (
     <div className="profile-documents-toolbar">
       <span className="text-xs text-slate-500 tabular-nums">
@@ -193,6 +184,7 @@ export function ProfileDocuments({ items, profileId }: { items: DocumentItem[]; 
           ? t("documentCount", { count: items.length, total: format.number(items.length) })
           : t("documentsAvailable", { count: format.number(available), total: format.number(items.length) })}
       </span>
+      <CompanyDocumentArchive items={items} profileId={profileId} session={session} />
       <ClarifySection profileId={profileId} section="documents" />
     </div>
   );

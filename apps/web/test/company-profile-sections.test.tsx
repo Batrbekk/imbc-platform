@@ -2,17 +2,19 @@
 // (OPR-09, OPR-10, OPR-12, OPR-13, GEN-08, GEN-13, IMBC-22, NFR-14). Данные — свои, синтетические.
 import {
   can,
+  catalogDownloadContext,
   catalogInternalCompanySchema,
   catalogObserverCompanySchema,
   catalogPublicCompanySchema,
   companyPageSchema,
   SECTION_KINDS,
 } from "@imbc/contracts";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { contactHref, fileUrl, profileRights, profileView } from "@/features/company-profile/profile-data";
-import type { Me } from "@/lib/session";
+import { meKey, type Me } from "@/lib/session";
 
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -892,4 +894,134 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
     // Оператор не-оператор-организации не видит плашку: строки продукции без Tier 3 (виды строк — по правам).
     expect(profileView(card, "en", { focalPoint: false, tier3: false }).counts.products).toBe(2);
   });
+});
+
+
+describe("published company document ZIP", () => {
+  function smallPublishedCard() {
+    const card = operatorCard({ siteSurvey: null });
+    const sections = card.verifiedSections;
+    sections.personnel.organisationCharts = [];
+    sections.personnel.cvs = [];
+    sections.production.photos = [];
+    sections.production.equipment = [];
+    sections.certificates.certificates[0]!.file!.byteSize = 2;
+    sections.documents.documents[0]!.file!.byteSize = 2;
+    return card;
+  }
+  function downloads() {
+    const make = vi.fn<(blob: Blob) => string>().mockReturnValue("blob:imbc-zip");
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = make;
+      static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    return { make, click };
+  }
+  const fileEndpoint = (n: number) => `/api/v1/files/${uuid(100 + n)}/content?version=${n}`;
+  const binary = (n: number) => new Response(Uint8Array.from([n, n + 1]), { headers: { "content-type": "application/octet-stream" } });
+
+  it("downloads only exact published files, including for staff with private working sections", async () => {
+    const { make, click } = downloads();
+    const card = internalCard(smallPublishedCard());
+    const docs = card.selectedSections.find(section => section.kind === "documents")!;
+    Object.assign(docs, { basis: "working", state: "working", revisionId: uuid(404), data: {
+      documents: [{ ...card.published!.verifiedSections.documents.documents[0]!, file: file(47, { originalName: "private.pdf" }) }],
+    }});
+    // A second published row referencing the very same version gets no second ZIP entry.
+    card.published!.verifiedSections.documents.documents.push({ ...card.published!.verifiedSections.documents.documents[0]!, identityId: uuid(333) });
+    const contexts: (string | null)[] = [];
+    const fetcher = stubApi({
+      "GET /api/auth/me": { body: me("director") },
+      [`GET ${API}`]: (_url, init) => {
+        contexts.push(new Headers(init?.headers).get("x-imbc-catalog-context"));
+        return Response.json(card);
+      },
+      [`GET ${fileEndpoint(8)}`]: () => binary(8), [`GET ${fileEndpoint(9)}`]: () => binary(9),
+    });
+    renderRoute(`/companies/${ID}`, { locale: "en" });
+    await ready();
+    const button = within(section("docs")).getByRole("button", { name: P.downloadAll });
+    expect(button.getAttribute("data-fa")).toBe("profile-documents-archive");
+    fireEvent.click(button);
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    const reads = fetcher.mock.calls.filter(([url]) => String(url).includes("/api/v1/files/"));
+    expect(reads.map(([url]) => String(url))).toEqual([fileEndpoint(8), fileEndpoint(9)]);
+    expect(reads.every(([, opts]) => opts?.cache === "no-store" && opts.credentials === "same-origin")).toBe(true);
+    expect(contexts.length).toBeGreaterThanOrEqual(3);
+    expect(contexts.every(ctx => ctx === catalogDownloadContext(me("director").user))).toBe(true);
+    const blob = make.mock.calls[0]![0];
+    expect(blob.type).toBe("application/zip");
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader(); reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = reject; reader.readAsArrayBuffer(blob);
+    });
+    const files = unzipSync(new Uint8Array(buffer));
+    expect(Object.keys(files)).toEqual(["001_iso.pdf", "002_charter.docx"]);
+    expect(Object.values(files).map(bytes => [...bytes])).toEqual([[8, 9], [9, 10]]);
+  });
+
+  it("aborts a pending download on account switch, even if the request eventually succeeds", async () => {
+    const { make, click } = downloads();
+    const card = smallPublishedCard();
+    let release!: () => void;
+    let signal: AbortSignal | null | undefined;
+    const reachedFile = new Promise<void>(resolve => { release = resolve; });
+    let finish!: (response: Response) => void;
+    const bytes = new Promise<Response>(resolve => { finish = resolve; });
+    stubApi({
+      "GET /api/auth/me": { body: me("operator") },
+      [`GET ${API}`]: { body: card },
+      [`GET ${fileEndpoint(8)}`]: (_url, init) => { signal = init?.signal; release(); return bytes; },
+      [`GET ${fileEndpoint(9)}`]: () => binary(9),
+    });
+    const { queryClient } = renderRoute(`/companies/${ID}`, { locale: "en" });
+    await ready();
+    fireEvent.click(within(section("docs")).getByRole("button", { name: P.downloadAll }));
+    await reachedFile;
+    await act(async () => { queryClient.setQueryData(meKey, me("observer")); });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish(binary(8)); });
+    expect(make).not.toHaveBeenCalled(); expect(click).not.toHaveBeenCalled();
+  });
+
+  it.each([["ru", ru.portal.company.downloadAll], ["kk", kk.portal.company.downloadAll], ["en", P.downloadAll]] as const)(
+    "keeps the toolbar and disabled localized action for an empty public card (%s)", async (locale, label) => {
+      open("observer", companyPageSchema.parse({ ...base(), certificates: [], siteSurvey: null }), locale);
+      await ready();
+      const button = within(section("docs")).getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(button.parentElement?.firstElementChild?.tagName).toBe("SPAN");
+    }
+  );
+
+  it.each(["denied-file", "changed-publication", "other-company"] as const)(
+    "discards the ZIP if %s is detected without releasing any partial download", async reason => {
+      const { make, click } = downloads();
+      const card = smallPublishedCard();
+      let reads = 0;
+      const fetcher = stubApi({
+        "GET /api/auth/me": { body: me("operator") },
+        [`GET ${API}`]: () => {
+          reads++;
+          if (reason === "other-company" && reads === 2) return Response.json({ ...card, profileId: uuid(411) });
+          if (reason === "changed-publication" && reads === 3) {
+            const replacement = smallPublishedCard();
+            replacement.verifiedSections.documents.documents[0]!.file!.versionId = uuid(412);
+            return Response.json(replacement);
+          }
+          return Response.json(card);
+        },
+        [`GET ${fileEndpoint(8)}`]: () => binary(8),
+        [`GET ${fileEndpoint(9)}`]: () => reason === "denied-file" ? new Response(null, { status: 403 }) : binary(9),
+      });
+      renderRoute(`/companies/${ID}`, { locale: "en" });
+      await ready();
+      fireEvent.click(within(section("docs")).getByRole("button", { name: P.downloadAll }));
+      expect((await within(section("docs")).findByRole("alert")).textContent).toBe(en.profileDocuments.archiveFailed);
+      expect(make).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(fetcher.mock.calls.filter(([url]) => String(url).includes("/api/v1/files/"))).toHaveLength(reason === "other-company" ? 0 : 2);
+    }
+  );
 });

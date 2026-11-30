@@ -4722,6 +4722,7 @@
       "staffBreakdown": "ИТР: {engineers}, производство: {staff}",
       "productCount": "{count, plural, one {{total} позиция} few {{total} позиции} many {{total} позиций} other {{total} позиции}}",
       "documentCount": "{count, plural, one {{total} документ} few {{total} документа} many {{total} документов} other {{total} документа}}",
+      "downloadAll": "Скачать все (ZIP)",
       "documentsAvailable": "Доступно для скачивания: {count} из {total}",
       "contactCount": "{count, plural, one {{total} контакт} few {{total} контакта} many {{total} контактов} other {{total} контакта}}",
       "productsEmpty": "Продукция не добавлена",
