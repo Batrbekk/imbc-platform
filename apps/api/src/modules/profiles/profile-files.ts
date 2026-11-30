@@ -6,6 +6,10 @@ import { revisionOwnedFiles } from '../files/file-owner.js';
 import { sectionFieldError } from './section-errors.js';
 import type { SectionContext } from './section-handler.js';
 
+// Each bound row runs the PostgreSQL file/purge guards. Bound statement work independently
+// of the attachment-list length; all batches still belong to the same save transaction.
+export const PROFILE_FILE_BINDING_BATCH_SIZE = 64;
+
 type FileBinding = { fileId: string; purposes: readonly FilePurpose[]; path: string };
 
 /** DATA-05/06: persisted own-file bindings, before any content writes; scan state does not forbid a partial draft. */

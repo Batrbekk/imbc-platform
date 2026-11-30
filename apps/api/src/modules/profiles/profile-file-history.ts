@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { profileFileHistory } from '../../database/schema/index.js';
 import { revisionOwnedFiles } from '../files/file-owner.js';
-import { profileFiles } from './profile-files.js';
+import { PROFILE_FILE_BINDING_BATCH_SIZE, profileFiles } from './profile-files.js';
 import type { SectionContext } from './section-handler.js';
 
 /** Same save transaction: lock objects before choosing exact versions; capture before deleting old bindings. */
@@ -21,8 +21,8 @@ export async function retainProfileFiles(
     sectionRevisionId: context.revisionId, organizationId: context.organizationId, editVersion,
     fileObjectId: file.fileId, fileVersionId: file.versionId!, actorId,
   }));
-  for (let i = 0; i < rows.length; i += 1000)
-    await tx.insert(profileFileHistory).values(rows.slice(i, i + 1000)).onConflictDoNothing();
+  for (let i = 0; i < rows.length; i += PROFILE_FILE_BINDING_BATCH_SIZE)
+    await tx.insert(profileFileHistory).values(rows.slice(i, i + PROFILE_FILE_BINDING_BATCH_SIZE)).onConflictDoNothing();
 }
 
 /** Caller has checked the active manufacturer and selected its own section; history does not grant other roles. */
