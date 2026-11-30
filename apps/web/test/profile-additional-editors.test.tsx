@@ -1,5 +1,5 @@
 import { type SectionKind, type SectionRead, type ProductsRead, type ProfileProductWrite } from "@imbc/contracts";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ProfileReferencePicker } from "@/features/profile/reference-picker";
@@ -103,6 +103,11 @@ describe("additional profile editors", () => {
     });
     const { user } = renderRoute("/profile/certificates", { locale: "en" });
     await user.click(await screen.findByRole("checkbox", { name: en.profileCertificates.notHeld }));
+    let prompt=within(await screen.findByRole("alertdialog"));
+    await user.click(prompt.getByRole("button",{name:en.portal.ui.cancel}));
+    expect((screen.getByRole("textbox",{name:en.profileCertificates.number}) as HTMLInputElement).value).toBe("N-1");
+    await user.click(screen.getByRole("checkbox",{name:en.profileCertificates.notHeld}));
+    prompt=within(await screen.findByRole("alertdialog"));await user.click(prompt.getByRole("button",{name:en.profileCertificates.confirmAbsent}));
     expect(screen.queryByRole("textbox", { name: en.profileCertificates.number })).toBeNull();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect((api.writes[0].data.certificates as unknown[])[0]).toEqual({ ...row, notHeld: true, number: null, issuingBody: null, issuedOn: null });

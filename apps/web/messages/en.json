@@ -2331,6 +2331,8 @@
     }
   },
   "manufacturerProfileWorkspace": {
+    "rowErrors": "Review fields",
+    "removeRecord": "Remove {name} from this draft?",
     "rowView": "View",
     "rowEdit": "Edit",
     "rowApply": "Apply",
@@ -2690,6 +2692,12 @@
     "cvs": "CVs of key people (optional)"
   },
   "profileDocuments": {
+    "additional": "Additional documents",
+    "empty": "No additional documents yet.",
+    "archive": "Download available files (ZIP)",
+    "archivePart": "Download ZIP, part {part} of {total}",
+    "archiveBusy": "Preparing ZIP…",
+    "archiveFailed": "The archive could not be completed. Refresh the section and try again.",
     "title": "Documents",
     "add": "Add document",
     "hint": "Provide the registration certificate and charter. You can also add named documents.",
@@ -2701,6 +2709,11 @@
     "file": "Document file"
   },
   "profileCertificates": {
+    "empty": "No certificates yet.",
+    "expiring": "Expires within 45 days",
+    "provided": "Provided",
+    "confirmAbsent": "Confirm absence",
+    "confirmAbsentBody": "The number, issuer, dates and file of this certificate will be cleared in your draft.",
     "title": "Certificates",
     "add": "Add certificate",
     "hint": "Upload shared product certificates once, then select them for your products.",
