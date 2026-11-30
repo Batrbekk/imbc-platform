@@ -809,14 +809,14 @@
       "company": "Company information"
     },
     "triggers": {
-      "manual": "Announcement",
+      "manual": "IMBC announcement",
       "profile": "Profile publication",
-      "products": "Products",
-      "site": "Site surveys",
-      "agar": "AGAR",
-      "project": "Localization project",
-      "forecast": "Forecast",
-      "str": "Technical requirements"
+      "products": "Product update",
+      "site": "Site Inspection",
+      "agar": "AGAR status",
+      "project": "Localization Project",
+      "forecast": "Demand Forecast",
+      "str": "STR publication"
     },
     "editorEmpty": "No news items match these criteria"
   },
@@ -882,6 +882,7 @@
     "noSubs": "No Subscriptions Found",
     "adjust": "Change your search or filter settings",
     "subName": "Subscription Name",
+    "subNamePlaceholder": "For example, industrial manufacturers in the west",
     "reportName": "Report Name",
     "required": "Required fields are marked with *",
     "nameRequired": "Enter a name",

@@ -634,8 +634,8 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     expect(exportButton.parentElement?.hasAttribute("data-mobile-desktop-only")).toBe(true);
     const subscribe = screen.getByRole("button", { name: en.portal.catalogue.subscribe });
     expect(subscribe.closest("[data-mobile-desktop-only]")).toBeTruthy();
-    // «Скопировать ссылку» остаётся и на телефоне; ссылки «Подписки» в шапке больше нет.
-    expect(screen.getByRole("button", { name: en.portal.catalogue.copyLink }).closest("[data-mobile-desktop-only]")).toBeNull();
+    // «Скопировать ссылку» на телефоне тоже скрыта: в шапке прототипа на 375 px кнопок нет; ссылки «Подписки» в шапке нет.
+    expect(screen.getByRole("button", { name: en.portal.catalogue.copyLink }).closest("[data-mobile-desktop-only]")).toBeTruthy();
     expect(screen.queryByRole("link", { name: en.exportSubscriptions.title })).toBeNull();
   });
 

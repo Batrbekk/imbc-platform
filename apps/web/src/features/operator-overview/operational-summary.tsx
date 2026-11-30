@@ -136,7 +136,7 @@ function Requests({ me, identity }: { me: Me; identity: string }) {
                 onClick={() => void navigate(`/operator/requests?inquiry=${row.id}`)}>
                 <span className="flex items-start justify-between gap-3">
                   <span className="font-medium text-[13px] text-primary truncate">{name(row)}</span>
-                  <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">{format.date(row.createdAt)}</span>
+                  <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">{format.dateNumeric(row.createdAt)}</span>
                 </span>
                 <span className="flex items-center flex-wrap gap-1.5 mt-2">
                   {row.anonymous ? <Badge label={inquiries("private")} tone="info" /> : null}
@@ -236,7 +236,7 @@ function News({ identity }: { identity: string }) {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-start justify-between gap-2">
                       <span className="font-medium text-[13px] text-primary truncate">{n.company?.name ?? "IMBC"}</span>
-                      <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">{format.date(n.publishedAt)}</span>
+                      <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">{format.dateNumeric(n.publishedAt)}</span>
                     </span>
                     <span className="block text-xs text-slate-500 truncate mt-1" title={n.title}>{n.title}</span>
                   </span>

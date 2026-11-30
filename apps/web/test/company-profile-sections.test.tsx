@@ -605,8 +605,11 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(hidden.querySelector(".profile-file-unavailable")?.getAttribute("title")).toBe(P.fileUnavailableHint);
     const iso = items[0]!;
     expect(iso.textContent).toContain("Valid until 12.11.2027");
-    expect(iso.textContent).toContain(`${en.profileCertificates.issuer}: Issuer Body`);
-    expect(iso.textContent).toContain(`${en.profileCertificates.issuedOn}: 02.01.2025`);
+    // Подробности Release 2 — в подсказке карточки, видимых строк две, как в прототипе (delta v1.4).
+    expect(iso.querySelectorAll("p > span.block").length).toBe(1);
+    expect(iso.getAttribute("title")).toContain(`${en.profileCertificates.issuer}: Issuer Body`);
+    expect(iso.getAttribute("title")).toContain(`${en.profileCertificates.issuedOn}: 02.01.2025`);
+    expect(iso.getAttribute("title")).toContain("iso.pdf");
     expect(iso.textContent).toContain("PDF");
     expect(iso.textContent).toContain("2 MB");
     expect(items[1]!.textContent).toContain(en.catalogCompany.certificateValidity.expired);
@@ -615,8 +618,8 @@ describe("«Документы» (OPR-13, GEN-08)", () => {
     expect(docs.querySelector(".profile-documents-toolbar > span")?.textContent).toBe("Available to download: 5 of 9");
     expect(docs.querySelector(".profile-documents-toolbar > button.profile-section-clarify")?.textContent).toBe(P.clarify);
     expect(items[8]!.textContent).toContain("01.09.2026 — 03.09.2026");
-    expect(items[8]!.textContent).toContain("survey.pdf");
-    expect(items[8]!.textContent).toContain("9/4/26");
+    expect(items[8]!.getAttribute("title")).toContain("survey.pdf");
+    expect(items[8]!.getAttribute("title")).toContain("9/4/26");
   });
 
   it("счётчики навигации равны числу позиций, документов и контактов", async () => {
@@ -777,8 +780,8 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
       v.documents.documents[0]!.file = { ...v.documents.documents[0]!.file!, originalName: null } as never;
     }));
     await ready();
-    expect(docItem("ISO 9001 · C-1").textContent).toContain("iso.pdf");
-    expect(docItem("Charter doc").textContent).toContain(en.profileAttachments.unnamed);
+    expect(docItem("ISO 9001 · C-1").getAttribute("title")).toContain("iso.pdf");
+    expect(docItem("Charter doc").getAttribute("title")).toContain(en.profileAttachments.unnamed);
     const link = docItem("ISO 9001 · C-1").querySelector("a")!;
     expect(link.textContent).toBe(P.download);
     expect(link.getAttribute("aria-label")).toBe(`${en.profileAttachments.download.replace("{version}", "8")}: ISO 9001 · C-1`);

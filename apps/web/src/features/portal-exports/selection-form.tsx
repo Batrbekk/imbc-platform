@@ -351,11 +351,12 @@ export function ExportSelectionForm({
               className={css}
               required
               maxLength={100}
+              placeholder={once ? undefined : t("subNamePlaceholder")}
               value={name}
               onChange={(e) => setName(e.target.value)}
               aria-invalid={reported && !name.trim()}
             />
-            {reported && !name.trim() && <p role="alert">{t("nameRequired")}</p>}
+            {reported && !name.trim() && <p role="alert" className="text-xs text-red-700 mt-1">{t("nameRequired")}</p>}
           </div>
           {!once && (
             <div>
