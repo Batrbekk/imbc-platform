@@ -1,0 +1,32 @@
+{
+  "0094_portal_notice_feed": {
+    "sha256": "08e9e7b09479569086ae569b86e472f1a9e1c33c48855f26f8bd160ca6f63260",
+    "stage": "expand",
+    "review": "Extend the notice reader while preserving the old interface; check administrator policy transition after applying the ledger."
+  },
+  "0095_manual_company_tier": {
+    "sha256": "a688e9aadc23fa2ba02456babecb419f039d7dc4242f92d5461d16f9cb9ecf5f",
+    "stage": "expand",
+    "review": "Add effective manual Tier; preceding API and existing survey rows retain their stored values."
+  },
+  "0096_review_field_remarks": {
+    "sha256": "5a62cc1b386a76fd6ff5da77c1b0bba4f52c2330ddafa9cac6b79b4881f5af0c",
+    "stage": "expand",
+    "review": "Add JSONB field comments to a review; new data stays attached to the reviewed section revision."
+  },
+  "0097_expert_forecast_publication": {
+    "sha256": "689e614c3ec8fd6b4c58b7c076faf0c5b7f68d59e2db614379aeb1a02a96e9a0",
+    "stage": "contract",
+    "review": "Replace the database role guard for forecast and STR publication. Coordinate writer cutover; the old administrator writer cannot publish."
+  },
+  "0098_production_gallery_details": {
+    "sha256": "4236c7c5c5674652059cb8994e1c2232762cbee216cbd2944fa73248b74bd23b",
+    "stage": "contract",
+    "review": "Add gallery caption and category after the publication contract step; verify old records and prevent stale writers dropping newly entered metadata."
+  },
+  "0099_admin_organization_note": {
+    "sha256": "88b8e341d8a6a66a9a14500331a815057e3bf382353428e9445f9dbe4a093ecc",
+    "stage": "contract",
+    "review": "Add the versioned organization note after the gallery step; verify pre-existing organizations, foreign keys and revision checks."
+  }
+}
