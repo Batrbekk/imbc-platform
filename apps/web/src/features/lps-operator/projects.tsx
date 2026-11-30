@@ -196,10 +196,12 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error, hideBusinessDate=false, headerActions }: {
+export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error, hideBusinessDate=false, headerActions, navigation }: {
   query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
   pending:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
+  /** Вкладки раздела под заголовком (у администратора — «Производители / Локализация» каталога, прототип). */
+  navigation?:ReactNode;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
@@ -232,6 +234,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
   };
   return <section data-screen="OP-04" id="view-op04" className="space-y-5">
     <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{total!==undefined?t("count",{count:total,total:format.number(total)}):t("subtitle")}</p></div>{headerActions}</div>
+    {navigation}
     {error}
     {overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
     <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>

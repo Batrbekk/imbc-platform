@@ -71,3 +71,33 @@ export class LpsDirectorProjectsController {
     return this.projects.project(context(a, r, k), id, detail.parse(q).locale, 'director');
   }
 }
+// ADM-03 (prototype «Каталог → Локализация»): the administrator reads the same staff project grid as the director.
+@Controller('v1/lps/administrator/projects')
+export class LpsAdministratorProjectsController {
+  constructor(private readonly projects: LpsOperatorService) {}
+  @Get() @Can('lps.read') list(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) k?: string,
+  ) {
+    return this.projects.projects(context(a, r, k), q, 'administrator');
+  }
+  @Get('overview') @Can('lps.dashboard') overview(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) k?: string,
+  ) {
+    return this.projects.projectOverview(context(a, r, k), q, 'administrator');
+  }
+  @Get(':id') @Can('lps.read') item(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Param('id') id: string,
+    @Query() q: unknown,
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) k?: string,
+  ) {
+    return this.projects.project(context(a, r, k), id, detail.parse(q).locale, 'administrator');
+  }
+}

@@ -33,7 +33,7 @@ const overview = {
   potentialByStatus: [{ statusId: stage.id, potential: "high", count: 1 }],
 };
 const base = (role: string) => "/api/v1/lps/" + role + "/projects";
-function setup(role: "observer" | "director", extra: Record<string, ApiReply> = {}) {
+function setup(role: "observer" | "director" | "administrator", extra: Record<string, ApiReply> = {}) {
   const observed = role === "observer";
   const me = lpsMe(role);
   if (observed) me.user.organizationType = "observer";
@@ -143,6 +143,20 @@ describe("Phase B localization projects", () => {
     expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.delete })).toBeTruthy();
+  });
+  it("ADM-03: the administrator's “Catalogue → Localization” is the same project register with the catalogue tabs, internal details and management", async () => {
+    const api = setup("administrator"),
+      { user } = renderRoute("/admin/catalog?tab=localization", { locale: "en" });
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("heading", { level: 1, name: en.lpsProjects.title })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: en.adminRegistry.localization }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: en.lps.newEntry })).toBeTruthy();
+    expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/administrator/projects"))).toBe(true);
+    expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/director/"))).toBe(false);
+    await user.click(within(table).getByText(name));
+    const drawer = await screen.findByRole("dialog", { name: publicCompany });
+    expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
   });
   it("keeps a director's selections and text across a same-session refresh", async () => {
     let release: (() => void) | undefined;
