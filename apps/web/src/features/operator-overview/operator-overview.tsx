@@ -11,6 +11,7 @@ import { type CatalogAuthority, readCatalog, useCatalogSessionInvalidated } from
 import { useFormat } from "@/i18n/format";
 import { serializeCatalog } from "@/lib/catalog-params";
 import { meKey, useMe } from "@/lib/session";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
@@ -244,18 +245,24 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
     { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
   ];
   return (
-    <details className="imbc-card p-4">
-      <summary className="text-sm font-semibold cursor-pointer">{t("registrySummary")}</summary>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mt-3">
-        {metrics.map(({ label, value, filter }) => {
-          const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
-          return <Link className="border border-border rounded-lg p-3" key={label} to={`/catalog?${params}`}>
-            <span className="block text-xs text-slate-600">{label}</span><strong>{format.number(value)}</strong>
-          </Link>;
-        })}
-      </div>
-      <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
-    </details>
+    // 01.12.2026: раскрывающийся блок — Collapsible shadcn (Base UI) вместо нативного <details> с «▶».
+    <Collapsible className="imbc-card registry-summary">
+      <CollapsibleTrigger className="registry-summary-trigger">
+        <span>{t("registrySummary")}</span>
+        <Icon name="caret-down" className="registry-summary-caret" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="registry-summary-body">
+        <div className="registry-summary-grid">
+          {metrics.map(({ label, value, filter }) => {
+            const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
+            return <Link className="registry-summary-metric" key={label} to={`/catalog?${params}`}>
+              <span>{label}</span><strong className="tabular-nums">{format.number(value)}</strong>
+            </Link>;
+          })}
+        </div>
+        <p className="admin-secondary">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
