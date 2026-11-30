@@ -257,7 +257,7 @@ export function TaskDrawer({
   );
 }
 /** Короткий номер задачи, как `TASK-0101` в прототипе: первые восемь знаков идентификатора (по ним работает поиск). */
-export const taskNumber = (id: string) => "TASK-" + id.slice(0, 8).toUpperCase();
+const taskNumber = (id: string) => "TASK-" + id.slice(0, 8).toUpperCase();
 
 export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   const client = useSmeClient(me, manager),
