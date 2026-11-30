@@ -653,13 +653,40 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     expect(document.querySelector(`.profile-content a[href^="/operator/requests"]`)).toBeNull();
   });
 
-  it.each(["expert", "director"] as const)("%s: сотрудничество и визиты IMBC, due diligence, записи", async (role) => {
+  it.each(["expert"] as const)("%s: сотрудничество и визиты IMBC, due diligence, записи", async (role) => {
     open(role, internalCard(operatorCard()));
     await screen.findByRole("heading", { level: 1 });
     expect(links()).toEqual([
       [en.operatorNotes.title, `/companies/${ID}/operator-notes`],
       [en.operatorCooperation.title, `/imbc/profiles/${ID}/operator-cooperation`],
       [en.operatorVisits.title, `/imbc/profiles/${ID}/operator-visits`],
+      [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],
+      [en.siteSurvey.openSurveys, `/imbc/profiles/${ID}/site-surveys`],
+      [en.imbcRecords.open, `/imbc/profiles/${ID}/records`],
+      [en.agarCdp.open, `/imbc/profiles/${ID}/agar-cdp`],
+    ]);
+  });
+
+  it("директор: блока нет, те же страницы — в последнем разделе «Взаимодействия» (directorProfile прототипа, OPR-22)", async () => {
+    open("director", internalCard(operatorCard({ pendingChanges: true })));
+    await screen.findByRole("heading", { level: 1 });
+    expect(block()).toBeNull();
+    const d = en.directorProfile;
+    expect(Array.from(document.querySelectorAll("[data-profile-tabs=main] a"), (a) => a.getAttribute("data-fv")).at(-1)).toBe("interactions");
+    const section = document.querySelector('[data-profile-section="interactions"]') as HTMLElement;
+    expect(within(section).getByRole("heading", { level: 2, name: d.title })).toBeTruthy();
+    const rows = Array.from(section.querySelectorAll(".kv-row"), (row) => [
+      row.querySelector(".kv-label")?.textContent,
+      row.querySelector("a")?.getAttribute("href") ?? row.querySelector(".kv-value")?.textContent,
+    ]);
+    expect(rows).toEqual([
+      [d.majorOperators, `/imbc/profiles/${ID}/operator-cooperation`],
+      [d.visits, `/imbc/profiles/${ID}/operator-visits`],
+      [d.notes, `/companies/${ID}/operator-notes`],
+      [d.pending, d.pending],
+    ]);
+    const internal = section.querySelector("[data-director-internal-links]") as HTMLElement;
+    expect(Array.from(internal.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")])).toEqual([
       [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],
       [en.siteSurvey.openSurveys, `/imbc/profiles/${ID}/site-surveys`],
       [en.imbcRecords.open, `/imbc/profiles/${ID}/records`],

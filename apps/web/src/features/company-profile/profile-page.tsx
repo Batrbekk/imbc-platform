@@ -25,7 +25,8 @@ import { WorkProvider, WorkQuick, WorkHistory } from "./private-work";
 import { CURRENT_REVISIONS_ID, InternalSelectedSections } from "./internal-selected-sections";
 import { ProfileAbout } from "./profile-about";
 import { ProfileContacts } from "./profile-contacts";
-import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, profileRights, profileView } from "./profile-data";
+import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, DIRECTOR_PROFILE_TABS, profileRights, profileView } from "./profile-data";
+import { DirectorInteractions } from "./director-interactions";
 import { ProfileDocuments } from "./profile-documents";
 import { ProfileProducts } from "./profile-products";
 import { ProfileProduction } from "./profile-production";
@@ -74,7 +75,8 @@ function ProfileFrame({
   const view = profileView(company, useLocale() as Locale, rights);
   const ownWork = session?.user.role === "operator" && session.user.organizationType === "operator" && session.gates.mfa && session.gates.responsibility && !session.gates.initialNdaRequired && !internal;
   const sme=internal && session?.user.role==="expert" && session.user.organizationType==="imbc";
-  const tabs = ownWork ? OPERATOR_PROFILE_TABS : sme ? SME_PROFILE_TABS : PROFILE_TABS;
+  const director = internal && session?.user.role === "director" && session.user.organizationType === "imbc";
+  const tabs = ownWork ? OPERATOR_PROFILE_TABS : sme ? SME_PROFILE_TABS : director ? DIRECTOR_PROFILE_TABS : PROFILE_TABS;
   const [params] = useSearchParams();
   const tab = params.get("tab");
   const page = useRef<HTMLElement>(null);
@@ -107,7 +109,8 @@ function ProfileFrame({
       <div className="profile-content">
         {/* У Оператора блока ссылок нет, как в прототипе: заметки, визиты и сотрудничество — в разделе «Работа с
             компанией», запросы — шторкой «Запросить данные» / «Уточнить данные» (OPR-09, OPR-26). */}
-        {session?.user.role === "operator" ? null : <ProfileLinks company={company} role={session?.user.role} />}
+        {/* У директора ссылки блока собраны в раздел «Взаимодействия» (`directorProfile` прототипа). */}
+        {session?.user.role === "operator" || director ? null : <ProfileLinks company={company} role={session?.user.role} />}
         {adminSections && <header className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="section-title">{editions("publishedTitle")}</h2>
           <a className={linkClass} href={`#${CURRENT_REVISIONS_ID}`}>{editions("currentTitle")}</a>
@@ -123,6 +126,7 @@ function ProfileFrame({
             {key === "products" ? <ProfileProducts company={company} view={view} rights={rights} /> : null}
             {key === "production" ? <ProfileProduction view={view} profileId={company.profileId} /> : null}
             {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} profileId={company.profileId} session={session} /> : null}
+            {key === "interactions" && director ? <DirectorInteractions company={company} role="director" /> : null}
             {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}
