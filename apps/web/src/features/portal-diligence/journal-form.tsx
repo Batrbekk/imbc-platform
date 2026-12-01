@@ -1,6 +1,7 @@
 import {
   smeDiligenceRunInputSchema,
   isValidBin,
+  type LegalFormCode,
   type SmeDiligenceRun,
   type SmeDiligenceRunInput,
   type SmeDiligenceRunDetail,
@@ -14,11 +15,12 @@ import { Field, inputClass } from "@/portal/ui/field";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Button } from "@/portal/ui/button";
 import { useSmeClient } from "@/features/sme-tasks/client";
+import { useLegalFormLabels as useFormLabel } from "@/features/catalogue/legal-form-label";
 import type { Me } from "@/lib/session";
 import { type Client } from "./client";
 import { useWrite } from "./write";
 import { Feedback, ThreadLink } from "./card";
-type Company = { profileId: string; bin: string; name: string };
+type Company = { profileId: string; bin: string; name: string; legalForm?: LegalFormCode | null };
 export function JournalForm({
   client,
   me,
@@ -40,7 +42,8 @@ export function JournalForm({
   const small = useSmallScreen(),
     t = useTranslations("smeJournal"),
     p = useTranslations("portalDiligence"),
-    sme = useSmeClient(me);
+    sme = useSmeClient(me),
+    formLabel = useFormLabel();
   const [mode, selectMode] = useState<"profile" | "bin">(prior && !prior.profileId ? "bin" : "profile"),
     [bin, setBin] = useState(prior?.bin ?? ""),
     [name, setName] = useState(prior?.companyName ?? ""),
@@ -191,7 +194,7 @@ export function JournalForm({
                 inputValue={find}
                 itemKey={(x) => x.profileId}
                 itemLabel={(x) => x.name}
-                itemDescription={(x) => x.bin}
+                itemDescription={(x) => [x.bin, formLabel(x.legalForm)].filter(Boolean).join(" · ")}
                 placeholder={t("selectOne")}
                 onInputValueChange={(v) => {
                   setFind(v);
@@ -223,7 +226,7 @@ export function JournalForm({
               ) : (
                 <>
                   <strong>{(match || chosen)?.name}</strong>
-                  <small>{(match || chosen)?.bin}</small>
+                  <small>{[(match || chosen)?.bin, formLabel((match || chosen)?.legalForm)].filter(Boolean).join(" · ")}</small>
                 </>
               )}
             </div>

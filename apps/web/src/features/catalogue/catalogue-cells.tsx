@@ -26,6 +26,7 @@ import { TierChangePanel } from "@/features/profile-tier/tier-change-panel";
 import type { CatalogueLabels } from "./catalogue-labels";
 import { CatalogueMenuExtras, type CatalogueRow } from "./catalogue-menu-context";
 import { FreshnessStatusBadge } from "./freshness-badge";
+import { LegalFormText } from "./legal-form";
 
 const summaryOf = (row: CatalogueRow): CatalogProductSummary | undefined =>
   (row as { productSummary?: CatalogProductSummary }).productSummary;
@@ -81,6 +82,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
       <div className="p-5 space-y-3 flex flex-col flex-1">
         <div>
           <Link {...link} className={`${linkClass} text-left`} data-fa="company-open" data-fv={`${row.profileId}|about`}>{row.nameRu}</Link>
+          {row.legalForm ? <div className="text-xs text-slate-500 mt-0.5"><LegalFormText code={row.legalForm} /></div> : null}
           <NameUnconfirmed row={row} />
           <div className="mt-1"><CopyValue value={row.bin} copyLabel={t("copyBin")} /></div>
         </div>
@@ -162,7 +164,7 @@ export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow
       // Компания выбирается в панели «Запросить проверку» журнала DD (в адрес не попадает).
       onSelect: () =>
         void navigate("/imbc/due-diligence?new=1", {
-          state: { from: `/catalog${search}`, ddCompany: { profileId: row.profileId, bin: row.bin, name: row.nameRu } },
+          state: { from: `/catalog${search}`, ddCompany: { profileId: row.profileId, bin: row.bin, name: row.nameRu, legalForm: row.legalForm ?? null } },
         }),
     });
   // Решение владельца 30.11.2026: Tier выбирает эксперт; у неопубликованного профиля уровня ещё нет.
@@ -239,6 +241,9 @@ export function CatalogueRowCells({
             </div>
           </div>
         </div>
+      </td>
+      <td className={`${TD} catalogue-legal-form text-slate-700`}>
+        {row.legalForm ? <LegalFormText code={row.legalForm} /> : <Missing />}
       </td>
       <td className={`${TD} text-slate-800`}>
         <RegionCellContent row={row} labels={labels} />
@@ -333,6 +338,8 @@ export function CatalogueCard({
       ]}
       menu={<CompanyRowMenu row={row} search={search} role={role} small />}
       fields={[
+        // Delta v1.4: форма собственности рядом с названием — первым полем карточки.
+        { label: t("columns.legalForm"), value: row.legalForm ? <LegalFormText code={row.legalForm} /> : <Missing /> },
         {
           label: columns("bin"),
           value: (

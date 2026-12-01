@@ -184,6 +184,7 @@ function InternalProfile({ company, back, showDiligence, session, adminSections 
       <ProfileBreadcrumbs back={back} name={name} />
       <ProfileHeaderFrame
         name={name}
+        legalForm={company.legalForm}
         bin={company.bin}
         regions={[]}
         statuses={status ? <Badge label={profile(`statusValue.${status}`)} tone="neutral" /> : null}

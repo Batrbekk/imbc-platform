@@ -1351,3 +1351,23 @@ describe("возврат во вкладку: профиль остаётся н
     expect(current(mainNav())).toBe("docs");
   });
 });
+
+describe("delta v1.4: короткое название и форма собственности в шапке (MAN-06)", () => {
+  it("название без формы, форма — плашкой рядом с БИН, на языке интерфейса", async () => {
+    open("operator", operatorCard({ nameRu: "Синтетик Воркс", nameEn: "Synthetic Works", legalForm: "LLP", legalFormShort: "ТОО" }), undefined, { locale: "ru" });
+    await screen.findByRole("heading", { level: 1, name: "Синтетик Воркс" });
+    const header = document.querySelector("[data-profile-main-header]") as HTMLElement;
+    const badge = header.querySelector(".profile-meta [data-legal-form='LLP']") as HTMLElement;
+    expect(badge.textContent).toBe("ТОО");
+  });
+  it("без формы плашки нет", async () => {
+    open("operator", operatorCard({ legalForm: null }));
+    await screen.findByRole("heading", { level: 1 });
+    expect(document.querySelector("[data-profile-main-header] [data-legal-form]")).toBeNull();
+  });
+  it("в английском интерфейсе — LLP", async () => {
+    open("operator", operatorCard({ nameEn: "Synthetic Works", legalForm: "LLP" }));
+    await screen.findByRole("heading", { level: 1, name: "Synthetic Works" });
+    expect(document.querySelector("[data-profile-main-header] [data-legal-form]")?.textContent).toBe("LLP");
+  });
+});

@@ -5087,6 +5087,7 @@
       "sortPrefix": "Sort: {label}",
       "columns": {
         "name": "Company",
+        "legalForm": "Form",
         "region": "Region",
         "product": "Products",
         "verification": "Verification and Tier",
@@ -5107,6 +5108,7 @@
       "removeChip": "Clear: {label}",
       "codesLine": "HS Code: {code}",
       "copyBin": "Copy BIN",
+      "legalFormHint": "Legal form: {form}",
       "nameUnconfirmed": "Name not confirmed by a source: e-Ondiris and Adata returned no legal name",
       "nameUnconfirmedShort": "Name not confirmed by a source",
       "exportDialog": {

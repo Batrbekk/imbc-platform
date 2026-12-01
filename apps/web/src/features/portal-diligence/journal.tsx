@@ -1,4 +1,4 @@
-import { type SmeDiligenceRun } from "@imbc/contracts";
+import { isLegalFormCode, type SmeDiligenceRun } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
@@ -505,6 +505,6 @@ function Journal({ me }: { me: Me }) {
 function presetCompany(state: unknown) {
   const value = (state as { ddCompany?: unknown } | null)?.ddCompany as Record<string, unknown> | undefined;
   return value && typeof value.profileId === "string" && typeof value.bin === "string" && typeof value.name === "string"
-    ? { profileId: value.profileId, bin: value.bin, name: value.name }
+    ? { profileId: value.profileId, bin: value.bin, name: value.name, legalForm: isLegalFormCode(value.legalForm) ? value.legalForm : null }
     : undefined;
 }

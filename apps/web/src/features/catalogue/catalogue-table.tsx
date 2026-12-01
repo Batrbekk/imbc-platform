@@ -42,13 +42,15 @@ export type CatalogueTableProps = {
  */
 const COLUMNS = [
   { id: "name", sort: "name", dir: "asc" },
+  // Delta v1.4: короткая форма собственности отдельной колонкой сразу после названия.
+  { id: "legalForm" },
   { id: "region", sort: "region", dir: "asc" },
   { id: "product" },
   { id: "verification" },
   { id: "certificates" },
   { id: "fresh", sort: "verified_at", dir: "desc" },
 ] as const;
-const WIDTHS = [22, 12, 18, 15, 12, 14, 7];
+const WIDTHS = [21, 6, 11, 17, 14, 12, 13, 6];
 const SIZES = [10, 20, 50, 100] as const;
 
 export function CatalogueTable({
@@ -66,7 +68,7 @@ export function CatalogueTable({
         <ErrorState onRetry={onRetry} />
       </div>
     );
-  if (!data) return small ? <MobileCardSkeleton cards={3} /> : view === "cards" ? <SkeletonCards /> : <SkeletonTable rows={6} columns={7} />;
+  if (!data) return small ? <MobileCardSkeleton cards={3} /> : view === "cards" ? <SkeletonCards /> : <SkeletonTable rows={6} columns={8} />;
 
   const footer = (
     <Pagination
@@ -169,7 +171,7 @@ export function CatalogueTable({
               ))
             ) : (
               <tr>
-                <td colSpan={7}>{empty}</td>
+                <td colSpan={8}>{empty}</td>
               </tr>
             )}
           </tbody>
