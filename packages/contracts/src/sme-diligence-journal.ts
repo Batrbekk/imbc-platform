@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { legalFormFieldSchema } from './legal-form.js';
 import { isValidBin } from './bin.js';
 import { portalDiligenceReportSchema } from './portal-diligence.js';
 
@@ -39,7 +40,7 @@ export const smeDiligenceCompaniesQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(50).default(25),
 });
 export const smeDiligenceCompaniesSchema = z.strictObject({
-  items: z.array(z.strictObject({ profileId: id, bin: z.string().regex(/^\d{12}$/), name: company })),
+  items: z.array(z.strictObject({ profileId: id, bin: z.string().regex(/^\d{12}$/), name: company, legalForm: legalFormFieldSchema })),
 });
 const item = z.strictObject({
   id,
