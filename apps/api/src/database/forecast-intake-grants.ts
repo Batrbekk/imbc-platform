@@ -78,6 +78,10 @@ export async function applyForecastIntakeGrants(
       const grid = await client.query<{enabled:boolean}>("select to_regprocedure('public.forecast_workspace_read(text,uuid,uuid,text,jsonb)') is not null as enabled");
       if(grid.rows[0]?.enabled) await client.query(`revoke all privileges on public.forecast_source_row_group from ${name}; grant execute on function public.forecast_workspace_read(text,uuid,uuid,text,jsonb),
         public.forecast_workspace_values(text,uuid,uuid,text,jsonb),public.forecast_intake_stage_with_groups(uuid,uuid,uuid,text,int,int,jsonb,jsonb,jsonb,jsonb,inet,jsonb) to ${name}`);
+      // FC-10, решение IMBC 01.12.2026 (0111): справочники книги и её загрузка.
+      const book = await client.query<{enabled:boolean}>("select to_regprocedure('public.forecast_intake_stage_book(uuid,uuid,uuid,text,integer,integer,jsonb,jsonb,jsonb,jsonb,inet,jsonb,text)') is not null as enabled");
+      if(book.rows[0]?.enabled) await client.query(`grant execute on function public.forecast_book_references(uuid,uuid,jsonb,inet),
+        public.forecast_intake_stage_book(uuid,uuid,uuid,text,integer,integer,jsonb,jsonb,jsonb,jsonb,inet,jsonb,text) to ${name}`);
       const portal = await client.query<{ present: boolean }>("select to_regclass('public.portal_forecast_release') is not null present");
       if (portal.rows[0]?.present) {
         await client.query(`revoke all on public.portal_forecast_document, public.portal_forecast_edition, public.portal_forecast_release, public.portal_forecast_release_number_seq from ${name};

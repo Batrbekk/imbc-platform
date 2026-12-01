@@ -52,7 +52,7 @@ export const forecastIntakeSource = pgTable(
     ),
     check(
       'forecast_intake_source_ck',
-      sql`${t.sourceBytes} between 1 and 67108864 and ${t.sheetName} = 'consolidated'`,
+      sql`${t.sourceBytes} between 1 and 67108864 and char_length(${t.sheetName}) between 1 and 31 and ${t.sheetName}=btrim(${t.sheetName}) and ${t.sheetName} !~ '[[:cntrl:]]'`,
     ),
     check(
       'forecast_intake_row_counts_ck',

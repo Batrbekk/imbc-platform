@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  forecastBookReferencesCommandSchema,
   forecastIntakeAliasBytes,
   forecastIntakeApprovalSchema,
   forecastIntakeStageSchema,
@@ -22,13 +23,33 @@ import {
 } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import {
+  collectForecastBookValues,
   ForecastWorkbookContractError,
   stageForecastWorkbook,
+  type ForecastSensitiveMatch,
 } from './forecast-workbook.js';
 import { InvalidForecastWorkbook } from './workbook-xml.js';
 
 export { forecastPreparationStatement } from '@imbc/contracts';
 const stageIntake = forecastIntakeStageSchema.partial({ preparationApprovalId: true });
+const referencesInput = forecastBookReferencesCommandSchema.omit({ expectedAccountId: true, expectedOrganizationId: true });
+type NativeBookReferences = {
+  approvedAliases: ForecastIntakeAliases;
+  created: { commodities: number; units: number; kpved: number; tnVed: number };
+  retired: number;
+};
+
+/** FC-05: counts by term and the first rows, never the text itself. */
+function sensitiveSummary(matches: readonly ForecastSensitiveMatch[]) {
+  const byTerm = new Map<string, number>();
+  for (const match of matches) byTerm.set(match.term, (byTerm.get(match.term) ?? 0) + 1);
+  return {
+    rows: matches.length,
+    terms: [...byTerm].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 200)
+      .map(([term, rows]) => ({ term: term.slice(0, 500), rows })),
+    sample: matches.slice(0, 200).map(({ rowNumber, field, term }) => ({ rowNumber, field, term: term.slice(0, 500) })),
+  };
+}
 
 type NativeReference = {
   tn_ved_codes: string[];
@@ -213,7 +234,7 @@ export class ForecastIntakeService {
   private async run<T>(
     actor: AuthUser,
     ip: string | null,
-    action: 'review' | 'approve' | 'stage',
+    action: 'references' | 'review' | 'approve' | 'stage',
     work: (tx: Database) => Promise<T>,
   ) {
     try {
@@ -255,6 +276,27 @@ export class ForecastIntakeService {
     }
   }
 
+  /**
+   * FC-10, решение IMBC 01.12.2026: заводит категории, единицы, коды КПВЭД и ТНВЭД книги в справочники и
+   * возвращает соответствия для проверки. Явное действие специалиста, записывается в журнал; повтор не создаёт
+   * новых значений. Книга не сохраняется и не становится черновиком.
+   */
+  async prepareBookReferences(actor: AuthUser, bytes: Buffer, input: unknown, ip: string | null = null) {
+    const { horizonEndYear } = parseOrThrow(referencesInput, input);
+    const { source, sha } = sourceInput(bytes);
+    try {
+      const values = await collectForecastBookValues(source, horizonEndYear);
+      const prepared = await this.run(actor, ip, 'references', async (tx) =>
+        (await tx.execute<{ value: NativeBookReferences }>(sql`
+          select public.forecast_book_references(${actor.id}::uuid,${actor.organizationId}::uuid,${JSON.stringify(values)}::jsonb,${ip}::inet) value
+        `)).rows[0]!.value,
+      );
+      return { sourceSha256: sha, horizonEndYear, ...prepared };
+    } catch (error) {
+      return forecastProblem(error);
+    }
+  }
+
   /** Read-only review material. The administrator inspects the exact source separately and compares these labels. */
   async reviewPreparation(
     actor: AuthUser,
@@ -266,27 +308,32 @@ export class ForecastIntakeService {
     const { source, sha } = sourceInput(bytes);
     const { aliases, aliasJson } = referenceInput(approvedAliases);
     try {
-      const reference = await this.run(
+      const { reference, operators } = await this.run(
         actor,
         ip,
         'review',
-        async (tx) =>
-          (
+        async (tx) => ({
+          reference: (
             await tx.execute<NativeReference>(sql`
           select * from public.forecast_preparation_reference(${actor.id}::uuid,${actor.organizationId}::uuid,${sha},${horizonEndYear},${aliasJson}::jsonb)
         `)
           ).rows[0]!,
+          // FC-05: operator organizations of the platform are also searched for in the texts.
+          operators: (await tx.execute<{ name: string }>(sql`select name from organizations where type='operator'`)).rows
+            .map((row) => row.name),
+        }),
       );
       const parsed = await stageForecastWorkbook(source, horizonEndYear, {
         ...aliases,
         tnVedCodes: reference.tn_ved_codes,
-      });
+      }, false, operators);
       return {
         sourceSha256: sha,
         horizonEndYear,
         referenceSha256: reference.reference_sha256,
         classificationLabels: reference.classification_labels,
         preview: parsed.preview,
+        sensitiveTerms: sensitiveSummary(parsed.sensitiveMatches),
         approvedAliases: aliases,
         sourceRows: parsed.sourceRows,
         draftRows: parsed.acceptedLines.length,
@@ -408,12 +455,13 @@ export class ForecastIntakeService {
       return await this.run(actor, ip, 'stage', async (tx) => {
         // The application guard uses the usual short budget. A bounded, batched workbook write needs longer.
         await tx.execute(sql`set local statement_timeout = '60s'`);
+        const book = parsed.format === 'book';
         const result = (
           await tx.execute<NativeReceipt>(sql`
-          select * from ${parsed.sourceGroups.length?sql`public.forecast_intake_stage_with_groups`:sql`public.forecast_intake_stage`}(
+          select * from ${book?sql`public.forecast_intake_stage_book`:parsed.sourceGroups.length?sql`public.forecast_intake_stage_with_groups`:sql`public.forecast_intake_stage`}(
             ${actor.id}::uuid,${actor.organizationId}::uuid,${preparationApprovalId}::uuid,${parsed.source.sha256},${parsed.source.byteLength},${parsed.horizonEndYear},
             ${aliasJson}::jsonb,${JSON.stringify(officialCodes)}::jsonb,
-            ${JSON.stringify(parsed.acceptedLines)}::jsonb,${JSON.stringify(parsed.issues)}::jsonb,${ip}::inet${parsed.sourceGroups.length?sql`,${JSON.stringify(parsed.sourceGroups)}::jsonb`:sql``})
+            ${JSON.stringify(parsed.acceptedLines)}::jsonb,${JSON.stringify(parsed.issues)}::jsonb,${ip}::inet${book||parsed.sourceGroups.length?sql`,${JSON.stringify(parsed.sourceGroups)}::jsonb`:sql``}${book?sql`,${parsed.source.sheet}::text`:sql``})
         `)
         ).rows[0];
         if (!result) throw new Error('Forecast intake returned no receipt');

@@ -108,7 +108,8 @@ const forecastItem = z.strictObject({
   kpvedName: z.string().nullable(),
   tnVedCode: z.string().regex(/^[0-9]{1,10}$/),
   commodity: forecastLabel,
-  subcommodity: forecastLabel,
+  /** A 2026-12-01 book row has its subcategory as text only, so the identifier is null. */
+  subcommodity: forecastLabel.extend({ id: z.uuid().nullable() }),
   description: z.string().min(1),
   unit: forecastLabel,
   totalQuantity: z.string().regex(/^-?[0-9]+(\.[0-9]+)?$/),
@@ -144,18 +145,24 @@ export const forecastWorkspaceQuerySchema = z.strictObject({
   layout:z.literal('workspace'),locale:z.enum(LOCALES).optional(),expectedAccountId:normalizedId,expectedOrganizationId:normalizedId,
   q:optionalText(160),tnVedPrefix:z.string().trim().regex(/^[0-9]{1,10}$/).optional(),kpvedPrefix:optionalText(64),
   commodityIds:ids,subcommodityIds:ids,unitIds:ids,groupIds:ids,typeIds:ids,sourceGroup:optionalText(500),sourceGroups:labels(500),kpvedCodes:labels(64),tnVedCodes:labels(10,/^[0-9]{1,10}$/),
+  /** Subcategory filter by its shown text (решение IMBC 01.12.2026: a book subcategory is text). */
+  subcommodityNames:labels(32767),
   editionId:optionalId,offset:queryNumber(z.number().int().min(0).max(2147483647),/^[0-9]{1,10}$/).default(0),size:querySize.default(10),
   sort:z.enum(forecastWorkspaceSorts).default('row'),direction:z.enum(['asc','desc']).default('asc'),
 }).refine(q=>!q.offset||!!q.editionId,{message:'expected_forecast_edition',path:['editionId']});
 export const forecastWorkspacePageSchema=z.strictObject({
   edition:z.strictObject({id:z.uuid(),horizonEndYear:z.number().int(),publishedAt:z.iso.datetime()}).nullable(),
-  items:z.array(forecastItem.extend({sourceGroup:z.string().nullable(),groups:z.array(forecastLabel)})).max(100),
+  items:z.array(forecastItem.extend({sourceGroup:z.string().nullable(),groups:z.array(forecastLabel),
+    /** Russian TN VED name from the reference, in the Russian interface only. */
+    tnVedName:z.string().nullable().optional(),
+    /** IMBC staff only (решение IMBC 01.12.2026). The manufacturer response has no such key. */
+    fpalCode:z.string().nullable().optional()})).max(100),
   total:z.number().int().nonnegative(),offset:z.number().int().nonnegative(),limit:boundSize,
 });
 export type ForecastWorkspaceQuery=z.infer<typeof forecastWorkspaceQuerySchema>;
 export type ForecastWorkspacePage=z.infer<typeof forecastWorkspacePageSchema>;
 
-export const forecastWorkspaceValueDimensions=['source','kpvedCode','tnVedCode'] as const;
+export const forecastWorkspaceValueDimensions=['source','kpvedCode','tnVedCode','subcommodity'] as const;
 export const forecastWorkspaceValuesQuerySchema=z.strictObject({
   layout:z.literal('workspace').optional(),locale:z.enum(LOCALES).optional(),expectedAccountId:normalizedId,expectedOrganizationId:normalizedId,
   editionId:normalizedId,dimension:z.enum(forecastWorkspaceValueDimensions),q:optionalText(160),

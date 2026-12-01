@@ -2,6 +2,8 @@ import { CFB } from '@e965/xlsx';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import {
+  collectForecastBookValues,
+  sensitiveMatcher,
   stageForecastWorkbook,
   type ForecastApprovedAliases,
 } from '../src/modules/forecast/forecast-workbook.js';
@@ -581,5 +583,88 @@ describe('signed-off forecast workbook staging', () => {
         approved,
       ),
     ).rejects.toMatchObject({ code: 'invalid_forecast_xlsx' });
+  });
+});
+
+// FC-05, FC-10 / решение IMBC 01.12.2026. Synthetic rows only.
+describe('approved 2026-12-01 forecast book', () => {
+  const bookHeader = ['Total_Estimated_until_2031', 'Unit_of_Measure', 'filter', 'Commodity_group', 'KPVED_code', 'KPVED_name',
+    'TNVED_code', 'FPAL_code', 'Commodity_name', 'Sub_commodity_name', 'Full_Description', 'id'];
+  const bookRow = (over: Record<number, ExcelJS.CellValue> = {}) => {
+    const value: ExcelJS.CellValue[] = ['7.5', 'Piece', 'skip', 'A', '001.02', 'Synthetic KPVED', '0848 19 999 9', 'FP-1',
+      'Valves', 'Synthetic subcategory', 'Synthetic description', 'not-a-source-id'];
+    for (const [index, cell] of Object.entries(over)) value[Number(index)] = cell;
+    return value;
+  };
+  async function single(rows: ExcelJS.CellValue[][], columns: ExcelJS.CellValue[] = bookHeader, sheet = 'Лист1') {
+    const book = new ExcelJS.Workbook();
+    const target = book.addWorksheet(sheet);
+    target.addRow(columns);
+    for (const data of rows) target.addRow(data);
+    return Buffer.from(await book.xlsx.writeBuffer());
+  }
+  it('finds columns by heading on the only sheet; keeps subcategory text, FPAL and group; normalizes grouped TN VED', async () => {
+    const bytes = await single([bookRow(), bookRow({ 6: 'N/A' }), bookRow({ 0: -3, 9: 'Negative row' }), bookRow({ 7: null, 3: 'B' })]);
+    const parsed = await stageForecastWorkbook(bytes, 2031, approved, true);
+    expect(parsed).toMatchObject({ format: 'book', source: { sheet: 'Лист1' }, sourceRows: 4, withheldRows: [3, 4] });
+    expect(parsed.preview).toMatchObject({ hasGroup: true, book: true });
+    expect(parsed.sourceGroups).toEqual([{ rowNumber: 2, label: 'A' }, { rowNumber: 3, label: 'A' }, { rowNumber: 4, label: 'A' }, { rowNumber: 5, label: 'B' }]);
+    expect(parsed.acceptedLines).toEqual([
+      { rowNumber: 2, sourceId: null, kpvedCode: '001.02', kpvedName: 'Synthetic KPVED', kpvedEntryId: id(6), tnVedCode: '0848199999',
+        commodityId: id(1), subcommodityId: null, description: 'Synthetic description', unitId: id(3), totalQuantity: '7.5',
+        subcommodityName: 'Synthetic subcategory', fpalCode: 'FP-1' },
+      expect.objectContaining({ rowNumber: 5, fpalCode: null, subcommodityName: 'Synthetic subcategory' }),
+    ]);
+    expect(parsed.issues.map((i) => [i.rowNumber, i.field, i.problem])).toEqual([[3, 'tn_ved_code', 'invalid_code'], [4, 'total_quantity', 'negative_quantity']]);
+    // The isolated negative keeps its full book line for an explicit IMBC decision.
+    expect(parsed.issues[1]!.sourceValues.total_quantity).toMatchObject({
+      canonicalLine: { version: 1, line: { subcommodityId: null, subcommodityName: 'Negative row', fpalCode: 'FP-1', totalQuantity: '-3' } },
+    });
+    expect(parsed.issues[0]!.sourceValues.tn_ved_code).toMatchObject({ correctionDefaults: { values: { subcommodityName: 'Synthetic subcategory', subcommodityId: null } } });
+    expect(JSON.stringify(parsed)).not.toContain('not-a-source-id');
+    expect(JSON.stringify(parsed.preview)).not.toContain('FP-1');
+    // No subcategory dictionary is consulted for the book.
+    expect((await stageForecastWorkbook(bytes, 2031, { ...approved, subcommodities: [] })).acceptedLines).toHaveLength(2);
+  });
+  it('rejects a book without a required heading, a repeated heading, a wrong horizon or a broken FPAL/group', async () => {
+    const missing = bookHeader.filter((h) => h !== 'Commodity_group');
+    await expect(stageForecastWorkbook(await single([bookRow()], missing), 2031, approved)).rejects.toMatchObject({
+      code: 'forecast_headers_invalid', fields: ['commodity_group'],
+    });
+    await expect(stageForecastWorkbook(await single([bookRow()], [...bookHeader, 'KPVED_code']), 2031, approved)).rejects.toMatchObject({
+      code: 'forecast_headers_invalid', fields: ['kpved_code'],
+    });
+    await expect(stageForecastWorkbook(await single([bookRow()]), 2035, approved)).rejects.toMatchObject({
+      code: 'forecast_headers_invalid', fields: ['total_quantity'],
+    });
+    await expect(stageForecastWorkbook(await single([bookRow({ 7: 'x'.repeat(201) })]), 2031, approved)).rejects.toMatchObject({ code: 'invalid_forecast_xlsx' });
+    await expect(stageForecastWorkbook(await single([bookRow({ 3: 'G'.repeat(501) })]), 2031, approved)).rejects.toMatchObject({ code: 'invalid_forecast_xlsx' });
+    // FPAL heading itself is optional.
+    expect((await stageForecastWorkbook(await single([bookRow()], bookHeader.map((h) => (h === 'FPAL_code' ? 'note' : h))), 2031, approved)).acceptedLines[0])
+      .toMatchObject({ fpalCode: null });
+  });
+  it('collects the distinct book values for its reference step', async () => {
+    const bytes = await single([bookRow(), bookRow({ 1: 'PCS', 4: '25.11.23', 5: 'Other KPVED', 8: 'Pipes' }), bookRow({ 6: '12' })]);
+    expect(await collectForecastBookValues(bytes, 2031)).toEqual({
+      commodities: ['Valves', 'Pipes'], units: ['Piece', 'PCS'],
+      kpved: [{ code: '001.02', name: 'Synthetic KPVED' }, { code: '25.11.23', name: 'Other KPVED' }], tnVed: ['0848199999', '12'],
+    });
+    await expect(collectForecastBookValues(await workbook([row()]), 2031)).rejects.toMatchObject({ code: 'forecast_headers_invalid' });
+  });
+  it('FC-05: flags likely operator, project and brand names without blocking the row', async () => {
+    const match = sensitiveMatcher(['Synthetic Operator LLP']);
+    expect(match('Valve for the KASHAGAN field')).toBe('Kashagan');
+    expect(match('Spare parts per NCOC standard')).toBe('NCOC');
+    expect(match('Works for synthetic operator llp')).toBe('Synthetic Operator LLP');
+    expect(match('Shell and tube exchanger')).toBe('Shell');
+    // Ordinary words and parts of words are not names.
+    expect(match('shell and tube exchanger, chevron packing, total length')).toBeUndefined();
+    expect(match('Tengizneft? no: TCOs and Enigma')).toBeUndefined();
+    const bytes = await single([bookRow({ 10: 'Seal kit as Chevron specifies' }), bookRow({ 9: 'Lukoil spare' })]);
+    const parsed = await stageForecastWorkbook(bytes, 2031, approved, false, []);
+    expect(parsed.sensitiveMatches).toEqual([
+      { rowNumber: 2, field: 'description', term: 'Chevron' }, { rowNumber: 3, field: 'subcommodity', term: 'Lukoil' },
+    ]);
+    expect(parsed.acceptedLines).toHaveLength(2);
   });
 });

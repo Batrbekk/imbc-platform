@@ -11,12 +11,15 @@ const PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const MAX_CELL = 32767;
 const MAX_COLUMN = 16384; // XFD
 const MAX_ROW = 1048576;
-const sourceColumns = 'ABCDEFGHIJK';
+// The legacy consolidated A:J(+K) contract and the 2026-12-01 single-sheet book (any column order up to Z).
+const sourceColumns = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export type ForecastXmlCell = {
   kind: 'text' | 'number' | 'date' | 'error' | 'unsupported';
   value: string | null;
 };
 export type ForecastXmlRow = ReadonlyMap<string, ForecastXmlCell>;
+/** Columns a header row admits to every later row, and the single numeric quantity column. */
+export type ForecastRowContract = { columns: ReadonlySet<string>; numeric: string };
 
 export class InvalidForecastWorkbook extends Error {
   readonly code = 'invalid_forecast_xlsx';
@@ -297,29 +300,34 @@ function explicitCellColumn(reference: string, row: number): number {
   return index;
 }
 
-/** Reads only the signed-off sheet; numeric OOXML lexical values never pass through a JS Number. */
+/**
+ * Reads only the signed-off sheet: `consolidated` when present, otherwise the only sheet of the book
+ * (the approved 2026-12-01 book has one sheet, FC-10). Numeric OOXML lexical values never pass through a JS Number.
+ * The header row sees columns A–Z; the contract it returns limits every later row.
+ */
 export async function eachConsolidatedRow(
   bytes: Buffer,
-  onRow: (row: number, cells: ForecastXmlRow) => ReadonlySet<string> | void,
-) {
+  onRow: (row: number, cells: ForecastXmlRow) => ForecastRowContract | void,
+  onSheet?: (name: string) => void,
+): Promise<{ sheet: string }> {
   const { zip, entries } = await openArchive(bytes);
   try {
-    let sheetId: string | undefined;
+    const sheets: { name: string | undefined; id: string | undefined }[] = [];
     await scanXml(zip, entries.get('xl/workbook.xml'), {
       open(tag, depth) {
-        if (
-          depth === 3 &&
-          tag.uri === SHEET &&
-          tag.local === 'sheet' &&
-          attr(tag, 'name') === 'consolidated'
-        ) {
-          const id = officeId(tag);
-          if (!id || sheetId) throw invalid();
-          sheetId = id;
+        if (depth === 3 && tag.uri === SHEET && tag.local === 'sheet') {
+          if (sheets.length >= 256) throw invalid();
+          sheets.push({ name: attr(tag, 'name'), id: officeId(tag) });
         }
       },
     });
-    if (!sheetId) throw invalid();
+    const named = sheets.filter((s) => s.name === 'consolidated');
+    if (named.length > 1) throw invalid();
+    const chosen = named[0] ?? (sheets.length === 1 ? sheets[0] : undefined);
+    const sheetId = chosen?.id;
+    const sheetName = chosen?.name?.trim();
+    if (!sheetId || !sheetName || Array.from(sheetName).length > 31) throw invalid();
+    onSheet?.(sheetName);
     let sheetPath: string | undefined;
     let stringsPath: string | undefined;
     let stylesPath: string | undefined;
@@ -363,7 +371,8 @@ export async function eachConsolidatedRow(
       stylesPath ? entries.get(stylesPath) : undefined,
     );
     let numericStyle: NumericStyle = 'number';
-    let columnStyle: number | undefined;
+    const columnStyles = new Map<number, number>();
+    let numericColumn = 'J';
     let rowStyle: number | undefined;
     let cols = 0;
     let sawData = false;
@@ -406,12 +415,11 @@ export async function eachConsolidatedRow(
             max > MAX_COLUMN
           )
             throw invalid();
-          // J is the only numeric input. Intersecting, contradictory defaults are unresolved.
-          if (min <= 10 && max >= 10)
-            columnStyle =
-              columnStyle === undefined || columnStyle === style
-                ? style
-                : unknownStyle;
+          // The quantity column is the only numeric input. Intersecting, contradictory defaults are unresolved.
+          for (let index = min; index <= Math.min(max, sourceColumns.length); index++) {
+            const prior = columnStyles.get(index);
+            columnStyles.set(index, prior === undefined || prior === style ? style : unknownStyle);
+          }
           return;
         }
         if (tag.local === 'sheetData' && depth === 2) {
@@ -447,14 +455,10 @@ export async function eachConsolidatedRow(
               : explicitCellColumn(reference, row);
           if (next <= physicalColumn || next > MAX_COLUMN) throw invalid();
           physicalColumn = next;
-          // Even filtered cells occupy a position, but E (FPAL) and columns after K
-          // never contribute. Optional K is read only for its explicit Commodity_group header.
+          // Even filtered cells occupy a position. After the header, only the columns its contract
+          // names contribute: the legacy A:J contract never names E (FPAL) or unrelated columns.
           const selected = sourceColumns[next - 1];
-          if (
-            !selected ||
-            selected === 'E' ||
-            (row !== 1 && contracted && !contracted.has(selected))
-          )
+          if (!selected || (row !== 1 && (!contracted || !contracted.has(selected))))
             return;
           column = selected;
           cellDepth = depth;
@@ -463,7 +467,9 @@ export async function eachConsolidatedRow(
             // The explicit General style (0) overrides inherited styles like any other cell style.
             const index =
               styleReference(attr(tag, 's')) ??
-              (column === 'J' ? (rowStyle ?? columnStyle) : undefined) ??
+              (column === numericColumn
+                ? (rowStyle ?? columnStyles.get(sourceColumns.indexOf(numericColumn) + 1))
+                : undefined) ??
               0;
             numericStyle =
               styles[index] ??
@@ -531,7 +537,10 @@ export async function eachConsolidatedRow(
         if (rowDepth === depth) {
           rowDepth = 0;
           const selected = onRow(row, cells);
-          if (row === 1 && selected) contracted = selected;
+          if (row === 1 && selected) {
+            contracted = selected.columns;
+            numericColumn = selected.numeric;
+          }
         }
         if (data === depth) data = 0;
         if (cols === depth) cols = 0;
@@ -542,6 +551,7 @@ export async function eachConsolidatedRow(
         if (textDepth && (inline += part).length > MAX_CELL) throw invalid();
       },
     });
+    return { sheet: sheetName };
   } finally {
     zip.close();
   }
